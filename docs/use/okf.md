@@ -276,11 +276,13 @@ After a folder move, the refresh skips folders inside a git submodule or nested 
 A few boundaries keep this predictable, and they are also its limits. Maintenance runs whenever its grant is on, whatever the root `index.md` declares. A write whose target is itself a reserved file does not trigger it. The `okf_verify` tool and the one-shot migration transforms are exempt, so an attestation or a mechanical rewrite does not churn the reserved files. Only one listing is regenerated per write: that of the folder directly containing the note, or, when it has no `index.md`, that of the nearest folder above it with one. A folder's own listing is not otherwise refreshed when a note lands in one of its subfolders. A failure to update a reserved file is logged and skipped; it never fails or rolls back the note write that triggered it, so a listing can silently fall behind.
 
 **The server refuses client changes to a listing it generates.** While `OKF_MAINTAIN_INDEX` is on and you designate a folder, a `write`, `edit`, `append`, `delete` or `rename` of that folder's `index.md` is refused, and so is creating it, renaming a note onto it, a `replace_text` that matches it, and an upload link to it. The refusal tells the agent that the server generates the listing and that it changes by writing the notes, which the listing then follows. The server decides on the real location, so a symbolic link to a designated folder or listing is refused too. A designated root `index.md` is refused as a whole, frontmatter included. Edit its frontmatter, the `okf_version` declaration among it, on disk outside the server; regeneration keeps it. A `move_folder` may carry a generated listing anywhere. It is refused only when an `index.md` the server does not generate would land on a designated listing, since regeneration would replace that file; give such an `index.md` another name before the move. Authored listings in folders you have not designated, and every `log.md`, stay writable. The server's own upkeep and the `okf_generate_index` tool still write designated listings. Edits that bypass the server are not refused: a change to a generated `index.md` made in Obsidian or arriving through a git pull survives only until the next regeneration of that folder's listing. Put anything you want to keep in a note, or leave that folder out of the designation. `log.md` is appended to rather than regenerated, so hand-written entries there are not overwritten, but a conflicting edit from another editor can still collide with the server's append.
-Log entries stay outside top-level fenced code examples. If a log has an
-unclosed backtick or tilde fence, the server leaves that log unchanged and
-logs a warning instead of inserting an entry into the example. The note save
-and index refresh still proceed. Close the fence yourself before the next
-write; skipped log entries are not replayed automatically.
+
+Log entries stay outside closed top-level fenced code examples. If any
+backtick or tilde fence is unclosed, the whole log retains legacy heading
+detection: an appended entry can still end up inside code. Close the fence
+before the next write to get fence-aware placement. Maintenance does not insert
+a closing delimiter or refuse the write.
+
 
 
 

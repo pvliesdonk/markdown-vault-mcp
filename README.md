@@ -31,6 +31,7 @@ Give Claude, or any MCP client, a folder of Markdown notes to search, read and w
 - **Open Knowledge Format.** OKF bundles are recognized, and results carry each note's type, status and recorded-review trust tier, and distinguish recorded review claims, missing or malformed evidence, and expiry observations. Malformed review records leave a note `unverified`. Reads report review applicability apart from the recorded claims: supplied reviews have no snapshot binding, so applicability to current content remains unknown. Annotations and audits flag malformed provenance while notes remain readable and searchable. `config://vault` and `stats` report each OKF capability (stamping, index upkeep, log upkeep, `okf_verify`) as configured or not, effective or not, and the reason ([checking what is in effect](docs/use/okf.md#checking-what-is-in-effect)). An operator command, `admin repair-log`, previews and then removes the frontmatter blocks 4.1.0 stacked in `log.md`, keeping the complete original ([legacy log repair](docs/use/okf.md#repairing-legacy-log-frontmatter)). Log maintenance keeps entries outside closed fenced examples and leaves an unclosed fence for manual correction. See [OKF](docs/use/okf.md).
 
 
+
 The [tools reference](docs/reference/tools/index.md) lists every tool. The same engine is a Python library: see the [Vault API](docs/reference/api/vault.md).
 <!-- DOMAIN-README-PITCH-END -->
 
