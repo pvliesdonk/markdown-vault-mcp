@@ -166,6 +166,57 @@ def resolve_rebase_conflicts(
     return list(saved.items())
 
 
+def _merge_log_conflict(
+    git_root: Path, rel_path: str, env: dict[str, str] | None, local: str
+) -> bool:
+    upstream = run_git_capturing(
+        git_root, "show", f":2:{rel_path}", preserve_newlines=True, env=env
+    )
+    if upstream.returncode != 0:
+        return False
+    result = merge_log_texts(upstream.stdout, local)
+    if result.text is None:
+        logger.warning(
+            "git_conflict_log_merge_fallback path=%s reason=%s", rel_path, result.reason
+        )
+        return False
+    blob = run_git_capturing(
+        git_root,
+        "hash-object",
+        "-w",
+        "--stdin",
+        "--no-filters",
+        input=result.text,
+        preserve_newlines=True,
+        env=env,
+    )
+    if blob.returncode == 0:
+        converted = run_git_capturing(
+            git_root,
+            "cat-file",
+            "--filters",
+            f"--path={rel_path}",
+            blob.stdout.strip(),
+            preserve_newlines=True,
+            env=env,
+        )
+    else:
+        converted = blob
+    if converted.returncode != 0:
+        logger.warning(
+            "git_conflict_log_merge_fallback path=%s reason=%s",
+            rel_path,
+            "worktree_conversion",
+        )
+        return False
+    atomic_write(git_root / rel_path, os.fsencode(converted.stdout))
+    run_git(git_root, "add", pathspecs=[rel_path], env=env)
+    logger.info(
+        "git_conflict_log_merged path=%s entries_added=%d", rel_path, result.added
+    )
+    return True
+
+
 def _accept_upstream(
     git_root: Path,
     rel_path: str,
