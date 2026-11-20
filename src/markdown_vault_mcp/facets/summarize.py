@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from markdown_vault_mcp._path_policy import PathPolicy
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -25,6 +27,7 @@ class SummarizeFacet:
         *,
         summarize_mgr: SummarizeManager,
         require_built: Callable[[], None],
+        path_policy: PathPolicy | None = None,
     ) -> None:
         """Hold the manager the summarize method delegates to.
 
@@ -33,9 +36,12 @@ class SummarizeFacet:
                 backend call.
             require_built: Index-readiness gate (subtree expansion reads the
                 built index).
+            path_policy: Admits every client path argument and returns its
+                canonical spelling (#2605); ``None`` builds a default policy.
         """
         self._summarize_mgr = summarize_mgr
         self._require_built = require_built
+        self._paths = path_policy or PathPolicy()
 
     def summarize(
         self,
@@ -59,11 +65,13 @@ class SummarizeFacet:
             A :class:`~markdown_vault_mcp.types.SummaryResult`.
 
         Raises:
-            InvalidRequestError: On invalid input, or when the paths hold no
+            InvalidRequestError: On invalid input (a path with a ``..``
+                segment among it), or when the paths hold no
                 note that exists and is within the read limit.
             ValueError: When every note found exists but cannot be read.
             RuntimeError: If the summarization backend call fails.
         """
+        paths = [self._paths.admit_read(path) for path in paths]
         self._require_built()
         return self._summarize_mgr.summarize(
             paths, focus=focus, mode=mode, max_notes=max_notes

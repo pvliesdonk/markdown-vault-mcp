@@ -1,6 +1,6 @@
 """Configuration for Markdown Vault MCP.
 
-Composes :class:`fastmcp_pvl_core.ServerConfig` via the domain
+Composes :class:`~markdown_vault_mcp.config_sections.ServerConfig` via the domain
 :class:`ProjectConfig` dataclass — never inherits.
 
 Add domain-specific fields between the CONFIG-FIELDS sentinels, populate
@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fastmcp_pvl_core import (
+from markdown_vault_mcp.exceptions import (
     # For CONFIG-VALIDATE, which raises it.  The redundant alias marks an
     # explicit re-export, so ruff accepts the import whether or not a check
     # uses it; a `noqa: F401` would become an unused directive (RUF100) the
@@ -29,25 +29,21 @@ from fastmcp_pvl_core import (
 # (keeps the import above in its own statement, so adding a name to the one
 #  below never makes ruff re-sort the two — that fix would be outside the
 #  sentinels.)
-from fastmcp_pvl_core import (
-    JobsConfig,
-    ServerConfig,
-    TransferConfig,
-    # Used by `_default_server_name` below, and re-exported so CONFIG-FROM-ENV
-    # additions don't need a new import.  No `noqa: F401` — that factory makes
-    # the import genuinely used, and a redundant directive fails RUF100.
-    env,
-)
-
+# Used by `_default_server_name` below, and re-exported so CONFIG-FROM-ENV
+# additions don't need a new import.  No `noqa: F401` — that factory makes
+# the import genuinely used, and a redundant directive fails RUF100.
+from markdown_vault_mcp._env import env
 from markdown_vault_mcp._write_tools import write_tools_phrase
 from markdown_vault_mcp.config_sections import (
     ContentConfig,
     EmbeddingsConfig,
     GitConfig,
     IndexingConfig,
+    JobsConfig,
     SearchConfig,
     SummarizeConfig,
     SyncConfig,
+    TransferConfig,
 )
 from markdown_vault_mcp.config_sections._assembly import (
     DEFAULT_SOURCE_DIR,
@@ -75,8 +71,12 @@ from markdown_vault_mcp.config_sections._helpers import (
     parse_opt_int,
     parse_weight_map,
 )
-from markdown_vault_mcp.config_sections.indexing import store_default_search
-from markdown_vault_mcp.okf_capabilities import DEFAULT_VERIFY
+from markdown_vault_mcp.config_sections.embeddings import read_embed_context
+from markdown_vault_mcp.config_sections.indexing import (
+    read_exclude,
+    store_default_search,
+)
+from markdown_vault_mcp.config_sections.server import ServerConfig
 
 _ENV_PREFIX = "MARKDOWN_VAULT_MCP"
 
@@ -156,6 +156,19 @@ class ProjectConfig:
                 "rename. Set to false to allow blind overwrites."
             ),
             "tags": ("vault", "readme"),
+        },
+    )
+    no_access: Sequence[str] | None = field(
+        default=None,
+        metadata={
+            "help": (
+                "Comma-separated glob patterns, matched like INDEX_EXCLUDE, of "
+                "paths the server does not serve to clients, the index or the "
+                "watcher. Unset closes every dot path. Setting it replaces that "
+                "list, e.g. .obsidian/**,.trash/**,private/** serves .claude/. "
+                "Patterns match in any letter case. .git is always closed."
+            ),
+            "tags": ("vault",),
         },
     )
     report_unresolved_links: bool = field(
@@ -340,7 +353,23 @@ class ProjectConfig:
         metadata={
             "help": (
                 "Comma-separated frontmatter fields required on every "
-                "document; documents missing any are excluded from the index."
+                "document; documents missing any are excluded from the index. "
+                "A write that creates a document without them, or drops one, "
+                "still lands and names the missing fields in its result."
+            ),
+            "tags": ("indexing",),
+            "wizard": {"group": "Indexing"},
+        },
+    )
+    index_exclude: Sequence[str] | None = field(
+        default=None,
+        metadata={
+            "help": (
+                "Comma-separated glob patterns for files the index leaves "
+                "out, e.g. .obsidian/**,.trash/**. Search, listings, "
+                "embeddings and the link graph skip a matched file; tools "
+                "given its exact path still read and write it, and OKF bundle "
+                "membership never depends on it. Replaces EXCLUDE."
             ),
             "tags": ("indexing",),
             "wizard": {"group": "Indexing"},
@@ -350,11 +379,12 @@ class ProjectConfig:
         default=None,
         metadata={
             "help": (
-                "Comma-separated glob patterns excluded from scanning, e.g. "
-                ".obsidian/**,.trash/**."
+                "Deprecated name of INDEX_EXCLUDE, still read. Setting it logs "
+                "a deprecation warning; setting both to different patterns "
+                "fails at startup."
             ),
             "tags": ("indexing",),
-            "wizard": {"group": "Indexing"},
+            "wizard": {"control": "none", "group": "Indexing"},
         },
     )
     title_field: str = field(
@@ -374,10 +404,12 @@ class ProjectConfig:
         metadata={
             "help": (
                 "Comma-separated frontmatter fields whose text values become "
-                "keyword-searchable and enrich first-chunk embeddings. "
-                "Inherits INDEXED_FIELDS when unset; the sentinel none means "
-                "filterable but not searchable. Changing it cold-rebuilds the "
-                "index and re-embeds once on next startup."
+                "keyword-searchable; under EMBED_INPUT=context+fields they "
+                "also enrich first-chunk embeddings. Inherits INDEXED_FIELDS "
+                "when unset; the sentinel none means filterable but not "
+                "searchable. Changing it cold-rebuilds the index once on next "
+                "startup, and re-embeds once when the values reach the "
+                "embedding provider."
             ),
             "tags": ("indexing",),
             "wizard": {"group": "Indexing"},
@@ -407,12 +439,14 @@ class ProjectConfig:
         },
     )
     conventions_file: str | None = field(
-        default="_conventions.md",
+        default=".conventions.md",
         metadata={
             "help": (
                 "Filename of the per-folder conventions files surfaced to "
                 "clients at write time (bare .md filename without glob "
-                "characters). Set to none to disable folder conventions."
+                "characters). A folder without the default .conventions.md "
+                "falls back to the deprecated _conventions.md and logs a "
+                "warning. Set to none to disable folder conventions."
             ),
             "tags": ("content",),
             "wizard": {"group": "Content"},
@@ -424,7 +458,8 @@ class ProjectConfig:
             "help": (
                 "OKF (Open Knowledge Format) read semantics. With auto "
                 "(the default), read annotations switch on when the vault "
-                "declares an OKF version in its root index.md. Use off to "
+                "declares an OKF version in its root index.md and stay on "
+                "until the server restarts. Use off to "
                 "disable OKF semantics entirely, or on to force them for an "
                 "undeclared vault. Annotations are read-only; write "
                 "behavior is never affected."
@@ -437,13 +472,69 @@ class ProjectConfig:
         default=False,
         metadata={
             "help": (
-                "Deprecated alias for the OKF (Open Knowledge Format) enforced write layer. When true on "
-                "an OKF-active vault, the server stamps generated provenance on "
-                "each write and clears any verified attestation when a note's "
-                "content changes. It also keeps each written folder's log.md and "
-                "index.md current, and exposes the okf_verify tool. Requires "
-                "OKF_MODE to be auto or on (a true value with OKF_MODE=off is a "
+                "OKF (Open Knowledge Format) provenance stamping. When true, "
+                "the server stamps generated provenance, whatever the root "
+                "index.md declares, on each write of a concept (a .md file "
+                "other than index.md and log.md with a non-empty type) and "
+                "keeps any recorded verified events as history. It stamps "
+                "only: index.md and log.md upkeep are OKF_MAINTAIN_INDEX and "
+                "OKF_MAINTAIN_LOG. Requires OKF_MODE to be auto or on (a true "
+                "value with OKF_MODE=off is a config error). Off by default."
+            ),
+            "tags": ("content",),
+            "wizard": {"group": "Content"},
+        },
+    )
+    okf_maintain_index: bool = field(
+        default=False,
+        metadata={
+            "help": (
+                "OKF (Open Knowledge Format) index upkeep. When true, the "
+                "server keeps the folder index.md listings that "
+                "OKF_GENERATED_INDEXES designates current after the writes, "
+                "deletes, renames and folder moves made through it, whatever "
+                "the root index.md declares; it leaves every other index.md "
+                "as it is. Regenerating the root index.md keeps its "
+                "frontmatter, the OKF version declaration included. "
+                "Requires OKF_MODE to be auto or on (a true value with "
+                "OKF_MODE=off is a config error). Off by default."
+            ),
+            "tags": ("content",),
+            "wizard": {"group": "Content"},
+        },
+    )
+    okf_maintain_log: bool = field(
+        default=False,
+        metadata={
+            "help": (
+                "OKF (Open Knowledge Format) log upkeep. When true, the server "
+                "appends a dated entry to a folder's log.md after each write "
+                "or edit made through it to a note in that folder, whatever "
+                "the root index.md declares, in every folder: "
+                "OKF_GENERATED_INDEXES does not limit it. Requires OKF_MODE "
+                "to be auto or on (a true value with OKF_MODE=off is a "
                 "config error). Off by default."
+            ),
+            "tags": ("content",),
+            "wizard": {"group": "Content"},
+        },
+    )
+    okf_generated_indexes: Sequence[str] | None = field(
+        default=None,
+        metadata={
+            "help": (
+                "Comma-separated vault-relative folders whose index.md "
+                "OKF_MAINTAIN_INDEX may regenerate as generated output; "
+                "every other index.md is left as it is. Use . for the vault "
+                "root; * matches one folder name and ** any depth, so "
+                ".,* designates the root and its top-level folders, and "
+                ".,** every folder. A pattern matches whole folder names, so "
+                "docs designates docs but not docs/a. Without a value nothing "
+                "is designated, and OKF_MAINTAIN_INDEX alone regenerates no "
+                "listing. It does not limit an explicit call to the OKF index "
+                "generation tool. Under OKF_MAINTAIN_INDEX the server refuses "
+                "a client's write, edit, delete, rename, upload or text "
+                "replacement of a designated index.md."
             ),
             "tags": ("content",),
             "wizard": {"group": "Content"},
@@ -453,9 +544,9 @@ class ProjectConfig:
         default=DEFAULT_VERIFY,
         metadata={
             "help": (
-                "How the okf_verify tool attributes a human review. This "
-                "applies only when OKF_WRITE is on, which gates the tool. With "
-                "elicit, okf_verify asks the human to confirm "
+                "How the okf_verify tool attributes a human review. The tool "
+                "is listed on a writable vault whenever OKF_MODE is not off. "
+                "With elicit (the default), okf_verify asks the human to confirm "
                 "the review through an MCP elicitation, then records the "
                 "attestation only on an affirmative reply. It fails closed "
                 "when the client cannot elicit or the human declines, so a "
@@ -465,11 +556,8 @@ class ProjectConfig:
                 "client-ID-only identities, and OAuth tokens the issuer marks "
                 "as an application's. This is safe only when the sole "
                 "caller is a human-driven UI. Set off to hide the tool, "
-                "leaving attestation to external tooling. "
-                "Unset resolves to off, or elicit with OKF_WRITE enabled. An explicit "
-                "elicit or trust-auth with OKF_MODE=off is a configuration error. "
-                "The independently configured mode is resolved now; runtime gating "
-                "continues to require OKF_WRITE until a later update."
+                "leaving attestation to external tooling. With OKF_MODE=off "
+                "the tool is hidden and this setting is ignored."
             ),
             "tags": ("content",),
             "wizard": {"group": "Content"},
@@ -627,7 +715,8 @@ class ProjectConfig:
             "help": (
                 "Folder-prefix score multipliers (`prefix:weight` pairs, "
                 "comma-separated, weights > 0) applied to all search modes; the deepest "
-                "matching prefix wins (sessions:0.5 demotes sessions/**)."
+                "matching prefix wins (sessions:0.5 demotes sessions/**). Repeated keys "
+                "that normalize to the same prefix must have equal weights."
             ),
             "tags": ("search",),
             "wizard": {"group": "Search tuning"},
@@ -639,7 +728,8 @@ class ProjectConfig:
             "help": (
                 "Per-column BM25 weights (`column:weight` pairs, comma-separated, "
                 "weights >= 0) for keyword ranking. Columns: path, title, folder, "
-                "heading, content, summary."
+                "heading, content, summary. Rejected when all six columns resolve to 0 "
+                "(omitted columns weigh 1). Repeated keys must have equal weights."
             ),
             "tags": ("search",),
             "wizard": {"group": "Search tuning"},
@@ -733,16 +823,37 @@ class ProjectConfig:
             "wizard": {"group": "Embeddings"},
         },
     )
-    embed_context: bool = field(
-        default=False,
+    embed_input: str | None = field(
+        default=None,
         metadata={
             "help": (
-                "Enrich embedding input with the note title, chunk heading, "
-                "and (first chunk) searchable-field values. Flipping it "
-                "re-embeds the whole vault once on next startup."
+                "What each chunk sends to the embedding provider. body sends "
+                "the chunk text only. context adds the note title and chunk "
+                "heading. context+fields adds the SEARCHABLE_FIELDS values to "
+                "each note's first chunk as well. Keyword search and "
+                "filters are the same under all three. Unset derives it from "
+                "the deprecated EMBED_CONTEXT and from SEARCHABLE_FIELDS: "
+                "context+fields when EMBED_CONTEXT is true or any searchable "
+                "field is set, else body. Changing what reaches the provider "
+                "re-embeds the vault once on next startup."
             ),
             "tags": ("embeddings",),
             "wizard": {"group": "Embeddings"},
+        },
+    )
+    embed_context: bool | None = field(
+        default=None,
+        metadata={
+            "help": (
+                "Deprecated in favour of EMBED_INPUT, which takes precedence "
+                "when both are set. Alone, true is the same as "
+                "EMBED_INPUT=context+fields and false is the same as leaving "
+                "it unset. Beside EMBED_INPUT, true asserts that the title and "
+                "heading reach the provider, so EMBED_INPUT=body fails at "
+                "startup. Setting it logs a deprecation warning."
+            ),
+            "tags": ("embeddings",),
+            "wizard": {"control": "none", "group": "Embeddings"},
         },
     )
     embed_timeout_s: float = field(
@@ -1082,23 +1193,23 @@ class ProjectConfig:
     )
     # The soft deadline before a still-running summarize call is promoted to
     # a background job is no longer a summarize-specific knob: it is owned by
-    # the pvl-core jobs subsystem (JOBS_SOFT_DEADLINE_S and friends, #1033).
-    # The transfer subsystem's operator knobs are owned by
-    # ``fastmcp_pvl_core.TransferConfig`` (link TTL default/max, post-success
-    # grace window, crashed-handler lease, per-upload cap). Compose it as a
-    # single field — the config-surface generator discovers its env vars by
-    # AST-walking ``TransferConfig.from_env`` and documents them from core's own
-    # field metadata (help/tags/wizard), so no flat mirror field is needed.
+    # the jobs section (JOBS_SOFT_DEADLINE_S and friends, #1033).
+    # The transfer settings (link TTL default/max, post-success grace window,
+    # crashed-handler lease, per-upload cap) are ``config_sections.TransferConfig``
+    # (#2321). Compose it as a single field: the config-surface generator
+    # discovers its env vars by AST-walking ``TransferConfig.from_env`` and
+    # documents them from its field metadata (help/tags/wizard), so no flat
+    # mirror field is needed.
     transfer: TransferConfig = field(
         default_factory=TransferConfig,
         metadata={"tags": ("transfer",)},
     )
 
-    # The jobs subsystem's operator knobs (soft deadline before a slow tool
-    # call is promoted to a pollable background job, job-record TTL,
-    # per-subject cap) are owned by ``fastmcp_pvl_core.JobsConfig`` (#1033).
-    # Composed the same way as ``transfer`` above so the config-surface
-    # generator discovers the ``JOBS_*`` env vars from core's field metadata.
+    # The jobs settings (soft deadline before a slow tool call is promoted to
+    # a pollable background job, job-record TTL, per-subject cap) are
+    # ``config_sections.JobsConfig`` (#1033, #2308). Composed the same way as
+    # ``transfer`` above, so the config-surface generator discovers the
+    # ``JOBS_*`` env vars from that class's field metadata.
     jobs: JobsConfig = field(
         default_factory=JobsConfig,
         metadata={"tags": ("jobs",)},
@@ -1143,7 +1254,7 @@ class ProjectConfig:
             ),
             indexed_frontmatter_fields=self.indexed_fields,
             required_frontmatter=self.required_fields,
-            exclude_patterns=self.exclude,
+            exclude_patterns=self.index_exclude or self.exclude,
             title_field=self.title_field,
             searchable_frontmatter=self.searchable_fields,
         )
@@ -1163,7 +1274,8 @@ class ProjectConfig:
             voyage_model=self.voyage_model,
             fastembed_model=self.fastembed_model,
             fastembed_cache_dir=self.fastembed_cache_dir,
-            embed_context=self.embed_context,
+            embed_context=bool(self.embed_context),
+            embed_input=self.embed_input,
             embed_timeout_s=self.embed_timeout_s,
             embedding_batch_size=self.embedding_batch_size,
         )
@@ -1225,6 +1337,9 @@ class ProjectConfig:
             conventions_file=self.conventions_file,
             okf_mode=self.okf_mode,
             okf_write=self.okf_write,
+            okf_maintain_index=self.okf_maintain_index,
+            okf_maintain_log=self.okf_maintain_log,
+            okf_generated_indexes=self.okf_generated_indexes,
             okf_verify=self.okf_verify,
             okf_author=self.okf_author,
             okf_index=self.okf_index,
@@ -1232,6 +1347,24 @@ class ProjectConfig:
             okf_folders=self.okf_folders,
             service_subjects=self.service_subjects,
         )
+
+    def _check_exclude_alias(self) -> None:
+        """Refuse ``INDEX_EXCLUDE`` and its deprecated alias set apart (#2607).
+
+        Empty counts as unset, so only two non-empty pattern lists that
+        differ conflict; the same patterns under both names are accepted.
+
+        Raises:
+            ConfigurationError: If ``index_exclude`` and ``exclude`` are both
+                non-empty and differ.
+        """
+        if self.index_exclude and self.exclude and self.index_exclude != self.exclude:
+            raise ConfigurationError(
+                "MARKDOWN_VAULT_MCP_INDEX_EXCLUDE and its deprecated name "
+                "MARKDOWN_VAULT_MCP_EXCLUDE are both set, to different "
+                f"patterns ({','.join(self.index_exclude)!r} and "
+                f"{','.join(self.exclude)!r}); set only INDEX_EXCLUDE"
+            )
 
     def _check_embedding_store(self) -> None:
         """Check the embedding store and search settings; resolve an unset search mode."""
@@ -1371,7 +1504,9 @@ class ProjectConfig:
         sequence_fields = (
             "indexed_fields",
             "required_fields",
+            "index_exclude",
             "exclude",
+            "no_access",
             "searchable_fields",
             "attachment_extensions",
             "okf_folders",
@@ -1387,6 +1522,7 @@ class ProjectConfig:
                 )
             if not isinstance(value, tuple):
                 object.__setattr__(self, name, tuple(value))
+        self._check_exclude_alias()
         object.__setattr__(
             self, "templates_folder", normalize_templates_folder(self.templates_folder)
         )
@@ -1399,14 +1535,8 @@ class ProjectConfig:
         _ = self.summarize
         _ = self.sync
         _ = self.content
-        if self.okf_write:
-            from markdown_vault_mcp.config_sections._assembly import (
-                warn_okf_write_deprecated,
-            )
-
-            warn_okf_write_deprecated()
-        # ``transfer`` and ``jobs`` are composed pvl-core section fields
-        # (not section-view properties); each validates its own bounds in its
+        # ``transfer`` and ``jobs`` are composed section fields (not
+        # section-view properties); each validates its own bounds in its
         # ``__post_init__`` at construction time (default_factory and from_env
         # alike), so neither needs re-construction here.
         self._check_embedding_store()
@@ -1431,6 +1561,7 @@ class ProjectConfig:
             write_protect_existing=to_bool(
                 env(_ENV_PREFIX, "WRITE_PROTECT_EXISTING"), default=True
             ),
+            no_access=opt_list(env(_ENV_PREFIX, "NO_ACCESS")),
             report_unresolved_links=to_bool(
                 env(_ENV_PREFIX, "REPORT_UNRESOLVED_LINKS"), default=False
             ),
@@ -1463,7 +1594,8 @@ class ProjectConfig:
             ),
             indexed_fields=(_indexed := opt_list(env(_ENV_PREFIX, "INDEXED_FIELDS"))),
             required_fields=opt_list(env(_ENV_PREFIX, "REQUIRED_FIELDS")),
-            exclude=opt_list(env(_ENV_PREFIX, "EXCLUDE")),
+            index_exclude=opt_list(env(_ENV_PREFIX, "INDEX_EXCLUDE")),
+            exclude=read_exclude(env(_ENV_PREFIX, "EXCLUDE")),
             title_field=(env(_ENV_PREFIX, "TITLE_FIELD") or "").strip() or "title",
             searchable_fields=resolve_searchable_fields(
                 env(_ENV_PREFIX, "SEARCHABLE_FIELDS"), _indexed
@@ -1477,15 +1609,16 @@ class ProjectConfig:
             ),
             okf_mode=(env(_ENV_PREFIX, "OKF_MODE", "auto") or "auto").strip().lower(),
             okf_write=to_bool(env(_ENV_PREFIX, "OKF_WRITE"), default=False),
-            okf_verify=read_okf_verify(_ENV_PREFIX),
-            okf_author=to_bool(raw_author, default=False)
-            if (raw_author := env(_ENV_PREFIX, "OKF_AUTHOR")) is not None
-            else None,
-            okf_index=to_bool(raw_index, default=False)
-            if (raw_index := env(_ENV_PREFIX, "OKF_INDEX")) is not None
-            else None,
-            okf_log=(env(_ENV_PREFIX, "OKF_LOG") or "").strip().lower() or None,
-            okf_folders=opt_list(env(_ENV_PREFIX, "OKF_FOLDERS")),
+            okf_maintain_index=to_bool(
+                env(_ENV_PREFIX, "OKF_MAINTAIN_INDEX"), default=False
+            ),
+            okf_maintain_log=to_bool(
+                env(_ENV_PREFIX, "OKF_MAINTAIN_LOG"), default=False
+            ),
+            okf_generated_indexes=opt_list(env(_ENV_PREFIX, "OKF_GENERATED_INDEXES")),
+            okf_verify=(env(_ENV_PREFIX, "OKF_VERIFY", "elicit") or "elicit")
+            .strip()
+            .lower(),
             service_subjects=opt_list(env(_ENV_PREFIX, "SERVICE_SUBJECTS")),
             attachment_extensions=resolve_attachment_extensions(
                 env(_ENV_PREFIX, "ATTACHMENT_EXTENSIONS")
@@ -1533,7 +1666,8 @@ class ProjectConfig:
             fastembed_model=env(_ENV_PREFIX, "FASTEMBED_MODEL")
             or "BAAI/bge-small-en-v1.5",
             fastembed_cache_dir=env(_ENV_PREFIX, "FASTEMBED_CACHE_DIR") or None,
-            embed_context=to_bool(env(_ENV_PREFIX, "EMBED_CONTEXT"), default=False),
+            embed_input=(env(_ENV_PREFIX, "EMBED_INPUT") or "").strip().lower() or None,
+            embed_context=read_embed_context(env(_ENV_PREFIX, "EMBED_CONTEXT")),
             embed_timeout_s=env_float(_ENV_PREFIX, "EMBED_TIMEOUT_S", 30.0),
             embedding_batch_size=env_int(_ENV_PREFIX, "EMBEDDING_BATCH_SIZE", 4),
             git_token=(_git_token := env(_ENV_PREFIX, "GIT_TOKEN") or None),

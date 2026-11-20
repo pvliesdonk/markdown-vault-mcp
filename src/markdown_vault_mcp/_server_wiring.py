@@ -79,6 +79,7 @@ def _register_scope_and_prompts(mcp: FastMCP, config: ProjectConfig) -> None:
         config.content.templates_folder,
         config.content.prompts_folder,
         summarize_tool_available=config.summarize.has_provider(),
+        source_dir=config.source_dir,
     )
 
 
@@ -116,7 +117,7 @@ def _contribute_identity(mcp: FastMCP, config: ProjectConfig) -> None:
     mcp._mcp_server.icons = _SERVER_ICON
 
     # Contribute the read-only-aware, conventions-aware domain guidance to
-    # pvl-core's instructions builder. Nothing is rendered here: the skeleton
+    # the instructions builder (``_instructions_builder``). Nothing is rendered here: the skeleton
     # body's finalize_instructions() call, after apply_tool_visibility(), is
     # the single point that serialises every contributor's snippets, prunes
     # those naming a tool the operator hid, appends
@@ -132,7 +133,9 @@ def _contribute_identity(mcp: FastMCP, config: ProjectConfig) -> None:
                 config.summarize.max_notes if config.summarize.has_provider() else None
             ),
             okf_mode=config.content.okf_mode,
-            okf_write=config.content.okf_write,
+            okf_maintain_index=config.content.okf_maintain_index,
+            okf_maintain_log=config.content.okf_maintain_log,
+            okf_generated_indexes=tuple(config.content.okf_generated_indexes or ()),
             boot_reindex=config.boot_reindex,
         ),
     )
@@ -140,19 +143,18 @@ def _contribute_identity(mcp: FastMCP, config: ProjectConfig) -> None:
 
 def _register_transfer(mcp: FastMCP, config: ProjectConfig, transport: str) -> None:
     """Mount the capability-link transfer routes on an HTTP transport."""
-    # One-time capability-link transfer (#622, #979) via pvl-core's shared
-    # framework. HTTP/SSE only and only with base_url set: the /transfer/{token}
+    # One-time capability-link transfer (#622, #979) via ``_transfer_links``.
+    # HTTP/SSE only and only with base_url set: the /transfer/{token}
     # route needs an HTTP server, and register_transfer_routes raises without a
-    # public base URL. pvl-core owns the route, the KV-backed token store, and
-    # the two generic create_*_link tools (their names, titles, hints, icons,
+    # public base URL. ``_transfer_links`` owns the route, the KV-backed token
+    # store, and the two generic create_*_link tools (their names, titles, hints, icons,
     # and the ``write`` tag on upload that the read-only disable pass
     # honours); the domain supplies only the VaultTransferSink (note/attachment
     # read + write) and its validator. The optional notes add vault-specific
     # context to the generic tool descriptions without changing their shape.
     if transport == "stdio" or not config.server.base_url:
         return
-    from fastmcp_pvl_core import register_transfer_routes
-
+    from markdown_vault_mcp._transfer_links import register_transfer_routes
     from markdown_vault_mcp._transfer_sink import VaultTransferSink
 
     transfer_sink = VaultTransferSink(config)
@@ -188,17 +190,68 @@ def _register_transfer(mcp: FastMCP, config: ProjectConfig, transport: str) -> N
     )
 
 
+def _report_okf_grants(config: ProjectConfig) -> None:
+    """Log, once at startup, OKF settings that do less than they might suggest.
+
+    A grant on a read-only vault does nothing; shared writable and read-only
+    configurations remain valid (#1434). ``OKF_WRITE`` without either upkeep
+    grant stamps only, so the server says where index and log upkeep went
+    (#2380); that is a hint, never an implied grant. ``OKF_VERIFY`` under
+    ``OKF_MODE=off`` is ignored rather than refused, since the example env
+    files ship it uncommented.
+
+    Args:
+        config: The loaded server configuration.
+    """
+    content = config.content
+    upkeep = content.okf_maintain_index or content.okf_maintain_log
+    if config.read_only and (content.okf_write or upkeep):
+        logger.info(
+            "okf_grants_inert reason=read_only okf_write=%s "
+            "okf_maintain_index=%s okf_maintain_log=%s",
+            content.okf_write,
+            content.okf_maintain_index,
+            content.okf_maintain_log,
+        )
+    elif content.okf_write and not upkeep:
+        logger.warning(
+            "okf_write_stamping_only "
+            "needs=okf_maintain_index,okf_generated_indexes,okf_maintain_log"
+        )
+    if content.okf_mode == "off" and content.okf_verify != "elicit":
+        logger.info(
+            "okf_verify_inert reason=okf_mode_off okf_verify=%s",
+            content.okf_verify,
+        )
+    _report_okf_designation(config)
+
+
+def _report_okf_designation(config: ProjectConfig) -> None:
+    """Log, once at startup, an index grant and a designation that miss each other.
+
+    Granting index upkeep designates nothing by itself (OKF north star), so
+    the grant without ``OKF_GENERATED_INDEXES`` regenerates no listing, and a
+    designation without the grant does nothing (#2380). Both are hints; the
+    server designates and grants nothing for the operator.
+
+    Args:
+        config: The loaded server configuration.
+    """
+    content = config.content
+    if config.read_only:
+        return
+    if content.okf_maintain_index and not content.okf_generated_indexes:
+        logger.warning("okf_generated_indexes_empty grant=okf_maintain_index")
+    elif content.okf_generated_indexes and not content.okf_maintain_index:
+        logger.info("okf_generated_indexes_inert reason=no_index_grant")
+
+
 def _hide_by_mode(mcp: FastMCP, config: ProjectConfig) -> None:
-    """Hide tools by mode and report inert OKF writes on a read-only vault."""
+    """Hide tools by mode and report OKF settings that do nothing here."""
     # --- Visibility: hide write-tagged components in read-only mode ---
     if config.read_only:
         mcp.disable(tags={"write"})
-        # Shared writable and read-only configurations remain valid (#1434).
-        if config.content.okf_write:
-            logger.info(
-                "okf_write_inert reason=read_only okf_verify=%s",
-                config.content.okf_verify,
-            )
+    _report_okf_grants(config)
 
     # Hide git-managed tools (e.g. git_sync) when not in managed git mode.
     # The two disable passes compose: a tool tagged {"write", "git-managed"}
@@ -225,12 +278,12 @@ def _register_jobs(mcp: FastMCP, config: ProjectConfig) -> None:
     # speaks MCP tasks gets native task execution; any other client past
     # the JOBS_SOFT_DEADLINE_S soft deadline gets a job handle to poll via
     # the generic get_job_result tool.
-    from fastmcp_pvl_core import build_jobs, register_job_tools
-
+    from markdown_vault_mcp._job_tools import register_job_tools
+    from markdown_vault_mcp._jobs import build_jobs
     from markdown_vault_mcp._tools import index as index_tools
     from markdown_vault_mcp._tools import summarize as summarize_tools
 
-    # With no KV backend configured, core's default (>=4.11.1) is
+    # With no KV backend configured, build_kv_store's default is
     # file:///data/state where that directory is usable (the Docker image)
     # and memory:// everywhere else (bare-metal/uvx installs, CI) — so this
     # needs no domain-side backend selection.
@@ -248,7 +301,8 @@ def _register_jobs(mcp: FastMCP, config: ProjectConfig) -> None:
 
 
 def _hide_by_feature(mcp: FastMCP, config: ProjectConfig) -> None:
-    """Hide summarize, the Apps UI tools and the OKF tools when off."""
+    """Hide summarize, the Apps UI tools and the OKF tools and skill when off."""
+    from markdown_vault_mcp._skills import disable_skills
     from markdown_vault_mcp._tools import summarize as summarize_tools
 
     # Hide the LLM-backed summarize tool unless a summarization backend is
@@ -277,13 +331,15 @@ def _hide_by_feature(mcp: FastMCP, config: ProjectConfig) -> None:
         mcp.disable(tags={"apps-ui"})
     if config.content.okf_mode == "off":
         # OKF semantics vetoed by the operator: hide the OKF tool surface
-        # entirely (same pattern as the apps-ui toggle).
+        # entirely (same pattern as the apps-ui toggle), the okf-spec skill
+        # included.
         mcp.disable(tags={"okf"})
-    if not config.content.okf_write or config.content.okf_verify == "off":
-        # The enforced-write layer (#964) is opt-in: hide its tool surface
-        # (okf_verify) unless OKF_WRITE is enabled. Provenance stamping and
-        # verification invalidation are behaviours gated in the write path,
-        # not tools, so they need no disable pass here. OKF_VERIFY=off (#990)
-        # hides okf_verify even with the layer on, so attestation happens
-        # solely via external tooling beyond the model's reach.
+        disable_skills(mcp, {"okf"})
+    if config.content.okf_verify == "off":
+        # okf_verify is an explicit client operation, so it answers to the
+        # general write policy, not to an OKF grant (#2380): its `write` tag
+        # hides it on a read-only vault and its `okf` tag under
+        # OKF_MODE=off. OKF_VERIFY=off (#990) hides it on its own, so
+        # attestation happens solely via external tooling beyond the
+        # model's reach.
         mcp.disable(tags={"okf-enforce"})

@@ -3,9 +3,10 @@
 A thin view exposing search, document reads, listing, table-of-contents,
 similarity, recent, context, stats, attachment reads, and git history, diff
 and revision reads.
-Methods delegate to :class:`SearchManager`, :class:`DocumentManager`, or
-:class:`GitQueryManager`; OKF stats also include the vault's write-state
-projection. The bucket-3 methods
+Queries delegate to :class:`SearchManager`, :class:`DocumentManager` or
+:class:`GitQueryManager`; citation inspection analyzes one returned note-text
+snapshot with the pure citation reader. OKF stats also include the vault's
+write-state projection. The bucket-3 methods
 (:meth:`ReaderFacet.get_toc`,
 :meth:`ReaderFacet.get_similar`, :meth:`ReaderFacet.get_context`) gate on the index-readiness callback
 first. Part of the ``vault.py`` facade decomposition (#576); reached via
@@ -14,12 +15,26 @@ the ``Vault.reader`` accessor.
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING
 
+import yaml
+
+from markdown_vault_mcp._path_policy import PathPolicy, canonical_vault_path
+from markdown_vault_mcp.citations import CitationReport, inspect_citation_text
+from markdown_vault_mcp.exceptions import (
+    DocumentNotFoundError,
+    DocumentUnreadableError,
+    InvalidRequestError,
+)
+from markdown_vault_mcp.types import SubtreeToc
+from markdown_vault_mcp.utils.content_kind import is_note
+
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from typing import Any, Literal
 
+    from markdown_vault_mcp.managers.citations import CitationManager
     from markdown_vault_mcp.managers.document import DocumentManager
     from markdown_vault_mcp.managers.git_query import GitQueryManager
     from markdown_vault_mcp.managers.search import SearchManager
@@ -38,20 +53,30 @@ if TYPE_CHECKING:
         AttachmentInfo,
         CommitDiff,
         DocumentMeta,
+        FileEtag,
         GroupedResult,
         HistoryEntry,
         NoteContent,
         NoteContext,
         NoteInfo,
         RevisionContent,
-        SubtreeToc,
         TocEntry,
         VaultStats,
     )
 
 
 class ReaderFacet:
-    """Read-only queries over the shared managers."""
+    """Read-only queries over the shared managers.
+
+    Every path argument is admitted through the vault's ``PathPolicy``
+    first (#2605): one with a ``..`` segment raises
+    :exc:`InvalidRequestError`, and the canonical spelling the policy returns
+    is the path used from then on. A path the server does not serve
+    (#2602), by default a dot path, gets the answer a missing path of its
+    kind gets: ``None`` from :meth:`read` and :meth:`get_metadata`, an empty
+    history, diff or folder outline, and :exc:`DocumentNotFoundError`
+    everywhere else.
+    """
 
     def __init__(
         self,
@@ -60,8 +85,10 @@ class ReaderFacet:
         doc_mgr: DocumentManager,
         git_query_mgr: GitQueryManager,
         require_built: Callable[[], None],
+        citation_mgr: CitationManager | None = None,
         okf_audit: Callable[[], OkfAuditReport] | None = None,
         okf_write_state: Callable[[], tuple[bool, bool]] | None = None,
+        path_policy: PathPolicy | None = None,
     ) -> None:
         """Hold the managers the read methods delegate to.
 
@@ -71,16 +98,21 @@ class ReaderFacet:
             doc_mgr: Document and attachment reads, table-of-contents.
             git_query_mgr: Git history / diff / revision reads.
             require_built: Index-readiness gate for the bucket-3 methods.
+            citation_mgr: Reverse citation lookup manager, when wired.
             okf_audit: Bound OKF conformance audit (#962), or ``None`` when
                 the composition root does not provide one.
             okf_write_state: Configured and effective write-layer projection.
+            path_policy: Admits every client path argument and returns its
+                canonical spelling (#2605); ``None`` builds a default policy.
         """
+        self._citation_mgr = citation_mgr
         self._search_mgr = search_mgr
         self._doc_mgr = doc_mgr
         self._git_query_mgr = git_query_mgr
         self._require_built = require_built
         self._okf_audit = okf_audit
         self._okf_write_state = okf_write_state
+        self._paths = path_policy or PathPolicy()
 
     def okf_validate(self) -> OkfAuditReport:
         """Run the OKF bundle-conformance audit (design §4; #962).
@@ -157,7 +189,7 @@ class ReaderFacet:
         *,
         limit: int = 10,
         mode: Literal["keyword", "semantic", "hybrid"] | None = None,
-        filters: dict[str, str] | None = None,
+        filters: Mapping[str, str | None] | None = None,
         folder: str | None = None,
         chunks_per_file: int | None = None,
         snippet_words: int | None = None,
@@ -170,7 +202,8 @@ class ReaderFacet:
             mode: ``"keyword"`` for BM25 FTS5, ``"semantic"`` for cosine
                 similarity, or ``"hybrid"`` for Reciprocal Rank Fusion of both.
             filters: Dict of ``{frontmatter_key: value}`` pairs (AND semantics).
-                Only works for fields in ``indexed_frontmatter_fields``.
+                Only works for fields in ``indexed_frontmatter_fields``. On an
+                active OKF bundle, ``{"type": None}`` selects untyped notes.
             folder: If provided, restrict results to documents in this folder
                 (and its sub-folders).
             chunks_per_file: Maximum number of sections returned per file.
@@ -211,15 +244,69 @@ class ReaderFacet:
 
         Returns:
             A :class:`~markdown_vault_mcp.types.NoteContent` instance, or ``None``
-            if there is no file at *path*.
+            if there is no file at *path* or *path* is closed to clients (#2602).
 
         Raises:
             DocumentUnreadableError: If the file exists but cannot be read or
                 parsed (#1608).
-            InvalidRequestError: If *path* holds a NUL byte (#1636), or
-                *section* is empty or names no heading.
+            DocumentNotFoundError: If *section* is given and there is no such
+                note, or *path* is closed to clients.
+            InvalidRequestError: If *path* holds a NUL byte (#1636) or a
+                ``..`` segment, or *section* is empty or names no heading.
         """
+        try:
+            path = self._paths.admit_read(path)
+        except DocumentNotFoundError:
+            if section is None:
+                return None  # closed to clients, so answered as missing
+            raise
         return self._doc_mgr.read(path, section=section)
+
+    def find_citing_notes(self, resource: str) -> dict[str, Any]:
+        """Find indexed notes citing an exact resource.
+
+        Args:
+            resource: Exact source resource string.
+
+        Returns:
+            Citing notes and unresolved label diagnostics.
+        """
+        self._require_built()
+        if self._citation_mgr is None:
+            raise RuntimeError("Citation manager is not wired")
+        return self._citation_mgr.find_citing(resource)
+
+    def inspect_citations(self, path: str) -> CitationReport:
+        """Inspect exact source attribution in one whole-note text snapshot.
+
+        Args:
+            path: Exact vault-relative .md note path.
+
+        Returns:
+            Literal sources, label joins and explicit syntax limits. This reads
+            no source resources and makes no claim about evidentiary support.
+
+        Raises:
+            InvalidRequestError: If the path is not a .md note or exceeds the
+                existing whole-note read limit.
+            DocumentNotFoundError: If the existing reader finds no note.
+            DocumentUnreadableError: If the existing reader cannot read it.
+        """
+        path = self._paths.admit_read(path)
+        if not is_note(path):
+            raise InvalidRequestError(
+                f"path {path!r} is not a .md note. Call inspect_citations with "
+                "a .md path from search or list_documents."
+            )
+        note = self.read(path)
+        if note is None:
+            raise DocumentNotFoundError.note(path)
+        # read() may carry metadata/hash from an earlier disk read. Only this
+        # one returned content string is allowed to supply the join and digest.
+        try:
+            return inspect_citation_text(path, note.content)
+        except yaml.YAMLError as exc:
+            raise DocumentUnreadableError(path, str(exc)) from exc
 
     def read_revision(
         self, path: str, revision: str, *, section: str | None = None
@@ -257,6 +344,7 @@ class ReaderFacet:
                 or is a Git LFS pointer.
             ValueError: If git itself fails.
         """
+        path = self._paths.admit_read(path)
         return self._git_query_mgr.read_at_revision(path, revision, section=section)
 
     def get_metadata(self, path: str) -> DocumentMeta | None:
@@ -271,8 +359,12 @@ class ReaderFacet:
 
         Returns:
             A :class:`~markdown_vault_mcp.types.DocumentMeta`, or ``None`` if the
-            document is not indexed.
+            document is not indexed or is closed to clients (#2602).
         """
+        try:
+            path = self._paths.admit_read(path)
+        except DocumentNotFoundError:
+            return None  # closed to clients, so answered as missing
         return self._search_mgr.get_metadata(path)
 
     def list_documents(
@@ -281,7 +373,7 @@ class ReaderFacet:
         folder: str | None = None,
         pattern: str | None = None,
         include_attachments: bool = False,
-        filters: dict[str, str] | None = None,
+        filters: Mapping[str, str | None] | None = None,
     ) -> list[NoteInfo | AttachmentInfo]:
         """List documents (and optionally attachments) in the vault.
 
@@ -298,7 +390,8 @@ class ReaderFacet:
                 includes ``kind="attachment"`` and ``mime_type``.
             filters: Optional ``{frontmatter_key: value}`` equality filters
                 (AND semantics). On an active OKF bundle, ``status`` /
-                ``stale`` / ``trust_tier`` carry OKF semantics. Any filter
+                ``stale`` / ``trust_tier`` carry OKF semantics, and
+                ``{"type": None}`` selects untyped notes. Any filter
                 excludes attachments (they carry no frontmatter).
 
         Returns:
@@ -363,9 +456,19 @@ class ReaderFacet:
 
         Raises:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
-            DocumentNotFoundError: Note path with no document.
+            DocumentNotFoundError: Note path with no document, or a dot note
+                path (#2602). A dot folder gets the empty outline a missing
+                folder gets.
             InvalidRequestError: Invalid folder path or argument.
         """
+        try:
+            path = self._paths.admit_read(path)
+        except DocumentNotFoundError:
+            if is_note(path):
+                raise
+            self._require_built()
+            prefix = canonical_vault_path(path).rstrip("/")
+            return SubtreeToc(path=prefix, notes=[], truncated=False)
         self._require_built()
         return self._doc_mgr.get_toc(path, max_level=max_level, max_notes=max_notes)
 
@@ -417,6 +520,7 @@ class ReaderFacet:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
             EmbeddingsNotConfiguredError: If the vault has no embeddings.
         """
+        path = self._paths.admit_read(path)
         self._require_built()
         return self._search_mgr.get_similar(
             path,
@@ -455,6 +559,7 @@ class ReaderFacet:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
             DocumentNotFoundError: If no document exists at the given path.
         """
+        path = self._paths.admit_read(path)
         self._require_built()
         return self._search_mgr.get_context(
             path, similar_limit=similar_limit, link_limit=link_limit
@@ -478,10 +583,14 @@ class ReaderFacet:
                 ``assets/x.png``) scopes to that file; an existing directory
                 (e.g. ``"guides"``) scopes to its subtree; ``None`` returns
                 vault-wide history.
-            since: ISO 8601 datetime string or git date expression (e.g.
-                ``"1 week ago"``).  Passed as ``--since`` to ``git log``.
+            since: ISO calendar date/time within 1970-2099, ``now``, ``today``,
+                ``yesterday``, or integer second/minute/hour/day/week/month/year
+                quantities ending in ``ago`` (e.g. ``"1 week ago"``). Quantities
+                use at most eight digits without leading zeros and must stay
+                after 1970. ``today`` means local midnight. Passed as
+                ``--since``.
                 ``None`` disables the filter.
-            until: ISO 8601 datetime string or git date expression, passed as
+            until: A supported date in the same forms as *since*, passed as
                 ``--until`` to ``git log``.  ``None`` disables the filter.
                 Both ``since`` and ``until`` boundaries are **inclusive**: a
                 commit whose committer date equals either endpoint is included
@@ -498,15 +607,33 @@ class ReaderFacet:
             the commit touched); it is always empty for single-note queries,
             since the path is already determined by the query arguments —
             callers know which file the commit touched without needing it
-            echoed back.
+            echoed back. A closed path (#2602) is never listed in
+            ``paths_changed``, and a dot *path* argument has no history.
 
         Raises:
             InvalidRequestError: If *path* is provided but fails path validation
-                (unsupported extension or path traversal).
+                (a ``..`` segment, unsupported extension or path traversal), or
+                a date is unsupported.
         """
-        return self._git_query_mgr.get_history(
+        if path is not None:
+            try:
+                path = self._paths.admit_read(path)
+            except DocumentNotFoundError:
+                return []  # a closed path (#2602) has no history to a client
+        entries = self._git_query_mgr.get_history(
             path, since=since, until=until, limit=limit
         )
+        # A commit's closed paths are not named (#2602); the commit and its
+        # message still show, a documented limit.
+        return [
+            dataclasses.replace(
+                entry,
+                paths_changed=[
+                    p for p in entry.paths_changed if not self._paths.closes(p)
+                ],
+            )
+            for entry in entries
+        ]
 
     def get_diff(
         self,
@@ -527,7 +654,8 @@ class ReaderFacet:
             since_sha: A commit SHA (full or abbreviated, at least 4 hex
                 digits) to diff from.  Mutually exclusive with
                 *since_timestamp*.
-            since_timestamp: ISO 8601 datetime string, resolved via
+            since_timestamp: A supported date in the same forms as ``since`` in
+                :meth:`get_history`, resolved via
                 ``git rev-list --before=<ts> -1 HEAD`` to the most recent
                 commit at or before that instant.  Boundary is
                 **inclusive**: a commit whose committer date equals
@@ -563,6 +691,11 @@ class ReaderFacet:
                 type.
             ValueError: If a git subprocess fails for any other reason.
         """
+        try:
+            path = self._paths.admit_read(path)
+        except DocumentNotFoundError:
+            # A closed path (#2602) gets a missing file's answer: no changes.
+            return [] if per_commit else ""
         return self._git_query_mgr.get_diff(
             path,
             since_sha=since_sha,
@@ -599,11 +732,29 @@ class ReaderFacet:
             section["write_effective"] = effective
         return section
 
+    def read_etag(self, path: str) -> FileEtag:
+        """Return a note's or attachment's etag without its body, at any size.
+
+        The etag is the lowercase hex SHA-256 of the file's raw bytes, equal
+        to a whole-file :meth:`read` or :meth:`read_attachment` etag. No read
+        cap applies: a large file is hashed in full on this side and none of
+        its bytes are returned. Delegates to :meth:`DocumentManager.read_etag`.
+
+        Args:
+            path: Relative note or allowed attachment path.
+
+        Returns:
+            A :class:`~markdown_vault_mcp.types.FileEtag`.
+        """
+        path = self._paths.admit_read(path)
+        return self._doc_mgr.read_etag(path)
+
     def attachment_size(self, path: str) -> int:
         """Return an attachment's on-disk byte size without reading it.
 
         Delegates to :meth:`DocumentManager.attachment_size`.
         """
+        path = self._paths.admit_read(path)
         return self._doc_mgr.attachment_size(path)
 
     def read_attachment(self, path: str) -> AttachmentContent:
@@ -611,4 +762,26 @@ class ReaderFacet:
 
         Delegates to :meth:`DocumentManager.read_attachment`.
         """
+        path = self._paths.admit_read(path)
         return self._doc_mgr.read_attachment(path)
+
+    def read_attachment_bytes(self, path: str) -> bytes:
+        """Read a non-.md attachment's raw bytes.
+
+        Unlike :meth:`read_attachment`, this returns the bytes alone, without
+        base64 encoding, an etag or other metadata. Like it, it applies no
+        size cap. Delegates to :meth:`DocumentManager.read_attachment_bytes`.
+
+        Args:
+            path: Relative attachment path.
+
+        Returns:
+            The attachment bytes.
+
+        Raises:
+            InvalidRequestError: If the path is invalid.
+            DocumentNotFoundError: If no regular file is at the path.
+            ValueError: If the file system refuses the stat or read.
+        """
+        path = self._paths.admit_read(path)
+        return self._doc_mgr.read_attachment_bytes(path)

@@ -16,9 +16,11 @@ Five note templates covering the PARA lifecycle:
 
 Sample per-folder [convention files](../../docs/use/para.md#folder-conventions) that encode PARA's linking directionality — copy them into the matching vault folders:
 
-- **`conventions/_conventions.md`** — vault-root rules (heading style, frontmatter hygiene) and the folder layout the PARA prompts read; rename the folders there to match your vault
-- **`conventions/3-Resources/_conventions.md`** — resources are self-contained; no links out to projects
-- **`conventions/1-Projects/_conventions.md`** — projects link one-way to resources
+- **`conventions/.conventions.md`** — vault-root rules (heading style, frontmatter hygiene) and the folder layout the PARA prompts read; rename the folders there to match your vault
+- **`conventions/3-Resources/.conventions.md`** — resources are self-contained; no links out to projects
+- **`conventions/1-Projects/.conventions.md`** — projects link one-way to resources
+
+Their names start with a dot, so a shell `*` glob skips them; copy the folder's contents with `cp -R conventions/. /path/to/vault/`.
 
 The server surfaces these to LLM clients at write time (the `get_conventions` tool plus `write`/`edit` results); the files themselves are excluded from the search index.
 
@@ -99,7 +101,7 @@ The server does not enforce this layout. The prompts suggest these paths when th
 These templates work as-is inside an [OKF](../okf/README.md) bundle. Two things to know:
 
 - The inbox template now carries `type: Capture`, so quick captures are OKF-conformant from the start; triage assigns the real type. The other templates already set a `type` (`project` / `area` / `resource`).
-- PARA uses `status` for workflow state (`active`, `archived`); OKF uses `status` for lifecycle (`draft`, `stable`, `deprecated`). If you declare the vault an OKF bundle — add `okf_version: "0.2"` to the root `index.md` — move PARA's workflow state to its own key so the two meanings don't collide. See [Using PARA with OKF](../../docs/use/para.md#using-para-with-okf).
+- PARA uses `status` for workflow state (`active`, `archived`); OKF uses `status` for lifecycle (`draft`, `stable`, `deprecated`). If you declare the vault an OKF bundle — add `okf_version: "0.3"` to the root `index.md` — move PARA's workflow state to its own key so the two meanings don't collide. See [Using PARA with OKF](../../docs/use/para.md#using-para-with-okf).
 
 ## See Also
 

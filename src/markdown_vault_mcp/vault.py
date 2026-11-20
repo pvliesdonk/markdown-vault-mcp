@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, Any
 import markdown_vault_mcp.stores.numpy_sidecar  # registers the numpy backend
 import markdown_vault_mcp.stores.sqlite_keyword
 import markdown_vault_mcp.stores.sqlite_vectors  # noqa: F401
+from markdown_vault_mcp._okf_capabilities import OkfCapabilityGrants, capability_report
+from markdown_vault_mcp._path_policy import PathPolicy, closed_patterns
 from markdown_vault_mcp.config_sections.indexing import store_default_search
 
 # _DEFAULT_STATE_* are re-exported here for backwards compatibility (the
@@ -48,6 +50,7 @@ from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
 from markdown_vault_mcp.okf import (
     OkfAuditReport,
     OkfDetector,
+    OkfState,
     ReservedFrontmatterPolicy,
     audit_bundle,
 )
@@ -58,6 +61,7 @@ from markdown_vault_mcp.scanner import (
 )
 from markdown_vault_mcp.stores.registry import get_backend
 from markdown_vault_mcp.tracker import ChangeTracker
+from markdown_vault_mcp.utils.fs import ClosedPattern
 from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
 
 if TYPE_CHECKING:
@@ -66,6 +70,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from markdown_vault_mcp._commit_scope import CommitScope
+    from markdown_vault_mcp._required_fields import RequiredFieldsGuard
     from markdown_vault_mcp.git import PullResult, VersionedStore
     from markdown_vault_mcp.git.submodules import SubmoduleGuard
     from markdown_vault_mcp.indexing.head_reconciler import ReconcileOutcome
@@ -418,18 +423,36 @@ class Vault:
         self._read_only = settings.read_only
         self._write_protect_existing = settings.write_protect_existing
         self._report_unresolved_links = settings.report_unresolved_links
-        # OKF detection (disk probe, index-independent). When read semantics
-        # are active at construction time, the OKF scalar keys join the
-        # effective indexed-field set so `document_tags` carries them; the
-        # extended set also feeds the chunking provenance string, so the
-        # startup where detection first flips cold-rebuilds the tag table
-        # once (design okf.md §3). A vault that declares OKF mid-session
-        # gains annotations immediately but indexed OKF tags only on the
-        # next startup.
-        self._okf = OkfDetector(self._source_dir, settings.okf_mode)
+        # OKF detection (disk probe, index-independent). The grant keeps the
+        # server's own OKF actions on whatever the declaration says (#2487);
+        # the first state() latches a declaration present at startup. Unless
+        # OKF is off, the OKF scalar keys join the effective indexed-field set
+        # whether or not the vault declares OKF, so a declaration arriving
+        # mid-run finds `document_tags` already carrying them and nothing
+        # waits for a restart (design okf.md §3). The extended set feeds the
+        # chunking provenance string, so the first startup on this rule
+        # rebuilds the index once.
+        self._okf = OkfDetector(
+            self._source_dir,
+            settings.okf_mode,
+            granted=(
+                settings.okf_write
+                or settings.okf_maintain_index
+                or settings.okf_maintain_log
+            ),
+        )
+        self._okf.state()
+        self._okf_grants = OkfCapabilityGrants(
+            stamp=settings.okf_write,
+            maintain_index=settings.okf_maintain_index,
+            maintain_log=settings.okf_maintain_log,
+            generated_indexes=tuple(settings.okf_generated_indexes or ()),
+            verify=settings.okf_verify,
+            read_only=settings.read_only,
+        )
         configured_field_count = len(settings.indexed_frontmatter_fields or [])
-        self._indexed_frontmatter_fields: list[str] = settings.effective_indexed_fields(
-            okf_active=self._okf.state().active
+        self._indexed_frontmatter_fields: list[str] = (
+            settings.effective_indexed_fields()
         )
         extended = self._indexed_frontmatter_fields[configured_field_count:]
         if extended:
@@ -477,6 +500,7 @@ class Vault:
         self._embed_builder = EmbedTextBuilder(
             embed_context=settings.embed_context,
             searchable_fields=tuple(self._searchable_frontmatter_fields),
+            embed_input=settings.embed_input,
         )
         self._git_pull_interval_s = settings.git_pull_interval_s
         # The resolver prunes its folder walk with the *configured* patterns
@@ -494,6 +518,14 @@ class Vault:
         self._exclude_patterns: list[str] | None = (
             list(effective_excludes) if effective_excludes is not None else None
         )
+        # The index leaves out what the server does not serve, too (#2602):
+        # existence is decided once, below the index. Kept apart from
+        # _exclude_patterns, the configured list the config resource reports,
+        # and marked so the walk judges a link's target by these alone.
+        self._index_excludes = [
+            *(self._exclude_patterns or []),
+            *map(ClosedPattern, closed_patterns(settings.no_access_patterns)),
+        ]
         self._attachment_extensions = settings.attachment_extensions
         self._max_attachment_size_mb = settings.max_attachment_size_mb
         self._max_note_read_bytes = settings.max_note_read_bytes
@@ -592,7 +624,7 @@ class Vault:
             embeddings_path=self._embeddings_path,
             embedding_provider=self._embedding_provider,
             chunk_strategy=self._chunk_strategy,
-            exclude_patterns=self._exclude_patterns,
+            exclude_patterns=self._index_excludes,
             required_frontmatter=self._required_frontmatter,
             indexed_frontmatter_fields=self._indexed_frontmatter_fields,
             vector_slot=self._vector_slot,
@@ -631,7 +663,7 @@ class Vault:
             embedding_provider=self._embedding_provider,
             indexed_frontmatter_fields=self._indexed_frontmatter_fields,
             okf_detector=self._okf,
-            exclude_patterns=self._exclude_patterns,
+            exclude_patterns=self._index_excludes,
             attachment_extensions=self._attachment_extensions,
             link_manager=self._link_mgr,
             # rebuild_embeddings is invoked from SearchManager._load_vectors when an
@@ -675,9 +707,9 @@ class Vault:
             package_version,
         )
 
-        # OKF enforced-write enrichment (#964): None (zero overhead) unless
-        # OKF_WRITE is on; when on, it stamps provenance and clears verification
-        # for write/edit on an OKF-active vault.
+        # OKF provenance stamping (#964): None (zero overhead) unless
+        # OKF_WRITE is on; when on, it stamps `generated` provenance
+        # for write/edit of a concept. OKF_WRITE grants nothing else (#2380).
         self._okf_write_enrich = build_okf_write_enrich(
             okf_write=settings.okf_write,
             detector=self._okf,
@@ -690,7 +722,7 @@ class Vault:
             chunk_strategy=self._chunk_strategy,
             read_only=self._read_only,
             write_protect_existing=self._write_protect_existing,
-            exclude_patterns=self._exclude_patterns,
+            exclude_patterns=self._index_excludes,
             attachment_extensions=self._attachment_extensions,
             max_note_read_bytes=self._max_note_read_bytes,
             on_write_callback=self._write_callback.fire,
@@ -699,6 +731,26 @@ class Vault:
             title_field=self._title_field,
             okf_write_enrich=self._okf_write_enrich,
             submodule_guard=self._build_submodule_guard(),
+            required_fields=self._build_required_fields_guard(),
+        )
+
+    def _build_required_fields_guard(self) -> RequiredFieldsGuard | None:
+        """Report writes the required-frontmatter gate would not admit (#1606).
+
+        ``None`` when no field is required, so the write path does nothing
+        extra. The guard reads OKF read semantics, not a grant, to tell
+        navigation from notes, and the mode, so a root ``index.md`` that
+        declares OKF under ``auto`` counts as navigation.
+        """
+        if not self._required_frontmatter:
+            return None
+        from markdown_vault_mcp._required_fields import RequiredFieldsGuard
+        from markdown_vault_mcp.utils import is_path_excluded
+
+        return RequiredFieldsGuard(
+            required=tuple(self._required_frontmatter),
+            is_excluded=lambda path: is_path_excluded(path, self._exclude_patterns),
+            okf_state=self._okf.state,
         )
 
     def _build_submodule_guard(self) -> SubmoduleGuard | None:
@@ -738,17 +790,27 @@ class Vault:
             settings: The resolved construction settings (the OKF write
                 toggle gates the convention maintainer).
         """
+        from markdown_vault_mcp.managers.citations import CitationManager
         from markdown_vault_mcp.managers.link_report import UnresolvedLinkReporter
         from markdown_vault_mcp.managers.okf_migrate import OkfMigrationManager
 
+        # One client path policy for every facet: the facets are the client
+        # boundary, while server upkeep calls the managers directly (#2605).
+        # It knows the root so a link into a closed folder is closed too, and
+        # the operator's list of what the server does not serve (#2602).
+        self._path_policy = PathPolicy(
+            self._source_dir, no_access=settings.no_access_patterns
+        )
         # Facets (#604): thin views over the shared managers/coordinator, exposed via the reader/writer/graph/index accessors.
         self._reader_facet = ReaderFacet(
             search_mgr=self._search_mgr,
             doc_mgr=self._doc_mgr,
             git_query_mgr=self._git_query_mgr,
             require_built=self._require_built,
+            citation_mgr=CitationManager(self._fts, lambda: self._okf.state().active),
             okf_audit=self._okf_audit,
             okf_write_state=lambda: self.okf_write_state(active=True),
+            path_policy=self._path_policy,
         )
         # The reserved files the OKF generators write are subject to this
         # vault's own required-frontmatter gate, so the generators need the
@@ -765,18 +827,22 @@ class Vault:
             require_built=self._require_built,
             reserved_frontmatter=reserved_frontmatter,
         )
-        # OKF enforced-write convention maintenance (#964, phase 5b): built only
-        # under OKF_WRITE (mirroring the enricher gating). On a successful
-        # write/edit it appends to the folder's log.md and refreshes its
-        # index.md as secondary writes; failures degrade to a WARNING.
+        # OKF reserved-file upkeep (#964, phase 5b): built only when the
+        # operator grants index or log upkeep, each its own grant apart from
+        # stamping (#2380). On a successful write/edit it appends to the
+        # folder's log.md and refreshes its index.md as secondary writes, each
+        # only under its grant; failures degrade to a WARNING.
         self._okf_convention = None
-        if settings.okf_write:
+        if settings.okf_maintain_index or settings.okf_maintain_log:
             from markdown_vault_mcp._okf_convention import ConventionMaintainer
 
             self._okf_convention = ConventionMaintainer(
                 doc_mgr=self._doc_mgr,
                 okf_migrate=self._okf_migrate,
                 detector=self._okf,
+                maintain_index=settings.okf_maintain_index,
+                maintain_log=settings.okf_maintain_log,
+                generated_indexes=tuple(settings.okf_generated_indexes or ()),
                 write_lock=self._file_write_lock,
                 reserved_frontmatter=reserved_frontmatter,
                 source_dir=self._source_dir,
@@ -796,12 +862,14 @@ class Vault:
                 is_queryable=self._coordinator.is_queryable,
                 refresh_index=self._coordinator.prepare_index_read,
             ),
+            path_policy=self._path_policy,
         )
         self._graph_facet = GraphFacet(
             link_mgr=self._link_mgr,
             search_mgr=self._search_mgr,
             require_built=self._require_built,
             okf_detector=self._okf,
+            path_policy=self._path_policy,
         )
         self._index_facet = IndexFacet(
             coordinator=self._coordinator, index_mgr=self._index_mgr
@@ -809,8 +877,8 @@ class Vault:
         self._head_reconciler = self._build_head_reconciler()
         # Summarize facet is present only when a backend was supplied (the
         # summarize tool is otherwise hidden at the server layer). Promotion
-        # of slow calls to pollable background jobs is owned by the pvl-core
-        # jobs subsystem at the server layer, not by the vault (#1033).
+        # of slow calls to pollable background jobs is owned by ``_jobs`` at
+        # the server layer, not by the vault (#1033).
         self._summarize_facet: SummarizeFacet | None = None
         if self._summarizer is not None:
             from markdown_vault_mcp.managers.summarize import SummarizeManager
@@ -824,11 +892,21 @@ class Vault:
             self._summarize_facet = SummarizeFacet(
                 summarize_mgr=summarize_mgr,
                 require_built=self._require_built,
+                path_policy=self._path_policy,
             )
 
     # ------------------------------------------------------------------
     # Facets (#604)
     # ------------------------------------------------------------------
+
+    @property
+    def path_policy(self) -> PathPolicy:
+        """The policy that admits every client-supplied vault path (#2605).
+
+        The facets call it on each path argument; a client route that takes a
+        path without a facet, such as a transfer link, calls it the same way.
+        """
+        return self._path_policy
 
     @property
     def reader(self) -> ReaderFacet:
@@ -878,28 +956,78 @@ class Vault:
         return self._okf
 
     def okf_write_state(self, *, active: bool) -> tuple[bool, bool]:
-        """Return configured and effective OKF write-layer state.
+        """Return configured and effective OKF provenance-stamping state.
+
+        Kept for compatibility: it is the ``stamp`` entry of
+        :meth:`okf_capabilities`, which also reports index upkeep, log
+        upkeep and ``okf_verify``. ``OKF_WRITE`` grants stamping only (#2380).
 
         Args:
-            active: The current OKF detection result.
+            active: Whether the server's own OKF actions are on
+                (:attr:`~markdown_vault_mcp.okf.OkfState.server_actions_active`);
+                stamping is effective only when this is true as well.
 
         Returns:
-            Configured OKF write flag and whether the layer is effective.
+            Configured ``OKF_WRITE`` flag and whether stamping is effective.
         """
-        configured = self._okf_write_enrich is not None
-        return configured, configured and active and not self._read_only
+        stamp = self.okf_capabilities()["stamp"]
+        return stamp["configured"], stamp["effective"] and active
+
+    def okf_capabilities(self, state: OkfState | None = None) -> dict[str, Any]:
+        """Report each OKF capability's configured and effective state (#1432).
+
+        Entries ``stamp``, ``maintain_index``, ``maintain_log`` and
+        ``verify`` each carry ``configured``, ``effective`` and a ``reason``
+        (``active``, ``okf_mode_off``, ``not_granted``, ``verify_off``,
+        ``read_only`` or ``no_designation``); ``maintain_index`` also lists
+        its ``generated_indexes`` patterns. ``read_semantics`` reports
+        whether OKF read semantics apply, with ``okf_mode_on``, ``declared``,
+        ``not_declared`` or ``okf_mode_off`` as the reason.
+
+        Args:
+            state: The detection snapshot to report on; probed when ``None``.
+                Pass the snapshot a caller already holds so its other fields
+                and the report agree.
+
+        Returns:
+            The JSON-ready report ``config://vault`` and ``stats`` carry.
+        """
+        return capability_report(
+            self._okf_grants, state if state is not None else self._okf.state()
+        )
+
+    def okf_stats_report(self) -> dict[str, Any]:
+        """Return the ``okf`` section of ``stats``: capabilities, plus counts.
+
+        The ``capabilities`` key is always present, so an operator can see why
+        read semantics or a capability is off. The OKF counts of
+        :meth:`ReaderFacet.okf_stats
+        <markdown_vault_mcp.facets.reader.ReaderFacet.okf_stats>` join it
+        while read semantics are active. The report and the choice to add the
+        counts come from one detection probe; read semantics stay on once on,
+        so the probe the counts take themselves finds them on as well.
+
+        Returns:
+            The section the ``stats`` tool and ``stats`` CLI report.
+        """
+        state = self._okf.state()
+        section = self._reader_facet.okf_stats() if state.active else None
+        report = dict(section or {})
+        report["capabilities"] = self.okf_capabilities(state)
+        return report
 
     def _okf_audit(self) -> OkfAuditReport:
         """Run the OKF conformance audit over this vault (#962).
 
-        Bound into :class:`ReaderFacet` so the audit uses the vault's
-        effective exclude patterns as its whitelist and reports the live
-        detection state.
+        Bound into :class:`ReaderFacet` with the live detection state. OKF
+        works on what the server serves (#2602): a file the path policy
+        closes is not audited.
         """
+        policy = self._path_policy
         return audit_bundle(
             self._source_dir,
-            exclude_patterns=self._exclude_patterns,
             detector=self._okf,
+            served=lambda path: not policy.closes(path),
         )
 
     @property
@@ -907,8 +1035,9 @@ class Vault:
         """The effective exclusion patterns, including derived ones.
 
         Contains the configured patterns plus the conventions-file patterns
-        derived in ``__init__`` — the list the scanner, reconcile, and
-        incremental index paths actually enforce.
+        derived in ``__init__``. The scanner, reconcile and incremental index
+        paths enforce these and also leave out every path the server does not
+        serve (#2602), which this list does not repeat.
         """
         return self._exclude_patterns
 
@@ -1171,22 +1300,34 @@ class Vault:
     # ------------------------------------------------------------------
 
     def _validate_path(self, path: str) -> Path:
-        """Resolve a relative path and validate it is inside source_dir.
+        """Admit a client note path, then resolve it inside source_dir.
 
         Args:
-            path: Relative document path.
+            path: Relative document path, as the client sent it.
 
         Returns:
             The resolved absolute path.
 
         Raises:
-            ValueError: If the path escapes the source directory or does
-                not end with ``.md``.
+            ValueError: If the path has a ``..`` segment, escapes the source
+                directory or does not end with ``.md``.
         """
         from markdown_vault_mcp.utils import validate_path
 
-        return validate_path(path, self._source_dir)
+        return validate_path(self._path_policy.admit_write(path), self._source_dir)
 
     def _validate_attachment_path(self, path: str) -> Path:
-        """Resolve and validate a non-.md attachment path."""
-        return self._doc_mgr._validate_attachment_path(path)
+        """Admit a client attachment path, then resolve and validate it.
+
+        Args:
+            path: Relative attachment path, as the client sent it.
+
+        Returns:
+            The resolved absolute path.
+
+        Raises:
+            ValueError: If the path has a ``..`` segment, escapes the source
+                directory or is not an allowed attachment.
+        """
+        admitted = self._path_policy.admit_write(path)
+        return self._doc_mgr._validate_attachment_path(admitted)

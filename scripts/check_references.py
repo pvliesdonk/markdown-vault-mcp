@@ -5,14 +5,14 @@ A reference records how something outside the repository behaves (a markdown
 dialect, git, a file format, a vendor API) so an agent reads it instead of
 re-deriving it from parametric memory.  The ``researching-references`` skill
 describes how one is written; the directory is an Open Knowledge Format
-(OKF v0.2) bundle, and this script enforces the part of that contract which
+(OKF v0.3) bundle, and this script enforces the part of that contract which
 can be checked mechanically:
 
 * the YAML frontmatter carries every key in ``REQUIRED_KEYS``; ``type`` is
-  ``Reference``; ``generated`` is ``{by, at}`` with an actor and an ISO date
-  or datetime; ``stale_after`` is an instant, written as an ISO 8601 datetime
-  with an explicit offset or, for pages that predate the OKF v0.2 amendment
-  of 2026-08-21, a calendar date (``YYYY-MM-DD``, read as midnight UTC);
+  ``Reference``; ``generated`` is ``{by, at}`` with an actor and an OKF 0.3
+  §5 timestamp; ``stale_after`` is one too.  A timestamp is an ISO 8601
+  datetime with an explicit offset or a calendar date (``YYYY-MM-DD``, "the
+  start of that day in UTC"); a datetime without an offset is invalid;
   ``status``, when present, is one of OKF's ``draft`` / ``stable`` /
   ``deprecated``; ``verified`` is a list of ``{by, at}`` entries, or one such
   mapping, which OKF says to read as a one-element list; a ``superseded_by``
@@ -52,7 +52,7 @@ import yaml
 DEFAULT_ROOT = Path("docs/design/reference")
 SKIPPED_NAMES = frozenset({"README.md", "index.md", "log.md"})
 REFERENCE_TYPE = "Reference"
-OKF_VERSION = "0.2"
+OKF_VERSION = "0.3"
 REQUIRED_KEYS: tuple[str, ...] = (
     "type",
     "title",
@@ -77,8 +77,17 @@ _PIN_RE = re.compile(
     r"^(?P<file>tests/[^:\s]+\.py)::(?P<name>(?:Test[A-Za-z0-9_]*::)*test[A-Za-z0-9_]*)$"
 )
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
-# OKF actor convention: `human:<id>`, `process:<id>`, or `<producer>/<version>`.
-_ACTOR_RE = re.compile(r"^(?:human:\S+|process:\S+|[^\s/]+/[^\s/]+)$")
+# OKF 0.3 §7: an actor is `<scheme>:<id>` with an opaque id, or
+# `<producer>/<version>`; it defines no grammar for either part, so any
+# string with a `:` or `/` is one (#2430, as the server reads it since #2407).
+_ACTOR_SEPARATORS = (":", "/")
+
+
+def _is_actor(by: str) -> bool:
+    """Whether *by* has either OKF actor form."""
+    return any(separator in by for separator in _ACTOR_SEPARATORS)
+
+
 # The date is stripped where it is read: a trailing `\s*` after a lazy capture
 # backtracks quadratically on a long run of spaces.
 _LOG_HEADING_RE = re.compile(r"^## (?P<date>.*)$", re.MULTILINE)
@@ -117,11 +126,31 @@ class Reference:
 
     @property
     def trust_tier(self) -> str:
-        """OKF trust tier derived from ``verified``: unverified, machine-confirmed, human-reviewed."""
-        entries = _verified_entries(self.meta)
-        if any(str(e.get("by", "")).startswith("human:") for e in entries):
+        """OKF 0.3 §5.3 trust tier: unverified, machine-confirmed, human-reviewed.
+
+        Only current events count: an ``at`` equal to or later than
+        ``generated.at``, or any event when ``generated`` is absent. When
+        ``generated`` is present without a usable ``at``, no event is current,
+        as the server reads it (#2409, #2430).
+        """
+        entries = [
+            e
+            for e in _verified_entries(self.meta)
+            if _is_actor(str(e.get("by") or "")) and _is_current(self.meta, e)
+        ]
+        if any(str(e["by"]).startswith("human:") for e in entries):
             return "human-reviewed"
         return "machine-confirmed" if entries else "unverified"
+
+
+def _is_current(meta: dict[str, Any], entry: dict[str, Any]) -> bool:
+    """Whether a ``verified`` event is current under OKF 0.3 §5.3."""
+    generated = meta.get("generated")
+    if generated is None or generated in ("", []):
+        return True
+    since = _as_instant(generated.get("at")) if isinstance(generated, dict) else None
+    at = _as_instant(entry.get("at"))
+    return since is not None and at is not None and at >= since
 
 
 def parse_reference(path: Path, text: str) -> Reference:
@@ -147,7 +176,14 @@ def parse_reference(path: Path, text: str) -> Reference:
 # the basic (``20270306``) and week (``2027-W10-6``) ISO spellings from Python
 # 3.11 on, which a date-only consumer may not, so the text is checked first.
 _DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_DAY_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:$|[T ])")
+# RFC 3339 §5.6 ``date-time``, the only other form OKF 0.3 §5 admits
+# (#2428); ``markdown_vault_mcp.okf`` reads the same grammar, and
+# ``tests/test_okf_rfc3339.py`` holds the two to it
+# (``docs/design/reference/rfc3339-timestamps.md``).
+_DATE_TIME_RE = re.compile(
+    r"(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})"
+    r"(?:\.(\d+))?(?:([Zz])|([+-])(\d{2}):(\d{2}))"
+)
 
 
 def _as_day(value: object) -> dt.date | None:
@@ -164,49 +200,54 @@ def _as_day(value: object) -> dt.date | None:
     return None
 
 
-def _instant_from_text(text: str) -> dt.datetime | None:
-    """The string half of :func:`_as_instant`: ``YYYY-MM-DD`` or an offset datetime."""
-    if not _DAY_PREFIX_RE.match(text):
+def _date_time_from_text(text: str) -> dt.datetime | None:
+    """An RFC 3339 ``date-time`` string as an aware instant, else ``None``.
+
+    A ``time-second`` of 60 (a leap second) names the next second; fraction
+    digits past microseconds are dropped.
+    """
+    match = _DATE_TIME_RE.fullmatch(text)
+    if match is None:
         return None
+    year, month, day, hour, minute, second = (int(g) for g in match.groups()[:6])
+    fraction, zulu, sign, off_hour, off_minute = match.groups()[6:]
+    if second > 60 or int(off_hour or 0) > 23 or int(off_minute or 0) > 59:
+        return None
+    micro = int((fraction or "0")[:6].ljust(6, "0"))
+    offset = dt.timedelta(hours=int(off_hour or 0), minutes=int(off_minute or 0))
+    zone = dt.UTC if zulu else dt.timezone(offset if sign == "+" else -offset)
     try:
-        if _DAY_RE.match(text):
-            day = dt.date.fromisoformat(text)
-            return dt.datetime.combine(day, dt.time.min, tzinfo=dt.UTC)
-        parsed = dt.datetime.fromisoformat(text)
+        base = dt.datetime(year, month, day, hour, minute, min(second, 59), micro, zone)
     except ValueError:
         return None
-    return parsed if parsed.tzinfo is not None else None
+    return base + dt.timedelta(seconds=1) if second == 60 else base
+
+
+def _instant_from_text(text: str) -> dt.datetime | None:
+    """The string half of :func:`_as_instant`: ``YYYY-MM-DD`` or a ``date-time``."""
+    if _DAY_RE.match(text):
+        try:
+            day = dt.date.fromisoformat(text)
+        except ValueError:
+            return None
+        return dt.datetime.combine(day, dt.time.min, tzinfo=dt.UTC)
+    return _date_time_from_text(text)
 
 
 def _as_instant(value: object) -> dt.datetime | None:
-    """``stale_after`` as an aware instant, or ``None`` when it is not one.
+    """An OKF 0.3 §5 timestamp as an aware instant, or ``None`` when it is not one.
 
-    Accepts a calendar date (midnight UTC) or an ISO 8601 datetime that
-    carries an explicit offset, as YAML's own datetime or as a string. A
-    datetime without an offset is rejected: an instant compared against
-    "now" needs a zone, and OKF v0.2 requires the offset to be explicit.
+    Accepts a calendar date (midnight UTC) or a datetime with an explicit
+    offset: YAML's own datetime, or a string in the RFC 3339 ``date-time``
+    form (#2428). A
+    datetime without an offset is rejected: OKF 0.3 says it "stays invalid"
+    (§13.2). Used for ``stale_after``, ``generated.at`` and ``verified[].at``.
     """
     if isinstance(value, dt.datetime):
         return value if value.tzinfo is not None else None
     if isinstance(value, dt.date):
         return dt.datetime.combine(value, dt.time.min, tzinfo=dt.UTC)
     return _instant_from_text(value) if isinstance(value, str) else None
-
-
-def _as_date(value: object) -> dt.date | None:
-    """A calendar date or a datetime whose date part is spelt ``YYYY-MM-DD``."""
-    if isinstance(value, dt.datetime):
-        return value.date()
-    if isinstance(value, dt.date):
-        return value
-    if isinstance(value, str) and _DAY_PREFIX_RE.match(value):
-        for parse in (dt.date.fromisoformat, dt.datetime.fromisoformat):
-            try:
-                parsed = parse(value)
-            except ValueError:
-                continue
-            return parsed.date() if isinstance(parsed, dt.datetime) else parsed
-    return None
 
 
 def _verified_list(meta: dict[str, Any]) -> list[Any] | None:
@@ -253,14 +294,17 @@ def _check_actor_entry(label: str, entry: object) -> list[str]:
     if not isinstance(entry, dict):
         return [f"`{label}` must be a mapping with `by` and `at`"]
     problems: list[str] = []
-    by = str(entry.get("by") or "").strip()
-    if not _ACTOR_RE.match(by):
+    by = str(entry.get("by") or "")
+    if not _is_actor(by):
         problems.append(
             f"`{label}.by` must follow the OKF actor convention "
-            f"(human:<id>, process:<id> or <producer>/<version>), got {by!r}"
+            f"(<scheme>:<id> or <producer>/<version>), got {by!r}"
         )
-    if _as_date(entry.get("at")) is None:
-        problems.append(f"`{label}.at` must be an ISO date or datetime")
+    if _as_instant(entry.get("at")) is None:
+        problems.append(
+            f"`{label}.at` must be an ISO 8601 datetime with an explicit offset "
+            f"or a calendar date (YYYY-MM-DD), got {entry.get('at')!r}"
+        )
     return problems
 
 

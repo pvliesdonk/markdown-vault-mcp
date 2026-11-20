@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastmcp_pvl_core import TransferConfig
 
 from markdown_vault_mcp.config import (
     ProjectConfig,
@@ -19,6 +18,7 @@ from markdown_vault_mcp.config_sections import (
     GitConfig,
     IndexingConfig,
     SearchConfig,
+    TransferConfig,
 )
 from markdown_vault_mcp.config_sections._assembly import (
     DEFAULT_SOURCE_DIR,
@@ -372,7 +372,7 @@ class TestVaultAssembly:
         # exclusion is derived inside Vault.__init__, not here.
         assert settings.exclude_patterns == (".obsidian/**",)
         assert config.source_dir == Path("/tmp/vault")
-        assert settings.conventions_file == "_conventions.md"
+        assert settings.conventions_file == ".conventions.md"
 
     def test_conventions_file_disabled_passes_none(self, tmp_path: Path) -> None:
         config = ProjectConfig(
@@ -1027,9 +1027,9 @@ class TestLoadConfigServerIdentityFields:
     def test_instructions_env_never_reaches_project_config(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """``INSTRUCTIONS`` is pvl-core's to read, not this config's.
+        """``INSTRUCTIONS`` is the instructions builder's to read, not this config's.
 
-        pvl-core 5 composes instructions from builder snippets and reads both
+        ``_instructions_builder`` composes instructions from snippets and reads both
         ``INSTRUCTIONS`` (legacy full replacement) and ``INSTRUCTIONS_EXTRA``
         inside ``finalize_instructions``. A ``ProjectConfig.instructions``
         field would be a second, silently-diverging reader of the same var,
@@ -1299,7 +1299,7 @@ class TestServerConfigComposition:
     """The composed ServerConfig field on ProjectConfig."""
 
     def test_server_field_default_is_empty_serverconfig(self) -> None:
-        from fastmcp_pvl_core import ServerConfig
+        from markdown_vault_mcp.config_sections.server import ServerConfig
 
         config = ProjectConfig(source_dir=Path("/tmp/v"))
         assert isinstance(config.server, ServerConfig)
@@ -1369,7 +1369,7 @@ class TestServerConfigComposition:
 
 
 def test_domain_env_suffixes_sees_decomposed_reads() -> None:
-    """pvl-core's drift-gate scanner sees MVM's decomposed config surface.
+    """The drift-gate scanner (``_config_surface``) sees MVM's decomposed config surface.
 
     Guards the #767 convergence: a top-level scalar read (now via un-aliased
     ``env()``) plus reads sampled from four representative ``config_sections/``
@@ -1377,7 +1377,7 @@ def test_domain_env_suffixes_sees_decomposed_reads() -> None:
     ``env`` in ``config.py`` or breaking the sub-config recursion would silently
     drop these from the config-wizard drift gate's coverage check.
     """
-    from fastmcp_pvl_core import domain_env_suffixes
+    from markdown_vault_mcp._config_surface import domain_env_suffixes
 
     suffixes = domain_env_suffixes(ProjectConfig)
     assert {
@@ -1591,6 +1591,7 @@ class TestIndexingConfigFromEnv:
             "EMBEDDINGS_PATH",
             "INDEXED_FIELDS",
             "REQUIRED_FIELDS",
+            "INDEX_EXCLUDE",
             "EXCLUDE",
         ):
             monkeypatch.delenv(f"MARKDOWN_VAULT_MCP_{k}", raising=False)
@@ -1605,7 +1606,7 @@ class TestIndexingConfigFromEnv:
 
     def test_list_fields_parsed(self, monkeypatch):
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEXED_FIELDS", "a, b, c")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_EXCLUDE", ".obsidian/**")
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEX_EXCLUDE", ".obsidian/**")
         cfg = ProjectConfig.from_env().indexing
         assert cfg.indexed_frontmatter_fields == ("a", "b", "c")
         assert cfg.exclude_patterns == (".obsidian/**",)
@@ -2011,7 +2012,7 @@ class TestContentConfigFromEnv:
     def test_conventions_file_default(self, monkeypatch):
         monkeypatch.delenv("MARKDOWN_VAULT_MCP_CONVENTIONS_FILE", raising=False)
         cfg = ProjectConfig.from_env().content
-        assert cfg.conventions_file == "_conventions.md"
+        assert cfg.conventions_file == ".conventions.md"
 
     def test_conventions_file_custom(self, monkeypatch):
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_CONVENTIONS_FILE", "AGENTS.md")
@@ -2029,7 +2030,7 @@ class TestContentConfigFromEnv:
         # falls back to the default rather than disabling.
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_CONVENTIONS_FILE", "")
         cfg = ProjectConfig.from_env().content
-        assert cfg.conventions_file == "_conventions.md"
+        assert cfg.conventions_file == ".conventions.md"
 
     @pytest.mark.parametrize(
         "bad",

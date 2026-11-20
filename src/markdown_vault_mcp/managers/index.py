@@ -16,10 +16,12 @@ import logging
 import sqlite3
 import time
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import yaml
 
+from markdown_vault_mcp._path_policy import is_canonical_vault_path, real_vault_path
 from markdown_vault_mcp.embed_text import EmbedTextBuilder
 from markdown_vault_mcp.fts_index import (
     INDEX_SEMANTICS_VERSION,
@@ -54,13 +56,14 @@ from markdown_vault_mcp.utils import (
     is_path_excluded,
 )
 from markdown_vault_mcp.utils.fs import (
+    closed_by,
     could_be_regular_file,
     is_regular_file,
     iter_markdown_files,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Collection, Sequence
     from pathlib import Path
 
     from markdown_vault_mcp.interfaces import EmbeddingStore, KeywordGraphIndex
@@ -70,6 +73,12 @@ if TYPE_CHECKING:
     from markdown_vault_mcp.tracker import ChangeTracker
 
 logger = logging.getLogger(__name__)
+
+
+def _utc_now() -> datetime:
+    """Return the current time in UTC; a seam for tests."""
+    return datetime.now(UTC)
+
 
 # Wall-clock gap between mid-pass ``state.json`` snapshots during a reindex.
 # Without them an interrupted pass — a short-lived MCP client exiting while
@@ -206,6 +215,8 @@ class IndexManager:
         self._embed_builder = embed_text_builder or EmbedTextBuilder()
         # Whether the last pass found an empty vault folder (#1791).
         self._vault_root_empty = False
+        # When skip status first fell behind the index, until a scan (#2616).
+        self._skip_status_stale_since: str | None = None
         # Composed vector-lifecycle collaborator (#1157). The shared path
         # helpers are injected as callables (per the #736 precedent) so the
         # exclusion and discovery semantics stay defined here.
@@ -216,7 +227,7 @@ class IndexManager:
             embedding_provider=embedding_provider,
             embed_text_builder=self._embed_builder,
             embedding_batch_size=embedding_batch_size,
-            is_path_excluded=self._is_path_excluded,
+            is_path_excluded=self._is_vector_excluded,
             vector_slot=vector_slot,
             scratch_dir=scratch_dir,
         )
@@ -259,6 +270,27 @@ class IndexManager:
             ``self._exclude_patterns``.
         """
         return is_path_excluded(path, self._exclude_patterns)
+
+    def _is_vector_excluded(self, path: str) -> bool:
+        """Whether a path's vectors go once it has no keyword rows.
+
+        An excluded path, or one whose real location the server does not
+        serve: a link into a closed folder, whose file is still there
+        (#2602). The vector reconciler asks only about paths with no keyword
+        rows.
+
+        Args:
+            path: Relative POSIX path string.
+
+        Returns:
+            ``True`` when the vectors of *path* are to be removed.
+        """
+        return self._is_path_excluded(path) or self._closed_by_location(path)
+
+    def _closed_by_location(self, path: str) -> bool:
+        """Whether *path*'s real location is one the server does not serve."""
+        real = real_vault_path(self._source_dir, path)
+        return real is not None and closed_by(real, self._exclude_patterns)
 
     def _discover_indexable_candidates(
         self, *, on_walk_error: Callable[[OSError], None] | None = None
@@ -407,6 +439,24 @@ class IndexManager:
         """
         return self._vault_root_empty
 
+    @property
+    def skip_status_stale_since(self) -> str | None:
+        """When :meth:`skipped_files` stopped being current, or ``None`` while it is (#2616).
+
+        A UTC ISO 8601 timestamp, set by the first incremental refresh that
+        could not read or save the tracker's skip status, or the first build
+        or reindex that could not save tracker state (#2617), kept by later
+        failures and cleared once a build or reindex that read every folder
+        has saved tracker state.
+        Held in memory only: a restart starts it at ``None``.
+        """
+        return self._skip_status_stale_since
+
+    def _mark_skip_status_stale(self) -> None:
+        """Record that skip status fell behind, keeping the first time it did."""
+        if self._skip_status_stale_since is None:
+            self._skip_status_stale_since = _utc_now().isoformat(timespec="seconds")
+
     def _refuse_empty_root(self) -> bool:
         """Whether this pass must change nothing because the vault folder is empty.
 
@@ -432,6 +482,53 @@ class IndexManager:
         )
         return True
 
+    def _save_scan_state(
+        self,
+        scan: str,
+        notes: list[ParsedNote],
+        *,
+        skipped: dict[str, str],
+        skip_reasons: dict[str, dict[str, str]],
+        walk_complete: bool,
+    ) -> bool:
+        """Save a completed scan's tracker state; a failed save keeps the scan (#2617).
+
+        The index the scan built stays live either way. An ``OSError`` from
+        the state file (disk full, permissions, a read-only filesystem) is
+        logged at WARNING and marks skip status stale, so
+        :meth:`skipped_files` keeps the last saved registry and the next
+        scan compares the vault against the last saved baseline. Any other
+        exception propagates.
+
+        Args:
+            scan: ``"build_index"`` or ``"reindex"``, for the log record.
+            notes: The notes forming the new indexed state.
+            skipped: The skipped paths this scan recorded.
+            skip_reasons: The surfaced skip reasons this scan recorded.
+            walk_complete: Whether the walk read every folder; only then does
+                a successful save bring skip status current.
+
+        Returns:
+            Whether the state was saved; tombstones follow the registry only
+            when it was.
+        """
+        try:
+            self._tracker.update_state(
+                notes, skipped=skipped, skip_reasons=skip_reasons
+            )
+        except OSError as exc:
+            logger.warning(
+                "tracker_state_save_failed scan=%s err=%s outcome=status_not_updated",
+                scan,
+                exc,
+            )
+            self._mark_skip_status_stale()
+            return False
+        # A folder the walk could not read keeps its old skip entries.
+        if walk_complete:
+            self._skip_status_stale_since = None
+        return True
+
     def _sync_tombstones(self) -> list[str]:
         """Drop tombstone rows whose skip left the tracker registry (#1129).
 
@@ -440,8 +537,9 @@ class IndexManager:
         file that is deleted from disk (or newly excluded) leaves the
         registry silently on the next scan — it was never indexed, so no
         ``deleted`` event fires — and its tombstone must not linger as a
-        phantom candidate. Called after ``update_state`` so the re-read
-        registry reflects this pass.
+        phantom candidate. Called only after ``update_state`` saved, so the
+        re-read registry reflects this pass; against an unsaved one it would
+        drop the tombstones the pass just wrote (#2617).
 
         Returns:
             The dropped paths: their notes were deleted, renamed away or
@@ -581,6 +679,44 @@ class IndexManager:
             if (keep_paths is None or row["path"] not in keep_paths)
             and self._is_path_excluded(row["path"])
         ]
+        return self._purge_paths(stale_paths, vectors)
+
+    def _purge_non_canonical(
+        self, vectors: EmbeddingStore | None
+    ) -> tuple[int, EmbeddingStore | None]:
+        """Delete rows stored under a spelling no client can send any more (#2605).
+
+        An earlier release indexed a client's write under the path as sent,
+        so ``sub/../z.md`` held a row of its own beside the scan's ``z.md``.
+        Such a row never enters tracker state, so no change detection ever
+        reports it deleted; this pass is what removes it, with its vectors.
+
+        Args:
+            vectors: The currently-loaded vector index handle, or ``None``.
+
+        Returns:
+            Tuple ``(purged_count, vectors)``, as :meth:`_purge_stale_excluded`.
+        """
+        stale_paths = [
+            row["path"]
+            for row in self._build_state_rows()
+            if not is_canonical_vault_path(row["path"])
+        ]
+        return self._purge_paths(stale_paths, vectors)
+
+    def _purge_paths(
+        self, stale_paths: list[str], vectors: EmbeddingStore | None
+    ) -> tuple[int, EmbeddingStore | None]:
+        """Delete *stale_paths* from the index and the vector store.
+
+        Args:
+            stale_paths: Indexed paths to remove.
+            vectors: The currently-loaded vector index handle, or ``None``.
+
+        Returns:
+            Tuple ``(purged_count, vectors)``; *vectors* may have been
+            lazily loaded, so callers must adopt the returned handle.
+        """
         if stale_paths and vectors is None:
             # Opened if need be; None for a store never built, one of another
             # model (#1778) or while an import defers vectors (#1505).
@@ -657,6 +793,9 @@ class IndexManager:
         so a note deleted since the last build leaves the index (#1965).
         A note that fails to index keeps an empty tracker hash so the next
         reindex retries it, even if its file has not changed (#1982).
+        A tracker state file that cannot be saved does not fail the build:
+        the index it built stays, the failure is logged and skip status is
+        marked stale (#2617).
         Whether a build runs at all is the coordinator's warm-restart check.
 
         Note: the caller is responsible for setting any ``_index_built``
@@ -731,13 +870,17 @@ class IndexManager:
         # Resolve vault-wide wikilinks now that all documents are indexed.
         self._fts.resolve_vault_wikilinks()
 
-        # Record skipped files (excluded, missing frontmatter, unparseable)
-        # in tracker state too, so the first reindex() — including the boot
+        # Record the surfaced skips (missing frontmatter, unparseable) in
+        # tracker state too, so the first reindex() — including the boot
         # reconciliation pass after a cold build (#665) — does not re-report
         # them as added and re-log every skip.
         skipped_state: dict[str, str] = {}
         for abs_path, rel_str in candidates:
-            if rel_str in indexed_paths:
+            # A candidate that produced neither a note nor a surfaced skip
+            # failed to read, possibly transiently: it stays unrecorded, as
+            # parse_note_categorized requires, so the next scan parses it
+            # (#2604).
+            if rel_str in indexed_paths or rel_str not in skip_files:
                 continue
             # A failed hash is possibly transient — left unrecorded so the
             # next scan retries the file (#802; see _record_skip_hash).
@@ -746,13 +889,13 @@ class IndexManager:
                 rel_str,
                 abs_path,
                 event="build_index",
-                surfaced=rel_str in skip_reasons,
+                surfaced=True,
             )
             # Surfaced skips are also recorded as FTS tombstone rows (#1129),
             # reusing the hash just computed so both records cover the same
             # bytes. A transient (unrecorded) hash tombstones nothing —
             # tracker and tombstone stay in lockstep.
-            if recorded and rel_str in skip_files:
+            if recorded:
                 self._tombstone_skip(
                     skip_files[rel_str],
                     abs_path,
@@ -762,12 +905,14 @@ class IndexManager:
         # Update tracker state so reindex() knows the baseline. Kept rows go in
         # with an empty hash, so the first scan that reads them re-parses them.
         skipped_state.update(dict.fromkeys(kept.skip_reasons, ""))
-        self._tracker.update_state(
+        if self._save_scan_state(
+            "build_index",
             [*kept.notes, *notes],
             skipped=skipped_state,
             skip_reasons={**kept.skip_reasons, **skip_reasons},
-        )
-        self._sync_tombstones()
+            walk_complete=not walk_errors,
+        ):
+            self._sync_tombstones()
 
         if errored:
             logger.warning(
@@ -817,7 +962,13 @@ class IndexManager:
         which files have been added, modified, or deleted since the last
         scan.  Only changed files are re-parsed and re-indexed.  Files
         matching ``exclude_patterns`` are skipped, and any previously indexed
-        documents that now match the patterns are purged.
+        documents that now match the patterns are purged, as are rows an
+        earlier release stored under a non-canonical spelling (#2605).
+        A tracker state file that cannot be saved does not fail the pass:
+        its index changes stay, the failure is logged, skip status is marked
+        stale, and the next pass compares the vault against the last saved
+        state (a mid-pass checkpoint, if one was saved), so it repeats the
+        changes that state does not record (#2617).
 
         Thread-safety: this method runs on the single-owner
         :class:`~markdown_vault_mcp.indexing.IndexWriter` thread (#559), so
@@ -860,7 +1011,14 @@ class IndexManager:
         # Corpus size before this purge pass, for the optimize threshold.
         docs_before_purge = self._fts.count_documents()
 
-        deleted_purged = 0
+        # A row stored under a link into a closed folder (#2602) is reported
+        # deleted once the walk skips the link, but its file is still there,
+        # so the vector reconciler would keep its vectors; purge it with them.
+        closed, vectors = self._purge_paths(
+            [path for path in changes.deleted if self._closed_by_location(path)],
+            vectors,
+        )
+        deleted_purged = closed
         for path in changes.deleted:
             deleted_purged += self._fts.delete_by_path(path)
         if vectors is not None and changes.deleted:
@@ -876,12 +1034,16 @@ class IndexManager:
                 "reindex_purged_stale_excluded count=%d",
                 stale_excluded,
             )
+        non_canonical, vectors = self._purge_non_canonical(vectors)
+        if non_canonical:
+            logger.info("reindex_purged_non_canonical count=%d", non_canonical)
+        stale_purged = stale_excluded + non_canonical
 
         # A bulk purge leaves dead FTS5 segments behind; merge them away
         # when this pass crossed the optimize threshold (issue #255
         # follow-up: the exclusion upgrade path can purge most of the
         # corpus at boot and bloat the index file with dead segments).
-        if should_optimize(deleted_purged + stale_excluded, docs_before_purge):
+        if should_optimize(deleted_purged + stale_purged, docs_before_purge):
             self._fts.optimize()
 
         def _checkpoint() -> None:
@@ -914,9 +1076,10 @@ class IndexManager:
         # whole index to disk every run is pure churn — particularly under a
         # file watcher that may fire reindex repeatedly (#720). ``stale_excluded``
         # must be included: purging excluded docs removes their vectors
-        # above, mutating the in-memory index even when the file diff is empty.
+        # above, mutating the in-memory index even when the file diff is empty,
+        # and so must the non-canonical rows purged with them (#2605).
         vector_index_changed = bool(
-            indexed_added or indexed_modified or changes.deleted or stale_excluded
+            indexed_added or indexed_modified or changes.deleted or stale_purged
         )
         if vectors is not None and vector_index_changed:
             vectors.checkpoint()
@@ -925,11 +1088,14 @@ class IndexManager:
         self._fts.resolve_vault_wikilinks()
 
         # Rebuild tracker state from current FTS index contents.
-        state_notes = self._state_notes_from_index()
-        self._tracker.update_state(
-            state_notes, skipped=newly_skipped, skip_reasons=newly_skip_reasons
+        saved = self._save_scan_state(
+            "reindex",
+            self._state_notes_from_index(),
+            skipped=newly_skipped,
+            skip_reasons=newly_skip_reasons,
+            walk_complete=changes.walk_complete,
         )
-        dropped = self._sync_tombstones()
+        dropped = self._sync_tombstones() if saved else []
         if vectors is not None and dropped:
             # A tombstone kept its note's vectors (#1505); with the note gone
             # they go too, now rather than at the next full converge.
@@ -1203,7 +1369,10 @@ class IndexManager:
         A ``yaml.YAMLError`` additionally replaces the note's stale row with
         a ``parse_error`` tombstone, and a note missing required frontmatter
         is tombstoned rather than deleted, so FTS absence keeps meaning
-        "not a candidate" (#1129).
+        "not a candidate" (#1129). Successful refreshes update skip status (#1606);
+        a tracker state file that cannot be read or saved leaves that status
+        unchanged, logs a WARNING and marks it stale, without failing the
+        refresh or holding back *on_refreshed* (#2616).
         When the parse failure stems from the file disappearing between
         the existence check and ``parse_note()``, the stale FTS row
         is deleted so keyword/hybrid search results stay consistent with
@@ -1228,10 +1397,11 @@ class IndexManager:
         if not paths:
             return
         try:
+            known_skips = self._skip_status_snapshot()
             first_error: Exception | None = None
             for path in paths:
                 try:
-                    self._process_dirty_path(path)
+                    self._process_dirty_path(path, known_skips=known_skips)
                     if on_refreshed is not None:
                         on_refreshed(path)
                 except (OSError, UnicodeDecodeError, ValueError) as exc:
@@ -1253,7 +1423,67 @@ class IndexManager:
             # otherwise a later mutation could trust an incomplete refresh.
             self._fts.resolve_vault_wikilinks()
 
-    def _process_dirty_path(self, path: str) -> None:
+    def _skip_status_snapshot(self) -> set[str] | None:
+        """Read the batch's skip membership, or ``None`` when it is unreadable.
+
+        Skip status is bookkeeping: an unreadable, malformed or
+        unsupported-version state file must not stop the FTS refresh (#1606).
+        The batch then leaves the registry alone and marks it stale
+        (:attr:`skip_status_stale_since`) until the next full scan rewrites it.
+
+        Returns:
+            The paths with a recorded skip, or ``None`` to skip status updates.
+        """
+        try:
+            return self._tracker.skipped_paths()
+        except (OSError, ValueError) as exc:
+            logger.warning(
+                "skip_status_read_failed err=%s outcome=status_not_updated",
+                exc,
+            )
+            self._mark_skip_status_stale()
+            return None
+
+    def _update_skip_status(
+        self,
+        path: str,
+        known_skips: set[str] | None,
+        skip: SkippedFile | None = None,
+        content_hash: str | None = None,
+    ) -> None:
+        """Record or clear *path*'s skip unless the batch snapshot failed.
+
+        Like a failed snapshot read, a failed read or save of the state file
+        here never fails the refresh (#2616): it is logged at WARNING, the
+        status is marked stale, and the next full scan records the path.
+
+        Args:
+            path: Vault-relative path just refreshed in FTS.
+            known_skips: The batch snapshot, ``None`` when status is unavailable.
+            skip: The recorded skip, or ``None`` to clear the path's entry.
+            content_hash: Tracker hash for a recorded skip.
+        """
+        if known_skips is None:
+            return
+        reason = (
+            None if skip is None else {"category": skip.category, "detail": skip.detail}
+        )
+        try:
+            self._tracker.update_skip(
+                path,
+                content_hash=content_hash,
+                reason=reason,
+                known_skips=known_skips,
+            )
+        except (OSError, ValueError) as exc:
+            logger.warning(
+                "skip_status_update_failed path=%s err=%s outcome=status_not_updated",
+                path,
+                exc,
+            )
+            self._mark_skip_status_stale()
+
+    def _process_dirty_path(self, path: str, *, known_skips: set[str] | None) -> None:
         """Refresh one row, propagating any failure that leaves it stale."""
         abs_path = self._source_dir / path
         try:
@@ -1265,7 +1495,9 @@ class IndexManager:
                 # never indexed and purges stale rows left from
                 # before the exclusion existed.
                 self._fts.delete_by_path(path)
+                self._update_skip_status(path, known_skips)
                 return
+            path = abs_path.relative_to(self._source_dir).as_posix()
             if is_regular_file(abs_path) and is_note(path):
                 note = parse_note(
                     abs_path,
@@ -1286,22 +1518,27 @@ class IndexManager:
                     # indistinguishable from a deletion. The parsed
                     # note's own hash/mtime cover the exact bytes
                     # that were evaluated (#888 pattern).
+                    skip = SkippedFile(
+                        path=path,
+                        category="missing_frontmatter",
+                        detail=f"missing: {missing}",
+                    )
                     self._fts.upsert_tombstone(
-                        SkippedFile(
-                            path=path,
-                            category="missing_frontmatter",
-                            detail=f"missing: {missing}",
-                        ),
+                        skip,
                         content_hash=note.content_hash,
                         modified_at=note.modified_at,
+                    )
+                    self._update_skip_status(
+                        path, known_skips, skip, content_hash=note.content_hash
                     )
                     return
                 self._fts.upsert_note(note)
             else:
                 self._fts.delete_by_path(path)
+            self._update_skip_status(path, known_skips)
         except (OSError, UnicodeDecodeError, ValueError) as exc:
             logger.warning(
-                "dirty_path_read_failed path=%s err=%s",
+                "dirty_path_refresh_failed path=%s err=%s",
                 path,
                 exc,
             )
@@ -1314,6 +1551,7 @@ class IndexManager:
                 vanished = False
             if vanished:
                 self._fts.delete_by_path(path)
+                self._update_skip_status(path, known_skips)
                 return
             raise
         except yaml.YAMLError as exc:
@@ -1326,14 +1564,20 @@ class IndexManager:
             # note edited into unparseable frontmatter must stop
             # serving its last-good content. A transient read failure
             # must propagate so the writer retains its dirty snapshot.
+            skip = SkippedFile(path=path, category="parse_error", detail=str(exc))
             self._tombstone_skip(
-                SkippedFile(path=path, category="parse_error", detail=str(exc)),
+                skip,
                 abs_path,
                 retry_on_error=True,
             )
+            # The failed parse did not return its bytes. A later hash can
+            # describe a concurrent repair; keep the existing retry marker.
+            self._update_skip_status(path, known_skips, skip, content_hash="")
             return
 
-    def flush_dirty_embeddings(self, paths: set[str]) -> None:
+    def flush_dirty_embeddings(
+        self, paths: set[str], *, retrying: Collection[str] = ()
+    ) -> None:
         """Reconcile each path's vectors with its keyword rows and checkpoint once.
 
         Called only by the IndexWriter's ``FlushDirtyEmbeddings`` runner.
@@ -1343,5 +1587,6 @@ class IndexManager:
 
         Args:
             paths: Paths to re-embed (relative to source_dir).
+            retrying: The paths among *paths* an earlier pass failed for.
         """
-        self._embeddings.flush_dirty_embeddings(paths)
+        self._embeddings.flush_dirty_embeddings(paths, retrying=retrying)

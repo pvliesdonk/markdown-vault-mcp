@@ -531,7 +531,7 @@ def test_a_newly_excluded_note_does_not_open_the_destination_early(
         runner.invoke(app, ["admin", "index"]).exit_code == 0
     )  # sqlite holds rows too
     (env / "vault" / "alpha.md").write_text(NOTES["alpha.md"] + "\nEdited.\n")
-    monkeypatch.setenv(f"{_ENV_PREFIX}_EXCLUDE", "sub/*")
+    monkeypatch.setenv(f"{_ENV_PREFIX}_INDEX_EXCLUDE", "sub/*")
     monkeypatch.setattr(_Counting, "texts", [])
     empty = env / "empty" / "emb"
     sqlite_file = env / "index-db-embeddings.sqlite3"

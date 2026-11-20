@@ -1,7 +1,8 @@
-"""Tests for VaultTransferSink — the domain hook behind pvl-core's transfer (#979).
+"""Tests for VaultTransferSink — the domain hook behind the transfer routes (#979).
 
-The sink is the only piece markdown-vault-mcp owns now that the capability-link
-route, token store, and generic tools live in ``fastmcp_pvl_core``. These tests
+The sink is the vault-specific piece; the capability-link route, token store,
+and generic tools live in ``_transfer_routes``, ``_transfer_store`` and
+``_transfer_links``. These tests
 exercise ``validate`` / ``read`` / ``write`` directly against a writable vault,
 covering the note/attachment split, path validation, and the failure paths the
 old in-memory subsystem's tests covered.
@@ -17,15 +18,16 @@ from typing import TYPE_CHECKING
 
 import pytest
 from fastmcp.exceptions import ToolError
-from fastmcp_pvl_core import (
+
+from markdown_vault_mcp._transfer_contract import (
     TransferResourceGoneError,
     TransferSinkError,
     TransferUnavailableError,
 )
-
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
+from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.vault import Vault
 from tests.conftest import wait_for_writer_drain
 
@@ -96,7 +98,7 @@ async def test_validate_download_missing_note_raises(sink: VaultTransferSink) ->
 
 async def test_validate_download_traversal_raises(sink: VaultTransferSink) -> None:
     with _rejected(r"traversal|escape|outside|Invalid"):
-        await sink.validate("../secret.png", "download")
+        await sink.validate("/secret.png", "download")
 
 
 async def test_validate_download_missing_attachment_raises(
@@ -167,7 +169,7 @@ async def test_upload_overwrites_with_operator_opt_out(
 
 async def test_validate_upload_traversal_raises(sink: VaultTransferSink) -> None:
     with _rejected(r"traversal|escape|outside|Invalid"):
-        await sink.validate("../evil.png", "upload")
+        await sink.validate("/evil.png", "upload")
 
 
 async def test_validate_upload_bad_extension_raises(sink: VaultTransferSink) -> None:
@@ -198,10 +200,16 @@ async def test_read_note_serves_raw_content(sink: VaultTransferSink) -> None:
     assert result.filename == "note.md"
 
 
-async def test_read_attachment_serves_bytes(sink: VaultTransferSink) -> None:
+async def test_read_attachment_serves_bytes(
+    sink: VaultTransferSink, vault: Vault, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(_path: str) -> None:
+        raise AssertionError("encoded read used")
+
+    monkeypatch.setattr(vault.reader, "read_attachment", fail)
     result = await sink.read("pic.png")
     assert result.body == _PNG
-    assert "png" in result.media_type
+    assert result.media_type == "image/png"
     assert result.filename == "pic.png"
 
 
@@ -285,24 +293,22 @@ async def test_write_note_invalid_utf8_is_415(
 
 
 async def test_write_note_refused_by_vault_is_422(
-    config: ProjectConfig, source_dir: Path
+    sink: VaultTransferSink,
+    vault: Vault,
+    source_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    (source_dir / "index.md").write_text(
-        "---\nokf_version: '0.2'\n---\n# Bundle\n", encoding="utf-8"
-    )
-    config = replace(config, okf_mode="on", okf_write=True)
-    vault = Vault(
-        source_dir=config.source_dir,
-        settings=VaultSettings.from_project_config(config),
-    )
-    try:
-        sink = VaultTransferSink(config, vault_provider=lambda: vault)
-        with pytest.raises(TransferSinkError) as exc:
-            await sink.write("broken.md", b"---\ntitle: [unclosed\n---\n# x\n")
-        assert exc.value.status_code == 422
-        assert not (source_dir / "broken.md").exists()
-    finally:
-        vault.close()
+    # A body the vault refuses as the uploader's own fault is 422, not 500
+    # (#1696). Which refusal does not matter here, so the vault's is stubbed.
+    def _refuse(path: str, _content: str) -> None:
+        raise InvalidRequestError(f"refused {path}")
+
+    monkeypatch.setattr(vault.writer, "write", _refuse)
+    with pytest.raises(TransferSinkError) as exc:
+        await sink.write("broken.md", b"# x\n")
+    assert exc.value.status_code == 422
+    assert "refused broken.md" in str(exc.value)
+    assert not (source_dir / "broken.md").exists()
 
 
 async def test_write_vault_unavailable_raises_503(config: ProjectConfig) -> None:
@@ -335,7 +341,7 @@ async def test_validate_bundle_missing_folder_raises(sink: VaultTransferSink) ->
 
 
 async def test_validate_bundle_traversal_raises(sink: VaultTransferSink) -> None:
-    with _rejected(r"traversal"):
+    with _rejected(r"'\.\.' segment"):
         await sink.validate("okf-bundle:../secret", "download")
 
 
@@ -470,3 +476,25 @@ async def test_extension_refusal_logs_the_setting(
         "MARKDOWN_VAULT_MCP_ATTACHMENT_EXTENSIONS" in r.getMessage()
         for r in caplog.records
     )
+
+
+async def test_upload_of_a_note_without_a_required_field_reports_it(
+    config: ProjectConfig, source_dir: Path
+) -> None:
+    """A note upload missing a required field lands and names it (#1606)."""
+    config = replace(config, required_fields=("title",))
+    vault = Vault(
+        source_dir=config.source_dir,
+        settings=VaultSettings.from_project_config(config),
+    )
+    try:
+        sink = VaultTransferSink(config, vault_provider=lambda: vault)
+        handle = await sink.validate("inbox/new.md", "upload")
+        payload = await sink.write(handle, b"No title.\n")
+        assert payload["missing_required_fields"] == ["title"]
+        assert (source_dir / "inbox" / "new.md").exists()
+        handle = await sink.validate("inbox/titled.md", "upload")
+        payload = await sink.write(handle, b"---\ntitle: New\n---\nBody.\n")
+        assert "missing_required_fields" not in payload
+    finally:
+        vault.close()

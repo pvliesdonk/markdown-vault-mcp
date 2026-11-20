@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from markdown_vault_mcp.config import ProjectConfig
+    from markdown_vault_mcp.embed_text import EmbedInput
 
 #: Where the state file defaulted to before #1693, under the vault root.
 #: Nothing writes there now; ``Vault`` copies a leftover file into the new
@@ -42,6 +43,25 @@ _DEFAULT_STATE_SUFFIX = ".state.json"
 #: of cutting it at a dot (#819), and built from the whole name, so
 #: ``notes.db`` and ``notes.sqlite`` never share vectors.
 _DEFAULT_EMBEDDINGS_SUFFIX = "-embeddings"
+
+
+DEFAULT_CONVENTIONS_FILE = ".conventions.md"
+LEGACY_CONVENTIONS_FILE = "_conventions.md"
+
+
+def conventions_filenames(name: str | None) -> tuple[str, ...]:
+    """Return the ordered filenames used for the configured conventions name.
+
+    Args:
+        name: Configured filename, or None when conventions are disabled.
+
+    Returns:
+        The primary filename and, for the default, its legacy fallback.
+    """
+    names: list[str] = [] if name is None else [name]
+    if name == DEFAULT_CONVENTIONS_FILE:
+        names.append(LEGACY_CONVENTIONS_FILE)
+    return tuple(names)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -133,7 +153,17 @@ class VaultSettings:
         git_pull_interval_s: Interval in seconds for periodic pulls. ``0``
             disables the pull loop.
         exclude_patterns: Glob patterns (relative to *source_dir*) for files
-            and directories to exclude from indexing.
+            and directories the index leaves out, set by
+            ``MARKDOWN_VAULT_MCP_INDEX_EXCLUDE``: search, listings,
+            embeddings and the link graph skip a matched file, while
+            exact-path tools still reach it.
+        no_access_patterns: Glob patterns, matched as *exclude_patterns* are,
+            of paths the server does not serve (#2602), set by
+            ``MARKDOWN_VAULT_MCP_NO_ACCESS``: no client reaches them, and they
+            are never indexed, listed or watched; a folder matches when
+            ``<folder>/`` does. ``None`` (default) closes every dot path; a
+            list replaces that default. Patterns match in any letter case,
+            and ``.git`` is always closed.
         attachment_extensions: Allowlist of extensions for binary
             attachments, in any case and with or without leading dots
             (``"pdf"``, ``"PDF"`` and ``".pdf"`` are the same type).
@@ -163,14 +193,19 @@ class VaultSettings:
             titles (default ``"title"``; falls back to ``title`` → first H1
             → filename stem).
         searchable_frontmatter_fields: Frontmatter keys whose scalar values
-            are keyword-searchable via the FTS ``summary`` column and —
-            because configuring this activates format v2 — prefixed to
-            first-chunk embedding text (triggering a one-time re-embed).
-            ``None`` disables both.
-        embed_context: When ``True``, forces format v2 (document title +
-            chunk heading enrichment) even with no
-            ``searchable_frontmatter_fields``; any searchable field also
-            activates v2 (default ``False`` — raw chunk content).
+            are keyword-searchable via the FTS ``summary`` column; under
+            ``embed_input="context+fields"`` they are also prefixed to
+            first-chunk embedding text. ``None`` means no searchable fields.
+        embed_context: Deprecated in favour of ``embed_input``. Consulted
+            only when ``embed_input`` is ``None``, where ``True`` selects
+            ``context+fields`` (default ``False``).
+        embed_input: What reaches the embedding provider: ``"body"``,
+            ``"context"`` (title and heading) or ``"context+fields"`` (also
+            the searchable-field values on the first chunk). ``None``
+            (default) derives it as before #2311: ``context+fields`` when
+            ``embed_context`` is set or any searchable field is configured,
+            else ``body``. ``Vault`` raises ``ValueError`` for an unknown
+            value, or for ``"body"`` with ``embed_context=True``.
         embedding_batch_size: Maximum number of chunk texts sent to the
             embedding provider per call in the cold-build, convergence, and
             inline-reindex paths (default ``4``).
@@ -180,8 +215,9 @@ class VaultSettings:
             configuration (``None`` or all-``1.0`` keeps the default).
         conventions_file: Well-known per-folder conventions filename resolved
             by :attr:`~markdown_vault_mcp.vault.Vault.conventions`
-            (default ``"_conventions.md"``); ``None``
-            disables folder conventions. When set, the filename is
+            (default ``".conventions.md"``); ``None``
+            disables folder conventions. When set, the filename (and, for
+            the default, its deprecated ``"_conventions.md"`` fallback) is
             automatically appended to *exclude_patterns* (in both fnmatch
             forms) so convention files stay out of the index while remaining
             disk-readable. Must not contain fnmatch metacharacters.
@@ -192,7 +228,19 @@ class VaultSettings:
             scalar keys (``type`` / ``status`` / ``stale_after``) extend the
             effective *indexed_frontmatter_fields* set. See
             :attr:`~markdown_vault_mcp.vault.Vault.okf`.
-        okf_write: Enable the OKF enforced-write layer.
+        okf_write: Grant OKF provenance stamping on writes of a concept.
+            It stamps only (#2380).
+        okf_maintain_index: Grant the server's upkeep of folder ``index.md``
+            listings after writes, deletes, renames and folder moves.
+        okf_maintain_log: Grant the server's upkeep of a folder's ``log.md``
+            after writes and edits.
+        okf_generated_indexes: Folder patterns whose ``index.md`` the index
+            grant may regenerate (``.`` the root, ``*`` one folder name,
+            ``**`` any depth); ``None`` designates nothing.
+        okf_verify: How the server's ``okf_verify`` tool attests a review
+            (``"elicit"``, ``"trust-auth"`` or ``"off"``). The tool is
+            registered by the MCP layer; the vault records the setting only
+            for :meth:`~markdown_vault_mcp.vault.Vault.okf_capabilities`.
     """
 
     index_path: Path | None = None
@@ -212,6 +260,7 @@ class VaultSettings:
     required_frontmatter: Sequence[str] | None = None
     git_pull_interval_s: int = 0
     exclude_patterns: Sequence[str] | None = None
+    no_access_patterns: Sequence[str] | None = None
     attachment_extensions: Sequence[str] | None = None
     max_attachment_size_mb: float = 1.0
     max_note_read_bytes: int = 262144
@@ -228,12 +277,17 @@ class VaultSettings:
     title_field: str = "title"
     searchable_frontmatter_fields: Sequence[str] | None = None
     embed_context: bool = False
+    embed_input: EmbedInput | None = None
     embedding_batch_size: int = 4
     folder_weights: dict[str, float] | None = None
     fts_weights: dict[str, float] | None = None
-    conventions_file: str | None = "_conventions.md"
+    conventions_file: str | None = DEFAULT_CONVENTIONS_FILE
     okf_mode: str = "auto"
     okf_write: bool = False
+    okf_maintain_index: bool = False
+    okf_maintain_log: bool = False
+    okf_generated_indexes: Sequence[str] | None = None
+    okf_verify: str = "elicit"
     owns_index_files: bool = True
 
     @classmethod
@@ -267,6 +321,7 @@ class VaultSettings:
         # Function-local import: _assembly imports the git package at module
         # level; keep this module import-light and cycle-free.
         from markdown_vault_mcp.config_sections._assembly import derive_max_chunk_chars
+        from markdown_vault_mcp.embed_text import check_embed_input
 
         git = config.git
         return cls(
@@ -298,6 +353,7 @@ class VaultSettings:
                 else 0
             ),
             exclude_patterns=config.indexing.exclude_patterns,
+            no_access_patterns=config.no_access,
             attachment_extensions=config.content.attachment_extensions,
             max_attachment_size_mb=config.content.max_attachment_size_mb,
             max_note_read_bytes=config.content.max_note_read_bytes,
@@ -317,34 +373,33 @@ class VaultSettings:
             title_field=config.indexing.title_field,
             searchable_frontmatter_fields=config.indexing.searchable_frontmatter,
             embed_context=config.embeddings.embed_context,
+            embed_input=check_embed_input(
+                config.embeddings.embed_input,
+                embed_context=config.embeddings.embed_context,
+            ),
             embedding_batch_size=config.embeddings.embedding_batch_size,
             # Weight maps are stored as frozen sorted tuples on the config
             # (#639); the Vault API takes plain dicts.
-            folder_weights=(
-                dict(config.search.folder_weights)
-                if config.search.folder_weights is not None
-                else None
-            ),
-            fts_weights=(
-                dict(config.search.fts_weights)
-                if config.search.fts_weights is not None
-                else None
-            ),
+            folder_weights=config.search.folder_weight_map,
+            fts_weights=config.search.fts_weight_map,
             conventions_file=config.content.conventions_file,
             okf_mode=config.content.okf_mode,
             okf_write=config.content.okf_write,
+            okf_maintain_index=config.content.okf_maintain_index,
+            okf_maintain_log=config.content.okf_maintain_log,
+            okf_generated_indexes=config.content.okf_generated_indexes,
+            okf_verify=config.content.okf_verify,
         )
 
-    def effective_indexed_fields(self, *, okf_active: bool) -> list[str]:
-        """Return the indexed-frontmatter set, OKF-extended when active.
+    def effective_indexed_fields(self) -> list[str]:
+        """Return the indexed-frontmatter set, OKF-extended unless OKF is off.
 
-        When OKF read semantics are active at construction time, the OKF
-        scalar keys (``type`` / ``status`` / ``stale_after``) join the
-        configured set so ``document_tags`` carries them (design okf.md §3).
-
-        Args:
-            okf_active: Whether the vault's OKF detection probe reports
-                active read semantics.
+        Under any ``okf_mode`` but ``"off"``, the OKF scalar keys (``type`` /
+        ``status`` / ``stale_after``) join the configured set so
+        ``document_tags`` carries them (design okf.md §3). Under ``"auto"``
+        they are stored whether or not the vault declares OKF, so a bundle
+        declared mid-run has them at once with no rebuild (#2487); storing a
+        key gives it no OKF semantics, which still follow detection.
 
         Returns:
             The effective field list (possibly empty, never ``None``).
@@ -355,16 +410,17 @@ class VaultSettings:
         from markdown_vault_mcp.okf import OKF_INDEXED_FIELDS
 
         fields = list(self.indexed_frontmatter_fields or [])
-        if okf_active:
+        if self.okf_mode != "off":
             fields.extend(key for key in OKF_INDEXED_FIELDS if key not in fields)
         return fields
 
     def effective_exclude_patterns(self) -> Sequence[str] | None:
         """Return the exclusion patterns with the conventions-file derivation.
 
-        When a conventions file is configured, both fnmatch forms are
-        appended (``name`` and ``**/name`` — the ``**/`` form alone does not
-        match a root-level file) so convention files stay out of the index
+        When a conventions file is configured, both fnmatch forms of each
+        name :func:`conventions_filenames` returns for it are appended
+        (``name`` and ``**/name`` — the ``**/`` form alone does not match a
+        root-level file) so convention files stay out of the index
         while remaining disk-readable.  Without one, the configured patterns
         pass through unchanged (possibly ``None``).
 
@@ -385,8 +441,11 @@ class VaultSettings:
             )
         return [
             *(self.exclude_patterns or []),
-            self.conventions_file,
-            f"**/{self.conventions_file}",
+            *(
+                pattern
+                for name in conventions_filenames(self.conventions_file)
+                for pattern in (name, f"**/{name}")
+            ),
         ]
 
     def effective_embeddings_path(self) -> Path | None:

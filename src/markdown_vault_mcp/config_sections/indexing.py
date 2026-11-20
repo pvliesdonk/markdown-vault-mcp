@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+import logging
+
 # Imported at runtime (not under TYPE_CHECKING) so the frozen dataclass's field
 # annotations stay resolvable if anything introspects them via get_type_hints.
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from markdown_vault_mcp.config_sections._helpers import opt_list
 from markdown_vault_mcp.exceptions import ConfigurationError
+
+logger = logging.getLogger(__name__)
+
+# Deprecated variables already reported in this process: a CLI command can
+# read the environment more than once (``_local_search`` then
+# ``_build_vault``), and the operator needs the notice once.
+_DEPRECATIONS_LOGGED: set[str] = set()
 
 _SEQUENCE_FIELDS = (
     "indexed_frontmatter_fields",
@@ -16,6 +26,35 @@ _SEQUENCE_FIELDS = (
     "exclude_patterns",
     "searchable_frontmatter",
 )
+
+
+def read_exclude(raw: str | None) -> tuple[str, ...] | None:
+    """Parse the deprecated ``EXCLUDE`` env value, logging its deprecation.
+
+    ``MARKDOWN_VAULT_MCP_EXCLUDE`` is the old name of
+    ``MARKDOWN_VAULT_MCP_INDEX_EXCLUDE`` (#2607). Called from
+    ``ProjectConfig.from_env`` only, never from a ``__post_init__``; the
+    warning is logged once per process, and only when the value parses to at
+    least one pattern.
+
+    Args:
+        raw: The already-read ``EXCLUDE`` env value; ``None`` when unset.
+
+    Returns:
+        The parsed patterns, or ``None`` when unset or blank.
+    """
+    patterns = opt_list(raw)
+    if patterns is not None and "EXCLUDE" not in _DEPRECATIONS_LOGGED:
+        _DEPRECATIONS_LOGGED.add("EXCLUDE")
+        # At the effective level when it is above WARNING, as the
+        # FASTMCP_LOG_LEVEL notice does, so a stricter LOG_LEVEL still shows it.
+        logger.log(
+            max(logging.WARNING, logger.getEffectiveLevel()),
+            "exclude_env_deprecated old=MARKDOWN_VAULT_MCP_EXCLUDE "
+            "new=MARKDOWN_VAULT_MCP_INDEX_EXCLUDE patterns=%d",
+            len(patterns),
+        )
+    return patterns
 
 
 def store_default_search(store: str) -> str:
@@ -51,6 +90,8 @@ class IndexingConfig:
     embedding_postgres_statement_timeout_s: float = 30.0
     indexed_frontmatter_fields: Sequence[str] | None = None
     required_frontmatter: Sequence[str] | None = None
+    # INDEX_EXCLUDE (#2607): what the index, search, listings, embeddings and
+    # graph leave out; exact-path tools still reach a matched file.
     exclude_patterns: Sequence[str] | None = None
     title_field: str = "title"
     searchable_frontmatter: Sequence[str] | None = None

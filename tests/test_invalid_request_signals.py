@@ -126,8 +126,9 @@ def test_section_of_a_note_removed_since_indexing_is_not_found(vault: Vault) -> 
 
 def test_folder_scope_at_the_root_is_not_called_traversal(vault: Vault) -> None:
     """The vault root is a legal path, just not a folder scope."""
-    with pytest.raises(InvalidRequestError, match="vault root") as exc:
-        vault.writer.move_folder("sub/..", "x")
+    (vault.source_dir / "up").symlink_to(vault.source_dir)
+    with pytest.raises(InvalidRequestError, match="is the vault root") as exc:
+        vault.writer.move_folder("up", "x")
     assert "traversal" not in str(exc.value)
 
 
