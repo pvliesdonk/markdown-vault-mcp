@@ -61,6 +61,12 @@ does not. To check conventions *before* writing, call
   `get_broken_links` reports; links the note already held are left
   out. An empty list means every new link resolves; null means
   the index could not be checked this time.
+- `missing_required_fields` (list[str], optional): present only for
+  a .md path when the server runs with
+  `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS`, and this write created the
+  note without some of those frontmatter fields or removed some it
+  had. The write landed; the index leaves the note out until the
+  fields are added, so add them with a follow-up 'edit' or 'write'.
 - remote (dict, optional): present only while the vault's git clone
   cannot reach its remote, with state, reason, since and detail; the
   change is committed locally only.
@@ -112,6 +118,11 @@ whitespace is used and reported as `match_type` `"normalized"`.
   reports; links the note already held are left out. An empty list
   means every new link resolves; null means the index could not be
   checked this time.
+- **`missing_required_fields`** (list[str], optional): present only when
+  the server runs with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` and this
+  edit removed some of those frontmatter fields from the note. The edit
+  landed; the index leaves the note out until the fields are added, so
+  add them with a follow-up 'edit'.
 - **remote** (dict, optional): present only while the vault's git clone
   cannot reach its remote, with state, reason, since and detail; the
   change is committed locally only.
@@ -162,6 +173,11 @@ a paragraph or section.
   `get_broken_links` reports; links the note already held are left
   out. An empty list means every new link resolves; null means the
   index could not be checked this time.
+- **`missing_required_fields`** (list[str], optional): present only when
+  the server runs with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` and this
+  append created the note without some of those frontmatter fields. The
+  append landed; the index leaves the note out until the fields are
+  added, so add them with a follow-up 'edit'.
 - **remote** (dict, optional): present only while the vault's git clone
   cannot reach its remote, with state, reason, since and detail; the
   change is committed locally only.
@@ -222,14 +238,14 @@ For a note, always pass `update_links`=True. Parent folders are created as neede
 | `old_path` | `string` | required | Current path, such as `"drafts/idea.md"` or `"assets/old.png"`. |
 | `new_path` | `string` | required | New path, such as `"projects/idea.md"`, where nothing exists yet. |
 | `if_match` | `string \| null` | `null` | Etag from read of `old_path`; still accepted when the only changes since are link rewrites the server made. |
-| `update_links` | `boolean` | `false` | Rewrite links to `old_path` in other notes so they point at `new_path`; attachment references are not tracked. Default false; pass true for every note. |
+| `update_links` | `boolean` | `false` | Rewrite links to `old_path` in other notes so they point at `new_path`; attachment references are not tracked. Default false; pass true for every note. The moved note's own links may change; read `new_path` for its current etag before a guarded write. |
 
 **Returns**
 
 Dict with `old_path` (str), `new_path` (str), and `updated_links` (int)
 counting the number of source documents whose links were updated.
-Carries hint (str) only when `update_links` was requested for an
-attachment, saying why nothing was rewritten.
+Carries hint (str) when `update_links` was requested for an attachment
+or when the moved note's links could not be rewritten.
 
 - `link_rewrites_since_etag` (int, optional): present only when
   `if_match` was accepted although the server had since rewritten links
@@ -302,6 +318,62 @@ Dict with `old_dir` (str), `new_dir` (str), `files_moved` (int) and
 <!-- A worked example for this tool; kept across regeneration. -->
 <!-- DOMAIN-EXAMPLE-move_folder-END -->
 
+## `replace_text`
+
+**Replace Text Across Notes.** Destructive. Tags: `write`.
+
+Replace every match of one text or regular expression in the bodies of many
+notes; returns a preview with per-note diffs, or each note's outcome.
+
+Use edit for one change in one note. Frontmatter is never matched. A call
+with `dry_run` true returns a plan; the same arguments with `dry_run` false and
+that plan write each note still as the dry run showed it.
+
+**Parameters**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `pattern` | `string` | required | Exact text to find, or a Python regular expression when regex is true. |
+| `replacement` | `string` | `""` | Text each match becomes; with regex, `\1` and `\g<name>` insert capture groups. |
+| `paths` | `array of string \| null` | `null` | Notes to cover, by path. |
+| `folders` | `array of string \| null` | `null` | Folders whose notes are all covered, recursively; `""` is the whole vault. Paths with a part starting with `.` are left out. |
+| `regex` | `boolean` | `false` | Treat pattern as a regular expression. |
+| `dry_run` | `boolean` | `true` | True previews and writes nothing; false writes the plan. |
+| `plan` | `string \| null` | `null` | The plan the dry run returned; needed when `dry_run` is false. |
+
+**Returns**
+
+A dry run returns `dry_run` (true), plan (str), replacements (int),
+scanned (int), notes (list of {path, replacements, diff,
+`diff_truncated`}; diff is null after the first 10 notes) and
+refused (list of {path, reason}: notes it will not write).
+
+A write returns `dry_run` (false), the applied, skipped, refused
+and missing counts (int), and notes (list of {path, status,
+reason}). Status is `applied`; `skipped`, for a note that changed
+since the dry run or that the dry run did not list, which is left
+as it is while the others are written; or `refused`. `missing`
+counts the dry run's notes no longer covered, such as deleted
+ones. While the vault's git clone cannot reach its remote,
+`remote` (dict) is present too, and the change is committed
+locally only.
+
+**Outcomes and errors**
+
+- ValueError: If the request is malformed or past a fixed bound, or a path is not a note inside the vault.
+- DocumentNotFoundError: If a named folder does not exist, or a named path is not a file; a write reports a named note deleted since the dry run instead.
+- ToolError: If `dry_run` is false without a plan, or the plan is not one a dry run with these arguments returned; nothing is written.
+
+<!-- DOMAIN-EXAMPLE-replace_text-START -->
+Change every `DD/MM/YYYY` date under `Journal/` to `YYYY-MM-DD`. First the dry run:
+
+```json
+{"pattern": "(\\d{2})/(\\d{2})/(\\d{4})", "replacement": "\\3-\\2-\\1", "regex": true, "folders": ["Journal"]}
+```
+
+It returns the plan, each note it would change with its count and diff, and the notes it would leave alone. Nothing is written. After reviewing the diffs, send the same arguments with `"dry_run": false` and the returned `"plan"`. Each note still as the dry run showed it is written as `edit` writes it. A note that changed in between, or that the dry run did not list, is reported `skipped` and left alone; a new dry run covers it. Changed arguments write nothing and ask for a new dry run. The call makes one commit on a git-backed vault.
+<!-- DOMAIN-EXAMPLE-replace_text-END -->
+
 ## `fetch`
 
 **Fetch to Vault.** Changes state, not destructive. Idempotent. Tags: `write`.
@@ -338,6 +410,8 @@ Dict with:
   conventions for the target folder (root-first list of
   {folder, path, content}). When present, verify the saved note
   complies and issue a follow-up 'edit' if it does not.
+- `missing_required_fields` (list[str], optional; .md only): as on
+  'write'.
 - remote (dict, optional): present only while the vault's git clone
   cannot reach its remote, with state, reason, since and detail; the
   change is committed locally only.

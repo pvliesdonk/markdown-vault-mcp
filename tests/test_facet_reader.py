@@ -57,10 +57,16 @@ class TestReaderFacetBehaviour:
     def test_list_folders_returns_list(self, built: Vault) -> None:
         assert isinstance(built.reader.list_folders(), list)
 
-    def test_list_tags_refuses_an_unindexed_field(self, built: Vault) -> None:
-        # The shared fixture indexes no frontmatter field (#1599).
-        with pytest.raises(InvalidRequestError, match="indexes no frontmatter"):
-            built.reader.list_tags()
+    def test_list_tags_refuses_an_unindexed_field(self, tmp_path: Path) -> None:
+        # OKF off and nothing configured: no frontmatter field is indexed
+        # (#1599). Under auto the OKF keys are always indexed (#2487).
+        vault = Vault(source_dir=tmp_path, settings=VaultSettings(okf_mode="off"))
+        try:
+            vault.index.build_index()
+            with pytest.raises(InvalidRequestError, match="indexes no frontmatter"):
+                vault.reader.list_tags()
+        finally:
+            vault.close()
 
     def test_get_recent_returns_list(self, built: Vault) -> None:
         assert isinstance(built.reader.get_recent(), list)
@@ -113,6 +119,20 @@ class TestReaderFacetAttachments:
             att = col.reader.read_attachment("facet_read.bin")
             assert att.path == "facet_read.bin"
             assert att.size_bytes == 3
+        finally:
+            col.close()
+
+    def test_read_attachment_bytes_returns_the_raw_bytes(
+        self, vault_path: Path
+    ) -> None:
+        col = Vault(
+            source_dir=vault_path,
+            settings=VaultSettings(read_only=False, attachment_extensions=["*"]),
+        )
+        col.index.build_index()
+        try:
+            col.writer.write_attachment("facet_raw.bin", b"\x00\xff\x01")
+            assert col.reader.read_attachment_bytes("facet_raw.bin") == b"\x00\xff\x01"
         finally:
             col.close()
 

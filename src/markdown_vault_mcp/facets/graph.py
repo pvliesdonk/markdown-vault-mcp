@@ -14,6 +14,7 @@ import logging
 from collections import deque
 from typing import TYPE_CHECKING
 
+from markdown_vault_mcp._path_policy import PathPolicy
 from markdown_vault_mcp.exceptions import StoreOpenError
 from markdown_vault_mcp.types import GraphEdge, GraphNode, GraphView
 
@@ -35,7 +36,13 @@ logger = logging.getLogger(__name__)
 
 
 class GraphFacet:
-    """Link-graph queries, backed by :class:`LinkManager`."""
+    """Link-graph queries, backed by :class:`LinkManager`.
+
+    Every path argument is admitted through the vault's ``PathPolicy``
+    first (#2605): one with a ``..`` segment raises
+    :exc:`InvalidRequestError`, and the canonical spelling the policy returns
+    is the path used from then on.
+    """
 
     def __init__(
         self,
@@ -44,6 +51,7 @@ class GraphFacet:
         search_mgr: SearchManager,
         require_built: Callable[[], None],
         okf_detector: OkfDetector | None = None,
+        path_policy: PathPolicy | None = None,
     ) -> None:
         """Hold the managers and the index-readiness gate.
 
@@ -58,11 +66,14 @@ class GraphFacet:
             okf_detector: Optional OKF detection probe; when read semantics
                 are active, graph-view nodes carry the note's OKF ``type``
                 (#961). ``None`` leaves ``note_type`` unset everywhere.
+            path_policy: Admits every client path argument and returns its
+                canonical spelling (#2605); ``None`` builds a default policy.
         """
         self._link_mgr = link_mgr
         self._search_mgr = search_mgr
         self._require_built = require_built
         self._okf = okf_detector
+        self._paths = path_policy or PathPolicy()
 
     def _okf_active(self) -> bool:
         """Whether OKF read semantics are active (one disk probe)."""
@@ -87,6 +98,7 @@ class GraphFacet:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
             DocumentNotFoundError: If no document exists at the given path.
         """
+        path = self._paths.admit_read(path)
         self._require_built()
         return self._link_mgr.get_backlinks(path, limit=limit)
 
@@ -110,6 +122,7 @@ class GraphFacet:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
             DocumentNotFoundError: If no document exists at the given path.
         """
+        path = self._paths.admit_read(path)
         self._require_built()
         return self._link_mgr.get_outlinks(path, limit=limit)
 
@@ -172,6 +185,8 @@ class GraphFacet:
             DocumentNotFoundError: If *source* or *target* is not found in the
                 index.
         """
+        source = self._paths.admit_read(source)
+        target = self._paths.admit_read(target)
         self._require_built()
         return self._link_mgr.get_connection_path(source, target, max_depth=max_depth)
 
@@ -356,6 +371,7 @@ class GraphFacet:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not
                 been called.
         """
+        path = self._paths.admit_read(path)
         # Gate up front: with depth=0 the traversal never reaches the gated
         # get_backlinks/get_outlinks calls, and the semantic pass swallows
         # exceptions by design — without this, the documented

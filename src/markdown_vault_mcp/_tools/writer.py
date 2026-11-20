@@ -1,7 +1,8 @@
 """Write-tool registrations.
 
 FastMCP 4 protocol-era behavior used by ``okf_verify`` is recorded in
-``docs/design/reference/fastmcp-4.md``.
+``docs/design/reference/fastmcp-4.md``; how Claude answers its elicitation,
+in ``docs/design/reference/claude-mcp-client.md``.
 """
 
 from __future__ import annotations
@@ -12,10 +13,10 @@ import contextlib
 import logging
 from dataclasses import asdict
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from markdown_vault_mcp.types import EditResult, WriteResult
 
@@ -24,7 +25,6 @@ from fastmcp import Context, FastMCP
 from fastmcp.dependencies import CurrentContext, Depends
 from fastmcp.exceptions import ToolError
 from fastmcp.server.elicitation import AcceptedElicitation
-from fastmcp_pvl_core import fetch_url, tool_boundary
 from mcp.shared.exceptions import MCPError
 from mcp.types import (
     ElicitRequest,
@@ -34,6 +34,8 @@ from mcp.types import (
 )
 from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
+from markdown_vault_mcp._fetch import fetch_url
+from markdown_vault_mcp._tool_boundary import tool_boundary
 from markdown_vault_mcp._tools._outcomes import library_outcomes
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.exceptions import (
@@ -43,6 +45,7 @@ from markdown_vault_mcp.exceptions import (
     FolderMoveInterruptedError,
     InvalidRequestError,
 )
+from markdown_vault_mcp.managers.text_replace import ReplaceRequest, StalePlanError
 from markdown_vault_mcp.okf import (
     _HUMAN_ACTOR_PREFIX,
     append_okf_verification,
@@ -66,6 +69,8 @@ from ..domain import get_config, get_vault
 from ._common import attach_conventions, attach_remote_health
 
 logger = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
 
 
 @contextlib.contextmanager
@@ -287,13 +292,53 @@ def _write_payload(
     (*link_report*, #1725), and then kept even as null: there, null says the
     check could not run, which an absent key would hide.  Every other
     response stays exactly as it was before the report existed.
+
+    ``missing_required_fields`` is advice that is present only when the write
+    left a required field missing (#1606); absent says there is none.
     """
     data = asdict(result)
-    if data.get("previous_revision") is None:
-        data.pop("previous_revision", None)
+    for optional in ("previous_revision", "missing_required_fields"):
+        if data.get(optional) is None:
+            data.pop(optional, None)
     if not link_report:
         data.pop("unresolved_links", None)
     return data
+
+
+async def _replace_call(fn: Callable[..., _T], *args: Any) -> _T:
+    """Run a text-replacement call off the event loop, naming the tool in refusals.
+
+    The library's refusals say what to change; this adds the call to make next,
+    which only the tool knows. A missing note or folder keeps the library's
+    own message, which already names the tool that finds the path.
+
+    Args:
+        fn: ``WriterFacet.preview_replace`` or ``WriterFacet.apply_replace``.
+        *args: Its arguments.
+
+    Returns:
+        Whatever *fn* returns.
+
+    Raises:
+        ToolError: The plan is stale, or the request must change.
+    """
+    try:
+        return await asyncio.to_thread(fn, *args)
+    except StalePlanError as exc:
+        raise ToolError(
+            "The plan does not belong to these arguments: they differ from the "
+            "dry run's, or the plan was altered, so nothing was written and "
+            "resending this call fails again. Call replace_text with the same "
+            "arguments and dry_run=true for a new plan, review it, and pass that.",
+            log_level=logging.INFO,
+        ) from exc
+    except DocumentNotFoundError:
+        raise
+    except InvalidRequestError as exc:
+        raise ToolError(
+            f"{exc} Then call replace_text again with dry_run=true.",
+            log_level=logging.INFO,
+        ) from exc
 
 
 def register(mcp: FastMCP) -> None:
@@ -359,6 +404,12 @@ def register(mcp: FastMCP) -> None:
               get_broken_links reports; links the note already held are left
               out. An empty list means every new link resolves; null means
               the index could not be checked this time.
+            - missing_required_fields (list[str], optional): present only for
+              a .md path when the server runs with
+              `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS`, and this write created the
+              note without some of those frontmatter fields or removed some it
+              had. The write landed; the index leaves the note out until the
+              fields are added, so add them with a follow-up 'edit' or 'write'.
             - remote (dict, optional): present only while the vault's git clone
               cannot reach its remote, with state, reason, since and detail; the
               change is committed locally only.
@@ -476,6 +527,11 @@ def register(mcp: FastMCP) -> None:
               reports; links the note already held are left out. An empty list
               means every new link resolves; null means the index could not be
               checked this time.
+            - **missing_required_fields** (list[str], optional): present only when
+              the server runs with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` and this
+              edit removed some of those frontmatter fields from the note. The edit
+              landed; the index leaves the note out until the fields are added, so
+              add them with a follow-up 'edit'.
             - **remote** (dict, optional): present only while the vault's git clone
               cannot reach its remote, with state, reason, since and detail; the
               change is committed locally only.
@@ -567,6 +623,11 @@ def register(mcp: FastMCP) -> None:
               get_broken_links reports; links the note already held are left
               out. An empty list means every new link resolves; null means the
               index could not be checked this time.
+            - **missing_required_fields** (list[str], optional): present only when
+              the server runs with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` and this
+              append created the note without some of those frontmatter fields. The
+              append landed; the index leaves the note out until the fields are
+              added, so add them with a follow-up 'edit'.
             - **remote** (dict, optional): present only while the vault's git clone
               cannot reach its remote, with state, reason, since and detail; the
               change is committed locally only.
@@ -668,13 +729,14 @@ def register(mcp: FastMCP) -> None:
                 changes since are link rewrites the server made.
             update_links: Rewrite links to old_path in other notes so they point at
                 new_path; attachment references are not tracked. Default false; pass
-                true for every note.
+                true for every note. The moved note's own links may change; read
+                new_path for its current etag before a guarded write.
 
         Returns:
             Dict with old_path (str), new_path (str), and updated_links (int)
             counting the number of source documents whose links were updated.
-            Carries hint (str) only when update_links was requested for an
-            attachment, saying why nothing was rewritten.
+            Carries hint (str) when update_links was requested for an attachment
+            or when the moved note's links could not be rewritten.
 
             - link_rewrites_since_etag (int, optional): present only when
               if_match was accepted although the server had since rewritten links
@@ -797,6 +859,95 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(
         tags={"write"},
+        icons=_TOOL_ICONS["replace_text"],
+        annotations={
+            "title": "Replace Text Across Notes",
+            "read_only_hint": False,
+            # An apply rewrites many notes in one call; a dry run writes nothing.
+            "destructive_hint": True,
+            "idempotent_hint": False,
+        },
+    )
+    @tool_boundary
+    @library_outcomes
+    async def replace_text(
+        pattern: str,
+        replacement: str = "",
+        paths: list[str] | None = None,
+        folders: list[str] | None = None,
+        regex: bool = False,
+        dry_run: bool = True,
+        plan: str | None = None,
+        vault: Vault = Depends(get_vault),
+    ) -> dict[str, Any]:
+        """Replace every match of one text or regular expression in the bodies of many
+        notes; returns a preview with per-note diffs, or each note's outcome.
+
+        Use edit for one change in one note. Frontmatter is never matched. A call
+        with dry_run true returns a plan; the same arguments with dry_run false and
+        that plan write each note still as the dry run showed it.
+
+        Args:
+            pattern: Exact text to find, or a Python regular expression when regex is
+                true.
+            replacement: Text each match becomes; with regex, `\\1` and `\\g<name>`
+                insert capture groups.
+            paths: Notes to cover, by path.
+            folders: Folders whose notes are all covered, recursively; `""` is the
+                whole vault. Paths with a part starting with `.` are left out.
+            regex: Treat pattern as a regular expression.
+            dry_run: True previews and writes nothing; false writes the plan.
+            plan: The plan the dry run returned; needed when dry_run is false.
+
+        Returns:
+            A dry run returns dry_run (true), plan (str), replacements (int),
+            scanned (int), notes (list of {path, replacements, diff,
+            diff_truncated}; diff is null after the first 10 notes) and
+            refused (list of {path, reason}: notes it will not write).
+
+            A write returns dry_run (false), the applied, skipped, refused
+            and missing counts (int), and notes (list of {path, status,
+            reason}). Status is `applied`; `skipped`, for a note that changed
+            since the dry run or that the dry run did not list, which is left
+            as it is while the others are written; or `refused`. `missing`
+            counts the dry run's notes no longer covered, such as deleted
+            ones. While the vault's git clone cannot reach its remote,
+            `remote` (dict) is present too, and the change is committed
+            locally only.
+
+        Raises:
+            ValueError: If the request is malformed or past a fixed bound, or
+                a path is not a note inside the vault.
+            DocumentNotFoundError: If a named folder does not exist, or a named
+                path is not a file; a write reports a named note deleted
+                since the dry run instead.
+            ToolError: If dry_run is false without a plan, or the plan is not
+                one a dry run with these arguments returned; nothing is
+                written.
+        """
+        request = ReplaceRequest(
+            pattern=pattern,
+            replacement=replacement,
+            paths=tuple(paths or ()),
+            folders=tuple(folders or ()),
+            regex=regex,
+        )
+        if dry_run:
+            preview = await _replace_call(vault.writer.preview_replace, request)
+            return {"dry_run": True, **asdict(preview)}
+        if not plan:
+            raise ToolError(
+                "replace_text with dry_run=false needs plan. Call replace_text "
+                "with the same arguments and dry_run=true, show the user the "
+                "diffs, then pass the plan it returns.",
+                log_level=logging.INFO,
+            )
+        with write_identity_scope():
+            result = await _replace_call(vault.writer.apply_replace, request, plan)
+        return attach_remote_health(vault, {"dry_run": False, **asdict(result)})
+
+    @mcp.tool(
+        tags={"write"},
         icons=_TOOL_ICONS["fetch"],
         annotations={
             "title": "Fetch to Vault",
@@ -850,6 +1001,8 @@ def register(mcp: FastMCP) -> None:
               conventions for the target folder (root-first list of
               {folder, path, content}). When present, verify the saved note
               complies and issue a follow-up 'edit' if it does not.
+            - missing_required_fields (list[str], optional; .md only): as on
+              'write'.
             - remote (dict, optional): present only while the vault's git clone
               cannot reach its remote, with state, reason, since and detail; the
               change is committed locally only.
@@ -899,8 +1052,8 @@ def register(mcp: FastMCP) -> None:
         # All SSRF hardening (scheme allowlist, non-public-address rejection
         # incl. CGNAT, DNS-rebind pinning, trust_env=False, per-redirect-hop
         # revalidation of all of those, streaming size cap, userinfo/query
-        # redaction) lives in pvl-core's fetch_url — the shared primitive this
-        # tool's guard was lifted into (#862; pvl-core #219).
+        # redaction) lives in ``_fetch.fetch_url``: this tool's guard was lifted
+        # into pvl-core (#862; fastmcp-pvl-core#219) and ported back here (#2282).
         try:
             fetched = await fetch_url(url, max_bytes=max_bytes, timeout_s=timeout_s)
         except ValueError as exc:
@@ -1207,8 +1360,7 @@ def register(mcp: FastMCP) -> None:
         # write must be atomic: pass the read's etag as if_match so a concurrent
         # write/edit/delete in the window fails the attestation instead of
         # silently clobbering it or resurrecting a deleted note (#964). Suppress
-        # the enricher so it does not clear the verification just added.
-        await _require_review_authority(config, vault)
+        # the enricher: a verification is not a generation, so `generated` stays.
         try:
             with okf_write_suppressed():
                 await asyncio.to_thread(
@@ -1223,7 +1375,7 @@ def register(mcp: FastMCP) -> None:
         return attach_remote_health(
             vault,
             {
-                "path": path,
+                "path": note.path,
                 "verifier": f"{_HUMAN_ACTOR_PREFIX}{subject}",
                 "verified_count": verified_count,
             },

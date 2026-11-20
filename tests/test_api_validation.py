@@ -240,10 +240,16 @@ class TestListTags:
 
 class TestStats:
     def test_stats_indexed_fields(self, corpus_vault: tuple[Vault, IndexStats]) -> None:
-        """stats().indexed_frontmatter_fields reports ["cluster", "topics"]."""
+        """The configured fields come first, then the OKF keys auto adds (#2487)."""
         vault, _ = corpus_vault
         s = vault.reader.stats()
-        assert sorted(s.indexed_frontmatter_fields) == ["cluster", "topics"]
+        assert s.indexed_frontmatter_fields == [
+            "cluster",
+            "topics",
+            "type",
+            "status",
+            "stale_after",
+        ]
 
 
 class TestFrontmatterInResults:

@@ -5,7 +5,7 @@ kind: how-to
 
 # Open Knowledge Format (OKF) with markdown-vault-mcp
 
-[Open Knowledge Format](https://github.com/GoogleCloudPlatform/knowledge-catalog) (OKF) is a vendor-neutral convention for a folder of markdown files that serves as curated context for AI agents. A bundle is a directory of notes with YAML frontmatter: one concept per file, the file path as the concept identity, and a small set of frontmatter fields that describe each note's type, lifecycle, provenance, and trust. This guide shows how markdown-vault-mcp recognises OKF bundles, what it does with the metadata, and how to move an existing vault into the format.
+[Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) (OKF) is a vendor-neutral convention for a folder of markdown files that serves as curated context for AI agents. A bundle is a directory of notes with YAML frontmatter: one concept per file, the file path as the concept identity, and a small set of frontmatter fields that describe each note's type, lifecycle, provenance, and trust. This guide shows how markdown-vault-mcp recognises OKF bundles, what it does with the metadata, and how to move an existing vault into the format.
 
 !!! note
     OKF support is read-only by default. Recognising a bundle only ever adds annotations and advice; it never changes your files. The migration tools that do change files are explicit, and this guide covers them near the end.
@@ -19,33 +19,69 @@ The server treats a vault as an OKF bundle when the root `index.md` declares a v
 
 ```yaml
 ---
-okf_version: "0.2"
+okf_version: "0.3"
 ---
 # My bundle
 ```
 
-This declaration travels with the vault, so the same bundle behaves the same way here and in other OKF tools. The `MARKDOWN_VAULT_MCP_OKF_MODE` environment variable controls how the server responds to it:
+This declaration travels with the vault, so the same bundle behaves the same way here and in other OKF tools. The server reads every bundle by the rules of OKF 0.3, whatever version it declares, so a bundle that still declares `0.2` is read as 0.3. For a version it does not know, such as a later release, the server logs an `okf_unknown_version` warning and reads the bundle anyway. The `MARKDOWN_VAULT_MCP_OKF_MODE` environment variable controls how the server responds to it:
+
+Files and folders whose names start with `.`, such as `.drafts/` or `.notes.md`, are not part of the bundle, as OKF 0.3 says. By default the server does not serve them at all; an operator who serves some of them through `MARKDOWN_VAULT_MCP_NO_ACCESS`, such as `.claude/`, makes them vault files that search can find. The server never treats them as bundle content, though: their results carry no `okf` annotation and match no OKF filter, and the `stats` tool leaves them out of its `okf` counts. `okf_validate` and the export pass over them. Generated `index.md` listings never link or create them, and the write layer neither stamps them nor keeps a `log.md` or `index.md` for them. To keep a file out of a bundle, give it, or a folder that contains it, a name starting with `.`.
 
 | Value | Behaviour |
 |-------|-----------|
-| `auto` (default) | Apply OKF read semantics when the root `index.md` declares `okf_version`. |
+| `auto` (default) | Apply OKF read semantics once the root `index.md` declares `okf_version`, and keep them on until the server restarts. |
 | `off` | Never apply OKF semantics, and hide the OKF tools. Use this if your frontmatter happens to use keys such as `status` for an unrelated purpose. |
 | `on` | Force OKF semantics even without a declaration. Use this for a bundle you consume but do not own. |
 
-Check the current state through the `config://vault` resource. Its `okf_write_configured` field reports the configured `OKF_WRITE` flag, and `okf_write_effective` is true when that flag is enabled, OKF is active, and the vault is not read-only. When OKF is active, the `stats` tool's `okf` section reports the same values as `write_configured` and `write_effective`. The section is absent when OKF is inactive; use `config://vault` to inspect that state. Detection reflects changes to the declaration on the next call.
+Under `auto`, a declaration turns OKF read semantics on and never off while the server runs. A declaration you add while the server is running takes effect on the next call, and OKF filters and the `type` tag work at once, without a restart or a reindex. Removing the declaration, or saving a root `index.md` whose frontmatter does not parse, leaves read semantics on until the next restart, so a file you are halfway through editing does not switch OKF off and on. Under `auto` the server indexes `type`, `status` and `stale_after` as tag fields whether or not the vault declares OKF, so they appear in `stats` as indexed fields on every vault; indexing a key gives it no OKF meaning. On a vault that did not index them before, the first start after upgrading rebuilds the keyword index once for that reason.
 
-The effective write state describes the existing provenance stamping and reserved-file maintenance layer. It does not report whether `okf_verify` is available: `OKF_VERIFY=off` can hide that tool while the write layer remains effective. Independent capability reporting is planned in [#1412](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1412).
+Check the current state through the `config://vault` resource. `okf_active` reports whether read semantics are on, and `okf_declared_version` what the root `index.md` declares right now, so after a removed declaration the first is true and the second is null.
+
+### Checking what is in effect
+
+`config://vault` reports each OKF capability under `okf_capabilities`, and the `stats` tool reports the same object as `okf.capabilities`, as does `markdown-vault-mcp stats --json`. All three come from the same builder, so they report the same thing. The `okf` section of `stats` is present even when read semantics are off; it then carries the capabilities and nothing else. For a writable vault that grants stamping and index upkeep but designates no listing, and declares no `okf_version`:
+
+```json
+{
+  "read_semantics": {"active": false, "reason": "not_declared"},
+  "stamp": {"configured": true, "effective": true, "reason": "active"},
+  "maintain_index": {"configured": true, "effective": false, "reason": "no_designation", "generated_indexes": []},
+  "maintain_log": {"configured": false, "effective": false, "reason": "not_granted"},
+  "verify": {"configured": true, "effective": true, "reason": "active"}
+}
+```
+
+`stamp`, `maintain_index` and `maintain_log` are your three grants, and `verify` is whether the `okf_verify` tool is listed. `configured` is your setting: the grant, or for `verify` an `OKF_VERIFY` other than `off`. `effective` says whether the capability runs now, and `reason` names the first thing that stops it, checked in this order:
+
+| Reason | Meaning |
+|--------|---------|
+| `okf_mode_off` | `OKF_MODE=off` vetoes every OKF capability. |
+| `not_granted` | The grant is off. |
+| `verify_off` | `OKF_VERIFY=off` hides `okf_verify`. |
+| `read_only` | The vault is read-only, so the server changes nothing. |
+| `no_designation` | Index upkeep is granted, but `OKF_GENERATED_INDEXES` designates no listing, so nothing is regenerated. |
+| `active` | The capability is in effect. |
+
+The declaration never appears as a reason, because a grant runs whatever the root `index.md` says. `read_semantics` is reported apart for the same reason: it follows `OKF_MODE` and the declaration, never a grant. Its reason is `okf_mode_on`, `declared` (a declaration was read since the server started, even if it is gone now), `not_declared` or `okf_mode_off`.
+
+`okf_write_configured` and `okf_write_effective` on `config://vault`, and `write_configured` and `write_effective` in an active `stats` section, are kept for compatibility. They repeat the `stamp` entry.
 
 ## What the metadata means
 
 On a recognised bundle, the server reads a few OKF frontmatter families and surfaces them in `search`, `read`, and `get_context` results under an `okf` key:
 
 - **Type**: the free-text `type` field, such as `Playbook`, `Metric`, or `Reference`.
-- **Lifecycle**: `status` is one of `draft`, `stable`, or `deprecated`. A note with no `status` is treated as `stable`. `stale_after` marks a note stale from a date on (`2026-12-31`) or from an instant on (`2026-12-31T00:00:00Z`; the offset is required).
-- **Trust tier**: derived from the `verified` list (a single entry may be written as a bare mapping, per the spec). A note verified by a person (`by: human:...`) is `human-reviewed`; a note verified only by a process is `machine-confirmed`; an unverified note is `unverified`.
+- **Lifecycle**: `status` is one of `draft`, `stable`, or `deprecated`. A note with no `status` is treated as `stable`. `stale_after` marks a note stale from an instant on (`2026-12-31T09:00:00+01:00`; a date-time needs its seconds and its offset, and a `T` between date and time) or from a date on (`2026-12-31`, which means the start of that day in UTC, as do the dates in `generated.at` and `verified[].at`). A value the server cannot parse, such as an instant without an offset, also marks the note stale. A deprecated note's annotation also carries `superseded_by`: the vault path of its replacement, resolved the way OKF resolves a path field (from the note's own folder, or from the bundle root when it starts with `/`), or `null` when the note names none or it points outside the bundle. Pass that path to `read` to follow it; filtering never follows it for you.
+- **Recorded review tier**: `trust_tier` describes supplied review claims (a single entry may be a bare mapping). Only current records count: a record is current when its `at` is equal to or later than `generated.at`, or when the note has no `generated`, as OKF 0.3 requires. A current record with a usable `human:<id>` actor and an `at` that is a date or a date-time with an offset gives `human-reviewed`; otherwise, current records from any other actor, `team:<id>` and unknown schemes included, give `machine-confirmed`, and no current record gives `unverified`. A review older than the last content change stays in the file as history but no longer counts, and a note whose `generated` has no usable `at` has no current record, so even an `okf_verify` entry does not promote it. Malformed entries do not promote the tier. The server does not certify the reviewer, truth, or applicability to the current revision. The `stats` trust breakdown counts these same classifications.
+- **Evidence**: `freshness.state` distinguishes `missing`, `malformed`, `unexpired`, and `expired`. `review` separates recorded and malformed entry counts, and splits the recorded ones into `current_entries` and `earlier_entries`, with `currency` naming how they were judged (`no_generation`, `generated_at`, or `no_generation_time`). Whole reads include the parsed values under `recorded`; compact results keep the summary. `stale: false` includes absent or malformed expiry, so it does not establish freshness.
+- **Review applicability**: `review_applicability.state` is `unknown` whenever the note's `verified` value has entries or is malformed, because no review is bound to the content it covered. Its `basis` is `no_snapshot_binding`. `review` reports entry validity. No timestamp or extension establishes coverage of the current content. An absent `verified`, or one that is null, empty or an empty list, reports `state: none`. This assessment is separate from freshness and the recorded review tier.
 - **Sources**: the `sources` provenance list, surfaced in full on `read` and as a count on search hits.
+- **Provenance**: `attribution` reports the `sources` list in the same shape as `review`: `state` is `missing`, `malformed`, or `recorded`, with counts of entries that carry a `resource`, which the OKF spec requires in each entry (recorded), and of other entries (malformed), and `basis: supplied_metadata_only`. As OKF 0.3 asks, a single source written without the list dash is a list of one, and a null or empty `sources`, `verified`, `generated` or `stale_after` counts as absent. `generation` reports `generated` as `{state, basis}` with `state` `missing`, `malformed`, or `recorded`. It follows the OKF spec: `by` is required and is an actor (`<scheme>:<id>` such as `human:<id>`, `team:<id>` or `process:<id>`, or `<tool>/<version>`; any other scheme is accepted as non-human), and `at` is optional but, when present, must be a date or a date-time with an offset. A `verified` entry needs both. The server's own stamps meet it. Neither object repairs or hides the raw values, so mixed source lists stay intact on reads and keep their full count on hits.
 
-You can filter on these dimensions. `search` and `list_documents` accept `status`, `stale`, `trust_tier`, and `type` filters, so `{"stale": "true"}` or `{"status": "deprecated"}` builds a triage listing. See [`list_documents`](../reference/tools/reader.md#list_documents) for the full filter set.
+The CLI labels recorded review metadata and unknown applicability in human-readable search output. For whole-note text reads, it sends that notice to `stderr`, leaving the note content on `stdout` unchanged. In both, a note without a review, where `review_applicability` reports `none` (no `verified` field or an empty one), gets no notice; a malformed or recorded `verified` field keeps it. The app's note and context views follow the same rule on an OKF bundle: a malformed or recorded `verified` field gets the notice, while an absent or empty one does not. On a vault without OKF they show no notice. The original metadata stays visible in all cases. These notices change only the human-readable presentation. JSON and agent output retain their existing payloads.
+
+You can filter on these dimensions. `search` and `list_documents` accept `status`, `stale`, `trust_tier`, and `type` filters, so `{"stale": "true"}` or `{"status": "deprecated"}` builds a triage listing. On an active OKF bundle, use `{"type": null}` with `search` or `list_documents` to find the searchable untyped notes, the ones `stats` counts in `untyped_count`: their `type` is absent, null, empty or an empty list. Reserved `index.md` and `log.md` files and files under a dot-prefixed path are never matched. Non-string values such as `type: 42` count as missing a usable type, while the existing string equality filter `{"type": "42"}` still matches that value. The filter judges indexed metadata: an unquoted date such as `type: 2026-11-17` is indexed as the string `"2026-11-17"` and does not match null. The null selector is available only to `search` and `list_documents`; CLI and exact query filters accept strings. See [`list_documents`](../reference/tools/reader.md#list_documents) for the full filter set.
 
 ## Frontmatter fields
 
@@ -68,19 +104,96 @@ verified:
 ---
 ```
 
+## Inspect citations in one note
+
+Call `inspect_citations(path="research/note.md")` for an exact path you found with
+`search` or `list_documents`. The library equivalent is
+`vault.reader.inspect_citations("research/note.md")`. This opt-in read works
+without a bundle declaration, including when OKF annotations are off.
+
+It joins body markers such as `[^handbook]` to frontmatter `sources` entries whose
+`id` is exactly `handbook`. The result includes the literal parsed source records,
+unknown fields included. `source_indices` identifies matching records by their
+zero-based positions in that response. Those positions can change when sources
+are reordered; the exact string `id` is the stable key. A `sources` written as
+one mapping rather than a list is read as a one-entry list, at position 0, and a
+null or empty `sources` as none, as OKF 0.3 §11.2 asks. Labels are not trimmed,
+case-folded or coerced from numbers.
+
+- `matched`: exactly one source entry has the label's ID, even if that entry has
+  a separately reported source-shape issue.
+- `ambiguous`: multiple entries have that ID, even if their resources are equal.
+- `unmatched`: no entry has that ID. This may be an ordinary explanatory footnote,
+  not a broken citation.
+
+The report also lists duplicate IDs whether cited or not, entries without IDs,
+and source-shape issues. An ID is optional; an entry without one is not invalid.
+A resource may describe a scope rather than a location. URLs and paths are also
+accepted. The inspector does not open resources or check whether they exist. It
+does not assess whether a source supports a claim or whether the claim is true.
+
+### Find notes citing a source
+
+Call `find_citing_notes(resource="https://example.org/source")` to find indexed
+notes with literal footnote labels matching a source record for that
+exact resource. The result includes label occurrence counts and unresolved or
+ambiguous labels, plus labels whose matched source has no valid resource, in notes
+declaring the resource. Results are unbounded. When OKF is active, reserved
+`index.md` and `log.md` files are excluded. Body links alone do not count.
+On the first writer startup after upgrading from index semantics version 12, the
+index rebuilds. `unconverted_notes` counts indexed notes whose citation rows were
+not derived with the current rules, such as a note that could not be re-read
+during that rebuild; they are left out of the result. An ordinary reindex skips
+unchanged notes, so if the count stays above zero, call the MCP tool
+`reindex(force=True)` or the library method `build_index(force=True)` for a full
+rebuild.
+The lookup does not fetch resources or assess whether they support a claim.
+
+### Syntax coverage
+
+The reader uses CommonMark block and inline parsing with a small literal marker
+extension. It recognizes single-line labels with no whitespace, brackets or
+backslashes. It skips code spans and fences, escaped markers, HTML blocks and
+attributes, navigation links, images, wikilinks, and footnote definition blocks.
+A citation right after inline code, an inline link or a wikilink is still
+recognized. A marker right after other bracketed text, such as the reference-style
+link in `[text][ref][^a]`, is read as part of that link and skipped. Footnote
+definition prose never supplies the source join. Other Markdown dialect
+extensions are not interpreted; an empty result is not an exhaustive citation
+audit. The response's `syntax` and `scope` fields retain these limits.
+
+The existing whole-note read limits apply. The source list and body are parsed
+from one returned content string. `returned_text_sha256` hashes that complete
+string after line endings are normalized to LF and it is encoded as UTF-8. It
+is not the file's raw-byte etag or a portable file identity, and cannot be used
+as `if_match`. No index refresh, traversal, metadata write or permission change
+is part of this call. See the [tool reference](../reference/tools/reader.md#inspect_citations).
+
+## Reading the specification
+
+The server serves the text of the one OKF version it follows, 0.3, as the `okf-spec` skill, so an assistant that reaches your vault only through this server can read the format it is asked to write. The specification doesn't have to live in your vault as a note. A client that supports skills over MCP, such as Claude or Claude Code, lists the skill by name and description and loads it when the assistant needs it; to other clients its files are ordinary resources, such as `skill://okf-spec/SPEC.md`. The skill disappears with the OKF tools when `MARKDOWN_VAULT_MCP_OKF_MODE` is `off`.
+
+The file is the specification exactly as the [Open Knowledge Format project](https://github.com/open-knowledge-format/open-knowledge-format) published it, under the Apache License 2.0. The skill carries that license and a note naming the exact revision. A server release that moves to a newer OKF version replaces it.
+
 ## Migrating an existing vault
 
 Adoption is incremental. A note is either conformant or not, and the server tolerates a mix, so you can convert a vault gradually rather than in one step. The recommended order is a ratchet: declare early so new notes are written correctly, then converge the backlog.
 
 ### 1. Audit
 
-Run the `okf_validate` tool to see where the vault stands. It reports conformance as a degree rather than a pass or fail. The report gives the conformant count out of the total, alongside a per-rule breakdown with example paths (notes missing a `type`, unknown `status` values, and the like). The audit reads from disk, so it works before you declare anything. Use it to decide whether to start.
+Run the `okf_validate` tool to see where the vault stands. It reports conformance as a degree rather than a pass or fail. The report gives the count of concepts (notes with a non-empty `type`) out of the total, alongside a per-rule breakdown with example paths (frontmatter that does not parse, unknown `status` values, and the like). A note without a `type` is not a concept: it does not count against conformance, and the report lists it under `missing_type` so you can decide whether it should become one. The audit reads from disk, so it works before you declare anything. Use it to decide whether to start.
 
-The report also lists `index.md` files that carry frontmatter the format does not allow. That includes index files the server generated: with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` set, the server currently writes the required fields into them. Existing fields are preserved; reserved files remain indexed in an active OKF vault even without them. A declaration change reaches reserved files on the next indexing pass, and upgrading an older index rebuilds it once.
+The audit covers the whole bundle, including files your exclude patterns keep out of search and document listings. Exclude patterns decide what the server retrieves, not what the bundle contains, because another OKF consumer never sees them. To keep a file out of the bundle, and so out of the audit, move it outside the bundle root or give it, or a folder that contains it, a name starting with `.` (see [How the server recognises a bundle](#how-the-server-recognises-a-bundle)). This includes a conventions file whose name has no leading dot, such as the older `_conventions.md` or a custom name: the audit reads it like any other file. The default `.conventions.md` stays out. The audit, the generated listings and the export also see only what the server serves: a file `MARKDOWN_VAULT_MCP_NO_ACCESS` keeps from everything does not exist for OKF either, and a link to it is a broken link ([security model](../security-model.md)).
+
+The evidence findings report missing expiry, malformed expiry, review, source or `generated` records, and unavailable assessments. An assessment is unavailable when a discovered concept cannot be read or parsed, or exceeds the read cap. Missing expiry is informational; malformed fields are format observations, not failures of a team's editorial policy. These findings leave the existing conformance ratio unchanged. The report covers discovered paths regardless of retrieval exclusions and does not certify complete traversal or current-review applicability.
+
+The report also lists folder `index.md` files and `log.md` files that carry frontmatter, which the format does not allow there; the root `index.md` may carry the bundle's `okf_version`, `title`, `description`, `license` and your own keys. That includes reserved files the server generated: with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` set, the server writes the required fields into them so they stay indexed. Leave those fields in place, because an index without them drops out of search and document listings.
+
+The evidence findings `malformed_sources` and `malformed_generated` count notes whose `attribution` reports a malformed entry or whose `generation` is `malformed`, using the same rules as the read annotation. Like the other evidence findings, they are withheld for a note counted under `evidence_unavailable`. They leave the conformant count unchanged, and affected notes remain readable and searchable. Reading and auditing preserve your files; they never repair these fields.
 
 ### 2. Declare
 
-Add `okf_version: "0.2"` to the root `index.md` frontmatter. From this point the server annotates results, the filters work, and the agent receives guidance to keep OKF conventions when it edits. Declaring early means every new note is authored conformantly while you work through the backlog.
+Add `okf_version: "0.3"` to the root `index.md` frontmatter. From this point the server annotates results, the filters work, and the agent receives guidance to keep OKF conventions when it edits. Declaring early means every new note is authored conformantly while you work through the backlog.
 
 ### 3. Enrich
 
@@ -95,8 +208,8 @@ conflict before continuing with any dependent migration steps.
 
 Three tools handle the changes you should not make by hand. They are write tools, so they are hidden in read-only mode and when `OKF_MODE` is `off`, and on a git-backed vault each change is committed.
 
-- **`okf_convert_links`** rewrites `[[wikilinks]]` as the root-absolute markdown links OKF recommends, such as `[text](/guides/note.md)`. Spaces in a note or folder name are percent-encoded, as Obsidian does when it writes a link, so `Project Notes/note.md` becomes `[text](/Project%20Notes/note.md)` and stays a link everywhere. Characters that would make the link mean something else are backslash-escaped: a `#` or an unbalanced parenthesis in the path, a bracket in the text. Only links whose target exists are converted, so your link graph is preserved exactly. Unresolvable wikilinks are left alone and reported. You can write in either link style day to day; run this before sharing the bundle.
-- **`okf_generate_index`** writes a folder's `index.md` as a listing of the notes directly in that folder, plus a pointer into each subfolder's own `index.md`. A subfolder without an `index.md` gets one, at every level below, so no pointer leads to a missing file; a subfolder that already has one is left as it is. It draws the description from each note's frontmatter and lists one level at a time, so a nested bundle stays navigable rather than flattening into one long page. It preserves existing frontmatter, so regenerating the root `index.md` keeps your `okf_version` declaration.
+- **`okf_convert_links`** rewrites `[[wikilinks]]` as the root-absolute markdown links OKF recommends, such as `[text](/guides/note.md)`. Spaces in a note or folder name are percent-encoded, as Obsidian does when it writes a link, so `Project Notes/note.md` becomes `[text](/Project%20Notes/note.md)` and stays a link everywhere. Every destination is written as the URI reference OKF requires, so a `%`, `#`, `?`, bracket or accented letter in a name is percent-encoded too (`50% done.md` becomes `50%25%20done.md`), and an unbalanced parenthesis is encoded as well. A bracket in the link text is backslash-escaped. Only links whose target exists are converted, so your link graph is preserved exactly. Unresolvable wikilinks are left alone and reported. You can write in either link style day to day; run this before sharing the bundle.
+- **`okf_generate_index`** writes a folder's `index.md` as a listing of the notes directly in that folder, plus a pointer into each subfolder's own `index.md`. A subfolder without an `index.md` gets one, at every level below, so no pointer leads to a missing file; a subfolder that already has one is left as it is. It draws the description from each note's frontmatter and lists one level at a time, so a nested bundle stays navigable rather than flattening into one long page. It preserves existing frontmatter byte for byte, comments and quoting included, so regenerating the root `index.md` keeps your `okf_version` declaration exactly as you wrote it. It never creates an `index.md` beside a file whose name differs from it only by case, such as your own `Index.md`: OKF says two such paths should not exist, and on macOS or Windows the new file would overwrite yours. It refuses that folder, and in a parent listing it leaves that subfolder out. Automatic upkeep and `okf_seed_log` treat `log.md` the same way.
 - **`okf_seed_log`** creates a `log.md` change history from the vault's git commits, newest first. The `folder` argument both places the log and scopes its content: seeding a folder includes only the commits that touched that subtree, while seeding the bundle root includes the whole vault's history. It refuses to overwrite an existing `log.md`, so a hand-maintained history is safe.
 
 ### Reserved files on a vault with required fields
@@ -105,28 +218,42 @@ If you set `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS`, concept notes missing any liste
 
 Anything already in the file wins, so a title you wrote yourself and the root `index.md`'s `okf_version` declaration are left alone. On a vault that sets no required fields nothing changes: the reserved files carry no frontmatter, exactly as before.
 
-## The enforced write layer
+Client writes are not refused for missing fields. A write that leaves a new note without them, or drops one from a note that has it, still lands, and its result names the missing fields under `missing_required_fields` as advice; the index leaves the note out until they are added. In an active bundle that report leaves `index.md` and `log.md` alone, because they are navigation and history rather than concepts, so a client can write a body-only folder `index.md` or `log.md` as the format asks. Under `OKF_MODE=auto` the root `index.md` that declares `okf_version` counts as the bundle root from the write that declares it, so declaring a bundle reports no missing fields either. For now the index still leaves such a file out of `search` and `list_documents`, as it does any file without the fields; [#1438](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1438) tracks admitting it.
 
-The steps above keep a bundle conformant by convention. The enforced write layer makes the server maintain two of those fields on the writes that go through it. Turn it on by setting `MARKDOWN_VAULT_MCP_OKF_WRITE=true`. It requires `OKF_MODE` to be `auto` or `on`; pairing it with `OKF_MODE=off` is a configuration error, since there is nothing to enforce. When the flag is off the write path is untouched, so an ordinary vault behaves exactly as before.
+## The server's own OKF actions {#the-enforced-write-layer}
 
-Enabling `OKF_WRITE` on a read-only deployment is valid, so a writable server and a read-only mirror can share an environment file. Stamping, verification invalidation, reserved-file upkeep, and `okf_verify` are inactive regardless of `OKF_VERIFY`; OKF read semantics remain available. Startup logs `okf_write_inert` at INFO, and `config://vault` reports `okf_write_effective=false`.
+The steps above keep a bundle conformant by convention. You can also grant the server three actions of its own on the writes that go through it, each with its own setting:
 
-With the layer on, and only while the vault is an active OKF bundle, every `write` and `edit` does two things to the note that lands:
+| Setting | What the server does |
+|---|---|
+| `MARKDOWN_VAULT_MCP_OKF_WRITE=true` | Stamps provenance on each concept it writes (below). |
+| `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX=true` | Keeps current the folder `index.md` listings you designate with `MARKDOWN_VAULT_MCP_OKF_GENERATED_INDEXES` ([Choosing which listings are generated](#choosing-which-listings-are-generated)). |
+| `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_LOG=true` | Appends to the folder's `log.md` after each write ([Keeping `log.md` and `index.md` current](#keeping-logmd-and-indexmd-current)). |
 
-- **Stamps provenance.** The server writes `generated: {by, at}` describing the bytes it just saved. `at` is the instant of the write, in UTC (`2026-09-07T05:32:29Z`), as the OKF spec requires of every timestamp. `by` is `human:<subject>` when the token carries a usable `sub` claim the issuer does not mark as an application's, and a tool actor such as `markdown-vault-mcp/1.4.0` otherwise. Static bearer credentials, including custom and mapped subjects, use the tool actor, as does an OAuth token the issuer marks as an application's rather than a person's: its `sub` equals the client ID (Amazon Cognito, Authelia, and Okta in its usual configuration), or it carries `gty: client-credentials` (Auth0) or `idtyp: app` (Microsoft Entra ID, when the API is set up to receive that optional claim). Keycloak, authentik and Zitadel issue client-credentials tokens to a service account the token does not mark. List those accounts' `sub` values in `MARKDOWN_VAULT_MCP_SERVICE_SUBJECTS` so their writes use the tool actor too; an unlisted one receives human attribution. It records who called the write, which is not the same as who wrote the words, so an agent writing under your token stamps your identity. Any existing `generated` value is replaced, including one another tool wrote. The field tracks the last write this server saw rather than the note's history.
-- **Invalidates prior review.** A content change means an earlier human review no longer describes the current note, so the server clears `verified`. This fires on any content-changing write, including an edit that touches only a frontmatter line. A `rename` moves the file without changing its content, so it leaves both fields alone. Clearing is one-way. The entries are removed rather than archived, and a write that changes nothing of substance clears them just the same.
+Each is off by default, and none turns on another: `OKF_WRITE` stamps and nothing else. Each requires `OKF_MODE` to be `auto` or `on`; pairing one with `OKF_MODE=off` is a configuration error, since that mode vetoes OKF. With all three off the write path is untouched, so an ordinary vault behaves exactly as before. The [`okf_verify`](#recording-a-human-review) tool is not one of these grants.
 
-Both fields describe what this server observed on its own write path. A note changed by anything else (a teammate's editor, a git pull, a script) carries whatever its author left there, and the layer neither notices nor corrects that.
+A setting is your grant, so the action runs whatever the root `index.md` says. Under `auto` the server stamps or keeps `log.md` and `index.md` current on a vault that declares nothing, and it keeps doing so if a writer removes the declaration. Nobody who can write to the vault can switch the server's own actions off by editing that file. A grant does not turn on read semantics: without a declaration, results carry no `okf` annotation and OKF filters stay plain until you declare a version or set `OKF_MODE=on`. The server never adds an `okf_version` declaration of its own.
 
-The one-shot migration transforms above (`okf_convert_links`, `okf_generate_index`, `okf_seed_log`) are exempt: a mechanical rewrite does not re-stamp provenance or discard a human attestation.
+Granting any of them on a read-only deployment is valid, so a writable server and a read-only mirror can share an environment file. Stamping and reserved-file upkeep are inactive there; OKF read semantics remain available. Startup logs `okf_grants_inert` at INFO with each grant's value, and each granted capability reports `read_only` as its reason ([Checking what is in effect](#checking-what-is-in-effect)).
 
-The stamp goes into the note's own frontmatter, so the layer refuses a write whose frontmatter cannot be parsed: there is nowhere to record the provenance it promises. The error names the note and the reason, and nothing is written. Fix the block and write again. With the layer off the write goes through, and the note is left out of the index until its frontmatter parses.
+**Upgrading from 7.1 or earlier:** `OKF_WRITE=true` used to stamp, keep `log.md` and `index.md` current and expose `okf_verify` at once. It now stamps only. To keep the upkeep as it was, add `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_LOG=true`, `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX=true` and `MARKDOWN_VAULT_MCP_OKF_GENERATED_INDEXES=**`, which designates every folder's `index.md`, the root's included. Without a designation the index grant regenerates nothing, and startup logs `okf_generated_indexes_empty` at WARNING. A designated listing no longer accepts client writes, which 7.1 accepted and then overwrote at the next regeneration ([Keeping `log.md` and `index.md` current](#keeping-logmd-and-indexmd-current)). Startup logs `okf_write_stamping_only` at WARNING when `OKF_WRITE` is on without either of them. It is a reminder only, and the server does not grant the upkeep for you. `okf_verify` no longer needs `OKF_WRITE`, so a writable server now lists it whenever `OKF_MODE` is not `off`; set `MARKDOWN_VAULT_MCP_OKF_VERIFY=off` to keep it hidden.
+
+With stamping on, every `write` and `edit` of a concept, and each note a `replace_text` writes, stamps the note that lands and keeps its review history. A concept is a `.md` file other than `index.md` and `log.md` whose frontmatter, as written, has a non-empty `type`. Every other file is written exactly as you send it, with no `generated` added and no frontmatter created: `index.md` and `log.md`, which OKF says carry no frontmatter of their own, and files such as `README.md` or `SKILL.md` that have no `type`. A write that gives a file a `type` makes it a concept, so it is stamped.
+
+- **Stamps provenance.** The server writes `generated: {by, at}` describing the bytes it just saved. `at` is the instant of the write, in UTC (`2026-09-07T05:32:29Z`), as the OKF spec requires of every timestamp. `by` is `human:<subject>` when the token carries a usable `sub` claim the issuer does not mark as an application's, and a tool actor such as `markdown-vault-mcp/1.4.0` otherwise. Static bearer credentials, including custom and mapped subjects, use the tool actor, as does an OAuth token the issuer marks as an application's rather than a person's: its `sub` equals the client ID (Amazon Cognito, Authelia, and Okta in its usual configuration), or it carries `gty: client-credentials` (Auth0) or `idtyp: app` (Microsoft Entra ID, when the API is set up to receive that optional claim). Keycloak, authentik and Zitadel issue client-credentials tokens to a service account the token does not mark. List those accounts' `sub` values in `MARKDOWN_VAULT_MCP_SERVICE_SUBJECTS` so their writes use the tool actor too; an unlisted one receives human attribution. It records who called the write, which is not the same as who wrote the words, so an agent writing under your token stamps your identity. Any existing `generated.by` and `generated.at` are replaced, including ones another tool wrote; any other key inside `generated`, such as `x-model`, keeps its value, as OKF 0.3 §4.1 requires. The field tracks the last write this server saw rather than the note's history. A write that changes only formatting or whitespace (the same frontmatter apart from `generated` and `verified`, and a body that renders the same) keeps the existing `generated`, as OKF says a trivial edit does.
+- **Keeps recorded reviews.** The server carries the stored note's `verified` across every write, as OKF 0.3 §5.3 asks: earlier events stay in the file as history. The value comes from the note on disk, not from the content you send, so `verified` in the content of a write has no effect, and a new note is written without it. Use `okf_verify` to record a review. Because the write moves `generated.at`, a review recorded before it no longer counts toward the trust tier, which only events at or after `generated.at` set. The entry remains, so a reader can still show it as verified before the last change. A new `okf_verify` call records a review of the current content. A `rename` may mechanically rewrite links in the moved note when link updates are enabled; this rewrite leaves both fields alone.
+
+Both fields describe what this server observed on its own write path. A note changed by anything else (a teammate's editor, a git pull, a script) carries whatever its author left there, and the server neither notices nor corrects that.
+
+The one-shot migration transforms above (`okf_convert_links`, `okf_generate_index`, `okf_seed_log`) are exempt: a mechanical rewrite does not re-stamp provenance, so a human attestation stays current.
+
+A write whose frontmatter block cannot be parsed has no `type` the server can read, so it is not a concept: it lands as you sent it, unstamped, as it does with stamping off. The note is left out of the index until its frontmatter parses, and `okf_validate` reports the block as unparseable.
 
 ### Recording a human review
 
-Enabling review with `MARKDOWN_VAULT_MCP_OKF_VERIFY=elicit` or `trust-auth` exposes the [`okf_verify`](../reference/tools/writer.md#okf_verify) tool. Call it on a note you have reviewed and it appends a `{by: human:<subject>, at}` entry (`at` a UTC instant) to that note's `verified` list, which promotes the note's trust tier to `human-reviewed`. When legacy stamping is enabled, the verification write is exempt from its invalidation, so the new attestation remains. Independent review requires an active bundle; the legacy alias also permits review of an undeclared vault in auto mode.
+The [`okf_verify`](../reference/tools/writer.md#okf_verify) tool is listed on any writable vault whose `OKF_MODE` is not `off`, whether or not you grant stamping. Recording a review is an explicit client request, which the vault's write policy governs instead of an OKF grant. Call it on a note you have reviewed and it appends a `{by: human:<subject>, at}` entry (`at` a UTC instant) to that note's `verified` list, which promotes the note's trust tier to `human-reviewed` (unless the note's `generated` has no usable `at`; see [What the metadata means](#what-the-metadata-means)). The verification write is exempt from the stamp above: recording a review does not move `generated.at`, so the entry you just added counts.
 
-One subtlety is worth understanding before you rely on the `human-reviewed` tier. The authenticated subject is *whose token* made the call, not proof that a person read the note. When an agent holds your token and attribution rests on the token alone, the model could promote a note to `human-reviewed` on its own, and the tier would mean nothing. `MARKDOWN_VAULT_MCP_OKF_VERIFY` controls how the tool guards against that. It can be configured independently of `OKF_WRITE`. Unset resolves to `off`, or to `elicit` when `OKF_WRITE` is enabled. Explicit `elicit` or `trust-auth` with `OKF_MODE=off` is a configuration error, including for configurations that previously accepted explicit `elicit`.
+One subtlety is worth understanding before you rely on the `human-reviewed` tier. The authenticated subject is *whose token* made the call, not proof that a person read the note. When an agent holds your token and attribution rests on the token alone, the model could promote a note to `human-reviewed` on its own, and the tier would mean nothing. `MARKDOWN_VAULT_MCP_OKF_VERIFY` controls how the tool guards against that. With `OKF_MODE=off` the tool is hidden and the setting is ignored; startup logs `okf_verify_inert` at INFO when it is set to anything but `elicit`.
 
 - **`elicit`** (the default with `OKF_WRITE` enabled) makes `okf_verify` ask you to confirm the review through an MCP [elicitation](https://gofastmcp.com/servers/elicitation), a prompt your client shows you, and it writes the `verified` entry only when you answer yes. It fails closed. On modern MCP connections the tool returns an input request and your client repeats the call with your answer; on older handshake connections it uses server-initiated elicitation. When your client cannot show the prompt or you decline it, the call fails and writes nothing. Use a client whose elicitation handler actually presents the question to a person: an automatically affirmative handler would defeat the human-review gate. The recorded subject is your token's `sub` when it identifies a person, or `local` when you use a service credential, a token the issuer marks as an application's, a token whose `sub` is listed in `MARKDOWN_VAULT_MCP_SERVICE_SUBJECTS`, or no auth.
 - **`off`** hides the tool entirely. Use this when reviews are recorded only by tooling outside the server (a CLI step, a git hook, or a CI job that writes `verified` directly) and you want no in-session path to the tier at all.
@@ -134,25 +261,41 @@ One subtlety is worth understanding before you rely on the `human-reviewed` tier
 
 **Upgrading bearer-based review clients:** deployments that used `trust-auth` with a static or mapped bearer token must switch `MARKDOWN_VAULT_MCP_OKF_VERIFY` to `elicit` and use a client that presents the confirmation to a person. Existing provenance and verification entries are not rewritten.
 
-Whichever mode you pick, `human-reviewed` means a person deliberately confirmed the review, not that the note is provably correct. Someone can still rubber-stamp a note. The tier promises a deliberate human act rather than diligence, so treat it as one signal instead of a guarantee.
+The verification mode controls how this tool records a review claim. The `human-reviewed` tier itself only reports a `human:` prefix in supplied metadata, which can also arrive from other editors or imports. It does not prove that a person reviewed the note or that its content is correct.
 
-A `verified` entry is also a claim about the note as it stood when the entry was written. Only the deprecated `OKF_WRITE` alias clears it on the server's own content writes. With independent review, later edits retain the entry, and the server does not check whether it still applies to the current content. Changes from a teammate's editor, a git pull or a script also leave it in place. On a shared vault, read the tier as a record that someone confirmed a review at that time, and read `generated.at` beside it.
+A `verified` entry records a review claim without identifying the reviewed snapshot. This server keeps it when its own write path changes the note and moves `generated.at`, so the entry stays as history but no longer counts toward the tier. A change that arrives another way (a teammate's editor, a git pull, a script) moves neither field. Applicability to current content remains unknown, and `review_applicability` reports it as `unknown`. Review timestamps do not establish applicability. Neither do `generated.at`, missing history or changed bytes. The trust tier does compare them: a review older than `generated.at` is not current and no longer promotes the tier. The presentation layer leaves write behavior unchanged. Snapshot-bound reviews and change-history assessment remain separate work.
 
 ### Keeping `log.md` and `index.md` current
 
-With `OKF_INDEX=true` or `OKF_LOG=writes`, the server maintains the corresponding reserved files in designated folders as a side effect of writing into them. The deprecated `OKF_WRITE` alias enables both by default; explicit `OKF_INDEX` and `OKF_LOG` settings override it. `OKF_LOG=events` does not append entries for ordinary writes. `OKF_FOLDERS` defaults to the root (`.`); `**` designates every folder. Globs match full folder paths: `*`, `?` and character classes match within one path segment; a `**` segment matches recursively. Leading `./` or `/` and trailing `/` are ignored, so `docs/` and `./docs` designate `docs`. The pattern `.,*,*/*` designates the root and two folder levels. `a/**` does not include `a` itself. Designation follows the resolved vault-relative folder, including for `.` and `..` paths and symlink aliases. Automatic maintenance skips a reserved file when it points to a different file or folder; directory aliases still work. Explicit index generation remains unrestricted by this automatic maintenance scope. A write in a folder that is not designated does not trigger maintenance. After a successful `write` or `edit` on a note, it appends a dated `**Update**` bullet to that folder's `log.md` (creating the log, and the day's `## YYYY-MM-DD` section, when needed) and regenerates the folder's `index.md` listing so a new note shows up without a manual step. Index refresh traverses designated parent folders and stops at the first parent that is not designated. Eligible missing indexes are created along that contiguous path. Existing indexes in folders that are not designated are preserved and linked, while missing indexes in folders that are not designated are neither created nor linked. That covers the upkeep the advisory layer otherwise asks the agent to do by hand, on the write paths below and no others.
+With the upkeep grants on, the server also maintains a folder's reserved files as a side effect of writing into it. After a successful `write` or `edit` on a note, and after each note a `replace_text` writes, it appends a dated `**Update**` bullet to that folder's `log.md` (creating the log, and the day's `## YYYY-MM-DD` section, when needed) under `OKF_MAINTAIN_LOG`, and regenerates the folder's `index.md` listing so a new note shows up without a manual step under `OKF_MAINTAIN_INDEX`, when you designate that listing (next section). Each grant works without the other, and the designation never limits the log. A note written into a folder with no `index.md` is listed from the nearest designated folder above that has one, and each designated level in between gets its own `index.md`. That covers the upkeep the advisory layer otherwise asks the agent to do by hand, on the write paths below and no others.
 
-A `delete`, `rename` or `move_folder` refreshes eligible listings in designated folders, subject to the same parent traversal boundary. After a folder move, designated indexes that moved are regenerated for their new paths. These changes add no `log.md` entry. A rename to or from `index.md` or `log.md` leaves the listings alone, so renaming a note onto a reserved name keeps its content.
+Under `OKF_MAINTAIN_INDEX`, a `delete`, `rename` or `move_folder` keeps the listings current too. A deleted note drops out of its folder's `index.md`. A renamed note leaves its old folder's listing and appears in its new folder's, as a write there would. After a folder move, every `index.md` that moved with it is regenerated for its new paths, and so are the listings of the old and the new parent folder. When a note or folder lands several levels below the nearest folder with an `index.md`, that folder's listing is regenerated and each designated level in between gets one, so no listing points at a missing file. Only designated listings are regenerated after these changes too. These changes add no `log.md` entry. Renaming a note to or from a reserved name triggers no listing refresh, so a note renamed onto a `log.md` keeps its content, as does one renamed onto an `index.md` outside the designation. Onto or off a designated listing, the rename is refused (next paragraph).
 
 After a folder move, the refresh skips folders inside a git submodule or nested repository, and their descendants. It still updates ordinary containing folders and their other descendants, without attempting to rewrite those listings. The [Git integration guide](git-integration.md#submodules-and-nested-repositories-in-the-vault) explains the read-only boundary.
 
-A few boundaries keep this predictable, and they are also its limits. Maintenance runs only on an active bundle. A write whose target is itself a reserved file does not trigger it. The `okf_verify` tool and the one-shot migration transforms are exempt, so an attestation or a mechanical rewrite does not churn the reserved files. Only one listing is regenerated per write: that of the folder directly containing the note, or, when it has no `index.md`, that of the nearest folder above it with one. A folder's own listing is not otherwise refreshed when a note lands in one of its subfolders. A failure to update a reserved file is logged and skipped; it never fails or rolls back the note write that triggered it, so a listing can silently fall behind.
+A few boundaries keep this predictable, and they are also its limits. Maintenance runs whenever its grant is on, whatever the root `index.md` declares. A write whose target is itself a reserved file does not trigger it. The `okf_verify` tool and the one-shot migration transforms are exempt, so an attestation or a mechanical rewrite does not churn the reserved files. Only one listing is regenerated per write: that of the folder directly containing the note, or, when it has no `index.md`, that of the nearest folder above it with one. A folder's own listing is not otherwise refreshed when a note lands in one of its subfolders. A failure to update a reserved file is logged and skipped; it never fails or rolls back the note write that triggered it, so a listing can silently fall behind.
 
-**Do not hand-edit a maintained `index.md`.** The write itself is left alone, because the maintainer skips a write whose target is a reserved file. But the next content write into that folder regenerates the listing from the note list, and an edit you made is gone with nothing reporting it. The same applies to anyone else editing the vault. A teammate's change to a maintained `index.md` in Obsidian, or one arriving through a git pull, survives only until the next write into that folder. Put anything you want to keep in a note, not in the generated navigation. `log.md` is appended to rather than regenerated, so hand-written entries there are not overwritten, but a conflicting edit from another editor can still collide with the server's append.
+**The server refuses client changes to a listing it generates.** While `OKF_MAINTAIN_INDEX` is on and you designate a folder, a `write`, `edit`, `append`, `delete` or `rename` of that folder's `index.md` is refused, and so is creating it, renaming a note onto it, a `replace_text` that matches it, and an upload link to it. The refusal tells the agent that the server generates the listing and that it changes by writing the notes, which the listing then follows. The server decides on the real location, so a symbolic link to a designated folder or listing is refused too. A designated root `index.md` is refused as a whole, frontmatter included. Edit its frontmatter, the `okf_version` declaration among it, on disk outside the server; regeneration keeps it. A `move_folder` may carry a generated listing anywhere. It is refused only when an `index.md` the server does not generate would land on a designated listing, since regeneration would replace that file; give such an `index.md` another name before the move. Authored listings in folders you have not designated, and every `log.md`, stay writable. The server's own upkeep and the `okf_generate_index` tool still write designated listings. Edits that bypass the server are not refused: a change to a generated `index.md` made in Obsidian or arriving through a git pull survives only until the next regeneration of that folder's listing. Put anything you want to keep in a note, or leave that folder out of the designation. `log.md` is appended to rather than regenerated, so hand-written entries there are not overwritten, but a conflicting edit from another editor can still collide with the server's append.
 
-One cost comes with this upkeep. Each `write` or `edit` waits for the search index to catch up before it regenerates `index.md`, so that a just-created note is listed; on a busy vault or with a slow embedding backend this adds latency to the write, bounded at 60 seconds. A refresh failure keeps the existing listing and logs a warning; the note write is not rolled back. Embedding jobs already in the queue can delay the refresh, but it does not wait for embeddings queued after it. On a git-backed vault the reserved-file updates are not extra commits: every write a tool call makes is committed together, so saving a note produces one commit naming the note, its `log.md` and its `index.md`.
+One cost comes with this upkeep. Each `write` or `edit` waits for the search index to catch up before it regenerates `index.md`, so that a just-created note is listed; on a busy vault or with a slow embedding backend this adds latency to the write, bounded at 60 seconds. A `replace_text` that writes many notes waits once for each of them, so its upkeep takes longer the more notes it changes. A refresh failure keeps the existing listing and logs a warning; the note write is not rolled back. Embedding jobs already in the queue can delay the refresh, but it does not wait for embeddings queued after it. On a git-backed vault the reserved-file updates are not extra commits: every write a tool call makes is committed together, so saving a note produces one commit naming the note, its `log.md` and its `index.md`.
 
-To stop upkeep, set `MARKDOWN_VAULT_MCP_OKF_INDEX=false` and `MARKDOWN_VAULT_MCP_OKF_LOG=off`; explicit settings override the alias. Disabling the layer stops further upkeep without repairing anything already written. Stamps the layer added stay in their notes, and a `log.md` that collected repeated frontmatter blocks from a version before 4.2 keeps them. Ordinary writes leave those blocks alone. The deliberate repair below requires review because the server cannot distinguish a block it stacked from one the log quotes on purpose.
+To stop the upkeep, set `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX` and `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_LOG` to `false` and maintain the reserved files yourself. Turning a grant off stops further upkeep without repairing anything already written. Stamps the server added under `OKF_WRITE` stay in their notes, and a `log.md` that collected repeated frontmatter blocks from a version before 4.2 keeps them. Ordinary writes leave those blocks alone. The deliberate repair below requires review because the server cannot distinguish a block it stacked from one the log quotes on purpose.
+
+### Choosing which listings are generated
+
+Granting index upkeep designates nothing by itself. `MARKDOWN_VAULT_MCP_OKF_GENERATED_INDEXES` lists the folders whose `index.md` the server may regenerate, as comma-separated vault-relative patterns. Every other `index.md` is yours: the server never rewrites it, and never creates one in a folder you have not designated.
+
+| Pattern | Designates |
+|---|---|
+| `.` | the vault root's `index.md` |
+| `docs` | `docs/index.md` only, not `docs/a/index.md` |
+| `*` | every top-level folder, not the root |
+| `docs/**` | every folder below `docs`, not `docs` itself |
+| `**` | every folder, the root included |
+
+A pattern matches whole folder names, case-sensitively, and `*` stays inside one name. `.,*` designates the root and its top-level folders; `.,docs,docs/**` designates the root and the whole `docs` tree. A pattern with a `..` segment is a configuration error. The server decides on the folder's real location, so a symbolic link to a folder does not designate it under another name, and it never regenerates an `index.md` that is itself a symbolic link to another file. Unset designates nothing; a designation without `OKF_MAINTAIN_INDEX` does nothing, and startup logs `okf_generated_indexes_inert` at INFO.
+
+A designated listing points at a subfolder's `index.md` when that subfolder is designated, or already has an `index.md` of its own, which it leaves as it is. A subfolder you have not designated that has no `index.md` gets no pointer and no generated listing. Regenerating the root `index.md` keeps its frontmatter, `okf_version` included, and never adds a declaration. The [`okf_generate_index`](../reference/tools/writer.md#okf_generate_index) tool is an explicit request, so the designation does not limit it. A listing that a `move_folder` or `rename` carries into a folder you have not designated is no longer regenerated, so it keeps the paths it had until you designate that folder or update the listing yourself.
 
 ## Repairing legacy log frontmatter
 
@@ -224,7 +367,7 @@ When you want a copy to share or hand to other OKF tooling, download one through
 - `create_download_link` with `ref="okf-bundle"` returns a one-time URL for a zip of the whole vault.
 - `create_download_link` with `ref="okf-bundle:guides"` scopes the zip to a folder subtree.
 
-The export reads from the live vault and never changes it. Wikilinks become the root-absolute markdown links OKF recommends. Convention files (`_conventions.md`) and the template folder are left out, while the reserved `index.md` and `log.md` stay in. Non-conformant notes appear as they are.
+The export reads from the live vault and never changes it. Wikilinks become the root-absolute markdown links OKF recommends. Convention files, the template folder and every path that is not part of the bundle (a file or folder whose name starts with `.`, which includes the default `.conventions.md`) are left out, while the reserved `index.md` and `log.md` stay in. Selecting a dot folder, such as `ref="okf-bundle:.drafts"`, is refused as a folder that does not exist, because by default the server does not serve dot paths to clients ([security model](../security-model.md)). Non-conformant notes appear as they are.
 
 It is best-effort packaging rather than a certified publication, in three specific ways. It packages what the **index** currently holds. A note the index left out, whether excluded by pattern, missing a configured required field, or carrying frontmatter that does not parse, is absent from the archive without being reported. It reads the vault as it goes rather than from a point-in-time snapshot, so a write that lands mid-export can leave the archive internally inconsistent; quiesce writes if that matters. And nothing validates the result: the archive carries no conformance report, and building one does not run `okf_validate`. Run `okf_validate` yourself before you publish, and read `get_index_status.skipped_files` to see what the index is leaving out.
 

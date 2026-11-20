@@ -21,7 +21,9 @@ if TYPE_CHECKING:
         (True, True, False, True),
         (True, False, False, False),
         (True, True, True, False),
-        (False, True, False, False),
+        # OKF_WRITE is the grant: effective without a declaration (#2487).
+        (False, True, False, True),
+        (False, False, False, False),
     ],
 )
 def test_write_state_uses_vault_settings(
@@ -38,7 +40,10 @@ def test_write_state_uses_vault_settings(
     try:
         state = vault.okf.state()
         assert state.active is declared
-        assert vault.okf_write_state(active=state.active) == (write, effective)
+        assert vault.okf_write_state(active=state.server_actions_active) == (
+            write,
+            effective,
+        )
         if declared:
             section = vault.reader.okf_stats()
             assert section is not None

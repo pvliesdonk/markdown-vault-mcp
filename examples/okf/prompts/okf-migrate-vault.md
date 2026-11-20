@@ -15,9 +15,10 @@ any write.
 ## Step 1: Audit
 
 Call `okf_validate`. Report the conformance ratio (`conformant_notes` of
-`total_notes`) and the per-rule findings — notes missing a `type`, unparseable
-frontmatter, unknown `status` values, misplaced `okf_version`, `index.md`
-frontmatter. This reads from disk and works before anything is declared, so use
+`total_notes`) and the per-rule findings — unparseable frontmatter,
+`index.md` and `log.md` frontmatter, log heading shape, unknown
+`status` values, and files without a `type`, which are not concepts and only
+need one if they should be. This reads from disk and works before anything is declared, so use
 it to decide where to start. Never propose removing an `index.md` field the
 vault requires (`required_fields` in `config://vault`): the server writes those
 into the indexes it generates, and an index without them drops out of search.
@@ -25,7 +26,7 @@ into the indexes it generates, and an index without them drops out of search.
 ## Step 2: Declare
 
 If the root `index.md` has no `okf_version`, propose adding
-`okf_version: "0.2"` to its frontmatter (create the file if absent). From this
+`okf_version: "0.3"` to its frontmatter (create the file if absent). From this
 point the server annotates results and the filters work. Confirm, then read the
 current `index.md` and pass its etag as `write(if_match=...)` while preserving
 its body and other frontmatter. If the file is absent, create it without

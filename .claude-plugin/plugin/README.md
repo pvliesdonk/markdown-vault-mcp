@@ -26,7 +26,7 @@ empty. Highlights of the screen:
 |---|---|---|
 | Vault directory | *(required)* | `MARKDOWN_VAULT_MCP_SOURCE_DIR` |
 | Read-only mode | `false` | `MARKDOWN_VAULT_MCP_READ_ONLY`; set `true` to hide the write tools and serve a search-only vault |
-| Exclude patterns | `.obsidian/**,.trash/**,.git/**` | `MARKDOWN_VAULT_MCP_EXCLUDE` |
+| Index exclude patterns | `.obsidian/**,.trash/**,.git/**` | `MARKDOWN_VAULT_MCP_INDEX_EXCLUDE` |
 | Embedding provider | *(empty)* | `fastembed` / `ollama` / `openai` / `voyage`; empty means keyword-only search |
 
 Your answers persist across plugin updates, and sensitive fields (the OpenAI
@@ -47,9 +47,7 @@ for the full list.
 - **Tools:** `search`, `read`, `get_context`, `get_backlinks`, `get_outlinks`,
   `get_similar`, `get_connection_path`, `get_recent`, `list_documents`, and
   (in write mode) `write`, `edit`, `rename`, `delete`.
-- **Skills:** `vault-workflow` tells Claude Code when to use hybrid vs.
-  keyword search, when to call `get_context` before `read`, and how to use
-  `rename(update_links=True)` correctly; `vault-summarize` triggers on
+- **Skills:** `vault-summarize` triggers on
   folder/multi-note summarization requests and runs the server's batched
   map-reduce recipe with parallel `vault-mapper` subagents, keeping note
   bodies out of the retained conversation context.

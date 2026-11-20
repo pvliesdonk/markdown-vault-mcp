@@ -1,7 +1,7 @@
 """Link target helpers: decoding, encoding, replacement, substitution.
 
 :func:`decode_link_target` is shared with link extraction and
-:func:`encode_plain_destination` with every site that *writes* a markdown
+:func:`encode_uri_path` with every site that *writes* a markdown
 destination; the rest compute replacement link targets and apply
 substitutions in file content when a note is renamed within the vault.
 """
@@ -16,8 +16,22 @@ from typing import TYPE_CHECKING, NamedTuple, TypeVar
 from urllib.parse import quote, unquote
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterable, Iterator, Mapping
 
+# Fenced code block: a ``` or ~~~ run opening a line (after indentation or
+# quote markers), with an optional info string, closed by the same run
+# opening a later line. Anchoring both fences to a line start is what keeps
+# three backticks in running prose from swallowing the blank line after
+# them, which would let a stray ``[`` pair across it (#1334); a same-line
+# multi-backtick span is a code span, matched by _RE_INLINE_CODE.
+_RE_FENCED_CODE = re.compile(
+    r"^[ \t>]*(```|~~~)[^\n]*\n.*?^[ \t>]*\1", re.DOTALL | re.MULTILINE
+)
+# Inline code: a backtick run and its closing run on one line.
+# Retry only at run starts: an unsuccessful run has the same following
+# text from every interior backtick, so retrying there is quadratic (#1749).
+# Keep the literal first so the engine can skip ordinary prose quickly.
+_RE_INLINE_CODE = re.compile(r"`(?<!``)`*[^`\n]+`+")
 #: Characters left unescaped when re-encoding a destination that the author
 #: already wrote percent-encoded. Only ``/`` — it is the path separator, and
 #: encoding it would change the link's structure rather than its spelling.
@@ -38,8 +52,8 @@ def decode_link_target(target: str) -> str:
     CommonMark defines a markdown destination as a URL, so its escapes name
     the same file the literal spelling does (#1332): ``b%5B1%5D.md`` is
     ``b[1].md``. Three escapes are refused, and a refusal leaves the *whole*
-    destination exactly as written, so it stays visible to
-    ``get_broken_links`` and never resolves onto an unrelated note:
+    destination exactly as written. A matching literal source-relative file
+    can still resolve; vault-wide fallback does not use refused destinations:
 
     * an encoded separator (``%2F``) — path data, not structure;
     * an encoded NUL (``%00``) — no file system allows it in a name;
@@ -58,12 +72,18 @@ def decode_link_target(target: str) -> str:
         The decoded path, or *target* unchanged when it carries a refused
         escape.
     """
+    decoded = _decode_link_target_strict(target)
+    return target if decoded is None else decoded
+
+
+def _decode_link_target_strict(target: str) -> str | None:
+    """Decode a percent spelling, returning None when the escape is refused."""
     if _RE_REFUSED_ESCAPE.search(target):
-        return target
+        return None
     try:
         return unquote(target, errors="strict")
     except UnicodeDecodeError:
-        return target
+        return None
 
 
 #: What a *plain* (unbracketed) markdown destination cannot hold: the space
@@ -76,21 +96,15 @@ _RE_PLAIN_DESTINATION_ILLEGAL = re.compile(r"[\x00-\x20\x7f]")
 def encode_plain_destination(path: str) -> str:
     """Percent-encode what a plain markdown destination cannot hold.
 
-    The counterpart to :func:`decode_link_target`, used wherever the server
-    *writes* a destination rather than reads one: a vault path is not a
-    markdown destination, and interpolating one into ``[t](…)`` verbatim
-    emits invalid markdown for every note or folder whose name carries a
-    space (#1494). Obsidian's own link writer does the same thing —
-    ``[Three laws of motion](Projects/Three%20laws%20of%20motion.md)``
-    (``docs/design/reference/obsidian-markdown.md``, "Markdown links
-    Obsidian writes") — so the output matches what a vault's other writer
-    produces.
+    The minimal repair, for text the server re-emits but did not choose:
+    the fragment an author wrote, which a rename re-attaches as found. A
+    space anywhere in a plain destination ends it (#1494), so that much is
+    encoded even there. A name the server writes goes through
+    :func:`encode_uri_path` instead, which encodes everything RFC 3986
+    requires (#2417).
 
-    Only the characters §6.3 forbids are touched. Everything else is left
-    literal, so the destination stays readable and
-    :func:`decode_link_target` reads back exactly *path*: a ``%`` already in
-    the name is not an escape (it is not followed by two hex digits once the
-    space beside it becomes ``%20``), and ``/`` is structure, never encoded.
+    Only the characters §6.3 forbids are touched; everything else is left
+    as the author wrote it.
 
     A NUL is encoded like any other control character, to ``%00``, which
     :func:`decode_link_target` then refuses — the link shows up broken
@@ -255,8 +269,38 @@ def decode_markdown_destination(raw: str) -> str:
     Returns:
         The decoded destination, fragment still attached.
     """
+    return _decode_destination(raw)[0]
+
+
+def _decode_destination(raw: str) -> tuple[str, bool]:
+    """Decode a destination and retain whether its percent layer was refused."""
     inner = raw[1:-1] if is_pointy_destination(raw) else raw
-    return decode_link_target(_decode_escapes_and_entities(inner))
+    spelling = _decode_escapes_and_entities(inner)
+    decoded = _decode_link_target_strict(spelling)
+    return (spelling, True) if decoded is None else (decoded, False)
+
+
+class MarkdownDestination(NamedTuple):
+    """A decoded path, its written fragment, and percent-decoding status."""
+
+    path: str
+    fragment: str | None
+    refused: bool
+
+
+def parse_markdown_destination(raw: str) -> MarkdownDestination:
+    """Decode a destination's path after separating its written fragment.
+
+    Args:
+        raw: The destination as written, including optional pointy brackets.
+
+    Returns:
+        The decoded path, original fragment, and whether decoding was refused.
+    """
+    written = raw[1:-1] if is_pointy_destination(raw) else raw
+    path, fragment = split_markdown_fragment(written)
+    decoded, refused = _decode_destination(path)
+    return MarkdownDestination(decoded, fragment, refused)
 
 
 #: How deep the destination parser balances parentheses before giving up —
@@ -303,86 +347,121 @@ def _parentheses_parse_plainly(name: str) -> bool:
     return depth == 0
 
 
-def _escape_meaning_changers(name: str, *, pointy: bool) -> str:
-    """Backslash-escape the characters that would re-parse a rewritten link.
+#: What a written path segment may hold literally beyond the unreserved
+#: characters ``quote`` never encodes: RFC 3986 §3.3's ``pchar`` is
+#: ``unreserved / pct-encoded / sub-delims / ":" / "@"``, and ``/`` is the
+#: separator between segments. One sub-delim is taken out: ``&``, which a
+#: markdown reader decodes as a character reference before the URL layer
+#: sees it (``&amp;`` is ``&``), so it is written ``%26``.
+_PATH_SAFE = "/!$'()*+,;=:@"
+#: RFC 3986 §3.5: ``fragment = *( pchar / "/" / "?" )``.
+_FRAGMENT_SAFE = _PATH_SAFE + "?"
 
-    A rename introduces no escaping the author did not use — except where
-    the new name would otherwise be read as something other than itself.
-    Three cases qualify, and nothing else is touched:
 
-    * ``#`` is always escaped: it would be read as a fragment, and a name
-      *beginning* with one as a same-document anchor (#1353).
-    * ``<`` and ``>`` are escaped inside the ``<…>`` form, which they would
-      end early (#1353).
-    Parentheses are *not* handled here: §6.3 balances them across the whole
-    destination, fragment included, so the decision cannot be made on the
-    path alone — :func:`escape_unparsable_parentheses` makes it on the
-    assembled string (#1516).
+def encode_uri_path(path: str) -> str:
+    """Percent-encode a vault path into an RFC 3986 path reference.
+
+    OKF 0.3 §6 makes every link target a URI reference (RFC 3986), so a
+    destination the server writes encodes everything a path segment cannot
+    hold literally: a space and the controls, ``%`` itself (always ``%25``,
+    RFC 3986 §2.4), the delimiters ``#``, ``?``, ``[`` and ``]``, the
+    characters outside the URI set (``"``, ``<``, ``>``, ``\\``, ``^``,
+    backtick, ``{``, ``|``, ``}``), and every non-ASCII character as its
+    UTF-8 octets (§2.5; a URI holds ASCII only). Sub-delims, ``:`` and
+    ``@`` stay literal, as ``pchar`` allows, except ``&`` (see
+    :data:`_PATH_SAFE`). A relative path whose first segment holds a ``:``
+    is written behind a ``./`` dot-segment, as RFC 3986 §4.2 prescribes,
+    since otherwise it would read as a scheme (``draft:v2.md``).
+
+    :func:`decode_link_target` reads back exactly *path*, and so does
+    Obsidian, which percent-decodes a markdown destination before resolving
+    it (``docs/design/reference/obsidian-markdown.md``).
 
     Args:
-        name: The new destination path, not percent-encoded.
-        pointy: Whether it will be wrapped in ``<…>``.
+        path: A vault path, as the file system spells it.
 
     Returns:
-        *name* with the characters that would re-point it escaped.
+        The path as a URI reference, ``/`` kept as structure.
     """
-    name = name.replace("#", "\\#")
-    if pointy:
-        name = name.replace("<", "\\<").replace(">", "\\>")
-    return name
+    return _guard_scheme_lookalike(
+        path, quote(path, safe=_PATH_SAFE, errors="surrogateescape")
+    )
+
+
+def _guard_scheme_lookalike(path: str, encoded: str) -> str:
+    """Prefix ``./`` when *path*'s first relative segment holds a ``:``.
+
+    RFC 3986 §4.2: such a segment "cannot be used as the first segment of a
+    relative-path reference, as it would be mistaken for a scheme name", and
+    "must be preceded by a dot-segment". Encoding the colon instead is no
+    help here: the scanner tests for a scheme after percent-decoding.
+    """
+    if path.startswith("/") or ":" not in path.split("/", 1)[0]:
+        return encoded
+    return "./" + encoded
+
+
+def _encode_uri_fragment(fragment: str) -> str:
+    """Percent-encode a generated fragment as RFC 3986 §3.5 requires."""
+    return quote(fragment, safe=_FRAGMENT_SAFE, errors="surrogateescape")
 
 
 def escape_unparsable_parentheses(written: str) -> str:
-    """Escape a plain destination's parentheses when they would not parse.
+    """Percent-escape a plain destination's parentheses when they would not parse.
 
-    The third repair in the re-pointing class, and the one that cannot be
-    made per-part: CommonMark §6.3 reads a destination's parentheses as one
-    balanced run, so ``a(b.md#c)d`` parses — the fragment closes what the
-    path opened — while escaping the path's ``(`` alone would unbalance it
-    and break a link that worked. The test therefore runs on the assembled
-    destination, and when it fails every parenthesis is escaped, the
-    author's fragment included: at that point the alternative is not a
-    tidier link but no link (#1516).
+    The repair that cannot be made per-part: CommonMark §6.3 reads a
+    destination's parentheses as one balanced run, so ``a(b.md#c)d``
+    parses — the fragment closes what the path opened — while encoding the
+    path's ``(`` alone would unbalance it and break a link that worked. The
+    test therefore runs on the assembled destination, and when it fails
+    every parenthesis is written ``%28`` or ``%29``, the author's fragment
+    included: at that point the alternative is not a tidier link but no
+    link (#1516). Percent-escapes, not backslashes, because a backslash is
+    not a URI character and OKF 0.3 §6 makes the target a URI reference
+    (#2417).
 
-    Left alone when they parse, so a balanced ``a(b).md`` stays literal.
+    Left alone when they parse, so a balanced ``a(b).md`` stays literal:
+    parentheses are sub-delims, which RFC 3986 §3.3 admits in a segment.
 
-    Only *unescaped* parentheses are escaped. A blind replace would turn an
-    author's existing ``\\(`` into ``\\\\(`` — an escaped backslash followed by
-    a bare parenthesis — which is not the same destination and, on a
-    fragment carrying one, not a link at all.
+    Only *unescaped* parentheses are encoded. An author's existing ``\\(``
+    is already legal (§6.3 admits a parenthesis "escaped or balanced") and
+    is left as found.
 
     Args:
         written: The assembled destination — path, marker and fragment —
             as it is written, escapes included.
 
     Returns:
-        *written*, with every unescaped parenthesis escaped if any of them
-        would not parse.
+        *written*, with every unescaped parenthesis percent-encoded if any
+        of them would not parse.
     """
     if _parentheses_parse_plainly(written):
         return written
     out: list[str] = []
     for pos, char in enumerate(written):
         if char in "()" and not _is_escaped(written, pos):
-            out.append("\\")
-        out.append(char)
+            out.append("%28" if char == "(" else "%29")
+        else:
+            out.append(char)
     return "".join(out)
 
 
 def build_plain_destination(path: str, fragment: str | None = None) -> str:
-    """Render a vault path as a destination a markdown reader parses.
+    """Render a vault path as an RFC 3986 reference a markdown reader parses.
 
     The write-side entry point for every site that *generates* a link
-    rather than rewriting one: it applies the same two repairs the rename
-    path uses — :func:`_escape_meaning_changers` for what would re-point the
-    link, :func:`encode_plain_destination` for what a plain destination
-    cannot hold at all — so a generated destination and a rewritten one
-    cannot disagree about what a name needs (#1494, #1513).
+    rather than rewriting one (the OKF index builder, the wikilink
+    converter and so the bundle export). The path goes through
+    :func:`encode_uri_path`, the same encoder the rename path uses, so a
+    generated destination and a rewritten one cannot disagree about what a
+    name needs; OKF 0.3 §6 requires the result to be a URI reference
+    (#2417), which also keeps it a link that means what it says (#1494,
+    #1513): a space cannot end it and a ``#`` in a name, written ``%23``,
+    cannot become a fragment marker.
 
-    The fragment is attached between the two repairs: after the ``#``
-    escape, so the marker that separates them stays a marker while a ``#``
-    inside either part does not become one, and before the parenthesis
-    test, which §6.3 runs on the whole destination.
+    The fragment is encoded as RFC 3986 §3.5 allows and attached after the
+    path is encoded, so the marker between them stays the only ``#``, and
+    before the parenthesis test, which §6.3 runs on the whole destination.
 
     Args:
         path: The destination's path portion, as the vault spells it.
@@ -391,10 +470,10 @@ def build_plain_destination(path: str, fragment: str | None = None) -> str:
     Returns:
         The destination, ready to interpolate between ``(`` and ``)``.
     """
-    written = _escape_meaning_changers(path, pointy=False)
+    written = encode_uri_path(path)
     if fragment:
-        written += "#" + fragment
-    return encode_plain_destination(escape_unparsable_parentheses(written))
+        written += "#" + _encode_uri_fragment(fragment)
+    return escape_unparsable_parentheses(written)
 
 
 def escape_link_text(text: str) -> str:
@@ -447,11 +526,14 @@ def compute_new_raw_target(
 
     Returns:
         The replacement raw_target string to write into the source file,
-        written in the same shape *and the same spelling* the original used:
-        a destination the author percent-encoded is re-encoded, one written
-        literally stays literal (#1105, #1332) — except where writing the
-        new name literally would not parse, when a space or an ASCII control
-        character is percent-encoded so the rewrite stays a link (#1494).
+        preserving the original spelling where possible: a destination the
+        author percent-encoded is re-encoded with ``quote`` (#1105, #1332);
+        otherwise the new name goes through :func:`encode_uri_path`, which
+        leaves what RFC 3986 admits in a path literal and encodes the rest,
+        so the rewrite is a URI reference as OKF 0.3 §6 requires (#1494,
+        #2417). The ``<…>`` form keeps its brackets.
+        A vault-path spelling from a nested source becomes source-relative so
+        a source-local path cannot shadow the rewritten target.
     """
     if link_type == "wikilink":
         # Determine whether the original wikilink included the .md extension.
@@ -467,9 +549,8 @@ def compute_new_raw_target(
         #                        OKF recommends and its tooling emits)
         #   "folder/target.md"   root-relative, matching old_path
         #   "../target.md"       relative to the source file's directory
-        # Each is rewritten in its own shape: the link still resolves either
-        # way, but silently converting one spelling to another undoes a
-        # vault's OKF link conformance on any rename or folder move (#1105).
+        # Leading-slash links stay rooted. A bare vault path from a nested
+        # source becomes source-relative to avoid a local shadow.
         # A ``<…>`` destination keeps its brackets in raw_target (they are
         # what the file holds); take them off for the shape test and put
         # them back on the answer, so a rename keeps the form that let the
@@ -490,7 +571,11 @@ def compute_new_raw_target(
 
         if raw_path_part.startswith("/"):
             new_path_part = "/" + new_path
-        elif source_path and old_path and decoded_path_part != old_path:
+        elif (
+            source_path
+            and old_path
+            and (decoded_path_part != old_path or "/" in source_path)
+        ):
             # Relative-to-source link: compute the correct new relative path so
             # cross-directory links continue to resolve after the rename.
             source_dir = str(Path(source_path).parent)
@@ -500,9 +585,11 @@ def compute_new_raw_target(
         else:
             new_path_part = new_path
         if was_encoded:
-            new_path_part = quote(new_path_part, safe=_QUOTE_SAFE)
+            new_path_part = _guard_scheme_lookalike(
+                new_path_part, quote(new_path_part, safe=_QUOTE_SAFE)
+            )
         else:
-            new_path_part = _escape_meaning_changers(new_path_part, pointy=pointy)
+            new_path_part = encode_uri_path(new_path_part)
         # The fragment is the author's spelling, not a name this rewrite
         # introduces, so it is re-attached as found and never reformatted.
         # The two plain-form repairs below still reach it, because both are
@@ -514,7 +601,7 @@ def compute_new_raw_target(
         new_raw = new_path_part + ("#" + fragment if fragment else "")
         if pointy:
             # ``<…>`` holds a space and a parenthesis, so neither plain-form
-            # repair applies and the author's spelling survives whole.
+            # repair applies; the new name inside is still a URI reference.
             return f"<{new_raw}>"
         if not was_encoded:
             # Both plain-form repairs, on the assembled destination: the
@@ -964,8 +1051,214 @@ def iter_inline_links(region: str) -> Iterator[InlineLink]:
         )
 
 
-def _replace_inline_destinations(content: str, old_raw: str, new_raw: str) -> str:
-    r"""Rewrite every ``[text](old_raw)`` destination in *content*.
+#: A reference definition's line start: optional whitespace, then the ``[``
+#: that opens the label. What follows is read by :func:`find_bracket_span`
+#: and :data:`_RE_REF_DEF_TAIL` rather than by one pattern, so an escaped
+#: ``]`` inside the label does not close it (#1519). ``\s*`` rather than
+#: ``[ \t]*`` because the class it replaces used ``\s*``: a line indented
+#: with an exotic Unicode space is still a definition, as it was before.
+_RE_REF_DEF_OPEN = re.compile(r"^\s*\[", re.MULTILINE)
+#: What follows a definition's ``]:`` — the target, to the end of its line.
+#: The destination may sit on the next line (§4.7), so the gap admits one
+#: line ending; ``(.+)`` then requires a non-empty destination.
+#:
+#: **One** line ending, not any run of whitespace. A blank line ends the
+#: attempt (§4.7: the destination may be "preceded by ... up to one line
+#: ending"), and a gap of ``\s*`` crossed it — so ``[:]:`` followed by a
+#: blank line and an unrelated ``[ar]: x.md`` defined the label ``:`` with
+#: that whole line as its target. Nothing referenced such a definition
+#: until the shortcut form arrived (#1531), which is why a wrong entry in
+#: the table produced no wrong row and went unseen.
+_RE_REF_DEF_TAIL = re.compile(r"[ \t]*\n?[ \t]*(.+)$", re.MULTILINE)
+#: A CommonMark blank line holds only spaces or tabs, so a label may not
+#: cross one even when the "empty" line is not literally empty.
+_RE_BLANK_LINE = re.compile(r"\n[ \t]*\n")
+# Markdown footnotes ([^label] / [^label]: body) differ from reference-style
+# links by exactly this character, and both reference scans read them.
+FOOTNOTE_LABEL_PREFIX = "^"
+
+
+def _definition_destination_end(clean: str, pos: int) -> int | None:
+    """Index just past a definition's destination, or ``None`` if there is none.
+
+    §4.7's destination, not §6.3's: a definition's runs to the first
+    whitespace (or to ``>``, in the pointy form), where an inline one runs
+    to its closing ``)``. That is why :func:`_parse_destination` cannot be
+    reused here despite parsing the same two forms.
+
+    This exists because the definition scan's tail is deliberately greedy
+    to the end of the line, which over-matches: ``[TODO]: revisit [a][r]
+    later`` is yielded as a definition of ``TODO``. Harmless while nothing
+    consumed the span — but the scanner's ``_blank_reference_definitions`` now cuts
+    that span out of the region, so the whole line, links and all, left
+    the index. Blanking stops at the destination instead, so prose a
+    reader still parses survives the cut.
+
+    Args:
+        clean: Body text with code removed and line endings normalised.
+        pos: Index of the tail's first character. ``_RE_REF_DEF_TAIL``'s
+            ``(.+)`` guarantees one exists, so this never reads past the
+            end — but it may be a *space*, since the pattern backtracks
+            to leave one behind on a tail of pure whitespace, and that is
+            the "no destination here" case.
+
+    Returns:
+        The index just past the destination, or ``None`` when nothing
+        parses as one — in which case the caller keeps the greedy end,
+        since there is no better answer than the one the scan already had.
+    """
+    if clean[pos] == "<":
+        index = pos + 1
+        while index < len(clean) and clean[index] not in ">\n":
+            index += 2 if clean[index] == "\\" else 1
+        return index + 1 if index < len(clean) and clean[index] == ">" else None
+    index = pos
+    while index < len(clean) and clean[index] not in " \t\n":
+        index += 2 if clean[index] == "\\" else 1
+    return min(index, len(clean)) if index > pos else None
+
+
+#: A definition's optional title, and nothing else, to the line's end. What
+#: follows the destination is blanked with it when it is a title, and left
+#: alone when it is prose.
+_RE_TITLE_ONLY = re.compile(
+    r"""[ \t]*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\))[ \t]*"""
+)
+
+
+def _blank_end(clean: str, tail: re.Match[str], dest_end: int) -> int:
+    """How far the scanner's ``_blank_reference_definitions`` may cut this definition.
+
+    To the end of the destination, plus a trailing title when the rest of
+    the line is exactly one. Anything else on the line is prose a reader
+    still parses, so it stays — that is the whole point of not simply
+    using ``tail.end()``.
+    """
+    rest = clean[dest_end : tail.end()]
+    return tail.end() if _RE_TITLE_ONLY.fullmatch(rest) else dest_end
+
+
+def iter_definition_matches(clean: str) -> Iterator[tuple[str, str, int, int, int]]:
+    """Yield ``(label, target, start, end, target_start)`` per ``[label]: target``.
+
+    The label is read by :func:`find_bracket_span` so an escaped ``]``
+    does not close it (#1519); the rest keeps the shape of the pattern this
+    replaced (``^\\s*\\[([^\\]]+)\\]:\\s*(.+)$``, multi-line), including the
+    destination's freedom to sit on the next line and the greedy run to
+    that line's end — **except where §4.7 says the old pattern was wrong**.
+    Neither the destination nor the label may cross a blank line, and the
+    old pattern let both; a label must hold a non-whitespace character,
+    and ``[^\\]]+`` admitted ``[ ]``. The greedy tail is kept, because the
+    table has always been built from it, but *end* no longer follows it —
+    see :func:`_blank_end`.
+
+    Args:
+        clean: Body text with code removed and line endings normalised.
+
+    Yields:
+        ``(label, target, start, end, target_start)`` — both as written
+        and neither stripped, with *start* and *end* bounding the whole
+        definition so that the scanner's ``_blank_reference_definitions``
+        can cut it out, and *target_start* the index of *target*'s first
+        character so that a rewrite can splice it in place.
+    """
+    pos = 0
+    while (opener := _RE_REF_DEF_OPEN.search(clean, pos)) is not None:
+        bracket = opener.end() - 1
+        span = find_bracket_span(clean, bracket)
+        if span is None:
+            # ``return``, not ``continue``: the scan starts on that ``[``,
+            # so a span is missing only when no unescaped ``]`` follows it
+            # anywhere — and a later definition would need one too.
+            return
+        _, close_index, label = span
+        tail = (
+            _RE_REF_DEF_TAIL.match(clean, close_index + 2)
+            # A label may run across a line ending but never across a
+            # *blank* one (§6.3), and the span scan does not know that: in
+            # ``[ar]\n[\n\n[ar]: x.md`` the stray ``[`` opened a label that
+            # swallowed the blank line and the real definition with it, so
+            # ``ar`` was never defined at all. Invisible until the shortcut
+            # form (#1531) started resolving against this table.
+            #
+            # A blank line is one holding only spaces or tabs, not just
+            # ``\n\n``: testing for the literal pair let the same defect
+            # through on the whitespace-dirty spelling, which is the more
+            # common one in a hand-edited note.
+            if label
+            and _RE_BLANK_LINE.search(label) is None
+            and clean[close_index + 1 : close_index + 2] == ":"
+            else None
+        )
+        dest_end = (
+            None if tail is None else _definition_destination_end(clean, tail.start(1))
+        )
+        if tail is None or dest_end is None:
+            # Not a definition after all — either nothing followed the
+            # ``:``, or what did is no destination: ``[r]:`` alone and
+            # ``[r]: <unclosed`` both define nothing, and a reader reads
+            # such a line as ordinary prose, so a ``[r]`` in it is a
+            # shortcut like any other. Rejecting it *here* rather than
+            # when blanking is what keeps the table and the cut in
+            # lockstep: leave it in the table and the label resolves to
+            # junk; drop it from the cut alone and the two disagree.
+            #
+            # Resume past this ``[``, where the engine's next start
+            # position would have been; the label's own ``]`` is not a
+            # safe resume point, since a line start inside the span can
+            # open a definition of its own.
+            pos = bracket + 1
+            continue
+        yield (
+            label,
+            tail.group(1),
+            opener.start(),
+            _blank_end(clean, tail, dest_end),
+            tail.start(1),
+        )
+        pos = tail.end()
+
+
+def iter_reference_targets(clean: str) -> Iterator[tuple[str, str, int]]:
+    """Yield ``(key, destination, offset)`` for each definition that names a link.
+
+    The table the scanner resolves usages against and the rewrite that
+    repoints a definition read the same definitions through this one
+    generator, so they cannot disagree about which lines are definitions
+    or where a destination sits.
+
+    Args:
+        clean: Body text with code removed or masked and line endings
+            normalised.
+
+    Yields:
+        The lower-cased label, the destination as written with its title
+        stripped, and the index in *clean* where that destination starts.
+    """
+    for label, target, _start, _end, target_start in iter_definition_matches(clean):
+        key = label.strip().lower()
+        if not key:
+            # §4.7 requires a non-whitespace character in the label, and
+            # the old pattern's ``[^\]]+`` admitted ``[ ]``, keying it as
+            # ``""``. Another latent table entry nothing could reference
+            # until the shortcut rung arrived, at which point both ``[]``
+            # and ``[ ]`` resolved against it — the second being every
+            # unchecked task-list box in the vault.
+            continue
+        if key.startswith(FOOTNOTE_LABEL_PREFIX):
+            # Footnote definition: the body is prose, so storing it as a
+            # target resolved whatever the footnote said as a vault path.
+            continue
+        # The destination as written, title stripped (escape-aware): the
+        # pointy, escaped and entity spellings are decoded at resolution,
+        # like an inline destination (#1353).
+        destination = trailing_title_pattern.sub("", target.strip(" \t")).strip(" \t")
+        if destination and destination != "<>":
+            yield key, destination, target_start
+
+
+def _inline_destination_spans(masked: str) -> Iterator[tuple[int, str]]:
+    r"""Yield ``(offset, destination)`` for each inline link in *masked*.
 
     The links are read by :func:`iter_inline_links`, the same scan the
     index is built with, because a rewrite has to see exactly the links the
@@ -980,77 +1273,111 @@ def _replace_inline_destinations(content: str, old_raw: str, new_raw: str) -> st
     the class it replaces is already quadratic on a run of bare ``[``
     (285 ms at 8000). The scan is a single pass over both.
 
-    Only the destination is matched literally, exactly as before: *old_raw*
+    Only the destination is matched literally: each replacement key
     is the destination as the file spells it, which is what the index
     stored, so an equality test is the right one and the pointy, encoded
     and escaped spellings need no special case here.
 
     Args:
-        content: Full file content.
-        old_raw: The destination to replace, as written in the file.
-        new_raw: The destination to write in its place.
+        masked: File content with code masked by :func:`_mask_code`.
 
-    Returns:
-        *content* with every matching destination replaced.
+    Yields:
+        Where each destination starts and the destination as written.
 
     The scan reports where each destination starts, and the splice uses
-    that offset rather than searching the region for *old_raw*. A search
+    that offset rather than searching the region for the destination. A search
     finds the wrong occurrence whenever the text after the destination
     repeats it: given ``[a](x.md "the x.md note")`` it rewrote the title
     and left the destination stale, a broken link reported as a successful
     rewrite. Caught in review of #1526; the scan this replaced anchored at
     a fixed offset and so never had the ambiguity.
 
-    Note:
-        Operates on raw file content, so an occurrence inside a backtick
-        code span is rewritten too. Pre-existing, and low risk in practice.
     """
+    for link in iter_inline_links(masked):
+        yield link.target_start, link.raw_target
+
+
+def _mask_code(content: str) -> str:
+    """Mask code with equal-length spaces while retaining line endings."""
+
+    def mask(match: re.Match[str]) -> str:
+        return re.sub(r"[^\r\n]", " ", match.group())
+
+    return _RE_INLINE_CODE.sub(mask, _RE_FENCED_CODE.sub(mask, content))
+
+
+#: A wikilink around one target key. The scanner strips a target's
+#: surrounding whitespace and a table-cell ``\`` before ``|`` (#731); only the
+#: key group is replaced, so both and the alias survive.
+_WIKI_OPEN = r"\[\[[^\S\n]*("
+_WIKI_CLOSE = r")[^\S\n]*\\?[^\S\n]*(?=\]\]|\|[^\]]*\]\])"
+
+
+def _wikilink_destination_spans(
+    masked: str, keys: Iterable[str]
+) -> Iterator[tuple[int, str]]:
+    """Yield ``(offset, target)`` for each wikilink in *masked* naming a key."""
+    alternatives = "|".join(
+        re.escape(key) for key in sorted(keys, key=len, reverse=True)
+    )
+    for match in re.finditer(_WIKI_OPEN + alternatives + _WIKI_CLOSE, masked):
+        yield match.start(1), match.group(1)
+
+
+def rewrite_link_destinations(
+    content: str, link_type: str, replacements: Mapping[str, str]
+) -> tuple[str, set[str]]:
+    """Replace original link destinations without cascading replacements.
+
+    Every destination is found by the scan the index is built with, in the
+    file's own offsets, and spliced once; a replacement never feeds another.
+
+    Args:
+        content: Full file content to modify, frontmatter excluded.
+        link_type: One of ``"markdown"``, ``"reference"``, ``"wikilink"``.
+        replacements: Original raw targets mapped to their replacements.
+
+    Returns:
+        ``(content, matched)``: the updated content and the keys of
+        *replacements* that named at least one destination, so a caller can
+        tell a rewrite that found every link from one that missed some.
+    """
+    masked = _mask_code(content)
+    spans: Iterator[tuple[int, str]] = iter(())
+    if replacements and link_type == "markdown":
+        spans = _inline_destination_spans(masked)
+    elif replacements and link_type == "reference":
+        spans = (
+            (offset, dest) for _key, dest, offset in iter_reference_targets(masked)
+        )
+    elif replacements and link_type == "wikilink":
+        spans = _wikilink_destination_spans(masked, replacements)
     out: list[str] = []
+    matched: set[str] = set()
     read = 0
-    for link in iter_inline_links(content):
-        if link.raw_target != old_raw:
+    for start, key in spans:
+        new_raw = replacements.get(key)
+        if new_raw is None:
             continue
-        # Everything from the destination's end to ``link.end`` is the
-        # author's: an optional title, whatever spacing they chose, and the
-        # closing ``)``. It is carried across untouched.
-        start = link.target_start
-        out.append(content[read:start])
-        out.append(new_raw)
-        out.append(content[start + len(old_raw) : link.end])
-        read = link.end
+        out.extend((content[read:start], new_raw))
+        read = start + len(key)
+        matched.add(key)
     out.append(content[read:])
-    return "".join(out)
+    return "".join(out), matched
 
 
 def apply_link_replacement(
     content: str, link_type: str, old_raw: str, new_raw: str
 ) -> str:
-    """Replace a single link target occurrence in file content.
+    """Replace all occurrences of one written link destination.
 
     Args:
         content: Full file content to modify.
-        link_type: One of ``"markdown"``, ``"reference"``, ``"wikilink"``.
-        old_raw: The original raw_target string to find.
-        new_raw: The replacement raw_target string.
+        link_type: One of ``markdown``, ``reference``, or ``wikilink``.
+        old_raw: The original destination.
+        new_raw: The replacement destination.
 
     Returns:
-        Updated content with all occurrences of *old_raw* replaced.
+        Updated content with matching destinations replaced.
     """
-    if link_type == "markdown":
-        return _replace_inline_destinations(content, old_raw, new_raw)
-    elif link_type == "reference":
-        # Match reference definition lines: [id]: url optional-title
-        # Anchored to line start with MULTILINE so we don't match inline text.
-        return re.sub(
-            r"^(\[.*?\]:\s+)" + re.escape(old_raw) + r"([ \t].*|$)",
-            lambda m: m.group(1) + new_raw + m.group(2),
-            content,
-            flags=re.MULTILINE,
-        )
-    elif link_type == "wikilink":
-        return re.sub(
-            r"\[\[" + re.escape(old_raw) + r"(\|[^\]]*)?\]\]",
-            lambda m: "[[" + new_raw + (m.group(1) or "") + "]]",
-            content,
-        )
-    return content
+    return rewrite_link_destinations(content, link_type, {old_raw: new_raw})[0]

@@ -11,6 +11,13 @@ on:
     branches: [main, "release/**", "integration/**"]
   workflow_dispatch:
 
+# A pull request's runs share one group, so a new push cancels the run for
+# the commit it replaced. Every other event is grouped by commit, so a run on
+# main, release/** or integration/** is never cancelled or replaced (#2390).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     name: Lint
@@ -286,7 +293,7 @@ jobs:
 
       - name: SonarQube Scan
         if: steps.token.outputs.present == 'true'
-        uses: SonarSource/sonarqube-scan-action@4d1dc0c91ee400dcf8a6dddf2f705ac36542e304  # v8.4.0
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16  # v8.5.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 

@@ -93,7 +93,7 @@ class IndexFacet:
         return self._coordinator.wait_for_drain(timeout)
 
     def get_index_status(self) -> dict[str, Any]:
-        """Return a non-blocking thirteen-key snapshot of build + writer state.
+        """Return a non-blocking fourteen-key snapshot of build + writer state.
 
         Keys: ``status`` (``"queryable"`` | ``"building"`` | ``"failed"``),
         ``offline_changes`` (``"reconciled"`` | ``"reconciling"`` |
@@ -105,13 +105,19 @@ class IndexFacet:
         list of ``{path, category, detail}`` dicts for files dropped from the
         index for a surfaced deterministic reason (parse / encoding /
         missing-frontmatter / internal-error), read from tracker state
-        (#775, #802). A captured build error appears in ``error`` as
-        diagnostic context without demoting a ``queryable`` status;
+        (#775, #802), and ``skipped_files_stale_since``: ``None`` while
+        ``skipped_files`` is current, else the UTC ISO 8601 time an
+        incremental refresh first failed to read or save it, or a build or
+        reindex failed to save tracker state, until a build or reindex that
+        read every folder saves tracker state (#2616, #2617). A
+        captured build error appears in ``error`` as diagnostic context
+        without demoting a ``queryable`` status;
         ``documents_indexed_error`` carries a SQLite read failure
         (``documents_indexed`` stays ``0``) (#583).
         """
         status = self._coordinator.get_index_status()
         status["skipped_files"] = [asdict(sf) for sf in self._index_mgr.skipped_files()]
+        status["skipped_files_stale_since"] = self._index_mgr.skip_status_stale_since
         return status
 
     def wait_until_queryable(self, timeout: float | None = None) -> None:

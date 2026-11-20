@@ -10,6 +10,7 @@ Serializer behavior: ``docs/design/reference/python-frontmatter-pyyaml.md``.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
 import os
 import posixpath
@@ -37,6 +38,7 @@ from markdown_vault_mcp._okf_log_repair import (
     require_reviewed,
     retain_original,
 )
+from markdown_vault_mcp._yaml12 import YAML12_HANDLER
 from markdown_vault_mcp.exceptions import (
     FIND_NOTE,
     ConcurrentModificationError,
@@ -59,15 +61,18 @@ from markdown_vault_mcp.managers._write_notifier import (
 )
 from markdown_vault_mcp.managers.artifacts import ArtifactPolicy, ArtifactStore
 from markdown_vault_mcp.scanner import (
+    _resolve_link_path,
     extract_section,
     list_section_headings,
     parse_note,
+    strip_frontmatter_block,
 )
 from markdown_vault_mcp.source_probe import require_vault_root
 from markdown_vault_mcp.types import (
     AttachmentContent,
     DeleteResult,
     EditResult,
+    FileEtag,
     MoveFolderResult,
     NoteContent,
     RenameResult,
@@ -91,10 +96,10 @@ from markdown_vault_mcp.utils.fs import (
     walk_files_strict,
 )
 from markdown_vault_mcp.utils.links import (
-    apply_link_replacement as _apply_link_replacement,
+    compute_new_raw_target as _compute_new_raw_target,
 )
 from markdown_vault_mcp.utils.links import (
-    compute_new_raw_target as _compute_new_raw_target,
+    rewrite_link_destinations as _rewrite_link_destinations,
 )
 from markdown_vault_mcp.utils.text import (
     build_position_map as _build_position_map,
@@ -116,6 +121,8 @@ if TYPE_CHECKING:
     import threading
     from collections.abc import Callable, Iterable, Iterator, Sequence
 
+    from markdown_vault_mcp._okf_write import OkfWriteEnrich
+    from markdown_vault_mcp._required_fields import RequiredFieldsGuard
     from markdown_vault_mcp.git.submodules import SubmoduleGuard
     from markdown_vault_mcp.interfaces import KeywordGraphIndex
     from markdown_vault_mcp.scanner import ChunkStrategy
@@ -145,6 +152,34 @@ def _submodule_links_text(sources: list[str]) -> str:
         f"The links in {names} still name the old path: they are inside a git "
         "submodule or nested repository, which this server does not change. Edit them in the "
         "note's own repository."
+    )
+
+
+def _hash_regular_file(
+    path: str, abs_path: Path, missing: DocumentNotFoundError
+) -> FileEtag:
+    """Stream a regular file through SHA-256, reporting absence as *missing*.
+
+    The path is stat()ed before it is opened, so a FIFO or a directory is
+    absent rather than a hang, and size and mtime come from the open file, so
+    they describe the bytes hashed when a writer replaces the file meanwhile.
+    """
+    try:
+        if not stat.S_ISREG(abs_path.stat().st_mode):
+            raise missing
+        with abs_path.open("rb") as stream:
+            file_stat = os.fstat(stream.fileno())
+            # hashlib reads in bounded chunks: an over-cap file never loads.
+            etag = hashlib.file_digest(stream, "sha256").hexdigest()
+    except (FileNotFoundError, NotADirectoryError):
+        raise missing from None
+    except OSError as exc:
+        raise DocumentUnreadableError(path, str(exc)) from exc
+    return FileEtag(
+        path=path,
+        size_bytes=file_stat.st_size,
+        modified_at=file_stat.st_mtime,
+        etag=etag,
     )
 
 
@@ -191,6 +226,9 @@ class DocumentManager:
             ``read()`` titles would diverge from search titles.
         submodule_guard: Refuses a write into a git submodule or nested
             repository, which would never be committed (#1564, #1949). ``None`` refuses nothing.
+        required_fields: Names the required frontmatter fields a content
+            write leaves missing, for its result (#1606). ``None``, the
+            default when no fields are required, reports nothing.
     """
 
     def __init__(
@@ -208,9 +246,10 @@ class DocumentManager:
         on_write_callback: OnWriteCallback | WriteCallback | None = None,
         mark_paths_dirty: Callable[[Iterable[str]], None] | None = None,
         title_field: str = "title",
-        okf_write_enrich: Callable[[str, WriteOperation], str] | None = None,
+        okf_write_enrich: OkfWriteEnrich | None = None,
         sync_index: Callable[[], None] | None = None,
         submodule_guard: SubmoduleGuard | None = None,
+        required_fields: RequiredFieldsGuard | None = None,
     ) -> None:
         self._fts = fts
         self._source_dir = source_dir
@@ -238,9 +277,10 @@ class DocumentManager:
         self._submodule_guard = submodule_guard
         self._title_field = title_field
         # OKF enforced-write hook (#964): transforms the final note text
-        # (stamp `generated`, clear `verified`) before it lands. None when
+        # (stamp `generated`; `verified` is kept) before it lands. None when
         # OKF_WRITE is off — zero overhead on the write path.
         self._okf_write_enrich = okf_write_enrich
+        self._required_fields = required_fields
         # The link rewrites this manager made, so a rename can accept an
         # etag that only those rewrites made stale (#1492).
         self._link_rewrites = LinkRewriteLedger()
@@ -281,6 +321,34 @@ class DocumentManager:
         """
         if self._submodule_guard is not None:
             self._submodule_guard.refuse(abs_path, argument, path, holding=holding)
+
+    def case_only_sibling(self, path: str) -> str | None:
+        """Return the vault path of an entry that differs from *path* only by case.
+
+        OKF 0.3 §6: "Producers SHOULD NOT make two paths that differ only by
+        case." The server's own generators ask before creating a reserved
+        file, so a user's ``Index.md`` never gains an ``index.md`` beside it
+        (#2454). On a case-insensitive file system the same check stops the
+        generator writing over that note. An unreadable folder reports no
+        sibling; the write that follows meets the same error.
+
+        Args:
+            path: The vault-relative POSIX path the server is about to create.
+
+        Returns:
+            The colliding entry's vault-relative path, or ``None``.
+        """
+        folder, _, name = path.rpartition("/")
+        base = self._source_dir / folder if folder else self._source_dir
+        try:
+            entries = sorted(child.name for child in base.iterdir())
+        except OSError:
+            return None
+        lowered = name.lower()
+        for entry in entries:
+            if entry != name and entry.lower() == lowered:
+                return f"{folder}/{entry}" if folder else entry
+        return None
 
     def refuse_folder_in_submodule(self, folder: str, argument: str) -> None:
         """Refuse a folder inside a git submodule or nested repository.
@@ -336,6 +404,22 @@ class DocumentManager:
         would otherwise silently no-op.
         """
         self._check_writable()
+
+    @property
+    def source_dir(self) -> Path:
+        """The vault root directory, as configured (not resolved)."""
+        return self._source_dir
+
+    def is_excluded(self, path: str) -> bool:
+        """Whether *path* matches a configured exclude pattern.
+
+        Args:
+            path: Vault-relative POSIX path.
+
+        Returns:
+            ``True`` when the index and search leave *path* out.
+        """
+        return self._is_path_excluded(path)
 
     def _is_path_excluded(self, path: str) -> bool:
         """Check whether *path* matches any configured exclude pattern.
@@ -712,6 +796,41 @@ class DocumentManager:
             etag="",  # ETag is whole-file; not meaningful for a section
         )
 
+    def read_etag(self, path: str) -> FileEtag:
+        """Return a note's or attachment's etag, size and mtime without its body.
+
+        The file is streamed through SHA-256 in chunks, so memory stays
+        bounded whatever its size, and neither read cap applies: the bytes
+        are hashed on the server and never returned. Paths are confined and
+        allowlisted exactly as :meth:`read` and :meth:`read_attachment` do.
+
+        Args:
+            path: Relative note or attachment path.
+
+        Returns:
+            A :class:`~markdown_vault_mcp.types.FileEtag` whose ``etag`` equals
+            the one a whole-file read returns.
+
+        Raises:
+            InvalidRequestError: If *path* holds a NUL byte, or is an
+                attachment path that escapes the vault or whose extension is
+                not in the allowlist.
+            DocumentNotFoundError: If no regular file is at *path*.
+            DocumentUnreadableError: If the file system refuses the stat or
+                the read.
+        """
+        if is_note(path):
+            reject_nul(path)
+            abs_path = (self._source_dir / path).resolve()
+            missing = DocumentNotFoundError.note(path)
+            # Confined as read() confines it: outside the vault is absent.
+            if not abs_path.is_relative_to(self._source_dir.resolve()):
+                raise missing
+        else:
+            abs_path = self._artifacts.validate_path(path)
+            missing = DocumentNotFoundError.attachment(path)
+        return _hash_regular_file(path, abs_path, missing)
+
     def attachment_size(self, path: str) -> int:
         """Return the on-disk byte size of an attachment without reading it.
 
@@ -746,6 +865,22 @@ class DocumentManager:
             ValueError: If the file system refuses the ``stat`` or read.
         """
         return self._artifacts.read(path)
+
+    def read_attachment_bytes(self, path: str) -> bytes:
+        """Read an attachment as raw bytes.
+
+        Args:
+            path: Relative attachment path.
+
+        Returns:
+            The attachment bytes.
+
+        Raises:
+            InvalidRequestError: If the path is invalid.
+            DocumentNotFoundError: If no regular file is at the path.
+            ValueError: If the file system refuses the stat or read.
+        """
+        return self._artifacts.read_bytes(path)
 
     def get_toc(
         self,
@@ -913,18 +1048,44 @@ class DocumentManager:
             check_if_match(abs_path, path, if_match)
             created = not is_regular_file(abs_path)
 
-            abs_path.parent.mkdir(parents=True, exist_ok=True)
-
             if frontmatter is not None:
                 post = fm.Post(content, **frontmatter)
-                file_content = fm.dumps(post, sort_keys=False)
+                file_content = fm.dumps(post, handler=YAML12_HANDLER, sort_keys=False)
             else:
                 file_content = content
 
-            self._finalize_content_write(abs_path, path, file_content, "write")
-            result = WriteResult(path=path, created=created)
+            stored = None if created else self._stored_for_enrich(abs_path, path)
+            missing = self._finalize_content_write(
+                abs_path, path, file_content, "write", stored=stored
+            )
+            result = WriteResult(
+                path=path, created=created, missing_required_fields=missing
+            )
 
         return result
+
+    def _stored_for_enrich(self, abs_path: Path, path: str) -> str | None:
+        """Read the note a ``write`` replaces, for the enforced-write layer.
+
+        The layer carries the stored ``verified`` across (design §6), so it
+        needs the bytes being replaced. Called with ``_file_write_lock`` held,
+        so no server write lands between this read and the replacement.
+
+        Args:
+            abs_path: Absolute path of the existing file.
+            path: Vault-relative path, for the log line.
+
+        Returns:
+            The stored text; ``None`` when the layer is off (nothing reads it)
+            or the file is not UTF-8 text, which has no ``verified`` to keep.
+        """
+        if self._okf_write_enrich is None:
+            return None
+        try:
+            return _read_text_utf8(abs_path)
+        except UnicodeDecodeError:
+            logger.warning("okf_write_stored_not_utf8 path=%s", path)
+            return None
 
     def _finalize_content_write(
         self,
@@ -932,13 +1093,16 @@ class DocumentManager:
         path: str,
         content: str,
         operation: WriteOperation,
-    ) -> None:
+        *,
+        stored: str | None,
+    ) -> list[str] | None:
         """Run the shared tail of every content write.
 
         Enriches *content* through the OKF enforced-write hook (when wired),
-        writes it atomically, marks the path dirty for the index writer, and
-        fires the write callback.  Must be called with ``_file_write_lock``
-        held.
+        notes the required fields it would leave missing, creates the parent
+        folders, writes it atomically, marks the path dirty for the index
+        writer, and fires the write callback.  Must be called with
+        ``_file_write_lock`` held.
 
         Args:
             abs_path: Absolute path of the target file.
@@ -946,35 +1110,49 @@ class DocumentManager:
             content: Full file content to persist.
             operation: The write operation reported to the enricher and the
                 write callback.
+            stored: The file's text before this write, read under the same
+                lock, or ``None`` for a new file. The enricher keeps its
+                ``verified`` (design §6).
 
-        Raises:
-            InvalidRequestError: The enforced-write layer is on and a *write*'s
-                content opens with a frontmatter block it cannot parse.
-            ValueError: The same for an edit or append, whose block may be the
-                stored note's (a fault, #1608).
+        Returns:
+            The required frontmatter fields the write left missing, as advice
+            for the write result (#1606), or ``None`` when there are none.
         """
         if self._okf_write_enrich is not None:
-            try:
-                content = self._okf_write_enrich(content, operation)
-            except yaml.YAMLError as exc:
-                # The stamp is written *into* the note's frontmatter, so a
-                # block the parser cannot read leaves the enforced-write layer
-                # nothing to stamp and the write is refused. The parser's own
-                # exception named no path and reached the client looking like a
-                # server fault, so it is restated as the refusal it is (#1454).
-                # A write's frontmatter is the caller's own content; for an
-                # edit or append it may be the stored note's, so that stays a
-                # fault until the edit path can tell which (#1608).
-                error = InvalidRequestError if operation == "write" else ValueError
-                raise error(
-                    f"Cannot {operation} {path}: its frontmatter block is not "
-                    f"parseable, so the OKF enforced-write layer cannot stamp "
-                    f"provenance on it — {exc}"
-                ) from exc
+            # A block that does not parse makes no concept, so the layer
+            # writes it as given rather than refusing it (#2486).
+            content = self._okf_write_enrich(
+                content, operation, path=path, stored=stored
+            )
+        missing: tuple[str, ...] = ()
+        if self._required_fields is not None:
+            # After the stamp: the check reads the text that will be stored.
+            missing = self._required_fields.check(
+                path, content, stored=self._prior_text(abs_path, stored)
+            )
+        abs_path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(abs_path, content)
         if self._mark_paths_dirty is not None:
             self._mark_paths_dirty([path])
         self._notifier.fire(abs_path, content, operation)
+        return list(missing) or None
+
+    @staticmethod
+    def _prior_text(abs_path: Path, stored: str | None) -> str | None:
+        """The text a content write replaces, ``None`` when it creates the note.
+
+        *stored* is ``None`` for a create, but also for a ``write`` while the
+        OKF layer is off, so existence is read from disk under the held lock.
+        A file that is not UTF-8 text has no frontmatter to keep: ``""``.
+        """
+        if not is_regular_file(abs_path):
+            return None
+        if stored is not None:
+            return stored
+        try:
+            return _read_text_utf8(abs_path)
+        except UnicodeDecodeError:
+            return ""
 
     def append(
         self,
@@ -1038,13 +1216,20 @@ class DocumentManager:
                 needs_newline = bool(file_content) and not file_content.endswith("\n")
                 new_content = file_content + ("\n" if needs_newline else "") + content
             else:
-                abs_path.parent.mkdir(parents=True, exist_ok=True)
                 new_content = content
 
             # An append is a content edit for the enforced-write layer and
             # the git commit callback alike.
-            self._finalize_content_write(abs_path, path, new_content, "edit")
-            result = WriteResult(path=path, created=not existed)
+            missing = self._finalize_content_write(
+                abs_path,
+                path,
+                new_content,
+                "edit",
+                stored=file_content if existed else None,
+            )
+            result = WriteResult(
+                path=path, created=not existed, missing_required_fields=missing
+            )
 
         return result
 
@@ -1187,9 +1372,48 @@ class DocumentManager:
                     file_content, old_text, new_text, path
                 )
 
-            self._finalize_content_write(abs_path, path, new_content, "edit")
+            missing = self._finalize_content_write(
+                abs_path, path, new_content, "edit", stored=file_content
+            )
 
-        return EditResult(path=path, replacements=1, match_type=match_type)
+        return EditResult(
+            path=path,
+            replacements=1,
+            match_type=match_type,
+            missing_required_fields=missing,
+        )
+
+    def rewrite(self, path: str, content: str, *, if_match: str) -> None:
+        """Replace an existing note's whole text as an edit (#2031).
+
+        The write path :meth:`edit` takes, for a caller that computed the new
+        text itself: the same submodule refusal, etag check, OKF enrichment
+        (with the replaced text as ``stored``), index update and ``"edit"``
+        write callback.
+
+        Args:
+            path: Relative document path.
+            content: The note's complete new text, frontmatter included.
+            if_match: Etag of the text *content* was derived from.
+
+        Raises:
+            SubmodulePathError: If *path* lies inside a git submodule or
+                nested repository (#1564, #1949).
+            ReadOnlyError: If the vault is read-only.
+            DocumentNotFoundError: If the file does not exist.
+            ConcurrentModificationError: If the file no longer matches
+                *if_match*.
+            InvalidRequestError: If *path* escapes the source directory.
+        """
+        self._check_writable()
+        with self._file_write_lock:
+            abs_path = self._validate_path(path)
+            self._refuse_submodule(abs_path, "path", path)
+            if not is_regular_file(abs_path):
+                raise DocumentNotFoundError.note(path)
+            check_if_match(abs_path, path, if_match)
+            stored = _read_text_utf8(abs_path)
+            self._finalize_content_write(abs_path, path, content, "edit", stored=stored)
 
     def _edit_with_lines(
         self,
@@ -1376,7 +1600,10 @@ class DocumentManager:
                 this value. Pass ``None`` (default) to skip the check.
             update_links: When ``True``, find all documents that link to
                 *old_path* and rewrite their link targets to point to
-                *new_path*. Only applies to ``.md`` documents.
+                *new_path*. Also preserve resolved outgoing vault-fallback
+                links when the source note moves. Those changes may invalidate
+                its old etag; read *new_path* before a guarded write. Only
+                applies to ``.md`` documents.
             tolerate_link_rewrites: When ``True``, a note's *if_match* that
                 no longer matches is still accepted if every change since
                 it is a link rewrite this manager recorded, such as one a
@@ -1432,6 +1659,7 @@ class DocumentManager:
                 )
 
                 backlinks = self._fts.get_backlinks(old_path) if update_links else []
+                outgoing = self._fallback_outgoing(old_path) if update_links else []
 
                 new_abs.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(old_abs), str(new_abs))
@@ -1443,13 +1671,19 @@ class DocumentManager:
                     title_field=self._title_field,
                 )
 
-                callback_content = _read_text_utf8(new_abs)
-
                 backlink_callbacks, backlink_paths, unrewritten = (
-                    self._update_backlinks(old_path, new_path, backlinks)
+                    self._update_backlinks(old_path, new_path, backlinks, outgoing)
                 )
-                updated_links = len(backlink_callbacks)
+                callback_content = _read_text_utf8(new_abs)
+                updated_links = len(set(backlink_paths))
                 hint = self._submodule_links_hint(unrewritten)
+                if new_path in unrewritten:
+                    warning = (
+                        f"Note {new_path!r} moved but its links could not be rewritten; "
+                        "a link may now point to a different file. Check its links "
+                        "or rename it back."
+                    )
+                    hint = f"{hint} {warning}" if hint else warning
 
                 if self._mark_paths_dirty is not None:
                     dirty: list[str] = [old_path, note.path]
@@ -1464,6 +1698,8 @@ class DocumentManager:
             self._notifier.fire_rename(new_abs, callback_content, old_abs)
             with auxiliary_commit_writes():
                 for src_abs, src_content in backlink_callbacks:
+                    if src_abs == new_abs:
+                        continue
                     self._notifier.fire(src_abs, src_content, "edit")
 
         return RenameResult(
@@ -1473,6 +1709,23 @@ class DocumentManager:
             hint=hint,
             link_rewrites_since_etag=crossed,
         )
+
+    def _fallback_outgoing(self, source: str) -> list[tuple[str, dict[str, Any]]]:
+        """Capture live markdown links resolved beyond their source directory."""
+        result: list[tuple[str, dict[str, Any]]] = []
+        for row in self._fts.get_outlinks(source):
+            if row["link_type"] not in ("markdown", "reference"):
+                continue
+            if not row["raw_target"] or not row["target_exists"]:
+                continue
+            baseline, _ = _resolve_link_path(
+                row["raw_target"], source, decode_markdown=True
+            )
+            target = row["target_path"]
+            if baseline is not None and baseline != target:
+                row["source_path"] = source
+                result.append((target, row))
+        return result
 
     def _check_rename_etag(
         self, abs_path: Path, path: str, if_match: str | None, *, tolerate: bool
@@ -1537,37 +1790,37 @@ class DocumentManager:
                 location — used for correct relative-path computation.
 
         Returns:
-            The rewritten file content, or ``None`` when every replacement
-            matched nothing and the file is unchanged. The caller must not
-            count, write back or announce such a source: it still names the
-            old target, and saying otherwise is what made #1521 silent.
+            The rewritten file content, or ``None`` when the file is already
+            as the rewrite would leave it. The caller must not count, write
+            back or announce such a source.
+
+        Raises:
+            ValueError: A selected destination was not found in the file, so
+                the source is left unwritten and still names the old target;
+                saying otherwise is what made #1521 silent.
         """
         # One read, hashed as is: a second read could see an external edit
         # the ledger would then vouch for (#1492). Newlines are normalised
         # as Path.read_text would, which the rewrite has always relied on.
         raw = source_abs.read_bytes()
         original = _decode_utf8(raw).replace("\r\n", "\n").replace("\r", "\n")
-        content = original
-        for link_type, raw_target, fragment, target_old, target_new in rewrites:
-            new_raw = _compute_new_raw_target(
-                link_type,
-                raw_target,
-                fragment,
-                target_new,
-                source_path=source_path,
-                old_path=target_old,
-            )
-            content = _apply_link_replacement(content, link_type, raw_target, new_raw)
-        if content == original:
-            # The index held a row the rewrite could not find. That is a
-            # disagreement between the two, not a no-op, so it is logged
-            # rather than passed over: #1521 was exactly this, invisible
-            # because the source was still counted as updated.
+        content, unmatched = self._apply_rewrites(original, rewrites, source_path)
+        if unmatched:
+            # All or nothing per source, decided before anything is written:
+            # the index held a row the rewrite could not find. That is a
+            # disagreement between the two, logged because #1521 was exactly
+            # this, invisible; a partly rewritten note would still name the
+            # old target through the spellings it missed.
             logger.warning(
                 "link_rewrite_matched_nothing source=%s links=%d",
                 source_path,
                 len(rewrites),
             )
+            raise ValueError(
+                f"link rewrite of {source_path!r} found no destination for "
+                f"{sorted(unmatched)!r}"
+            )
+        if content == original:
             return None
         # The bytes a text-mode write would produce, encoded here so the
         # ledger records the hash of exactly what landed.
@@ -1577,6 +1830,46 @@ class DocumentManager:
             source_path, compute_etag(raw), compute_etag(encoded)
         )
         return content
+
+    def _apply_rewrites(
+        self,
+        original: str,
+        rewrites: list[tuple[str, str, str | None, str, str]],
+        source_path: str,
+    ) -> tuple[str, set[str]]:
+        """Apply *rewrites* to a note's body, keeping its frontmatter verbatim.
+
+        Args:
+            original: Whole note text with line endings normalised.
+            rewrites: ``(link_type, raw_target, fragment, target_old,
+                target_new)`` per link, as in :meth:`_rewrite_one_source`.
+            source_path: Vault-relative path of the source at its current
+                location.
+
+        Returns:
+            ``(content, unmatched)``: the rewritten text and the written
+            destinations no scan of the body found.
+        """
+        body = strip_frontmatter_block(original)
+        head = original[: len(original) - len(body)]
+        replacements: dict[str, dict[str, str]] = defaultdict(dict)
+        for link_type, raw_target, fragment, target_old, target_new in rewrites:
+            replacements[link_type].setdefault(
+                raw_target,
+                _compute_new_raw_target(
+                    link_type,
+                    raw_target,
+                    fragment,
+                    target_new,
+                    source_path=source_path,
+                    old_path=target_old,
+                ),
+            )
+        unmatched: set[str] = set()
+        for link_type, mapping in replacements.items():
+            body, matched = _rewrite_link_destinations(body, link_type, mapping)
+            unmatched.update(set(mapping) - matched)
+        return head + body, unmatched
 
     def _rewrite_link_sources(
         self,
@@ -1599,8 +1892,8 @@ class DocumentManager:
             by_source: Mapping of source path (at its *current* on-disk
                 location) to ``(target_old, backlink_row)`` pairs to rewrite
                 within that source.
-            target_map: Mapping of old target path to new target path; must
-                cover every ``target_old`` in *by_source*.
+            target_map: Mapping of moved target paths to their new paths;
+                targets absent from the map remain at their old paths.
             op_name: Caller name used as the log-message prefix.
 
         Returns:
@@ -1643,7 +1936,7 @@ class DocumentManager:
                         row["raw_target"],
                         row["fragment"],
                         target_old,
-                        target_map[target_old],
+                        target_map.get(target_old, target_old),
                     )
                     for target_old, row in items
                 ]
@@ -1693,6 +1986,7 @@ class DocumentManager:
         old_path: str,
         new_path: str,
         backlinks: list[dict[str, Any]],
+        outgoing: Iterable[tuple[str, dict[str, Any]]] = (),
     ) -> tuple[list[tuple[Path, str]], list[str], list[str]]:
         """Rewrite source files that link to *old_path* to point to *new_path*.
 
@@ -1710,6 +2004,7 @@ class DocumentManager:
             new_path: Vault-relative path after the rename (the new location).
             backlinks: Rows returned by :meth:`FTSIndex.get_backlinks` before
                 the rename.
+            outgoing: Resolved fallback links in the moved source.
 
         Returns:
             Tuple ``(callbacks, dirty_paths, failed_sources)``:
@@ -1722,9 +2017,6 @@ class DocumentManager:
             * ``failed_sources`` — sources left naming *old_path*, such as
               a note inside a git submodule or nested repository (#1564).
         """
-        if not backlinks:
-            return [], [], []
-
         by_source: dict[str, list[tuple[str, dict[str, Any]]]] = defaultdict(list)
         for row in backlinks:
             by_source[row["source_path"]].append((old_path, row))
@@ -1732,8 +2024,13 @@ class DocumentManager:
         if old_path in by_source:
             by_source[new_path] = by_source.pop(old_path)
 
+        target_map = {old_path: new_path}
+        for target, row in outgoing:
+            if target != old_path:
+                by_source[new_path].append((target, row))
+
         return self._rewrite_link_sources(
-            by_source, {old_path: new_path}, op_name="_update_backlinks"
+            by_source, target_map, op_name="_update_backlinks"
         )
 
     def _plan_folder_move(
@@ -1936,6 +2233,10 @@ class DocumentManager:
             for target_old in md_map:
                 for row in self._fts.get_backlinks(target_old):
                     annotated.append((target_old, row))
+            for source_old in md_map:
+                for target, row in self._fallback_outgoing(source_old):
+                    if target not in md_map:
+                        annotated.append((target, row))
 
             # 4. Move every file. From here an OS error can leave the subtree
             #    part-moved, which callers must tell apart from an error

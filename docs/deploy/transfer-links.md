@@ -37,7 +37,7 @@ Where the file goes on an upload is fixed when the link is minted; whoever uploa
 - **The route.** `/transfer/{token}` is registered beside the MCP endpoint and outside the authentication middleware. No bearer token or sign-in is asked for; the token in the URL is the authorization. It is 256 bits of randomness. A used or expired link answers like one that never existed.
 - **The public URL.** Links are built from `MARKDOWN_VAULT_MCP_BASE_URL`, which the server requires before it registers the route at all; under a path prefix the link carries the prefix, so the [reverse proxy](reverse-proxy.md#a-path-prefix) must route `/transfer/` to the server the same way it routes the MCP path. Stdio has no route: the tools are absent there, not failing.
 - **The store.** Tokens live in the server's key-value store (`MARKDOWN_VAULT_MCP_KV_STORE_URL`), so replicas that share the store share the links.
-- **The variables.** The five settings below are read from the environment under this server's prefix; the [configuration reference](../reference/configuration.md) carries the authoritative list for this server, and the defaults here are fastmcp-pvl-core 10.1's.
+- **The variables.** The five settings below are read from the environment under this server's prefix; the [configuration reference](../reference/configuration.md) carries the authoritative list for this server, and the defaults here are this server's.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -56,7 +56,7 @@ A download link's `ref` is a vault path: a note (`.md`) or an attachment with an
 
 ### Upload destinations
 
-An upload link names a vault path for a note or an allowed attachment. While `MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING` is on (the default), a link can be minted only for a path that doesn't exist yet. With it off, the upload replaces the file. An uploaded note goes through the normal write path: the index picks it up, and with git on it is committed. A successful upload answers `{"path": ..., "bytes": ...}`. `create_upload_link` is a write tool, so read-only mode hides it.
+An upload link names a vault path for a note or an allowed attachment. While `MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING` is on (the default), a link can be minted only for a path that doesn't exist yet. With it off, the upload replaces the file. An uploaded note goes through the normal write path: the index picks it up, and with git on it is committed. A successful upload answers `{"path": ..., "bytes": ...}`. With `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` set, a note upload that lacks one of those fields, or removes one the note had, is still written, and the answer adds `"missing_required_fields"` naming them. `create_upload_link` is a write tool, so read-only mode hides it.
 
 ### Statuses this server adds
 

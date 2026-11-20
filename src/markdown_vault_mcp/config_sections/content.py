@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from markdown_vault_mcp.config_sections.vault_settings import DEFAULT_CONVENTIONS_FILE
 from markdown_vault_mcp.exceptions import ConfigurationError
 from markdown_vault_mcp.okf_capabilities import (
     DEFAULT_VERIFY,
@@ -28,9 +29,19 @@ class ContentConfig:
     ``index.md``, ``"off"`` never applies OKF semantics, ``"on"`` forces
     them without a declaration.
 
-    ``okf_verify`` configures review authority independently. The current
-    runtime uses this setting to gate the tool and determine how it attests
-    a human review:
+    ``okf_write`` grants provenance stamping only; ``okf_maintain_index`` and
+    ``okf_maintain_log`` grant the server's upkeep of folder ``index.md``
+    listings and of ``log.md``. Each is off by default and none implies
+    another (OKF north star, #2380).
+
+    ``okf_generated_indexes`` designates the folders whose ``index.md`` the
+    index grant may regenerate, as vault-relative segment globs (``.`` the
+    root, ``*`` one folder name, ``**`` any depth). ``None`` designates
+    nothing: granting upkeep designates nothing by itself (OKF north star).
+
+    ``okf_verify`` governs how the ``okf_verify`` tool attests a human review
+    (the tool is listed on a writable vault whenever ``okf_mode`` is not
+    ``"off"``):
     ``"elicit"`` (default) requires an affirmative MCP elicitation and fails
     closed otherwise, ``"trust-auth"`` attributes to a token's ``sub`` with no
     confirmation and refuses service principals (client-ID-only identities
@@ -47,10 +58,13 @@ class ContentConfig:
     max_note_read_bytes: int = 262144  # 256 KB; 0 = unlimited
     templates_folder: str = "_templates"
     prompts_folder: str | None = None
-    conventions_file: str | None = "_conventions.md"
+    conventions_file: str | None = DEFAULT_CONVENTIONS_FILE
     okf_mode: str = "auto"
     okf_write: bool = False
-    okf_verify: str = DEFAULT_VERIFY
+    okf_maintain_index: bool = False
+    okf_maintain_log: bool = False
+    okf_generated_indexes: Sequence[str] | None = None
+    okf_verify: str = "elicit"
     service_subjects: Sequence[str] | None = None
     okf_author: bool | None = None
     okf_index: bool | None = None
@@ -91,7 +105,10 @@ class ContentConfig:
             ConfigurationError: If ``service_subjects`` is a ``str``/``bytes``
                 or holds a non-string entry, or ``max_attachment_size_mb`` or
                 ``max_note_read_bytes`` is negative, or ``attachment_extensions``
-                is a ``str``/``bytes`` instead of a sequence of strings.
+                is a ``str``/``bytes`` instead of a sequence of strings, or an
+                OKF grant is set with ``okf_mode="off"``, or ``okf_verify``
+                names no known mode, or ``okf_generated_indexes`` is not a
+                sequence of vault-relative folder patterns.
         """
         if self.attachment_extensions is not None:
             if isinstance(self.attachment_extensions, (str, bytes)):
@@ -142,33 +159,48 @@ class ContentConfig:
             raise ConfigurationError(
                 f"okf_mode must be one of auto/off/on, got {self.okf_mode!r}"
             )
-        # The enforced write layer changes bytes / write outcomes; it is
-        # meaningless without read semantics, so it cannot combine with
-        # okf_mode=off (design §2 trust model / §6).
-        if self.okf_write and self.okf_mode == "off":
-            raise ConfigurationError(
-                "okf_write=true requires okf_mode to be auto or on, not off"
-            )
+        # Each grant is an OKF action of the server's own, which okf_mode=off
+        # vetoes, so a grant cannot combine with it (design §2 trust model /
+        # §6). okf_verify is not a grant: with okf_mode=off the server ignores
+        # it and logs that at startup, never refusing to start.
+        for name in ("okf_write", "okf_maintain_index", "okf_maintain_log"):
+            if getattr(self, name) and self.okf_mode == "off":
+                raise ConfigurationError(
+                    f"{name}=true requires okf_mode to be auto or on, not off"
+                )
+        self._freeze_generated_indexes()
         if self.okf_verify not in ("elicit", "off", "trust-auth"):
             raise ConfigurationError(
                 "okf_verify must be one of elicit/off/trust-auth, got "
                 f"{self.okf_verify!r}"
             )
-        if self.okf_log not in (None, "off", "events", "writes"):
-            raise ConfigurationError("okf_log must be one of off/events/writes")
-        if self.okf_folders is not None:
-            if isinstance(self.okf_folders, (str, bytes)) or not all(
-                isinstance(folder, str) and folder.strip()
-                for folder in self.okf_folders
-            ):
-                raise ConfigurationError(
-                    "okf_folders must be a sequence of non-empty globs"
-                )
-            object.__setattr__(self, "okf_folders", tuple(self.okf_folders))
-        caps = self.okf_capabilities
-        if self.okf_mode == "off" and (
-            caps.author or caps.verify != "off" or caps.index or caps.log != "off"
-        ):
+
+    def _freeze_generated_indexes(self) -> None:
+        """Freeze ``okf_generated_indexes`` to stripped, non-empty patterns.
+
+        A pattern names vault-relative folders, so a ``..`` segment, which
+        could only point outside them, is refused rather than matched to
+        nothing in silence.
+
+        Raises:
+            ConfigurationError: If the value is a ``str``/``bytes``, holds a
+                non-string entry, or an entry has a ``..`` segment.
+        """
+        patterns = self.okf_generated_indexes
+        if patterns is None:
+            return
+        if isinstance(patterns, (str, bytes)):
             raise ConfigurationError(
-                "OKF write capabilities require okf_mode to be auto or on"
+                "okf_generated_indexes must be a sequence of strings, not a "
+                f"single {type(patterns).__name__}"
             )
+        if not all(isinstance(p, str) for p in patterns):
+            raise ConfigurationError("okf_generated_indexes entries must be strings")
+        stripped = tuple(p.strip() for p in patterns if p.strip())
+        for pattern in stripped:
+            if ".." in pattern.replace("\\", "/").split("/"):
+                raise ConfigurationError(
+                    "okf_generated_indexes entries are vault-relative folder "
+                    f"patterns; {pattern!r} has a '..' segment"
+                )
+        object.__setattr__(self, "okf_generated_indexes", stripped or None)

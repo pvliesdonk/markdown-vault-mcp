@@ -1,7 +1,7 @@
 {
   "name": "markdown-vault-mcp",
   "description": "Generic markdown vault MCP with hybrid search",
-  "version": "6.1.4",
+  "version": "7.1.0",
   "author": {
     "name": "Peter van Liesdonk"
   },
@@ -25,14 +25,14 @@
     "read_only": {
       "type": "boolean",
       "title": "Read-only mode",
-      "description": "Set to true to hide the write tools (write, edit, append, delete, rename, move_folder, fetch, git_sync, the okf_* tools, create_upload_link) and serve a search-only vault.",
+      "description": "Set to true to hide the write tools (write, edit, append, replace_text, delete, rename, move_folder, fetch, git_sync, the okf_* tools, create_upload_link) and serve a search-only vault.",
       "required": false,
       "default": false
     },
     "exclude_patterns": {
       "type": "string",
-      "title": "Exclude patterns",
-      "description": "Comma-separated glob patterns excluded from scanning, e.g. .obsidian/**,.trash/**.",
+      "title": "Index exclude patterns",
+      "description": "Comma-separated glob patterns for files the index leaves out, e.g. .obsidian/**,.trash/**. Search, listings, embeddings and the link graph skip a matched file; tools given its exact path still read and write it, and OKF bundle membership never depends on it. Replaces EXCLUDE.",
       "required": false,
       "default": ".obsidian/**,.trash/**,.git/**"
     },
