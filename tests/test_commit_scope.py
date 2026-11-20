@@ -598,7 +598,14 @@ class TestBatchCommitsForReal:
         strategy = self._strategy(repo)
         vault = Vault(
             source_dir=repo,
-            settings=VaultSettings(read_only=False, okf_mode="on", okf_write=True),
+            settings=VaultSettings(
+                read_only=False,
+                okf_mode="on",
+                okf_write=True,
+                okf_maintain_index=True,
+                okf_generated_indexes=("**",),
+                okf_maintain_log=True,
+            ),
             on_write=strategy,
         )
         vault.index.build_index()
@@ -639,7 +646,12 @@ class TestBatchCommitsForReal:
         vault = Vault(
             source_dir=repo,
             settings=VaultSettings(
-                read_only=False, okf_mode="on" if okf else "off", okf_write=okf
+                read_only=False,
+                okf_mode="on" if okf else "off",
+                okf_write=okf,
+                okf_maintain_index=okf,
+                okf_generated_indexes=("**",),
+                okf_maintain_log=okf,
             ),
             on_write=strategy,
         )
@@ -710,7 +722,14 @@ class TestBatchCommitsForReal:
         strategy = self._strategy(repo)
         vault = Vault(
             source_dir=repo,
-            settings=VaultSettings(read_only=False, okf_mode="on", okf_write=True),
+            settings=VaultSettings(
+                read_only=False,
+                okf_mode="on",
+                okf_write=True,
+                okf_maintain_index=True,
+                okf_generated_indexes=("**",),
+                okf_maintain_log=True,
+            ),
             on_write=strategy,
         )
         vault.index.build_index()
@@ -770,7 +789,12 @@ class TestBatchCommitsForReal:
         vault = Vault(
             source_dir=repo,
             settings=VaultSettings(
-                read_only=False, okf_mode="on" if okf else "off", okf_write=okf
+                read_only=False,
+                okf_mode="on" if okf else "off",
+                okf_write=okf,
+                okf_maintain_index=okf,
+                okf_generated_indexes=("**",),
+                okf_maintain_log=okf,
             ),
             on_write=strategy,
         )

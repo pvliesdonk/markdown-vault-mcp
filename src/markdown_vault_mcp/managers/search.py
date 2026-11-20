@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import contextlib
 import fnmatch
+import functools
 import json
 import logging
 import mimetypes
 import sqlite3
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
+from markdown_vault_mcp._path_policy import closed_patterns, real_vault_path
 from markdown_vault_mcp._path_search import search_paths
 from markdown_vault_mcp.embed_text import is_embeddable
 from markdown_vault_mcp.exceptions import (
@@ -57,6 +59,7 @@ from markdown_vault_mcp.managers._ranking import (
 from markdown_vault_mcp.okf import (
     OKF_FILTER_KEYS,
     derive_annotation,
+    is_bundle_member_path,
     is_okf_reserved_file,
     matches_okf_filters,
     okf_downweight_factor,
@@ -85,11 +88,16 @@ from markdown_vault_mcp.utils import (
     normalize_folder,
     validate_path,
 )
-from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS, is_regular_file
+from markdown_vault_mcp.utils.fs import (
+    GLOB_SYMLINK_KWARGS,
+    ClosedPattern,
+    closed_by,
+    is_regular_file,
+)
 
 if TYPE_CHECKING:
     import builtins
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
     from markdown_vault_mcp.interfaces import (
@@ -129,6 +137,7 @@ _CONTEXT_FOLDER_PEERS_LIMIT = 20
 
 #: Row type for the OKF ranking downweight — any channel row with path + score.
 _RankT = TypeVar("_RankT", bound=_PathScorableRow)
+_CandidateT = TypeVar("_CandidateT")
 
 
 def _rrf_accumulate(
@@ -399,7 +408,12 @@ class SearchManager:
             return read(rebuilt)
 
     def _search_vectors(
-        self, query: str, limit: int, folder: str | None
+        self,
+        query: str,
+        limit: int,
+        folder: str | None,
+        *,
+        embed: Callable[[str], list[float]] | None = None,
     ) -> list[dict[str, Any]]:
         """Search the vault's store for *query*; an empty store embeds nothing.
 
@@ -412,6 +426,7 @@ class SearchManager:
             query: The search text.
             limit: Maximum number of rows.
             folder: Restrict to this folder prefix, or ``None``.
+            embed: Optional request-local query embedding callable.
 
         Returns:
             The store's rows, best first.
@@ -425,7 +440,7 @@ class SearchManager:
         def read(store: EmbeddingStore) -> list[dict[str, Any]]:
             if not store.count:
                 return []
-            vector = self._query_vector(query)
+            vector = (embed or self._query_vector)(query)
             try:
                 store = self._slot.for_query(
                     store, len(vector), rebuild=self._rebuild_embeddings
@@ -591,39 +606,58 @@ class SearchManager:
         return True
 
     def _split_okf_filters(
-        self, filters: dict[str, str] | None
-    ) -> tuple[dict[str, str] | None, dict[str, str]]:
+        self, filters: Mapping[str, str | None] | None
+    ) -> tuple[dict[str, str] | None, dict[str, str | None]]:
         """Split *filters* into plain tag filters and OKF dimensions.
 
         The OKF dimensions (:data:`~markdown_vault_mcp.okf.OKF_FILTER_KEYS`:
-        ``status`` / ``stale`` / ``trust_tier``) get OKF semantics only when
-        a detector is wired and read semantics are active; otherwise every
-        key stays a plain filter, preserving pre-OKF behavior byte for
-        byte. A ``stale`` value is validated eagerly so an invalid spelling
-        fails the whole call instead of silently matching nothing.
+        ``status`` / ``stale`` / ``trust_tier``) and a null ``type`` get OKF
+        semantics only when a detector is wired and read semantics are
+        active; otherwise every string value stays a plain filter,
+        preserving pre-OKF behavior. A null value is accepted only for
+        ``type`` on an active bundle. A ``stale`` value is validated eagerly
+        so an invalid spelling fails the whole call instead of silently
+        matching nothing.
 
         Args:
-            filters: The caller's ``filters`` dict, or ``None``.
+            filters: The caller's ``filters`` mapping, or ``None``.
 
         Returns:
             ``(plain_filters_or_None, okf_filters)`` — the second dict is
             empty when OKF semantics do not apply.
 
         Raises:
-            InvalidRequestError: If an active ``stale`` filter value is not a
-                true/false spelling.
+            InvalidRequestError: If a null filter is unsupported or an active
+                ``stale`` value is not a true/false spelling.
         """
-        if not filters or self._okf is None:
-            return filters, {}
-        okf_filters = {k: v for k, v in filters.items() if k in OKF_FILTER_KEYS}
-        if not okf_filters or not self._okf.state().active:
-            return filters, {}
+        if not filters:
+            return None, {}
+        active = (
+            self._okf is not None
+            and any(
+                k in OKF_FILTER_KEYS or (k == "type" and v is None)
+                for k, v in filters.items()
+            )
+            and self._okf.state().active
+        )
+        plain: dict[str, str] = {}
+        okf_filters: dict[str, str | None] = {}
+        for key, value in filters.items():
+            if active and key == "type" and value is None:
+                okf_filters[key] = value
+            elif value is None:
+                raise InvalidRequestError(
+                    "null is supported only for type on an active OKF bundle"
+                )
+            elif active and key in OKF_FILTER_KEYS:
+                okf_filters[key] = value
+            else:
+                plain[key] = value
         if "stale" in okf_filters:
-            parse_stale_filter(okf_filters["stale"])
-        plain = {k: v for k, v in filters.items() if k not in OKF_FILTER_KEYS}
+            parse_stale_filter(cast("str", okf_filters["stale"]))
         return (plain or None), okf_filters
 
-    def _path_matches_okf(self, path: str, okf_filters: dict[str, str]) -> bool:
+    def _path_matches_okf(self, path: str, okf_filters: dict[str, str | None]) -> bool:
         """Evaluate the OKF filter dimensions for one document path.
 
         Args:
@@ -637,10 +671,10 @@ class SearchManager:
         if note_row is None:
             return False
         metadata = self._parse_frontmatter_json(note_row.get("frontmatter_json"), path)
-        return matches_okf_filters(metadata, okf_filters)
+        return matches_okf_filters(metadata, okf_filters, path=path)
 
     def _filter_rows_okf(
-        self, rows: builtins.list[FTSResult], okf_filters: dict[str, str]
+        self, rows: builtins.list[FTSResult], okf_filters: dict[str, str | None]
     ) -> builtins.list[FTSResult]:
         """Drop FTS chunk rows whose document fails the OKF dimensions.
 
@@ -690,8 +724,14 @@ class SearchManager:
         def factor_for(path: str) -> float:
             cached = factors.get(path)
             if cached is None:
-                annotation = derive_annotation(self._get_frontmatter(path))
-                cached = okf_downweight_factor(annotation, path)
+                # A path outside the bundle carries no lifecycle to weigh.
+                cached = (
+                    okf_downweight_factor(
+                        derive_annotation(self._get_frontmatter(path)), path
+                    )
+                    if is_bundle_member_path(path)
+                    else 1.0
+                )
                 factors[path] = cached
             return cached
 
@@ -702,7 +742,7 @@ class SearchManager:
         candidate_limit: int,
         *,
         filters: dict[str, str] | None = None,
-        okf_filters: dict[str, str] | None = None,
+        okf_filters: dict[str, str | None] | None = None,
     ) -> int:
         """Widen a candidate pool when a post-filter will thin it.
 
@@ -727,12 +767,28 @@ class SearchManager:
             return candidate_limit
         return max(candidate_limit * 4, 200)
 
+    @staticmethod
+    def _retrieve_candidates(
+        fetch: Callable[[int], list[_CandidateT]],
+        filter_rows: Callable[[list[_CandidateT]], list[_CandidateT]],
+        *,
+        candidate_limit: int,
+        enough: Callable[[list[_CandidateT]], bool] | None,
+    ) -> tuple[list[_CandidateT], int]:
+        """Expand a ranked pool until enough filtered notes survive or it ends."""
+        while True:
+            rows = fetch(candidate_limit)
+            filtered = filter_rows(rows)
+            if enough is None or enough(filtered) or len(rows) < candidate_limit:
+                return filtered, candidate_limit
+            candidate_limit *= 2
+
     def _post_filter_semantic_rows(
         self,
         raw: builtins.list[dict[str, Any]],
         *,
         filters: dict[str, str] | None,
-        okf_filters: dict[str, str] | None = None,
+        okf_filters: dict[str, str | None] | None = None,
     ) -> builtins.list[dict[str, Any]]:
         """Apply frontmatter and OKF filters to vector-search rows.
 
@@ -886,7 +942,7 @@ class SearchManager:
         *,
         limit: int = 10,
         mode: Literal["keyword", "semantic", "hybrid"] | None = None,
-        filters: dict[str, str] | None = None,
+        filters: Mapping[str, str | None] | None = None,
         folder: str | None = None,
         chunks_per_file: int | None = None,
         snippet_words: int | None = None,
@@ -901,7 +957,10 @@ class SearchManager:
                 both.
             filters: Dict of ``{frontmatter_key: value}`` pairs (AND
                 semantics).  Only works for fields in
-                ``indexed_frontmatter_fields``.
+                ``indexed_frontmatter_fields`` for keyword search. On an
+                active OKF bundle, ``{"type": None}`` selects the indexed
+                untyped notes :meth:`okf_stats` counts, never a reserved
+                file or a path outside the bundle.
             folder: If provided, restrict results to documents in this
                 folder (and its sub-folders).  ``""`` restricts to
                 root-level documents; the value is folded through
@@ -918,6 +977,8 @@ class SearchManager:
             by descending file score (max of section scores).
 
         Raises:
+            InvalidRequestError: If a null filter is unsupported or an active
+                OKF ``stale`` value is not a true/false spelling.
             EmbeddingsNotConfiguredError: If *mode* is ``"semantic"`` or
                 ``"hybrid"`` but no embedding provider is configured (a
                 ``ValueError`` subclass).
@@ -927,7 +988,7 @@ class SearchManager:
         )
         eff_snip = snippet_words if snippet_words is not None else self._snippet_words
         folder = normalize_folder(folder)
-        filters, okf_filters = self._split_okf_filters(filters)
+        plain_filters, okf_filters = self._split_okf_filters(filters)
 
         mode = self._resolve_mode(mode)
 
@@ -935,7 +996,7 @@ class SearchManager:
             return self._keyword_search(
                 query,
                 limit=limit,
-                filters=filters,
+                filters=plain_filters,
                 folder=folder,
                 chunks_per_file=eff_cap,
                 snippet_words=eff_snip,
@@ -949,7 +1010,7 @@ class SearchManager:
             return self._semantic_search(
                 query,
                 limit=limit,
-                filters=filters,
+                filters=plain_filters,
                 folder=folder,
                 chunks_per_file=eff_cap,
                 snippet_words=eff_snip,
@@ -963,7 +1024,7 @@ class SearchManager:
         return self._hybrid_search(
             query,
             limit=limit,
-            filters=filters,
+            filters=plain_filters,
             folder=folder,
             chunks_per_file=eff_cap,
             snippet_words=eff_snip,
@@ -1101,21 +1162,23 @@ class SearchManager:
         folder: str | None,
         chunks_per_file: int,
         snippet_words: int,
-        okf_filters: dict[str, str] | None = None,
+        okf_filters: dict[str, str | None] | None = None,
     ) -> list[GroupedResult]:
         okf_filters = okf_filters or {}
         candidate_limit = self._widen_for_post_filter(
             max(limit * (chunks_per_file + 4), 50), okf_filters=okf_filters
         )
 
-        raw = self._fts.search(
-            query,
-            limit=candidate_limit,
-            filters=filters,
-            folder=folder,
-            snippet_words=None,
+        raw, candidate_limit = self._retrieve_candidates(
+            lambda cap: self._fts.search(
+                query, limit=cap, filters=filters, folder=folder, snippet_words=None
+            ),
+            lambda rows: self._filter_rows_okf(rows, okf_filters),
+            candidate_limit=candidate_limit,
+            enough=(lambda rows: len({row.path for row in rows}) >= limit)
+            if "type" in okf_filters
+            else None,
         )
-        raw = self._filter_rows_okf(raw, okf_filters)
         downweighted = _apply_length_downweight(
             raw, alpha=self._length_downweight_alpha
         )
@@ -1219,7 +1282,7 @@ class SearchManager:
         folder: str | None = None,
         chunks_per_file: int,
         snippet_words: int,
-        okf_filters: dict[str, str] | None = None,
+        okf_filters: dict[str, str | None] | None = None,
     ) -> list[GroupedResult]:
         okf_filters = okf_filters or {}
         candidate_limit = self._widen_for_post_filter(
@@ -1227,12 +1290,18 @@ class SearchManager:
             filters=filters,
             okf_filters=okf_filters,
         )
-        raw = self._search_vectors(query, candidate_limit, folder)
-
-        filtered = self._post_filter_semantic_rows(
-            raw, filters=filters, okf_filters=okf_filters
+        embed = functools.cache(self._query_vector)
+        raw, candidate_limit = self._retrieve_candidates(
+            lambda cap: self._search_vectors(query, cap, folder, embed=embed),
+            lambda rows: self._post_filter_semantic_rows(
+                rows, filters=filters, okf_filters=okf_filters
+            ),
+            candidate_limit=candidate_limit,
+            enough=(lambda rows: len({row["path"] for row in rows}) >= limit)
+            if "type" in okf_filters
+            else None,
         )
-        rows = self._adapt_semantic_rows(filtered)
+        rows = self._adapt_semantic_rows(raw)
 
         downweighted = _apply_length_downweight(
             rows, alpha=self._length_downweight_alpha
@@ -1259,7 +1328,7 @@ class SearchManager:
         folder: str | None,
         chunks_per_file: int,
         snippet_words: int,
-        okf_filters: dict[str, str] | None = None,
+        okf_filters: dict[str, str | None] | None = None,
     ) -> list[GroupedResult]:
         """RRF merge of keyword and semantic results, then field-collapse."""
         okf_filters = okf_filters or {}
@@ -1278,24 +1347,33 @@ class SearchManager:
             okf_filters=okf_filters,
         )
 
-        fts_raw: list[FTSResult] = self._fts.search(
-            query,
-            limit=fts_candidate_limit,
-            filters=filters,
-            folder=folder,
-            snippet_words=None,
+        fts_raw, fts_candidate_limit = self._retrieve_candidates(
+            lambda cap: self._fts.search(
+                query, limit=cap, filters=filters, folder=folder, snippet_words=None
+            ),
+            lambda rows: self._filter_rows_okf(rows, okf_filters),
+            candidate_limit=fts_candidate_limit,
+            enough=(lambda rows: len({row.path for row in rows}) >= limit)
+            if "type" in okf_filters
+            else None,
         )
-        fts_raw = self._filter_rows_okf(fts_raw, okf_filters)
         fts_results: list[FTSResult] = _apply_length_downweight(
             fts_raw, alpha=self._length_downweight_alpha
         )
 
-        vec_raw = self._search_vectors(query, vec_candidate_limit, folder)
-        vec_filtered = self._post_filter_semantic_rows(
-            vec_raw, filters=filters, okf_filters=okf_filters
+        embed = functools.cache(self._query_vector)
+        vec_raw, vec_candidate_limit = self._retrieve_candidates(
+            lambda cap: self._search_vectors(query, cap, folder, embed=embed),
+            lambda rows: self._post_filter_semantic_rows(
+                rows, filters=filters, okf_filters=okf_filters
+            ),
+            candidate_limit=vec_candidate_limit,
+            enough=(lambda rows: len({row["path"] for row in rows}) >= limit)
+            if "type" in okf_filters
+            else None,
         )
         vec_rows = _apply_length_downweight(
-            self._adapt_semantic_rows(vec_filtered),
+            self._adapt_semantic_rows(vec_raw),
             alpha=self._length_downweight_alpha,
         )
 
@@ -1405,7 +1483,7 @@ class SearchManager:
         folder: str | None = None,
         pattern: str | None = None,
         include_attachments: bool = False,
-        filters: dict[str, str] | None = None,
+        filters: Mapping[str, str | None] | None = None,
     ) -> list[NoteInfo | AttachmentInfo]:
         """List documents (and optionally attachments) in the vault.
 
@@ -1424,8 +1502,10 @@ class SearchManager:
                 frontmatter (any key, list membership for list values). On
                 an active OKF bundle the dimensions ``status`` (absent
                 means ``stable``), ``stale`` (``true``/``false``), and
-                ``trust_tier`` carry OKF semantics. Attachments carry no
-                frontmatter, so any filter excludes them.
+                ``trust_tier`` carry OKF semantics; ``{"type": None}``
+                selects the untyped notes :meth:`okf_stats` counts, never a
+                reserved file or a path outside the bundle.
+                Attachments carry no frontmatter, so any filter excludes them.
 
         Returns:
             List of :class:`~markdown_vault_mcp.types.NoteInfo` (and
@@ -1433,8 +1513,8 @@ class SearchManager:
             objects.
 
         Raises:
-            InvalidRequestError: If an active OKF ``stale`` filter value is not a
-                true/false spelling.
+            InvalidRequestError: If a null filter is unsupported or an active
+                OKF ``stale`` value is not a true/false spelling.
         """
         folder = normalize_folder(folder)
         plain_filters, okf_filters = self._split_okf_filters(filters)
@@ -1451,7 +1531,9 @@ class SearchManager:
             ]
         if okf_filters:
             note_infos = [
-                n for n in note_infos if matches_okf_filters(n.frontmatter, okf_filters)
+                n
+                for n in note_infos
+                if matches_okf_filters(n.frontmatter, okf_filters, path=n.path)
             ]
         notes: list[NoteInfo | AttachmentInfo] = list(note_infos)
 
@@ -1490,9 +1572,10 @@ class SearchManager:
     def _attachment_rel_path(self, abs_path: Path) -> Path | None:
         """Vault-relative path of *abs_path*, or ``None`` when out of scope.
 
-        Out of scope: outside ``source_dir``, any dot-prefixed path
-        component, or a match against the configured exclude patterns
-        (mirrors ``scan_directory`` behaviour).
+        Out of scope: outside ``source_dir``, a match against the exclude
+        patterns (mirrors ``scan_directory`` behaviour), or a real location
+        that a path the server does not serve covers (a link into one;
+        #2602).
         """
         try:
             # rglob yields paths anchored at the unresolved self._source_dir;
@@ -1506,12 +1589,26 @@ class SearchManager:
                 exc,
             )
             return None
-        # Skip files where any path component starts with ".".
-        if any(part.startswith(".") for part in rel.parts):
+        patterns = self._attachment_excludes()
+        if is_path_excluded(rel.as_posix(), patterns):
             return None
-        if self._is_path_excluded(rel.as_posix()):
+        # A link into a path the server does not serve (#2602).
+        real = real_vault_path(self._source_dir, rel.as_posix())
+        if real is not None and closed_by(real, patterns):
             return None
         return rel
+
+    def _attachment_excludes(self) -> builtins.list[str]:
+        """The exclusion an attachment listing applies (#2602).
+
+        The vault's list already carries the closed patterns of what it does
+        not serve. A manager built without them, as in a direct library
+        construction, closes the default: every dot path and ``.git``.
+        """
+        patterns = [*(self._exclude_patterns or ())]
+        if not any(isinstance(p, ClosedPattern) for p in patterns):
+            patterns.extend(ClosedPattern(p) for p in closed_patterns())
+        return patterns
 
     def _attachment_info(
         self,
@@ -1660,17 +1757,15 @@ class SearchManager:
         Iterates the same ``documents`` rows :meth:`stats` already counts
         and aggregates the OKF read annotations: a ``type`` histogram (plus
         an untyped count), lifecycle-``status`` and trust-tier breakdowns,
-        and the stale-note count. The aggregate reports over the OKF *note*
-        population — the same set :func:`~markdown_vault_mcp.okf.audit_bundle`
-        audits — so reserved bundle files (``index.md`` / ``log.md``), which
-        the spec exempts from the ``type`` rule, are excluded from every
-        histogram and reported on their own as ``reserved_count``.
+        and the stale-note count. These counts cover indexed notes; the OKF
+        audit also examines retrieval-excluded bundle members. Reserved bundle
+        files (``index.md`` / ``log.md``) are excluded from every histogram
+        and reported on their own as ``reserved_count``.
 
         Returns:
             The aggregate dict, or ``None`` when no OKF detector is wired
-            or OKF read semantics are not active — callers omit the
-            ``okf`` key entirely in that case, keeping non-OKF payloads
-            byte-identical.
+            or OKF read semantics are not active; ``stats`` then carries
+            only the capability report (#1432).
         """
         if self._okf is None:
             return None
@@ -1684,6 +1779,9 @@ class SearchManager:
         stale = 0
         reserved = 0
         for row in self._fts.list_notes():
+            if not is_bundle_member_path(row["path"]):
+                # Not part of the bundle (OKF 0.3 §3.2 rule 4, #2451).
+                continue
             if is_okf_reserved_file(row["path"]):
                 reserved += 1
                 continue

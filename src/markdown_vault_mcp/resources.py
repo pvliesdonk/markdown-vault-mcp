@@ -31,6 +31,7 @@ from markdown_vault_mcp.vault import Vault
 
 from ._icons import _TOOL_ICONS
 from ._server_queryable import needs_queryable
+from ._tools._common import attach_remote_health
 from .domain import get_vault
 
 if TYPE_CHECKING:
@@ -111,15 +112,13 @@ def register_resources(mcp: FastMCP) -> None:
         ctx: Context = CurrentContext(),
         vault: Vault = Depends(get_vault),
     ) -> ResourceResult:
-        """Vault settings, indexed fields, exclusions, and OKF detection and write state."""
+        """Vault settings, indexed fields, exclusions, OKF detection, and each OKF capability's configured and effective state."""
         config = _get_config(ctx)
         gen_before = vault.index.write_generation()
         stats = await asyncio.to_thread(vault.reader.stats)
         convention_folders = await asyncio.to_thread(vault.conventions.list_folders)
         okf_state = await asyncio.to_thread(vault.okf.state)
-        okf_write_configured, okf_write_effective = vault.okf_write_state(
-            active=okf_state.active
-        )
+        capabilities = vault.okf_capabilities(okf_state)
         return _stale_resource(
             vault,
             json.dumps(
@@ -140,8 +139,11 @@ def register_resources(mcp: FastMCP) -> None:
                     "okf_mode": okf_state.mode,
                     "okf_active": okf_state.active,
                     "okf_declared_version": okf_state.declared_version,
-                    "okf_write_configured": okf_write_configured,
-                    "okf_write_effective": okf_write_effective,
+                    # Kept for compatibility (#2155): the stamp entry of
+                    # okf_capabilities, which reports every capability.
+                    "okf_write_configured": capabilities["stamp"]["configured"],
+                    "okf_write_effective": capabilities["stamp"]["effective"],
+                    "okf_capabilities": capabilities,
                     "semantic_search_available": stats.semantic_search_available,
                     "attachment_extensions": stats.attachment_extensions,
                 }
@@ -155,10 +157,11 @@ def register_resources(mcp: FastMCP) -> None:
     async def vault_stats(
         vault: Vault = Depends(get_vault),
     ) -> ResourceResult:
-        """Vault statistics: note, chunk and link counts and search capabilities."""
+        """Vault statistics, search capabilities and known problems exchanging changes."""
         gen_before = vault.index.write_generation()
         result = await asyncio.to_thread(vault.reader.stats)
-        return _stale_resource(vault, json.dumps(asdict(result)), gen_before)
+        payload = attach_remote_health(vault, asdict(result))
+        return _stale_resource(vault, json.dumps(payload), gen_before)
 
     @mcp.resource(
         "tags://vault", mime_type="application/json", icons=_TOOL_ICONS["list_tags"]

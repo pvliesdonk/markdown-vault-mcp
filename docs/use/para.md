@@ -17,6 +17,7 @@ This guide assumes you're working with a PARA vault through Claude (or another M
 The four PARA prompts and five templates this guide uses are example files in the repository's [`examples/para/`](https://github.com/pvliesdonk/markdown-vault-mcp/tree/main/examples/para) folder. No install channel ships them: not the package, the Docker image or the Claude Code plugin. Download the folder, then:
 
 - Copy `templates/` into the vault as `_templates/`. The template prompt looks for templates in that vault folder by default (`MARKDOWN_VAULT_MCP_TEMPLATES_FOLDER`, vault-relative).
+- Copy the contents of `conventions/` into the vault root: `cp -R conventions/. /path/to/vault/`. The files are named `.conventions.md`, and a shell `*` glob skips names that start with a dot.
 - Keep `prompts/` outside the vault, so the prompt files stay out of search results. Point `MARKDOWN_VAULT_MCP_PROMPTS_FOLDER` at it. For Claude Desktop:
 
 ```json
@@ -54,7 +55,7 @@ vault/
 
 The numeric prefixes (`0-`, `1-`, `…`) keep the buckets sorting in the canonical PARA order in any file explorer. `0-Inbox/` is added because triage is a named workflow step and deserves a dedicated location: notes land here first and move out once they are classified.
 
-**The server does not enforce this layout.** You can flatten it, rename folders, or skip folders entirely and rely on the `type` and `status` frontmatter fields to drive queries. The prompts shipped with this pack take the folder names from the root `_conventions.md` (the sample in `examples/para/conventions/` lists the layout above) and ask you for any the file doesn't name.
+**The server does not enforce this layout.** You can flatten it, rename folders, or skip folders entirely and rely on the `type` and `status` frontmatter fields to drive queries. The prompts shipped with this pack take the folder names from the root `.conventions.md` (the sample in `examples/para/conventions/` lists the layout above) and ask you for any the file doesn't name.
 
 ### Frontmatter schemas
 
@@ -174,13 +175,26 @@ same authoring behavior: a Resource note about a regulation should stay
 self-contained and timeless, while the LLM's instinct is to weave in your
 current projects ("this relates to yesterday's slide deck…"). Per-folder
 [convention files](../reference/tools/reader.md#get_conventions) fix this: drop a
-`_conventions.md` into a folder and the server surfaces it to the client at
+`.conventions.md` into a folder and the server surfaces it to the client at
 write time (in the results of `write`, `edit`, `append` and `fetch`, and through the `get_conventions` tool).
-The files are excluded from search results but stay readable.
+The files are excluded from search results. The leading dot makes each one a
+dot path, which no client tool reads or changes by path: the server reads it
+for `get_conventions` and the write results, and you edit it outside the
+server ([security model](../security-model.md)). `move_folder` still moves a
+folder that holds one, and the file goes with it unchanged. The leading dot
+also keeps the files out of an [OKF](okf.md) bundle.
+
+Earlier releases named the file `_conventions.md`. A folder without a
+`.conventions.md` still uses its `_conventions.md`, and the server logs
+`conventions_legacy_filename_deprecated` once for that folder. This fallback is
+deprecated and goes in a later major release: rename each `_conventions.md` to
+`.conventions.md`. A folder holding both uses only `.conventions.md`. If you set
+`MARKDOWN_VAULT_MCP_CONVENTIONS_FILE` to a name of your own, the server reads
+only that name.
 
 Two example files that encode PARA's linking directionality:
 
-`3-Resources/_conventions.md`:
+`3-Resources/.conventions.md`:
 
 ```markdown
 Reference material. Notes here are self-contained and timeless:
@@ -192,7 +206,7 @@ Reference material. Notes here are self-contained and timeless:
   `## References`.
 ```
 
-`1-Projects/_conventions.md`:
+`1-Projects/.conventions.md`:
 
 ```markdown
 Active project notes. Link out freely to 3-Resources for background
@@ -205,7 +219,7 @@ The reverse-linking rule costs nothing: `get_backlinks` (and Obsidian's
 backlinks pane) recover the project→resource references from the resource's
 side, so the resource never needs to mention the projects that cite it.
 
-A root-level `_conventions.md` holds vault-wide rules (heading style, tag
+A root-level `.conventions.md` holds vault-wide rules (heading style, tag
 hygiene) and names the folder for each PARA bucket; nested files add to it.
 Every shipped prompt reads these conventions: the PARA prompts take their
 folders from them, the built-in `propose-links` prompt skips or reverses link
@@ -394,7 +408,7 @@ The prompt will:
 Use the create_from_template prompt with template_name="project"
 ```
 
-The prompt calls `list_documents` on the templates folder to enumerate choices, `read`s the chosen template, substitutes placeholders, and `write`s the filled note, all through vault tools.
+Without a `template_name`, the prompt lists the templates folder's templates itself, even when `MARKDOWN_VAULT_MCP_INDEX_EXCLUDE` keeps that folder out of search. It then `read`s the chosen template, substitutes placeholders, and `write`s the filled note, all through vault tools.
 
 ## Using the PARA Prompts
 
@@ -511,11 +525,11 @@ After a triage session produces 5-10 new projects, ask Claude to propose an `are
 
 ## Using PARA with OKF
 
-PARA and the [Open Knowledge Format](okf.md) answer different questions. PARA decides where a note lives and how work flows through it; OKF describes what each note is and how much to trust it. A PARA vault can also be an OKF bundle (declare it by adding `okf_version: "0.2"` to the root `index.md`), and the two layers coexist once you resolve three points of friction.
+PARA and the [Open Knowledge Format](okf.md) answer different questions. PARA decides where a note lives and how work flows through it; OKF describes what each note is and how much to trust it. A PARA vault can also be an OKF bundle (declare it by adding `okf_version: "0.3"` to the root `index.md`), and the two layers coexist once you resolve three points of friction.
 
 **Status means two different things.** PARA overloads `status` for workflow state (`active`, `archived`), while OKF reads `status` as a lifecycle (`draft`, `stable`, `deprecated`). An archived project is not a deprecated concept, and the two vocabularies have no sensible mapping. On an OKF bundle, then, keep PARA's workflow state in its own frontmatter key (`workflow` or `para_status`) and leave `status` to OKF. The server preserves any extra keys you add, and its ranking reads only the OKF meaning, so an archived-but-current note is not quietly demoted. The shipped [`examples/para/`](https://github.com/pvliesdonk/markdown-vault-mcp/tree/main/examples/para/) templates keep `status` for PARA workflow by default (they are PARA-native, not OKF-first), so an OKF-declared vault built straight from them reports an `unknown_status` advisory on each typed note until you re-key as above. That is advisory only; it is never counted against conformance.
 
-**Inbox captures need a type from note one.** The single hard OKF rule is a non-empty `type`, but PARA's inbox holds quick captures that are classified later. The inbox template ships with a placeholder `type: Capture` so a capture is conformant the moment it lands and `okf_validate` never flags it as untyped; triage replaces it with the real type. The typed templates (`project`, `area`, `resource`) already satisfy the rule.
+**Inbox captures need a type from note one.** A note is an OKF concept only when it has a non-empty `type`, but PARA's inbox holds quick captures that are classified later. The inbox template ships with a placeholder `type: Capture` so a capture is a concept the moment it lands and `okf_validate` never lists it under `missing_type`; triage replaces it with the real type. The typed templates (`project`, `area`, `resource`) already satisfy the rule.
 
 **Wikilinks are fine while you work.** Write in whichever link style you prefer: the server resolves both `[[wikilinks]]` and root-absolute markdown links. Run `okf_convert_links` to produce the OKF link style when you are ready to share the bundle; day to day it makes no difference.
 

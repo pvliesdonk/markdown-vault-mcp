@@ -49,8 +49,8 @@ history covers refusals, identity, and credentials, not branching strategy.
 Copy `reference-template.md` from this skill's directory to
 `docs/design/reference/<slug>.md`. The directory is an [Open Knowledge
 Format](https://github.com/pvliesdonk/claude-plugins/tree/main/plugins/open-knowledge-format)
-v0.2 bundle: every page is a concept of `type: Reference`, the root `index.md`
-declares `okf_version: "0.2"` and lists the pages, and `log.md` records each
+v0.3 bundle: every page is a concept of `type: Reference`, the root `index.md`
+declares `okf_version: "0.3"` and lists the pages, and `log.md` records each
 research pass under a `## YYYY-MM-DD` heading, newest first. Any OKF consumer
 (a vault server, the plugin's `validate_okf.py`) therefore reads trust and
 staleness from the same fields the checker enforces. The frontmatter is the
@@ -62,7 +62,7 @@ contract, checked by `scripts/check_references.py` and by
 | `type`, `title`, `description` | OKF core. `type` is always `Reference`; `description` is the one-line subject. |
 | `subject_version` | Extension key: the version or line the claims were checked against. |
 | `valid_for` | Extension key: the expiry condition in the subject's own terms: "Obsidian 1.x", "CommonMark 0.31", "git 2.x". A major-version line is the usual choice; a moving target with no versions gets a date. |
-| `generated` | OKF trust: `{by, at}`. `by` is `process:researching-references` (never a model name); `at` is the research instant, an ISO 8601 datetime with an explicit UTC offset (every OKF timestamp is one since the v0.2 amendment of 2026-08-21; a bare date on an older page still passes the checker). |
+| `generated` | OKF trust: `{by, at}`. `by` is `process:researching-references` (never a model name); `at` is the research instant, an ISO 8601 datetime with an explicit UTC offset. OKF 0.3 §5 also accepts a bare date (the start of that day in UTC), and the checker passes one, but write the datetime: consumers compare `generated.at` with `verified[].at`, and a datetime without an offset is invalid. |
 | `stale_after` | OKF lifecycle, the machine-checkable half of expiry: an instant in the same datetime form, six months on for a moving target, twelve for a frozen spec. Stale when now is at or past it; the checker compares at day granularity in UTC. |
 | `verified` | OKF trust, optional: a list of `{by, at}` (one such mapping reads as a one-element list). A `human:<id>` entry makes the page human-reviewed; a `process:` entry (the refute pass) makes it machine-confirmed; absent means unverified. |
 | `status` | OKF lifecycle: `stable` (default), `draft`, or `deprecated` (then the extension key `superseded_by` names the replacement under the same root). |
@@ -119,7 +119,7 @@ Nothing below requires a particular agent or a workflow engine.
    claim and link the design-doc section that decides it.
 7. **Date and wire in.** Fill `generated`, `subject_version`, `valid_for`,
    `stale_after`; add a `verified` entry for the refute pass. Add the page
-   to the root `index.md` (create it with `okf_version: "0.2"` on the first
+   to the root `index.md` (create it with `okf_version: "0.3"` on the first
    page) and a `## YYYY-MM-DD` entry to `log.md`. Point at the reference
    from the module docstring of the code that depends on it and from the
    design-doc section it informs; an agent fixing that code reads the

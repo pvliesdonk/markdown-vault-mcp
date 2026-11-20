@@ -431,7 +431,7 @@ Regardless of which provider you choose:
 
 - **Setting `MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER` turns search by meaning on.** Left unset, the provider is auto-detected only when `MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH` is set or the vectors are kept in PostgreSQL (`MARKDOWN_VAULT_MCP_EMBEDDING_STORE=postgres`).
 - **Which store keeps the vectors, and what it costs.** `MARKDOWN_VAULT_MCP_EMBEDDING_STORE` picks `sqlite` (the default, searched streamed), `numpy` or `postgres`; [Choosing an embedding store](embedding-stores.md) says where each keeps its files and what each was measured to cost in memory, disk, search time and restart time. With neither `MARKDOWN_VAULT_MCP_INDEX_PATH` nor `MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH` set, the vectors are held in memory and every note is embedded again at each start, which a paid provider bills each time. The Claude Desktop bundle and the Claude Code plugin set no index path yet, so a provider picked on their install screen embeds again at each Claude Desktop launch or Claude Code session ([#1728](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1728)).
-- **One process writes them at a time.** While the server writes the `numpy` or `sqlite` store, it holds a lock on `index-db-embeddings.lock` beside the vectors, so `markdown-vault-mcp admin index` or `reindex` run against the same files fail with "being written by another process" instead of writing them; stop the server first. A command that only reads the vectors, such as `markdown-vault-mcp search`, is never blocked. The reverse holds too: a server started while such a command writes the vectors cannot write them or search by meaning until that command exits. One lock covers both stores at the same location. The keyword index has a lock of its own, `index.db.lock` beside the index. Those commands stop before writing either store, and a second server started on the same `MARKDOWN_VAULT_MCP_INDEX_PATH` starts with the vault unavailable, every tool saying another process is writing the index, and opens the vault within a few seconds of the first one exiting. The lock is released when the server exits, even if it is killed; the `.lock` file stays and is safe to leave. It is not taken on Windows, and a lock across a network share or a virtual machine's shared folder (NFS, Docker Desktop on macOS) may not hold, so stop the server there yourself. [Index storage and SQLite](storage.md) covers what the index needs from its disk.
+- **One process writes them at a time.** While the server writes the `numpy` or `sqlite` store, it holds a lock on `index-db-embeddings.lock` beside the vectors, so `markdown-vault-mcp admin index` or `reindex` run against the same files fail with "being written by another process" instead of writing them; stop the server first. A command that only reads the vectors, such as `markdown-vault-mcp search`, is never blocked. The reverse holds too: a server started while such a command writes the vectors cannot write them or search by meaning until that command exits. One lock covers both stores at the same location. The keyword index has a lock of its own, `index.db.lock` beside the index. Those commands stop before writing either store, and a second server started on the same `MARKDOWN_VAULT_MCP_INDEX_PATH` starts with the vault unavailable, every tool saying another process is writing the index, and opens the vault within a few seconds of the first one exiting. The lock is released when the server exits, even if it is killed, and on Windows possibly some time after a crash or a kill. The `.lock` file stays and is safe to leave. A lock across a network share or a virtual machine's shared folder (NFS, Docker Desktop on macOS) may not hold, so stop the server there yourself. [Index storage and SQLite](storage.md) covers what the index needs from its disk.
 - **Upgrading from 5.x keeps your vectors.** The first start after the upgrade copies every vector whose note text is unchanged from the files 5.x left beside `index.db`, and embeds only the rest; [Upgrading, switching and restoring embeddings](embedding-state.md#upgrading-from-5x) covers what it costs and how to go back.
 - **Switching between `numpy` and `sqlite` later starts with an empty store**, so every note would be embedded again, which a paid provider bills. Run `markdown-vault-mcp admin embeddings import` first to copy the vectors across ([Moving vectors between stores](#moving-vectors-between-stores)).
 - **Back up the stored vectors before you risk them:** [Backing up](embedding-state.md#backing-up) gives the command for each store, and [Restoring](embedding-state.md#restoring) shows how a restore embeds only the notes changed since.
@@ -529,6 +529,53 @@ It refuses, changing no vectors, and prints one line saying what to do when:
 
 The [CLI reference](../reference/cli.md#markdown-vault-mcp-admin-embeddings-import) lists every option of `admin embeddings import`.
 
+### Choose what reaches the embedding provider
+
+`MARKDOWN_VAULT_MCP_EMBED_INPUT` decides what the server sends to the
+embedding provider for each section of a note:
+
+| Value | Sent for each section |
+|-------|-----------------------|
+| `body` | The section's text only. |
+| `context` | The note's title and the section heading, then the section's text. |
+| `context+fields` | As `context`; the first section also carries the values of the `MARKDOWN_VAULT_MCP_SEARCHABLE_FIELDS` fields. |
+
+Keyword search and filters are the same under all three values: searchable
+fields stay keyword-searchable and indexed fields stay filterable. To search a
+note's description and filter on its type and tags while embedding only the
+Markdown body:
+
+```bash { .config data-expect="embed_input='body',searchable_fields=('description',)" }
+MARKDOWN_VAULT_MCP_SEARCHABLE_FIELDS=description
+MARKDOWN_VAULT_MCP_INDEXED_FIELDS=type,tags
+MARKDOWN_VAULT_MCP_EMBED_INPUT=body
+```
+
+Under `context` one frontmatter value can still leave the server: the note's
+title is the frontmatter field named by `MARKDOWN_VAULT_MCP_TITLE_FIELD`
+(`title` by default) when the note sets it, and only otherwise its first
+heading or file name. Other fields reach the provider only under
+`context+fields`, or where the same text appears in the body.
+
+Unset, the server keeps the rule from before the setting existed:
+`context+fields` when `MARKDOWN_VAULT_MCP_EMBED_CONTEXT` is `true` or any
+searchable field is configured, which includes the fields inherited from
+`MARKDOWN_VAULT_MCP_INDEXED_FIELDS`, and `body` otherwise. An upgrade
+re-embeds nothing. `MARKDOWN_VAULT_MCP_EMBED_CONTEXT` is
+deprecated: it still works and logs a warning at startup. Beside
+`MARKDOWN_VAULT_MCP_EMBED_INPUT`, which wins, `true` only asks for the title
+and heading, so the server refuses to start when it is `true` and
+`MARKDOWN_VAULT_MCP_EMBED_INPUT` is `body`. Remove it once you set
+`MARKDOWN_VAULT_MCP_EMBED_INPUT`.
+
+Changing what reaches the provider re-embeds the vault once on the next
+start. Under `body` and `context`, an edit to a note's frontmatter updates
+keyword search and filters without asking the provider for anything, unless
+under `context` it changes the note's title. The setting covers what the
+server sends when it embeds notes; a semantic or hybrid search still sends
+its query text. The [security model](../security-model.md) lists what each
+provider receives.
+
 ### Notes with no body
 
 A note with no body is indexed for keyword search but is not embedded. This
@@ -544,16 +591,20 @@ well. On version 3.1.0 it could hold the entire index stale until the file was
 excluded. See issue [#1087](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1087).
 
 Nothing is required of you. The notes still appear in keyword search and in
-`list_documents`, and they gain vectors as soon as they get a body. If you set
-`MARKDOWN_VAULT_MCP_EMBED_CONTEXT` or `MARKDOWN_VAULT_MCP_SEARCHABLE_FIELDS`,
-the enriched input carries the title and frontmatter values, so those notes are
-embedded as before.
+`list_documents`, and they gain vectors as soon as they get a body. Under
+`MARKDOWN_VAULT_MCP_EMBED_INPUT=context` or `context+fields` the input carries
+the title, and under `context+fields` the searchable-field values, so those
+notes are embedded as before.
 
 ### Slow or CPU-only backends
 
 Each embedding request has a wall-clock budget, `MARKDOWN_VAULT_MCP_EMBED_TIMEOUT_S` (default `30.0` seconds). It applies to the network providers, OpenAI and Ollama. FastEmbed runs in-process with no network call and ignores it.
 
+A background flush, and the convergence pass of `build_embeddings`, groups chunks from several notes into each request, up to the configured batch size. A reindex still embeds one note at a time. If a shared request fails, the server retries each note in it on its own, for the chunks that note still lacks. A note the provider failed for stays out of shared requests on later flushes and is sent on its own, so a note the provider keeps rejecting does not fail a shared request on every flush.
+
 The budget and the batch size interact, and the default pairing is tight on modest hardware. On a CPU-only Ollama running a large model such as `bge-m3`, a single chunk can take 4 to 11 seconds, so the default batch of 4 chunks may need 20 to 44 seconds against a 30-second budget. The result is intermittent timeouts under ordinary writing load rather than an outright failure, which makes it easy to misread (issue [#954](https://github.com/pvliesdonk/markdown-vault-mcp/issues/954)).
+
+Grouping makes that pairing bite more often. One edited note sends only its changed chunks, often fewer than the batch size, but a flush that covers several notes fills each request to the full batch. When a shared request times out, the retries for its notes start only after it has used its whole budget, so one timeout costs a full budget before any note is retried. On a slow backend, size the batch so that one full request finishes well inside the timeout.
 
 If you see `embeddings request failed: Request timed out`, adjust one or both:
 

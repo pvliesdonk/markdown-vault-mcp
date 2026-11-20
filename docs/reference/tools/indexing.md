@@ -71,7 +71,7 @@ and when the store does not report them.
 
 **Index Status.** Read-only.
 
-Report FTS index readiness, progress, and last build error.
+Report FTS index readiness, progress, last build error, and which notes were skipped and whether that list is current.
 
 **Parameters**
 
@@ -127,6 +127,12 @@ Dict with the following fields:
   Distinguishes a parse-dropped note from an unsynced one without
   reading container logs. Exclude-pattern and transient-I/O skips
   are intentionally not listed.
+- `skipped_files_stale_since` (str | None): `None` while
+  `skipped_files` is current. Otherwise the UTC time, as an
+  ISO 8601 timestamp, from which an index refresh could not
+  record a skip change: `skipped_files` can then miss a note
+  dropped since, or list one repaired since. A `reindex` that
+  reads every folder brings it current and resets this to `None`.
 
 The index, and the embeddings when semantic search is configured,
 have caught up once status is `"queryable"`, `queue_depth` is 0,
@@ -134,6 +140,11 @@ have caught up once status is `"queryable"`, `queue_depth` is 0,
 
 <!-- DOMAIN-EXAMPLE-get_index_status-START -->
 <!-- A worked example for this tool; kept across regeneration. -->
+With `REQUIRED_FIELDS=title`, an untitled note accepted by a write appears in
+`skipped_files` after its index refresh, without waiting for a full scan.
+Repairing the note removes its entry after refresh. Renaming or deleting it
+removes the old path. Status reads do not wait for pending writes; use the
+queue and dirty counts above to check that the refresh has finished.
 <!-- DOMAIN-EXAMPLE-get_index_status-END -->
 
 ## `reindex`

@@ -73,6 +73,7 @@ class TestIndexFacetSkippedFiles:
         finally:
             col.close()
         assert status["skipped_files"] == []
+        assert status["skipped_files_stale_since"] is None
 
     def test_reports_parse_skip(self, vault_path: Path) -> None:
         col = Vault(source_dir=vault_path)

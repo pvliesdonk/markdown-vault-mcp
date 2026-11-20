@@ -1,10 +1,109 @@
 # Reference research log
 
-## 2026-11-18
+## 2026-11-28
 
-- [Git staging and commits](git-staging-and-commits.md): checked the index stage
-  records for an upstream delete during rebase against `git-ls-files(1)` and
-  the real-Git recovery fixture. Other claims and review date unchanged.
+- New: [Bounding a regular expression with a child process](regex-replacement-worker.md),
+  for #2031. Read the published Python 3 documentation of `re`, `subprocess`
+  and the command line, and observed the template check on CPython 3.14.8
+  and 3.15.2. No refute pass yet, so the page stays `draft`. Next review:
+  2027-05-28.
+- New: [Windows CRT byte-range locks](windows-byte-locking.md), for #1923.
+  Read the Python 3.15 `msvcrt` docs, CPython 3.14's `PC/msvcrtmodule.c`
+  and `os.open`, and Microsoft's `_locking`, text-and-binary-mode,
+  `LockFile` and `LockFileEx` pages. Builds on the page drafted in #2170,
+  without its path-identity claims, which the code no longer relies on; adds
+  the delayed release after a crash and binary mode. Three claims stay
+  `[unverified]`, and nothing was run on Windows. Next review: 2027-05-28.
+- [Open Knowledge Format v0.3](okf-v0.3.md) now lists the served `okf-spec`
+  skill among its dependants, and [Claude as an MCP client](claude-mcp-client.md)
+  pins the skill size limits to a test (#2090). No claim changed.
+- [Open Knowledge Format v0.3](okf-v0.3.md): every rule the refute pass had
+  left unchecked now has a verdict (#2402). Three are departures with bugs
+  (#2452, #2454, #2455); #2453 was filed too, then closed by the account
+  holder as not a departure; one departure is #1443 (032); the rest conform
+  or are not applicable.
+  Rows 24 to 29 record the 025 fixes. No spec claim changed.
+- New: [UTF-8 byte order mark before a frontmatter block](bom-before-frontmatter.md),
+  for #2452. Read OKF 0.3 SPEC.md and the OKF repository's parser, validator
+  and scanner at 527e81aff5, the Unicode Standard 18.0.0, RFC 3629, YAML
+  1.2.2, CommonMark 0.31.2 and its spec master, and the docs or source of
+  python-frontmatter, Jekyll, Hugo, gray-matter and Obsidian. The OKF tooling
+  claims were re-checked against the source; no refute pass yet, so the page
+  stays `draft`. Next review: 2027-05-28.
+## 2026-11-27
+
+- New: [Claude as an MCP client](claude-mcp-client.md), for #2529. Read the
+  Claude Code MCP page, the Claude connector files page, the 24 November 2026
+  announcement and the MCP tasks, skills and files extension pages; a refute
+  pass re-checked all 23 claims against them and narrowed four. Next review:
+  2027-05-27.
+
+## 2026-11-21
+
+- The bundle now declares `okf_version: "0.3"` (#2439), and
+  `scripts/check_references.py` reads it by OKF 0.3: any `<scheme>:<id>`
+  actor, and only current reviews in the trust tier (#2430). [Negative
+  outcomes and faults](negative-outcomes-and-faults.md) now reads as
+  unverified: its refute pass (15:20) predates its `generated.at` (15:30).
+  No page claim changed.
+- [Open Knowledge Format v0.3](okf-v0.3.md): departure 17 fixed by #2418
+  with the account holder's definition of a trivial edit. No spec claim
+  changed.
+- [Open Knowledge Format v0.3](okf-v0.3.md): departure 18 fixed by #2419;
+  [YAML 1.2 core schema](yaml-1-2-core-schema.md): the re-serialization
+  claim now names the splice. No spec claim changed.
+- New: [YAML 1.2 core schema](yaml-1-2-core-schema.md), for #2415. Read
+  YAML 1.2.2 §3.2.1.1, §6.8.1 and §10.2–10.4 and the YAML 1.1 bool and
+  timestamp types; observed PyYAML 6.0.4 resolution and dumping, and
+  python-frontmatter 1.3.0's handlers. Next review: 2027-11-21.
+- [Open Knowledge Format v0.3](okf-v0.3.md): added departure 22,
+  `okf_version` on a concept reported as a conformance finding, found while
+  fixing #2406 and fixed by #2427. The v0.2 page's pin follows the renamed
+  test. No spec claim changed.
+- New: [RFC 3339 timestamps](rfc3339-timestamps.md), for #2428. Read RFC
+  3339 §4.3 and §5.6–5.8, RFC 9557 §2, the RFC 3339 errata (5783 on the
+  space separator is held for document update), the YAML 1.1 timestamp
+  type and Python's `fromisoformat` docs; observed PyYAML 6.0.4 and
+  Python 3.11.17 on each spelling, including a leap second that PyYAML
+  cannot load. Next review: 2027-11-21.
+- [Open Knowledge Format v0.3](okf-v0.3.md): departure 23 fixed by #2428;
+  the timestamp section now points at the RFC 3339 page.
+- [Open Knowledge Format v0.3](okf-v0.3.md): marked departures 8, 9, 10
+  and 12, and the audit side of 11, fixed by #2406, #2413 and #2414, and
+  pinned the §3.2, §8, §9 and §11.1 claims to the audit tests. Dropped the
+  [v0.2 page](okf-v0.2.md)'s pins on the root-index and log-frontmatter
+  audit tests, which now honour 0.3. No claim changed.
+- New: [Open Knowledge Format v0.3](okf-v0.3.md), for #2403. Read SPEC.md at
+  527e81aff5 in the successor repository, diffed it against the 0.3 draft and
+  the amended 0.2 text, and observed 21 server departures with fixtures.
+  Next review: 2027-05-21.
+- [Open Knowledge Format v0.2](okf-v0.2.md): pointed its departures section at
+  the v0.3 page and marked it deprecated, superseded by the v0.3 page: the
+  server reads every bundle by 0.3's rules (account holder, 2026-11-21). No
+  0.2 claim changed.
+- [Open Knowledge Format v0.3](okf-v0.3.md): departure rows 4 and 5 marked
+  fixed by #2404, which reads a date-only timestamp as the start of that day
+  in UTC; the §5 timestamp claims gain their pins. No spec claim changed.
+  The v0.2 page's bare-date pin, which named the removed server-local-day
+  test, now points at `test_derive_stale` only.
+- [Open Knowledge Format v0.3](okf-v0.3.md) and [v0.2](okf-v0.2.md): marked
+  the `verified`-kept-as-history departure (row 16) fixed by #2405 and
+  repointed its pins. No spec claim changed. Review dates unchanged.
+- [Obsidian markdown dialect and link resolution](obsidian-markdown.md): added
+  "Percent-escapes other than `%20`" under "Markdown links Obsidian writes".
+  Reread the help sources (obsidian-help at ced32050), the API typings
+  (obsidian-api at 737629a5) and the developer docs, and searched the desktop
+  changelog through 1.15.1. Only `%20` decoding is documented. The
+  write-side history is 0.8.5, 0.10.12 and 0.12.4, and the angle-bracket
+  rename fix is 1.7.4. Each other escape is marked unverified with a
+  fixture. Review date unchanged.
+
+## 2026-11-20
+
+- [Open Knowledge Format v0.2](okf-v0.2.md): reworded the project deviation
+  on clearing `verified` for #1413. Clearing on a server write no longer
+  claims the earlier review is invalid. No spec claim changed. Review date
+  unchanged.
 
 ## 2026-11-17
 
@@ -30,6 +129,9 @@
 
 ## 2026-11-15
 
+- **Update**: Rechecked the canonical OKF specification's source/footnote join
+  semantics for exact-note citation inspection; recorded the dated subsection
+  in [Open Knowledge Format v0.2](okf-v0.2.md#citation-joins-checked-2026-11-15).
 - New: [LEANN query-time embedding recomputation](leann.md), for #1368.
   Cross-checked the technique against paper v2, §§1, 3–4.2 and 7.1,
   and the upstream README. No implementation or deployment benchmark.

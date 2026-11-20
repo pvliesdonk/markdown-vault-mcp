@@ -180,9 +180,7 @@ def _facet_payload(
         return [_plain(item) for item in result]
     data = _plain(result)
     if tool == "stats":
-        okf = vault.reader.okf_stats()
-        if okf is not None:
-            data["okf"] = okf
+        data["okf"] = vault.okf_stats_report()
     if tool == "get_context":
         _context_annotations(vault, data, arguments["path"])
     return data
@@ -211,7 +209,7 @@ def _path_payload(vault: Vault, arguments: dict[str, Any]) -> dict[str, Any]:
 
 
 def _context_annotations(vault: Vault, data: dict[str, Any], path: str) -> None:
-    from markdown_vault_mcp.okf import derive_annotation
+    from markdown_vault_mcp.okf import derive_annotation, is_bundle_member_path
 
     try:
         conventions = [asdict(entry) for entry in vault.conventions.for_path(path)]
@@ -220,12 +218,17 @@ def _context_annotations(vault: Vault, data: dict[str, Any], path: str) -> None:
         conventions = []
     if conventions:
         data["conventions"] = conventions
-    if vault.okf.state().active:
-        data["okf"] = derive_annotation(data["frontmatter"])
+    if vault.okf.state().active and is_bundle_member_path(path):
+        data["okf"] = derive_annotation(data["frontmatter"], path=path)
 
 
 def read_payload(
-    vault: Vault, path: str, *, section: str | None = None, revision: str | None = None
+    vault: Vault,
+    path: str,
+    *,
+    section: str | None = None,
+    revision: str | None = None,
+    include_content: bool = True,
 ) -> dict[str, Any]:
     """Read through the native note and attachment response policies.
 
@@ -234,20 +237,27 @@ def read_payload(
         path: Vault-relative note or allowed attachment path.
         section: Optional native section heading.
         revision: Optional historical note revision.
+        include_content: ``False`` returns only the whole file's path, size,
+            mtime and etag, with no read cap, through
+            :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.read_etag`.
 
     Returns:
         Native structured payload, with live whole-note OKF sources when active.
 
     Raises:
-        InvalidRequestError: The native read or attachment policy refuses the request.
+        InvalidRequestError: The native read or attachment policy refuses the
+            request, or ``include_content=False`` is combined with *section*
+            or *revision*.
         DocumentNotFoundError: No live note exists at the requested path.
     """
     from dataclasses import asdict
 
     from markdown_vault_mcp.exceptions import DocumentNotFoundError
-    from markdown_vault_mcp.okf import derive_annotation
+    from markdown_vault_mcp.okf import derive_annotation, is_bundle_member_path
     from markdown_vault_mcp.utils import is_note
 
+    if not include_content:
+        return _etag_payload(vault, path, section=section, revision=revision)
     if revision is not None:
         return asdict(vault.reader.read_revision(path, revision, section=section))
     if not is_note(path):
@@ -256,9 +266,36 @@ def read_payload(
     if note is None:
         raise DocumentNotFoundError.note(path)
     data = asdict(note)
-    if section is None and vault.okf.state().active:
-        data["okf"] = derive_annotation(note.frontmatter, include_sources=True)
+    if section is None and vault.okf.state().active and is_bundle_member_path(path):
+        data["okf"] = derive_annotation(
+            note.frontmatter, path=path, include_sources=True
+        )
     return data
+
+
+def _etag_payload(
+    vault: Vault, path: str, *, section: str | None, revision: str | None
+) -> dict[str, Any]:
+    """Return a whole file's etag without its body, refusing a partial read."""
+    from dataclasses import asdict
+
+    from markdown_vault_mcp.exceptions import InvalidRequestError
+
+    if revision is not None:
+        raise InvalidRequestError(
+            f"read(include_content=False) gives the current file's etag, and "
+            f"a read at revision {revision!r} has none. Call read with path "
+            f"{path!r} and include_content=False but no revision, or drop "
+            "include_content to read that revision's text."
+        )
+    if section is not None:
+        raise InvalidRequestError(
+            f"read(include_content=False) gives the whole file's etag, not "
+            f"section {section!r}'s. Call read with path {path!r} and "
+            "include_content=False but no section, or drop include_content "
+            "to read the section."
+        )
+    return asdict(vault.reader.read_etag(path))
 
 
 def _attachment_payload(vault: Vault, path: str) -> dict[str, Any]:

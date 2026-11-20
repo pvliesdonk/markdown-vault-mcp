@@ -150,7 +150,7 @@ def test_refresh_does_not_wait_for_followup_embeddings(
     started = threading.Event()
     release = threading.Event()
 
-    def held_embeddings(_paths: set[str]) -> None:
+    def held_embeddings(_paths: set[str], **_kwargs: object) -> None:
         started.set()
         assert release.wait(5)
 
@@ -270,7 +270,12 @@ def test_okf_refresh_waits_behind_initial_build(
     (tmp_path / "links/source.md").write_text("See [[target]].\n")
     col = Vault(
         source_dir=tmp_path,
-        settings=VaultSettings(read_only=False, okf_write=operation == "maintain"),
+        settings=VaultSettings(
+            read_only=False,
+            okf_maintain_index=operation == "maintain",
+            okf_generated_indexes=("**",),
+            okf_maintain_log=operation == "maintain",
+        ),
     )
     original = col._index_mgr.build_index
 

@@ -12,6 +12,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from fastmcp.exceptions import ToolError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -184,7 +185,7 @@ class TestConfigSurface:
         async with Client(make_server()) as client:
             resource = await client.read_resource("config://vault")
         payload = json.loads(resource[0].text)
-        assert payload["conventions_file"] == "_conventions.md"
+        assert payload["conventions_file"] == ".conventions.md"
         assert payload["convention_folders"] == ["", "3-Resources"]
 
     async def test_instructions_mention_conventions(self) -> None:
@@ -216,3 +217,36 @@ class TestConventionsPayloadHelper:
             assert [e["content"] for e in payload] == ["Rules."]
         finally:
             col.close()
+
+
+@pytest.mark.usefixtures("_conventions_env")
+async def test_hidden_conventions_applied_without_indexing(
+    conventions_vault: Path,
+) -> None:
+    # No client may write a conventions file (#2602); the operator does.
+    (conventions_vault / "1-Projects").mkdir(exist_ok=True)
+    (conventions_vault / "1-Projects" / ".conventions.md").write_text(
+        "Unique hidden rule.", encoding="utf-8"
+    )
+    async with Client(make_server()) as client:
+        await wait_for_mcp_writer_drain(client)
+        with pytest.raises(ToolError, match="closed to clients"):
+            await client.call_tool(
+                "write",
+                {"path": "1-Projects/.conventions.md", "content": "Overwritten."},
+            )
+        result = await client.call_tool(
+            "write", {"path": "1-Projects/new.md", "content": "# New"}
+        )
+        await wait_for_mcp_writer_drain(client)
+        listed = await client.call_tool("list_documents", {})
+        searched = await client.call_tool("search", {"query": "Unique hidden rule"})
+    assert _structured(result)["conventions"][-1]["content"] == "Unique hidden rule."
+    assert all(
+        d["path"] != "1-Projects/.conventions.md"
+        for d in listed.structured_content["result"]
+    )
+    assert all(
+        d["path"] != "1-Projects/.conventions.md"
+        for d in searched.structured_content["result"]
+    )
