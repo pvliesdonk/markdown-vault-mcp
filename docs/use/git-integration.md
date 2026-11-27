@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-11-16
+last_edited: 2026-11-27
 description: "Choose a git mode for the vault, configure commits, pushes and pulls, and read history back."
 kind: how-to
 ---
@@ -16,6 +16,13 @@ Use this guide to choose and configure the right git mode for your deployment.
    The server commits writes (one commit per tool call), but never pulls or pushes.
 3. **No-git** (default)
    The vault is treated as a plain directory with no git operations.
+
+If the server shares a working tree with another process that commits changes,
+choose which one will make commits there. To keep the existing process in
+charge, run the server read-only on that checkout and leave both
+`GIT_REPO_URL` and `GIT_TOKEN` unset. Commit-only mode still makes local
+commits when the server writes. If both need to commit, give the server its
+own managed clone so each writer can push and pull through the same remote.
 
 ## Runtime Git version
 
