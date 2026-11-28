@@ -1130,6 +1130,7 @@ def okf_http_server(tmp_path):
         config=ProjectConfig(
             source_dir=tmp_path,
             embedding_provider=None,
+            okf_mode="on",
             okf_write=True,
             write_protect_existing=False,
         ),
@@ -1207,3 +1208,11 @@ async def test_review_recorded_discovery_scopes_and_boundaries(
                 assert [event.data for event in scoped.events] == [
                     {"path": "Projects/plan.md"}
                 ]
+                nonmatching = await poll_events_mcp(
+                    observer, name, {"directory": "Projects-old"}, cursor=initial.cursor
+                )
+                assert not nonmatching.events
+                result = await observer.call_tool(
+                    "read", {"path": batch.events[0].data["path"]}
+                )
+                assert result.data["okf"]["review"]["state"] == "recorded"
