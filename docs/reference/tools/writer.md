@@ -311,7 +311,7 @@ notes; returns a preview with per-note diffs, or each note's outcome.
 
 Use edit for one change in one note. Frontmatter is never matched. A call
 with `dry_run` true returns a plan; the same arguments with `dry_run` false and
-that plan write it.
+that plan write each note still as the dry run showed it.
 
 **Parameters**
 
@@ -332,18 +332,21 @@ scanned (int), notes (list of {path, replacements, diff,
 `diff_truncated`}; diff is null after the first 10 notes) and
 refused (list of {path, reason}: notes it will not write).
 
-A write returns `dry_run` (false), plan (str), the applied, skipped
-and refused counts (int), and notes (list of {path, status,
-reason}). Status is `applied`, `skipped` (the note changed just
-before its write, so it was left as it is) or `refused`. While
-the vault's git clone cannot reach its remote, `remote` (dict) is
-present too, and the change is committed locally only.
+A write returns `dry_run` (false), the applied, skipped, refused
+and missing counts (int), and notes (list of {path, status,
+reason}). Status is `applied`; `skipped`, for a note that changed
+since the dry run or that the dry run did not list, which is left
+as it is while the others are written; or `refused`. `missing`
+counts the dry run's notes no longer covered, such as deleted
+ones. While the vault's git clone cannot reach its remote,
+`remote` (dict) is present too, and the change is committed
+locally only.
 
 **Outcomes and errors**
 
 - ValueError: If the request is malformed or past a fixed bound, or a path is not a note inside the vault.
-- DocumentNotFoundError: If a named note or folder does not exist.
-- ToolError: If `dry_run` is false without a plan, or the notes no longer give the plan; nothing is written.
+- DocumentNotFoundError: If a named folder does not exist, or a named path is not a file; a write reports a named note deleted since the dry run instead.
+- ToolError: If `dry_run` is false without a plan, or the plan is not one a dry run with these arguments returned; nothing is written.
 
 <!-- DOMAIN-EXAMPLE-replace_text-START -->
 Change every `DD/MM/YYYY` date under `Journal/` to `YYYY-MM-DD`. First the dry run:
@@ -352,7 +355,7 @@ Change every `DD/MM/YYYY` date under `Journal/` to `YYYY-MM-DD`. First the dry r
 {"pattern": "(\\d{2})/(\\d{2})/(\\d{4})", "replacement": "\\3-\\2-\\1", "regex": true, "folders": ["Journal"]}
 ```
 
-It returns the plan, each note it would change with its count and diff, and the notes it would leave alone. Nothing is written. After reviewing the diffs, send the same arguments with `"dry_run": false` and the returned `"plan"`. When a covered note changed in between, the call writes nothing and asks for a new dry run. Each note is written as `edit` writes it, and the call makes one commit on a git-backed vault.
+It returns the plan, each note it would change with its count and diff, and the notes it would leave alone. Nothing is written. After reviewing the diffs, send the same arguments with `"dry_run": false` and the returned `"plan"`. Each note still as the dry run showed it is written as `edit` writes it. A note that changed in between, or that the dry run did not list, is reported `skipped` and left alone; a new dry run covers it. Changed arguments write nothing and ask for a new dry run. The call makes one commit on a git-backed vault.
 <!-- DOMAIN-EXAMPLE-replace_text-END -->
 
 ## `fetch`

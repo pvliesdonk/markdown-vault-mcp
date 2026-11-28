@@ -85,8 +85,8 @@ replacement across many notes.
 
 `preview_replace` computes one replacement across the notes a request covers
 and writes nothing. `apply_replace` takes the plan from that preview,
-recomputes it, and writes each planned note when the notes still give that
-plan. Matches cover each note's body and never its frontmatter. Each write
+recomputes it, and writes each planned note that is still as the preview read
+it. Matches cover each note's body and never its frontmatter. Each write
 behaves like `edit`, OKF stamping and upkeep included.
 
 ```python { .fragment }
@@ -105,10 +105,20 @@ result = vault.writer.apply_replace(request, preview.plan)
 # Each of result.notes is applied, skipped or refused.
 ```
 
-`apply_replace` raises `StalePlanError` and writes nothing when a covered
-note changed after the preview, or the request differs from the previewed
-one; preview again and apply the new plan. A note that changes between that
-check and its own write is reported `skipped` and left as it is.
+`apply_replace` raises `StalePlanError` and writes nothing when the request
+differs from the previewed one, or the plan is not one a preview returned;
+preview again and apply the new plan. Otherwise it writes the notes that
+still match their preview and leaves the rest as they are:
+
+- a previewed note that changed since the preview is reported `skipped`, with
+  the reason `changed since the preview; preview again to include it`, as is one that changes between the
+  check and its own write;
+- a note that now matches but that the preview did not list is reported
+  `skipped`, with the reason `not in the preview; preview again to include it`;
+- `result.missing` counts the previewed notes the request no longer covers,
+  such as a note deleted from a folder it walks.
+
+Preview again to cover the skipped notes.
 
 A request covers at most 1,000 notes, reads at most 256 KiB per note and
 8 MiB in total, changes at most 200 notes and makes at most 10,000

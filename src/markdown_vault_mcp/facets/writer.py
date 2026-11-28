@@ -109,7 +109,7 @@ class WriterFacet:
 
         Returns:
             :class:`~markdown_vault_mcp.managers.text_replace.ReplacePreview`:
-            the plan digest, the notes it would change with their match
+            the plan token, the notes it would change with their match
             counts and diffs for the first ten, and the notes it matches but
             would not write.
 
@@ -123,10 +123,11 @@ class WriterFacet:
     def apply_replace(self, request: ReplaceRequest, plan: str) -> ReplaceResult:
         """Apply a previewed text replacement, note by note (#2031).
 
-        Recomputes the plan and refuses, writing nothing, when it is no longer
-        *plan*. Otherwise writes each planned note as :meth:`edit` writes it,
-        with the same upkeep after each write, and reports every note as
-        applied, skipped (it changed just before its write) or refused.
+        Refuses, writing nothing, when *plan* is not one a preview of
+        *request* returned. Otherwise writes each previewed note still as the
+        preview read it, as :meth:`edit` writes it, with the same upkeep after
+        each write, and reports every note as applied, skipped (it changed
+        since the preview, or the preview did not list it) or refused (#2592).
 
         Args:
             request: The request :meth:`preview_replace` was given.
@@ -137,9 +138,12 @@ class WriterFacet:
 
         Raises:
             ReadOnlyError: If the vault is read-only.
-            DocumentNotFoundError: A named note or folder does not exist.
+            DocumentNotFoundError: A named folder does not exist, or a named
+                path is no longer a file; a named note deleted since the
+                preview is reported instead.
             InvalidRequestError: The request is malformed or exceeds a bound.
-            StalePlanError: The notes no longer give *plan*; preview again.
+            StalePlanError: *plan* is not one a preview of *request*
+                returned; preview again.
         """
         return self._replacer.apply(request, plan)
 

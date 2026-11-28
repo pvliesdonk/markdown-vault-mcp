@@ -30,7 +30,7 @@ from tests.conftest import wait_for_writer_drain
 from tests.fixtures.git import make_superproject
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
 
@@ -302,16 +302,29 @@ class TestDigest:
         request = _req(pattern="foo", replacement="baz")
         first = vault.writer.preview_replace(request).plan
         assert vault.writer.preview_replace(request).plan == first
-        assert len(first) == 64
+        # The prefix, then a 16-byte seal and 16 bytes per changed note.
+        assert first.startswith("rp2_")
+        assert len(first) == len("rp2_") + 4 * (16 + 2 * 16) // 3
 
-    def test_another_selection_with_the_same_changes_gives_the_same_plan(
+    def test_another_selection_with_the_same_changes_gives_another_plan(
         self, vault: Vault
     ) -> None:
         walked = vault.writer.preview_replace(_req(pattern="foo", folders=("a",)))
         named = vault.writer.preview_replace(
             _req(pattern="foo", paths=("a/one.md", "a/deep/two.md"), folders=())
         )
-        assert walked.plan == named.plan
+        assert [n.path for n in walked.notes] == [n.path for n in named.notes]
+        assert walked.plan != named.plan
+
+    def test_the_order_of_paths_does_not_change_the_plan(self, vault: Vault) -> None:
+        paths = ("a/one.md", "a/deep/two.md")
+        forward = vault.writer.preview_replace(
+            _req(pattern="foo", paths=paths, folders=())
+        )
+        backward = vault.writer.preview_replace(
+            _req(pattern="foo", paths=paths[::-1], folders=())
+        )
+        assert forward.plan == backward.plan
 
     def test_a_changed_note_changes_the_plan(self, vault: Vault, root: Path) -> None:
         request = _req(pattern="foo", replacement="baz")
@@ -488,26 +501,135 @@ class TestApply:
         preview = vault.writer.preview_replace(request)
         result = vault.writer.apply_replace(request, preview.plan)
         assert (result.applied, result.skipped, result.refused) == (2, 0, 0)
-        assert result.plan == preview.plan
+        assert result.missing == 0
         text = (root / "a" / "one.md").read_text(encoding="utf-8")
         assert text == "---\ntitle: foo\n---\n# baz\n\nbaz bar baz\n"
         assert vault.writer.preview_replace(request).notes == []
 
-    def test_a_note_changed_since_the_preview_refuses_the_apply(
+    @pytest.mark.parametrize(
+        "changed",
+        ["foo still matches\n", "no match any more\n"],
+        ids=["still-matching", "no-longer-matching"],
+    )
+    def test_one_of_three_notes_changed_is_skipped_and_the_others_applied(
+        self, vault: Vault, root: Path, changed: str
+    ) -> None:
+        (root / "c.md").write_text("foo three\n", encoding="utf-8")
+        request = _req(pattern="foo", replacement="baz")
+        preview = vault.writer.preview_replace(request)
+        assert len(preview.notes) == 3
+        two = root / "a" / "deep" / "two.md"
+        two.write_text(changed, encoding="utf-8")
+        result = vault.writer.apply_replace(request, preview.plan)
+        assert [(n.path, n.status, n.reason) for n in result.notes] == [
+            ("a/deep/two.md", "skipped", tr._REASON_CHANGED),
+            ("a/one.md", "applied", None),
+            ("c.md", "applied", None),
+        ]
+        assert (result.applied, result.skipped, result.missing) == (2, 1, 0)
+        assert two.read_text(encoding="utf-8") == changed
+        assert (root / "c.md").read_text(encoding="utf-8") == "baz three\n"
+
+    def test_a_note_new_to_the_selection_is_not_written(
         self, vault: Vault, root: Path
     ) -> None:
         request = _req(pattern="foo", replacement="baz")
         preview = vault.writer.preview_replace(request)
-        (root / "a" / "deep" / "two.md").write_text("foo changed\n", encoding="utf-8")
-        with pytest.raises(StalePlanError, match="Preview the same request again"):
+        (root / "new.md").write_text("foo new\n", encoding="utf-8")
+        result = vault.writer.apply_replace(request, preview.plan)
+        assert [(n.path, n.status, n.reason) for n in result.notes] == [
+            ("a/deep/two.md", "applied", None),
+            ("a/one.md", "applied", None),
+            ("new.md", "skipped", tr._REASON_NEW),
+        ]
+        assert (root / "new.md").read_text(encoding="utf-8") == "foo new\n"
+
+    def test_a_note_that_now_matches_is_not_written(
+        self, vault: Vault, root: Path
+    ) -> None:
+        request = _req(pattern="foo", replacement="baz")
+        preview = vault.writer.preview_replace(request)
+        (root / "b.md").write_text("foo now\n", encoding="utf-8")
+        result = vault.writer.apply_replace(request, preview.plan)
+        assert ("b.md", "skipped", tr._REASON_NEW) in [
+            (n.path, n.status, n.reason) for n in result.notes
+        ]
+        assert (root / "b.md").read_text(encoding="utf-8") == "foo now\n"
+
+    def test_a_walked_note_deleted_since_the_preview_is_counted_missing(
+        self, vault: Vault, root: Path
+    ) -> None:
+        request = _req(pattern="foo", replacement="baz")
+        preview = vault.writer.preview_replace(request)
+        (root / "a" / "deep" / "two.md").unlink()
+        result = vault.writer.apply_replace(request, preview.plan)
+        assert [(n.path, n.status) for n in result.notes] == [("a/one.md", "applied")]
+        assert (result.applied, result.skipped, result.missing) == (1, 0, 1)
+
+    def test_a_named_note_deleted_since_the_preview_is_skipped(
+        self, vault: Vault, root: Path
+    ) -> None:
+        request = _req(
+            pattern="foo", paths=("a/one.md", "a/deep/two.md", "b.md"), folders=()
+        )
+        preview = vault.writer.preview_replace(request)
+        (root / "a" / "deep" / "two.md").unlink()
+        (root / "b.md").unlink()
+        result = vault.writer.apply_replace(request, preview.plan)
+        assert [(n.path, n.status, n.reason) for n in result.notes] == [
+            ("a/deep/two.md", "skipped", tr._REASON_CHANGED),
+            ("a/one.md", "applied", None),
+        ]
+        assert result.missing == 0
+
+    def test_a_named_path_that_became_a_folder_refuses_the_apply(
+        self, vault: Vault, root: Path
+    ) -> None:
+        request = _req(pattern="foo", paths=("b.md",), folders=())
+        preview = vault.writer.preview_replace(request)
+        (root / "b.md").unlink()
+        (root / "b.md").mkdir()
+        with pytest.raises(DocumentNotFoundError):
             vault.writer.apply_replace(request, preview.plan)
+
+    @pytest.mark.parametrize(
+        "other",
+        [
+            {"pattern": "foo", "replacement": "qux"},
+            {"pattern": "fo", "replacement": "baz"},
+            {"pattern": "foo", "replacement": "baz", "regex": True},
+            {"pattern": "foo", "replacement": "baz", "folders": ("a",)},
+            {"pattern": "foo", "replacement": "baz", "paths": ("a/one.md",)},
+        ],
+        ids=["replacement", "pattern", "mode", "folders", "paths"],
+    )
+    def test_a_plan_for_other_arguments_refuses_the_whole_apply(
+        self, vault: Vault, root: Path, other: dict[str, object]
+    ) -> None:
+        plan = vault.writer.preview_replace(_req(pattern="foo", replacement="baz")).plan
+        with pytest.raises(StalePlanError, match="Preview the same request again"):
+            vault.writer.apply_replace(_req(**other), plan)
         assert "foo" in (root / "a" / "one.md").read_text(encoding="utf-8")
 
-    def test_a_plan_for_another_request_is_refused(self, vault: Vault) -> None:
-        plan = vault.writer.preview_replace(_req(pattern="foo", replacement="baz")).plan
-        other = _req(pattern="foo", replacement="qux")
-        with pytest.raises(StalePlanError):
-            vault.writer.apply_replace(other, plan)
+    @pytest.mark.parametrize(
+        "mangle",
+        [
+            lambda _plan: "0" * 64,
+            lambda plan: plan[:-3],
+            lambda plan: plan[:-2] + ("AA" if plan[-2:] != "AA" else "BB"),
+            lambda plan: plan + "!",
+            lambda plan: plan.replace("rp2_", "rp1_"),
+        ],
+        ids=["old-digest", "truncated", "altered", "not-base64", "other-format"],
+    )
+    def test_a_malformed_or_altered_plan_refuses_the_whole_apply(
+        self, vault: Vault, root: Path, mangle: Callable[[str], str]
+    ) -> None:
+        request = _req(pattern="foo", replacement="baz")
+        plan = vault.writer.preview_replace(request).plan
+        with pytest.raises(StalePlanError, match="plan was altered"):
+            vault.writer.apply_replace(request, mangle(plan))
+        assert "foo" in (root / "a" / "one.md").read_text(encoding="utf-8")
 
     def test_a_plan_survives_a_new_replacer(self, vault: Vault) -> None:
         request = _req(pattern="foo", replacement="baz")
