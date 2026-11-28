@@ -35,6 +35,13 @@ def test_directory_matches_path_components() -> None:
     assert event.for_subscription("projects") is None
 
 
+def test_stored_path_retains_missing_target_name(tmp_path: Path) -> None:
+    from markdown_vault_mcp._events import _stored_path
+
+    (tmp_path / "Projects").mkdir()
+    assert _stored_path(tmp_path, "Projects/Note.md") == "Projects/Note.md"
+
+
 @pytest.fixture
 def http_server(tmp_path):
     from markdown_vault_mcp.config import ProjectConfig
