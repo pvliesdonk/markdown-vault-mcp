@@ -172,7 +172,7 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
 - [MCP Events in fastmcp-events](mcp-events.md) — the SEP-3415 methods,
   modern-protocol gate, poll and push, cursors, bounded retention, gaps,
   subscription arguments and route-level authorization. Read before changing
-  `_events.py` or write-target capture in `managers/document.py`.
+  `_events.py` or note-path capture in `managers/document.py`.
 - [fastmcp-pvl-core transfer errors and retries](fastmcp-transfer.md) —
   sink-selected HTTP errors, release on failure, and successful-upload replay.
   Read before changing `_transfer_sink.py` error handling or transfer retry

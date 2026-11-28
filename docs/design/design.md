@@ -2566,7 +2566,7 @@ stdio transport does not use it.
 
 ### MCP Events: note saves (#2589)
 
-Over Streamable HTTP the server offers one MCP event, `vault.note.saved`,
+Over Streamable HTTP the server offers the MCP event `vault.note.saved`,
 through the SEP-3415 extension in `fastmcp[events]`. How the extension
 behaves is recorded in [MCP Events in fastmcp-events](reference/mcp-events.md).
 This is slice 1 of #2588.
@@ -2603,10 +2603,12 @@ for content.
 through those three tools, including creation, `append` with `create_if_missing`
 and a byte-identical rewrite. A `.md` symlink to a non-Markdown target emits
 nothing. Failed and refused calls, attachment writes, `fetch`, `okf_verify`,
-transfer uploads, `delete`, `rename` and `move_folder` emit nothing.
+transfer uploads and `move_folder` emit nothing. `delete` and `rename` emit
+their own types (see [MCP Events: note removal and relocation
+(#2590)](#mcp-events-note-removal-and-relocation-2590)).
 `replace_text` applies a previewed plan through `edit`'s write path (#2031).
-It lies outside this slice and emits nothing. Until those paths emit (#2590 and the deferred bulk writes), a quiet stream does not mean a
-listing is unchanged.
+It lies outside this slice and emits nothing. Until the deferred bulk writes
+emit, a quiet stream does not mean a listing is unchanged.
 
 **Event failure.** The tool result is the publication boundary: an error after
 the write can leave a changed file without an event. An event failure never turns a save into a tool error.
@@ -2625,9 +2627,10 @@ literal character in a folder name on POSIX. A leading `/`, a NUL, or an
 empty, `.` or `..` segment returns `INVALID_PARAMS`. Omit `directory` to
 select the whole vault.
 
-**Retention.** The upstream in-memory log keeps the last 1,000 saves per
-process (`_events._RETENTION`), counted across all directories. A poll
-without a cursor starts from now; a cursor older than the window or from
+**Retention.** The upstream in-memory log keeps the last 1,000 occurrences of
+each event type per process (`_events._RETENTION`), counted across all
+directories. A poll
+without a cursor starts from now, and a cursor older than the window or from
 before a restart gets `truncated: true` from the oldest retained save.
 
 **Authorization.** `events/list`, `events/poll` and the request opening
@@ -2637,6 +2640,55 @@ access at server level, so `directory` selects delivery and grants nothing.
 
 No config field, schema, `INDEX_SEMANTICS_VERSION` or manifest change. Tests:
 `tests/test_note_events.py`.
+
+### MCP Events: note removal and relocation (#2590)
+
+Slice 2 of #2588 adds `vault.note.deleted` `{path}` and `vault.note.renamed`
+`{old_path, new_path}` beside `vault.note.saved`, with the same transport,
+publication boundary, directory rule, retention per type and authorization
+as [MCP Events: note saves (#2589)](#mcp-events-note-saves-2589).
+
+**Where it lives.** `_events.py` registers both types and its interceptor
+also watches `delete` and `rename`. In `managers/document.py` the note
+branches of `delete` and `rename` validate through `_validate_note_paths`.
+With a fresh request capture it resolves the vault root once, validates both
+paths against it and pins the capture. Under the write lock, before the unlink
+or move, it records the stored path of the old note in `_NoteSaveCapture.previous`.
+`relative` holds a rename's destination. Pinning at the primary validation
+keeps later `index.md` or backlink writes from replacing the capture. With no
+capture, or one already pinned, it returns plain `_validate_path` results, so
+library, stdio and upkeep calls are unchanged. Attachment branches are
+untouched. `DeleteResult` and `RenameResult` keep the caller's spelling and
+supply no event identity.
+
+**Stored spelling.** `utils/fs.py::stored_path` recovers each component's
+stored name and falls back to the validated spelling when a parent cannot be
+listed. The manager calls it for the old path while the entry still exists.
+The interceptor calls it for a rename's destination after the call, as for
+saves. A fallback never changes the tool result.
+
+**What emits.** Only note-named calls capture, those whose caller path ends
+`.md`. A successful delete emits when the removed physical file is Markdown.
+A successful rename emits once when the old and new physical files are both
+Markdown. A `.md` alias to a non-Markdown file and a mixed physical rename
+emit nothing although the operation succeeds. Attachment-named calls emit
+nothing, even through an alias to a note. A success carrying `hint`,
+`updated_links=0` or a `remote` warning still emits. Any error emits nothing,
+including one raised after the unlink or move. Link rewrites from
+`update_links` and index upkeep add no `vault.note.saved` occurrences.
+`move_folder`, `replace_text` and link-rewrite events stay deferred.
+
+**Directory filter.** A delete matches the folder of its path. A rename
+matches when the folder of either path matches, so `A/plan.md` to
+`B/plan.md` reaches a subscription on `A`, on `B` or on the whole vault
+exactly once.
+
+**Event failure.** The existing WARNING `note_event_emit_failed` wraps
+building and emitting both types.
+
+One `renamed` type, rather than `deleted` plus `saved`, follows from "once"
+in #2590. No config field, schema, `INDEX_SEMANTICS_VERSION`, manifest or
+dependency change. The tests are in `tests/test_note_events.py`.
 
 ### Concurrency
 
@@ -8111,3 +8163,4 @@ Later decisions (2026-10-22, #1505):
 | 38 | Outline source | The outline (`get_toc`, `toc://vault/{path}`, folder mode included) reads `note_headings`, filled at index time by `parse_note` with the same heading scan `read(path, section=...)` uses, never the chunk table; `INDEX_SEMANTICS_VERSION` 11 fills it on existing vaults. A read-only open of an index without the table (built by an older version) falls back to chunk headings and logs WARNING `toc_heading_table_missing` once. `schema_version` stays 1: the table is additive and an older version reads an index that has it (#2033). | `get_toc` read `sections` from its start (#97), so every heading the chunker gives no chunk was missing: all of a note of 30 lines or fewer, H3+ inside a section within budget, a heading with no body, and a parent re-split at its sub-headings with no text between. Outline and search chunks answer different questions, and tying one to the other let a chunker change silently change the outline. Storing the headings keeps folder mode one query over up to 200 notes. **Rejected:** parsing headings from disk per call, as `read(section=)` does (#741): no schema change, but folder mode would read up to 200 files per call. **Rejected:** making the chunker keep every heading: chunk boundaries serve search, and a row per heading would change ranking and embeddings. **Rejected:** bumping `schema_version`: an older version would then refuse an index it can read. |
 | 39 | Text replacement across notes | One literal or regex replacement covers note bodies only; a preview returns a plan token, per-note counts and bounded diffs and writes nothing; the token seals the arguments and holds a path tag and a path-and-etag tag per changed note; an apply refuses the whole call when the seal does not match its arguments, and otherwise writes each planned note still at its previewed etag through `edit`'s write path and upkeep, reporting it applied, skipped (changed since the preview, or not in it) or refused (#2592); fixed bounds refuse rather than truncate; a regex runs in an isolated process with a 3 s deadline; folder walks skip dot and excluded paths, named paths reach what `edit` reaches; the `replace_text` tool defaults to `dry_run=true` and writes only with a dry run's `plan` (#2031). | The account holder chose body-only matching and per-note outcomes on #2031. The plan digest, the isolated regex process and the refusing bounds come from the contributed #2187. The plan is stateless: the account holder selected "Go, lean rebuild (Recommended)" on [#2031](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2031#issuecomment-7241060214), then "Per-note skip, follow-up PR" on [#2031](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2031#issuecomment-7243916494), which needs the per-note entries the token now carries; 16 bytes a note keeps the echo to 4,292 characters at the 200-note bound. **Rejected:** a cache of previewed plans, which makes an apply depend on server state; an all-or-nothing apply, which #2582 built and #2592 replaced; one `log.md` entry per apply (#2381's editorial event); a token carrying each note's path, which names a deleted note but more than doubles the echo; writing a note that newly matches, whose diff nobody saw; diffing with `difflib`, whose cost grows with how far apart the matches are. |
 | 40 | Note-save events | Successful Markdown `write`, `edit` and `append` tool calls emit `vault.note.saved` `{path, operation}` on Streamable HTTP, with a strict optional `directory` filter and 1,000 saves retained in process ([MCP Events: note saves](#mcp-events-note-saves-2589)) | The tool layer knows when a save is accepted, and the library stays synchronous (#2540). `on_write` also fires for `fetch` and `okf_verify` and reports `append` as `edit`. Omitting `directory` is the one way to ask for the whole vault, since `""` already names the vault root. |
+| 41 | Note delete and rename events | Successful Markdown `delete` and `rename` tool calls emit `vault.note.deleted` `{path}` and `vault.note.renamed` `{old_path, new_path}` with the physical stored paths, a rename matching a `directory` that holds either path once, and 1,000 occurrences retained per type ([MCP Events: note removal and relocation](#mcp-events-note-removal-and-relocation-2590)) | A client refreshing a listing needs both ends of a move, and one occurrence per subscription follows from "once" in #2590. The results keep the caller's spelling, so the manager captures the old stored path before it vanishes. **Rejected:** a rename as `deleted` plus `saved`, which a whole-vault subscription would see twice. |

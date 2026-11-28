@@ -59,7 +59,7 @@ Whether Claude can also write is the operator's choice: a server in read-only mo
 - `browse_vault` and `show_context` open an interactive view in clients that render [MCP Apps](../deploy/mcp-apps.md). Other clients get the same data as text.
 - `create_download_link` and `create_upload_link` return a one-time URL for moving a file out of or into the vault, which works without your credential. See [Transfer links](../deploy/transfer-links.md).
 - `summarize` appears only when the operator configured a language model for it.
-- A client that supports MCP Events can watch note saves instead of polling the vault; see [Watch note saves](#watch-note-saves).
+- A client that supports MCP Events can watch note saves, deletes and renames instead of polling the vault. See [Watch note changes](#watch-note-saves).
 
 ### Read a complete HTTP result
 
@@ -83,48 +83,73 @@ acceptance by an installed Executor runtime or verify a personal connection.
 Use the operator's [authentication instructions](../deploy/authentication.md)
 for credentials. The contract tests use only synthetic notes.
 
-### Watch note saves
+### Watch note changes {#watch-note-saves}
 
-For a writable vault over the `http` transport the server offers one MCP event,
-`vault.note.saved` (MCP Events, SEP-3415), to clients on protocol revision
-`2026-07-28` that support the extension.
+For a writable vault over the `http` transport the server offers three MCP
+events (MCP Events, SEP-3415) to clients on protocol revision `2026-07-28` that
+support the extension.
 
-Each occurrence's `data` is `{"path": "Projects/plan.md", "operation": "write"}`:
-the note's vault-relative path and the tool that saved it, `write`, `edit` or
-`append`. Every successful save whose resolved target is a Markdown note sends
-one, creation and unchanged rewrites included. Call `read` with the path for the
-content. A `.md` symlink to a non-Markdown target sends no event. A save through
-a symlinked folder reports the target folder. Each path component uses its
-stored spelling when discoverable; if a parent cannot be listed, the component
-keeps its resolved spelling. `replace_text`, `fetch`, `delete`, `rename` and
-the OKF write tools don't send this event yet, so a quiet stream doesn't mean nothing changed.
+| Event | `data` | Sent after |
+|-|-|-|
+| `vault.note.saved` | `{"path": "Projects/plan.md", "operation": "write"}` | a successful `write`, `edit` or `append` |
+| `vault.note.deleted` | `{"path": "Projects/plan.md"}` | a successful `delete` |
+| `vault.note.renamed` | `{"old_path": "A/plan.md", "new_path": "B/plan.md"}` | a successful `rename` |
 
-A tool error after a write can leave a changed file without an event. An
-unexpected event preparation or delivery failure also leaves the save successful
-but the occurrence missing.
+Paths are vault-relative. `operation` names the tool that saved the note. Call
+`read` with a path for the content.
 
-1. Call `events/list` to see the event, its `poll` and `push` delivery and
-   its `directory` argument.
+Only a successful call that names a note with a `.md` path sends an event,
+and only when the file it touched on disk is a Markdown note. A save sends one
+event for each such call, creation and unchanged rewrites included. A delete
+reports the note it removed. A rename sends one `vault.note.renamed` when the
+files before and after the move are both Markdown notes. A rename where either
+file is not a Markdown note sends nothing, even when it succeeds.
+
+Each path is the physical file the call touched. A `.md` symlink to a
+non-Markdown file sends nothing. A call through a symlinked note or folder
+reports the target, so deleting `alias.md` that points to `Projects/target.md`
+reports `Projects/target.md`. Each path component uses its stored spelling
+when discoverable. If a parent cannot be listed, the component keeps its
+resolved spelling.
+
+Some changes send nothing yet, so a quiet stream doesn't mean nothing changed.
+
+- Calls that name an attachment send nothing, even when the attachment path
+  is a symlink to a note.
+- `rename` with `update_links` sends one `vault.note.renamed`. The notes whose
+  links it rewrites send no `vault.note.saved`.
+- `move_folder`, `replace_text`, `fetch` and the OKF write tools send nothing.
+
+A call that fails or is refused sends nothing, such as a missing note, a stale
+`if_match` or an existing rename destination. A tool error after the file
+changed can leave that change without an event. An unexpected event
+preparation or delivery failure also leaves the call successful but the
+occurrence missing.
+
+1. Call `events/list` to see the three events, their `poll` and `push`
+   delivery, their `directory` argument and their payload keys.
 2. Poll or push:
-    - **Poll.** Call `events/poll` with `name: "vault.note.saved"` and no
-      cursor to get a starting `cursor`; each later poll with the returned
-      cursor gives the saves since.
-    - **Push.** Call `events/stream` with the same name; the server sends
-      each save as it happens.
+    - **Poll.** Call `events/poll` with an event name such as
+      `name: "vault.note.saved"` and no cursor to get a starting `cursor`.
+      Each later poll with the returned cursor gives the occurrences since.
+    - **Push.** Call `events/stream` with the same name. The server sends
+      each occurrence as it happens.
 3. To watch one folder and everything under it, pass
-   `arguments: {"directory": "Projects"}`. Folder names match exactly,
-   case included, on every platform. `Projects` doesn't match a save
-   reported as `projects/plan.md`, so use the casing the events report.
-   Use `/` between folders. On POSIX a backslash can be part of a folder
-   name. Omit `directory` for the whole vault. The server rejects an empty
-   string, a leading `/`, and `.` or `..` segments.
+   `arguments: {"directory": "Projects"}`. A rename matches when either its
+   old or its new folder does, and a subscription receives it once. Renaming
+   `A/plan.md` to `B/plan.md` reaches a subscription on `A`, on `B` and on the
+   whole vault. Folder names match exactly, case included, on every platform.
+   `Projects` doesn't match a path reported as `projects/plan.md`, so use the
+   casing the events report. Use `/` between folders. On POSIX a backslash can
+   be part of a folder name. Omit `directory` for the whole vault. The server
+   rejects an empty string, a leading `/`, and `.` or `..` segments.
 
-A subscription starts from now. The server keeps the last 1,000 saves in
-memory, across all folders, until it restarts. A cursor older than that
-returns `truncated: true`; re-read the notes you care about.
+A subscription starts from now. The server keeps the last 1,000 occurrences
+of each event in memory, across all folders, until it restarts. A cursor older
+than that returns `truncated: true`. Re-read the notes you care about.
 
 Events take the same credential as tools, and a push stream is checked when
-it opens. Every accepted caller can watch the whole vault; see the
+it opens. Every accepted caller can watch the whole vault. See the
 [security model](../security-model.md).
 
 ### VS Code: connect to this vault

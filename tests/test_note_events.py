@@ -36,10 +36,10 @@ def test_directory_matches_path_components() -> None:
 
 
 def test_stored_path_retains_missing_target_name(tmp_path: Path) -> None:
-    from markdown_vault_mcp._events import _stored_path
+    from markdown_vault_mcp.utils.fs import stored_path
 
     (tmp_path / "Projects").mkdir()
-    assert _stored_path(tmp_path, "Projects/Note.md") == "Projects/Note.md"
+    assert stored_path(tmp_path, "Projects/Note.md") == "Projects/Note.md"
 
 
 @pytest.fixture
@@ -57,6 +57,67 @@ def http_server(tmp_path):
         ),
         configure_logging=False,
     )
+
+
+@pytest.mark.asyncio
+async def test_removal_events_discovery_and_directory_scopes(http_server, tmp_path):
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension, list_events, poll_events_mcp
+
+    from tests.fixtures.cli_http import serve_http
+
+    for folder, name in (("A", "one.md"), ("A", "two.md"), ("A", "delete.md")):
+        (tmp_path / folder).mkdir(exist_ok=True)
+        (tmp_path / folder / name).write_text("before")
+    with serve_http(http_server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            catalog = {event.name: event for event in await list_events(client)}
+            for name, keys in (
+                ("deleted", {"path"}),
+                ("renamed", {"old_path", "new_path"}),
+            ):
+                event = catalog[f"vault.note.{name}"]
+                assert set(event.delivery) == {"poll", "push"}
+                assert "directory" in event.input_schema["properties"]
+                assert set(event.payload_schema["properties"]) == keys
+            deleted = await poll_events_mcp(client, "vault.note.deleted")
+            renamed = await poll_events_mcp(client, "vault.note.renamed")
+            await client.call_tool("delete", {"path": "A/delete.md"})
+            await client.call_tool(
+                "rename", {"old_path": "./A/one.md", "new_path": "B/one.md"}
+            )
+            await client.call_tool(
+                "rename", {"old_path": "A/two.md", "new_path": "A/three.md"}
+            )
+            for directory, expected in (
+                ("A", 2),
+                ("B", 1),
+                ("C", 0),
+                (None, 2),
+                ("a", 0),
+            ):
+                arguments = {"directory": directory} if directory else None
+                batch = await poll_events_mcp(
+                    client, "vault.note.renamed", arguments, cursor=renamed.cursor
+                )
+                assert len(batch.events) == expected
+                if directory == "B":
+                    assert batch.events[0].data == {
+                        "old_path": "A/one.md",
+                        "new_path": "B/one.md",
+                    }
+            for directory, expected in (
+                ("A", [{"path": "A/delete.md"}]),
+                ("A-old", []),
+                (None, [{"path": "A/delete.md"}]),
+            ):
+                arguments = {"directory": directory} if directory else None
+                batch = await poll_events_mcp(
+                    client, "vault.note.deleted", arguments, cursor=deleted.cursor
+                )
+                assert [event.data for event in batch.events] == expected
 
 
 @pytest.mark.asyncio
@@ -288,6 +349,8 @@ async def test_direct_library_save_does_not_emit(http_server, tmp_path):
             f"{origin}/mcp", extensions=[EventsClientExtension()]
         ) as client:
             initial = await poll_events_mcp(client, "vault.note.saved")
+            deleted = await poll_events_mcp(client, "vault.note.deleted")
+            renamed = await poll_events_mcp(client, "vault.note.renamed")
             await asyncio.to_thread(
                 get_vault_singleton().writer.write, "direct.md", "direct"
             )
@@ -296,6 +359,20 @@ async def test_direct_library_save_does_not_emit(http_server, tmp_path):
                 client, "vault.note.saved", cursor=initial.cursor
             )
             assert not batch.events
+            await asyncio.to_thread(
+                get_vault_singleton().writer.rename, "direct.md", "moved.md"
+            )
+            await asyncio.to_thread(get_vault_singleton().writer.delete, "moved.md")
+            assert not (
+                await poll_events_mcp(
+                    client, "vault.note.renamed", cursor=renamed.cursor
+                )
+            ).events
+            assert not (
+                await poll_events_mcp(
+                    client, "vault.note.deleted", cursor=deleted.cursor
+                )
+            ).events
 
 
 @pytest.fixture
@@ -455,7 +532,7 @@ async def test_stored_name_discovery_failure_does_not_fail_save(
     from fastmcp import Client
     from fastmcp_events import EventsClientExtension, poll_events_mcp
 
-    from markdown_vault_mcp import _events
+    from markdown_vault_mcp.utils import fs
     from tests.fixtures.cli_http import serve_http
 
     original_scandir = os.scandir
@@ -465,7 +542,7 @@ async def test_stored_name_discovery_failure_does_not_fail_save(
             raise PermissionError("synthetic listing failure")
         return original_scandir(path)
 
-    monkeypatch.setattr(_events.os, "scandir", fail_discovery)
+    monkeypatch.setattr(fs.os, "scandir", fail_discovery)
     with serve_http(http_server.http_app()) as origin:
         async with Client(
             f"{origin}/mcp", extensions=[EventsClientExtension()]
@@ -540,7 +617,7 @@ async def test_saved_path_survives_vault_root_retarget(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("operation", ["write", "edit", "append"])
+@pytest.mark.parametrize("operation", ["write", "edit", "append", "delete", "rename"])
 async def test_emission_failure_preserves_success(
     http_server, tmp_path, monkeypatch, caplog, operation
 ):
@@ -559,13 +636,20 @@ async def test_emission_failure_preserves_success(
         "write": {"path": "note.md", "content": "written"},
         "edit": {"path": "note.md", "old_text": "before", "new_text": "edited"},
         "append": {"path": "note.md", "content": " appended"},
+        "delete": {"path": "note.md"},
+        "rename": {"old_path": "note.md", "new_path": "moved.md"},
     }
     expected = {"write": "written", "edit": "edited", "append": "before\n appended"}
     with serve_http(http_server.http_app()) as origin:
         async with Client(f"{origin}/mcp") as client:
             result = await client.call_tool(operation, arguments[operation])
             assert not result.is_error
-    assert (tmp_path / "note.md").read_text() == expected[operation]
+    if operation == "delete":
+        assert not (tmp_path / "note.md").exists()
+    elif operation == "rename":
+        assert (tmp_path / "moved.md").read_text() == "before"
+    else:
+        assert (tmp_path / "note.md").read_text() == expected[operation]
     assert any(
         record.msg == "note_event_emit_failed operation=%s"
         and record.levelname == "WARNING"
@@ -726,3 +810,287 @@ async def test_read_only_http_does_not_advertise_events(read_only_http_server):
             assert "io.modelcontextprotocol/events" not in (
                 client.server_capabilities.extensions or {}
             )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["delete", "rename"])
+async def test_removal_aliases_failures_and_fallback(
+    http_server, tmp_path, monkeypatch, operation
+):
+    from fastmcp import Client
+    from fastmcp.exceptions import ToolError
+    from fastmcp_events import EventsClientExtension, poll_events_mcp
+
+    from markdown_vault_mcp.utils import fs
+    from tests.fixtures.cli_http import serve_http
+
+    (tmp_path / "Projects").mkdir()
+    for suffix in ("md", "bin"):
+        target = tmp_path / "Projects" / f"target.{suffix}"
+        target.write_text("before")
+        (tmp_path / f"alias-{suffix}.md").symlink_to(target)
+    (tmp_path / "attachment.png").write_bytes(b"image")
+    (tmp_path / "occupied.md").write_text("occupied")
+    from unittest.mock import patch
+
+    original_name = fs._stored_name
+    original_scandir = os.scandir
+
+    def fail_discovery(path):
+        if Path(path) == tmp_path.resolve():
+            raise PermissionError("synthetic listing failure")
+        return original_scandir(path)
+
+    def discover_with_failure(directory, part):
+        with patch.object(fs.os, "scandir", fail_discovery):
+            return original_name(directory, part)
+
+    monkeypatch.setattr(fs, "_stored_name", discover_with_failure)
+    event_name = f"vault.note.{'deleted' if operation == 'delete' else 'renamed'}"
+    with serve_http(http_server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            initial = await poll_events_mcp(client, event_name)
+            for path in ("missing.md", "alias-md.md"):
+                args = (
+                    {"path": path}
+                    if operation == "delete"
+                    else {"old_path": path, "new_path": "new.md"}
+                )
+                if path == "alias-md.md":
+                    args["if_match"] = "stale"
+                with pytest.raises(ToolError):
+                    await client.call_tool(operation, args)
+            if operation == "rename":
+                with pytest.raises(ToolError):
+                    await client.call_tool(
+                        operation,
+                        {"old_path": "alias-md.md", "new_path": "occupied.md"},
+                    )
+            for path in ("attachment.png", "alias-bin.md", "alias-md.md"):
+                args = (
+                    {"path": path}
+                    if operation == "delete"
+                    else {"old_path": path, "new_path": f"moved-{path}"}
+                )
+                result = await client.call_tool(operation, args)
+                assert not result.is_error
+            batch = await poll_events_mcp(client, event_name, cursor=initial.cursor)
+            expected = (
+                {"path": "Projects/target.md"}
+                if operation == "delete"
+                else {"old_path": "Projects/target.md", "new_path": "moved-alias-md.md"}
+            )
+            assert [event.data for event in batch.events] == [expected]
+
+
+@pytest.mark.asyncio
+async def test_rename_push_and_link_rewrite_does_not_emit_save(http_server, tmp_path):
+    import asyncio
+    from contextlib import aclosing
+
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
+
+    from tests.fixtures.cli_http import serve_http
+
+    (tmp_path / "A").mkdir()
+    (tmp_path / "A/note.md").write_text("note")
+    (tmp_path / "ref.md").write_text("[[A/note]]")
+    with serve_http(http_server.http_app()) as origin:
+        async with (
+            Client(f"{origin}/mcp", extensions=[EventsClientExtension()]) as subscriber,
+            Client(f"{origin}/mcp") as writer,
+        ):
+            saved = await poll_events_mcp(subscriber, "vault.note.saved")
+            subscription = subscribe_events(
+                subscriber, "vault.note.renamed", {"directory": "B"}, delivery="push"
+            )
+            async with aclosing(subscription.__aiter__()) as stream:
+                pending = asyncio.create_task(anext(stream))
+                async with asyncio.timeout(5):
+                    while subscription.cursor is None and not pending.done():
+                        await asyncio.sleep(0.01)
+                    await writer.call_tool(
+                        "rename",
+                        {
+                            "old_path": "A/note.md",
+                            "new_path": "B/note.md",
+                            "update_links": True,
+                        },
+                    )
+                    occurrence = await pending
+            assert occurrence.data == {"old_path": "A/note.md", "new_path": "B/note.md"}
+            assert not (
+                await poll_events_mcp(
+                    subscriber, "vault.note.saved", cursor=saved.cursor
+                )
+            ).events
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["delete", "rename"])
+@pytest.mark.parametrize("target", ["parent", "sibling"])
+async def test_removal_pins_retargeted_root(
+    symlinked_root_server, tmp_path, monkeypatch, operation, target
+):
+    from fastmcp import Client
+    from fastmcp.exceptions import ToolError
+    from fastmcp_events import EventsClientExtension, poll_events_mcp
+
+    from markdown_vault_mcp.managers.document import DocumentManager
+    from tests.fixtures.cli_http import serve_http
+
+    server, alias, outer, _ = symlinked_root_server
+    sibling = tmp_path / "sibling"
+    sibling.mkdir()
+    root = outer if target == "parent" else sibling
+    (root / "source.md").write_text("before")
+    original = DocumentManager._validate_note_paths
+    retargeted = False
+
+    def retarget(self, *paths):
+        nonlocal retargeted
+        if not retargeted:
+            retargeted = True
+            alias.unlink()
+            alias.symlink_to(root, target_is_directory=True)
+        return original(self, *paths)
+
+    monkeypatch.setattr(DocumentManager, "_validate_note_paths", retarget)
+    name = f"vault.note.{'deleted' if operation == 'delete' else 'renamed'}"
+    with serve_http(server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            initial = await poll_events_mcp(client, name)
+            args = (
+                {"path": "source.md"}
+                if operation == "delete"
+                else {"old_path": "source.md", "new_path": "dest.md"}
+            )
+            if operation == "rename":
+                with pytest.raises(ToolError):
+                    await client.call_tool(operation, args)
+            else:
+                assert not (await client.call_tool(operation, args)).is_error
+            batch = await poll_events_mcp(client, name, cursor=initial.cursor)
+            expected = {"path": "source.md"} if operation == "delete" else None
+            assert [event.data for event in batch.events] == (
+                [expected] if expected else []
+            )
+    assert not (root / "source.md").exists()
+    if operation == "rename":
+        assert (root / "dest.md").read_text() == "before"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["delete", "rename"])
+async def test_case_variant_removal_reports_stored_spelling(
+    http_server, tmp_path, operation
+):
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension, poll_events_mcp
+
+    from tests.fixtures.cli_http import serve_http
+
+    (tmp_path / "Projects").mkdir()
+    (tmp_path / "Projects/Plan.md").write_text("before")
+    if not (tmp_path / "projects/plan.md").exists():
+        pytest.skip("requires a case-insensitive filesystem")
+    name = f"vault.note.{'deleted' if operation == 'delete' else 'renamed'}"
+    with serve_http(http_server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            initial = await poll_events_mcp(client, name)
+            args = (
+                {"path": "projects/plan.md"}
+                if operation == "delete"
+                else {"old_path": "projects/plan.md", "new_path": "projects/New.md"}
+            )
+            await client.call_tool(operation, args)
+            batch = await poll_events_mcp(
+                client, name, {"directory": "Projects"}, cursor=initial.cursor
+            )
+            expected = (
+                {"path": "Projects/Plan.md"}
+                if operation == "delete"
+                else {"old_path": "Projects/Plan.md", "new_path": "Projects/New.md"}
+            )
+            assert [event.data for event in batch.events] == [expected]
+            assert not (
+                await poll_events_mcp(
+                    client, name, {"directory": "projects"}, cursor=initial.cursor
+                )
+            ).events
+
+
+@pytest.mark.asyncio
+async def test_rename_to_non_note_alias_is_silent(http_server, tmp_path):
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension, poll_events_mcp
+
+    from tests.fixtures.cli_http import serve_http
+
+    (tmp_path / "source.md").write_text("before")
+    # The dangling alias resolves to a free non-Markdown destination.
+    (tmp_path / "alias.md").symlink_to(tmp_path / "destination.bin")
+    with serve_http(http_server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            initial = await poll_events_mcp(client, "vault.note.renamed")
+            assert not (
+                await client.call_tool(
+                    "rename", {"old_path": "source.md", "new_path": "alias.md"}
+                )
+            ).is_error
+            assert not (
+                await poll_events_mcp(
+                    client, "vault.note.renamed", cursor=initial.cursor
+                )
+            ).events
+    assert (tmp_path / "destination.bin").read_text() == "before"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["delete", "rename"])
+async def test_error_after_mutation_does_not_emit(
+    http_server, tmp_path, monkeypatch, operation
+):
+    from fastmcp import Client
+    from fastmcp.exceptions import ToolError
+    from fastmcp_events import EventsClientExtension, poll_events_mcp
+
+    from markdown_vault_mcp.managers._write_notifier import WriteNotifier
+    from tests.fixtures.cli_http import serve_http
+
+    (tmp_path / "note.md").write_text("before")
+
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("synthetic post-mutation failure")
+
+    monkeypatch.setattr(
+        WriteNotifier, "fire" if operation == "delete" else "fire_rename", fail
+    )
+    name = f"vault.note.{'deleted' if operation == 'delete' else 'renamed'}"
+    with serve_http(http_server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            initial = await poll_events_mcp(client, name)
+            args = (
+                {"path": "note.md"}
+                if operation == "delete"
+                else {"old_path": "note.md", "new_path": "moved.md"}
+            )
+            with pytest.raises(ToolError):
+                await client.call_tool(operation, args)
+            assert not (
+                await poll_events_mcp(client, name, cursor=initial.cursor)
+            ).events
+    assert not (tmp_path / "note.md").exists()
+    if operation == "rename":
+        assert (tmp_path / "moved.md").read_text() == "before"

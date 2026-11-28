@@ -16,6 +16,7 @@ import logging
 import os
 import stat
 import sys
+import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +30,44 @@ logger = logging.getLogger(__name__)
 
 # pathlib's own "not there" set, so only a refused stat changes meaning (#1625).
 _ABSENT_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP})
+
+
+def _stored_name(directory: Path, part: str) -> str:
+    """Find the stored name, retaining the validated spelling on failure."""
+    try:
+        alternatives = []
+        folded = unicodedata.normalize("NFD", part).casefold()
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.name == part:
+                    return part
+                if unicodedata.normalize("NFD", entry.name).casefold() == folded:
+                    alternatives.append(entry.name)
+        for name in alternatives:
+            if (directory / name).samefile(directory / part):
+                return name
+    except OSError:
+        return part
+    return part
+
+
+def stored_path(root: Path, relative: str) -> str:
+    """Recover component spelling from the pinned root and target.
+
+    Args:
+        root: Resolved vault root.
+        relative: Validated path relative to the root.
+
+    Returns:
+        The stored spelling, retaining validated components when lookup fails.
+    """
+    current = root
+    parts = []
+    for part in Path(relative).parts:
+        name = _stored_name(current, part)
+        parts.append(name)
+        current = current / name
+    return Path(*parts).as_posix()
 
 
 def _mode(path: Path) -> int | None:

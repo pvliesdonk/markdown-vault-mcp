@@ -94,6 +94,7 @@ from markdown_vault_mcp.utils.fs import (
     is_directory,
     is_regular_file,
     path_exists,
+    stored_path,
     walk_files_strict,
 )
 from markdown_vault_mcp.utils.links import (
@@ -189,6 +190,7 @@ class _NoteSaveCapture:
 
     root: Path | None = None
     relative: str | None = None
+    previous: str | None = None
 
 
 # Request-local capture crosses asyncio.to_thread through its copied context.
@@ -467,6 +469,20 @@ class DocumentManager:
         captured.root = root
         captured.relative = absolute.relative_to(root).as_posix()
         return absolute
+
+    def _validate_note_paths(self, *paths: str) -> tuple[Path, ...]:
+        """Validate primary removal paths against one captured root."""
+        captured = _note_save_path.get()
+        if captured is None or captured.root is not None:
+            return tuple(self._validate_path(path) for path in paths)
+        root = self._source_dir.resolve()
+        resolved = tuple(validate_path(path, root) for path in paths)
+        captured.root = root
+        captured.relative = (
+            resolved[1].relative_to(root).as_posix() if len(resolved) > 1 else None
+        )
+        captured.previous = stored_path(root, resolved[0].relative_to(root).as_posix())
+        return resolved
 
     def _validate_attachment_path(self, path: str) -> Path:
         """Resolve and validate a non-.md attachment path.
@@ -1538,7 +1554,7 @@ class DocumentManager:
         self._check_writable()
         with self._file_write_lock:
             if is_note(path):
-                abs_path = self._validate_path(path)
+                (abs_path,) = self._validate_note_paths(path)
                 self._refuse_submodule(abs_path, "path", path)
                 if not is_regular_file(abs_path):
                     raise DocumentNotFoundError.note(path)
@@ -1626,8 +1642,7 @@ class DocumentManager:
 
         with self._file_write_lock:
             if is_note(old_path):
-                old_abs = self._validate_path(old_path)
-                new_abs = self._validate_path(new_path)
+                old_abs, new_abs = self._validate_note_paths(old_path, new_path)
                 self._refuse_submodule(old_abs, "old_path", old_path)
                 self._refuse_submodule(new_abs, "new_path", new_path)
 

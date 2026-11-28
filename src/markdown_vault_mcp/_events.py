@@ -1,12 +1,9 @@
-"""MCP event delivery for successful note saves."""
+"""MCP event delivery for successful note mutations."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import os
-import unicodedata
-from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, cast
 
 from fastmcp_events import EventsExtension
@@ -14,6 +11,7 @@ from pydantic import AfterValidator, BaseModel, Field
 
 from markdown_vault_mcp.managers.document import _note_save_path, _NoteSaveCapture
 from markdown_vault_mcp.utils import folder_matches, folder_of, is_note
+from markdown_vault_mcp.utils.fs import stored_path
 
 if TYPE_CHECKING:
     from fastmcp import Context, FastMCP
@@ -39,34 +37,19 @@ def _directory(value: str) -> str:
     return directory
 
 
-def _stored_name(directory: Path, part: str) -> str:
-    """Find the stored name, retaining the validated spelling on failure."""
-    try:
-        alternatives = []
-        folded = unicodedata.normalize("NFD", part).casefold()
-        with os.scandir(directory) as entries:
-            for entry in entries:
-                if entry.name == part:
-                    return part
-                if unicodedata.normalize("NFD", entry.name).casefold() == folded:
-                    alternatives.append(entry.name)
-        for name in alternatives:
-            if (directory / name).samefile(directory / part):
-                return name
-    except OSError:
-        return part
-    return part
+_Directory = Annotated[
+    str | None,
+    AfterValidator(lambda value: _directory(value) if value is not None else None),
+    Field(
+        description="Vault-relative directory; omit to receive events across the vault."
+    ),
+]
 
 
-def _stored_path(root: Path, relative: str) -> str:
-    """Recover component spelling from the pinned root and target."""
-    current = root
-    parts = []
-    for part in Path(relative).parts:
-        name = _stored_name(current, part)
-        parts.append(name)
-        current = current / name
-    return Path(*parts).as_posix()
+def _in_directory(directory: str | None, *paths: str) -> bool:
+    return directory is None or any(
+        folder_matches(folder_of(path), directory) for path in paths
+    )
 
 
 class NoteSaved(BaseModel):
@@ -77,24 +60,59 @@ class NoteSaved(BaseModel):
 
     def for_subscription(
         self,
-        directory: Annotated[
-            str | None,
-            AfterValidator(
-                lambda value: _directory(value) if value is not None else None
-            ),
-            Field(
-                description="Vault-relative directory; omit to receive saves across the vault."
-            ),
-        ] = None,
+        directory: _Directory = None,
     ) -> NoteSaved | None:
         """Select saves in a directory and its descendants."""
-        if directory is None or folder_matches(folder_of(self.path), directory):
-            return self
+        return self if _in_directory(directory, self.path) else None
+
+
+class NoteDeleted(BaseModel):
+    """A Markdown note was deleted."""
+
+    path: str
+
+    def for_subscription(self, directory: _Directory = None) -> NoteDeleted | None:
+        """Select deletions in a directory and its descendants."""
+        return self if _in_directory(directory, self.path) else None
+
+
+class NoteRenamed(BaseModel):
+    """A Markdown note was renamed or moved."""
+
+    old_path: str
+    new_path: str
+
+    def for_subscription(self, directory: _Directory = None) -> NoteRenamed | None:
+        """Select moves touching a directory or its descendants."""
+        return self if _in_directory(directory, self.old_path, self.new_path) else None
+
+
+def _build_event(
+    captured: _NoteSaveCapture, operation: str
+) -> NoteSaved | NoteDeleted | NoteRenamed | None:
+    if captured.root is None:
         return None
+    previous = captured.previous
+    if operation == "delete":
+        return NoteDeleted(path=previous) if previous and is_note(previous) else None
+    if not captured.relative:
+        return None
+    path = stored_path(captured.root, captured.relative)
+    if not is_note(path):
+        return None
+    if operation == "rename":
+        return (
+            NoteRenamed(old_path=previous, new_path=path)
+            if previous and is_note(previous)
+            else None
+        )
+    return NoteSaved(
+        path=path, operation=cast("Literal['write', 'edit', 'append']", operation)
+    )
 
 
 class _NoteEvents(EventsExtension):
-    """Emit note saves after successful writer tool calls."""
+    """Emit note events after successful writer tool calls."""
 
     async def intercept_tool_call(
         self,
@@ -102,9 +120,9 @@ class _NoteEvents(EventsExtension):
         context: Context,
         call_next: ToolCallContinuation,
     ) -> ToolCallOutcome:
-        """Capture the primary validated write and emit after success."""
+        """Capture the primary validated mutation and emit after success."""
         del context
-        if params.name not in ("write", "edit", "append"):
+        if params.name not in ("write", "edit", "append", "delete", "rename"):
             return await call_next()
         captured = _NoteSaveCapture()
         token = _note_save_path.set(captured)
@@ -112,24 +130,11 @@ class _NoteEvents(EventsExtension):
             result = await call_next()
         finally:
             _note_save_path.reset(token)
-        if (
-            captured.root is not None
-            and captured.relative
-            and not getattr(result, "is_error", False)
-        ):
+        if captured.root is not None and not getattr(result, "is_error", False):
             try:
-                path = await asyncio.to_thread(
-                    _stored_path, captured.root, captured.relative
-                )
-                if is_note(path):
-                    await self.emit(
-                        NoteSaved(
-                            path=path,
-                            operation=cast(
-                                "Literal['write', 'edit', 'append']", params.name
-                            ),
-                        )
-                    )
+                event = await asyncio.to_thread(_build_event, captured, params.name)
+                if event is not None:
+                    await self.emit(event)
             except Exception:
                 logger.warning(
                     "note_event_emit_failed operation=%s", params.name, exc_info=True
@@ -138,7 +143,7 @@ class _NoteEvents(EventsExtension):
 
 
 def register_note_events(mcp: FastMCP, transport: str, read_only: bool) -> None:
-    """Register note-save events for Streamable HTTP servers.
+    """Register note events for Streamable HTTP servers.
 
     Args:
         mcp: Server receiving the extension.
@@ -149,4 +154,6 @@ def register_note_events(mcp: FastMCP, transport: str, read_only: bool) -> None:
         return
     extension = _NoteEvents(emit_buffer=_RETENTION)
     extension.event("vault.note.saved")(NoteSaved)
+    extension.event("vault.note.deleted")(NoteDeleted)
+    extension.event("vault.note.renamed")(NoteRenamed)
     mcp.add_extension(extension)

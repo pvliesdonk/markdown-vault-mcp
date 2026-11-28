@@ -46,21 +46,25 @@ sources:
 
 # MCP Events in fastmcp-events
 
-The note-save events (`_events.py`; design section "MCP Events: note saves
-(#2589)") are served by `fastmcp_events.EventsExtension` from the
+The note events in `_events.py` (design sections "MCP Events: note saves
+(#2589)" and "MCP Events: note removal and relocation (#2590)") are served by `fastmcp_events.EventsExtension` from the
 `fastmcp[events]` extra. This page records only the behaviour that contract
 depends on.
 
-## Note-save contract
+## Note event contract
 
 On writable Streamable HTTP servers, successful Markdown `write`, `edit` and
-`append` calls publish the resolved target path and operation. Stored component
-spelling is recovered after the tool returns; if a parent cannot be listed or a
-name recovered, that component keeps its resolved spelling. Concurrent changes
-after the write can affect discovery. Directory filters match exact case.
-The tool result is the publication boundary: an error after a write can leave
-a changed file without an event. `replace_text`, `fetch`, `delete`, `rename`
-and OKF write tools emit nothing in this slice.
+`append` calls publish `vault.note.saved` with the resolved target path and
+operation. Successful Markdown `delete` and `rename` calls publish
+`vault.note.deleted` and `vault.note.renamed` with the physical paths. A
+delete's or rename's old stored path is recorded before the entry vanishes.
+Other stored spelling is recovered after the tool returns. If a parent cannot
+be listed or a name recovered, that component keeps its resolved spelling.
+Concurrent changes after the call can affect discovery. Directory filters
+match exact case, and a rename matches either folder once. An error after a
+change leaves it without an event, since the tool result is the publication
+boundary. `replace_text`, `move_folder`, `fetch`, link rewrites and OKF write
+tools emit nothing.
 
 ## Package and protocol gate
 
