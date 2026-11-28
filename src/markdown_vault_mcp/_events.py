@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Annotated, Literal, cast
+from typing import TYPE_CHECKING, Annotated, Literal, Self, cast
 
 from fastmcp_events import EventsExtension
 from pydantic import AfterValidator, BaseModel, Field
@@ -52,37 +52,28 @@ def _in_directory(directory: str | None, *paths: str) -> bool:
     )
 
 
-class NoteSaved(BaseModel):
+class _PathEvent(BaseModel):
+    """An event associated with a single note path."""
+
+    path: str
+
+    def for_subscription(self, directory: _Directory = None) -> Self | None:
+        """Select events in a directory and its descendants."""
+        return self if _in_directory(directory, self.path) else None
+
+
+class NoteSaved(_PathEvent):
     """A Markdown note was saved by write, edit or append."""
 
-    path: str
     operation: Literal["write", "edit", "append"]
 
-    def for_subscription(self, directory: _Directory = None) -> NoteSaved | None:
-        """Select saves in a directory and its descendants."""
-        return self if _in_directory(directory, self.path) else None
 
-
-class NoteDeleted(BaseModel):
+class NoteDeleted(_PathEvent):
     """A Markdown note was deleted."""
 
-    path: str
 
-    def for_subscription(self, directory: _Directory = None) -> NoteDeleted | None:
-        """Select deletions in a directory and its descendants."""
-        return self if _in_directory(directory, self.path) else None
-
-
-class NoteReviewRecorded(BaseModel):
+class NoteReviewRecorded(_PathEvent):
     """An explicit OKF review was recorded for a Markdown note."""
-
-    path: str
-
-    def for_subscription(
-        self, directory: _Directory = None
-    ) -> NoteReviewRecorded | None:
-        """Select reviews in a directory and its descendants."""
-        return self if _in_directory(directory, self.path) else None
 
 
 class NoteRenamed(BaseModel):

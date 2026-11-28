@@ -607,4 +607,6 @@ verified:
 - at: '2026-10-03T12:00:00Z'
   by: human:alice
 ```
+
+A recorded review sends `vault.note.review_recorded` to HTTP clients that subscribe. [Watch note changes](../../get-started/http-client.md#watch-note-saves) covers the event.
 <!-- DOMAIN-EXAMPLE-okf_verify-END -->

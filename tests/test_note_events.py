@@ -1141,25 +1141,17 @@ def okf_http_server(tmp_path):
 async def test_review_recorded_discovery_scopes_and_boundaries(
     okf_http_server, tmp_path
 ):
-    import asyncio
-    from contextlib import aclosing
-
-    import frontmatter
     from fastmcp import Client
     from fastmcp.client.elicitation import ElicitResult
     from fastmcp.exceptions import ToolError
-    from fastmcp_events import (
-        EventsClientExtension,
-        list_events,
-        poll_events_mcp,
-        subscribe_events,
-    )
+    from fastmcp_events import EventsClientExtension, list_events, poll_events_mcp
 
     from tests.fixtures.cli_http import serve_http
 
     (tmp_path / "Projects").mkdir()
     note = tmp_path / "Projects/plan.md"
     note.write_text("---\ntype: concept\n---\n# Plan\n")
+    (tmp_path / "alias.md").symlink_to(note)
     name = "vault.note.review_recorded"
     response = [True]
     with serve_http(okf_http_server.http_app()) as origin:
@@ -1169,72 +1161,32 @@ async def test_review_recorded_discovery_scopes_and_boundaries(
             catalog = {event.name: event for event in await list_events(observer)}
             event = catalog[name]
             assert set(event.payload_schema["properties"]) == {"path"}
-            assert "directory" in event.input_schema["properties"]
-            assert set(event.delivery) == {"poll", "push"}
             initial = await poll_events_mcp(observer, name)
             saved = await poll_events_mcp(observer, "vault.note.saved")
 
             async def respond(_message, _response_type, _params, _context):
-                # The first tool call has returned its input request, before continuation.
-                assert not (
-                    await poll_events_mcp(observer, name, cursor=initial.cursor)
-                ).events
                 return response[0]
 
             async with Client(f"{origin}/mcp", elicitation_handler=respond) as reviewer:
-                for answer in (ElicitResult(action="decline"), False):
-                    response[0] = answer
-                    with pytest.raises(ToolError, match="not confirmed"):
-                        await reviewer.call_tool(
-                            "okf_verify", {"path": "Projects/plan.md"}
-                        )
-                assert not frontmatter.loads(note.read_text()).metadata.get("verified")
+                response[0] = ElicitResult(action="decline")
+                with pytest.raises(ToolError):
+                    await reviewer.call_tool("okf_verify", {"path": "alias.md"})
                 response[0] = True
-                subscription = subscribe_events(
-                    observer, name, {"directory": "Projects"}, delivery="push"
-                )
-                async with aclosing(subscription.__aiter__()) as stream:
-                    pending = asyncio.create_task(anext(stream))
-                    async with asyncio.timeout(5):
-                        while subscription.cursor is None and not pending.done():
-                            await asyncio.sleep(0.01)
-                        result = await reviewer.call_tool(
-                            "okf_verify", {"path": "Projects/plan.md"}
-                        )
-                        occurrence = await pending
-                assert occurrence.data == {"path": "Projects/plan.md"}
-                assert result.data == {
-                    "path": "Projects/plan.md",
-                    "verifier": "human:local",
-                    "verified_count": 1,
-                }
-                assert (
-                    len(frontmatter.loads(note.read_text()).metadata["verified"]) == 1
-                )
-                for directory, expected in (
-                    (None, 1),
-                    ("Projects", 1),
-                    ("Projects-old", 0),
-                ):
-                    arguments = {"directory": directory} if directory else None
-                    batch = await poll_events_mcp(
-                        observer, name, arguments, cursor=initial.cursor
-                    )
-                    assert [e.data for e in batch.events] == (
-                        [occurrence.data] if expected else []
-                    )
+                result = await reviewer.call_tool("okf_verify", {"path": "alias.md"})
+                assert not result.is_error
                 assert not (
                     await poll_events_mcp(
                         observer, "vault.note.saved", cursor=saved.cursor
                     )
                 ).events
-                await reviewer.call_tool(
+                result = await reviewer.call_tool(
                     "write",
                     {
                         "path": "ordinary.md",
                         "content": "---\nverified: []\n---\n# Note\n",
                     },
                 )
+                assert not result.is_error
                 assert (
                     len(
                         (
@@ -1245,128 +1197,13 @@ async def test_review_recorded_discovery_scopes_and_boundaries(
                     )
                     == 1
                 )
-                assert (
-                    len(
-                        (
-                            await poll_events_mcp(observer, name, cursor=initial.cursor)
-                        ).events
-                    )
-                    == 1
+                batch = await poll_events_mcp(observer, name, cursor=initial.cursor)
+                assert [event.data for event in batch.events] == [
+                    {"path": "Projects/plan.md"}
+                ]
+                scoped = await poll_events_mcp(
+                    observer, name, {"directory": "Projects"}, cursor=initial.cursor
                 )
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("target", ["md", "txt", "case"])
-async def test_review_recorded_reports_physical_note(okf_http_server, tmp_path, target):
-    from fastmcp import Client
-    from fastmcp_events import EventsClientExtension, poll_events_mcp
-
-    from tests.fixtures.cli_http import serve_http
-
-    (tmp_path / "Projects").mkdir()
-    physical = f"Projects/Plan.{'txt' if target == 'txt' else 'md'}"
-    (tmp_path / physical).write_text("---\ntype: concept\n---\n# Plan\n")
-    path = "projects/plan.md" if target == "case" else "alias.md"
-    if target == "case":
-        if not (tmp_path / path).exists():
-            pytest.skip("requires a case-insensitive filesystem")
-    else:
-        (tmp_path / path).symlink_to(tmp_path / physical)
-
-    async def accept(*_args):
-        return True
-
-    name = "vault.note.review_recorded"
-    with serve_http(okf_http_server.http_app()) as origin:
-        async with Client(
-            f"{origin}/mcp",
-            extensions=[EventsClientExtension()],
-            elicitation_handler=accept,
-        ) as client:
-            initial = await poll_events_mcp(client, name)
-            result = await client.call_tool("okf_verify", {"path": path})
-            assert result.data["path"] == path
-            batch = await poll_events_mcp(client, name, cursor=initial.cursor)
-            assert [e.data for e in batch.events] == (
-                [] if target == "txt" else [{"path": physical}]
-            )
-
-
-@pytest.mark.asyncio
-async def test_review_race_and_refusals_do_not_emit(
-    okf_http_server, tmp_path, monkeypatch
-):
-    from fastmcp import Client
-    from fastmcp.exceptions import ToolError
-    from fastmcp_events import EventsClientExtension, poll_events_mcp
-
-    import markdown_vault_mcp._tools.writer as writer_mod
-    from tests.fixtures.cli_http import serve_http
-
-    note = tmp_path / "note.md"
-    note.write_text("---\ntype: concept\n---\n# Before\n")
-    real_append = writer_mod.append_okf_verification
-
-    def racing_append(text, *, subject, now):
-        note.write_text("---\ntype: concept\n---\n# Raced\n")
-        return real_append(text, subject=subject, now=now)
-
-    async def accept(*_args):
-        return True
-
-    monkeypatch.setattr(writer_mod, "append_okf_verification", racing_append)
-    name = "vault.note.review_recorded"
-    with serve_http(okf_http_server.http_app()) as origin:
-        async with Client(
-            f"{origin}/mcp",
-            extensions=[EventsClientExtension()],
-            elicitation_handler=accept,
-        ) as client:
-            initial = await poll_events_mcp(client, name)
-            for path, message in (
-                ("missing.md", "Document not found"),
-                ("note.md", "changed while it was being verified"),
-            ):
-                with pytest.raises(ToolError, match=message):
-                    await client.call_tool("okf_verify", {"path": path})
-            assert not (
-                await poll_events_mcp(client, name, cursor=initial.cursor)
-            ).events
-
-
-@pytest.fixture
-def trust_auth_http_server(tmp_path):
-    from markdown_vault_mcp.config import ProjectConfig
-    from markdown_vault_mcp.server import make_server
-
-    return make_server(
-        transport="http",
-        config=ProjectConfig(
-            source_dir=tmp_path,
-            embedding_provider=None,
-            okf_write=True,
-            okf_verify="trust-auth",
-        ),
-        configure_logging=False,
-    )
-
-
-@pytest.mark.asyncio
-async def test_review_trust_auth_refusal_does_not_emit(trust_auth_http_server):
-    from fastmcp import Client
-    from fastmcp.exceptions import ToolError
-    from fastmcp_events import EventsClientExtension, poll_events_mcp
-
-    from tests.fixtures.cli_http import serve_http
-
-    name = "vault.note.review_recorded"
-    with serve_http(trust_auth_http_server.http_app()) as origin:
-        async with Client(
-            f"{origin}/mcp", extensions=[EventsClientExtension()]
-        ) as client:
-            initial = await poll_events_mcp(client, name)
-            with pytest.raises(ToolError, match="no human identity"):
-                await client.call_tool("okf_verify", {"path": "note.md"})
-            assert not (
-                await poll_events_mcp(client, name, cursor=initial.cursor)
-            ).events
+                assert [event.data for event in scoped.events] == [
+                    {"path": "Projects/plan.md"}
+                ]

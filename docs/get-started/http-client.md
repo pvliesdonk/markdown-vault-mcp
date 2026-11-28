@@ -102,9 +102,11 @@ Paths are vault-relative. `operation` names the tool that saved the note. Call
 `vault.note.review_recorded` says a review was recorded, not that the trust
 tier rose or that the review covers the current content. Treat it as a
 signal to call `read` again and check the note's `verified` entries and
-trust tier. The event is listed even when `okf_verify` is hidden, and then
-it stays quiet. A declined, refused or failed review sends nothing, and so
-does an ordinary save whose content carries `verified`. The first
+trust tier. The event is listed on every writable HTTP server, even when
+`okf_verify` is hidden. A hidden tool means the event never fires, so check
+that `okf_verify` is in `tools/list` before waiting for a review. A
+declined, refused or failed review sends nothing, and so does an ordinary
+save whose content carries `verified`. The first
 `okf_verify` round that asks for confirmation writes nothing and sends
 nothing. See [Recording a human review](../use/okf.md#recording-a-human-review).
 
@@ -131,6 +133,8 @@ Some changes send nothing yet, so a quiet stream doesn't mean nothing changed.
   links it rewrites send no `vault.note.saved`.
 - `move_folder`, `replace_text`, `fetch` and the OKF write tools other than
   `okf_verify` send nothing. A recorded review sends no `vault.note.saved`.
+  To observe both kinds of write, subscribe to `vault.note.saved` and
+  `vault.note.review_recorded`.
 
 A call that fails or is refused sends nothing, such as a missing note, a stale
 `if_match` or an existing rename destination. A tool error after the file
