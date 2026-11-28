@@ -319,3 +319,4 @@ keepalives
 unencrypted
 filelock
 tini
+enum
