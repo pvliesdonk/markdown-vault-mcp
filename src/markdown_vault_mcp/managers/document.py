@@ -193,6 +193,13 @@ class _NoteSaveCapture:
     previous: str | None = None
 
 
+def _stored_or_given(root: Path, relative: str) -> str:
+    """Return *relative*'s stored spelling, or *relative* if discovery fails."""
+    with contextlib.suppress(Exception):
+        return stored_path(root, relative)
+    return relative
+
+
 # Request-local capture crosses asyncio.to_thread through its copied context.
 _note_save_path: ContextVar[_NoteSaveCapture | None] = ContextVar(
     "note_save_path", default=None
@@ -475,7 +482,7 @@ class DocumentManager:
         captured.root = root
         relatives = [absolute.relative_to(root).as_posix() for absolute in resolved]
         if removal:
-            captured.previous = stored_path(root, relatives.pop(0))
+            captured.previous = _stored_or_given(root, relatives.pop(0))
         captured.relative = relatives[0] if relatives else None
         return resolved
 

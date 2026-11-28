@@ -526,7 +526,7 @@ async def test_distinct_case_names_stay_distinct(http_server, tmp_path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("operation", ["write", "delete", "rename"])
+@pytest.mark.parametrize("operation", ["write", "rename"])
 async def test_stored_name_discovery_failure_does_not_fail_mutation(
     http_server, tmp_path, monkeypatch, operation
 ):
@@ -548,17 +548,14 @@ async def test_stored_name_discovery_failure_does_not_fail_mutation(
         (tmp_path / "note.md").write_text("before")
     event_name = {
         "write": "vault.note.saved",
-        "delete": "vault.note.deleted",
         "rename": "vault.note.renamed",
     }[operation]
     arguments = {
         "write": {"path": "note.md", "content": "saved"},
-        "delete": {"path": "note.md"},
         "rename": {"old_path": "note.md", "new_path": "moved.md"},
     }
     expected = {
         "write": {"path": "note.md", "operation": "write"},
-        "delete": {"path": "note.md"},
         "rename": {"old_path": "note.md", "new_path": "moved.md"},
     }
     with serve_http(http_server.http_app()) as origin:
@@ -572,10 +569,42 @@ async def test_stored_name_discovery_failure_does_not_fail_mutation(
             assert [event.data for event in batch.events] == [expected[operation]]
     if operation == "write":
         assert (tmp_path / "note.md").read_text() == "saved"
-    elif operation == "delete":
-        assert not (tmp_path / "note.md").exists()
     else:
         assert (tmp_path / "moved.md").read_text() == "before"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["delete", "rename"])
+async def test_unexpected_stored_name_failure_does_not_fail_removal(
+    http_server, tmp_path, monkeypatch, operation
+):
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension, poll_events_mcp
+
+    from markdown_vault_mcp.managers import document
+    from tests.fixtures.cli_http import serve_http
+
+    def fail_discovery(*_):
+        raise RuntimeError("synthetic discovery failure")
+
+    monkeypatch.setattr(document, "stored_path", fail_discovery)
+    (tmp_path / "note.md").write_text("before")
+    event_name = f"vault.note.{'deleted' if operation == 'delete' else 'renamed'}"
+    arguments = (
+        {"path": "note.md"}
+        if operation == "delete"
+        else {"old_path": "note.md", "new_path": "moved.md"}
+    )
+    with serve_http(http_server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            initial = await poll_events_mcp(client, event_name)
+            assert not (await client.call_tool(operation, arguments)).is_error
+            batch = await poll_events_mcp(client, event_name, cursor=initial.cursor)
+            assert [event.data for event in batch.events] == [arguments]
+    assert not (tmp_path / "note.md").exists()
+    assert (tmp_path / "moved.md").exists() == (operation == "rename")
 
 
 @pytest.fixture
@@ -925,7 +954,6 @@ async def test_delete_path_survives_vault_root_retarget(
     from fastmcp_events import EventsClientExtension, poll_events_mcp
 
     from markdown_vault_mcp.managers._write_notifier import WriteNotifier
-    from markdown_vault_mcp.managers.document import DocumentManager
     from tests.fixtures.cli_http import serve_http
 
     server, alias, outer, inner = symlinked_root_server
@@ -934,18 +962,13 @@ async def test_delete_path_survives_vault_root_retarget(
     root = outer if target == "parent" else sibling
     (inner / "Projects").mkdir()
     (inner / "Projects/source.md").write_text("before")
-    validate = DocumentManager._validate_note_paths
     fire = WriteNotifier.fire
-
-    def validate_paths(self, *paths, removal=True):
-        return validate(self, *paths, removal=removal)
 
     def retarget_after_delete(self, abs_path, content, operation):
         fire(self, abs_path, content, operation)
         alias.unlink()
         alias.symlink_to(root, target_is_directory=True)
 
-    monkeypatch.setattr(DocumentManager, "_validate_note_paths", validate_paths)
     monkeypatch.setattr(WriteNotifier, "fire", retarget_after_delete)
     with serve_http(server.http_app()) as origin:
         async with Client(
