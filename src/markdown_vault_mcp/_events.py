@@ -98,14 +98,14 @@ def _build_event(
     if not captured.relative:
         return None
     path = stored_path(captured.root, captured.relative)
-    if not is_note(path):
-        return None
     if operation == "rename":
         return (
             NoteRenamed(old_path=previous, new_path=path)
-            if previous and is_note(previous)
+            if previous and (is_note(previous) or is_note(path))
             else None
         )
+    if not is_note(path):
+        return None
     return NoteSaved(
         path=path, operation=cast("Literal['write', 'edit', 'append']", operation)
     )

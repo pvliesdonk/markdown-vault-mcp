@@ -461,27 +461,30 @@ class DocumentManager:
 
     def _validate_write_path(self, path: str) -> Path:
         """Validate a primary write and capture its resolved identity when requested."""
-        captured = _note_save_path.get()
-        if captured is None or captured.root is not None:
-            return self._validate_path(path)
-        root = self._source_dir.resolve()
-        absolute = validate_path(path, root)
-        captured.root = root
-        captured.relative = absolute.relative_to(root).as_posix()
+        (absolute,) = self._validate_primary_paths(path, removal=False)
         return absolute
 
     def _validate_note_paths(self, *paths: str) -> tuple[Path, ...]:
         """Validate primary removal paths against one captured root."""
+        return self._validate_primary_paths(*paths, removal=True)
+
+    def _validate_primary_paths(self, *paths: str, removal: bool) -> tuple[Path, ...]:
+        """Validate against one root and capture the primary mutation if requested."""
         captured = _note_save_path.get()
         if captured is None or captured.root is not None:
             return tuple(self._validate_path(path) for path in paths)
         root = self._source_dir.resolve()
         resolved = tuple(validate_path(path, root) for path in paths)
         captured.root = root
-        captured.relative = (
-            resolved[1].relative_to(root).as_posix() if len(resolved) > 1 else None
-        )
-        captured.previous = stored_path(root, resolved[0].relative_to(root).as_posix())
+        if removal:
+            captured.relative = (
+                resolved[1].relative_to(root).as_posix() if len(resolved) > 1 else None
+            )
+            captured.previous = stored_path(
+                root, resolved[0].relative_to(root).as_posix()
+            )
+        else:
+            captured.relative = resolved[0].relative_to(root).as_posix()
         return resolved
 
     def _validate_attachment_path(self, path: str) -> Path:

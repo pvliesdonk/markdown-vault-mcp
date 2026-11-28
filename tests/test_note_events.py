@@ -878,11 +878,17 @@ async def test_removal_aliases_failures_and_fallback(
                 assert not result.is_error
             batch = await poll_events_mcp(client, event_name, cursor=initial.cursor)
             expected = (
-                {"path": "Projects/target.md"}
+                [{"path": "Projects/target.md"}]
                 if operation == "delete"
-                else {"old_path": "Projects/target.md", "new_path": "moved-alias-md.md"}
+                else [
+                    {
+                        "old_path": "Projects/target.bin",
+                        "new_path": "moved-alias-bin.md",
+                    },
+                    {"old_path": "Projects/target.md", "new_path": "moved-alias-md.md"},
+                ]
             )
-            assert [event.data for event in batch.events] == [expected]
+            assert [event.data for event in batch.events] == expected
 
 
 @pytest.mark.asyncio
@@ -1028,15 +1034,29 @@ async def test_case_variant_removal_reports_stored_spelling(
 
 
 @pytest.mark.asyncio
-async def test_rename_to_non_note_alias_is_silent(http_server, tmp_path):
+@pytest.mark.parametrize(
+    ("old_physical", "new_physical", "emits"),
+    [
+        ("A/source.md", "B/destination.bin", True),
+        ("A/source.bin", "B/destination.md", True),
+        ("A/source.bin", "B/destination.bin", False),
+    ],
+)
+async def test_rename_with_mixed_physical_suffixes(
+    http_server, tmp_path, old_physical, new_physical, emits
+):
     from fastmcp import Client
     from fastmcp_events import EventsClientExtension, poll_events_mcp
 
     from tests.fixtures.cli_http import serve_http
 
-    (tmp_path / "source.md").write_text("before")
-    # The dangling alias resolves to a free non-Markdown destination.
-    (tmp_path / "alias.md").symlink_to(tmp_path / "destination.bin")
+    (tmp_path / "A").mkdir()
+    (tmp_path / "B").mkdir()
+    (tmp_path / old_physical).write_text("before")
+    if old_physical.endswith(".bin"):
+        (tmp_path / "A/source.md").symlink_to(tmp_path / old_physical)
+    if new_physical.endswith(".bin"):
+        (tmp_path / "B/destination.md").symlink_to(tmp_path / new_physical)
     with serve_http(http_server.http_app()) as origin:
         async with Client(
             f"{origin}/mcp", extensions=[EventsClientExtension()]
@@ -1044,15 +1064,22 @@ async def test_rename_to_non_note_alias_is_silent(http_server, tmp_path):
             initial = await poll_events_mcp(client, "vault.note.renamed")
             assert not (
                 await client.call_tool(
-                    "rename", {"old_path": "source.md", "new_path": "alias.md"}
+                    "rename",
+                    {"old_path": "A/source.md", "new_path": "B/destination.md"},
                 )
             ).is_error
-            assert not (
-                await poll_events_mcp(
-                    client, "vault.note.renamed", cursor=initial.cursor
+            for directory in (None, "A", "B"):
+                batch = await poll_events_mcp(
+                    client,
+                    "vault.note.renamed",
+                    {"directory": directory},
+                    cursor=initial.cursor,
                 )
-            ).events
-    assert (tmp_path / "destination.bin").read_text() == "before"
+                expected = {"old_path": old_physical, "new_path": new_physical}
+                assert [event.data for event in batch.events] == (
+                    [expected] if emits else []
+                )
+    assert (tmp_path / new_physical).read_text() == "before"
 
 
 @pytest.mark.asyncio

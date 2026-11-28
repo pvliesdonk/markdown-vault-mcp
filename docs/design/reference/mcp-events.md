@@ -55,8 +55,9 @@ depends on.
 
 On writable Streamable HTTP servers, successful Markdown `write`, `edit` and
 `append` calls publish `vault.note.saved` with the resolved target path and
-operation. Successful Markdown `delete` and `rename` calls publish
-`vault.note.deleted` and `vault.note.renamed` with the physical paths. A
+operation. Successful Markdown `delete` calls, and note-named `rename` calls
+with either physical endpoint Markdown, publish `vault.note.deleted` and
+`vault.note.renamed` with the physical paths. A
 delete's or rename's old stored path is recorded before the entry vanishes.
 Other stored spelling is recovered after the tool returns. If a parent cannot
 be listed or a name recovered, that component keeps its resolved spelling.

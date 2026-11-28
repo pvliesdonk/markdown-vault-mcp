@@ -102,11 +102,12 @@ Only a successful call that names a note with a `.md` path sends an event,
 and only when the file it touched on disk is a Markdown note. A save sends one
 event for each such call, creation and unchanged rewrites included. A delete
 reports the note it removed. A rename sends one `vault.note.renamed` when the
-files before and after the move are both Markdown notes. A rename where either
-file is not a Markdown note sends nothing, even when it succeeds.
+file before or after the move is a Markdown note. Renaming `plan.md` to
+`alias.md`, a symlink that resolves to `plan.txt`, sends a subscription on the
+old folder one rename with both physical paths.
 
-Each path is the physical file the call touched. A `.md` symlink to a
-non-Markdown file sends nothing. A call through a symlinked note or folder
+Each path is the physical file the call touched. Deleting a `.md` symlink to
+a non-Markdown file sends nothing. A call through a symlinked note or folder
 reports the target, so deleting `alias.md` that points to `Projects/target.md`
 reports `Projects/target.md`. Each path component uses its stored spelling
 when discoverable. If a parent cannot be listed, the component keeps its
@@ -136,9 +137,12 @@ occurrence missing.
       each occurrence as it happens.
 3. To watch one folder and everything under it, pass
    `arguments: {"directory": "Projects"}`. A rename matches when either its
-   old or its new folder does, and a subscription receives it once. Renaming
-   `A/plan.md` to `B/plan.md` reaches a subscription on `A`, on `B` and on the
-   whole vault. Folder names match exactly, case included, on every platform.
+   old or its new physical folder does, and a subscription receives it once.
+   The filter uses the resolved file's folder. It ignores the folder
+   containing a symlink. Renaming `A/plan.md` to `B/plan.md` reaches a
+   subscription on `A` and one on `B`. A vault-wide subscription also
+   receives one occurrence. Folder names match exactly, case included, on
+   every platform.
    `Projects` doesn't match a path reported as `projects/plan.md`, so use the
    casing the events report. Use `/` between folders. On POSIX a backslash can
    be part of a folder name. Omit `directory` for the whole vault. The server
