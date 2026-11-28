@@ -28,6 +28,7 @@ def wire_domain(mcp: FastMCP, config: ProjectConfig, transport: str) -> None:
         transport: ``"stdio"`` / ``"http"`` / ``"sse"``; gates the HTTP-only
             routes.
     """
+    from markdown_vault_mcp._events import register_note_events
     from markdown_vault_mcp._webhooks import register_webhook_routes
 
     _register_scope_and_prompts(mcp, config)
@@ -51,6 +52,7 @@ def wire_domain(mcp: FastMCP, config: ProjectConfig, transport: str) -> None:
     # gates and the startup warnings all live in _webhooks.py, which owns the
     # handlers too — one call keeps a second host from branching here.
     register_webhook_routes(mcp, config, transport)
+    register_note_events(mcp, transport, config.read_only)
 
     _register_transfer(mcp, config, transport)
     _hide_by_mode(mcp, config)

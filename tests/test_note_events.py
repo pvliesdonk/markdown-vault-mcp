@@ -1,0 +1,721 @@
+"""Note-save event subscription boundaries."""
+
+import os
+from pathlib import Path
+
+import pytest
+
+from markdown_vault_mcp._events import NoteSaved, _directory
+
+
+@pytest.mark.parametrize(
+    "directory",
+    [
+        "",
+        ".",
+        "/",
+        "/Projects",
+        "..",
+        "../x",
+        "Projects/../Other",
+        "a//b",
+        "a\x00b",
+    ],
+)
+def test_invalid_directory(directory: str) -> None:
+    with pytest.raises(ValueError):
+        _directory(directory)
+
+
+def test_directory_matches_path_components() -> None:
+    event = NoteSaved(path="Projects/2026/x.md", operation="write")
+    assert event.for_subscription() is not None
+    assert event.for_subscription(_directory("Projects/")) is not None
+    assert event.for_subscription("Projects-old") is None
+    assert event.for_subscription("projects") is None
+
+
+@pytest.fixture
+def http_server(tmp_path):
+    from markdown_vault_mcp.config import ProjectConfig
+    from markdown_vault_mcp.server import make_server
+
+    return make_server(
+        transport="http",
+        config=ProjectConfig(
+            source_dir=tmp_path,
+            embedding_provider=None,
+            attachment_extensions=["png"],
+            write_protect_existing=False,
+        ),
+        configure_logging=False,
+    )
+
+
+@pytest.mark.asyncio
+async def test_http_discovery_poll_and_save_boundaries(http_server, tmp_path):
+    from contextlib import aclosing
+
+    from fastmcp import Client
+    from fastmcp.exceptions import ToolError
+    from fastmcp_events import (
+        EventsClientExtension,
+        list_events,
+        poll_events_mcp,
+        subscribe_events,
+    )
+    from mcp.shared.exceptions import MCPError
+
+    from tests.fixtures.cli_http import serve_http
+
+    (tmp_path / "Projects").mkdir()
+    for suffix in ("bin", "txt", "md"):
+        target = tmp_path / "Projects" / f"target.{suffix}"
+        target.write_text("before")
+        (tmp_path / f"alias-{suffix}.md").symlink_to(target)
+
+    with serve_http(http_server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            catalog = await list_events(client)
+            event = next(e for e in catalog if e.name == "vault.note.saved")
+            assert set(event.delivery) == {"poll", "push"}
+            assert "directory" in event.input_schema["properties"]
+            assert set(event.payload_schema["properties"]) == {"path", "operation"}
+            initial = await poll_events_mcp(client, event.name)
+            assert not initial.events and initial.cursor
+            for suffix in ("bin", "txt", "md"):
+                result = await client.call_tool(
+                    "write", {"path": f"alias-{suffix}.md", "content": "saved"}
+                )
+                assert not result.is_error
+                assert (
+                    tmp_path / "Projects" / f"target.{suffix}"
+                ).read_text() == "saved"
+            result = await client.call_tool("read", {"path": "Projects/target.md"})
+            assert "saved" in str(result.content)
+            await client.call_tool(
+                "write", {"path": "Projects/plan.md", "content": "one"}
+            )
+            await client.call_tool(
+                "edit",
+                {"path": "Projects/plan.md", "old_text": "one", "new_text": "two"},
+            )
+            await client.call_tool(
+                "append", {"path": "Projects/plan.md", "content": "three"}
+            )
+            await client.call_tool(
+                "write", {"path": "./Projects/2026/x.md", "content": "same"}
+            )
+            await client.call_tool(
+                "write", {"path": "./Projects/2026/x.md", "content": "same"}
+            )
+            await client.call_tool(
+                "append",
+                {
+                    "path": "Projects/new.md",
+                    "content": "new",
+                    "create_if_missing": True,
+                },
+            )
+            await client.call_tool(
+                "write", {"path": "Projects-old/plan.md", "content": "other"}
+            )
+            await client.call_tool(
+                "write", {"path": "Projects/a.png", "content_base64": "aGk="}
+            )
+            with pytest.raises(ToolError):
+                await client.call_tool(
+                    "edit",
+                    {"path": "Projects/plan.md", "old_text": "absent", "new_text": "x"},
+                )
+            batch = await poll_events_mcp(
+                client, event.name, {"directory": "Projects/"}, cursor=initial.cursor
+            )
+            assert [(e.data["path"], e.data["operation"]) for e in batch.events] == [
+                ("Projects/target.md", "write"),
+                ("Projects/plan.md", "write"),
+                ("Projects/plan.md", "edit"),
+                ("Projects/plan.md", "append"),
+                ("Projects/2026/x.md", "write"),
+                ("Projects/2026/x.md", "write"),
+                ("Projects/new.md", "append"),
+            ]
+            all_events = await poll_events_mcp(
+                client, event.name, cursor=initial.cursor
+            )
+            assert all_events.events[-1].data == {
+                "path": "Projects-old/plan.md",
+                "operation": "write",
+            }
+            for cursor in (None, initial.cursor):
+                with pytest.raises(MCPError) as exc:
+                    await poll_events_mcp(
+                        client, event.name, {"directory": "../x"}, cursor=cursor
+                    )
+                assert exc.value.error.code == -32602
+            async with aclosing(
+                subscribe_events(
+                    client, event.name, {"directory": "../x"}, delivery="push"
+                ).__aiter__()
+            ) as stream:
+                with pytest.raises(MCPError) as exc:
+                    await anext(stream)
+                assert exc.value.error.code == -32602
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "directory",
+    [
+        "Projects",
+        pytest.param(
+            r"team\drafts",
+            marks=pytest.mark.skipif(os.name != "posix", reason="POSIX folder name"),
+        ),
+    ],
+)
+async def test_push_receives_later_save(http_server, directory):
+    import asyncio
+    from contextlib import aclosing
+
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension, subscribe_events
+
+    from tests.fixtures.cli_http import serve_http
+
+    with serve_http(http_server.http_app()) as origin:
+        async with (
+            Client(f"{origin}/mcp", extensions=[EventsClientExtension()]) as subscriber,
+            Client(f"{origin}/mcp") as writer,
+        ):
+            subscription = subscribe_events(
+                subscriber,
+                "vault.note.saved",
+                {"directory": directory},
+                delivery="push",
+            )
+            async with aclosing(subscription.__aiter__()) as stream:
+                pending = asyncio.create_task(anext(stream))
+                async with asyncio.timeout(5):
+                    while subscription.cursor is None and not pending.done():
+                        await asyncio.sleep(0.01)
+                    await writer.call_tool(
+                        "write", {"path": "other/after.md", "content": "other"}
+                    )
+                    await writer.call_tool(
+                        "write", {"path": f"{directory}/after.md", "content": "after"}
+                    )
+                    occurrence = await pending
+                assert occurrence.data == {
+                    "path": f"{directory}/after.md",
+                    "operation": "write",
+                }
+
+
+@pytest.fixture
+def small_retention_server(tmp_path, monkeypatch):
+    from markdown_vault_mcp import _events
+    from markdown_vault_mcp.config import ProjectConfig
+    from markdown_vault_mcp.server import make_server
+
+    monkeypatch.setattr(_events, "_RETENTION", 2)
+    return make_server(
+        transport="http",
+        config=ProjectConfig(source_dir=tmp_path, embedding_provider=None),
+        configure_logging=False,
+    )
+
+
+@pytest.mark.asyncio
+async def test_retention_gap(small_retention_server):
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension, poll_events_mcp
+
+    from tests.fixtures.cli_http import serve_http
+
+    with serve_http(small_retention_server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            initial = await poll_events_mcp(client, "vault.note.saved")
+            for name in ("a.md", "b.md", "c.md"):
+                await client.call_tool("write", {"path": name, "content": name})
+            gap = await poll_events_mcp(
+                client, "vault.note.saved", cursor=initial.cursor
+            )
+            assert gap.truncated is True
+            assert [e.data["path"] for e in gap.events] == ["b.md", "c.md"]
+
+
+@pytest.mark.parametrize("transport", ["stdio", "sse"])
+def test_events_only_registered_for_http(tmp_path, transport):
+    from fastmcp_events import EventsExtension
+
+    from markdown_vault_mcp.config import ProjectConfig
+    from markdown_vault_mcp.server import make_server
+
+    server = make_server(
+        transport=transport,
+        config=ProjectConfig(source_dir=tmp_path, embedding_provider=None),
+        configure_logging=False,
+    )
+    assert not any(
+        isinstance(ext, EventsExtension) for ext in server._extensions.values()
+    )
+
+
+@pytest.mark.asyncio
+async def test_direct_library_save_does_not_emit(http_server, tmp_path):
+    import asyncio
+
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension, poll_events_mcp
+
+    from markdown_vault_mcp.domain import get_vault_singleton
+    from tests.fixtures.cli_http import serve_http
+
+    with serve_http(http_server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            initial = await poll_events_mcp(client, "vault.note.saved")
+            await asyncio.to_thread(
+                get_vault_singleton().writer.write, "direct.md", "direct"
+            )
+            assert (tmp_path / "direct.md").read_text() == "direct"
+            batch = await poll_events_mcp(
+                client, "vault.note.saved", cursor=initial.cursor
+            )
+            assert not batch.events
+
+
+@pytest.fixture
+def authenticated_server(tmp_path):
+    from markdown_vault_mcp.config import ProjectConfig
+    from markdown_vault_mcp.config_sections.server import ServerConfig
+    from markdown_vault_mcp.server import make_server
+
+    return make_server(
+        transport="http",
+        config=ProjectConfig(
+            source_dir=tmp_path,
+            embedding_provider=None,
+            server=ServerConfig(bearer_token="synthetic-secret"),
+        ),
+        configure_logging=False,
+    )
+
+
+@pytest.mark.asyncio
+async def test_bearer_auth_gates_events(authenticated_server):
+    import httpx
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension, list_events, poll_events_mcp
+
+    from tests.fixtures.cli_http import serve_http
+
+    with serve_http(authenticated_server.http_app()) as origin:
+        async with httpx.AsyncClient(base_url=origin, trust_env=False) as unauthorized:
+            response = await unauthorized.post(
+                "/mcp",
+                json={"jsonrpc": "2.0", "id": 1, "method": "events/poll", "params": {}},
+            )
+            assert response.status_code == 401
+        async with Client(
+            f"{origin}/mcp",
+            auth="synthetic-secret",
+            extensions=[EventsClientExtension()],
+        ) as client:
+            assert any(e.name == "vault.note.saved" for e in await list_events(client))
+            assert (await poll_events_mcp(client, "vault.note.saved")).cursor
+
+
+@pytest.mark.asyncio
+async def test_saved_path_survives_symlink_retarget(http_server, tmp_path, monkeypatch):
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension, poll_events_mcp
+
+    from markdown_vault_mcp.managers._write_notifier import WriteNotifier
+    from tests.fixtures.cli_http import serve_http
+
+    (tmp_path / "first").mkdir()
+    (tmp_path / "second").mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "first", target_is_directory=True)
+    original = WriteNotifier.fire
+
+    def retarget_after_write(self, abs_path, content, operation):
+        original(self, abs_path, content, operation)
+        link.unlink()
+        link.symlink_to(tmp_path / "second", target_is_directory=True)
+
+    monkeypatch.setattr(WriteNotifier, "fire", retarget_after_write)
+    with serve_http(http_server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            initial = await poll_events_mcp(client, "vault.note.saved")
+            await client.call_tool(
+                "write", {"path": "link/note.md", "content": "saved"}
+            )
+            batch = await poll_events_mcp(
+                client,
+                "vault.note.saved",
+                {"directory": "first"},
+                cursor=initial.cursor,
+            )
+            assert [event.data for event in batch.events] == [
+                {"path": "first/note.md", "operation": "write"}
+            ]
+    assert (tmp_path / "first/note.md").read_text() == "saved"
+
+
+@pytest.mark.asyncio
+async def test_case_variant_save_reports_stored_path(http_server, tmp_path):
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension, poll_events_mcp
+
+    from tests.fixtures.cli_http import serve_http
+
+    folder = tmp_path / "Projects"
+    folder.mkdir()
+    (folder / "Plan.md").write_text("before")
+    if not (tmp_path / "projects" / "plan.md").exists():
+        pytest.skip("requires a case-insensitive filesystem")
+
+    with serve_http(http_server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            initial = await poll_events_mcp(client, "vault.note.saved")
+            await client.call_tool(
+                "write", {"path": "projects/plan.md", "content": "saved"}
+            )
+            for directory, expected in (
+                ("Projects", ["Projects/Plan.md"]),
+                ("projects", []),
+            ):
+                batch = await poll_events_mcp(
+                    client,
+                    "vault.note.saved",
+                    {"directory": directory},
+                    cursor=initial.cursor,
+                )
+                assert [event.data["path"] for event in batch.events] == expected
+    assert (folder / "Plan.md").read_text() == "saved"
+
+
+@pytest.mark.asyncio
+async def test_distinct_case_names_stay_distinct(http_server, tmp_path):
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension, poll_events_mcp
+
+    from tests.fixtures.cli_http import serve_http
+
+    (tmp_path / "Projects").mkdir()
+    if (tmp_path / "projects").exists():
+        pytest.skip("requires a case-sensitive filesystem")
+    (tmp_path / "projects").mkdir()
+    for folder in ("Projects", "projects"):
+        (tmp_path / folder / "Plan.md").write_text("before")
+    with serve_http(http_server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            initial = await poll_events_mcp(client, "vault.note.saved")
+            for folder in ("Projects", "projects"):
+                await client.call_tool(
+                    "write", {"path": f"{folder}/Plan.md", "content": folder}
+                )
+            for folder in ("Projects", "projects"):
+                batch = await poll_events_mcp(
+                    client,
+                    "vault.note.saved",
+                    {"directory": folder},
+                    cursor=initial.cursor,
+                )
+                assert [event.data["path"] for event in batch.events] == [
+                    f"{folder}/Plan.md"
+                ]
+
+
+@pytest.mark.asyncio
+async def test_stored_name_discovery_failure_does_not_fail_save(
+    http_server, tmp_path, monkeypatch
+):
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension, poll_events_mcp
+
+    from markdown_vault_mcp import _events
+    from tests.fixtures.cli_http import serve_http
+
+    original_scandir = os.scandir
+
+    def fail_discovery(path):
+        if Path(path) == tmp_path.resolve():
+            raise PermissionError("synthetic listing failure")
+        return original_scandir(path)
+
+    monkeypatch.setattr(_events.os, "scandir", fail_discovery)
+    with serve_http(http_server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            initial = await poll_events_mcp(client, "vault.note.saved")
+            result = await client.call_tool(
+                "write", {"path": "note.md", "content": "saved"}
+            )
+            assert not result.is_error
+            batch = await poll_events_mcp(
+                client, "vault.note.saved", cursor=initial.cursor
+            )
+            assert [event.data for event in batch.events] == [
+                {"path": "note.md", "operation": "write"}
+            ]
+    assert (tmp_path / "note.md").read_text() == "saved"
+
+
+@pytest.fixture
+def symlinked_root_server(tmp_path):
+    from markdown_vault_mcp.config import ProjectConfig
+    from markdown_vault_mcp.server import make_server
+
+    outer = tmp_path / "outer"
+    inner = outer / "inner"
+    inner.mkdir(parents=True)
+    alias = tmp_path / "alias"
+    alias.symlink_to(inner, target_is_directory=True)
+    server = make_server(
+        transport="http",
+        config=ProjectConfig(source_dir=alias, embedding_provider=None),
+        configure_logging=False,
+    )
+    return server, alias, outer, inner
+
+
+@pytest.mark.asyncio
+async def test_saved_path_survives_vault_root_retarget(
+    symlinked_root_server, monkeypatch
+):
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension, poll_events_mcp
+
+    from markdown_vault_mcp.managers._write_notifier import WriteNotifier
+    from tests.fixtures.cli_http import serve_http
+
+    server, alias, outer, inner = symlinked_root_server
+    original = WriteNotifier.fire
+
+    def retarget_after_write(self, abs_path, content, operation):
+        original(self, abs_path, content, operation)
+        alias.unlink()
+        alias.symlink_to(outer, target_is_directory=True)
+
+    monkeypatch.setattr(WriteNotifier, "fire", retarget_after_write)
+    with serve_http(server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            initial = await poll_events_mcp(client, "vault.note.saved")
+            result = await client.call_tool(
+                "write", {"path": "note.md", "content": "saved"}
+            )
+            assert not result.is_error
+            batch = await poll_events_mcp(
+                client, "vault.note.saved", cursor=initial.cursor
+            )
+            assert [event.data for event in batch.events] == [
+                {"path": "note.md", "operation": "write"}
+            ]
+    assert (inner / "note.md").read_text() == "saved"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["write", "edit", "append"])
+async def test_emission_failure_preserves_success(
+    http_server, tmp_path, monkeypatch, caplog, operation
+):
+    from fastmcp import Client
+    from fastmcp_events import EventsExtension
+
+    from tests.fixtures.cli_http import serve_http
+
+    (tmp_path / "note.md").write_text("before")
+
+    async def fail_emit(*_args, **_kwargs):
+        raise RuntimeError("synthetic emission failure")
+
+    monkeypatch.setattr(EventsExtension, "emit", fail_emit)
+    arguments = {
+        "write": {"path": "note.md", "content": "written"},
+        "edit": {"path": "note.md", "old_text": "before", "new_text": "edited"},
+        "append": {"path": "note.md", "content": " appended"},
+    }
+    expected = {"write": "written", "edit": "edited", "append": "before\n appended"}
+    with serve_http(http_server.http_app()) as origin:
+        async with Client(f"{origin}/mcp") as client:
+            result = await client.call_tool(operation, arguments[operation])
+            assert not result.is_error
+    assert (tmp_path / "note.md").read_text() == expected[operation]
+    assert any(
+        record.msg == "note_event_emit_failed operation=%s"
+        and record.levelname == "WARNING"
+        for record in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", ["parent", "sibling"])
+async def test_root_retarget_before_validation_reports_written_path(
+    symlinked_root_server, tmp_path, monkeypatch, target
+):
+    import asyncio
+
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension, poll_events_mcp
+
+    from markdown_vault_mcp.managers.document import DocumentManager
+    from tests.fixtures.cli_http import serve_http
+
+    server, alias, outer, _inner = symlinked_root_server
+    sibling = tmp_path / "sibling"
+    sibling.mkdir()
+    destination = outer if target == "parent" else sibling
+    original = DocumentManager._validate_write_path
+    retargeted = False
+
+    def retarget_before_validation(self, path):
+        nonlocal retargeted
+        if not retargeted:
+            retargeted = True
+            alias.unlink()
+            alias.symlink_to(destination, target_is_directory=True)
+        return original(self, path)
+
+    monkeypatch.setattr(
+        DocumentManager, "_validate_write_path", retarget_before_validation
+    )
+    with serve_http(server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            initial = await poll_events_mcp(client, "vault.note.saved")
+            await client.call_tool(
+                "write", {"path": "inner/note.md", "content": "saved"}
+            )
+            batch = await poll_events_mcp(
+                client,
+                "vault.note.saved",
+                {"directory": "inner"},
+                cursor=initial.cursor,
+            )
+            assert [event.data for event in batch.events] == [
+                {"path": "inner/note.md", "operation": "write"}
+            ]
+    assert (destination / "inner/note.md").read_text() == "saved"
+    from markdown_vault_mcp.config import ProjectConfig
+    from markdown_vault_mcp.server import make_server
+
+    reader = await asyncio.to_thread(
+        make_server,
+        transport="http",
+        config=ProjectConfig(source_dir=destination, embedding_provider=None),
+        configure_logging=False,
+    )
+    with serve_http(reader.http_app()) as origin:
+        async with Client(f"{origin}/mcp") as client:
+            result = await client.call_tool("read", {"path": "inner/note.md"})
+            assert "saved" in str(result.data)
+
+
+@pytest.mark.asyncio
+async def test_unlistable_writable_directory_poll_and_push(
+    http_server, tmp_path, caplog
+):
+    import asyncio
+    from contextlib import aclosing
+
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension, poll_events_mcp, subscribe_events
+
+    from tests.fixtures.cli_http import serve_http
+
+    folder = tmp_path / "private"
+    folder.mkdir()
+    folder.chmod(0o300)
+    try:
+        try:
+            with os.scandir(folder):
+                pass
+        except PermissionError:
+            pass
+        else:
+            pytest.skip("filesystem or user can list the restricted directory")
+        with serve_http(http_server.http_app()) as origin:
+            async with (
+                Client(
+                    f"{origin}/mcp", extensions=[EventsClientExtension()]
+                ) as subscriber,
+                Client(f"{origin}/mcp") as writer,
+            ):
+                initial = await poll_events_mcp(subscriber, "vault.note.saved")
+                subscription = subscribe_events(
+                    subscriber, "vault.note.saved", delivery="push"
+                )
+                async with aclosing(subscription.__aiter__()) as stream:
+                    pending = asyncio.create_task(anext(stream))
+                    async with asyncio.timeout(5):
+                        while subscription.cursor is None and not pending.done():
+                            await asyncio.sleep(0.01)
+                        result = await writer.call_tool(
+                            "write", {"path": "private/note.md", "content": "saved"}
+                        )
+                        assert not result.is_error
+                        occurrence = await pending
+                assert occurrence.data == {
+                    "path": "private/note.md",
+                    "operation": "write",
+                }
+                batch = await poll_events_mcp(
+                    subscriber, "vault.note.saved", cursor=initial.cursor
+                )
+                assert not batch.truncated
+                assert [event.data for event in batch.events] == [occurrence.data]
+                assert not any(
+                    record.msg.startswith("note_event_emit_failed")
+                    for record in caplog.records
+                )
+    finally:
+        folder.chmod(0o700)
+
+
+@pytest.fixture
+def read_only_http_server(tmp_path):
+    from markdown_vault_mcp.config import ProjectConfig
+    from markdown_vault_mcp.server import make_server
+
+    return make_server(
+        transport="http",
+        config=ProjectConfig(
+            source_dir=tmp_path, embedding_provider=None, read_only=True
+        ),
+        configure_logging=False,
+    )
+
+
+@pytest.mark.asyncio
+async def test_read_only_http_does_not_advertise_events(read_only_http_server):
+    from fastmcp import Client
+    from fastmcp_events import EventsClientExtension
+
+    from tests.fixtures.cli_http import serve_http
+
+    with serve_http(read_only_http_server.http_app()) as origin:
+        async with Client(
+            f"{origin}/mcp", extensions=[EventsClientExtension()]
+        ) as client:
+            assert "io.modelcontextprotocol/events" not in (
+                client.server_capabilities.extensions or {}
+            )

@@ -35,6 +35,8 @@ An authenticated caller has every tool the instance exposes. Each tool runs with
 <!-- DOMAIN-SECURITY-MODEL-SURFACE-START — what THIS server's tools reach -->
 Every tool works inside the vault directory the server serves, and a path that resolves outside it is refused. Read tools such as `search`, `read` and `get_history` only read the vault. Write tools (`write`, `edit`, `append`, `replace_text`, `delete`, `rename`, `move_folder`, `fetch` and the OKF write tools) change files in it. `MARKDOWN_VAULT_MCP_READ_ONLY=true` hides every write tool. `reindex` and `build_embeddings` stay available in that mode, since they rebuild the index and leave notes untouched.
 
+Over HTTP, any authenticated caller can also subscribe to `vault.note.saved` and receive the path of every note saved through `write`, `edit` and `append` across the vault; the `directory` argument narrows delivery and grants nothing. A push stream is authenticated when it opens and keeps delivering until it closes. See [Watch note saves](get-started/http-client.md#watch-note-saves).
+
 Some tools send data beyond the vault:
 
 - **`fetch`** downloads an `http` or `https` URL the caller names and saves the response in the vault. Only publicly routable addresses are allowed, on the first request and on every redirect, and proxy settings from the environment don't apply.

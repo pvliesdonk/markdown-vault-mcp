@@ -59,6 +59,7 @@ Whether Claude can also write is the operator's choice: a server in read-only mo
 - `browse_vault` and `show_context` open an interactive view in clients that render [MCP Apps](../deploy/mcp-apps.md). Other clients get the same data as text.
 - `create_download_link` and `create_upload_link` return a one-time URL for moving a file out of or into the vault, which works without your credential. See [Transfer links](../deploy/transfer-links.md).
 - `summarize` appears only when the operator configured a language model for it.
+- A client that supports MCP Events can watch note saves instead of polling the vault; see [Watch note saves](#watch-note-saves).
 
 ### Read a complete HTTP result
 
@@ -81,6 +82,50 @@ whole-result shapes expected by an Executor caller. They do not establish
 acceptance by an installed Executor runtime or verify a personal connection.
 Use the operator's [authentication instructions](../deploy/authentication.md)
 for credentials. The contract tests use only synthetic notes.
+
+### Watch note saves
+
+For a writable vault over the `http` transport the server offers one MCP event,
+`vault.note.saved` (MCP Events, SEP-3415), to clients on protocol revision
+`2026-07-28` that support the extension.
+
+Each occurrence's `data` is `{"path": "Projects/plan.md", "operation": "write"}`:
+the note's vault-relative path and the tool that saved it, `write`, `edit` or
+`append`. Every successful save whose resolved target is a Markdown note sends
+one, creation and unchanged rewrites included. Call `read` with the path for the
+content. A `.md` symlink to a non-Markdown target sends no event. A save through
+a symlinked folder reports the target folder. Each path component uses its
+stored spelling when discoverable; if a parent cannot be listed, the component
+keeps its resolved spelling. `replace_text`, `fetch`, `delete`, `rename` and
+the OKF write tools don't send this event yet, so a quiet stream doesn't mean nothing changed.
+
+A tool error after a write can leave a changed file without an event. An
+unexpected event preparation or delivery failure also leaves the save successful
+but the occurrence missing.
+
+1. Call `events/list` to see the event, its `poll` and `push` delivery and
+   its `directory` argument.
+2. Poll or push:
+    - **Poll.** Call `events/poll` with `name: "vault.note.saved"` and no
+      cursor to get a starting `cursor`; each later poll with the returned
+      cursor gives the saves since.
+    - **Push.** Call `events/stream` with the same name; the server sends
+      each save as it happens.
+3. To watch one folder and everything under it, pass
+   `arguments: {"directory": "Projects"}`. Folder names match exactly,
+   case included, on every platform. `Projects` doesn't match a save
+   reported as `projects/plan.md`, so use the casing the events report.
+   Use `/` between folders. On POSIX a backslash can be part of a folder
+   name. Omit `directory` for the whole vault. The server rejects an empty
+   string, a leading `/`, and `.` or `..` segments.
+
+A subscription starts from now. The server keeps the last 1,000 saves in
+memory, across all folders, until it restarts. A cursor older than that
+returns `truncated: true`; re-read the notes you care about.
+
+Events take the same credential as tools, and a push stream is checked when
+it opens. Every accepted caller can watch the whole vault; see the
+[security model](../security-model.md).
 
 ### VS Code: connect to this vault
 
