@@ -58,10 +58,7 @@ class NoteSaved(BaseModel):
     path: str
     operation: Literal["write", "edit", "append"]
 
-    def for_subscription(
-        self,
-        directory: _Directory = None,
-    ) -> NoteSaved | None:
+    def for_subscription(self, directory: _Directory = None) -> NoteSaved | None:
         """Select saves in a directory and its descendants."""
         return self if _in_directory(directory, self.path) else None
 
@@ -90,12 +87,10 @@ class NoteRenamed(BaseModel):
 def _build_event(
     captured: _NoteSaveCapture, operation: str
 ) -> NoteSaved | NoteDeleted | NoteRenamed | None:
-    if captured.root is None:
-        return None
     previous = captured.previous
     if operation == "delete":
         return NoteDeleted(path=previous) if previous and is_note(previous) else None
-    if not captured.relative:
+    if captured.root is None or not captured.relative:
         return None
     path = stored_path(captured.root, captured.relative)
     if operation == "rename":

@@ -52,15 +52,7 @@ def _stored_name(directory: Path, part: str) -> str:
 
 
 def stored_path(root: Path, relative: str) -> str:
-    """Recover component spelling from the pinned root and target.
-
-    Args:
-        root: Resolved vault root.
-        relative: Validated path relative to the root.
-
-    Returns:
-        The stored spelling, retaining validated components when lookup fails.
-    """
+    """Recover *relative*'s stored spelling below *root*, keeping it on failure."""
     current = root
     parts = []
     for part in Path(relative).parts:
