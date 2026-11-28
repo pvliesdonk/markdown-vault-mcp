@@ -3431,7 +3431,7 @@ into it across the vault: rename for a whole folder.</p>
 notes; returns a preview with per-note diffs, or each note's outcome.</p>
 <p>Use edit for one change in one note. Frontmatter is never matched. A call
 with <code>dry_run</code> true returns a plan; the same arguments with <code>dry_run</code> false and
-that plan write it.</p>
+that plan write each note still as the dry run showed it.</p>
 <p><strong>Parameters</strong></p>
 <table>
 <thead>
@@ -3492,23 +3492,26 @@ that plan write it.</p>
 scanned (int), notes (list of {path, replacements, diff,
 <code>diff_truncated</code>}; diff is null after the first 10 notes) and
 refused (list of {path, reason}: notes it will not write).</p>
-<p>A write returns <code>dry_run</code> (false), plan (str), the applied, skipped
-and refused counts (int), and notes (list of {path, status,
-reason}). Status is <code>applied</code>, <code>skipped</code> (the note changed just
-before its write, so it was left as it is) or <code>refused</code>. While
-the vault's git clone cannot reach its remote, <code>remote</code> (dict) is
-present too, and the change is committed locally only.</p>
+<p>A write returns <code>dry_run</code> (false), the applied, skipped, refused
+and missing counts (int), and notes (list of {path, status,
+reason}). Status is <code>applied</code>; <code>skipped</code>, for a note that changed
+since the dry run or that the dry run did not list, which is left
+as it is while the others are written; or <code>refused</code>. <code>missing</code>
+counts the dry run's notes no longer covered, such as deleted
+ones. While the vault's git clone cannot reach its remote,
+<code>remote</code> (dict) is present too, and the change is committed
+locally only.</p>
 <p><strong>Outcomes and errors</strong></p>
 <ul>
 <li>ValueError: If the request is malformed or past a fixed bound, or a path is not a note inside the vault.</li>
-<li>DocumentNotFoundError: If a named note or folder does not exist.</li>
-<li>ToolError: If <code>dry_run</code> is false without a plan, or the notes no longer give the plan; nothing is written.</li>
+<li>DocumentNotFoundError: If a named folder does not exist, or a named path is not a file; a write reports a named note deleted since the dry run instead.</li>
+<li>ToolError: If <code>dry_run</code> is false without a plan, or the plan is not one a dry run with these arguments returned; nothing is written.</li>
 </ul>
 <!-- DOMAIN-EXAMPLE-replace_text-START -->
 <p>Change every <code>DD/MM/YYYY</code> date under <code>Journal/</code> to <code>YYYY-MM-DD</code>. First the dry run:</p>
 <div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"pattern"</span><span class="p">:</span><span class="w"> </span><span class="s2">"(\\d{2})/(\\d{2})/(\\d{4})"</span><span class="p">,</span><span class="w"> </span><span class="nt">"replacement"</span><span class="p">:</span><span class="w"> </span><span class="s2">"\\3-\\2-\\1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"regex"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"folders"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"Journal"</span><span class="p">]}</span>
 </code></pre></div>
-<p>It returns the plan, each note it would change with its count and diff, and the notes it would leave alone. Nothing is written. After reviewing the diffs, send the same arguments with <code>"dry_run": false</code> and the returned <code>"plan"</code>. When a covered note changed in between, the call writes nothing and asks for a new dry run. Each note is written as <code>edit</code> writes it, and the call makes one commit on a git-backed vault.</p>
+<p>It returns the plan, each note it would change with its count and diff, and the notes it would leave alone. Nothing is written. After reviewing the diffs, send the same arguments with <code>"dry_run": false</code> and the returned <code>"plan"</code>. Each note still as the dry run showed it is written as <code>edit</code> writes it. A note that changed in between, or that the dry run did not list, is reported <code>skipped</code> and left alone; a new dry run covers it. Changed arguments write nothing and ask for a new dry run. The call makes one commit on a git-backed vault.</p>
 <!-- DOMAIN-EXAMPLE-replace_text-END -->
 
 <h2 id="fetch"><code>fetch</code><a class="headerlink" href="#fetch" title="Permanent link">&para;</a></h2>

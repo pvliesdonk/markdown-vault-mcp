@@ -8214,7 +8214,7 @@ whose notes it covers.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>the plan digest, the notes it would change with their match</p>
+                <p>the plan token, the notes it would change with their match</p>
               </div>
             </td>
           </tr>
@@ -8300,10 +8300,11 @@ is not a note, or exceeds one of the fixed bounds.</p>
     <div class="doc doc-contents ">
 
         <p>Apply a previewed text replacement, note by note (#2031).</p>
-<p>Recomputes the plan and refuses, writing nothing, when it is no longer
-<em>plan</em>. Otherwise writes each planned note as :meth:<code>edit</code> writes it,
-with the same upkeep after each write, and reports every note as
-applied, skipped (it changed just before its write) or refused.</p>
+<p>Refuses, writing nothing, when <em>plan</em> is not one a preview of
+<em>request</em> returned. Otherwise writes each previewed note still as the
+preview read it, as :meth:<code>edit</code> writes it, with the same upkeep after
+each write, and reports every note as applied, skipped (it changed
+since the preview, or the preview did not list it) or refused (#2592).</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -8368,7 +8369,7 @@ applied, skipped (it changed just before its write) or refused.</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code><a class="autorefs autorefs-internal" title="ReplaceResult(plan, notes, applied, skipped, refused)
+                  <code><a class="autorefs autorefs-internal" title="ReplaceResult(notes, applied, skipped, refused, missing)
 
   
       dataclass
@@ -8409,7 +8410,9 @@ applied, skipped (it changed just before its write) or refused.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>A named note or folder does not exist.</p>
+                <p>A named folder does not exist, or a named
+path is no longer a file; a named note deleted since the
+preview is reported instead.</p>
               </div>
             </td>
           </tr>
@@ -8429,7 +8432,8 @@ applied, skipped (it changed just before its write) or refused.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The notes no longer give <em>plan</em>; preview again.</p>
+                <p><em>plan</em> is not one a preview of <em>request</em>
+returned; preview again.</p>
               </div>
             </td>
           </tr>
@@ -10227,8 +10231,8 @@ has an extension not in the allowlist.</p>
 <h3 id="replacing-text-across-notes">Replacing text across notes<a class="headerlink" href="#replacing-text-across-notes" title="Permanent link">&para;</a></h3>
 <p><code>preview_replace</code> computes one replacement across the notes a request covers
 and writes nothing. <code>apply_replace</code> takes the plan from that preview,
-recomputes it, and writes each planned note when the notes still give that
-plan. Matches cover each note's body and never its frontmatter. Each write
+recomputes it, and writes each planned note that is still as the preview read
+it. Matches cover each note's body and never its frontmatter. Each write
 behaves like <code>edit</code>, OKF stamping and upkeep included.</p>
 <div class="fragment highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">markdown_vault_mcp.managers.text_replace</span><span class="w"> </span><span class="kn">import</span> <span class="n">ReplaceRequest</span>
 
@@ -10244,10 +10248,20 @@ behaves like <code>edit</code>, OKF stamping and upkeep included.</p>
 <span class="n">result</span> <span class="o">=</span> <span class="n">vault</span><span class="o">.</span><span class="n">writer</span><span class="o">.</span><span class="n">apply_replace</span><span class="p">(</span><span class="n">request</span><span class="p">,</span> <span class="n">preview</span><span class="o">.</span><span class="n">plan</span><span class="p">)</span>
 <span class="c1"># Each of result.notes is applied, skipped or refused.</span>
 </code></pre></div>
-<p><code>apply_replace</code> raises <code>StalePlanError</code> and writes nothing when a covered
-note changed after the preview, or the request differs from the previewed
-one; preview again and apply the new plan. A note that changes between that
-check and its own write is reported <code>skipped</code> and left as it is.</p>
+<p><code>apply_replace</code> raises <code>StalePlanError</code> and writes nothing when the request
+differs from the previewed one, or the plan is not one a preview returned;
+preview again and apply the new plan. Otherwise it writes the notes that
+still match their preview and leaves the rest as they are:</p>
+<ul>
+<li>a previewed note that changed since the preview is reported <code>skipped</code>, with
+  the reason <code>changed since the preview; preview again to include it</code>, as is one that changes between the
+  check and its own write;</li>
+<li>a note that now matches but that the preview did not list is reported
+  <code>skipped</code>, with the reason <code>not in the preview; preview again to include it</code>;</li>
+<li><code>result.missing</code> counts the previewed notes the request no longer covers,
+  such as a note deleted from a folder it walks.</li>
+</ul>
+<p>Preview again to cover the skipped notes.</p>
 <p>A request covers at most 1,000 notes, reads at most 256 KiB per note and
 8 MiB in total, changes at most 200 notes and makes at most 10,000
 replacements. Past a bound, the request is refused with <code>InvalidRequestError</code>
@@ -10416,10 +10430,10 @@ is the whole vault.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The plan's digest: the SHA-256 of the pattern, replacement and
-mode with each changed note's path, etag and new-text hash. Two
-previews share it exactly when they would write the same text to
-the same notes from the same note versions.</p>
+                <p>The plan token: a seal over the pattern, replacement, mode,
+paths and folders, then one path tag and one path-and-etag tag
+per changed note. Two previews share it exactly when the same
+arguments would change the same notes from the same versions.</p>
               </div>
             </td>
           </tr>
@@ -10706,7 +10720,7 @@ every covered note it cannot read as text, in path order.</p>
 
 
 <h2 id="markdown_vault_mcp.managers.text_replace.ReplaceResult" class="doc doc-heading">
-              <code class="highlight language-python"><span class="n">ReplaceResult</span><span class="p">(</span><span class="n">plan</span><span class="p">,</span> <span class="n">notes</span><span class="p">,</span> <span class="n">applied</span><span class="p">,</span> <span class="n">skipped</span><span class="p">,</span> <span class="n">refused</span><span class="p">)</span></code>
+              <code class="highlight language-python"><span class="n">ReplaceResult</span><span class="p">(</span><span class="n">notes</span><span class="p">,</span> <span class="n">applied</span><span class="p">,</span> <span class="n">skipped</span><span class="p">,</span> <span class="n">refused</span><span class="p">,</span> <span class="n">missing</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
@@ -10733,17 +10747,6 @@ every covered note it cannot read as text, in path order.</p>
       </thead>
       <tbody>
           <tr class="doc-section-item">
-            <td><code><span title="markdown_vault_mcp.managers.text_replace.ReplaceResult.plan">plan</span></code></td>
-            <td>
-                  <code><span title="str">str</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>The digest the apply was given and matched.</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
             <td><code><span title="markdown_vault_mcp.managers.text_replace.ReplaceResult.notes">notes</span></code></td>
             <td>
                   <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="NoteOutcome(path, status, reason=None)
@@ -10754,7 +10757,8 @@ every covered note it cannot read as text, in path order.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>One outcome per planned or refused note, in path order.</p>
+                <p>One outcome per previewed, newly matching or refused note,
+in path order.</p>
               </div>
             </td>
           </tr>
@@ -10776,7 +10780,7 @@ every covered note it cannot read as text, in path order.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>How many planned notes changed before their write.</p>
+                <p>How many notes changed since the preview or were not in it.</p>
               </div>
             </td>
           </tr>
@@ -10788,6 +10792,18 @@ every covered note it cannot read as text, in path order.</p>
             <td>
               <div class="doc-md-description">
                 <p>How many notes were not written by policy.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.managers.text_replace.ReplaceResult.missing">missing</span></code></td>
+            <td>
+                  <code><span title="int">int</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>How many previewed notes the selection no longer covers
+(deleted, or moved out of its folders); none is written.</p>
               </div>
             </td>
           </tr>
@@ -10872,9 +10888,9 @@ every covered note it cannot read as text, in path order.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>applied</code> (written), <code>skipped</code> (it changed after the
-plan was recomputed, so it was not written) or <code>refused</code> (not
-written: inside a nested repository, or not UTF-8 text).</p>
+                <p><code>applied</code> (written), <code>skipped</code> (not written: it changed
+since the preview, or the preview did not list it) or <code>refused</code>
+(not written: inside a nested repository, or not UTF-8 text).</p>
               </div>
             </td>
           </tr>
@@ -10938,7 +10954,7 @@ written: inside a nested repository, or not UTF-8 text).</p>
 
 
 
-        <p>The notes no longer give the plan an apply was given; nothing was written.</p>
+        <p>The plan is not one a preview of this request returned; nothing was written.</p>
 
 
 

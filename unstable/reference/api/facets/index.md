@@ -654,7 +654,7 @@ Returns:
 | Type             | Description                                                      |
 | ---------------- | ---------------------------------------------------------------- |
 | `ReplacePreview` | class:~markdown_vault_mcp.managers.text_replace.ReplacePreview:  |
-| `ReplacePreview` | the plan digest, the notes it would change with their match      |
+| `ReplacePreview` | the plan token, the notes it would change with their match       |
 | `ReplacePreview` | counts and diffs for the first ten, and the notes it matches but |
 | `ReplacePreview` | would not write.                                                 |
 
@@ -669,7 +669,7 @@ Raises:
 
 Apply a previewed text replacement, note by note (#2031).
 
-Recomputes the plan and refuses, writing nothing, when it is no longer *plan*. Otherwise writes each planned note as :meth:`edit` writes it, with the same upkeep after each write, and reports every note as applied, skipped (it changed just before its write) or refused.
+Refuses, writing nothing, when *plan* is not one a preview of *request* returned. Otherwise writes each previewed note still as the preview read it, as :meth:`edit` writes it, with the same upkeep after each write, and reports every note as applied, skipped (it changed since the preview, or the preview did not list it) or refused (#2592).
 
 Parameters:
 
@@ -686,12 +686,12 @@ Returns:
 
 Raises:
 
-| Type                    | Description                                   |
-| ----------------------- | --------------------------------------------- |
-| `ReadOnlyError`         | If the vault is read-only.                    |
-| `DocumentNotFoundError` | A named note or folder does not exist.        |
-| `InvalidRequestError`   | The request is malformed or exceeds a bound.  |
-| `StalePlanError`        | The notes no longer give plan; preview again. |
+| Type                    | Description                                                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `ReadOnlyError`         | If the vault is read-only.                                                                                                      |
+| `DocumentNotFoundError` | A named folder does not exist, or a named path is no longer a file; a named note deleted since the preview is reported instead. |
+| `InvalidRequestError`   | The request is malformed or exceeds a bound.                                                                                    |
+| `StalePlanError`        | plan is not one a preview of request returned; preview again.                                                                   |
 
 ### `okf_preview_log_repair(path)`
 
@@ -994,7 +994,7 @@ Raises:
 
 ### Replacing text across notes
 
-`preview_replace` computes one replacement across the notes a request covers and writes nothing. `apply_replace` takes the plan from that preview, recomputes it, and writes each planned note when the notes still give that plan. Matches cover each note's body and never its frontmatter. Each write behaves like `edit`, OKF stamping and upkeep included.
+`preview_replace` computes one replacement across the notes a request covers and writes nothing. `apply_replace` takes the plan from that preview, recomputes it, and writes each planned note that is still as the preview read it. Matches cover each note's body and never its frontmatter. Each write behaves like `edit`, OKF stamping and upkeep included.
 
 ```
 from markdown_vault_mcp.managers.text_replace import ReplaceRequest
@@ -1012,7 +1012,13 @@ result = vault.writer.apply_replace(request, preview.plan)
 # Each of result.notes is applied, skipped or refused.
 ```
 
-`apply_replace` raises `StalePlanError` and writes nothing when a covered note changed after the preview, or the request differs from the previewed one; preview again and apply the new plan. A note that changes between that check and its own write is reported `skipped` and left as it is.
+`apply_replace` raises `StalePlanError` and writes nothing when the request differs from the previewed one, or the plan is not one a preview returned; preview again and apply the new plan. Otherwise it writes the notes that still match their preview and leaves the rest as they are:
+
+- a previewed note that changed since the preview is reported `skipped`, with the reason `changed since the preview; preview again to include it`, as is one that changes between the check and its own write;
+- a note that now matches but that the preview did not list is reported `skipped`, with the reason `not in the preview; preview again to include it`;
+- `result.missing` counts the previewed notes the request no longer covers, such as a note deleted from a folder it walks.
+
+Preview again to cover the skipped notes.
 
 A request covers at most 1,000 notes, reads at most 256 KiB per note and 8 MiB in total, changes at most 200 notes and makes at most 10,000 replacements. Past a bound, the request is refused with `InvalidRequestError` rather than cut short. A regular expression gets 3 seconds across the whole selection. A preview shows diffs for the first 10 changed notes, each cut at 3,000 characters; narrow `paths` or `folders` to see the rest.
 
@@ -1036,13 +1042,13 @@ What a replacement would do, computed from the notes as they are.
 
 Attributes:
 
-| Name           | Type                | Description                                                                                                                                                                                                                                 |
-| -------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `plan`         | `str`               | The plan's digest: the SHA-256 of the pattern, replacement and mode with each changed note's path, etag and new-text hash. Two previews share it exactly when they would write the same text to the same notes from the same note versions. |
-| `notes`        | `list[PlannedNote]` | Every note it would change, in path order.                                                                                                                                                                                                  |
-| `refused`      | `list[NoteRefusal]` | Every covered note it matches but would not write, and every covered note it cannot read as text, in path order.                                                                                                                            |
-| `replacements` | `int`               | Total matches across notes.                                                                                                                                                                                                                 |
-| `scanned`      | `int`               | How many notes were read.                                                                                                                                                                                                                   |
+| Name           | Type                | Description                                                                                                                                                                                                                                            |
+| -------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `plan`         | `str`               | The plan token: a seal over the pattern, replacement, mode, paths and folders, then one path tag and one path-and-etag tag per changed note. Two previews share it exactly when the same arguments would change the same notes from the same versions. |
+| `notes`        | `list[PlannedNote]` | Every note it would change, in path order.                                                                                                                                                                                                             |
+| `refused`      | `list[NoteRefusal]` | Every covered note it matches but would not write, and every covered note it cannot read as text, in path order.                                                                                                                                       |
+| `replacements` | `int`               | Total matches across notes.                                                                                                                                                                                                                            |
+| `scanned`      | `int`               | How many notes were read.                                                                                                                                                                                                                              |
 
 ## `PlannedNote(path, replacements, diff, diff_truncated=False)`
 
@@ -1068,19 +1074,19 @@ Attributes:
 | `path`   | `str` | Vault-relative note path.   |
 | `reason` | `str` | Why the note is left alone. |
 
-## `ReplaceResult(plan, notes, applied, skipped, refused)`
+## `ReplaceResult(notes, applied, skipped, refused, missing)`
 
 What an apply did, note by note.
 
 Attributes:
 
-| Name      | Type                | Description                                             |
-| --------- | ------------------- | ------------------------------------------------------- |
-| `plan`    | `str`               | The digest the apply was given and matched.             |
-| `notes`   | `list[NoteOutcome]` | One outcome per planned or refused note, in path order. |
-| `applied` | `int`               | How many notes were written.                            |
-| `skipped` | `int`               | How many planned notes changed before their write.      |
-| `refused` | `int`               | How many notes were not written by policy.              |
+| Name      | Type                | Description                                                                                                      |
+| --------- | ------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `notes`   | `list[NoteOutcome]` | One outcome per previewed, newly matching or refused note, in path order.                                        |
+| `applied` | `int`               | How many notes were written.                                                                                     |
+| `skipped` | `int`               | How many notes changed since the preview or were not in it.                                                      |
+| `refused` | `int`               | How many notes were not written by policy.                                                                       |
+| `missing` | `int`               | How many previewed notes the selection no longer covers (deleted, or moved out of its folders); none is written. |
 
 ## `NoteOutcome(path, status, reason=None)`
 
@@ -1088,17 +1094,17 @@ What an apply did with one note.
 
 Attributes:
 
-| Name     | Type         | Description                                                                                                                                                           |
-| -------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `path`   | `str`        | Vault-relative note path.                                                                                                                                             |
-| `status` | `NoteStatus` | applied (written), skipped (it changed after the plan was recomputed, so it was not written) or refused (not written: inside a nested repository, or not UTF-8 text). |
-| `reason` | \`str        | None\`                                                                                                                                                                |
+| Name     | Type         | Description                                                                                                                                                                     |
+| -------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`   | `str`        | Vault-relative note path.                                                                                                                                                       |
+| `status` | `NoteStatus` | applied (written), skipped (not written: it changed since the preview, or the preview did not list it) or refused (not written: inside a nested repository, or not UTF-8 text). |
+| `reason` | \`str        | None\`                                                                                                                                                                          |
 
 ## `StalePlanError`
 
 Bases: `InvalidRequestError`
 
-The notes no longer give the plan an apply was given; nothing was written.
+The plan is not one a preview of this request returned; nothing was written.
 
 ## GraphFacet
 
