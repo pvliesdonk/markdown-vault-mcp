@@ -194,7 +194,7 @@ src/markdown_vault_mcp/
   _transfer_links.py   -- register_transfer_routes / build_transfer_links / TransferLinks / add_transfer_workflow: the /transfer route mount, the create_*_link tools and the transfer workflow snippet (#2318)
   _transfer_sink.py    -- VaultTransferSink: domain sink + validator hooks for the transfer routes in _transfer_routes / _transfer_links (#979)
   _file_watcher.py     -- watchdog external-change watcher with debounce; used when git pull is off and no webhook can deliver on this transport (#558, #1263)
-  _events.py           -- NoteSaved / NoteDeleted / NoteRenamed / register_note_events / tool interceptor: the vault.note.saved, vault.note.deleted and vault.note.renamed MCP events (SEP-3415, fastmcp-events) on Streamable HTTP, with the strict directory filter (#2589, #2590)
+  _events.py           -- NoteSaved / NoteDeleted / NoteRenamed / NoteReviewRecorded / register_note_events / tool interceptor: the vault.note.saved, vault.note.deleted, vault.note.renamed and vault.note.review_recorded MCP events (SEP-3415, fastmcp-events) on Streamable HTTP, with the strict directory filter (#2589, #2590, #2591)
   _webhooks.py         -- GitHub + GitLab push-webhook routes and their mounting: per-host verify → force_pull + reindex (#530, #1178)
   _health.py           -- register_health_routes / HealthCheck: unauthenticated /health liveness and /health/ready readiness (KV write probe + domain checks, HEALTH_DETAIL) (#2334)
   _http_path.py        -- normalise_http_path: HTTP mount-path normalisation for serve and the health prefix (#2334)

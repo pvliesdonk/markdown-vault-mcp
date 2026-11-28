@@ -47,7 +47,8 @@ sources:
 # MCP Events in fastmcp-events
 
 The note events in `_events.py` (design sections "MCP Events: note saves
-(#2589)" and "MCP Events: note removal and relocation (#2590)") are served by `fastmcp_events.EventsExtension` from the
+(#2589)", "MCP Events: note removal and relocation (#2590)" and "MCP Events:
+recorded OKF reviews (#2591)") are served by `fastmcp_events.EventsExtension` from the
 `fastmcp[events]` extra. This page records only the behaviour that contract
 depends on.
 
@@ -64,8 +65,10 @@ be listed or a name recovered, that component keeps its resolved spelling.
 Concurrent changes after the call can affect discovery. Directory filters
 match exact case, and a rename matches either folder once. An error after a
 change leaves it without an event, since the tool result is the publication
-boundary. `replace_text`, `move_folder`, `fetch`, link rewrites and OKF write
-tools emit nothing.
+boundary. An `okf_verify` call that writes a `verified` entry to a Markdown
+note publishes `vault.note.review_recorded` with the physical path, and no
+`vault.note.saved`. `replace_text`, `move_folder`, `fetch`, link rewrites and
+the other OKF write tools emit nothing.
 
 ## Package and protocol gate
 

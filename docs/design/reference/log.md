@@ -2,6 +2,9 @@
 
 ## 2026-11-28
 
+- Updated: [MCP Events in fastmcp-events](mcp-events.md), for #2591. The
+  contract now covers `vault.note.review_recorded`. No new upstream reading,
+  since the claims about the package hold per event type.
 - Updated: [MCP Events in fastmcp-events](mcp-events.md), for #2590. The
   contract now covers `vault.note.deleted` and `vault.note.renamed`. No new
   upstream reading, since the claims about the package hold per event type.

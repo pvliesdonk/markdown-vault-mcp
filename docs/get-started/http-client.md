@@ -59,7 +59,7 @@ Whether Claude can also write is the operator's choice: a server in read-only mo
 - `browse_vault` and `show_context` open an interactive view in clients that render [MCP Apps](../deploy/mcp-apps.md). Other clients get the same data as text.
 - `create_download_link` and `create_upload_link` return a one-time URL for moving a file out of or into the vault, which works without your credential. See [Transfer links](../deploy/transfer-links.md).
 - `summarize` appears only when the operator configured a language model for it.
-- A client that supports MCP Events can watch note saves, deletes and renames instead of polling the vault. See [Watch note changes](#watch-note-saves).
+- A client that supports MCP Events can watch note saves, deletes, renames and recorded reviews instead of polling the vault. See [Watch note changes](#watch-note-saves).
 
 ### Read a complete HTTP result
 
@@ -85,7 +85,7 @@ for credentials. The contract tests use only synthetic notes.
 
 ### Watch note changes {#watch-note-saves}
 
-For a writable vault over the `http` transport the server offers three MCP
+For a writable vault over the `http` transport the server offers four MCP
 events (MCP Events, SEP-3415) to clients on protocol revision `2026-07-28` that
 support the extension.
 
@@ -94,9 +94,19 @@ support the extension.
 | `vault.note.saved` | `{"path": "Projects/plan.md", "operation": "write"}` | a successful `write`, `edit` or `append` |
 | `vault.note.deleted` | `{"path": "Projects/plan.md"}` | a successful `delete` |
 | `vault.note.renamed` | `{"old_path": "A/plan.md", "new_path": "B/plan.md"}` | a successful `rename` |
+| `vault.note.review_recorded` | `{"path": "Projects/plan.md"}` | an `okf_verify` call that records a review |
 
 Paths are vault-relative. `operation` names the tool that saved the note. Call
 `read` with a path for the content.
+
+`vault.note.review_recorded` says a review was recorded, not that the trust
+tier rose or that the review covers the current content. Treat it as a
+signal to call `read` again and check the note's `verified` entries and
+trust tier. The event is listed even when `okf_verify` is hidden, and then
+it stays quiet. A declined, refused or failed review sends nothing, and so
+does an ordinary save whose content carries `verified`. The first
+`okf_verify` round that asks for confirmation writes nothing and sends
+nothing. See [Recording a human review](../use/okf.md#recording-a-human-review).
 
 Only a successful call that names a note with a `.md` path sends an event,
 and only when the file it touched on disk is a Markdown note. A save sends one
@@ -119,7 +129,8 @@ Some changes send nothing yet, so a quiet stream doesn't mean nothing changed.
   is a symlink to a note.
 - `rename` with `update_links` sends one `vault.note.renamed`. The notes whose
   links it rewrites send no `vault.note.saved`.
-- `move_folder`, `replace_text`, `fetch` and the OKF write tools send nothing.
+- `move_folder`, `replace_text`, `fetch` and the OKF write tools other than
+  `okf_verify` send nothing. A recorded review sends no `vault.note.saved`.
 
 A call that fails or is refused sends nothing, such as a missing note, a stale
 `if_match` or an existing rename destination. A tool error after the file
@@ -127,7 +138,7 @@ changed can leave that change without an event. An unexpected event
 preparation or delivery failure also leaves the call successful but the
 occurrence missing.
 
-1. Call `events/list` to see the three events, their `poll` and `push`
+1. Call `events/list` to see the four events, their `poll` and `push`
    delivery, their `directory` argument and their payload keys.
 2. Poll or push:
     - **Poll.** Call `events/poll` with an event name such as

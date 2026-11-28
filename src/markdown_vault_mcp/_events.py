@@ -73,6 +73,18 @@ class NoteDeleted(BaseModel):
         return self if _in_directory(directory, self.path) else None
 
 
+class NoteReviewRecorded(BaseModel):
+    """An explicit OKF review was recorded for a Markdown note."""
+
+    path: str
+
+    def for_subscription(
+        self, directory: _Directory = None
+    ) -> NoteReviewRecorded | None:
+        """Select reviews in a directory and its descendants."""
+        return self if _in_directory(directory, self.path) else None
+
+
 class NoteRenamed(BaseModel):
     """A Markdown note was renamed or moved."""
 
@@ -86,7 +98,7 @@ class NoteRenamed(BaseModel):
 
 def _build_event(
     captured: _NoteSaveCapture, operation: str
-) -> NoteSaved | NoteDeleted | NoteRenamed | None:
+) -> NoteSaved | NoteDeleted | NoteRenamed | NoteReviewRecorded | None:
     previous = captured.previous
     if operation == "delete":
         return NoteDeleted(path=previous) if previous and is_note(previous) else None
@@ -101,6 +113,8 @@ def _build_event(
         )
     if not is_note(path):
         return None
+    if operation == "okf_verify":
+        return NoteReviewRecorded(path=path)
     return NoteSaved(
         path=path, operation=cast("Literal['write', 'edit', 'append']", operation)
     )
@@ -117,7 +131,14 @@ class _NoteEvents(EventsExtension):
     ) -> ToolCallOutcome:
         """Capture the primary validated mutation and emit after success."""
         del context
-        if params.name not in ("write", "edit", "append", "delete", "rename"):
+        if params.name not in (
+            "write",
+            "edit",
+            "append",
+            "delete",
+            "rename",
+            "okf_verify",
+        ):
             return await call_next()
         captured = _NoteSaveCapture()
         token = _note_save_path.set(captured)
@@ -151,4 +172,5 @@ def register_note_events(mcp: FastMCP, transport: str, read_only: bool) -> None:
     extension.event("vault.note.saved")(NoteSaved)
     extension.event("vault.note.deleted")(NoteDeleted)
     extension.event("vault.note.renamed")(NoteRenamed)
+    extension.event("vault.note.review_recorded")(NoteReviewRecorded)
     mcp.add_extension(extension)
