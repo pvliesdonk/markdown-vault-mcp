@@ -309,8 +309,8 @@ async def _replace_call(fn: Callable[..., _T], *args: Any) -> _T:
         return await asyncio.to_thread(fn, *args)
     except StalePlanError as exc:
         raise ToolError(
-            "The plan no longer matches the notes: one changed since the dry run, "
-            "or the arguments differ from it, so nothing was written and "
+            "The plan does not belong to these arguments: they differ from the "
+            "dry run's, or the plan was altered, so nothing was written and "
             "resending this call fails again. Call replace_text with the same "
             "arguments and dry_run=true for a new plan, review it, and pass that.",
             log_level=logging.INFO,
@@ -852,7 +852,7 @@ def register(mcp: FastMCP) -> None:
 
         Use edit for one change in one note. Frontmatter is never matched. A call
         with dry_run true returns a plan; the same arguments with dry_run false and
-        that plan write it.
+        that plan write each note still as the dry run showed it.
 
         Args:
             pattern: Exact text to find, or a Python regular expression when regex is
@@ -872,19 +872,25 @@ def register(mcp: FastMCP) -> None:
             diff_truncated}; diff is null after the first 10 notes) and
             refused (list of {path, reason}: notes it will not write).
 
-            A write returns dry_run (false), plan (str), the applied, skipped
-            and refused counts (int), and notes (list of {path, status,
-            reason}). Status is `applied`, `skipped` (the note changed just
-            before its write, so it was left as it is) or `refused`. While
-            the vault's git clone cannot reach its remote, `remote` (dict) is
-            present too, and the change is committed locally only.
+            A write returns dry_run (false), the applied, skipped, refused
+            and missing counts (int), and notes (list of {path, status,
+            reason}). Status is `applied`; `skipped`, for a note that changed
+            since the dry run or that the dry run did not list, which is left
+            as it is while the others are written; or `refused`. `missing`
+            counts the dry run's notes no longer covered, such as deleted
+            ones. While the vault's git clone cannot reach its remote,
+            `remote` (dict) is present too, and the change is committed
+            locally only.
 
         Raises:
             ValueError: If the request is malformed or past a fixed bound, or
                 a path is not a note inside the vault.
-            DocumentNotFoundError: If a named note or folder does not exist.
-            ToolError: If dry_run is false without a plan, or the notes no
-                longer give the plan; nothing is written.
+            DocumentNotFoundError: If a named folder does not exist, or a named
+                path is not a file; a write reports a named note deleted
+                since the dry run instead.
+            ToolError: If dry_run is false without a plan, or the plan is not
+                one a dry run with these arguments returned; nothing is
+                written.
         """
         request = ReplaceRequest(
             pattern=pattern,

@@ -68,16 +68,39 @@ async def test_apply_without_a_plan_is_refused(server: FastMCP) -> None:
             )
 
 
-async def test_a_stale_plan_names_the_dry_run(server: FastMCP, vault_dir: Path) -> None:
+async def test_a_plan_for_other_arguments_names_the_dry_run(
+    server: FastMCP, vault_dir: Path
+) -> None:
     async with Client(server) as client:
         await wait_for_mcp_writer_drain(client)
         args = {"pattern": "foo", "folders": [""]}
         plan = (await client.call_tool("replace_text", args)).structured_content["plan"]
-        (vault_dir / "two.md").write_text("foo changed\n", encoding="utf-8")
         with pytest.raises(ToolError, match=r"replace_text .*dry_run=true"):
+            await client.call_tool(
+                "replace_text",
+                {**args, "replacement": "x", "dry_run": False, "plan": plan},
+            )
+        assert "foo" in (vault_dir / "two.md").read_text(encoding="utf-8")
+
+
+async def test_a_note_changed_since_the_dry_run_is_skipped(
+    server: FastMCP, vault_dir: Path
+) -> None:
+    async with Client(server) as client:
+        await wait_for_mcp_writer_drain(client)
+        args = {"pattern": "foo", "replacement": "baz", "folders": [""]}
+        plan = (await client.call_tool("replace_text", args)).structured_content["plan"]
+        (vault_dir / "two.md").write_text("foo changed\n", encoding="utf-8")
+        applied = (
             await client.call_tool(
                 "replace_text", {**args, "dry_run": False, "plan": plan}
             )
+        ).structured_content
+        assert [(n["path"], n["status"]) for n in applied["notes"]] == [
+            ("a/one.md", "applied"),
+            ("two.md", "skipped"),
+        ]
+        assert applied["missing"] == 0
         assert (vault_dir / "two.md").read_text(encoding="utf-8") == "foo changed\n"
 
 

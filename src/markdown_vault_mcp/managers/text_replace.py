@@ -2,12 +2,14 @@
 
 :class:`TextReplacer` turns a :class:`ReplaceRequest` (a literal or regular
 expression pattern, its replacement, and the notes to cover) into a *plan*:
-every note the replacement would change, with its etag and the hash of its
-new text. A preview returns the plan's digest with per-note counts and
-bounded diffs, and writes nothing. An apply given that digest recomputes the
-plan, refuses when the digest differs, and otherwise writes each planned note
-through :meth:`~markdown_vault_mcp.managers.document.DocumentManager.rewrite`,
-the path ``edit`` takes, reporting each note applied, skipped or refused.
+every note the replacement would change, with the etag it was read at. A
+preview returns the plan as an opaque token, with per-note counts and bounded
+diffs, and writes nothing. The token binds the request's arguments and holds
+one tag per planned note (#2592). An apply given that token refuses the whole
+call when the arguments differ; otherwise it recomputes the plan and writes
+each note whose tag still matches through
+:meth:`~markdown_vault_mcp.managers.document.DocumentManager.rewrite`, the
+path ``edit`` takes, reporting each note applied, skipped or refused.
 
 Matching covers a note's body only: the frontmatter block is never searched
 or rewritten.
@@ -15,12 +17,13 @@ A regular expression runs in an isolated child process with a deadline; the
 standard-library behaviour that rests on is recorded in
 ``docs/design/reference/regex-replacement-worker.md``.
 
-The plan digest, the isolated regex worker and the refuse-rather-than-truncate
+The plan binding, the isolated regex worker and the refuse-rather-than-truncate
 bounds come from the contributed implementation in #2187.
 """
 
 from __future__ import annotations
 
+import base64
 import bisect
 import hashlib
 import json
@@ -52,6 +55,7 @@ from markdown_vault_mcp.utils.fs import (
     is_directory,
     is_regular_file,
     iter_markdown_files,
+    path_exists,
 )
 from markdown_vault_mcp.utils.text import decode_utf8
 
@@ -85,12 +89,19 @@ PREVIEW_DIFF_NOTES = 10
 #: Longest diff, in characters, a preview shows for one note.
 PREVIEW_DIFF_CHARS = 3000
 
-_PLAN_FORMAT = "markdown-vault-mcp/replace-plan/1"
+_PLAN_FORMAT = "markdown-vault-mcp/replace-plan/2"
+_PLAN_PREFIX = "rp2_"
+#: Bytes of the seal binding a plan token to its arguments and entries.
+_SEAL_BYTES = 16
+#: Bytes of each of a planned note's two tags: its path, and its path and etag.
+_TAG_BYTES = 8
+_ENTRY_BYTES = 2 * _TAG_BYTES
 _WORKER = Path(__file__).with_name("_replace_worker.py")
 
 _REASON_NESTED = "inside a nested repository, which this server does not write"
 _REASON_NOT_UTF8 = "not UTF-8 text"
-_REASON_CHANGED = "changed since the preview"
+_REASON_CHANGED = "changed since the preview; preview again to include it"
+_REASON_NEW = "not in the preview; preview again to include it"
 
 NoteStatus = Literal["applied", "skipped", "refused"]
 
@@ -153,10 +164,10 @@ class ReplacePreview:
     """What a replacement would do, computed from the notes as they are.
 
     Attributes:
-        plan: The plan's digest: the SHA-256 of the pattern, replacement and
-            mode with each changed note's path, etag and new-text hash. Two
-            previews share it exactly when they would write the same text to
-            the same notes from the same note versions.
+        plan: The plan token: a seal over the pattern, replacement, mode,
+            paths and folders, then one path tag and one path-and-etag tag
+            per changed note. Two previews share it exactly when the same
+            arguments would change the same notes from the same versions.
         notes: Every note it would change, in path order.
         refused: Every covered note it matches but would not write, and
             every covered note it cannot read as text, in path order.
@@ -177,9 +188,9 @@ class NoteOutcome:
 
     Attributes:
         path: Vault-relative note path.
-        status: ``applied`` (written), ``skipped`` (it changed after the
-            plan was recomputed, so it was not written) or ``refused`` (not
-            written: inside a nested repository, or not UTF-8 text).
+        status: ``applied`` (written), ``skipped`` (not written: it changed
+            since the preview, or the preview did not list it) or ``refused``
+            (not written: inside a nested repository, or not UTF-8 text).
         reason: Why it was skipped or refused; ``None`` when applied.
     """
 
@@ -193,22 +204,24 @@ class ReplaceResult:
     """What an apply did, note by note.
 
     Attributes:
-        plan: The digest the apply was given and matched.
-        notes: One outcome per planned or refused note, in path order.
+        notes: One outcome per previewed, newly matching or refused note,
+            in path order.
         applied: How many notes were written.
-        skipped: How many planned notes changed before their write.
+        skipped: How many notes changed since the preview or were not in it.
         refused: How many notes were not written by policy.
+        missing: How many previewed notes the selection no longer covers
+            (deleted, or moved out of its folders); none is written.
     """
 
-    plan: str
     notes: list[NoteOutcome]
     applied: int
     skipped: int
     refused: int
+    missing: int
 
 
 class StalePlanError(InvalidRequestError):
-    """The notes no longer give the plan an apply was given; nothing was written."""
+    """The plan is not one a preview of this request returned; nothing was written."""
 
 
 @dataclass(frozen=True)
@@ -243,11 +256,6 @@ class _Change:
         """The note's text with every span replaced."""
         return self.snapshot.head + _apply_spans(self.snapshot.body, self.spans)
 
-    @cached_property
-    def new_hash(self) -> str:
-        """The SHA-256 of the new text, as UTF-8."""
-        return compute_etag(self.new_text.encode("utf-8"))
-
 
 @dataclass
 class _Proposal:
@@ -256,22 +264,79 @@ class _Proposal:
     changes: dict[str, _Change] = field(default_factory=dict)
     refused: dict[str, str] = field(default_factory=dict)
     scanned: int = 0
+    #: Every covered path: read, refused, unmatched, or gone since selection.
+    covered: set[str] = field(default_factory=set)
 
-    def digest(self, request: ReplaceRequest) -> str:
-        """Hash the request's text and mode with each changed note's identity."""
-        identity = [
-            [path, change.snapshot.etag, change.new_hash]
+    def plan(self, request: ReplaceRequest) -> tuple[str, str]:
+        """Encode the plan token for these changes under *request*.
+
+        Returns:
+            The token, and its seal in hex for the log.
+        """
+        entries = b"".join(
+            _tag(path) + _tag(path, change.snapshot.etag)
             for path, change in sorted(self.changes.items())
-        ]
-        material = [
-            _PLAN_FORMAT,
-            request.pattern,
-            request.replacement,
-            request.regex,
-            identity,
-        ]
-        encoded = json.dumps(material, ensure_ascii=False).encode("utf-8")
-        return hashlib.sha256(encoded).hexdigest()
+        )
+        seal = _seal(request, entries)
+        encoded = base64.urlsafe_b64encode(seal + entries).decode("ascii")
+        return _PLAN_PREFIX + encoded.rstrip("="), seal.hex()
+
+
+@dataclass(frozen=True)
+class _Plan:
+    """A decoded plan token: its seal, and each planned note's etag tag by path tag."""
+
+    seal: str
+    notes: dict[bytes, bytes]
+
+
+def _tag(*parts: str) -> bytes:
+    """Return a short SHA-256 tag over *parts*."""
+    material = "\0".join(parts).encode("utf-8")
+    return hashlib.sha256(material).digest()[:_TAG_BYTES]
+
+
+def _seal(request: ReplaceRequest, entries: bytes) -> bytes:
+    """Bind a plan's *entries* to the request arguments that produced them."""
+    arguments = [
+        _PLAN_FORMAT,
+        request.pattern,
+        request.replacement,
+        request.regex,
+        sorted(request.paths),
+        sorted(request.folders),
+    ]
+    material = json.dumps(arguments, ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(material + entries).digest()[:_SEAL_BYTES]
+
+
+def _decode_plan(request: ReplaceRequest, plan: str) -> _Plan:
+    """Decode *plan* and check it is one a preview of *request* returned."""
+    raw = b""
+    if plan.startswith(_PLAN_PREFIX):
+        body = plan[len(_PLAN_PREFIX) :]
+        try:
+            raw = base64.b64decode(
+                body + "=" * (-len(body) % 4), altchars=b"-_", validate=True
+            )
+        except ValueError:
+            raw = b""
+    seal, entries = raw[:_SEAL_BYTES], raw[_SEAL_BYTES:]
+    if (
+        len(seal) != _SEAL_BYTES
+        or len(entries) % _ENTRY_BYTES
+        or seal != _seal(request, entries)
+    ):
+        raise StalePlanError(
+            "plan is not one a preview of this request returned: the request "
+            "differs from the previewed one, or the plan was altered; nothing "
+            "was written. Preview the same request again and apply the new plan."
+        )
+    notes = {
+        entries[i : i + _TAG_BYTES]: entries[i + _TAG_BYTES : i + _ENTRY_BYTES]
+        for i in range(0, len(entries), _ENTRY_BYTES)
+    }
+    return _Plan(seal.hex(), notes)
 
 
 class TextReplacer:
@@ -302,7 +367,7 @@ class TextReplacer:
             request: The replacement and the notes it covers.
 
         Returns:
-            The plan digest with per-note counts and bounded diffs.
+            The plan token with per-note counts and bounded diffs.
 
         Raises:
             DocumentNotFoundError: A named note or folder does not exist.
@@ -311,7 +376,7 @@ class TextReplacer:
         """
         _validate(request)
         proposal = self._propose(request)
-        digest = proposal.digest(request)
+        plan, seal = proposal.plan(request)
         notes = [
             _planned_note(change, with_diff=index < PREVIEW_DIFF_NOTES)
             for index, change in enumerate(proposal.changes.values())
@@ -319,13 +384,13 @@ class TextReplacer:
         refused = [NoteRefusal(p, r) for p, r in proposal.refused.items()]
         logger.debug(
             "text_replace_previewed plan=%s changed=%d refused=%d scanned=%d",
-            digest,
+            seal,
             len(notes),
             len(refused),
             proposal.scanned,
         )
         return ReplacePreview(
-            plan=digest,
+            plan=plan,
             notes=notes,
             refused=refused,
             replacements=sum(n.replacements for n in notes),
@@ -333,42 +398,71 @@ class TextReplacer:
         )
 
     def apply(self, request: ReplaceRequest, plan: str) -> ReplaceResult:
-        """Write the planned notes when the notes still give *plan*.
+        """Write each previewed note that is still as the preview read it.
 
-        The plan is recomputed from the notes as they are, with the write
-        lock not held. A different digest refuses the whole apply. Otherwise
-        each planned note is written as ``edit`` writes it, conditional on
-        the etag its plan entry was computed from.
+        The token must be one a preview of this same request returned, or the
+        whole apply is refused. The plan is then recomputed from the notes as
+        they are, with the write lock not held, and each note is written as
+        ``edit`` writes it, conditional on the etag it was just read at, when
+        the token holds that note at that etag. A previewed note that changed
+        since, and a note that now matches but the preview did not list, are
+        skipped (#2592).
 
         Args:
             request: The same replacement and notes the preview was given.
-            plan: The digest :meth:`preview` returned.
+            plan: The token :meth:`preview` returned.
 
         Returns:
-            One outcome per planned or refused note.
+            One outcome per previewed, newly matching or refused note.
 
         Raises:
             ReadOnlyError: The vault is read-only.
-            DocumentNotFoundError: A named note or folder does not exist.
+            DocumentNotFoundError: A named folder does not exist, or a named
+                path is no longer a file; a named note deleted since the
+                preview is reported instead.
             InvalidRequestError: The request is malformed or exceeds a bound.
-            StalePlanError: The notes no longer give *plan*.
+            StalePlanError: *plan* is not one a preview of *request* returned.
         """
         _validate(request)
         self._doc_mgr.ensure_writable()
-        proposal = self._propose(request)
-        if proposal.digest(request) != plan:
-            raise StalePlanError(
-                f"plan {plan!r} does not match the notes now: a note changed "
-                "since the preview, or the request differs from the previewed "
-                "one; nothing was written. Preview the same request again and "
-                "apply the new plan."
-            )
-        outcomes = {
-            p: NoteOutcome(p, "refused", r) for p, r in proposal.refused.items()
-        }
-        for path, change in proposal.changes.items():
-            outcomes[path] = self._apply_one(change)
-        return _result(plan, outcomes)
+        previewed = _decode_plan(request, plan)
+        proposal = self._propose(request, keep_missing=True)
+        outcomes: dict[str, NoteOutcome] = {}
+        accounted = 0
+        for path in sorted(proposal.covered):
+            expected = previewed.notes.get(_tag(path))
+            accounted += expected is not None
+            outcome = self._settle(proposal, path, expected)
+            if outcome is not None:
+                outcomes[path] = outcome
+        return _result(previewed.seal, outcomes, len(previewed.notes) - accounted)
+
+    def _settle(
+        self, proposal: _Proposal, path: str, expected: bytes | None
+    ) -> NoteOutcome | None:
+        """Decide, and for a planned note make, one covered note's outcome.
+
+        Args:
+            proposal: The plan recomputed for the apply.
+            path: A covered note.
+            expected: The note's path-and-etag tag in the token, or ``None``
+                when the preview did not list it.
+
+        Returns:
+            The note's outcome, or ``None`` for a note the preview did not
+            list and the apply would not change.
+        """
+        if path in proposal.refused:
+            return NoteOutcome(path, "refused", proposal.refused[path])
+        change = proposal.changes.get(path)
+        if change is None:
+            # Gone, or no longer matching: reported only when it was previewed.
+            return None if expected is None else _skipped(path, _REASON_CHANGED)
+        if expected is None:
+            return _skipped(path, _REASON_NEW)
+        if expected != _tag(path, change.snapshot.etag):
+            return _skipped(path, _REASON_CHANGED)
+        return self._apply_one(change)
 
     def _apply_one(self, change: _Change) -> NoteOutcome:
         """Write one planned note if it is still at its etag, and say what happened."""
@@ -378,17 +472,27 @@ class TextReplacer:
         except SubmodulePathError:
             return NoteOutcome(path, "refused", _REASON_NESTED)
         except (ConcurrentModificationError, DocumentNotFoundError):
-            return NoteOutcome(path, "skipped", _REASON_CHANGED)
+            return _skipped(path, _REASON_CHANGED)
         if self._after_write is not None:
             self._after_write(path)
         return NoteOutcome(path, "applied")
 
-    def _propose(self, request: ReplaceRequest) -> _Proposal:
-        """Read every covered note once and compute its replacement spans."""
+    def _propose(
+        self, request: ReplaceRequest, *, keep_missing: bool = False
+    ) -> _Proposal:
+        """Read every covered note once and compute its replacement spans.
+
+        Args:
+            request: The replacement and the notes it covers.
+            keep_missing: Cover a note named in ``paths`` that no longer
+                exists instead of refusing the request, as an apply does for
+                a note deleted since its preview.
+        """
         proposal = _Proposal()
         readable: list[_Snapshot] = []
         budget = _ReadBudget()
-        for path, abs_path in self._select(request):
+        for path, abs_path in self._select(request, keep_missing=keep_missing):
+            proposal.covered.add(path)
             snapshot = _read_snapshot(path, abs_path, budget)
             if snapshot is None:
                 continue
@@ -413,17 +517,23 @@ class TextReplacer:
         proposal.refused = dict(sorted(proposal.refused.items()))
         return proposal
 
-    def _select(self, request: ReplaceRequest) -> list[tuple[str, Path]]:
+    def _select(
+        self, request: ReplaceRequest, *, keep_missing: bool
+    ) -> list[tuple[str, Path]]:
         """Return the covered notes, each once, in path order.
 
         A note named in ``paths`` is validated as ``edit`` validates its
-        ``path``, so it may be a dot path or an excluded one. A note reached
-        by two paths (a symlink, or a folder and an explicit path) is covered
-        once, under the first path that reached it.
+        ``path``, so it may be a dot path or an excluded one; with
+        *keep_missing*, one that does not exist is covered and reads as gone.
+        A note reached by two paths (a symlink, or a folder and an explicit
+        path) is covered once, under the first path that reached it.
         """
         root = self._doc_mgr.source_dir
         chosen: dict[Path, str] = {}
-        named = ((path, _named_note(path, root)) for path in request.paths)
+        named = (
+            (path, _named_note(path, root, keep_missing=keep_missing))
+            for path in request.paths
+        )
         walked = (item for folder in request.folders for item in self._walk(folder))
         for found in (named, walked):
             for path, abs_path in found:
@@ -494,12 +604,15 @@ def _validate(request: ReplaceRequest) -> None:
         )
 
 
-def _named_note(path: str, root: Path) -> Path:
-    """Resolve a note named in ``paths`` as ``edit`` does; it must exist."""
+def _named_note(path: str, root: Path, *, keep_missing: bool) -> Path:
+    """Resolve a note named in ``paths`` as ``edit`` does.
+
+    It must be a file, or, with *keep_missing*, absent.
+    """
     abs_path = validate_path(path, root)
-    if not is_regular_file(abs_path):
-        raise DocumentNotFoundError.note(path)
-    return abs_path
+    if is_regular_file(abs_path) or (keep_missing and not path_exists(abs_path)):
+        return abs_path
+    raise DocumentNotFoundError.note(path)
 
 
 def _folder_root(folder: str, root: Path) -> Path:
@@ -624,21 +737,26 @@ def _apply_spans(body: str, spans: Sequence[Span]) -> str:
     return "".join(parts)
 
 
-def _result(plan: str, outcomes: dict[str, NoteOutcome]) -> ReplaceResult:
+def _skipped(path: str, reason: str) -> NoteOutcome:
+    return NoteOutcome(path, "skipped", reason)
+
+
+def _result(seal: str, outcomes: dict[str, NoteOutcome], missing: int) -> ReplaceResult:
     notes = [outcomes[p] for p in sorted(outcomes)]
     counts = {
         s: sum(1 for n in notes if n.status == s)
         for s in ("applied", "skipped", "refused")
     }
     logger.info(
-        "text_replace_applied plan=%s applied=%d skipped=%d refused=%d",
-        plan,
+        "text_replace_applied plan=%s applied=%d skipped=%d refused=%d missing=%d",
+        seal,
         counts["applied"],
         counts["skipped"],
         counts["refused"],
+        missing,
     )
     return ReplaceResult(
-        plan, notes, counts["applied"], counts["skipped"], counts["refused"]
+        notes, counts["applied"], counts["skipped"], counts["refused"], missing
     )
 
 
