@@ -22,6 +22,26 @@ Narrative, rationale, and upgrade guidance live in
 
 <!-- version list -->
 
+## 7.1.0-rc.0 (2026-11-28)
+
+### Features
+
+- report outstanding sync problems in stats (#2571)
+- return a file's etag without its body (#2574)
+- hide the conventions file by default (#2572)
+- serve the OKF specification as a skill (#2577)
+- choose what reaches the embedder with EMBED_INPUT (#2576)
+- preview one text replacement across many notes (#2581)
+- apply a previewed text replacement (#2582)
+- replace text across notes with a previewed plan (#2586)
+- skip a note changed since the replace preview (#2594)
+
+### Bug Fixes
+
+- refuse a second writer on Windows (#2570)
+- stream the SQLite vector store's publish (#2575)
+- build the resident vector matrix in one copy (#2579)
+
 ## 7.0.0 (2026-11-28)
 
 ### Breaking Changes
