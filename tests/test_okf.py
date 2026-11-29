@@ -1308,10 +1308,13 @@ class TestOkfAudit:
         from markdown_vault_mcp.vault import Vault
 
         _build_audit_vault(tmp_path)
-        vault = Vault(source_dir=tmp_path)
+        vault = Vault(
+            source_dir=tmp_path, settings=VaultSettings(exclude_patterns=["junk/**"])
+        )
         try:
             report = vault.reader.okf_validate()
             assert report.active is True
+            assert report.missing_type.count == 2  # junk/excluded.md is audited
         finally:
             vault.close()
 

@@ -254,7 +254,9 @@ def iter_markdown_files(
     :func:`_should_prune_dir`); callers must still apply the per-file
     :func:`~markdown_vault_mcp.utils.is_path_excluded` filter as the correctness
     layer, because unrecognised pattern shapes are not pruned and a pruned
-    directory's own path is not otherwise filtered here.
+    directory's own path is not otherwise filtered here. Pruning by
+    *include_directory* is different: it applies the caller's own rule, and a
+    directory the predicate rejects is never descended.
 
     Symlink handling matches :data:`GLOB_SYMLINK_KWARGS`: symlinked
     subdirectories are followed only on Python 3.13+. An unreadable directory
