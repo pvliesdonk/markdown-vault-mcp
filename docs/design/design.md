@@ -6674,8 +6674,9 @@ admits and so returned nothing for an excluded templates folder.
 - **What is listed.** Vault-relative paths of ``.md`` files under the folder,
   sorted, at most 50; when there are more, the prompt says the list is cut
   and tells the model to ask for the name. The walk reads directory entries
-  only, never file contents, and descends no further once it has found one
-  file past the cap; a directory it enters is still listed whole. Dot files and dot
+  only, never file contents, and stops at the first file past the cap, so at
+  most 51 paths are collected; each directory it enters has its entries read
+  in full by `os.walk`, which bounds the paths returned, not the entries read. Dot files and dot
   directories (relative to the templates folder) are skipped, symlinked
   directories are not followed, a broken or looping symlink and a symlinked
   file whose target lies outside the folder are skipped, and so is a name
