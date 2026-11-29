@@ -26,7 +26,7 @@ empty. Highlights of the screen:
 |---|---|---|
 | Vault directory | *(required)* | `MARKDOWN_VAULT_MCP_SOURCE_DIR` |
 | Read-only mode | `false` | `MARKDOWN_VAULT_MCP_READ_ONLY`; set `true` to hide the write tools and serve a search-only vault |
-| Exclude patterns | `.obsidian/**,.trash/**,.git/**` | `MARKDOWN_VAULT_MCP_EXCLUDE` |
+| Index exclude patterns | `.obsidian/**,.trash/**,.git/**` | `MARKDOWN_VAULT_MCP_INDEX_EXCLUDE` |
 | Embedding provider | *(empty)* | `fastembed` / `ollama` / `openai` / `voyage`; empty means keyword-only search |
 
 Your answers persist across plugin updates, and sensitive fields (the OpenAI

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 import yaml
 
+from markdown_vault_mcp._path_policy import PathPolicy
 from markdown_vault_mcp.citations import CitationReport, inspect_citation_text
 from markdown_vault_mcp.exceptions import (
     DocumentNotFoundError,
@@ -28,7 +29,7 @@ from markdown_vault_mcp.exceptions import (
 from markdown_vault_mcp.utils.content_kind import is_note
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from typing import Any, Literal
 
     from markdown_vault_mcp.managers.citations import CitationManager
@@ -64,7 +65,13 @@ if TYPE_CHECKING:
 
 
 class ReaderFacet:
-    """Read-only queries over the shared managers."""
+    """Read-only queries over the shared managers.
+
+    Every path argument is admitted through the vault's ``PathPolicy``
+    first (#2605): one with a ``..`` segment raises
+    :exc:`InvalidRequestError`, and the canonical spelling the policy returns
+    is the path used from then on.
+    """
 
     def __init__(
         self,
@@ -76,6 +83,7 @@ class ReaderFacet:
         citation_mgr: CitationManager | None = None,
         okf_audit: Callable[[], OkfAuditReport] | None = None,
         okf_write_state: Callable[[], tuple[bool, bool]] | None = None,
+        path_policy: PathPolicy | None = None,
     ) -> None:
         """Hold the managers the read methods delegate to.
 
@@ -89,6 +97,8 @@ class ReaderFacet:
             okf_audit: Bound OKF conformance audit (#962), or ``None`` when
                 the composition root does not provide one.
             okf_write_state: Configured and effective write-layer projection.
+            path_policy: Admits every client path argument and returns its
+                canonical spelling (#2605); ``None`` builds a default policy.
         """
         self._citation_mgr = citation_mgr
         self._search_mgr = search_mgr
@@ -97,6 +107,7 @@ class ReaderFacet:
         self._require_built = require_built
         self._okf_audit = okf_audit
         self._okf_write_state = okf_write_state
+        self._paths = path_policy or PathPolicy()
 
     def okf_validate(self) -> OkfAuditReport:
         """Run the OKF bundle-conformance audit (design §4; #962).
@@ -173,7 +184,7 @@ class ReaderFacet:
         *,
         limit: int = 10,
         mode: Literal["keyword", "semantic", "hybrid"] | None = None,
-        filters: dict[str, str] | None = None,
+        filters: Mapping[str, str | None] | None = None,
         folder: str | None = None,
         chunks_per_file: int | None = None,
         snippet_words: int | None = None,
@@ -186,7 +197,8 @@ class ReaderFacet:
             mode: ``"keyword"`` for BM25 FTS5, ``"semantic"`` for cosine
                 similarity, or ``"hybrid"`` for Reciprocal Rank Fusion of both.
             filters: Dict of ``{frontmatter_key: value}`` pairs (AND semantics).
-                Only works for fields in ``indexed_frontmatter_fields``.
+                Only works for fields in ``indexed_frontmatter_fields``. On an
+                active OKF bundle, ``{"type": None}`` selects untyped notes.
             folder: If provided, restrict results to documents in this folder
                 (and its sub-folders).
             chunks_per_file: Maximum number of sections returned per file.
@@ -232,9 +244,10 @@ class ReaderFacet:
         Raises:
             DocumentUnreadableError: If the file exists but cannot be read or
                 parsed (#1608).
-            InvalidRequestError: If *path* holds a NUL byte (#1636), or
-                *section* is empty or names no heading.
+            InvalidRequestError: If *path* holds a NUL byte (#1636) or a
+                ``..`` segment, or *section* is empty or names no heading.
         """
+        path = self._paths.admit_read(path)
         return self._doc_mgr.read(path, section=section)
 
     def find_citing_notes(self, resource: str) -> dict[str, Any]:
@@ -267,6 +280,7 @@ class ReaderFacet:
             DocumentNotFoundError: If the existing reader finds no note.
             DocumentUnreadableError: If the existing reader cannot read it.
         """
+        path = self._paths.admit_read(path)
         if not is_note(path):
             raise InvalidRequestError(
                 f"path {path!r} is not a .md note. Call inspect_citations with "
@@ -318,6 +332,7 @@ class ReaderFacet:
                 or is a Git LFS pointer.
             ValueError: If git itself fails.
         """
+        path = self._paths.admit_read(path)
         return self._git_query_mgr.read_at_revision(path, revision, section=section)
 
     def get_metadata(self, path: str) -> DocumentMeta | None:
@@ -334,6 +349,7 @@ class ReaderFacet:
             A :class:`~markdown_vault_mcp.types.DocumentMeta`, or ``None`` if the
             document is not indexed.
         """
+        path = self._paths.admit_read(path)
         return self._search_mgr.get_metadata(path)
 
     def list_documents(
@@ -342,7 +358,7 @@ class ReaderFacet:
         folder: str | None = None,
         pattern: str | None = None,
         include_attachments: bool = False,
-        filters: dict[str, str] | None = None,
+        filters: Mapping[str, str | None] | None = None,
     ) -> list[NoteInfo | AttachmentInfo]:
         """List documents (and optionally attachments) in the vault.
 
@@ -359,7 +375,8 @@ class ReaderFacet:
                 includes ``kind="attachment"`` and ``mime_type``.
             filters: Optional ``{frontmatter_key: value}`` equality filters
                 (AND semantics). On an active OKF bundle, ``status`` /
-                ``stale`` / ``trust_tier`` carry OKF semantics. Any filter
+                ``stale`` / ``trust_tier`` carry OKF semantics, and
+                ``{"type": None}`` selects untyped notes. Any filter
                 excludes attachments (they carry no frontmatter).
 
         Returns:
@@ -427,6 +444,7 @@ class ReaderFacet:
             DocumentNotFoundError: Note path with no document.
             InvalidRequestError: Invalid folder path or argument.
         """
+        path = self._paths.admit_read(path)
         self._require_built()
         return self._doc_mgr.get_toc(path, max_level=max_level, max_notes=max_notes)
 
@@ -478,6 +496,7 @@ class ReaderFacet:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
             EmbeddingsNotConfiguredError: If the vault has no embeddings.
         """
+        path = self._paths.admit_read(path)
         self._require_built()
         return self._search_mgr.get_similar(
             path,
@@ -516,6 +535,7 @@ class ReaderFacet:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
             DocumentNotFoundError: If no document exists at the given path.
         """
+        path = self._paths.admit_read(path)
         self._require_built()
         return self._search_mgr.get_context(
             path, similar_limit=similar_limit, link_limit=link_limit
@@ -567,8 +587,11 @@ class ReaderFacet:
 
         Raises:
             InvalidRequestError: If *path* is provided but fails path validation
-                (unsupported extension or path traversal), or a date is unsupported.
+                (a ``..`` segment, unsupported extension or path traversal), or
+                a date is unsupported.
         """
+        if path is not None:
+            path = self._paths.admit_read(path)
         return self._git_query_mgr.get_history(
             path, since=since, until=until, limit=limit
         )
@@ -629,6 +652,7 @@ class ReaderFacet:
                 type.
             ValueError: If a git subprocess fails for any other reason.
         """
+        path = self._paths.admit_read(path)
         return self._git_query_mgr.get_diff(
             path,
             since_sha=since_sha,
@@ -679,6 +703,7 @@ class ReaderFacet:
         Returns:
             A :class:`~markdown_vault_mcp.types.FileEtag`.
         """
+        path = self._paths.admit_read(path)
         return self._doc_mgr.read_etag(path)
 
     def attachment_size(self, path: str) -> int:
@@ -686,6 +711,7 @@ class ReaderFacet:
 
         Delegates to :meth:`DocumentManager.attachment_size`.
         """
+        path = self._paths.admit_read(path)
         return self._doc_mgr.attachment_size(path)
 
     def read_attachment(self, path: str) -> AttachmentContent:
@@ -693,6 +719,7 @@ class ReaderFacet:
 
         Delegates to :meth:`DocumentManager.read_attachment`.
         """
+        path = self._paths.admit_read(path)
         return self._doc_mgr.read_attachment(path)
 
     def read_attachment_bytes(self, path: str) -> bytes:
@@ -713,4 +740,5 @@ class ReaderFacet:
             DocumentNotFoundError: If no regular file is at the path.
             ValueError: If the file system refuses the stat or read.
         """
+        path = self._paths.admit_read(path)
         return self._doc_mgr.read_attachment_bytes(path)

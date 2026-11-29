@@ -46,7 +46,7 @@ def register(mcp: FastMCP) -> None:
         limit: int = 10,
         mode: Literal["keyword", "semantic", "hybrid"] | None = None,
         folder: str | None = None,
-        filters: dict[str, str] | None = None,
+        filters: dict[str, str | None] | None = None,
         chunks_per_file: int | None = None,
         snippet_words: int | None = None,
         wait_for_pending_writes: _WaitForPendingWrites = False,
@@ -71,7 +71,8 @@ def register(mcp: FastMCP) -> None:
                 matches when it holds the value. On an OKF bundle, status (draft, stable
                 or deprecated; stable includes notes with none), stale (`"true"` or
                 `"false"`) and trust_tier (unverified, machine-confirmed or
-                human-reviewed) filter too.
+                human-reviewed) filter too, and `{"type": null}` matches notes with no
+                type, the untyped_count of stats, never index.md or log.md.
             chunks_per_file: Maximum sections per note, at least 1; omit for the server
                 default.
             snippet_words: Snippet width in words; omit for the server default, 0 for
@@ -350,7 +351,7 @@ def register(mcp: FastMCP) -> None:
         folder: str | None = None,
         pattern: str | None = None,
         include_attachments: bool = False,
-        filters: dict[str, str] | None = None,
+        filters: dict[str, str | None] | None = None,
         wait_for_pending_writes: _WaitForPendingWrites = False,
         vault: Vault = Depends(get_vault),
     ) -> list[dict[str, Any]]:
@@ -371,7 +372,8 @@ def register(mcp: FastMCP) -> None:
                 attachments never match. On an OKF bundle, status (draft, stable or
                 deprecated; stable includes notes with none), stale (`"true"` or `"false"`)
                 and trust_tier (unverified, machine-confirmed or human-reviewed) filter
-                too.
+                too, and `{"type": null}` matches notes with no type, the untyped_count
+                of stats, never index.md or log.md.
             wait_for_pending_writes: When True, wait until your recent
                 document mutations have been applied to the
                 index before answering, so the results reflect those changes.
@@ -590,9 +592,9 @@ def register(mcp: FastMCP) -> None:
               OKF (Open Knowledge Format) bundle. Carries mode,
               declared_version, a per-`type` histogram plus untyped_count,
               status and recorded-review trust-tier breakdowns, and stale_count.
-              These counts cover the note population 'okf_validate' audits;
-              the classifications do not establish review applicability to
-              current content. The reserved
+              These counts cover indexed notes. 'okf_validate' also audits
+              retrieval-excluded files. The classifications do not establish
+              review applicability to current content. The reserved
               `index.md` / `log.md` files are counted apart as
               reserved_count. write_configured is the configured OKF write
               flag; write_effective is true when that flag is enabled, OKF
@@ -1051,8 +1053,8 @@ def register(mcp: FastMCP) -> None:
 
         Returns:
             Report dict. The audit reads the vault from disk, so it works before
-            the index is built, and it skips the vault's excluded paths. Every
-            rule except root_index_missing is a finding with `count` (int) and
+            the index is built. Retrieval exclusions do not affect the audit.
+            Every rule except root_index_missing is a finding with `count` (int) and
             up to 20 `examples` (list[str] of paths).
 
             - mode (str), declared_version (str | None), active (bool): the
@@ -1101,7 +1103,7 @@ def register(mcp: FastMCP) -> None:
             - evidence_unavailable: discovered notes not assessed for evidence
               because reading/parsing failed or the read cap was exceeded.
 
-            Evidence findings cover discovered, non-excluded concepts, not
+            Evidence findings cover discovered concepts, not
             complete traversal, truth, or editorial-policy compliance.
         """
         report = await asyncio.to_thread(vault.reader.okf_validate)

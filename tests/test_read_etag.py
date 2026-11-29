@@ -93,7 +93,7 @@ def test_empty_file(vault: Vault, vault_dir: Path) -> None:
         ("missing.md", DocumentNotFoundError),
         ("folder.md", DocumentNotFoundError),
         ("escape.md", DocumentNotFoundError),
-        ("../outside.md", DocumentNotFoundError),
+        ("/outside.md", DocumentNotFoundError),
         ("assets/missing.pdf", DocumentNotFoundError),
         ("assets/dir.pdf", DocumentNotFoundError),
         ("assets", InvalidRequestError),

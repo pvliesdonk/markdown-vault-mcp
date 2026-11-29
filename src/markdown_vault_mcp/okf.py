@@ -154,9 +154,8 @@ OKF_STALE_WEIGHT = 0.75
 OKF_RESERVED_WEIGHT = 0.5
 
 #: ``filters`` keys that carry OKF semantics on an active bundle (phase 2,
-#: #961). ``type`` is deliberately absent: it is a plain indexed tag lookup
-#: with no special semantics, so the ordinary ``document_tags`` path
-#: handles it.
+#: #961). String ``type`` values use the ordinary indexed tag lookup;
+#: null ``type`` is routed separately to the missing-type post-filter.
 OKF_FILTER_KEYS: tuple[str, ...] = ("status", "stale", "trust_tier")
 
 #: Accepted spellings for the boolean ``stale`` filter value.
@@ -930,7 +929,7 @@ def parse_stale_filter(value: str) -> bool:
 
 def matches_okf_filters(
     metadata: dict[str, Any],
-    okf_filters: dict[str, str],
+    okf_filters: Mapping[str, str | None],
     *,
     path: str | None = None,
     now: _dt.datetime | None = None,
@@ -941,15 +940,22 @@ def matches_okf_filters(
     so ``status=stable`` matches notes with *absent* ``status`` (the spec
     default) and never a value outside the vocabulary, which matches its
     raw text instead (:func:`derive_status`); ``stale`` compares the derived staleness; ``trust_tier``
-    compares the derived tier. Filters compose with AND.
+    compares the derived tier. A null ``type`` matches an untyped note: one
+    whose :func:`derive_annotation` has no ``type``, the reading the OKF
+    stats count as ``untyped_count`` (OKF 0.3 §11.2: null, an empty string
+    and an empty list are absent). It never matches a reserved file (§3.1).
+    Filters compose with AND.
 
     Args:
         metadata: The note's frontmatter dict (may be empty).
         okf_filters: The OKF-dimension subset of a ``filters`` dict —
-            keys from :data:`OKF_FILTER_KEYS` only.
+            keys from :data:`OKF_FILTER_KEYS`, or ``type`` with a ``None``
+            value.
         path: The note's vault-relative path. A path that is not part of
             the bundle (:func:`is_bundle_member_path`) matches no OKF
             filter: the bundle the server presents does not hold it (#2451).
+            A reserved path never matches a null ``type``. Pass it whenever
+            it is known; without it neither check can run.
         now: The current instant for staleness, timezone-aware; defaults to
             the server's local now.
 
@@ -963,8 +969,13 @@ def matches_okf_filters(
         return False
     annotation = derive_annotation(metadata, now=now)
     for key, value in okf_filters.items():
-        if key == "stale":
-            if annotation["stale"] is not parse_stale_filter(value):
+        if key == "type" and value is None:
+            if "type" in annotation or (
+                path is not None and is_okf_reserved_file(path)
+            ):
+                return False
+        elif key == "stale":
+            if value is None or annotation["stale"] is not parse_stale_filter(value):
                 return False
         elif annotation.get(key) != value:
             return False
@@ -999,7 +1010,7 @@ class OkfAuditReport:
     sources and generated records are format observations and do not change
     ``conformant_notes``. Unavailable
     evidence means no assessment, not absent metadata. These findings cover
-    only discovered, non-excluded concepts; they certify neither complete
+    only discovered concepts; they certify neither complete
     traversal nor truth nor review applicability.
 
     Attributes:
@@ -1275,7 +1286,6 @@ def _audit_file(rel: str, raw: str, acc: _AuditCounters) -> None:
 def audit_bundle(
     source_dir: Path,
     *,
-    exclude_patterns: list[str] | None = None,
     detector: OkfDetector | None = None,
     example_cap: int = 20,
 ) -> OkfAuditReport:
@@ -1288,17 +1298,13 @@ def audit_bundle(
     generated) are withheld for such files, which count as
     ``evidence_unavailable`` instead. Read or parse failures also make their
     evidence assessment unavailable.
-    These observations cover discovered, non-excluded concept files, not a
-    complete inventory or an editorial-policy assessment. A path that is not
-    part of the bundle (a component starting with ``.``, OKF 0.3 §3.2 rule 4)
-    is never audited (#2451). The index's effective exclude patterns double as the audit
-    whitelist, so known-nonconforming zones (convention files, configured
-    excludes) are skipped via existing config.
+    These observations cover discovered bundle concepts, not a complete
+    inventory or an editorial-policy assessment. A path with a component
+    starting with ``.`` is not a bundle member and is never audited (OKF 0.3
+    §3.2 rule 4, #2451). Retrieval exclusions do not affect the audit.
 
     Args:
         source_dir: Root directory of the markdown vault.
-        exclude_patterns: Effective vault exclude patterns (audit
-            whitelist).
         detector: Optional detection probe for reporting mode/version
             state; ``None`` reports an inactive, mode-``"off"``-like state.
         example_cap: Maximum example paths kept per finding.
@@ -1310,7 +1316,6 @@ def audit_bundle(
     Raises:
         OSError: If the vault directory cannot be statted (#1625).
     """
-    from markdown_vault_mcp.utils import is_path_excluded
     from markdown_vault_mcp.utils.fs import iter_markdown_files
 
     state = (
@@ -1318,18 +1323,19 @@ def audit_bundle(
         if detector is not None
         else OkfState(mode="off", declared_version=None, active=False)
     )
-    excludes = list(exclude_patterns or [])
     acc = _AuditCounters(example_cap)
     paths = (
         sorted(
             p.relative_to(source_dir).as_posix()
-            for p in iter_markdown_files(source_dir, excludes)
+            for p in iter_markdown_files(
+                source_dir, include_directory=is_bundle_member_path
+            )
         )
         if is_directory(source_dir)
         else []
     )
     for rel in paths:
-        if is_path_excluded(rel, excludes) or not is_bundle_member_path(rel):
+        if not is_bundle_member_path(rel):
             continue
         raw = _read_capped(source_dir / rel, rel)
         if raw is not None:

@@ -206,8 +206,12 @@
           "description": "Comma-separated frontmatter fields required on every document; documents missing any are excluded from the index."
         },
         {
+          "name": "MARKDOWN_VAULT_MCP_INDEX_EXCLUDE",
+          "description": "Comma-separated glob patterns for files the index leaves out, e.g. .obsidian/**,.trash/**. Search, listings, embeddings and the link graph skip a matched file; tools given its exact path still read and write it, and OKF bundle membership never depends on it. Replaces EXCLUDE."
+        },
+        {
           "name": "MARKDOWN_VAULT_MCP_EXCLUDE",
-          "description": "Comma-separated glob patterns excluded from scanning, e.g. .obsidian/**,.trash/**."
+          "description": "Deprecated name of INDEX_EXCLUDE, still read. Setting it logs a deprecation warning; setting both to different patterns fails at startup."
         },
         {
           "name": "MARKDOWN_VAULT_MCP_TITLE_FIELD",
@@ -866,8 +870,12 @@
           "description": "Comma-separated frontmatter fields required on every document; documents missing any are excluded from the index."
         },
         {
+          "name": "MARKDOWN_VAULT_MCP_INDEX_EXCLUDE",
+          "description": "Comma-separated glob patterns for files the index leaves out, e.g. .obsidian/**,.trash/**. Search, listings, embeddings and the link graph skip a matched file; tools given its exact path still read and write it, and OKF bundle membership never depends on it. Replaces EXCLUDE."
+        },
+        {
           "name": "MARKDOWN_VAULT_MCP_EXCLUDE",
-          "description": "Comma-separated glob patterns excluded from scanning, e.g. .obsidian/**,.trash/**."
+          "description": "Deprecated name of INDEX_EXCLUDE, still read. Setting it logs a deprecation warning; setting both to different patterns fails at startup."
         },
         {
           "name": "MARKDOWN_VAULT_MCP_TITLE_FIELD",

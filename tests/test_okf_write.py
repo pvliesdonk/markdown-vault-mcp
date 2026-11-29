@@ -969,6 +969,21 @@ class TestOkfVerifyTrustAuth:
         assert entry["by"] == "human:peter"
         _assert_recent_utc_stamp(entry["at"])
 
+    async def test_reports_the_canonical_path(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: "peter")
+        monkeypatch.setattr(
+            "markdown_vault_mcp._subject.get_claims", lambda: {"sub": "peter"}
+        )
+        async with Client(make_server()) as client:
+            await wait_for_mcp_writer_drain(client)
+            result = await client.call_tool(
+                "okf_verify", {"path": "./guides//playbook.md"}
+            )
+            await wait_for_mcp_writer_drain(client)
+        assert _parse_tool_data(result)["path"] == "guides/playbook.md"
+
     @pytest.mark.usefixtures("trust_auth_env")
     @pytest.mark.parametrize("subject", ["user:alice", "urn:uuid:123", "team/alice"])
     async def test_written_subject_remains_recorded_on_read(

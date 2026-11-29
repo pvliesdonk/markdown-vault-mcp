@@ -71,7 +71,10 @@ from markdown_vault_mcp.config_sections._helpers import (
     parse_weight_map,
 )
 from markdown_vault_mcp.config_sections.embeddings import read_embed_context
-from markdown_vault_mcp.config_sections.indexing import store_default_search
+from markdown_vault_mcp.config_sections.indexing import (
+    read_exclude,
+    store_default_search,
+)
 from markdown_vault_mcp.config_sections.server import ServerConfig
 
 _ENV_PREFIX = "MARKDOWN_VAULT_MCP"
@@ -342,15 +345,30 @@ class ProjectConfig:
             "wizard": {"group": "Indexing"},
         },
     )
+    index_exclude: Sequence[str] | None = field(
+        default=None,
+        metadata={
+            "help": (
+                "Comma-separated glob patterns for files the index leaves "
+                "out, e.g. .obsidian/**,.trash/**. Search, listings, "
+                "embeddings and the link graph skip a matched file; tools "
+                "given its exact path still read and write it, and OKF bundle "
+                "membership never depends on it. Replaces EXCLUDE."
+            ),
+            "tags": ("indexing",),
+            "wizard": {"group": "Indexing"},
+        },
+    )
     exclude: Sequence[str] | None = field(
         default=None,
         metadata={
             "help": (
-                "Comma-separated glob patterns excluded from scanning, e.g. "
-                ".obsidian/**,.trash/**."
+                "Deprecated name of INDEX_EXCLUDE, still read. Setting it logs "
+                "a deprecation warning; setting both to different patterns "
+                "fails at startup."
             ),
             "tags": ("indexing",),
-            "wizard": {"group": "Indexing"},
+            "wizard": {"control": "none", "group": "Indexing"},
         },
     )
     title_field: str = field(
@@ -1166,7 +1184,7 @@ class ProjectConfig:
             ),
             indexed_frontmatter_fields=self.indexed_fields,
             required_frontmatter=self.required_fields,
-            exclude_patterns=self.exclude,
+            exclude_patterns=self.index_exclude or self.exclude,
             title_field=self.title_field,
             searchable_frontmatter=self.searchable_fields,
         )
@@ -1252,6 +1270,24 @@ class ProjectConfig:
             okf_verify=self.okf_verify,
             service_subjects=self.service_subjects,
         )
+
+    def _check_exclude_alias(self) -> None:
+        """Refuse ``INDEX_EXCLUDE`` and its deprecated alias set apart (#2607).
+
+        Empty counts as unset, so only two non-empty pattern lists that
+        differ conflict; the same patterns under both names are accepted.
+
+        Raises:
+            ConfigurationError: If ``index_exclude`` and ``exclude`` are both
+                non-empty and differ.
+        """
+        if self.index_exclude and self.exclude and self.index_exclude != self.exclude:
+            raise ConfigurationError(
+                "MARKDOWN_VAULT_MCP_INDEX_EXCLUDE and its deprecated name "
+                "MARKDOWN_VAULT_MCP_EXCLUDE are both set, to different "
+                f"patterns ({','.join(self.index_exclude)!r} and "
+                f"{','.join(self.exclude)!r}); set only INDEX_EXCLUDE"
+            )
 
     def _check_embedding_store(self) -> None:
         """Check the embedding store and search settings; resolve an unset search mode."""
@@ -1359,6 +1395,7 @@ class ProjectConfig:
         sequence_fields = (
             "indexed_fields",
             "required_fields",
+            "index_exclude",
             "exclude",
             "searchable_fields",
             "attachment_extensions",
@@ -1374,6 +1411,7 @@ class ProjectConfig:
                 )
             if not isinstance(value, tuple):
                 object.__setattr__(self, name, tuple(value))
+        self._check_exclude_alias()
         object.__setattr__(
             self, "templates_folder", normalize_templates_folder(self.templates_folder)
         )
@@ -1444,7 +1482,8 @@ class ProjectConfig:
             ),
             indexed_fields=(_indexed := opt_list(env(_ENV_PREFIX, "INDEXED_FIELDS"))),
             required_fields=opt_list(env(_ENV_PREFIX, "REQUIRED_FIELDS")),
-            exclude=opt_list(env(_ENV_PREFIX, "EXCLUDE")),
+            index_exclude=opt_list(env(_ENV_PREFIX, "INDEX_EXCLUDE")),
+            exclude=read_exclude(env(_ENV_PREFIX, "EXCLUDE")),
             title_field=(env(_ENV_PREFIX, "TITLE_FIELD") or "").strip() or "title",
             searchable_fields=resolve_searchable_fields(
                 env(_ENV_PREFIX, "SEARCHABLE_FIELDS"), _indexed

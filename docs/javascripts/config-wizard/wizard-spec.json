@@ -633,11 +633,11 @@
       "advancedGroup": "Indexing"
     },
     {
-      "id": "exclude",
-      "label": "Exclude",
+      "id": "index_exclude",
+      "label": "Index Exclude",
       "type": "text",
-      "var": "MARKDOWN_VAULT_MCP_EXCLUDE",
-      "help": "Comma-separated glob patterns excluded from scanning, e.g. .obsidian/**,.trash/**.",
+      "var": "MARKDOWN_VAULT_MCP_INDEX_EXCLUDE",
+      "help": "Comma-separated glob patterns for files the index leaves out, e.g. .obsidian/**,.trash/**. Search, listings, embeddings and the link graph skip a matched file; tools given its exact path still read and write it, and OKF bundle membership never depends on it. Replaces EXCLUDE.",
       "advancedGroup": "Indexing"
     },
     {

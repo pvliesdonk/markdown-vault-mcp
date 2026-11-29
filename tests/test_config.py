@@ -1591,6 +1591,7 @@ class TestIndexingConfigFromEnv:
             "EMBEDDINGS_PATH",
             "INDEXED_FIELDS",
             "REQUIRED_FIELDS",
+            "INDEX_EXCLUDE",
             "EXCLUDE",
         ):
             monkeypatch.delenv(f"MARKDOWN_VAULT_MCP_{k}", raising=False)
@@ -1605,7 +1606,7 @@ class TestIndexingConfigFromEnv:
 
     def test_list_fields_parsed(self, monkeypatch):
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEXED_FIELDS", "a, b, c")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_EXCLUDE", ".obsidian/**")
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEX_EXCLUDE", ".obsidian/**")
         cfg = ProjectConfig.from_env().indexing
         assert cfg.indexed_frontmatter_fields == ("a", "b", "c")
         assert cfg.exclude_patterns == (".obsidian/**",)

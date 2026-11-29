@@ -1,0 +1,301 @@
+"""One canonical spelling per client path, and no ``..`` segments (#2605)."""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+from typing import TYPE_CHECKING, Any
+from unittest.mock import MagicMock
+
+import pytest
+from fastmcp.exceptions import ToolError
+
+from markdown_vault_mcp._path_policy import (
+    PathPolicy,
+    canonical_vault_path,
+    is_canonical_vault_path,
+)
+from markdown_vault_mcp._transfer_sink import VaultTransferSink
+from markdown_vault_mcp.config import ProjectConfig
+from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
+from markdown_vault_mcp.exceptions import InvalidRequestError
+from markdown_vault_mcp.facets.summarize import SummarizeFacet
+from markdown_vault_mcp.managers.text_replace import ReplaceRequest
+from markdown_vault_mcp.vault import Vault
+from tests.conftest import wait_for_writer_drain
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from pathlib import Path
+
+
+# --- the canonical spelling ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "canonical"),
+    [
+        ("a.md", "a.md"),
+        ("./a//b.md", "a/b.md"),
+        ("a/./b.md", "a/b.md"),
+        ("sub//deep///n.md", "sub/deep/n.md"),
+        ("sub/", "sub/"),
+        ("sub/.", "sub/"),
+        ("a.md/.", "a.md/"),
+        (".", ""),
+        ("./", ""),
+        ("", ""),
+        ("/a.md", "/a.md"),
+        ("//a.md", "/a.md"),
+        ("..foo/b...md", "..foo/b...md"),
+        ("a\\b.md", "a\\b.md"),
+    ],
+)
+def test_canonical_spelling(raw: str, canonical: str) -> None:
+    assert canonical_vault_path(raw) == canonical
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["sub/../z.md", "../x.md", "..", "a/..", "./a/../b", "sub\\..", "a\\..\\b.md"],
+)
+def test_parent_segment_is_refused(raw: str) -> None:
+    with pytest.raises(InvalidRequestError) as exc:
+        canonical_vault_path(raw)
+    message = str(exc.value)
+    assert repr(raw) in message
+    assert "vault-relative" in message
+
+
+def test_policy_admits_the_canonical_spelling() -> None:
+    policy = PathPolicy()
+    assert policy.admit_read("./a//b.md") == "a/b.md"
+    assert policy.admit_write("./a//b.md") == "a/b.md"
+    with pytest.raises(InvalidRequestError):
+        policy.admit_read("sub/../z.md")
+    with pytest.raises(InvalidRequestError):
+        policy.admit_write("sub/../z.md")
+
+
+# --- the vault routes --------------------------------------------------------
+
+
+@pytest.fixture
+def vault(tmp_path: Path) -> Iterator[Vault]:
+    root = tmp_path / "vault"
+    (root / "sub" / "deep").mkdir(parents=True)
+    (root / "note.md").write_text("# Note\n\nbody\n", encoding="utf-8")
+    (root / "sub" / "a.md").write_text("# A\n\nsee [[note]]\n", encoding="utf-8")
+    col = Vault(
+        source_dir=root,
+        settings=VaultSettings(read_only=False, attachment_extensions=["png"]),
+    )
+    try:
+        col.index.build_index()
+        yield col
+    finally:
+        col.close()
+
+
+def _listed(vault: Vault) -> list[str]:
+    return sorted(doc.path for doc in vault.reader.list_documents())
+
+
+@pytest.mark.parametrize(
+    ("spelling", "canonical"), [("./z.md", "z.md"), ("sub//./z.md", "sub/z.md")]
+)
+def test_write_indexes_one_canonical_row(
+    vault: Vault, spelling: str, canonical: str
+) -> None:
+    result = vault.writer.write(spelling, "# Z\n")
+    wait_for_writer_drain(vault)
+    assert result.path == canonical
+    vault.index.reindex()
+    assert _listed(vault).count(canonical) == 1
+    assert spelling not in _listed(vault)
+
+
+def test_dot_dot_write_is_refused_and_writes_nothing(vault: Vault) -> None:
+    with pytest.raises(InvalidRequestError, match=r"'sub/\.\./z\.md'"):
+        vault.writer.write("sub/../z.md", "# Z\n")
+    assert not (vault.source_dir / "z.md").exists()
+    vault.index.reindex()
+    assert "z.md" not in _listed(vault)
+
+
+def test_read_reports_the_canonical_path(vault: Vault) -> None:
+    note = vault.reader.read("./sub//a.md")
+    assert note is not None
+    assert note.path == "sub/a.md"
+
+
+_DOT_DOT: dict[str, Callable[[Vault], Any]] = {
+    "write": lambda v: v.writer.write("sub/../z.md", "# Z\n"),
+    "edit": lambda v: v.writer.edit("sub/../note.md", "body", "text"),
+    "append": lambda v: v.writer.append("sub/../note.md", "more"),
+    "delete": lambda v: v.writer.delete("sub/../note.md"),
+    "rename source": lambda v: v.writer.rename("sub/../note.md", "n.md"),
+    "rename target": lambda v: v.writer.rename("note.md", "sub/../n.md"),
+    "move_folder source": lambda v: v.writer.move_folder("sub/deep/..", "x"),
+    "move_folder target": lambda v: v.writer.move_folder("sub", "x/../y"),
+    "write_attachment": lambda v: v.writer.write_attachment("sub/../p.png", b"x"),
+    "replace paths": lambda v: v.writer.preview_replace(
+        ReplaceRequest(pattern="body", paths=("sub/../note.md",))
+    ),
+    "replace folders": lambda v: v.writer.apply_replace(
+        ReplaceRequest(pattern="body", folders=("sub/..",)), "plan"
+    ),
+    "okf log repair": lambda v: v.writer.okf_preview_log_repair("sub/../log.md"),
+    "okf apply log repair": lambda v: v.writer.okf_apply_log_repair(
+        "sub/../log.md", etag="x"
+    ),
+    "okf index": lambda v: v.writer.okf_generate_index(folder="sub/.."),
+    "okf seed log": lambda v: v.writer.okf_seed_log(folder="sub/.."),
+    "okf index, backslash": lambda v: v.writer.okf_generate_index(folder="sub\\.."),
+    "okf convert links": lambda v: v.writer.okf_convert_links(folder="sub/.."),
+    "read": lambda v: v.reader.read("sub/../note.md"),
+    "read_etag": lambda v: v.reader.read_etag("sub/../note.md"),
+    "read_revision": lambda v: v.reader.read_revision("sub/../note.md", "HEAD"),
+    "metadata": lambda v: v.reader.get_metadata("sub/../note.md"),
+    "citations": lambda v: v.reader.inspect_citations("sub/../note.md"),
+    "toc": lambda v: v.reader.get_toc("sub/../note.md"),
+    "similar": lambda v: v.reader.get_similar("sub/../note.md"),
+    "context": lambda v: v.reader.get_context("sub/../note.md"),
+    "history": lambda v: v.reader.get_history("sub/../note.md"),
+    "diff": lambda v: v.reader.get_diff("sub/../note.md"),
+    "attachment_size": lambda v: v.reader.attachment_size("sub/../p.png"),
+    "read_attachment": lambda v: v.reader.read_attachment("sub/../p.png"),
+    "attachment bytes": lambda v: v.reader.read_attachment_bytes("sub/../p.png"),
+    "backlinks": lambda v: v.graph.get_backlinks("sub/../note.md"),
+    "outlinks": lambda v: v.graph.get_outlinks("sub/../note.md"),
+    "connection source": lambda v: v.graph.get_connection_path(
+        "sub/../note.md", "note.md"
+    ),
+    "connection target": lambda v: v.graph.get_connection_path(
+        "note.md", "sub/../note.md"
+    ),
+    "neighborhood": lambda v: v.graph.get_neighborhood("sub/../note.md"),
+    "fetch validation (note)": lambda v: v._validate_path("sub/../note.md"),
+    "fetch validation (attachment)": lambda v: v._validate_attachment_path(
+        "sub/../p.png"
+    ),
+}
+
+
+@pytest.mark.parametrize("call", _DOT_DOT.values(), ids=_DOT_DOT.keys())
+def test_dot_dot_is_refused_on_every_route(
+    vault: Vault, call: Callable[[Vault], Any]
+) -> None:
+    with pytest.raises(InvalidRequestError, match="plain vault-relative path"):
+        call(vault)
+
+
+def test_history_without_a_path_is_still_whole_vault(vault: Vault) -> None:
+    assert vault.reader.get_history(None) == []
+
+
+def test_summarize_refuses_dot_dot() -> None:
+    manager = MagicMock()
+    facet = SummarizeFacet(summarize_mgr=manager, require_built=lambda: None)
+    with pytest.raises(InvalidRequestError, match="plain vault-relative path"):
+        facet.summarize(["note.md", "sub/../a.md"])
+    manager.summarize.assert_not_called()
+
+
+def test_summarize_passes_canonical_paths() -> None:
+    manager = MagicMock()
+    facet = SummarizeFacet(summarize_mgr=manager, require_built=lambda: None)
+    facet.summarize(["./sub//a.md"])
+    assert manager.summarize.call_args.args[0] == ["sub/a.md"]
+
+
+# --- transfer links ------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def _rejected(match: str) -> Iterator[None]:
+    with pytest.raises(ToolError, match=match) as exc:
+        yield
+    assert exc.value.log_level == logging.INFO
+
+
+@pytest.fixture
+def sink(vault: Vault) -> VaultTransferSink:
+    config = ProjectConfig(
+        source_dir=vault.source_dir, read_only=False, attachment_extensions=("png",)
+    )
+    return VaultTransferSink(config, vault_provider=lambda: vault)
+
+
+@pytest.mark.parametrize("kind", ["download", "upload"])
+async def test_transfer_link_refuses_dot_dot(
+    sink: VaultTransferSink, kind: str
+) -> None:
+    with _rejected("plain vault-relative path"):
+        await sink.validate("sub/../note.md", kind)
+
+
+async def test_transfer_link_handle_is_canonical(sink: VaultTransferSink) -> None:
+    assert await sink.validate("./sub//a.md", "download") == "sub/a.md"
+    assert await sink.validate("./new//up.md", "upload") == "new/up.md"
+
+
+@pytest.fixture
+def bundle_sink(vault: Vault) -> VaultTransferSink:
+    config = ProjectConfig(source_dir=vault.source_dir, okf_mode="on")
+    return VaultTransferSink(config, vault_provider=lambda: vault)
+
+
+async def test_transfer_bundle_scope_refuses_dot_dot(
+    bundle_sink: VaultTransferSink,
+) -> None:
+    with _rejected("plain vault-relative path"):
+        await bundle_sink.validate("okf-bundle:sub/..", "download")
+
+
+async def test_transfer_bundle_scope_is_canonical(
+    bundle_sink: VaultTransferSink,
+) -> None:
+    assert await bundle_sink.validate("okf-bundle:./sub/.", "download") == (
+        "okf-bundle:sub"
+    )
+    assert await bundle_sink.validate("okf-bundle:.", "download") == "okf-bundle"
+
+
+# --- rows an earlier release stored under a `..` spelling ---------------------
+
+
+def test_reindex_drops_a_legacy_dot_dot_row(
+    vault: Vault, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The manager route is how an earlier release indexed a client's spelling.
+    vault._doc_mgr.write("sub/../z.md", "# Z\n\nsee [[note]]\n")
+    wait_for_writer_drain(vault)
+    assert "sub/../z.md" in _listed(vault)
+    with caplog.at_level(logging.INFO):
+        vault.index.reindex()
+    assert _listed(vault) == ["note.md", "sub/a.md", "z.md"]
+    backlinks = {link.source_path for link in vault.graph.get_backlinks("note.md")}
+    assert backlinks == {"sub/a.md", "z.md"}
+    purged = [
+        r for r in caplog.records if r.msg == "reindex_purged_non_canonical count=%d"
+    ]
+    assert [r.args for r in purged] == [(1,)]
+    vault.index.reindex()
+    assert _listed(vault) == ["note.md", "sub/a.md", "z.md"]
+
+
+@pytest.mark.parametrize(
+    ("path", "canonical"),
+    [
+        ("z.md", True),
+        ("a/b.md", True),
+        ("a\\..\\b.md", True),
+        ("sub/../z.md", False),
+        ("./z.md", False),
+        ("a//b.md", False),
+        ("a/./b.md", False),
+    ],
+)
+def test_is_canonical_vault_path(path: str, canonical: bool) -> None:
+    assert is_canonical_vault_path(path) is canonical

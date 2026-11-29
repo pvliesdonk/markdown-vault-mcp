@@ -236,6 +236,28 @@ Vault(
   the index entirely and will not be searchable. At scan completion, the
   number of skipped documents is logged at `INFO` level.
 
+### Index exclusion (#2607)
+
+`MARKDOWN_VAULT_MCP_INDEX_EXCLUDE` (library: `VaultSettings.exclude_patterns`)
+is retrieval policy. A path one of its glob patterns matches is left out of
+what the index admits: search, listings, embeddings and the link graph. It is
+not access control: a tool given the exact path still reads and writes the
+file. OKF bundle membership never depends on it (OKF north star, "Local
+exclusion is not OKF"). Two places still lean on the patterns as built: the OKF conformance audit
+skips matched files (#2488), and `create_from_template` lists no template
+under a matched folder (#2608). Keeping dot paths away from clients by every
+route is #2602, not this setting.
+
+The account holder chose the name on
+[#1610](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1610)
+(29 November 2026): "Index". `MARKDOWN_VAULT_MCP_EXCLUDE`, the earlier name,
+stays a deprecated alias. Setting it logs `exclude_env_deprecated` once per
+process. Setting both names to different non-empty pattern lists fails at
+startup with a `ConfigurationError` naming both; the same patterns under both
+names are accepted, and a blank value counts as unset. The library names keep
+theirs: `IndexingConfig.exclude_patterns`, `VaultSettings.exclude_patterns`,
+`Vault.exclude_patterns` and the `config://vault` key `exclude_patterns`.
+
 ### Frontmatter Filtering
 
 Hybrid approach:
@@ -262,7 +284,7 @@ The `filters` parameter on `search()` generates
 `document_id IN (SELECT ... FROM document_tags WHERE ...)` subqueries. This
 gives O(1) indexed lookup without `json_extract()` performance problems.
 
-**Filter semantics**: `filters` is `dict[str, str]`. Each key-value pair is
+**Filter semantics**: `filters` maps keys to strings. On an active OKF bundle, `type: null` selects the untyped notes `okf_stats` counts as `untyped_count`: indexed bundle members, never reserved files, whose `type` is absent, null, empty or not a non-empty string. It is evaluated after admission and does not change indexed rows. Each key-value pair is
 ANDed. Example: `filters={"cluster": "fiction", "genre": "horror"}` returns
 documents tagged with both `cluster=fiction` AND `genre=horror`. Multi-valued
 OR queries within a single key are not supported in Phase 1; use multiple
@@ -793,6 +815,12 @@ for built-in names, or pass a custom instance.
   `skip_reasons` map and exposed through `get_index_status`'s `skipped_files`
   field, so a dropped note is discoverable via the MCP API rather than only
   the container logs (#775).
+  Dirty-path refreshes also record their existing successful skip outcomes
+  (missing frontmatter and YAML parse errors), and clear the path's skip
+  after repair, deletion, rename/move or exclusion (#1606). Each update
+  preserves unrelated tracker entries and scan carries; ordinary live
+  refreshes leave indexed hashes unchanged. Decode, validation, I/O and
+  unexpected failures keep their existing dirty-job retry behavior.
 
 **Trigger model**: boot reconciliation reindex (submitted by the server
 lifespan behind the initial build job, #665) + explicit `reindex` tool call
@@ -818,8 +846,23 @@ asks that record rather than walking the source.
 tracker's `skip_reasons` registry, which stays authoritative for
 `get_index_status.skipped_files`; the two are kept in lockstep by the three
 skip-recording pipelines (`build_index`, `reindex`/`_parse_changed_notes`,
-`process_dirty_paths`) through the shared `IndexManager._tombstone_skip`
-helper, and by `IndexManager._sync_tombstones`, which garbage-collects
+`process_dirty_paths`). Dirty refreshes persist their per-path registry
+update after the FTS mutation succeeds, before reporting that path refreshed.
+Dirty-refresh skip-status entries use the same path as the FTS row: the
+scanner's relative POSIX spelling. Client paths reach the writer already
+canonical (`./` and empty segments collapsed, `..` refused; #2605), so the
+exclude patterns match the canonical path whatever spelling the caller used.
+Missing-frontmatter skips retain the parsed bytes' hash;
+dirty YAML failures use an empty tracker hash to force a scan retry, because
+a later hash could describe repaired bytes. Partial registry writes refuse
+unreadable, malformed or unsupported-version state rather than replace it;
+status reads remain best effort. One strict membership snapshot per dirty
+batch avoids reading the full state for each ordinary successful path. When
+that snapshot cannot be read, the batch logs `skip_status_read_failed` at
+WARNING, still refreshes FTS, and leaves the registry untouched: skip status
+then lags the tombstones until the next full scan rewrites the state file.
+Status bookkeeping never stops indexing.
+`IndexManager._sync_tombstones` garbage-collects
 tombstones whose path left the registry (a skipped file deleted from disk
 leaves the registry silently — it was never indexed — so its tombstone is
 dropped after each `update_state`).
@@ -2173,8 +2216,8 @@ the spec itself says, dated and sourced, in
   declared version, `type` histogram + untyped count, status/trust
   breakdowns, stale count — aggregated from the same `documents` rows
   `stats` already reads, minus the reserved files, which are counted
-  apart as `reserved_count` so the histograms cover the same note
-  population `okf_validate` audits). Its `write_configured` reports the
+  apart as `reserved_count`; retrieval-excluded files are absent from
+  these counts but included in `okf_validate`). Its `write_configured` reports the
   vault's configured `OKF_WRITE` flag and `write_effective` is true only
   when that flag is enabled, the server's own OKF actions are on (any mode
   but `off`, #2487), and the vault is not read-only. The section remains absent when OKF is inactive.
@@ -2221,8 +2264,8 @@ the spec itself says, dated and sourced, in
   (``okf.audit_bundle``) is pure disk I/O on the detection-probe pattern:
   index-independent, existing checks capped at the probe's read limit
   (content beyond the cap goes unexamined),
-  usable pre-index and pre-declaration. The vault's *effective* exclude
-  patterns double as the audit whitelist. Findings carry a count plus up
+  usable pre-index and pre-declaration. Retrieval exclusions do not affect
+  the audit. Findings carry a count plus up
   to 20 example paths and come in three severities — conformance, by
   OKF 0.3 §11.1 (frontmatter in any ``.md`` file, reserved ones included,
   that does not parse as a mapping; a block on a folder ``index.md`` or on
@@ -2242,9 +2285,10 @@ the spec itself says, dated and sourced, in
   Additional evidence findings distinguish missing expiry (informational),
   malformed expiry/reviews (format observations), and evidence unavailable
   due to reading/parsing failures or overflow detected by one-character
-  lookahead. These leave `conformant_notes` unchanged and cover only discovered,
-  non-excluded concepts, not complete traversal or editorial-policy compliance.
-  Existing capped conformance checks and discovery rules are unchanged.
+  lookahead. These leave `conformant_notes` unchanged and cover only
+  discovered concepts regardless of retrieval exclusions, not complete
+  traversal or editorial-policy compliance.
+  Existing capped conformance checks remain unchanged.
   The provenance findings count parsed non-reserved notes once per field,
   leaving ``conformant_notes`` unchanged. The report's new fields are all
   defaulted and appended after ``index_frontmatter``: the provenance fields
@@ -2322,10 +2366,59 @@ the spec itself says, dated and sourced, in
   because the spec is pre-1.0 with one breaking rename behind it — a
   future revision should be a table edit.
 
+### Client path admission
+
+Every vault path a client supplies is admitted once, at the client boundary,
+before any route uses it (#2605). `_path_policy.PathPolicy` is built once by
+the `Vault` and handed to the reader, writer, graph and summarize facets,
+which call `admit_read(path)` or `admit_write(path)` first on every path
+argument: note and attachment paths, both ends of `rename` and `move_folder`,
+the `get_toc` and `get_history` folder forms, `replace_text`'s paths and
+folders, and the folder of the OKF index, log and link-conversion tools.
+`Vault._validate_path` and `_validate_attachment_path` (the `fetch` tool) and
+the transfer sink's link validation admit the same way. Server upkeep (the
+OKF convention maintainer, migrations) calls the managers directly and is not
+subject to it.
+
+Both methods return the path's canonical spelling, and that spelling is the
+path's identity from then on: the write result, the index row, the embeddings
+and the change tracker all carry it, so one note never gets a second row
+under another spelling. Canonicalisation only rewrites what resolves the same
+whatever the segments are: `.` segments, repeated slashes and a leading `./`
+are dropped (`./notes//a.md` is `notes/a.md`). A leading `/` and a trailing
+`/` are kept for the containment and suffix checks below, and `.` alone
+becomes `""`. The rewrite treats a backslash as an ordinary file-name
+character.
+
+A `..` segment is refused with `InvalidRequestError`, naming the path and
+asking for the plain vault-relative path, even when the path would resolve
+inside the vault. Collapsing `..` lexically disagrees with POSIX resolution
+when the segment before it is a symbolic link (`link/../z.md` resolves
+against the link target's parent), so no rewrite of `..` is safe. The refusal
+also splits on backslashes, because the OKF folder tools fold `\` to `/`
+after admission (`normalize_folder`) and would otherwise turn `sub\..` back
+into `sub/..`. Writing `z.md` as `z.md` is unchanged.
+
+Folder arguments that only filter a listing or search (`list_documents`,
+`search`, `get_recent`, `get_similar`, `get_broken_links`) are compared
+against the stored folder column, not resolved, and are not admitted. The
+conventions resolver (`get_conventions`) resolves its folder with
+`Path.resolve()` and creates no identity, so it is not admitted either.
+An earlier release indexed a client's write under the spelling it was sent
+in, so `sub/../z.md` kept a row beside the scan's `z.md`. Such a row never
+enters tracker state, so change detection never reports it deleted.
+`reindex()`, and with it the boot reconciliation pass, therefore drops every
+row whose path has an empty, `.` or `..` segment
+(`_path_policy.is_canonical_vault_path`), with its vectors, and logs
+`reindex_purged_non_canonical count=%d`; the canonical row is the one left.
+A full `build_index()` already drops every row its scan does not rewrite. No
+`INDEX_SEMANTICS_VERSION` bump: the pass removes rows on every reindex rather
+than changing how a row is derived from a note's bytes.
+
 ### Security: Path Traversal Protection
 
-All public **write** methods accepting a `path` parameter call
-`Vault._validate_path()` before any disk I/O. This method:
+After admission, all public **write** methods accepting a `path` parameter
+validate it before any disk I/O. The validation:
 
 1. Refuses a path holding a NUL byte (`utils.reject_nul`), which
    `Path.resolve()` would otherwise reject with a plain `ValueError` that
@@ -5959,6 +6052,10 @@ class ChangeTracker:
                          skipped: dict[str, str] | None = None,
                          skip_reasons: dict[str, dict[str, str]] | None = None) -> None: ...
     def skip_reasons(self) -> dict[str, dict[str, str]]: ...
+    def update_skip(self, path: str, *, content_hash: str | None = None,
+                    reason: dict[str, str] | None = None,
+                    known_skips: set[str] | None = None) -> None: ...
+    def skipped_paths(self) -> set[str]: ...
     def reset(self) -> None: ...
 ```
 
@@ -6669,7 +6766,8 @@ For MCP server deployment:
 | `MARKDOWN_VAULT_MCP_EMBED_INPUT` | What reaches the embedding provider: `body`, `context` (title and heading) or `context+fields` (also the searchable-field values) | derived from `EMBED_CONTEXT` and `SEARCHABLE_FIELDS` |
 | `MARKDOWN_VAULT_MCP_EMBED_CONTEXT` | Deprecated alias: with `EMBED_INPUT` unset, `true` means `context+fields`; beside `EMBED_INPUT`, `true` only refuses `body` | unset |
 | `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` | Comma-separated required frontmatter fields | none |
-| `MARKDOWN_VAULT_MCP_EXCLUDE` | Comma-separated glob patterns to exclude | none |
+| `MARKDOWN_VAULT_MCP_INDEX_EXCLUDE` | Comma-separated glob patterns for files the index leaves out (search, listings, embeddings, link graph); exact-path tools still reach them | none |
+| `MARKDOWN_VAULT_MCP_EXCLUDE` | Deprecated alias of `INDEX_EXCLUDE`: logs a deprecation once; set to different patterns beside `INDEX_EXCLUDE` it fails at startup | unset |
 | `MARKDOWN_VAULT_MCP_TEMPLATES_FOLDER` | Relative folder path for note templates used by `create_from_template` | `_templates` |
 | `MARKDOWN_VAULT_MCP_PROMPTS_FOLDER` | Path to a directory of user-defined `.md` prompt files; each file becomes an MCP prompt (user prompts override built-ins by name) | disabled |
 | `MARKDOWN_VAULT_MCP_GIT_REPO_URL` | HTTPS URL for managed git mode (clone + remote validation) | disabled |
@@ -6712,7 +6810,7 @@ For MCP server deployment:
 ```bash
 MARKDOWN_VAULT_MCP_SOURCE_DIR=/home/user/Obsidian
 MARKDOWN_VAULT_MCP_READ_ONLY=true
-MARKDOWN_VAULT_MCP_EXCLUDE=.obsidian/**,.trash/**
+MARKDOWN_VAULT_MCP_INDEX_EXCLUDE=.obsidian/**,.trash/**
 MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER=ollama
 ```
 
@@ -6728,7 +6826,7 @@ MARKDOWN_VAULT_MCP_INDEXED_FIELDS=cluster,topics
 ```bash
 MARKDOWN_VAULT_MCP_SOURCE_DIR=/data/vault
 MARKDOWN_VAULT_MCP_READ_ONLY=false
-MARKDOWN_VAULT_MCP_EXCLUDE=.obsidian/**,.trash/**,_templates/**
+MARKDOWN_VAULT_MCP_INDEX_EXCLUDE=.obsidian/**,.trash/**,_templates/**
 MARKDOWN_VAULT_MCP_GIT_REPO_URL=https://github.com/acme/vault.git
 MARKDOWN_VAULT_MCP_GIT_USERNAME=x-access-token
 MARKDOWN_VAULT_MCP_GIT_TOKEN=ghp_xxx

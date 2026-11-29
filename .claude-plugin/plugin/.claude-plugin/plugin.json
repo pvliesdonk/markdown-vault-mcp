@@ -31,8 +31,8 @@
     },
     "exclude_patterns": {
       "type": "string",
-      "title": "Exclude patterns",
-      "description": "Comma-separated glob patterns excluded from scanning, e.g. .obsidian/**,.trash/**.",
+      "title": "Index exclude patterns",
+      "description": "Comma-separated glob patterns for files the index leaves out, e.g. .obsidian/**,.trash/**. Search, listings, embeddings and the link graph skip a matched file; tools given its exact path still read and write it, and OKF bundle membership never depends on it. Replaces EXCLUDE.",
       "required": false,
       "default": ".obsidian/**,.trash/**,.git/**"
     },
