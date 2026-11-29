@@ -227,6 +227,9 @@ class VaultSettings:
             listings after writes, deletes, renames and folder moves.
         okf_maintain_log: Grant the server's upkeep of a folder's ``log.md``
             after writes and edits.
+        okf_generated_indexes: Folder patterns whose ``index.md`` the index
+            grant may regenerate (``.`` the root, ``*`` one folder name,
+            ``**`` any depth); ``None`` designates nothing.
     """
 
     index_path: Path | None = None
@@ -271,6 +274,7 @@ class VaultSettings:
     okf_write: bool = False
     okf_maintain_index: bool = False
     okf_maintain_log: bool = False
+    okf_generated_indexes: Sequence[str] | None = None
     owns_index_files: bool = True
 
     @classmethod
@@ -369,6 +373,7 @@ class VaultSettings:
             okf_write=config.content.okf_write,
             okf_maintain_index=config.content.okf_maintain_index,
             okf_maintain_log=config.content.okf_maintain_log,
+            okf_generated_indexes=config.content.okf_generated_indexes,
         )
 
     def effective_indexed_fields(self) -> list[str]:

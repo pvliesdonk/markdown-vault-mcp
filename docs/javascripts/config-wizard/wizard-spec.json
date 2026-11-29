@@ -701,7 +701,7 @@
       "label": "Okf Maintain Index",
       "type": "bool",
       "var": "MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX",
-      "help": "OKF (Open Knowledge Format) index upkeep. When true, the server keeps folder index.md listings current after the writes, deletes, renames and folder moves made through it, whatever the root index.md declares. Regenerating the root index.md keeps its frontmatter, the OKF version declaration included. Requires OKF_MODE to be auto or on (a true value with OKF_MODE=off is a config error). Off by default.",
+      "help": "OKF (Open Knowledge Format) index upkeep. When true, the server keeps the folder index.md listings that OKF_GENERATED_INDEXES designates current after the writes, deletes, renames and folder moves made through it, whatever the root index.md declares; it leaves every other index.md as it is. Regenerating the root index.md keeps its frontmatter, the OKF version declaration included. Requires OKF_MODE to be auto or on (a true value with OKF_MODE=off is a config error). Off by default.",
       "advancedGroup": "Content"
     },
     {
@@ -709,7 +709,15 @@
       "label": "Okf Maintain Log",
       "type": "bool",
       "var": "MARKDOWN_VAULT_MCP_OKF_MAINTAIN_LOG",
-      "help": "OKF (Open Knowledge Format) log upkeep. When true, the server appends a dated entry to a folder's log.md after each write or edit made through it to a note in that folder, whatever the root index.md declares. Requires OKF_MODE to be auto or on (a true value with OKF_MODE=off is a config error). Off by default.",
+      "help": "OKF (Open Knowledge Format) log upkeep. When true, the server appends a dated entry to a folder's log.md after each write or edit made through it to a note in that folder, whatever the root index.md declares, in every folder: OKF_GENERATED_INDEXES does not limit it. Requires OKF_MODE to be auto or on (a true value with OKF_MODE=off is a config error). Off by default.",
+      "advancedGroup": "Content"
+    },
+    {
+      "id": "okf_generated_indexes",
+      "label": "Okf Generated Indexes",
+      "type": "text",
+      "var": "MARKDOWN_VAULT_MCP_OKF_GENERATED_INDEXES",
+      "help": "Comma-separated vault-relative folders whose index.md OKF_MAINTAIN_INDEX may regenerate as generated output; every other index.md is left as it is. Use . for the vault root; * matches one folder name and ** any depth, so .,* designates the root and its top-level folders, and .,** every folder. A pattern matches whole folder names, so docs designates docs but not docs/a. Without a value nothing is designated, and OKF_MAINTAIN_INDEX alone regenerates no listing. It does not limit an explicit call to the OKF index generation tool.",
       "advancedGroup": "Content"
     },
     {

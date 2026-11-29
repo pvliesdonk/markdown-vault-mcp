@@ -29,6 +29,11 @@ class ContentConfig:
     listings and of ``log.md``. Each is off by default and none implies
     another (OKF north star, #2380).
 
+    ``okf_generated_indexes`` designates the folders whose ``index.md`` the
+    index grant may regenerate, as vault-relative segment globs (``.`` the
+    root, ``*`` one folder name, ``**`` any depth). ``None`` designates
+    nothing: granting upkeep designates nothing by itself (OKF north star).
+
     ``okf_verify`` governs how the ``okf_verify`` tool attests a human review
     (the tool is listed on a writable vault whenever ``okf_mode`` is not
     ``"off"``):
@@ -53,6 +58,7 @@ class ContentConfig:
     okf_write: bool = False
     okf_maintain_index: bool = False
     okf_maintain_log: bool = False
+    okf_generated_indexes: Sequence[str] | None = None
     okf_verify: str = "elicit"
     service_subjects: Sequence[str] | None = None
 
@@ -74,7 +80,8 @@ class ContentConfig:
                 ``max_note_read_bytes`` is negative, or ``attachment_extensions``
                 is a ``str``/``bytes`` instead of a sequence of strings, or an
                 OKF grant is set with ``okf_mode="off"``, or ``okf_verify``
-                names no known mode.
+                names no known mode, or ``okf_generated_indexes`` is not a
+                sequence of vault-relative folder patterns.
         """
         if self.attachment_extensions is not None:
             if isinstance(self.attachment_extensions, (str, bytes)):
@@ -134,8 +141,39 @@ class ContentConfig:
                 raise ConfigurationError(
                     f"{name}=true requires okf_mode to be auto or on, not off"
                 )
+        self._freeze_generated_indexes()
         if self.okf_verify not in ("elicit", "off", "trust-auth"):
             raise ConfigurationError(
                 "okf_verify must be one of elicit/off/trust-auth, got "
                 f"{self.okf_verify!r}"
             )
+
+    def _freeze_generated_indexes(self) -> None:
+        """Freeze ``okf_generated_indexes`` to stripped, non-empty patterns.
+
+        A pattern names vault-relative folders, so a ``..`` segment, which
+        could only point outside them, is refused rather than matched to
+        nothing in silence.
+
+        Raises:
+            ConfigurationError: If the value is a ``str``/``bytes``, holds a
+                non-string entry, or an entry has a ``..`` segment.
+        """
+        patterns = self.okf_generated_indexes
+        if patterns is None:
+            return
+        if isinstance(patterns, (str, bytes)):
+            raise ConfigurationError(
+                "okf_generated_indexes must be a sequence of strings, not a "
+                f"single {type(patterns).__name__}"
+            )
+        if not all(isinstance(p, str) for p in patterns):
+            raise ConfigurationError("okf_generated_indexes entries must be strings")
+        stripped = tuple(p.strip() for p in patterns if p.strip())
+        for pattern in stripped:
+            if ".." in pattern.replace("\\", "/").split("/"):
+                raise ConfigurationError(
+                    "okf_generated_indexes entries are vault-relative folder "
+                    f"patterns; {pattern!r} has a '..' segment"
+                )
+        object.__setattr__(self, "okf_generated_indexes", stripped or None)

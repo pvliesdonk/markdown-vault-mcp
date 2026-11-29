@@ -134,6 +134,7 @@ def _contribute_identity(mcp: FastMCP, config: ProjectConfig) -> None:
             okf_mode=config.content.okf_mode,
             okf_maintain_index=config.content.okf_maintain_index,
             okf_maintain_log=config.content.okf_maintain_log,
+            okf_generated_indexes=tuple(config.content.okf_generated_indexes or ()),
             boot_reindex=config.boot_reindex,
         ),
     )
@@ -213,13 +214,35 @@ def _report_okf_grants(config: ProjectConfig) -> None:
         )
     elif content.okf_write and not upkeep:
         logger.warning(
-            "okf_write_stamping_only needs=okf_maintain_index,okf_maintain_log"
+            "okf_write_stamping_only "
+            "needs=okf_maintain_index,okf_generated_indexes,okf_maintain_log"
         )
     if content.okf_mode == "off" and content.okf_verify != "elicit":
         logger.info(
             "okf_verify_inert reason=okf_mode_off okf_verify=%s",
             content.okf_verify,
         )
+    _report_okf_designation(config)
+
+
+def _report_okf_designation(config: ProjectConfig) -> None:
+    """Log, once at startup, an index grant and a designation that miss each other.
+
+    Granting index upkeep designates nothing by itself (OKF north star), so
+    the grant without ``OKF_GENERATED_INDEXES`` regenerates no listing, and a
+    designation without the grant does nothing (#2380). Both are hints; the
+    server designates and grants nothing for the operator.
+
+    Args:
+        config: The loaded server configuration.
+    """
+    content = config.content
+    if config.read_only:
+        return
+    if content.okf_maintain_index and not content.okf_generated_indexes:
+        logger.warning("okf_generated_indexes_empty grant=okf_maintain_index")
+    elif content.okf_generated_indexes and not content.okf_maintain_index:
+        logger.info("okf_generated_indexes_inert reason=no_index_grant")
 
 
 def _hide_by_mode(mcp: FastMCP, config: ProjectConfig) -> None:

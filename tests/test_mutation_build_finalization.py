@@ -53,6 +53,7 @@ def _vault(root: Path, *, maintain: bool = False) -> Vault:
         settings=VaultSettings(
             read_only=False,
             okf_maintain_index=maintain,
+            okf_generated_indexes=("**",),
             okf_maintain_log=maintain,
         ),
     )

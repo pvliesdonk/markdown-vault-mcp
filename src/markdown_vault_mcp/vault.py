@@ -798,6 +798,7 @@ class Vault:
                 detector=self._okf,
                 maintain_index=settings.okf_maintain_index,
                 maintain_log=settings.okf_maintain_log,
+                generated_indexes=tuple(settings.okf_generated_indexes or ()),
                 write_lock=self._file_write_lock,
                 reserved_frontmatter=reserved_frontmatter,
                 source_dir=self._source_dir,
