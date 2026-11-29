@@ -1805,6 +1805,22 @@ plugin's code ([#2602][2602]). [#1432][1432]'s reported gap is mostly closed:
 (`resources.py`). Review surfaced [#2604][2604], [#2605][2605] and
 [#2608][2608], which join the package as bugs that should ship next.
 
+### 29 November 2026 — storage first, with the OKF amendment
+
+`stated` — While 027 was being built, the owner gave the storage north star
+its layered model: what the server sees, what it presents, what a query
+retrieves. It also separates vault metadata (conventions, templates,
+history) from content, and separates the stored bundle from the presented
+one. "It means we need to write one north star and change the okf north star
+in one PR"; asked whether that moves storage ahead of release, the owner chose
+"Storage + OKF first" (owner, 29 November 2026, [#2538][2538]).
+
+`derived` — The [storage north star](storage-north-star.md) is therefore
+drafted first, with the [OKF north star](okf-north-star.md)'s amendment in the
+same pull request, which closes [#2538][2538]. This replaces the 28 November
+order, which put release first. Release ([#2547][2547]) follows, and the order
+of the library ([#2540][2540]) and documentation ([#2557][2557]) is still open.
+
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
 [1198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1198
