@@ -209,10 +209,8 @@ def test_start_filters_mutations_on_every_watch(
 ) -> None:
     """Every kept child and optional floor subscribe only to concrete mutations."""
     subscriptions = _capture_watch_subscriptions(tmp_path, root_floor)
-    expected_roots = {
-        (tmp_path.resolve() / "notes", True),
-        (tmp_path.resolve() / ".claude", True),
-    }
+    # `.claude` is a dot folder, so it is never a watch root (#2602).
+    expected_roots = {(tmp_path.resolve() / "notes", True)}
     if root_floor:
         expected_roots.add((tmp_path.resolve(), False))
     assert {(path, recursive) for path, recursive, _ in subscriptions} == expected_roots
@@ -912,13 +910,17 @@ def test_derive_watch_roots_keeps_top_level_anydepth_name(tmp_path: Path) -> Non
     assert "node_modules" in _root_names(roots)
 
 
-def test_derive_watch_roots_keeps_dot_root_with_scoped_exclude(tmp_path: Path) -> None:
-    """A dot-root like ``.claude`` is watched recursively when only a subtree is
-    excluded (``.claude/plugins/**`` prunes ``.claude/plugins`` but not
-    ``.claude`` itself)."""
+def test_derive_watch_roots_never_watches_a_dot_root(tmp_path: Path) -> None:
+    """A dot folder is never a watch root, whatever the patterns (#2602).
+
+    Before #2602 a ``.claude`` root was watched when only a subtree was
+    excluded; no dot path is indexed now, so there is nothing to watch.
+    """
     (tmp_path / ".claude").mkdir()
+    (tmp_path / "notes").mkdir()
+    (tmp_path / "alias").symlink_to(tmp_path / ".claude", target_is_directory=True)
     roots = _derive_watch_roots(tmp_path, [".claude/plugins/**"])
-    assert ".claude" in _root_names(roots)
+    assert _root_names(roots) == {"notes"}
 
 
 def test_derive_watch_roots_always_appends_non_recursive_source_dir(
@@ -953,9 +955,8 @@ def test_derive_watch_roots_skips_internal_state_and_git_dirs(tmp_path: Path) ->
     With no ``exclude_patterns`` the scoped-watch change would otherwise promote
     every top-level dir — including the default state dir ``.markdown_vault_mcp``
     (which ``reindex`` writes ``state.json`` into on every run) and ``.git`` — to
-    a recursive watch root, closing a self-feedback reindex loop. A deliberately
-    watched *user* dot-root like ``.claude`` must still be watched; only the
-    vault's internal write targets are skipped.
+    a recursive watch root, closing a self-feedback reindex loop. No dot
+    folder is watched at all since #2602, which a user dot-root shows.
     """
     (tmp_path / ".markdown_vault_mcp").mkdir()
     (tmp_path / ".git").mkdir()
@@ -968,7 +969,7 @@ def test_derive_watch_roots_skips_internal_state_and_git_dirs(tmp_path: Path) ->
     names = _root_names(roots)
     assert ".markdown_vault_mcp" not in names, "state dir must not be a watch root"
     assert ".git" not in names, ".git must not be a watch root"
-    assert ".claude" in names, "a user dot-root must still be watched"
+    assert ".claude" not in names, "no dot folder is watched (#2602)"
 
 
 def test_derive_watch_roots_skips_top_level_dir_containing_internal_dir(

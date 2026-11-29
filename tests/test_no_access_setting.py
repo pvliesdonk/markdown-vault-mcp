@@ -184,3 +184,79 @@ def test_the_index_closes_in_any_case(tmp_path: Path) -> None:
         }
     finally:
         col.close()
+
+
+def test_the_watcher_watches_what_the_list_leaves_open(home: Vault) -> None:
+    from markdown_vault_mcp._file_watcher import _derive_watch_roots
+    from markdown_vault_mcp._path_policy import closed_patterns
+    from markdown_vault_mcp.utils.fs import ClosedPattern
+
+    root = home.source_dir
+    (root / ".git").mkdir()
+    (root / "obs").symlink_to(root / ".obsidian", target_is_directory=True)
+    closed = [ClosedPattern(p) for p in closed_patterns(_HOME_LIST)]
+    roots = {r.path.name for r in _derive_watch_roots(root, closed) if r.recursive}
+    # `.claude` is watched again (#828); `.obsidian`, `private`, `.git` and a
+    # link into `.obsidian` are not.
+    assert roots == {".claude", "notes"}
+
+
+async def test_the_server_hands_the_list_to_the_watcher(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    from fastmcp import Client
+
+    from markdown_vault_mcp._file_watcher import VaultFileWatcher
+    from tests.server_factory import make_server
+
+    (tmp_path / "note.md").write_text("# n\n")
+    config = ProjectConfig(source_dir=tmp_path, read_only=False, no_access=_HOME_LIST)
+    with (
+        patch.object(VaultFileWatcher, "start", autospec=True) as start,
+        patch.object(VaultFileWatcher, "stop"),
+    ):
+        async with Client(make_server(transport="stdio", config=config)):
+            pass
+    from markdown_vault_mcp._path_policy import closed_patterns
+
+    watcher = start.call_args.args[0]
+    assert set(closed_patterns(_HOME_LIST)) <= set(watcher._exclude_patterns)
+    assert ".*" not in watcher._exclude_patterns
+
+
+async def test_the_watcher_shares_the_index_exclusion(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    from fastmcp import Client
+
+    from markdown_vault_mcp._file_watcher import VaultFileWatcher
+    from tests.server_factory import make_server
+
+    (tmp_path / "note.md").write_text("# n\n")
+    config = ProjectConfig(
+        source_dir=tmp_path,
+        read_only=False,
+        index_exclude=["drafts/**"],
+        conventions_file="house-rules.md",
+    )
+    with (
+        patch.object(VaultFileWatcher, "start", autospec=True) as start,
+        patch.object(VaultFileWatcher, "stop"),
+    ):
+        async with Client(make_server(transport="stdio", config=config)):
+            pass
+    patterns = start.call_args.args[0]._exclude_patterns
+    # The configured pattern and the conventions-file derivation the index uses.
+    assert {"drafts/**", "house-rules.md", "**/house-rules.md"} <= set(patterns)
+
+
+def test_the_watcher_closes_in_any_case(tmp_path: Path) -> None:
+    from markdown_vault_mcp._file_watcher import _derive_watch_roots
+    from markdown_vault_mcp._path_policy import closed_patterns
+    from markdown_vault_mcp.utils.fs import ClosedPattern
+
+    for name in (".GIT", "PRIVATE", ".claude", "notes"):
+        (tmp_path / name).mkdir()
+    closed = [ClosedPattern(p) for p in closed_patterns(["Private/**"])]
+    roots = {r.path.name for r in _derive_watch_roots(tmp_path, closed) if r.recursive}
+    assert roots == {".claude", "notes"}

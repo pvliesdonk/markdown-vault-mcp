@@ -24,7 +24,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from markdown_vault_mcp.utils.fs import _dir_prune_rules, _should_prune_dir
+from markdown_vault_mcp._path_policy import closed_patterns
+from markdown_vault_mcp.utils.fs import (
+    ClosedPattern,
+    _dir_prune_rules,
+    _should_prune_dir,
+    closed_by,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -111,10 +117,10 @@ def _is_hidden_relative_to_root(abs_path: str, watch_root: Path) -> bool:
     """Return True when *abs_path* should be ignored under *watch_root*.
 
     Hiddenness is evaluated *relative to the watch root the event was delivered
-    under*, not relative to ``source_dir``. A deliberately-watched dot-root such
-    as ``.claude`` delivers its non-dot descendants (the remainder carries no dot
-    component), while genuinely hidden noise below any root (``.git``,
-    ``.markdown_vault_mcp``, editor swap dirs) is still dropped, as is the
+    under*, not relative to ``source_dir``. A dot folder the operator serves,
+    such as ``.claude``, is a watch root of its own and delivers its non-dot
+    descendants (#828, #2602), while hidden noise below any root (``.git``,
+    ``.markdown_vault_mcp``, editor swap dirs) is dropped, as is the
     ``DirModifiedEvent`` the watchdog fires on the watched dir itself (empty
     remainder).
 
@@ -214,6 +220,36 @@ def _contains_internal_dir(child: Path, internal_dirs: frozenset[Path]) -> bool:
     )
 
 
+def _is_closed_root(
+    child: Path, source_dir: Path, exclude_patterns: Sequence[str] | None
+) -> bool:
+    """Whether a top-level *child* is a folder the server does not serve (#2602).
+
+    Judged by the :class:`~markdown_vault_mcp.utils.fs.ClosedPattern` entries
+    among *exclude_patterns*, or by the default closed patterns (every dot
+    path, always ``.git``) when there are none, at the child's name and at
+    its resolved location inside the vault, so a plain-named link into a
+    closed folder is not watched either.
+
+    Args:
+        child: An immediate child directory of *source_dir*.
+        source_dir: The resolved vault root.
+        exclude_patterns: The watcher's exclude patterns.
+
+    Returns:
+        ``True`` when the child, or where it leads, is not served.
+    """
+    closed = [p for p in exclude_patterns or () if isinstance(p, ClosedPattern)]
+    if not closed:
+        closed = [ClosedPattern(p) for p in closed_patterns()]
+    if closed_by(child.name, closed):
+        return True
+    resolved = _resolve_or_original(child)
+    if not resolved.is_relative_to(source_dir):
+        return False
+    return closed_by(resolved.relative_to(source_dir).as_posix(), closed)
+
+
 def _resolve_or_original(path: Path) -> Path:
     """Resolve *path* to its realpath, falling back to *path* on ``OSError`` /
     ``RuntimeError``.
@@ -258,9 +294,11 @@ def _derive_watch_roots(
     """Compute the set of watch roots to schedule for *source_dir*.
 
     Each immediate child directory of ``source_dir`` that the exclude patterns
-    do not fully prune becomes a recursive watch root, so events deep inside a
-    deliberately-watched dot-root (e.g. ``.claude/projects/x/memory/n.md``) are
-    delivered. A child that is, or contains, one of ``internal_dirs`` (the
+    do not fully prune becomes a recursive watch root. A folder the server
+    does not serve (by default a dot folder), or a plain-named link into one,
+    never does, since it is not indexed (#2602): see :func:`_is_closed_root`.
+    A dot folder the operator serves, such as ``.claude/``, is watched (#828). A
+    child that is, or contains, one of ``internal_dirs`` (the
     vault's own state / index / embeddings dir or ``.git``) is skipped so the
     watcher does not observe the writes ``reindex`` makes into them, which would
     close a self-feedback reindex loop (#830). When ``root_floor`` is True
@@ -336,6 +374,8 @@ def _derive_watch_roots(
         # watched, and the indexing walk logs it as unreadable (#835, #1625).
         if not child.is_dir():
             continue
+        if _is_closed_root(child, source_dir, exclude_patterns):
+            continue  # not served, so not indexed and not watched (#2602)
         if _should_prune_dir(child.name, anchored, anydepth):
             continue
         if _contains_internal_dir(child, protected):
@@ -423,8 +463,8 @@ class VaultFileWatcher:
     The vault's own internal write dirs (state / index / embeddings dir and
     ``.git``, passed as ``internal_dirs``) are never watched, so git operations
     and the state-file write ``reindex`` makes on every run do not trigger a
-    self-feedback reindex loop.  User dot-roots (e.g. ``.claude/``) are still
-    watched recursively.
+    self-feedback reindex loop.  A folder the server does not serve, by
+    default every dot folder, is not watched either (#2602).
 
     A ``_stopped`` flag prevents watchdog events delivered *during* ``stop()``
     from resurrecting the debounce timer or invoking ``on_change`` after the
@@ -600,8 +640,8 @@ if _WATCHDOG_AVAILABLE:
         ``reindex()`` performs cannot re-trigger itself (#720).
 
         Hiddenness is evaluated relative to *watch_root*, the specific root this
-        handler was scheduled on, so a watched dot-root delivers its non-dot
-        descendants while hidden noise below any root is still dropped.
+        handler was scheduled on, so hidden noise below any root is
+        dropped.
         """
 
         def __init__(self, schedule: Callable[[], None], watch_root: Path) -> None:
