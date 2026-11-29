@@ -68,7 +68,11 @@ class WriterFacet:
     Every path argument is admitted through the vault's ``PathPolicy``
     first (#2605): one with a ``..`` segment raises
     :exc:`InvalidRequestError`, and the canonical spelling the policy returns
-    is the path used from then on. A client change to an ``index.md`` the
+    is the path used from then on. A path the server does not serve
+    (#2602), by default a dot path, is refused the same way.
+    :meth:`move_folder` carries along unchanged the files in a folder that
+    the server does not serve, and refuses a move that would land a file in
+    a closed path through a link. A client change to an ``index.md`` the
     server generates is then refused (#1419, :meth:`refuse_generated_listing`);
     the ``okf_*`` migration methods and the server's own upkeep write through
     the document manager and are not.
@@ -361,9 +365,9 @@ class WriterFacet:
                 for a file that does not yet exist.
             DocumentExistsError: If write protection is enabled and *path*
                 already exists while no *if_match* is supplied.
-            InvalidRequestError: If *path* has a ``..`` segment, escapes the
-                source directory or names an ``index.md`` the server
-                generates (#1419).
+            InvalidRequestError: If *path* has a ``..`` segment, is closed to
+                clients, escapes the source directory or names an
+                ``index.md`` the server generates (#1419).
             MissingRequiredFieldsError: If the note would be created without
                 a required frontmatter field, or lose one it has (#1606).
         """
@@ -449,9 +453,9 @@ class WriterFacet:
             ConcurrentModificationError: If *if_match* is provided and does
                 not match.
             DocumentNotFoundError: If the file does not exist.
-            InvalidRequestError: If *path* has a ``..`` segment, escapes the
-                source directory or names an ``index.md`` the server
-                generates (#1419).
+            InvalidRequestError: If *path* has a ``..`` segment, is closed to
+                clients, escapes the source directory or names an
+                ``index.md`` the server generates (#1419).
             MissingRequiredFieldsError: If the edit would remove a required
                 frontmatter field the note has (#1606).
         """
@@ -509,8 +513,8 @@ class WriterFacet:
             ConcurrentModificationError: If *if_match* is provided and does
                 not match.
             InvalidRequestError: If *content* is empty, or *path* has a ``..``
-                segment, escapes the source directory or names an
-                ``index.md`` the server generates (#1419).
+                segment, is closed to clients, escapes the source directory
+                or names an ``index.md`` the server generates (#1419).
             MissingRequiredFieldsError: If *create_if_missing* would create
                 a note without a required frontmatter field (#1606).
         """
@@ -550,8 +554,9 @@ class WriterFacet:
             ConcurrentModificationError: If *if_match* is provided and does
                 not match.
             DocumentNotFoundError: If *path* does not exist.
-            InvalidRequestError: If *path* names an ``index.md`` the server
-                generates (#1419).
+            InvalidRequestError: If *path* has a ``..`` segment, is closed to
+                clients, escapes the source directory or names an
+                ``index.md`` the server generates (#1419).
         """
         path = self._admit(path)
         result = self._doc_mgr.delete(path, if_match=if_match)
@@ -604,8 +609,8 @@ class WriterFacet:
             DocumentNotFoundError: If *old_path* does not exist.
             DocumentExistsError: If *new_path* already exists.
             InvalidRequestError: If *old_path* or *new_path* has a ``..``
-                segment, escapes the source directory or names an
-                ``index.md`` the server generates (#1419).
+                segment, is closed to clients, escapes the source directory
+                or names an ``index.md`` the server generates (#1419).
         """
         old_path = self._admit(old_path, "old_path")
         new_path = self._admit(new_path, "new_path")
@@ -662,17 +667,17 @@ class WriterFacet:
             DocumentNotFoundError: If *old_dir* is missing, not a directory,
                 or empty.
             DocumentExistsError: If any destination file already exists.
-            InvalidRequestError: If either path has a ``..`` segment or
-                escapes the vault, the two paths are nested, or a moved
-                ``index.md`` the server does not generate would land on one
-                it does (#1419).
+            InvalidRequestError: If either path has a ``..`` segment, is
+                closed to clients or escapes the vault, the two paths are
+                nested, a moved file would land in a closed path through a
+                link, or a moved ``index.md`` the server does not generate
+                would land on one it does (#1419).
             OSError: If the OS raises during the move phase (e.g. a permission
                 error or full disk). The collision gate prevents pre-existing
                 destination clashes, but a mid-move OS error leaves the subtree
                 partially moved with the index unchanged; reindex recovers.
         """
-        old_dir = self._paths.admit_write(old_dir)
-        new_dir = self._paths.admit_write(new_dir)
+        old_dir, new_dir = self._paths.admit_folder_move(old_dir, new_dir)
         self._refuse_listing_landing(old_dir, new_dir)
         result = self._doc_mgr.move_folder(old_dir, new_dir)
         if self._convention_maintainer is not None:
@@ -733,9 +738,10 @@ class WriterFacet:
                 for a file that does not yet exist.
             DocumentExistsError: If write protection is enabled and *path*
                 already exists while no *if_match* is supplied.
-            InvalidRequestError: If the path has a ``..`` segment, escapes the
-                source directory, has an extension not in the allowlist or
-                resolves to an ``index.md`` the server generates (#1419).
+            InvalidRequestError: If the path has a ``..`` segment, is closed
+                to clients, escapes the source directory, has an extension not
+                in the allowlist or resolves to an ``index.md`` the server
+                generates (#1419).
         """
         path = self._admit(path)
         return self._doc_mgr.write_attachment(path, content, if_match=if_match)

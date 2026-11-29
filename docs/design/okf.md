@@ -1091,7 +1091,8 @@ star asks for (scope, snapshot, explicit root, conformance report; #1448): wikil
 (reusing `convert_wikilinks_to_markdown` and the resolved outlink graph),
 convention files (by the configured name, a local exclusion tracked as #2568), the template folder and every path
 with a component starting with `.` excluded (OKF 0.3 §3.2 rule 4, #2451; a
-selected dot folder exports an empty zip, as #2525 proposed), the
+selected dot folder, which exported an empty zip as #2525 proposed, is now
+refused as a missing folder because no client reaches a dot path, #2602), the
 reserved `index.md` / `log.md` kept, non-conformant notes included as-is
 (permissive consumers tolerate them), and a fixed zip-entry timestamp so an
 unchanged vault re-exports to identical bytes. Notes are read raw from disk

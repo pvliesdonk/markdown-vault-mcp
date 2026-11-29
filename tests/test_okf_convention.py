@@ -337,9 +337,11 @@ class TestConventionMaintenanceIntegration:
     def test_a_dot_path_write_gets_no_log_or_listing(
         self, enforced_vault: Vault
     ) -> None:
-        # OKF 0.3 §3.2 rule 4: a dot path is not part of the bundle (#2451).
-        enforced_vault.writer.write(".drafts/a.md", "# A\n")
-        enforced_vault.writer.write("guides/.wip/b.md", "# B\n")
+        # OKF 0.3 §3.2 rule 4: a dot path is not part of the bundle (#2451),
+        # and no client may write one (#2602).
+        for path in (".drafts/a.md", "guides/.wip/b.md"):
+            with pytest.raises(InvalidRequestError, match="closed to clients"):
+                enforced_vault.writer.write(path, "# A\n")
         wait_for_writer_drain(enforced_vault)
         root = enforced_vault.source_dir
         for folder in (".drafts", "guides/.wip", "guides"):
@@ -351,11 +353,12 @@ class TestConventionMaintenanceIntegration:
     ) -> None:
         enforced_vault.writer.write("guides/a.md", "# A\n")
         wait_for_writer_drain(enforced_vault)
-        enforced_vault.writer.rename("guides/a.md", ".drafts/a.md")
+        with pytest.raises(InvalidRequestError, match="closed to clients"):
+            enforced_vault.writer.rename("guides/a.md", ".drafts/a.md")
         wait_for_writer_drain(enforced_vault)
-        assert not (enforced_vault.source_dir / ".drafts" / "index.md").exists()
+        assert not (enforced_vault.source_dir / ".drafts").exists()
         listing = _content(enforced_vault, "guides/index.md")
-        assert listing is not None and "/guides/a.md" not in listing
+        assert listing is not None and "/guides/a.md" in listing
 
     def test_upkeep_creates_no_case_variant_of_a_reserved_file(
         self, enforced_vault: Vault, caplog: pytest.LogCaptureFixture

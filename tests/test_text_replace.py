@@ -410,9 +410,14 @@ class TestSelection:
             walked = col.writer.preview_replace(_req(pattern="foo"))
             assert {n.path for n in walked.notes} == {"a/one.md", "a/deep/two.md"}
             named = col.writer.preview_replace(
-                _req(pattern="foo", paths=(".hidden/n.md", "skip/n.md"), folders=())
+                _req(pattern="foo", paths=("skip/n.md",), folders=())
             )
-            assert {n.path for n in named.notes} == {".hidden/n.md", "skip/n.md"}
+            assert {n.path for n in named.notes} == {"skip/n.md"}
+            # A named dot path is closed to clients (#2602).
+            with pytest.raises(InvalidRequestError, match="closed to clients"):
+                col.writer.preview_replace(
+                    _req(pattern="foo", paths=(".hidden/n.md",), folders=())
+                )
         finally:
             col.close()
 

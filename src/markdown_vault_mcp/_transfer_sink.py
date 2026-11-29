@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastmcp.exceptions import ToolError
 
+from markdown_vault_mcp._path_policy import canonical_vault_path
 from markdown_vault_mcp._transfer_contract import (
     TransferReadResult,
     TransferResourceGoneError,
@@ -116,7 +117,9 @@ def _admit_ref(vault: Vault, ref: str, kind: TransferKind) -> str:
         rebuilt around the canonical folder scope.
 
     Raises:
-        ToolError: At INFO, if *ref* or its bundle scope has a ``..`` segment.
+        ToolError: At INFO, if *ref* or its bundle scope has a ``..`` segment,
+            or is closed to clients (#2602): a download is then rejected as
+            for a missing file or folder, an upload as a closed path.
     """
     policy = vault.path_policy
     admit = policy.admit_read if kind == "download" else policy.admit_write
@@ -124,13 +127,34 @@ def _admit_ref(vault: Vault, ref: str, kind: TransferKind) -> str:
     if scope is None:
         try:
             return admit(ref)
+        except DocumentNotFoundError:
+            raise _source_missing(canonical_vault_path(ref)) from None
         except InvalidRequestError as exc:
             raise _reject(f"{exc}.") from None
     try:
         scope = admit(scope).strip("/")
+    except DocumentNotFoundError:
+        raise _bundle_folder_missing(canonical_vault_path(scope).strip("/")) from None
     except InvalidRequestError as exc:
         raise _reject(f"{exc}. {_BUNDLE_FOLDER_HINT}") from None
     return f"{_OKF_BUNDLE_REF}:{scope}" if scope else _OKF_BUNDLE_REF
+
+
+def _source_missing(path: str) -> ToolError:
+    """Reject a download source that is not there."""
+    is_artifact = not is_note(path)
+    listing = (
+        "list_documents(include_attachments=True)"
+        if is_artifact
+        else "search or list_documents"
+    )
+    kind = "Attachment" if is_artifact else "Note"
+    return _reject(f"{kind} not found: {path}. Look the path up with {listing}.")
+
+
+def _bundle_folder_missing(scope: str) -> ToolError:
+    """Reject a bundle scope naming a folder that is not there."""
+    return _reject(f"Bundle folder not found: {scope}. {_BUNDLE_FOLDER_HINT}")
 
 
 def _extension_rejected(ext: str) -> ToolError:
@@ -214,13 +238,7 @@ def _validate_source(
     is_artifact = not is_note(path)
     resolved = _inside(path, source_dir, note=not is_artifact)
     if not is_regular_file(resolved):
-        listing = (
-            "list_documents(include_attachments=True)"
-            if is_artifact
-            else "search or list_documents"
-        )
-        kind = "Attachment" if is_artifact else "Note"
-        raise _reject(f"{kind} not found: {path}. Look the path up with {listing}.")
+        raise _source_missing(path)
     if is_artifact:
         exts = effective_attachment_extensions(attachment_extensions)
         ext = artifact_suffix(resolved)
@@ -345,7 +363,7 @@ class VaultTransferSink:
             scope, self._config.source_dir, note=False, hint=_BUNDLE_FOLDER_HINT
         )
         if not is_directory(folder):
-            raise _reject(f"Bundle folder not found: {scope}. {_BUNDLE_FOLDER_HINT}")
+            raise _bundle_folder_missing(scope)
 
     def _resolve_vault(self) -> Vault:
         """Resolve the live vault, or signal a retryable 503 if it is torn down.

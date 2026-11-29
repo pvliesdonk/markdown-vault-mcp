@@ -14,6 +14,15 @@ raises `InvalidRequestError`, even one that stays inside the vault; pass the
 plain path instead. A `.` segment or a repeated slash is dropped, so
 `./Journal//note.md` names `Journal/note.md`, and results carry that spelling.
 
+A path the vault does not serve is closed to the facets: by default every dot
+path, one with a segment starting with `.` (`.obsidian/workspace.md`,
+`.conventions.md`), always `.git`, and a symbolic link into one of them. A
+read method answers for a closed path as for a
+missing one: `None` from `read` and `get_metadata`, an empty history or diff,
+and `DocumentNotFoundError` elsewhere. A write method raises
+`InvalidRequestError`. A migration script that needs a closed path opens the
+file itself.
+
 ```python { .run data-expect="results" }
 from pathlib import Path
 from markdown_vault_mcp.vault import Vault, VaultSettings
