@@ -12536,8 +12536,9 @@ index for a surfaced deterministic reason (parse / encoding /
 missing-frontmatter / internal-error), read from tracker state
 (#775, #802), and <code>skipped_files_stale_since</code>: <code>None</code> while
 <code>skipped_files</code> is current, else the UTC ISO 8601 time an
-incremental refresh first failed to read or save it, until a build
-or reindex that read every folder saves tracker state (#2616). A
+incremental refresh first failed to read or save it, or a build or
+reindex failed to save tracker state, until a build or reindex that
+read every folder saves tracker state (#2616, #2617). A
 captured build error appears in <code>error</code> as diagnostic context
 without demoting a <code>queryable</code> status;
 <code>documents_indexed_error</code> carries a SQLite read failure
