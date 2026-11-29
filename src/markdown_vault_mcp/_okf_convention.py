@@ -15,7 +15,7 @@ The maintainer is built only when ``OKF_WRITE`` is enabled (mirroring the
 enricher's gating), and it re-checks ``detector.state().active`` on every call
 because an OKF declaration can flip mid-session. The secondary writes are done
 under :func:`okf_write_suppressed` so the reserved files are not themselves
-provenance-stamped or verification-cleared.
+provenance-stamped.
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ from markdown_vault_mcp.okf import (
     OKF_LOG_TITLE,
     ReservedFrontmatterPolicy,
     append_okf_log_entry,
+    is_bundle_member_path,
     is_okf_reserved_file,
 )
 from markdown_vault_mcp.scanner import strip_frontmatter_block
@@ -133,6 +134,10 @@ class ConventionMaintainer:
             return
         if is_okf_reserved_file(Path(path).as_posix()):
             return
+        if not is_bundle_member_path(Path(path).as_posix()):
+            # Not part of the bundle (OKF 0.3 §3.2 rule 4): the server keeps
+            # no log or listing for it on its own (#2451).
+            return
         if not self._detector.state().active:
             return
         folder = folder_of(path)
@@ -157,7 +162,9 @@ class ConventionMaintainer:
         written into is (#1609). The same guards as :meth:`maintain` apply:
         nothing on an inactive vault or under a suppressed intent, and nothing
         when every *trigger_paths* entry is a reserved file, whose change never
-        triggers its own regeneration (#1414). ``log.md`` is left to the log
+        triggers its own regeneration (#1414), or is not part of the bundle
+        (a dot path, OKF 0.3 §3.2 rule 4, #2451). A dot folder's listing is
+        never refreshed. ``log.md`` is left to the log
         design; only the listings are kept current here. Never raises.
 
         Args:
@@ -171,7 +178,9 @@ class ConventionMaintainer:
         wanted = [f for f in folders if self._has_index(f)]
         with okf_write_suppressed(), auxiliary_commit_writes():
             for folder in dict.fromkeys([*wanted, *create]):
-                self._refresh_index(folder)
+                # A folder outside the bundle keeps no server listing (#2451).
+                if is_bundle_member_path(folder):
+                    self._refresh_index(folder)
 
     def subtree_folders(self, root: str) -> list[str]:
         """Return vault-owned non-hidden folders under *root*, vault-relative.
@@ -231,7 +240,11 @@ class ConventionMaintainer:
         intent = current_okf_intent()
         if intent is not None and intent.suppress:
             return False
-        if all(is_okf_reserved_file(Path(p).as_posix()) for p in trigger_paths):
+        if all(
+            is_okf_reserved_file(Path(p).as_posix())
+            or not is_bundle_member_path(Path(p).as_posix())
+            for p in trigger_paths
+        ):
             return False
         return self._detector.state().active
 
@@ -266,6 +279,8 @@ class ConventionMaintainer:
         the vault's own change history stops being indexed.
         """
         log_path = f"{folder}/log.md" if folder else "log.md"
+        if self._skips_case_collision(log_path):
+            return
         verb = _OPERATION_VERB.get(operation, operation)
         summary = f"**Update**: {verb} `{path}`"
         try:
@@ -295,9 +310,27 @@ class ConventionMaintainer:
         except Exception:
             logger.warning("okf_convention_log_failed path=%s", log_path, exc_info=True)
 
+    def _skips_case_collision(self, path: str) -> bool:
+        """Whether upkeep must not create *path*: a name differs only by case."""
+        collision = self._doc_mgr.case_only_sibling(path)
+        if collision is None:
+            return False
+        logger.info(
+            "okf_convention_skipped path=%s reason=case_collision existing=%s",
+            path,
+            collision,
+        )
+        return True
+
     def _refresh_index(self, folder: str) -> None:
-        """Regenerate the folder's ``index.md`` from the (drained) listing."""
+        """Regenerate the folder's ``index.md`` from the (drained) listing.
+
+        Skipped, with an INFO line, when the folder holds a name differing
+        from ``index.md`` only by case (OKF 0.3 §6, #2454).
+        """
         index_path = f"{folder}/index.md" if folder else "index.md"
+        if self._skips_case_collision(index_path):
+            return
         try:
             if self._sync_index is not None:
                 self._sync_index()

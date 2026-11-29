@@ -23,6 +23,7 @@ from ._common import (
     attach_conventions,
     attach_okf,
     attach_okf_to_results,
+    attach_remote_health,
 )
 
 
@@ -70,8 +71,8 @@ def register(mcp: FastMCP) -> None:
                 matches when it holds the value. On an OKF bundle, status (draft, stable
                 or deprecated; stable includes notes with none), stale (`"true"` or
                 `"false"`) and trust_tier (unverified, machine-confirmed or
-                human-reviewed) filter too. Use `{"type": null}` on an active OKF bundle for searchable notes
-                without a non-empty string type, excluding reserved files.
+                human-reviewed) filter too, and `{"type": null}` matches notes with no
+                type, the untyped_count of stats, never index.md or log.md.
             chunks_per_file: Maximum sections per note, at least 1; omit for the server
                 default.
             snippet_words: Snippet width in words; omit for the server default, 0 for
@@ -104,9 +105,15 @@ def register(mcp: FastMCP) -> None:
             - okf (dict, optional): OKF read annotation: present only when
               the vault is an active OKF bundle. Carries `type` (when
               declared), `status` (defaults to `"stable"`), `stale`
-              (bool, `stale_after` reached), `trust_tier` (`"unverified"` /
-              `"machine-confirmed"` / `"human-reviewed"`), `freshness`, `review`,
-              `review_applicability`, and `sources_count` (when the note cites sources).
+              (bool, `stale_after` reached or unparseable), `trust_tier`
+              (`"unverified"` / `"machine-confirmed"` / `"human-reviewed"`,
+              classifying recorded
+              metadata rather than applicability to current content),
+              `freshness`, `review`, `review_applicability`, `attribution`
+              (`sources` in the shape of `review`), `generation`
+              (`generated` as `{state, basis}`), `sources_count` (when
+              the note cites sources), and, on a deprecated note,
+              `superseded_by` (its replacement's vault path, or null).
             - sections (list[dict]): Up to `chunks_per_file` best-matching
               sections, each with:
 
@@ -166,6 +173,7 @@ def register(mcp: FastMCP) -> None:
         path: str,
         section: str | None = None,
         revision: str | None = None,
+        include_content: bool = True,
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
         """Return a note's text, frontmatter and etag, or an attachment's bytes as
@@ -182,6 +190,8 @@ def register(mcp: FastMCP) -> None:
                 previous_revision; returns the note as it stood then, without an etag.
                 Pass path as the note is named today. To restore that text, write it
                 with the etag of a read without revision.
+            include_content: False returns only path, size_bytes, modified_at and
+                etag, the SHA-256 of the whole file's raw bytes, at any file size.
 
         Returns:
             For .md: dict with path, title, folder, content (the full raw
@@ -191,16 +201,28 @@ def register(mcp: FastMCP) -> None:
             section= to get the full document's frontmatter),
             modified_at (Unix timestamp), etag (SHA-256 hex str or null).
             On an active OKF bundle, whole-document reads also carry
-            an 'okf' dict (type, status, stale, trust_tier, freshness, review,
-            review_applicability, recorded, and the note's 'sources' list when
-            present). Review applicability reports whether a snapshot binding is
-            available, independently of freshness and recorded claims. Section reads omit
-            it because they carry no frontmatter to derive it from.
+            an 'okf' dict (type, status, stale, trust_tier for recorded review
+            metadata, freshness, review, review_applicability, recorded, the
+            note's 'sources' list when present, and on a deprecated note
+            superseded_by: its replacement's vault path, or null). review_applicability.state is
+            "unknown" when verified has entries or is malformed (no snapshot
+            binding) and "none" when it is absent, null, empty or an empty list.
+            attribution reports `sources` in the shape of review, and
+            generation reports `generated` as {state, basis}, judged like a
+            verified entry (recorded actor; `at` a date or an offset
+            date-time). Section reads omit the annotation because they carry
+            no frontmatter to derive it from.
             For attachments: dict with path, mime_type (str or null),
             size_bytes (int), content_base64 (str), modified_at (Unix timestamp),
             etag (SHA-256 hex str or null).
-            The 'etag' value can be passed as 'if_match' to write, edit,
+            The 'etag' value is the lowercase hex SHA-256 of the file's raw
+            bytes, frontmatter and any byte-order mark included, so it is not a
+            hash of 'content'. It can be passed as 'if_match' to write, edit,
             delete, or rename to guard against concurrent modifications.
+            With include_content=False: dict with path, size_bytes,
+            modified_at and etag, the same etag a whole-file read returns,
+            for notes and attachments of any size. Neither read size limit
+            applies; the server hashes the whole file and returns none of it.
             With revision=: dict with path, historical_path (the name the note
             carried at that revision), revision, and content: the whole raw
             file, or just one section's body when section= is also given. No
@@ -219,12 +241,99 @@ def register(mcp: FastMCP) -> None:
                 attachment, or git's records do not show the note existing at
                 that revision (a name later reused by a different note is
                 refused rather than answered with the other note's content).
+                With `include_content=False`: if `section` or `revision` is
+                also given.
             DocumentUnreadableError: If the file cannot be read or decoded, its
                 frontmatter does not parse, or git stores it in LFS at that
                 revision.
         """
         return await asyncio.to_thread(
-            read_payload, vault, path, section=section, revision=revision
+            read_payload,
+            vault,
+            path,
+            section=section,
+            revision=revision,
+            include_content=include_content,
+        )
+
+    @mcp.tool(
+        icons=_TOOL_ICONS["inspect_citations"],
+        annotations={
+            "title": "Inspect Note Citations",
+            "read_only_hint": True,
+            "destructive_hint": False,
+            "idempotent_hint": True,
+        },
+    )
+    @tool_boundary
+    @library_outcomes
+    async def inspect_citations(
+        path: str,
+        vault: Vault = Depends(get_vault),
+    ) -> dict[str, Any]:
+        """Join a note's literal footnote labels to its source records.
+
+        Use this for attribution in one known note, not navigation or evidence
+        verification. Reports unmatched labels and duplicate-ID ambiguity without
+        opening source resources; syntax coverage is limited and reported.
+
+        Args:
+            path: Exact case-sensitive .md note path from search or list_documents.
+
+        Returns:
+            Literal sources, citation IDs with occurrence counts and zero-based
+            source indices, source-shape issues, duplicate IDs, and indices of source
+            entries without IDs. Matched means one exact ID, not that the source supports a
+            claim. Unmatched labels may be ordinary footnotes. The scope and syntax
+            fields describe coverage. returned_text_sha256 hashes the LF-normalized
+            returned text encoded as UTF-8; it is not a raw-file etag, a portable
+            identity or a value to use for if_match.
+        """
+        report = await asyncio.to_thread(vault.reader.inspect_citations, path)
+        return asdict(report)
+
+    @mcp.tool(
+        icons=_TOOL_ICONS["find_citing_notes"],
+        annotations={
+            "title": "Find Citing Notes",
+            "read_only_hint": True,
+            "destructive_hint": False,
+            "idempotent_hint": True,
+        },
+    )
+    @tool_boundary
+    @library_outcomes
+    @needs_queryable()
+    async def find_citing_notes(
+        resource: str,
+        wait_for_pending_writes: _WaitForPendingWrites = False,
+        vault: Vault = Depends(get_vault),
+    ) -> dict[str, Any]:
+        """Find indexed notes whose footnote labels cite an exact source resource.
+
+        Use inspect_citations for the sources one known note cites. The resource
+        matches exactly, with no URL normalization; plain body links do not count.
+
+        Args:
+            resource: Exact resource string of a source record in a note's sources.
+            wait_for_pending_writes: Wait for recent index writes before answering.
+
+        Returns:
+            Citing notes with their titles, labels and occurrence counts;
+            diagnostics for unmatched, ambiguous and invalid-resource labels in
+            notes that declare the resource; unconverted_notes, the count of
+            indexed notes not yet re-read under the current citation rules and so
+            left out until a forced reindex; and the syntax and scope fields describing coverage. A
+            matched label is attribution, not evidence that the source supports a
+            claim.
+        """
+        drained = await _maybe_wait_for_drain(
+            vault, wait_for_pending_writes, "find_citing_notes"
+        )
+        gen_before = vault.index.write_generation()
+        result = await asyncio.to_thread(vault.reader.find_citing_notes, resource)
+        return _staleness_result(
+            vault, result, drained_on_request=drained, gen_before=gen_before
         )
 
     @mcp.tool(
@@ -263,8 +372,8 @@ def register(mcp: FastMCP) -> None:
                 attachments never match. On an OKF bundle, status (draft, stable or
                 deprecated; stable includes notes with none), stale (`"true"` or `"false"`)
                 and trust_tier (unverified, machine-confirmed or human-reviewed) filter
-                too. Use `{"type": null}` on an active OKF bundle for searchable notes without
-                a non-empty string type, excluding reserved files.
+                too, and `{"type": null}` matches notes with no type, the untyped_count
+                of stats, never index.md or log.md.
             wait_for_pending_writes: When True, wait until your recent
                 document mutations have been applied to the
                 index before answering, so the results reflect those changes.
@@ -438,7 +547,9 @@ def register(mcp: FastMCP) -> None:
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
         """Report the vault's size, link health and capabilities: the search modes it
-        serves and the frontmatter fields search can filter on.
+        serves and the frontmatter fields search can filter on. Also reports known
+        problems recording changes or exchanging them with other copies of the
+        vault; their absence does not confirm that the copies agree.
 
         Args:
             wait_for_pending_writes: When True, wait until your recent
@@ -472,11 +583,18 @@ def register(mcp: FastMCP) -> None:
               Call 'get_broken_links' if non-zero.
             - orphan_count (int): Notes with no inbound or outbound links.
               Call 'get_orphan_notes' if non-zero.
+            - remote (dict, optional): Present while the server knows of a
+              problem recording this vault's changes or exchanging them with
+              other copies of it. Carries state, reason, since and detail, a
+              sentence to act on. Absent means no problem is known, not that
+              the copies agree.
             - okf (dict, optional): Present only when the vault is an active
               OKF (Open Knowledge Format) bundle. Carries mode,
               declared_version, a per-`type` histogram plus untyped_count,
-              status and trust-tier breakdowns, and stale_count. Those cover
-              the note population 'okf_validate' audits; the reserved
+              status and recorded-review trust-tier breakdowns, and stale_count.
+              These counts cover the note population 'okf_validate' audits;
+              the classifications do not establish review applicability to
+              current content. The reserved
               `index.md` / `log.md` files are counted apart as
               reserved_count. write_configured is the configured OKF write
               flag; write_effective is true when that flag is enabled, OKF
@@ -494,6 +612,7 @@ def register(mcp: FastMCP) -> None:
         okf_section = await asyncio.to_thread(vault.reader.okf_stats)
         if okf_section is not None:
             payload["okf"] = okf_section
+        attach_remote_health(vault, payload)
         return _staleness_result(
             vault, payload, drained_on_request=drained, gen_before=gen_before
         )
@@ -827,9 +946,10 @@ def register(mcp: FastMCP) -> None:
               them when writing to or proposing links involving this note;
               some folders are self-contained by design.
             - okf (dict, optional): OKF read annotation for this note
-              (type, status, stale, trust_tier, freshness, review,
-              review_applicability, sources_count).
-              Present only when the vault is an active OKF bundle.
+              (type, status, stale, trust_tier for recorded review metadata,
+              freshness, review, review_applicability, attribution,
+              generation, sources_count, and superseded_by on a deprecated
+              note). Present only when the vault is an active OKF bundle.
 
             Index freshness is reported out-of-band in the response's
             `_meta.index_stale` field: True when the IndexWriter had
@@ -939,25 +1059,28 @@ def register(mcp: FastMCP) -> None:
 
             - mode (str), declared_version (str | None), active (bool): the
               detection state.
-            - total_notes (int), conformant_notes (int): the progress ratio;
-              the reserved index.md and log.md are not counted as notes.
+            - total_notes (int), conformant_notes (int): the progress ratio.
+              conformant_notes counts concepts, the files with a non-empty
+              `type`; total_notes adds the files whose frontmatter does not
+              parse. Reserved files and non-concepts are not counted.
 
             Conformance rules, which the format requires:
 
-            - missing_type: notes without a non-empty `type`; the reserved
-              index.md and log.md are exempt.
-            - unparseable_frontmatter: notes whose frontmatter does not parse.
-            - misplaced_okf_version: `okf_version` declared anywhere but the
-              root index.md.
-            - index_frontmatter: index.md files carrying frontmatter, any on a
-              folder index and anything but `okf_version` on the root,
-              server-generated indexes included.
+            - unparseable_frontmatter: files, index.md and log.md included,
+              whose frontmatter does not parse as a mapping.
+            - index_frontmatter: folder index.md files carrying frontmatter,
+              server-generated indexes included; the root index.md may carry
+              any keys.
+            - log_frontmatter: log.md files carrying frontmatter.
+            - log_heading_shape: log.md files whose `##` headings are not
+              YYYY-MM-DD dates.
 
             Advisory rules, tolerated but worth fixing:
 
+            - missing_type: files with no frontmatter or no non-empty `type`.
+              They are not concepts, so the audit skips them and they do not
+              affect conformance.
             - unknown_status: a `status` outside draft, stable and deprecated.
-            - log_heading_shape: log.md files whose `##` headings are not
-              YYYY-MM-DD dates.
             - root_index_missing (bool): true when the root index.md is absent.
 
             Informational rules, not deviations:
@@ -972,6 +1095,11 @@ def register(mcp: FastMCP) -> None:
 
             - malformed_freshness, malformed_review: assessed notes with
               unsupported expiry or malformed review records.
+            - malformed_sources: assessed notes whose `sources` has an entry
+              without a `resource`; one entry may be written without a list.
+            - malformed_generated: assessed notes whose `generated` lacks a
+              recognized actor or an `at` that is a date or an offset
+              date-time, the rule `verified` entries follow.
             - evidence_unavailable: discovered notes not assessed for evidence
               because reading/parsing failed or the read cap was exceeded.
 

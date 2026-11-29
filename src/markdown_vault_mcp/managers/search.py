@@ -58,6 +58,7 @@ from markdown_vault_mcp.managers._ranking import (
 from markdown_vault_mcp.okf import (
     OKF_FILTER_KEYS,
     derive_annotation,
+    is_bundle_member_path,
     is_okf_reserved_file,
     matches_okf_filters,
     okf_downweight_factor,
@@ -603,12 +604,21 @@ class SearchManager:
     ) -> tuple[dict[str, str] | None, dict[str, str | None]]:
         """Split *filters* into plain tag filters and OKF dimensions.
 
-        OKF dimensions and null ``type`` use OKF semantics only when active.
-        Other string values remain plain filters. Null is supported only for
-        type on active bundles; ``stale`` is validated before matching.
+        The OKF dimensions (:data:`~markdown_vault_mcp.okf.OKF_FILTER_KEYS`:
+        ``status`` / ``stale`` / ``trust_tier``) and a null ``type`` get OKF
+        semantics only when a detector is wired and read semantics are
+        active; otherwise every string value stays a plain filter,
+        preserving pre-OKF behavior. A null value is accepted only for
+        ``type`` on an active bundle. A ``stale`` value is validated eagerly
+        so an invalid spelling fails the whole call instead of silently
+        matching nothing.
+
+        Args:
+            filters: The caller's ``filters`` mapping, or ``None``.
 
         Returns:
-            Plain filters and OKF filters; the latter are empty when inactive.
+            ``(plain_filters_or_None, okf_filters)`` — the second dict is
+            empty when OKF semantics do not apply.
 
         Raises:
             InvalidRequestError: If a null filter is unsupported or an active
@@ -654,10 +664,8 @@ class SearchManager:
         note_row = self._fts.get_note(path)
         if note_row is None:
             return False
-        if "type" in okf_filters and is_okf_reserved_file(path):
-            return False
         metadata = self._parse_frontmatter_json(note_row.get("frontmatter_json"), path)
-        return matches_okf_filters(metadata, okf_filters)
+        return matches_okf_filters(metadata, okf_filters, path=path)
 
     def _filter_rows_okf(
         self, rows: builtins.list[FTSResult], okf_filters: dict[str, str | None]
@@ -710,8 +718,14 @@ class SearchManager:
         def factor_for(path: str) -> float:
             cached = factors.get(path)
             if cached is None:
-                annotation = derive_annotation(self._get_frontmatter(path))
-                cached = okf_downweight_factor(annotation, path)
+                # A path outside the bundle carries no lifecycle to weigh.
+                cached = (
+                    okf_downweight_factor(
+                        derive_annotation(self._get_frontmatter(path)), path
+                    )
+                    if is_bundle_member_path(path)
+                    else 1.0
+                )
                 factors[path] = cached
             return cached
 
@@ -1511,8 +1525,7 @@ class SearchManager:
             note_infos = [
                 n
                 for n in note_infos
-                if not ("type" in okf_filters and is_okf_reserved_file(n.path))
-                and matches_okf_filters(n.frontmatter, okf_filters)
+                if matches_okf_filters(n.frontmatter, okf_filters, path=n.path)
             ]
         notes: list[NoteInfo | AttachmentInfo] = list(note_infos)
 
@@ -1745,6 +1758,9 @@ class SearchManager:
         stale = 0
         reserved = 0
         for row in self._fts.list_notes():
+            if not is_bundle_member_path(row["path"]):
+                # Not part of the bundle (OKF 0.3 §3.2 rule 4, #2451).
+                continue
             if is_okf_reserved_file(row["path"]):
                 reserved += 1
                 continue

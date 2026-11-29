@@ -11,8 +11,13 @@ verified:
   - by: process:researching-references-refute
     at: 2026-09-06T22:11:28+02:00
 stale_after: 2027-03-06
-status: stable
+status: deprecated
+superseded_by: okf-v0.3.md
 sources:
+  - id: spec-current
+    title: Open Knowledge Format (OKF), Version 0.2, SPEC.md section 5.1 at commit 0b87c52c6e (2026-08-21)
+    resource: https://github.com/GoogleCloudPlatform/open-knowledge-format/blob/0b87c52c6e/SPEC.md
+    accessed: 2026-11-15
   - id: spec
     title: Open Knowledge Format (OKF), Version 0.2, okf/SPEC.md at commit 62432a09 (2026-08-21)
     resource: https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/62432a0954/okf/SPEC.md
@@ -79,13 +84,13 @@ months, not twelve.
   `okf_version` key". The body is sections of `* [Title](url) - description`
   entries; producers MAY generate one, consumers MAY synthesise one when
   none is present. [source: spec] (§8, §12)
-  [pins: tests/test_okf.py::TestOkfDetector::test_declared_auto_active, tests/test_okf.py::TestBuildIndexMarkdown::test_entries_with_and_without_description, tests/test_okf.py::TestIndexFrontmatterAudit::test_root_index_finding, tests/test_okf.py::TestIndexFrontmatterAudit::test_folder_index_declaring_okf_version_is_both_findings]
+  [pins: tests/test_okf.py::TestOkfDetector::test_declared_auto_active, tests/test_okf.py::TestBuildIndexMarkdown::test_entries_with_and_without_description, tests/test_okf.py::TestIndexFrontmatterAudit::test_folder_index_declaring_okf_version_is_one_finding]
 - A `log.md` MAY appear at any level; it is "a flat list of date-grouped
   entries, newest first"; "Date headings MUST use ISO 8601 `YYYY-MM-DD`
   form"; the leading bold word of an entry is a convention, not a
   requirement. §9 says nothing about frontmatter in a `log.md`; the
   no-frontmatter rule is §8's, and names index files only. [source: spec] (§9)
-  [pins: tests/test_okf.py::TestBuildLogMarkdown::test_groups_by_date_newest_first, tests/test_okf.py::TestAppendOkfLogEntry::test_inserts_new_day_section_on_top, tests/test_okf.py::TestIndexFrontmatterAudit::test_log_frontmatter_is_not_an_index_finding]
+  [pins: tests/test_okf.py::TestBuildLogMarkdown::test_groups_by_date_newest_first, tests/test_okf.py::TestAppendOkfLogEntry::test_inserts_new_day_section_on_top]
 - The August amendment left the log's date headings alone: "`## 2026-05-22`
   groups a day's entries and is not a field value." [source: pr-323]
 
@@ -175,10 +180,11 @@ months, not twelve.
   entry" and `id`, `title`, `author`, `usage_count` and `last_modified` are
   optional; the server passes the list through on reads and counts it on
   search hits. [source: spec] (§5.1)
-  [pins: tests/test_okf.py::TestDeriveAnnotation::test_read_mode_includes_sources, tests/test_okf.py::TestDeriveAnnotation::test_search_mode_counts_sources]
+  [pins: tests/test_okf.py::test_provenance_shape_matrix]
 - Per-claim attribution is a markdown footnote whose label is a
-  `sources[].id`, "keyed rather than positional". Nothing here depends on
-  it. [source: spec] (§5.1)
+  `sources[].id`, "keyed rather than positional". The [bounded citation
+  inspector](../design.md#exact-note-citation-inspection-1446-bounded-slice)
+  implements this literal join. [source: spec] (§5.1)
 
 ### Links and paths (§6)
 
@@ -220,6 +226,10 @@ months, not twelve.
 
 ## Where this project departs from the subject
 
+The spec has since moved to v0.3, which changes several of the rules
+below; the current departures table is in the [v0.3 page](okf-v0.3.md),
+"Where this server departs".
+
 Behaviour lines are [observed: `okf.py`, `_okf_write.py` on the working
 tree, 2026-09-07].
 
@@ -231,14 +241,15 @@ tree, 2026-09-07].
   offset-less value, but a bare date is what the July text prescribed and
   what an Obsidian author writes, and upstream #242 is still open. A
   datetime *without* an offset — allowed by neither text — is ignored.
-  Decided in `docs/design/okf.md` § 3 (#1373).
-  [pins: tests/test_okf.py::test_derive_stale, tests/test_okf.py::test_derive_stale_bare_date_uses_the_server_local_day]
-- **`verified` is cleared on a content-changing write.** The spec keeps
+  Decided in `docs/design/okf.md` § 3 (#1373). Since #2404 a bare date is
+  read as the start of that day in UTC, as OKF 0.3 §5 defines it.
+  [pins: tests/test_okf.py::test_derive_stale]
+- **`verified` was cleared on a content-changing write.** The spec keeps
   `verified` "independent of `generated.at`: content can change without
-  re-confirmation"; the server's enforced write layer clears it so an
-  attestation cannot outlive the bytes it attested. Deliberate; decided in
-  `docs/design/okf.md` § 6.
-  [pins: tests/test_okf_write.py::TestInvalidationMatrix::test_body_write_clears_verified_and_stamps, tests/test_okf_write.py::TestInvalidationMatrix::test_rename_preserves_verified]
+  re-confirmation"; the server's enforced write layer cleared it on its own
+  content-changing writes. Fixed by #2405 under OKF 0.3 §5.3: the layer now
+  keeps the events as history (row 16 of the [v0.3 page](okf-v0.3.md)).
+  [pins: tests/test_okf_write.py::TestContentWriteMatrix::test_body_write_keeps_verified_and_stamps, tests/test_okf_write.py::TestContentWriteMatrix::test_rename_preserves_verified]
 - **Reserved files are exempt from the `type` rule in the audit and the
   stats** (#1251, #962). The spec's conformance rule 2 applies to "every
   frontmatter block". §8 allows an index file none beyond the root's
@@ -287,3 +298,14 @@ tree, 2026-09-07].
   (`usage_count`, `usage_window`): nothing here reads or writes them.
 - The v0.1 fallbacks (`timestamp`, `# Citations`): the server neither reads
   nor migrates them, and no test covers a v0.1 bundle.
+
+## Citation joins (checked 2026-11-15)
+
+- [source: spec-current] Section 5.1 makes `id` optional and `resource` required
+  within each source entry; a resource may describe a population rather than
+  something followable. [pins: tests/test_citations.py::test_literal_join_and_stable_ids]
+- [source: spec-current] Claim-level footnote labels key into `sources` entries;
+  footnote definition prose is not that entry. [pins: tests/test_citations.py::test_non_citation_contexts]
+- [source: spec-current] Source signals record attribution, not a stored
+  credibility verdict. The [bounded inspection design](../design.md#exact-note-citation-inspection-1446-bounded-slice)
+  therefore reports literal joins without evaluating support.

@@ -4,7 +4,9 @@ Generic markdown vault MCP with hybrid search
 
 ## Design
 <!-- DOMAIN-START -->
-The authoritative design specification lives at [`docs/design/design.md`](docs/design/design.md). All implementation must conform to this spec. When in doubt, the design doc wins.
+[`docs/design/design.md`](docs/design/design.md) is the specification of the system as built. Make every implementation change conform to it, or change it in the same pull request; when in doubt it wins, except over a north star.
+
+Before changing a subsystem listed in [`docs/design/north-stars.md`](docs/design/north-stars.md), read its adopted north star in full and name the passages that govern the change; where the north star and `design.md` differ, the north star wins. Use the `working-under-a-north-star` skill to classify each decision the change needs: where the north star is silent, decide it and state the choice in the pull request; where the change would contradict the north star, or the road ahead it sets is unclear, stop and reopen it, never settling that decision in the session or the pull request.
 <!-- DOMAIN-END -->
 
 ## Project Structure
@@ -43,6 +45,7 @@ Skills live under `.agents/skills/`; Claude Code reads them through the `.claude
 - `writing-release-notes` — when drafting a `docs/releases/` page.
 - `roadmapping` — when charting, refining or revisiting epics and release packages; before planning work that spans PRs.
 - `researching-references` — when a change depends on how something outside the repo behaves (a markdown dialect, git, a file format, a vendor API) and `docs/design/reference/` has no current page for it.
+- `working-under-a-north-star` — before planning, changing or reviewing a subsystem listed in `docs/design/north-stars.md`, and when such a change needs a decision its north star may not settle.
 
 Project-owned skills follow the same shape: a directory under `.agents/skills/` plus a relative symlink in `.claude/skills/`. Project-specific issue and PR conventions go inside the `authoring-issues-prs` skill's `DOMAIN-AUTHORING` block.
 
@@ -149,5 +152,5 @@ Every fix lands in this repository, including fixes to files that came from `fas
 - Library is sync; MCP layer uses `asyncio.to_thread()`
 - Indexing is hash-based, so an unchanged file is never re-parsed: any change to how a note's stored rows are derived from its bytes (link extraction, chunking, tag/alias/heading derivation) must be covered by an `INDEX_SEMANTICS_VERSION` bump in `fts_index.py`, or deployed vaults keep serving the rows the old code produced (#1124). The bump is **once per release** (#1365): if no stable or rc tag contains the commit that set the current value, the value already covers the next release — extend its history note with the new change instead of bumping again (`git tag --contains <that commit>` empty → no bump). The edge channel is not a release for this purpose. A redundant bump is harmless, not a defect
 - Full decision log in `docs/design/design.md` appendix
-- How the outside world behaves (Obsidian's dialect, CommonMark/GFM, git) is recorded in dated, sourced references under `docs/design/reference/` (an OKF v0.2 bundle; start at its `index.md`); read the relevant page before touching `scanner.py`, `fts_index.py` link resolution, or `git/`, and re-research rather than trust a page past its `stale_after`
+- How the outside world behaves (Obsidian's dialect, CommonMark/GFM, git) is recorded in dated, sourced references under `docs/design/reference/` (an OKF v0.3 bundle; start at its `index.md`); read the relevant page before touching `scanner.py`, `fts_index.py` link resolution, or `git/`, and re-research rather than trust a page past its `stale_after`
 <!-- DOMAIN-END -->

@@ -9,21 +9,27 @@ ref) implemented; their design has
 graduated into `design.md` ("OKF Read Semantics"). Later phases remain
 proposals — tracking issue
 [#959](https://github.com/pvliesdonk/markdown-vault-mcp/issues/959).
-**Spec targeted:** OKF v0.2
+**Spec targeted:** OKF v0.3, the one version the server reads every bundle
+as, whatever its `okf_version` declares (#2422). OKF v0.2
 ([`GoogleCloudPlatform/knowledge-catalog` → `okf/SPEC.md`](https://github.com/GoogleCloudPlatform/knowledge-catalog),
-Apache 2.0; announced 2026-06-12 on the
-[Google Cloud blog](https://cloud.google.com/blog/products/data-analytics/how-the-open-knowledge-format-can-improve-data-sharing)).
-What the spec actually says, with sources, dates and the in-place amendment
+Apache 2.0) was announced 2026-06-12 on the
+[Google Cloud blog](https://cloud.google.com/blog/products/data-analytics/how-the-open-knowledge-format-can-improve-data-sharing).
+What the v0.2 text says, with sources, dates and the in-place amendment
 of 2026-08-21 (every timestamp an ISO 8601 datetime with an offset;
 `stale_after` an instant), is the reference page
-[`reference/okf-v0.2.md`](reference/okf-v0.2.md); the departures this
-document decides are listed there.
+[`reference/okf-v0.2.md`](reference/okf-v0.2.md), now deprecated. The
+current spec, OKF v0.3 (2026-11-18), and every place the server departs from
+it are in [`reference/okf-v0.3.md`](reference/okf-v0.3.md); until OKF 1.0 the
+server follows one OKF version only.
 
-**Authority update (11 September 2026):** the adopted [north star](okf-north-star.md)
+**Authority update (11 September 2026, revised 25 November 2026):** the adopted [north star](okf-north-star.md)
 governs the intended OKF end state; the [roadmap](okf-roadmap.md) sequences the
-transition. Conflicting policies below, including the exact three switches,
-write stamping, verification deletion and reserved-file admission exceptions,
-are historical decisions rather than requirements for new implementation.
+transition. The ownership principles of §6.0 are settled north-star direction
+(#2459); its switch names and grouping are not. Conflicting policies below, including
+those exact switch names, write stamping as §6 specifies it, verification deletion
+(since removed, #2405), reserved-file admission exceptions, the audit's use of
+exclude patterns and index-driven export, are historical decisions rather than
+requirements for new implementation.
 Descriptions of shipped behavior remain evidence, not a claim of north-star
 completion.
 
@@ -69,25 +75,47 @@ metadata but attaches no meaning to `type`, `status`, `stale_after`, `sources`,
   `id`/`title`/`author`/`usage_count`/`last_modified`/`usage_window`);
   per-claim attribution via markdown footnotes `[^source-id]`.
 - **Trust:** `generated: {by, at}` and `verified: [{by, at}, ...]`.
-  Actor convention `human:<id>` / `process:<id>` / `<tool>/<version>`.
+  Actor convention `<scheme>:<id>` (`human:`, `team:`, `process:` defined,
+  others accepted as non-human) / `<tool>/<version>`.
   Derived tiers: **unverified → machine-confirmed → human-reviewed**.
 - **Lifecycle:** `status: draft|stable|deprecated` (default `stable`),
-  `stale_after`: a `YYYY-MM-DD` date (the July 2026 text) or an ISO 8601
-  instant with an offset (the text since 2026-08-21).
+  `stale_after`: a timestamp. Every timestamp key (`generated.at`,
+  `verified[].at`, `stale_after`) is an RFC 3339 date-time with an offset
+  (that instant) or a date only, `YYYY-MM-DD`, "The start of that day in
+  UTC"; a date-time without an offset is invalid (OKF 0.3 §5, §13.2). A
+  string date-time follows the RFC 3339 grammar exactly: seconds required,
+  a `.` fraction, `T` (or `t`) between date and time, `Z` (or `z`) or
+  `±hh:mm` (#2428); a YAML-native datetime is a value and is read as one.
+- **YAML version:** every frontmatter block is read by the YAML 1.2.2 core
+  schema (OKF 0.3 §4, #2415): `yes`, `on`, `1_000`, `1:30` and every
+  untagged date or timestamp are strings, and `0o17` is 15. So a
+  timestamp reaches the rules above as the text written, and only an
+  explicit `!!timestamp` arrives as a native value. Writes quote any string
+  a YAML 1.1 or 1.2 reader would take for something else
+  ([YAML 1.2 core schema](reference/yaml-1-2-core-schema.md)).
 - **Bundle marker:** `okf_version: "0.2"` allowed only in the bundle-root
-  `index.md` frontmatter.
+  `index.md` frontmatter. Under 0.3 a bundle declares `"0.3"`; see Detection.
 - **Reserved files:** `index.md` (progressive-disclosure directory listing)
   and `log.md` (change history, newest-first `## YYYY-MM-DD` headings).
 - **Links:** standard markdown links, untyped; bundle-root-absolute
   (`/path/x.md`) recommended, relative allowed. Wikilinks are not part of
   the spec — but link style is *convention*, not conformance. "Standard
-  markdown link" is the binding half: a destination the transforms write is
-  percent-encoded where a vault path would not parse as one
-  (`/Project%20Notes/x.md`, #1494).
+  markdown link" is the binding half: a destination the server writes is an
+  RFC 3986 URI reference, as OKF 0.3 §6 requires — a space, `%`, `#`, `?`,
+  `[`, `]`, the characters outside the URI set and non-ASCII are
+  percent-encoded, sub-delims stay literal (`/50%25%20done/a%23b%20(c).md`,
+  #1494, #2417).
 - **Extension keys:** arbitrary extra frontmatter keys are allowed and MUST
   be preserved on round-trip.
-- **Out of scope for this server:** Attested Computations (sanctioned
-  SQL/Python with executor/attester machinery) — data-warehouse territory.
+- **Out-of-root targets:** a link target that climbs above the bundle root
+  is external (§6 of 0.3) and broken (account holder, 2026-11-21): never
+  read from disk, never an outlink, backlink or graph edge, never rewritten
+  by a rename, but listed by `get_broken_links` and counted in
+  `broken_link_count` (#2416; design.md § Link Extraction, path resolution).
+- **Out of scope for this server:** executing Attested Computations
+  (sanctioned SQL/Python with executor/attester machinery) — data-warehouse
+  territory. They are stored, retrieved and linked through their path fields
+  as ordinary concepts (north star, #2459).
 
 ### Spec-stability caveat
 
@@ -118,7 +146,7 @@ git-synced vaults. Data that could enable byte-changing or write-refusing
 server behavior would be a self-modifying-config loop (the agent could enable
 its own write conventions by writing the marker). Therefore vault content may
 only ever buy *advice and annotations*, never *authority*. This mirrors the
-existing Folder Conventions design (`_conventions.md`): a vault-side channel
+existing Folder Conventions design (`.conventions.md`): a vault-side channel
 that shapes behavior advisorily while the server enforces nothing.
 
 Explicitly rejected alternatives:
@@ -165,9 +193,13 @@ absent when detection is inactive. Effective means `OKF_WRITE` is enabled,
 OKF is active, and the vault is not read-only. Independent services remain
 the subject of #1412.
 
-Unknown `okf_version` values (e.g. a future `"0.3"`) log a `WARNING` and are
-treated as detected — permissive-consumer behavior extends to the marker
-itself.
+The declared value turns detection on and selects no rules: every bundle is
+read by OKF 0.3's rules, with none of §12.1's optional fallbacks (#2422). The
+known versions are `0.3` and the `0.1` and `0.2` that the 0.3 text names and
+says how to read (§12.1, §13); they log nothing. Any other value (e.g. a
+future `"0.4"`) logs `okf_unknown_version` at `WARNING`, once per value per
+process, and is treated as detected: OKF §12 asks a consumer to try
+best-effort consumption and not refuse the bundle.
 
 ---
 
@@ -180,37 +212,113 @@ server's ranking math — layer 1 surfaces signal and lets the agent judge.
 **Computed per-note properties** (derived at annotation time from the stored
 frontmatter blob; not persisted):
 
-- `staleness`: both texts of v0.2 honoured (#1357, #1373). A bare date is
-  stale from that server-local day on (the named date is the first stale
-  day); an instant with an offset is stale when `now >= stale_after`,
-  compared as instants; a datetime *without* an offset is allowed by neither
-  text and is ignored (treated as absent), as the 2026-08-21 amendment
-  asks; absent field → not stale. Accepting the bare date is a deliberate
-  lenience against the amended text's "ignore" — Obsidian authors write
-  dates, and the upstream issue behind the amendment is still open.
+- `staleness`: stale when `now >= stale_after`, compared as instants (OKF
+  0.3 §5.5). A date only, quoted or YAML-native, is the start of that day
+  in UTC, so `2026-12-31` is stale from `2026-12-31T00:00:00Z` whatever the
+  server's zone (#2404; it was the server-local day before); a date-time
+  with an offset is that instant; a date-time *without* an offset is not a
+  valid timestamp and is unparseable (next bullet); absent field → not
+  stale.
+- Unparseable `stale_after` → `stale: true` (#2410). OKF 0.3 §5.5: "A
+  consumer MUST NOT treat a `stale_after` value that it cannot parse as
+  fresh. It SHOULD show the value as malformed." The spec defines stale only
+  as `now >= stale_after` and forbids only "fresh", so three readings fit:
+  `stale: true`; a third `stale` value; or leaving `stale: false` and
+  excluding the note from `stale=false`. A third value or a filter-only
+  exclusion still has to act stale in the ranking downweight and the stats
+  `stale_count`, and `false` there is exactly the fresh treatment the MUST
+  NOT forbids. The boolean has one not-fresh value, so the server reports
+  `stale: true` where the definition is silent, consistently in the
+  annotation, the `stale` filter (`stale=true` matches, `stale=false` does
+  not), the ranking downweight and `stale_count`. The SHOULD is met by
+  `freshness.state: malformed`, which keeps malformed apart from expired.
+  Null, an empty string and an empty list are an absent key (§5.5, §11.2),
+  not unparseable, so they stay `stale: false`.
 - `trust_tier`: a compatibility label for recorded claims, not server
-  certification. Only a mapping with an actor (`human:<id>`, `process:<id>`,
-  or `<producer>/<version>`, with nonempty, whitespace-free components)
-  and an offset-aware `at` instant counts. A usable human record yields
-  `human-reviewed`; otherwise a usable record yields `machine-confirmed`;
-  otherwise `unverified`. A bare mapping is still one record. Malformed
+  certification. Only a mapping with an actor and an `at` timestamp (a
+  date-time with an offset, or a date, #2400) counts, and of those only the current
+  events count (#2409). OKF 0.3 §5.3: "A verification event is **current** when
+  its `at` is equal to or later than `generated.at`, or when `generated` is
+  absent. Consumers MUST calculate the trust tier only from current
+  events." Instants compare as instants, across offsets. An actor is `<scheme>:<id>` or `<producer>/<version>`
+  (OKF 0.3 §7, #2407): the id is opaque, and "Consumers MUST accept other
+  schemes and treat them as non-human". §7 defines no grammar for a scheme,
+  id, producer or version, so the server invents none: any string
+  containing a `:` or `/` is an actor, whitespace, empty parts (`human:`,
+  `:x`, `agent/`) and further separators included. A string with neither,
+  such as `codex` or `Jane Doe`, fits no form and is malformed; an empty
+  `by` is absent (§11.2). Only the `human:` scheme, matched exactly at the
+  start, is human, so `human:` with an empty id is human-reviewed (the spec
+  is silent on an empty id), while `Human:x`, `team:x` and every other
+  scheme or `<producer>/<version>` actor are machine-confirmed. A current
+  human record yields `human-reviewed`; otherwise a current record yields
+  `machine-confirmed`; otherwise `unverified`. An earlier record stays in
+  the file and in `recorded` as history ("verified before the last
+  change") and promotes nothing. A bare mapping is still one record. Malformed
   siblings do not erase usable records. This deliberately changes the
-  public helper and filter behavior from v6.1.2 (#1444).
+  public helper and filter behavior from v6.1.4 (#1444).
+
+  **Decision (#2409; spec silent, confirmed by the account holder on
+  21 November 2026):** §5.3 does not say whether an event is current when
+  `generated` is present but has no usable `at` (absent, unparseable, or a
+  non-empty `generated` that is not a mapping). A null, an empty string or
+  an empty list counts as an absent `generated` (§11.2 rule 1), so every
+  event is current there. The server reads the definition
+  literally: neither of its two conditions holds (there is no `generated.at`
+  to reach, and `generated` is not absent), so no event is current and the
+  tier is `unverified`. Treating such a note as if `generated` were absent
+  would count reviews whose relation to the last content change cannot be
+  established, which is the outcome §5.3 exists to prevent. `review.currency`
+  reports this case as `no_generation_time`. The cost of this reading:
+  on such a note an `okf_verify` entry is not current either, so the tool
+  records the review without promoting the tier. Every comparison reads both
+  timestamps through one parser (`_parse_timestamp`), so the accepted
+  timestamp forms (#2404) apply to currency unchanged.
 - `freshness`: `state` is `missing`, `malformed`, `unexpired`, or `expired`;
-  `basis` is `no_expiry_supplied`, `unsupported_expiry`, `offset_instant`,
-  or `server_local_date`. The compatibility `stale: false` includes missing
-  and malformed expiry and therefore does not mean fresh or true.
-- `review`: `state` is `missing`, `empty`, `malformed`, or `recorded`, with
+  `basis` is `no_expiry_supplied`, `unsupported_expiry`, `offset_instant`
+  (a date-time with an offset), or `utc_day_start` (a date only, read as
+  00:00 UTC). The compatibility `stale: false` includes missing
+  expiry and therefore does not mean fresh or true; unparseable expiry is
+  `stale: true` (#2410).
+- `review`: `state` is `missing`, `malformed`, or `recorded`, with
   `recorded_entries`, `malformed_entries`, and `basis: supplied_metadata_only`.
-  Mixed lists retain both counts; `recorded` never means applicability to
-  the current revision has been established. A malformed outer value counts
-  as one malformed entry. No source fetching or reviewer authentication occurs.
-- `review_applicability`: supplied review entries report `snapshot: unbound`
-  and `basis: no_snapshot_binding`; timestamps and extensions do not establish
-  coverage. This includes malformed entries: unbound describes binding absence,
-  while `review` reports entry validity. An absent or empty review reports
-  `review: none` with `basis: no_review_supplied`; a malformed outer value
-  reports `review: unknown` with `basis: malformed_review`. This assessment is
+  The recorded entries are split by §5.3 currency (#2409): `current_entries`
+  feed `trust_tier`; `earlier_entries` have an `at` before `generated.at`;
+  `currency` is `no_generation` (`generated` absent, null or empty, so every
+  recorded entry is current), `generated_at` (compared against it) or `no_generation_time`
+  (`generated` present without a usable `at`; both counts are 0, per the
+  recorded interpretation above). Mixed lists retain both counts; `recorded` never means applicability to
+  the current revision has been established. No source fetching or reviewer
+  authentication occurs.
+- Absent and single values (#2411, #2412) follow OKF 0.3 §11.2: "A null
+  value, an empty string, and an empty list are the same as an absent key",
+  so a null or empty `stale_after`, `generated`, `generated.at`, `verified`
+  or `sources` (or `sources[].resource`) reads as absent, and `review` and
+  `attribution` report it `missing` (there is no separate `empty` state).
+  For the list fields `verified` and `sources`, "consumers MUST accept one
+  item as a list with one item": a bare mapping, or any other single value,
+  is one entry, judged like an entry of a list. An entry without its
+  REQUIRED key (`resource`; `by` and `at`) is ignored, and its
+  `malformed_entries` count is the warning rule 3 asks for. The server
+  reads no OKF-specific `tags`; the generic `tags` indexing is unchanged.
+- `superseded_by`: on a note whose `status` is `deprecated` only, the
+  replacement's vault path, resolved by OKF 0.3 §6 (a value with an RFC
+  3986 scheme, a one-letter one included, or a `//` network-path reference
+  is external; `/` resolves from the bundle root, anything else from the
+  note's folder; percent-decoded, `#fragment` dropped), or `null` when absent or
+  outside the bundle (`okf.resolve_path_field`, lexical; existence is not
+  checked). §5.4's SHOULD falls on "Consumers that filter results to
+  current knowledge", and that consumer is the MCP client: the server
+  resolves the field and never follows it inside a filter (account holder,
+  28 November 2026, #2421: "The consumer is not the server, but the mcp
+  client is suppose. The mcp model reads superseded_by"; "1 and not 2").
+- `review_applicability`: `{state, basis}` stating whether a supplied review
+  applies to the current content. No review is bound to a content snapshot,
+  so a `verified` value with entries, malformed ones included, reports
+  `state: unknown` with `basis: no_snapshot_binding`. `review` reports
+  entry validity; timestamps and extensions never establish coverage. A
+  `verified` with no entries (absent, null, `""` or `[]`) reports
+  `state: none` with `basis: no_review_supplied`. This assessment is
   separate from freshness.
 
 Expiry strings accept extended calendar dates or calendar datetimes with
@@ -222,12 +330,48 @@ accepted; datetime awareness requires a non-None `utcoffset()`.
 
 - `okf.status`: the raw `status` value, defaulted to `stable` when absent
   (per spec); unknown values pass through unmapped (no semantics attached).
+  OKF 0.3 §5.4: "A value that is not in this list is not `stable`" and
+  consumers "SHOULD show the raw value" (#2420). Absent, null, `""` and
+  `[]` read as `stable` (§11.2 rule 1). The vocabulary is the exact tokens
+  `draft`, `stable`, `deprecated`: no trimming or case folding, so a quoted
+  `" stable "` or `Stable` is outside it. A non-string value is shown as
+  its JSON text (`3` → `"3"`, `true` → `"true"`, a list as a JSON array, a
+  YAML date in ISO form), so `okf.status` is always a string, a `status`
+  filter matches that text, `status=stable` never matches it, and the
+  audit counts it under `unknown_status`.
+- `attribution` and `generation` (#2386, replacing #2069's true-only
+  `malformed_sources`/`malformed_generated` flags before release): the
+  provenance fields reported in the evidence objects' vocabulary, shared by
+  full-read and compact annotations. `attribution` reports `sources` in
+  `review`'s shape: `state` `missing`, `malformed` or `recorded`,
+  `recorded_entries` (entries that are mappings whose `resource` has a
+  value, which §5.1 makes "REQUIRED in an entry"), `malformed_entries`
+  (any other entry; a single non-list value is one entry) and
+  `basis: supplied_metadata_only`; a mixed list is `recorded` with both
+  counts. `generation` is `{state, basis}` with `state` `missing`,
+  `malformed` or `recorded` and `basis: supplied_metadata_only`, judged as
+  the [format reference](reference/okf-v0.2.md) states §5.2: `by` is
+  required and is an actor in the sense above (any `<scheme>:<id>` or
+  `<producer>/<version>`, #2407); `at` is optional, and when present it is an OKF §5
+  timestamp: a date-time with an explicit offset or a date only (#2400). A
+  `generated` with `by` and no `at` is therefore `recorded`, a date-only
+  `at` is `recorded`, and an offset-less date-time `at` is `malformed`. A `verified`
+  entry needs both `by` and `at`, because §5.2 gives every verification
+  event both. The rules match the spec exactly, by the account holder's
+  decision of 21 November 2026. The server's own stamps
+  (`human:<subject>`, `markdown-vault-mcp/<version>`, UTC `Z` instants)
+  read back as `recorded`. Source lists pass through intact and retain
+  their full count even when mixed with non-mappings; non-list sources
+  gain no invented list/count, and empty lists remain omitted. No raw
+  `generated` projection is added. These computed checks change no stored
+  rows, trust, filters, ranking, admission, or write policy.
 
 **Delivery channels** (mirroring the Folder Conventions channel list):
 
 1. `search` results, `read`, and `get_context` payloads gain an `okf` key
-   carrying `{type, status, stale, trust_tier, freshness, review, review_applicability}` — omitted entirely when
-   detection is off, and individual members omitted when underivable.
+   carrying `{type, status, stale, trust_tier, freshness, review, review_applicability, attribution, generation}`
+   — omitted entirely when detection is off, and individual members omitted
+   when underivable.
    Whole reads also carry `recorded` with supplied `stale_after` and
    `verified` values as parsed, including null/malformed values and extensions;
    missing keys stay absent. Compact results omit these potentially large
@@ -266,7 +410,7 @@ detection first flips — an accepted, logged cost. Complex fields
 consumed at annotation time only.
 
 The advisory write layer needs **zero new server machinery** beyond the
-instructions paragraph: a bundle can already ship a `_conventions.md` saying
+instructions paragraph: a vault can already carry a `.conventions.md` saying
 "maintain log.md" today. Layer 1 makes that the documented default rather
 than a per-vault authoring task.
 
@@ -286,13 +430,14 @@ is disk-based rather than index-based, and the tool is hidden under
 `search` and `list_documents` accept OKF filter dimensions, implemented on the
 existing `filters` → `document_tags` subquery path (AND semantics unchanged):
 
-- `type=<value>` — direct tag lookup. `type=null` post-filters admitted notes without a non-empty string type, excluding reserved files. Non-string types match this selector as well as their existing string equality filter.
+- `type=<value>` — direct tag lookup. `type=null` post-filters admitted notes to the untyped ones, by the reading `okf_stats` uses for `untyped_count`; reserved files and paths outside the bundle (dot paths, #2451) never match. Non-string types match this selector as well as their existing string equality filter.
 - `status=<value>` — tag lookup with the documented caveat that absent
   `status` means `stable` (the filter for `stable` must match
   absent-or-stable; this is the one filter that cannot be a pure tag lookup
   and needs a NOT-EXISTS branch).
 - `stale=true|false` — `stale_after` is indexed as a tag value;
-  staleness is a date comparison against it at query time.
+  staleness is a date comparison against it at query time, and an
+  unparseable value counts as stale (#2410).
 - `trust_tier=<tier>` — derived from blob fields, so **post-filter** applied
   after candidate retrieval (documented as such; acceptable because trust
   filtering is a triage operation, not a hot search path).
@@ -308,22 +453,64 @@ Graph surfaces (`GraphFacet`, SPA GraphView) may color/segment nodes by
 Read-only tool reporting bundle conformance **as a degree, not a verdict** —
 during migration it is a progress meter:
 
-- Per-rule counts + capped example lists: notes missing parseable
-  frontmatter; notes missing non-empty `type`; unknown `status` values;
-  `okf_version` outside bundle root; `index.md` frontmatter §8 does not
-  allow (a conformance finding under §11 rule 3: any block on a folder index,
-  anything beyond `okf_version` on the root — #1396). That rule reads
-  presence from the block, so an empty block or YAML that does not parse
-  counts, and judges keys, not syntax: a JSON block, which the shared parser accepts, is
-  judged on its keys like a YAML one. `log.md` frontmatter is not a finding;
-  §9 says nothing about it. The other reserved-file convention violations
-  are structural only — `log.md` heading shape, root `index.md` presence —
-  and advisory, since the spec tolerates their absence.
-- Informational (non-conformance) counts: wikilink usage (matters at export
-  only), notes lacking recommended fields.
+- Only bundle members are audited. A path with a component starting with
+  `.` is not part of the bundle (OKF 0.3 §3.2 rule 4), so it is skipped
+  before any rule; the same predicate (`okf.is_bundle_member_path`) keeps
+  it out of export, generated listings, listing and log upkeep, and the
+  write stamp (#2451). On the interface the server presents the same
+  bundle: a non-member's read or search result carries no `okf` annotation,
+  matches no OKF filter, takes no OKF downweight and is left out of
+  `okf_stats`. What the index and search admit stays retrieval policy, so
+  the file is still found (account holder, 28 November 2026: "This here is
+  the difference between an okf bundle as interface and as an artifact";
+  "the server presents a bundle to the client, and for that it doesn't
+  matter how the backend works").
+- Conformance findings follow OKF 0.3 §11.1. Rule 1: a frontmatter block
+  in any `.md` file, `index.md` and `log.md` included, that does not parse
+  as a YAML mapping (`unparseable_frontmatter`; an empty or comment-only
+  block reads as no keys and passes). Rule 2: a reserved file that
+  disagrees with §8 or §9 — any block on a folder `index.md`
+  (`index_frontmatter`, presence read from the block, #1396), any block on
+  a `log.md` (`log_frontmatter`), a `log.md` `##` heading that is not
+  `YYYY-MM-DD` (`log_heading_shape`). The bundle-root `index.md` may carry
+  any keys (§8.1: `okf_version`, `title`, `description`, `license` and
+  extension keys), so only rule 1 applies to it (#2413, #2414).
+  `okf_version` on a concept is an extension key (§4.1: "Consumers MUST
+  NOT reject documents that contain unknown keys") and no finding; on a
+  folder `index.md` it is part of that file's `index_frontmatter` (#2427).
+- Concepts (§3.2): a non-reserved `.md` file whose frontmatter has a
+  non-empty `type`. `conformant_notes` counts them; `total_notes` adds the
+  non-reserved files whose block fails rule 1, since they may be concepts.
+  A file with no frontmatter or no `type` is not a concept, does not affect
+  conformance, and is reported only as the `missing_type` warning §3.2 asks
+  validators for; every concept and evidence rule skips it (#2406).
+- Advisory: `missing_type`, unknown `status` values on concepts, and a
+  missing root `index.md`, which the spec tolerates.
+- Informational (non-conformance) counts: wikilink usage in concepts
+  (matters at export only), concepts lacking recommended fields.
+- `malformed_sources` and `malformed_generated` are evidence findings
+  (#2386): they reuse the annotation's `attribution` (any malformed entry)
+  and `generation` (`state: malformed`) rules, counting each assessed
+  non-reserved note once per field with sorted, capped examples. Like the
+  other evidence findings they are withheld for a file counted under
+  `evidence_unavailable` (unreadable, unparseable, or over the read cap),
+  rather than judged from truncated content. They leave `conformant_notes`
+  unchanged, and reading and auditing never rewrite malformed fields.
+- Evidence findings (#1444): `missing_freshness` (informational),
+  `malformed_freshness` and `malformed_review` (format observations, using
+  the annotation's `freshness` and `review` rules), and
+  `evidence_unavailable` for discovered concepts whose read or parse failed
+  or whose content exceeds the read cap (detected by reading one character
+  past it). They leave `conformant_notes` unchanged and cover discovered,
+  non-excluded concepts, not complete traversal or editorial policy.
+- Every report field added after `index_frontmatter` is defaulted and
+  appended, provenance fields first and then evidence fields, so positional
+  library construction keeps working.
 - Summary ratio ("N of M notes conformant") + the same exclude patterns as
   the index (convention files, configured excludes) so known-nonconforming
-  zones can be whitelisted via existing config.
+  zones can be whitelisted via existing config. The north star departs from
+  this: local exclusion never decides conformance, so excluded files may be
+  reported beside the result but not left out of it (#2459).
 - Registered per the Tool Registration Checklist (title, `readOnlyHint`,
   icon, docstring, docs row, enforcement-test coverage).
 
@@ -375,7 +562,11 @@ and each behaviour below names the switch that owns it. Until §6.0 lands,
 
 ### 6.0 Ownership: three independent switches (proposed, #1412)
 
-**Status:** design, 2026-09-09; not implemented. Supersedes the single
+**Status:** design, 2026-09-09; not implemented. Its principles (what the
+switches govern, explicit client operations, reserved-file refusal, read-side
+independence, advice not authority, independent capabilities) are settled
+north-star direction since 25 November 2026 (#2459); the switch names and
+grouping below are not, and repair never erases history. Supersedes the single
 `OKF_WRITE` ladder (`off|stamp|maintain|own`) that #1412 was filed for and
 that both earlier ownership drafts (PR #1426, PR #1429) carried. This
 section says what to build; how to get there from the shipped code is
@@ -387,7 +578,7 @@ what else they can collide with:
 
 | Write | Touches | Can collide with |
 |---|---|---|
-| Stamp the notes it writes itself (`generated`, cleared `verified`) | bytes the server is writing anyway | nothing beyond the write |
+| Stamp the notes it writes itself (`generated`; `verified` kept) | bytes the server is writing anyway | nothing beyond the write |
 | Maintain `index.md` / `log.md` | two files per folder that another party may also maintain | a second maintainer, on every folder |
 | Repair provenance on notes it did not write | any note in the vault | the note's author |
 
@@ -403,9 +594,9 @@ them.
 
 | Question | Switch | Yes | No |
 |---|---|---|---|
-| Does the server stamp what it writes? | `OKF_WRITE` (exists) | `generated` set and `verified` cleared on own `write`/`edit`/`append`; `okf_verify` exposed under `OKF_VERIFY` | the note is written as given; `okf_verify` hidden |
+| Does the server stamp what it writes? | `OKF_WRITE` (exists) | `generated` set on own `write`/`edit`/`append`, `verified` kept as history; `okf_verify` exposed under `OKF_VERIFY` | the note is written as given; `okf_verify` hidden |
 | Is the server the maintainer of the reserved files? | `OKF_MAINTAIN` (proposed) | regenerates `index.md` after any indexed change to a non-reserved note (#1392; a reserved-file change never triggers its own regeneration, #1414), curates `log.md` per the log design (separate), and refuses client writes to those paths (#1419) | no automatic maintenance |
-| May the server repair notes it did not write? | `OKF_RECONCILE` (proposed) | removes demonstrably stale `generated` / `verified` on ingested external changes, per the provenance design (separate, #1420) | no automatic repair |
+| May the server repair notes it did not write? | `OKF_RECONCILE` (proposed) | repairs provenance on ingested external changes, per the provenance design (separate, #1420); it may add or correct and never erases history, since earlier events "stay in the file as history" (OKF 0.3 §5.3; north star, #2459) | no automatic repair |
 
 The switches govern what the server does **on its own**: stamping as a
 side effect of its write, maintenance and repair as reactions to changes.
@@ -448,13 +639,37 @@ reserved-file guard's admission of the server's own generators: #1419.
 A reserved-file change never triggering its own regeneration: #1414.
 Tool tags following switches: #1412.
 
-- **Provenance stamping** (`OKF_WRITE`): writes through `write`/`edit` set/update
-  `generated: {by, at}`, `at` the UTC instant of the write in the spec's
+- **Provenance stamping** (`OKF_WRITE`; shipped behaviour, which the north star
+  changes: a supplied `generated.by` is kept, supplied reviews survive only as history, and the default actor is the
+  MCP client, then the tool actor, never `human:<subject>`; #2459): writes through `write`/`edit` of a
+  concept set/update `generated: {by, at}`. The stamp is for concepts
+  (north star, #2486): a non-reserved `.md` file whose written frontmatter
+  has a non-empty `type` (OKF 0.3 §3.2), read from the content and the
+  reserved names only, never from a folder or another file name. Every other
+  file is written as given: no `generated`, no new frontmatter. That covers a
+  folder `index.md` and every `log.md` (§8, §9: no frontmatter), a typeless
+  `README.md` or `SKILL.md`, and a block that does not parse, which used to be
+  refused (#1454) and now lands as given. The stamp writes `generated.at` as the UTC instant of the write, in the spec's
   example form (`2026-06-30T14:00:00Z`, a string; #1372). Actor string:
   the token's usable `sub` when the principal is human (`human:<subject>`), else
-  `markdown-vault-mcp/<version>` as a tool actor. Existing `generated`
-  values are overwritten (it describes the current bytes); `sources` are
-  never touched. Client-ID-only identities, including static and mapped
+  `markdown-vault-mcp/<version>` as a tool actor. Existing `generated.by`
+  and `generated.at` are overwritten (they describe the current bytes);
+  every other key inside the written `generated` keeps its value and slot
+  (OKF 0.3 §4.1: a producer "MUST keep the keys that it does not know",
+  #2484), and `sources` are never touched. A trivial edit keeps the stored `generated` instead (OKF
+  0.3 §5.2: "A trivial edit (format, whitespace, link repair) does not
+  change `generated.at`", #2418). Trivial means a reader provably cannot
+  see the change: the frontmatter is equal apart from `generated` and
+  `verified`, and the body parses to the same CommonMark tokens (markdown-it,
+  GFM tables; compared on what renders, not on positions or markup
+  characters, so `*a*`/`_a_`, bullet and fence markers and blank lines are
+  format). A reworded line, a hard break, a changed link destination or a
+  reflowed paragraph is meaningful. There is no caller flag. The error runs
+  one way on purpose: calling a real change trivial would keep an older
+  review counting, while calling a trivial change meaningful only lowers
+  the tier. Link repair by the server never reaches the stamp
+  (`_trivial_edit.py`; definition chosen by the account holder,
+  21 November 2026). Client-ID-only identities, including static and mapped
   bearer credentials, use the tool actor (#1463). So does an OAuth token the
   issuer marks as an application's (`sub` equal to the client ID, `idtyp: app`
   or `gty: client-credentials`; #1480), and so does a token whose `sub` the
@@ -464,27 +679,44 @@ Tool tags following switches: #1412.
 
   Content writes and verification preserve surviving frontmatter fields in
   order, including nested mappings and mappings inside lists. Replacing
-  `generated` or `verified` retains its slot; an absent field appends, and
-  content writes still remove `verified`. Order and values survive, while
-  comments, quoting and whitespace may change. The serializer boundary is
+  `generated` or `verified` retains its slot, and an absent field appends.
+  The stamp and `okf_verify` rewrite only those keys' lines; every other
+  line of the block, comments and quoting included, and the body keep their
+  bytes (OKF 0.3 §4: "A producer that modifies an existing file SHOULD NOT
+  re-serialize values that it did not change", #2419). The splice is kept
+  only when the result reads back as the intended frontmatter with the same
+  body; otherwise, and for a CRLF block, a key written twice or a
+  flow-style top-level mapping, the block is serialized whole, keeping
+  order and values but not comments (`_frontmatter_splice.py`). The
+  serializer boundary is
   recorded in [Python frontmatter serialization](reference/python-frontmatter-pyyaml.md).
 
-  A stamp is written *into* the note's frontmatter, so content whose block
-  no parser can read leaves nothing to stamp and the write is **refused**
-  (#1454). Writing it unstamped was the alternative and is worse: the layer's
-  whole claim is that every write it passes carries current provenance, and a
-  silent exception to that is the kind an operator finds months later. The
-  refusal is raised where the path is known (`_finalize_content_write`) as the
-  `ValueError` this layer uses for every other rejected write, so a caller is
-  told which note and why rather than being handed the parser's own exception.
-  With `OKF_WRITE` off there is no stamp to fail: the write lands, and the
-  indexer records the file as a `parse_error` skip (#1408).
-- **Verification invalidation** (`OKF_WRITE`): a content-changing `write`/`edit` to a note
-  carrying `verified` clears the `verified` list — verification attests to
-  bytes that no longer exist. Frontmatter-only edits that do not touch the
-  body also invalidate (the spec ties verification to the concept, not the
-  body alone); rename does not. This is the highest-value enforcement:
-  it is exactly the invariant an advisory-only setup eventually misses.
+  Content whose block no parser can read has no readable `type`, so it is
+  not a concept and lands unstamped, as it does with `OKF_WRITE` off; the
+  indexer records it as a `parse_error` skip (#1408) and the audit reports
+  it as `unparseable_frontmatter`. This reverses #1454's refusal, whose
+  reason was that "every write it passes carries current provenance". The
+  adopted north star narrows that claim to concepts ("Any other file is
+  written as given", #2486).
+- **Verification kept as history** (`OKF_WRITE`): a content write leaves
+  `verified` as it was. OKF 0.3 §5.3: "Earlier events stay in the file as
+  history." The write moves `generated.at`, and a reader counts only the
+  events at or after it toward the tier, so a review recorded before the
+  write stops counting without being erased (#2405). Clearing on write was
+  the earlier decision; it removed evidence the spec keeps, and it is
+  unnecessary once the tier reads only current events. Recording what a
+  kept review applies to is separate work (#1443).
+
+  The kept value is the **stored** note's, never the written text's: the
+  write path reads the file it replaces under the same write lock (`edit`
+  and `append` already hold that text), and the stamp sets `verified` to
+  the stored value exactly, or removes the key when the stored note has
+  none, does not parse, is not UTF-8 or does not exist yet. A content write
+  therefore cannot add, alter or drop a review, and `okf_verify`, behind
+  its `OKF_VERIFY` gate, stays the only path that records one. Taking the
+  text's value instead would let any caller of `write` forge a
+  `human-reviewed` event. Before #2405 the layer removed `verified` on every
+  stamped write, so client-supplied events never landed then either.
 - **`okf_verify` tool** (`OKF_WRITE`, attribution per `OKF_VERIFY`): appends `{by: human:<subject>, at}` (`at` a UTC instant, #1372) to `verified`,
   promoting the note's tier. `destructiveHint=False`, `idempotentHint=False`.
 
@@ -492,9 +724,10 @@ Tool tags following switches: #1412.
   human reviewed the note. In an agentic session the model wields the human's
   token, so attributing to the auth subject alone lets the model self-promote a
   note to `human-reviewed` — which would make the tier meaningless. `okf_verify`
-  is the only vector for this: `derive_trust_tier` reads `verified` exclusively,
-  and the write-time `generated` stamp is provenance that does not affect the
-  tier. So the attestation path is operator-configurable via
+  is the only vector for this: `derive_trust_tier` promotes only from
+  `verified`, and the write-time `generated` stamp can only demote: it moves
+  `generated.at`, so a review older than the write is no longer current
+  (§5.3, #2409). So the attestation path is operator-configurable via
   `MARKDOWN_VAULT_MCP_OKF_VERIFY` (meaningful only when `OKF_WRITE` is on):
 
   - **`elicit`** (default): the tool issues an MCP **elicitation** asking the
@@ -517,10 +750,9 @@ Tool tags following switches: #1412.
     An explicit opt-in, only safe when the sole `okf_verify` caller is a
     genuinely human-driven UI, not an agent.
 
-  Trust caveat: even `elicit` makes `human-reviewed` mean *"a human deliberately
-  confirmed the review,"* not *"provably correct"* — a human can rubber-stamp.
-  It guarantees a deliberate human act gates the tier, not diligence; downstream
-  OKF consumers should calibrate to that.
+  Trust caveat: `elicit` asks a human to confirm this tool's review entry, but
+  the `human-reviewed` tier also classifies supplied metadata. It does not
+  authenticate the reviewer or establish applicability to current content.
 - **Convention maintenance** (gated by `OKF_MAINTAIN` once §6.0 lands;
   today by `OKF_WRITE`): on successful writes, append a `log.md` entry
   (newest-first, `## YYYY-MM-DD` section, `**Update**:`-style bullet) and
@@ -656,19 +888,37 @@ carry. Both generators and the `OKF_WRITE` maintainer write through it:
   — and, on a git vault, no commits.
 - **Existing keys win.** A hand-authored title and the root `index.md`'s
   `okf_version` declaration survive regeneration; only genuinely absent
-  required fields are added.
+  required fields are added. Regeneration never changes the declaration;
+  only upgrading a managed bundle does (north star, #2459). The stored block
+  keeps its bytes: the new listing follows it unchanged, and an added
+  required field is spliced in, so comments and quoting survive (OKF 0.3
+  §8.1 "MUST keep the existing frontmatter", §4 "SHOULD NOT re-serialize",
+  #2485; `okf.compose_regenerated_reserved`). Only a block the splice
+  cannot handle is serialized whole.
+- **No case-only twins.** The server never creates an `index.md` or
+  `log.md` beside an entry whose name differs from it only by case (OKF 0.3
+  §6, "Producers SHOULD NOT make two paths that differ only by case",
+  #2454; `DocumentManager.case_only_sibling`). `okf_generate_index` and
+  `okf_seed_log` refuse that folder; a parent listing drops the subfolder's
+  pointer rather than link a missing file; automatic upkeep skips it with
+  an INFO `reason=case_collision` line. A client's own write or rename that
+  makes such a pair is the client's choice and lands (account holder,
+  28 November 2026, #2454).
 - **`title_field` gets the derived title** (the same H1 the body builders
   emit); any other required field is seeded as `null`, since the gate tests
   presence rather than value and the server has nothing truthful to put there.
-- **`okf_version` is never synthesized.** The audit flags it on any file but
-  the bundle root as `misplaced`, so seeding it into a folder's index would
-  trade one defect for another.
+- **`okf_version` is never synthesized.** Only the bundle-root `index.md`
+  declares the version (OKF 0.3 §8.1), and a folder index carries no
+  frontmatter at all (§8).
 
 The audit does not exempt these files. A key the policy seeds into an
-`index.md` is an `index_frontmatter` finding like any hand-written one
-(#1396): the finding describes the file against §8, not who wrote it, and
-changes neither what the policy seeds nor what the gate admits. Whether the
-gate should reach generated reserved files at all is open (#1438).
+folder `index.md` is an `index_frontmatter` finding like any hand-written
+one, and one seeded into a `log.md` a `log_frontmatter` finding (#1396,
+#2413); the root `index.md` may carry the keys (§8.1). The finding
+describes the file against §8 and §9, not who wrote it, and
+changes neither what the policy seeds nor what the gate admits. The north star
+settles whether the gate should reach reserved files at all: concept field
+requirements do not apply to navigation or history (#1438 carries the change).
 
 The maintainer (`OKF_MAINTAIN`; today `OKF_WRITE`) needs this for a second
 reason: `_append_log` is a
@@ -763,9 +1013,12 @@ time via `okf_bundle.build_okf_bundle`. This is a domain use of the transfer
 primitives expressed without a new tool: a
 generated-bytes download the generic `create_download_link` serves unchanged.
 
-The bundle is a conformant *copy*: wikilinks rewritten to root-absolute links
+The bundle is a best-effort *copy*, not yet the publication contract the north
+star asks for (scope, snapshot, explicit root, conformance report; #1448): wikilinks rewritten to root-absolute links
 (reusing `convert_wikilinks_to_markdown` and the resolved outlink graph),
-convention files (`_conventions.md`) and the template folder excluded, the
+convention files (by the configured name, a local exclusion tracked as #2568), the template folder and every path
+with a component starting with `.` excluded (OKF 0.3 §3.2 rule 4, #2451; a
+selected dot folder exports an empty zip, as #2525 proposed), the
 reserved `index.md` / `log.md` kept, non-conformant notes included as-is
 (permissive consumers tolerate them), and a fixed zip-entry timestamp so an
 unchanged vault re-exports to identical bytes. Notes are read raw from disk
@@ -805,7 +1058,7 @@ so new vaults are conformant from note one.
 | 2 | Query filters (`type`/`status`/`stale`/`trust_tier`), graph `type` field | 1 |
 | 3 | `okf_validate` audit tool | 1 (detection; usable pre-declaration via `OKF_MODE=on`) |
 | 4 | Migration tools (link conversion, `index.md` generation, `log.md` seeding) + `okf_export` | 1, 3 |
-| 5a | Enforced write layer (`OKF_WRITE`): stamping, verification invalidation, `okf_verify` | 1 |
+| 5a | Enforced write layer (`OKF_WRITE`): stamping, verification clearing (removed by #2405), `okf_verify` | 1 |
 | 5b | Enforced-write convention maintenance: `log.md` append + affected-folder `index.md` refresh on successful writes; `index.md` refresh after `delete` / `rename` / `move_folder` (#1609); generated listings create missing subfolder indexes (#1647) | 5a |
 | 5c | Ownership switches (§6.0): `OKF_MAINTAIN`, `OKF_RECONCILE`, effective-state reporting (#1432), instruction gating (#1431), read-only startup diagnostic (#1434), reserved-file write refusal (#1419) | 5b |
 | 6 | Ranking downweights | 1 (own phase: different risk profile) |
@@ -818,12 +1071,12 @@ phase owns.
 
 ## 10. Open questions
 
-- Reads report supplied review entries as unbound (#1413). How observed changes
+- Reads report a supplied review's applicability as unknown (#1413). How observed changes
   are represented and how reviews bind to snapshots remain follow-ups (#1414,
   #1445).
-- ~~`stale_after` timezone semantics~~ — settled by the spec's 2026-08-21
-  amendment and #1373: the value carries its own offset; a bare date is the
-  server-local day.
+- ~~`stale_after` timezone semantics~~ — settled by OKF 0.3 §5 (#2404): a
+  date-time carries its own offset; a date only is the start of that day in
+  UTC.
 - Whether `okf_export` should optionally include a generated bundle-root
   `index.md` when absent (spec allows synthesized indexes) — lean yes.
 - Community governance ("W3C Holon CG" / "DataBook" profile) is

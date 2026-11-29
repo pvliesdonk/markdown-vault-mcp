@@ -217,3 +217,109 @@ def test_plain_list_filter_does_not_probe_okf(
     monkeypatch.setattr(detector, "state", unexpected_state)
     mgr = SearchManager(fts=fts, source_dir=tmp_path, okf_detector=detector)
     assert [row.path for row in mgr.list(filters={"tags": "x"})] == ["note.md"]
+
+
+_UNTYPED_BUNDLE = {
+    "index.md": '---\nokf_version: "0.3"\n---\nZebra',
+    "log.md": "Zebra",
+    "sub/index.md": "Zebra",
+    "absent.md": "Zebra",
+    "null.md": "---\ntype: null\n---\nZebra",
+    "empty.md": '---\ntype: ""\n---\nZebra',
+    "list.md": "---\ntype: []\n---\nZebra",
+    "typed.md": "---\ntype: Playbook\n---\nZebra",
+    ".hidden/absent.md": "Zebra",
+    "notes/.wip.md": "Zebra",
+}
+_UNTYPED_MEMBERS = {"absent.md", "null.md", "empty.md", "list.md"}
+
+
+@pytest.mark.parametrize("surface", ["list", "keyword", "semantic", "hybrid"])
+def test_missing_type_matches_untyped_bundle_members_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, surface: str
+) -> None:
+    """Absent, null, empty and [] match; reserved and dot paths never do."""
+    from markdown_vault_mcp.fts_index import FTSIndex
+    from markdown_vault_mcp.managers.search import SearchManager
+    from markdown_vault_mcp.okf import OkfDetector
+    from markdown_vault_mcp.scanner import scan_directory
+    from tests.conftest import MockEmbeddingProvider
+
+    for path, content in _UNTYPED_BUNDLE.items():
+        target = tmp_path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    fts = FTSIndex(db_path=":memory:")
+    for note in scan_directory(tmp_path):
+        fts.upsert_note(note)
+    assert {row["path"] for row in fts.list_notes()} == set(_UNTYPED_BUNDLE)
+    mgr = SearchManager(
+        fts=fts,
+        source_dir=tmp_path,
+        okf_detector=OkfDetector(tmp_path),
+        embedding_provider=MockEmbeddingProvider(),
+    )
+    ranking = [
+        {
+            "path": path,
+            "title": path,
+            "folder": "",
+            "heading": None,
+            "content": "zebra",
+            "score": 1 - i / 100,
+            "start_line": 1,
+        }
+        for i, path in enumerate(sorted(_UNTYPED_BUNDLE))
+    ]
+
+    class FakeStore:
+        count = len(ranking)
+
+        class identity:
+            dimension = 32
+
+        def search(
+            self, _vector: list[float], *, limit: int, folder: str | None
+        ) -> list[dict[str, Any]]:
+            assert folder is None
+            return ranking[:limit]
+
+    monkeypatch.setattr(mgr, "_load_vectors", lambda: FakeStore())
+    filters: dict[str, str | None] = {"type": None}
+    if surface == "list":
+        paths = {row.path for row in mgr.list(filters=filters)}
+    else:
+        paths = {
+            row.path
+            for row in mgr.search("zebra", mode=surface, limit=50, filters=filters)
+        }
+    assert paths == _UNTYPED_MEMBERS
+
+
+def test_missing_type_agrees_with_untyped_count(tmp_path: Path) -> None:
+    """The selector and okf_stats share one reading of an untyped note."""
+    from markdown_vault_mcp.fts_index import FTSIndex
+    from markdown_vault_mcp.managers.search import SearchManager
+    from markdown_vault_mcp.okf import OkfDetector
+    from markdown_vault_mcp.scanner import scan_directory
+
+    notes = {
+        **_UNTYPED_BUNDLE,
+        "number.md": "---\ntype: 42\n---\nZebra",
+        "blank.md": "---\ntype: '   '\n---\nZebra",
+    }
+    for path, content in notes.items():
+        target = tmp_path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    fts = FTSIndex(db_path=":memory:")
+    for note in scan_directory(tmp_path):
+        fts.upsert_note(note)
+    mgr = SearchManager(
+        fts=fts, source_dir=tmp_path, okf_detector=OkfDetector(tmp_path)
+    )
+    listed = {row.path for row in mgr.list(filters={"type": None})}
+    assert listed == _UNTYPED_MEMBERS | {"number.md", "blank.md"}
+    stats = mgr.okf_stats()
+    assert stats is not None
+    assert stats["untyped_count"] == len(listed)

@@ -144,8 +144,26 @@ it describes.
 
 `derived` — Batched provider requests ([#1496][1496]) and the embedding cost of
 generated OKF files ([#1498][1498]) come from the same measurement run. They sit
-under #1499 with no package: the "Done when" does not need them, and #1498 first
-needs a decision on whether reserved files need search by meaning at all.
+under #1499 because the "Done when" does not need them. #1496 is in `026`.
+#1498 has no package: it first needs a decision on whether reserved files need
+search by meaning at all.
+
+`stated` — On writers to one PostgreSQL store: "Eventually we might want to go
+to many writers strict. We start with single writer, but be prepared" (owner,
+17–18 October 2026, in the [#1504][1504] design,
+[#1813](https://github.com/pvliesdonk/markdown-vault-mcp/pull/1813)).
+
+`evidenced` — Every built-in store and the keyword index enforce one writer:
+the file stores by `flock`, or on Windows a byte-range lock ([#1923][1923])
+(`stores/_writer_lock.py`), PostgreSQL by an advisory lease and the
+keyword index by its own lock (decisions 34 and 36 in [design.md](design.md)).
+Two write paths depend on it: the bulk re-token
+(`indexing/embedding_reconciler.py`) and whole-generation publication.
+
+`derived` — Many writers to one store ([#1812][1812]) sits under #1499 with
+no package. It needs an orderable source revision, which the [#1508][1508]
+contract's equality-only token does not provide, so it waits on the storage
+north star ([#2538][2538]).
 
 ### First-class library
 
@@ -219,6 +237,92 @@ compatibility policy and consumer validation. A public-name inventory alone does
 not complete this outcome. Establishing that contract before broader capability
 work exposes which assumptions belong to the vault and which belong to its MCP
 integration, reducing uncertainty for later OKF and other consumers.
+
+### Subsystems governed by an adopted north star
+
+`stated` — A complex subsystem needs "a consistent vision over the whole
+project/repo/lifetime, and not an in-session thought or mini-design. That is
+true for OKF by actually for many subsystems, this is the acute problem"; the
+north star "is that document", and "If that document is wrong or outdated then
+it needs to be reopened and rediscussed holistically, with an audit of where it
+touches existing code" (owner, 22 November 2026).
+
+`derived` — [Epic #2460][2460]'s **Done when**: a change to a complex
+subsystem is always made against its adopted north star, a decision the north
+star does not support reopens it instead of being settled in one session or
+pull request, and any contributor or agent working from a clone meets that
+rule in the repository. OKF and version control have adopted north stars; the release vision
+was never adopted, and storage, the library, vault views and the documentation
+system have direction paragraphs here but no governing document. [Refinement #2461][2461] decides
+which subsystems need one, in what order, and how the rule is enforced. Each
+candidate gets a review first: OKF ([#2459][2459], which reopens the existing
+one), git integration ([#2462][2462], which led to the version-control north
+star), storage and search ([#2463][2463], which led to
+[#2538][2538], writing its north star), the
+library and its public surface ([#2464][2464], which led to
+[#2540][2540]), the release system
+([#2465][2465], whose vision document was never adopted; it led to
+[#2547][2547]), vault views
+([#2466][2466], which decided against one) and the documentation system
+([#2467][2467], which led to [#2557][2557]).
+
+`stated` — On which subsystems need a north star: "All likely deserve a North
+Star"; on a CI check that a pull request touching a governed subsystem names
+its north star: "F4 likely never" (owner, 25 November 2026, refining
+[#2460][2460]).
+
+`derived` — The rule reaches a clone through three features, none of which
+blocks a merge: the always-loaded instructions say which subsystems are
+governed and carry a registry of each north star and what it governs
+([#2493][2493]); a skill says how to work against a north star and how to
+reopen one, the way [#2459][2459] did ([#2494][2494]); and review asks each
+change to name its north star, and flags a choice the north star rules out or
+a choice it is silent on that the change does not state ([#2495][2495]). The registry comes first because the other two need
+it to tell whether a change is governed. A deterministic CI gate was
+considered and is not planned: it can check that a north star is named, not
+that the change fits it. Known unknown: how precisely the registry must name
+governed code for a reviewer to apply it; resolved by [#2493][2493].
+
+`derived` — The spikes now expect "yes", so each reports the decisions a north
+star for its area would have to make, and writing those north stars stays
+outside [#2460][2460]. The spikes are independent and may run in parallel;
+taken one at a time, they go in the order that areas would otherwise change
+unguided: git first, because its decisions are made piece by piece across the
+most fix history and four queued packages (`028`, `030`, `033`, `060`) change
+it; storage and search next, where the PostgreSQL vector work is on `main` with
+deferred work remaining; then the library, which `029` builds on; then the
+release system, whose unadopted vision document may make its spike short;
+vault views and documentation last, with the least queued work.
+
+`stated` — On what a north star is and when it is reopened: "It should not
+be reopened as long as there is no contradiction, or confusion about the major
+road ahead"; asked what an agent does where the north star is silent, the
+owner chose "Implementation detail" (owner, 25 November 2026, while designing
+[#2494][2494]).
+
+`derived` — This narrows how the frozen **Done when** of [#2460][2460] is read
+without editing it: a decision the north star "does not support" is one it
+rules out, or one that leaves the road ahead unclear. Where the north star is
+silent, the change decides the question, states the choice, and review checks
+it. A north star sets the destination and the major road, in as much detail
+as that needs; it is not a design that settles every decision, so treating
+silence as a stop would reopen it for questions it was never meant to answer.
+The baseline run for [#2494][2494] showed the cost: given the earlier wording,
+two of three agents stopped on a gap.
+
+`derived` — The OKF north star came first because 025 was built against it
+without it being consulted, and it was demonstrably out of date: it named OKF
+0.2 as current, described pre-025 behaviour, and lacked the 21–22 November
+decisions.
+
+`evidenced` — [#2459][2459] reopened it. Three independent auditors, who saw
+only the documents and the code, found 49 places where it was outdated, silent,
+contradicted by the code or by another design document; the account holder
+rediscussed the questions only they could settle; and the revision was adopted
+as a whole on 25 November 2026 ([#2476][2476], with `okf.md` and the OKF
+roadmap aligned in [#2483][2483]). The record of each decision, in the account
+holder's words, is on #2459. Departures from the adopted text were filed into
+the OKF packages, not into `020`.
 
 ### Faithful OKF bundles and explicit curation
 
@@ -645,8 +749,11 @@ decay, tests and docs contributed after packaging, as `022` did (17 November
 2026).
 
 `stated` — **[024 okf-evidence](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/25)**
-follows `023` with the contributed OKF evidence work under [epic #1425][1425]:
-[#1413][1413], [#1444][1444] and [#1446][1446] (16 November 2026).
+follows `023` with the contributed OKF evidence work under [epic #1425][1425]
+(16 November 2026). Since 20 November it holds only the starting points of the
+contributed OKF chain: [#1444][1444], [#2059][2059] and the slices
+[#2378][2378] (of [#1413][1413]) and [#2379][2379] (of [#1446][1446])
+(§ Revisions, 20 November 2026).
 
 `derived` — **Major intent**, because the owner kept the breaking marker on
 the [#1444][1444] fix: malformed review records no longer promote
@@ -681,33 +788,72 @@ put both tracks' first cuts directly after `025`, `027 first-class-library`
 became `028`, `028 submodules-read` became `029`, and `030 mcp-app` became
 `033`. Each milestone keeps its identity and membership:
 
-- **[026 okf-inventory](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/27)**
-  (major since 20 November): [#1610][1610], [#1442][1442], [#1606][1606], [#1438][1438],
-  [#1421][1421].
-- **[027 git-contracts](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/28)**
+`derived` — The list shows the packages as re-cut on 20 November 2026, after
+that statement (§ Revisions); the OKF entries no longer have their 18 November
+membership. Since 21 November 2026 every ordinal from `025` to `041`
+is one higher, so that OKF v0.3 conformance takes `025` (§ Revisions).
+
+- **[north-star-governance](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/43)**
+  (formerly `020`; not a release package):
+  epic [#2460][2460], refinement [#2461][2461], the OKF north star's
+  reopening [#2459][2459], the three features that carry the rule
+  ([#2493][2493] first, then [#2494][2494] and [#2495][2495]), and the spikes
+  for the other subsystems ([#2462][2462] to [#2467][2467]), and writing the
+  storage, library, release and documentation north stars that followed
+  ([#2538][2538], [#2540][2540], [#2547][2547], [#2557][2557]), and the
+  template-artifact removal ([#2558][2558]). Docs and process, which cut no
+  release on their own, like `010 template-detach`: the reopening's code
+  departures went to the OKF packages below. The milestone carries no ordinal,
+  so a stable cut never closes it; it is closed by hand.
+- **[025 okf-v03-conformance](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/42)**
+  (major): epic [#2401][2401]: research [#2403][2403] first, then one bug per
+  departure from the spec, including the three the north-star audit found
+  ([#2484][2484] to [#2486][2486]).
+- **[026 contributed-features](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/26)**
+  (minor): the owner-filed features [#1293][1293], [#1241][1241],
+  [#1923][1923], [#1605][1605], [#1496][1496] and [#2031][2031], the accepted
+  contributor features [#2311][2311], [#2124][2124] (narrowed) and
+  [#2090][2090], and the bug [#1938][1938] (§ Revisions, 28 November 2026).
+- **[027 okf-capabilities-inventory](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/27)**
+  (major): capability settings, gating and reporting ([#2380][2380],
+  [#1411][1411], [#1432][1432]), then inventory ([#1442][1442], [#1421][1421],
+  [#1610][1610], [#1606][1606]) and [#1419][1419].
+- **[028 git-contracts](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/28)**
   (patch; refactor and tests may need `override_version`): [#1308][1308],
   [#1310][1310], [#1569][1569], [#2224][2224].
-- **[028 first-class-library](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/13)**:
+- **[029 first-class-library](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/13)**:
   the `027` of the sections above.
-- **[029 submodules-read](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/15)**:
+- **[030 submodules-read](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/15)**:
   the `028` of the sections above.
-- **[031 okf-storage-policy](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/29)**
-  (major since 20 November): [#1412][1412],
-  [#1432][1432], [#1411][1411].
-- **[032 git-optional-backend](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/30)**
+- **[032 okf-provenance](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/29)**
+  (major): explicit authoring ([#1422][1422]), then preserved provenance
+  ([#1412][1412], [#1443][1443], [#2057][2057]), then reserved files without
+  seeded placeholders ([#1438][1438]).
+- **[033 git-optional-backend](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/30)**
   (minor): [#1309][1309].
-- **[033 mcp-app](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/20)**:
+- **[034 mcp-app](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/20)**:
   the `030` of the sections above.
-- **[034 okf-navigation](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/31)** and
-  **[035 okf-authoring](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/32)**
-  (major since 20 November, provisional): [#1419][1419] and [#1395][1395]; [#1422][1422].
-- **[036 okf-editorial-history](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/33)**
-  (minor, provisional): [#1677][1677].
-- **[037 okf-publication](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/34)**
-  (major, provisional): [#1448][1448].
+- **[035 okf-write-groups](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/39)**
+  (minor): [#1677][1677], the git conflict fixes its pull deferral sits on
+  ([#1395][1395]) and [#1415][1415].
+- **[036 okf-observations](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/40)**
+  (minor): [#1414][1414] and [#2045][2045].
+- **[037 okf-review-binding](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/41)**
+  (major): [#1445][1445] and [#1413][1413].
+- **[038 okf-publication](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/34)**
+  (major): [#1448][1448].
+- **[039 okf-repair](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/32)**
+  (major): [#1420][1420], [#2061][2061] and [#2062][2062].
+- **[040 okf-navigation](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/31)**
+  (minor): [#1611][1611], [#1612][1612] and [#1394][1394].
+- **[041 okf-retrieval](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/38)**
+  (major): [#1447][1447], [#2058][2058] and [#1446][1446].
+- **[042 okf-editorial-history](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/33)**
+  (minor): [#1416][1416], [#1418][1418] and [#2381][2381].
 
-`derived` — Each package follows the candidate cut of the same name in
-§ Follow-up slices, which carries its ordering argument. An open decision
+`derived` — The OKF packages follow the order in which the contributed pull
+requests are built, not the candidate cuts of § Follow-up slices (§ Revisions,
+20 November 2026). The candidate rows still name the outcomes. An open decision
 inside a package is work for that cut, not a reason to keep its issue out.
 
 `stated` — "The milestone is a collection of issues to resolve for a release.
@@ -718,18 +864,20 @@ supersedes the 17 November rule that a contributor-proposed issue has no
 package until accepted.
 
 `stated` — "If a PR carries ! then it will be a major break" (20 November
-2026). By that rule `024`, `026`, `031`, `034`, `035`,
-`037` and `038` are majors.
+2026). By that rule `024`, `025`, `027`, `032`, `037`, `038`, `039` and
+`041` are majors (as renumbered on 21 November 2026).
 
 `derived` — Two packages were added on 20 November 2026:
 
 - **[030 terminal-followups](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/37)**
   (minor) holds the contributed follow-ups to the shipped hosted terminal epic
   [#1829][1829]. The free ordinal before `031` keeps them from waiting on the
-  OKF and Git tracks, which they do not depend on.
+  OKF and Git tracks, which they do not depend on. It is `031` since 21
+  November.
 - **[038 okf-retrieval](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/38)**
   (major) is the evidence-aware retrieval cut of § Follow-up slices, which had
-  no package. It follows the evidence and inventory cuts it reads from.
+  no package. It follows the evidence and inventory cuts it reads from. It is
+  `040` since the re-cut later that day, and `041` since 21 November.
 
 `derived` — **[029 submodules-read](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/15)
 (minor)** follows `028` with the read-only submodule epic [#1561][1561], less the
@@ -1253,6 +1401,356 @@ fix [#2143][2143] was still open; it was reopened. The body of
 close nine unrelated issues on merge; the account holder's agent reworded that
 section, leaving only [#1422][1422].
 
+### 20 November 2026 — cut the OKF packages in the order the pull requests are built
+
+`evidenced` — The placements above put issues in earlier packages than work
+their pull requests are built on. A pull request ships every commit its branch
+contains, so the account holder's agent mapped, for each open contributed pull
+request, which other pull requests' own commits its branch contains. At issue
+level the OKF work formed one dependency cycle: each broad issue has slices at
+different points of the chain. Nine branches contain pull requests their
+"Stacks on" lines do not name, for example D3 [#2270][2270] contains F5 and C1.
+
+`derived` — The slice letters in the branch names (A inventory to H
+publication) name the outcome a slice serves, not when it was built. The
+contributor built capability settings and gating before inventory, explicit
+authoring (D1) before preserved provenance (B7), and write groups before review
+binding (D3). Nearly everything later stands on D4, the review assessment.
+
+`stated` — The owner asked what order the contributions expect and then
+confirmed the re-cut that follows it, taking the undeclared edges as real
+dependencies (20 November 2026): `024` starting points, `026` capabilities and
+inventory, `031` provenance, `034` write groups, `035` observations, `036`
+review binding, `037` publication, then `038` repair, `039` navigation, `040`
+retrieval and `041` editorial history, all built on D4 (§ Packages). This
+supersedes the 18 November order of the OKF packages.
+
+`derived` — Existing milestones were renamed, keeping their identity; `034`,
+`035` and `036` are new. Where a broad issue's slices fall in different cuts,
+the early slice became its own issue: [#2378][2378] and [#2379][2379] in `024`,
+[#2380][2380] in `026` and [#2381][2381] in `041`. [#1414][1414], [#2045][2045]
+and [#1413][1413] leave `024`. Native blocked-by edges now mirror the pull
+request graph between issues in different cuts. Two edges were left out:
+[#1611][1611] and [#1612][1612] depend on each other inside `039`, and
+[#1448][1448] would wait on [#1413][1413] only through a slice that follows its
+own closing pull request.
+
+`derived` — One placement differs from the confirmed list: E1 [#2211][2211]
+stays in `027` rather than `034`. It fixes [#2224][2224], which is already in
+`027`, and it needs nothing later than `027`.
+
+`derived` — Publication needs only inventory and [#1241][1241] until its
+review-assurance slice, so it could ship directly after `026`. It stays
+after `036` as confirmed.
+
+### 21 November 2026 — put OKF v0.3 conformance at `025`
+
+`stated` — The owner ruled that the server matches the OKF specification
+exactly: "Spec needs to match *exactly*, that is what it's a spec/standard
+for", and "I consider deviation from the standard a bug". The owner placed the
+conformance work at `025` "because it allows us to strictly verify any pr
+afterwards", and chose to shift every later package up by one to make room.
+
+`stated` — "Contributions are unasked for. They are convenient where they
+exist, but we owe nothing more." The contributed v0.3 pull requests cite a
+slice plan and a gap audit that this repository does not hold; they are input
+where they fit an issue epic [#2401][2401] produces, judged against the
+primary spec text.
+
+`derived` — `025 okf-v03-conformance` holds epic [#2401][2401]: research
+[#2403][2403] reads OKF v0.3 from its primary text, records the 0.2 to 0.3
+differences and every departure, and supersedes #2388. The departures already
+known from the OKF v0.2 reference page are filed as bugs blocked on it:
+[#2404][2404] (bare-date `stale_after`), [#2405][2405] (`verified` cleared on
+writes), [#2406][2406] (reserved files exempt from the `type` rule),
+[#2407][2407] (actor-id grammar) and [#2400][2400] (this repository's own
+reference bundle). Generated reserved-file frontmatter stays [#1438][1438] in
+`032`.
+
+`derived` — `025 contributed-features` became `026`, and `026` to `041` became
+`027` to `042`. Each milestone keeps its identity and membership; three
+descriptions that named stale ordinals now name the current ones.
+
+### 22 November 2026 — put north-star governance at `020`, ahead of `025`
+
+`stated` — "That means a new high-priority milestone first. 020 or something"
+(owner, 22 November 2026), after the owner found 025's scoping drifting from
+the OKF north star and `okf.md` §6.0 because they were not consulted, and ruled
+that the fix belongs in the repository, not in any one agent's memory.
+
+`derived` — `020 north-star-governance` holds epic [#2460][2460]. Its first
+application, [#2459][2459], reopens the OKF north star; the `025` work that
+depends on the outcome is blocked by it: [#2402][2402], [#2421][2421],
+[#2423][2423] and [#2453][2453] to [#2455][2455]. #2457 and #2458, which
+framed the problem as getting documents read, were closed as superseded.
+
+`evidenced` — While aligning `generated` with `verified` for [#2386][2386], the
+recommendation omitted that OKF 0.2 §5.2 requires only `by` within
+`generated`. The owner rejected the resulting stricter rule. The open pull
+request for #2386 now follows §5.2 and §5.1 exactly: `generated.at` is
+optional, and each `sources` entry needs `resource`.
+
+### 25 November 2026 — re-adopt the OKF north star
+
+`stated` — On the root `okf_version`: "Changing 'okf_version' would basically
+mean upgrading the whole vault to a newer version and should not be seen
+independent from that"; on the server's exclude settings, which OKF consumers
+cannot see: "So we cannot and should not rely on it"; on a skill that follows
+another format: "I don't think smoothening conflicting specs is this servers
+task" (owner, 24–25 November 2026, rediscussing [#2459][2459]).
+
+`derived` — The adopted revision ([#2476][2476]) changes the direction of four
+packages without changing their order. `025` gains three spec departures
+([#2484][2484] to [#2486][2486]). `027` gains how an operator grant and the
+vault's declaration combine ([#2487][2487]) and the audit's reliance on local
+exclusion ([#2488][2488]), and its inventory work ([#1442][1442]) now means
+disjoint bundles within a vault. `032`'s [#2423][2423] becomes the upgrade of a
+managed bundle, and [#1443][1443] carries the adopted stamping rule. `041` gains
+two retrieval departures ([#2489][2489], [#2490][2490]). The `025` items blocked
+on #2459 are free to continue against the adopted text.
+
+### 25 November 2026 — adopt the version-control north star
+
+`stated` — On spike [#2462][2462]'s verdict: "The point is not 'how far are
+we', but where do we want to go. And I think that is clear enough: a
+generalized version control, with libgit2 as one implementation". Rediscussing
+the draft: submodules belong "In this one"; storage and version control are
+"Different"; on what callers see, "Probably the less exposed the better. An llm
+will make assumptions about behaviour that may not be true"; on the shape of
+integrated history, "never rewrite" (owner, 25 November 2026).
+
+`derived` — [The version-control north star](version-control-north-star.md)
+now governs git integration and its alternatives. Epic [#1313][1313] keeps its
+frozen outcome, and its refinement [#1468][1468] is shaped against the north
+star: policy above the engines, primitives below. The parked libgit2 pull
+requests wait on that refinement, as before. Departures from the north star are
+filed as issues once it is adopted, for example git's output reaching tool
+results.
+
+### 26 November 2026 — what the server needs from version control
+
+`stated` — On the libgit2 engine's refusal set: "It is not what do we cover
+(and/or refuse), but what does the server *need*", in three categories (its own
+operation, synchronisation, and compatibility with others using the same
+repository), plus "additional (engine-specific?) features a server *could*
+benefit from"; on gaps, "a null/placeholder operation, as long as its absence is
+clearly logged and tracked as deferred"; and on a plain folder without git: "It
+would not have history *and that is fine*" (owner, 26 November 2026, refining
+[#1468][1468]).
+
+`derived` — The [version-control north star](version-control-north-star.md)
+now states those categories and three cases for what an engine does not
+implement: not intended; a deferred non-breaking gap, with a logged placeholder;
+and a deferred breaking gap, which fails at startup. This replaces the refusal
+set the parked libgit2 pull requests defined for themselves.
+
+### 27 November 2026 — refine the optional Git backend
+
+`derived` — Refinement [#1468][1468] shapes [#1313][1313] against the
+[version-control north star](version-control-north-star.md) without editing
+its frozen **Done when**. The north star puts the policy above the engines and
+the primitives below. So `028` first moves the CLI behind an engine port, in
+this order: reading ([#2513][2513]), recording ([#2514][2514]) and exchange
+([#2515][2515], which resolves [#1311][1311]). It then adds an engine setting
+([#2516][2516]) and runs the shared scenarios over every engine
+([#2517][2517]). `033` then implements the same three ports on libgit2
+([#2518][2518] to [#2520][2520]). It also classifies the engine's coverage of
+the four categories of need ([#2521][2521]) and documents it for operators
+([#2522][2522]). The port comes before the engine because a second engine
+implements primitives, so the primitives must exist first. The parked
+contributed pull requests (#2188, #2198) are taken up with [#2517][2517], whose
+scenarios their tests feed (owner, 27 November 2026: "We'll get to that when we
+do 2517").
+
+### 28 November 2026 — the north-star spikes report
+
+`stated` — `025` is an actual release package, so the governance milestone is
+renamed, "otherwise release will close it" (owner, 28 November 2026).
+
+`derived` — A stable cut closes the lowest open milestone titled `NNN name`
+(`scripts/package_milestones.py`). `020 north-star-governance` was lower than
+`025` and cuts no release, so it is now `north-star-governance`, with no
+ordinal. `020` in the entries below and earlier names this milestone.
+
+`stated` — Asked for a framing for spike [#2463][2463]: "No. I'm pretty happy
+with what we are already doing." On the spike's questions, the owner chose
+"VC line + search policy (Recommended)" for the scope and "Finish spikes
+first" for the timing (owner, 28 November 2026).
+
+`evidenced` — The spike's three reports and synthesis are on [#2463][2463].
+They find that the keyword index and the embeddings are one system in code:
+- the embedding model is part of the keyword index's provenance
+  (`indexing/coordinator.py`, the chunking-provenance check);
+- vectors are built from its chunks (`indexing/embedding_reconciler.py` reads
+  `list_chunks`);
+- one writer thread serves both (`indexing/index_writer.py`).
+
+Yet the two were decided apart: storage as epic [#1499][1499], and keyword
+indexing and ranking one issue at a time.
+
+`derived` — The storage north star, written under [#2538][2538], is to record
+the road v6.0.0 took instead of choosing a new one. Its scope is the line the
+version-control north star draws, plus the search-policy layer above the
+stores:
+- the working tree as content store;
+- the keyword and vector stores;
+- the source contract;
+- the content side of [#1474][1474].
+
+History stays with version control. As the owner chose, it is drafted after
+the remaining spikes ([#2464][2464] to [#2467][2467]) have reported; the
+library spike overlaps its question of which storage protocols are a supported
+extension surface. The spike also corrected this index: [#1496][1496] is in
+`026`, not unpackaged, and [#1938][1938] is in `026` too, not `023` as the
+17 November entry left it.
+
+`stated` — For this and every later north star: "we prefer clean, decoupled,
+abstracted/generalized architecture if possible. That may not be how it is
+right now, but it is a preferred goal" (owner, 28 November 2026, framing spike
+[#2464][2464]). On that spike's scope question, the owner chose "Surfaces incl.
+MCP policy (Recommended)".
+
+`evidenced` — Spike [#2464][2464] found that epic [#1471][1471]'s premises
+have moved since refinement, and that the code draws the library/server
+boundary far from the plan:
+- **The template detach.** [#2019][2019] and [#2000][2000] are still blocked
+  by template#855. The verdict of [#1473][1473] moved the library to a new
+  import package because keeping `markdown_vault_mcp` "fights the template".
+- **Private reaches.** The server reads private `Vault` internals as "a
+  trusted consumer" (`_tools/git.py`), against [#2020][2020].
+- **No declared surface.** The import-surface guard checks an empty package
+  root (`tests/public_import_surface.txt`).
+- **One shape, two rules.** MCP payloads are the library's dataclasses, so
+  one edit changes two surfaces under two compatibility rules.
+
+`derived` — The library north star ([#2540][2540]) covers:
+- the Python caller surface;
+- packaging and distributions;
+- the CLI and client;
+- whether an extension surface exists;
+- one compatibility policy for every public surface, the MCP surface's
+  included.
+
+The content of the tools, the meaning of the storage and history protocols,
+and how lockstep releases are cut stay outside it. It is drafted after the
+remaining spikes, like the storage one. In § First-class library and the
+sections before it, `020` names the package now numbered `029`.
+
+`stated` — On releasing: "We are pretty happy with what it is now, but it is
+*purely* intended for an mcp server in various shapes. If we grow with a
+library, a cli, and maybe other options, the release system should
+accommodate." On spike [#2465][2465]'s question, the owner chose "Replace with
+new NS (Recommended)" (owner, 28 November 2026).
+
+`evidenced` — The release model generalizes: a release is a reviewed pull
+request, with one tag and one changelog, and the edge build is versionless.
+The plumbing assumes one server distribution:
+- knope versions only the root `pyproject.toml` (`knope.toml`);
+- the plugin builder accepts exactly one wheel
+  (`.github/actions/build-plugin-zip/vendor.py`);
+- every artifact except the wheel is the server's.
+
+[release-vision.md](release-vision.md) was never adopted, and the build
+reverses it in several places. For example, rc wheels reach PyPI because the
+mcpb bundle points there (`release.yml`).
+
+`derived` — The release north star ([#2547][2547]) is written from what was
+built, generalized to a set of distributions released together, and settles
+those reversals in its rediscussion. The vision and
+[release-migration.md](release-migration.md) then become historical. It meets
+the library north star at the `==` pins between distributions.
+
+`stated` — On vault views: "The visual surface does not have an actual
+*vision*.  It has been created ad-hoc. The North star may just indicate there
+is no current vision. Or we can omit a north star altogether"; the owner chose
+to omit it and record why (28 November 2026, [#2466][2466]).
+
+`derived` — [The registry](north-stars.md) lists vault views as deliberately
+ungoverned. `034 mcp-app` proceeds on each issue's own outcome, and a north
+star is written if a vision forms.
+
+`stated` — On documentation, five points (owner, 28 November 2026, framing
+[#2467][2467]):
+- "we create reference files after a research spike for internal reference.
+  That is so an agent (builder/reviewer) can work from docs instead of
+  parametric memory, or has to research again";
+- "documentation should *always* be kept up to date with any PR or package";
+- "release notes are mandatory (and agent generated via a special skill)
+  before every release";
+- "general documentation should be actually useable by actual users. There is
+  a persona skill to test for that, that we run every now and then to improve
+  docs";
+- "there is an artifact in documentation coming from template/domain
+  separation. That is not relevant anymore".
+
+On the spike's questions, the owner chose "The system (Recommended)" for the
+scope, "File it now (Recommended)" for the template artifact, and "Release
+(#2547)" as the first north star to draft.
+
+`evidenced` — The site's own checks block no merge. The strict build and the
+structure check run in `docs.yml`, and the rulesets require only `CI Success`
+and, on `main` and release branches, `SPA source up-to-date`
+(`.github/rulesets/`). Reader testing ran twice, on 28 September and
+4 October, and not since ([#1272][1272]). Most template markers are read by
+nothing ([#2558][2558]).
+
+`derived` — The documentation north star ([#2557][2557]) governs the system,
+not what each subsystem's pages say. It takes over [#2260][2260]. Removing
+what nothing reads of the template artifact ([#2558][2558]) does not wait for
+it.
+
+`derived` — Order of drafting: release ([#2547][2547]) first, by the owner's
+choice. The order of storage ([#2538][2538]), the library ([#2540][2540]) and
+documentation ([#2557][2557]) after it is open.
+
+### 28 November 2026 — settle `026`'s membership and design questions
+
+`stated` — The owner reviewed `026`'s contributed pull requests against the
+north stars. Contributions are reused and credited where possible, but "The
+existence of the issue doesn't make the problem valid per se" (owner,
+28 November 2026). Each answer is recorded on its issue as the option the
+owner picked:
+- [#2124][2124]: "Accept narrowed";
+- [#1923][1923]: "Adopt, fake-only tests";
+- [#1241][1241]: "perf (Recommended)";
+- [#2056][2056] and [#1405][1405]: "Move both out of 026 to 028+
+  (Recommended)";
+- [#875][875]: "Decline, move out";
+- [#2311][2311]: "Accept, one enum", then "Deprecated alias (Recommended)";
+- [#1293][1293]: "Yes: stats, failures only";
+- [#2031][2031]: "Per-note outcomes", "Body only", then "Go, lean rebuild
+  (Recommended)";
+- [#2090][2090]: "Accept, as a served skill", then "Vendor, keep metadata
+  MIT";
+- [#1605][1605]: "Deprecate with a warning".
+
+[#1938][1938]: "See if it was contributed later, outside the milestone.
+Otherwise *we* do it". [#1415][1415] stays in `035`: "Leave it in 035
+(Recommended)".
+
+`derived` — This settles the "open design question" that the package section
+gave each feature on 17 November. [#2056][2056] and [#1405][1405] are blocked by the
+version-control engine work in `028 git-contracts`:
+- [#2056][2056] by [#2504][2504] and [#2516][2516];
+- [#1405][1405] by [#2513][2513] and [#2514][2514].
+
+Their contributed PRs contradict the version-control north star: a second "is
+there git?" setting, and recording policy inside one engine. `028` is a patch
+package and both are features, so they stay unpackaged until a package after
+`028` takes them. Placing them is the owner's call. [#875][875] returns to the
+backlog.
+
+`evidenced` — Profiling for [#1938][1938] puts the cold build's peak in each
+store's `publish_generation`, which reads the whole embedding spool back into
+memory (`stores/_resident.py`). The build itself is bounded before that
+point, so the series' earlier slices did their part. The PostgreSQL store
+already streams its publish. One new departure surfaced in review:
+- [#2568][2568]: export leaves out the conventions file and the template folder
+  by server setting.
+
+It is unpackaged, with the other exclusion issues of
+`027 okf-capabilities-inventory` its likely home.
+
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
 [1198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1198
@@ -1451,3 +1949,63 @@ section, leaving only [#1422][1422].
 [2311]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2311
 [1310]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1310
 [2128]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2128
+[2378]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2378
+[2379]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2379
+[2380]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2380
+[2381]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2381
+[2270]: https://github.com/pvliesdonk/markdown-vault-mcp/pull/2270
+[2211]: https://github.com/pvliesdonk/markdown-vault-mcp/pull/2211
+[2386]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2386
+[2400]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2400
+[2401]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2401
+[2403]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2403
+[2404]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2404
+[2405]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2405
+[2406]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2406
+[2407]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2407
+[2402]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2402
+[2421]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2421
+[2423]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2423
+[2453]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2453
+[2454]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2454
+[2455]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2455
+[2459]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2459
+[2460]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2460
+[2461]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2461
+[2462]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2462
+[2463]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2463
+[2504]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2504
+[2538]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2538
+[2540]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2540
+[2547]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2547
+[2557]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2557
+[2260]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2260
+[2558]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2558
+[2020]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2020
+[1812]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1812
+[2464]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2464
+[2465]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2465
+[2466]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2466
+[2467]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2467
+[2476]: https://github.com/pvliesdonk/markdown-vault-mcp/pull/2476
+[2483]: https://github.com/pvliesdonk/markdown-vault-mcp/pull/2483
+[2484]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2484
+[2486]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2486
+[2487]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2487
+[2488]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2488
+[2489]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2489
+[2490]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2490
+[2493]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2493
+[2494]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2494
+[2495]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2495
+[1311]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1311
+[2513]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2513
+[2514]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2514
+[2515]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2515
+[2516]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2516
+[2517]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2517
+[2518]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2518
+[2520]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2520
+[2521]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2521
+[2522]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2522
+[2568]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2568

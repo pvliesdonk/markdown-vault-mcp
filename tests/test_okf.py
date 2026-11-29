@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-from typing import TYPE_CHECKING
+from collections import UserDict
+from copy import deepcopy
+from dataclasses import asdict
+from typing import TYPE_CHECKING, Any
 
+import frontmatter
 import pytest
 
 from markdown_vault_mcp import okf
@@ -121,6 +125,29 @@ class TestOkfDetector:
         warnings = [r for r in caplog.records if "okf_unknown_version" in r.message]
         assert len(warnings) == 1
 
+    def test_current_version_detects_without_warning(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # OKF 0.3 is the version the server reads every bundle as (#2422).
+        _write_root_index(tmp_path, '---\nokf_version: "0.3"\n---\n')
+        with caplog.at_level(logging.WARNING):
+            state = OkfDetector(tmp_path, mode="auto").state()
+        assert state.active is True
+        assert state.declared_version == "0.3"
+        assert not [r for r in caplog.records if "okf_unknown_version" in r.message]
+
+    @pytest.mark.parametrize("version", ["0.1", "0.2"])
+    def test_earlier_version_detects_without_warning(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, version: str
+    ) -> None:
+        # 0.3 names these versions (§12.1, §13) and says how to read their
+        # values, so they are known; the declaration selects no rules.
+        _write_root_index(tmp_path, f'---\nokf_version: "{version}"\n---\n')
+        with caplog.at_level(logging.WARNING):
+            state = OkfDetector(tmp_path, mode="auto").state()
+        assert state.active is True
+        assert not [r for r in caplog.records if "okf_unknown_version" in r.message]
+
     def test_invalid_frontmatter_is_not_detected(self, tmp_path: Path) -> None:
         _write_root_index(tmp_path, "---\n: [broken\n---\n")
         assert OkfDetector(tmp_path, mode="auto").state().active is False
@@ -194,6 +221,19 @@ class TestVaultIntegration:
             TRUST_MACHINE,
         ),
         ({"verified": [{"at": "2026-01-01"}]}, TRUST_UNVERIFIED),
+        # OKF 0.3 §5: a date-only `at` is valid, the start of that day in UTC.
+        ({"verified": [{"by": "human:alice", "at": "2026-01-01"}]}, TRUST_HUMAN),
+        ({"verified": {"by": "process:ci", "at": dt.date(2026, 1, 1)}}, TRUST_MACHINE),
+        # A date-time without an offset stays invalid (§13.2).
+        (
+            {"verified": [{"by": "human:alice", "at": "2026-01-01T09:00"}]},
+            TRUST_UNVERIFIED,
+        ),
+        # OKF 0.3 §7: a team: verifier is machine-confirmed (#2407).
+        (
+            {"verified": [{"by": "team:finance-fpa", "at": "2026-01-01T00:00:00Z"}]},
+            TRUST_MACHINE,
+        ),
         (
             {"verified": [{"by": "human:alice", "at": "2026-01-01T00:00:00Z"}]},
             TRUST_HUMAN,
@@ -226,6 +266,126 @@ def test_derive_trust_tier(metadata: dict, expected: str) -> None:
     assert derive_trust_tier(metadata) == expected
 
 
+_GEN_AT = "2026-07-01T00:00:00Z"
+_HUMAN_BEFORE = {"by": "human:a", "at": "2026-06-25T09:00:00Z"}
+_HUMAN_SAME = {"by": "human:a", "at": _GEN_AT}
+_HUMAN_AFTER = {"by": "human:a", "at": "2026-07-02T00:00:00Z"}
+_PROCESS_AFTER = {"by": "process:ci", "at": "2026-07-02T00:00:00Z"}
+
+
+@pytest.mark.parametrize(
+    ("metadata", "expected"),
+    [
+        # OKF 0.3 §5.3: only an event at or after generated.at is current.
+        (
+            {"generated": {"by": "x/1", "at": _GEN_AT}, "verified": _HUMAN_BEFORE},
+            TRUST_UNVERIFIED,
+        ),
+        (
+            {"generated": {"by": "x/1", "at": _GEN_AT}, "verified": _HUMAN_SAME},
+            TRUST_HUMAN,
+        ),
+        (
+            {"generated": {"by": "x/1", "at": _GEN_AT}, "verified": _HUMAN_AFTER},
+            TRUST_HUMAN,
+        ),
+        (
+            {
+                "generated": {"by": "x/1", "at": _GEN_AT},
+                "verified": [_HUMAN_BEFORE, _PROCESS_AFTER],
+            },
+            TRUST_MACHINE,
+        ),
+        # Instants compare across offsets: 01:30+02:00 is 23:30Z the day before.
+        (
+            {
+                "generated": {"by": "x/1", "at": _GEN_AT},
+                "verified": {"by": "human:a", "at": "2026-07-01T01:30:00+02:00"},
+            },
+            TRUST_UNVERIFIED,
+        ),
+        (
+            {
+                "generated": {
+                    "by": "x/1",
+                    "at": dt.datetime(2026, 7, 1, tzinfo=dt.UTC),
+                },
+                "verified": {
+                    "by": "human:a",
+                    "at": dt.datetime(2026, 7, 1, 1, tzinfo=dt.UTC),
+                },
+            },
+            TRUST_HUMAN,
+        ),
+        # generated absent: every event is current. §11.2: null, "" and []
+        # are the same as an absent key.
+        ({"verified": _HUMAN_BEFORE}, TRUST_HUMAN),
+        ({"generated": None, "verified": _HUMAN_BEFORE}, TRUST_HUMAN),
+        ({"generated": "", "verified": _HUMAN_BEFORE}, TRUST_HUMAN),
+        ({"generated": [], "verified": _HUMAN_BEFORE}, TRUST_HUMAN),
+        # Recorded interpretation (okf.md): generated present without a
+        # usable at gives no comparison, so no event is current.
+        ({"generated": {"by": "x/1"}, "verified": _HUMAN_AFTER}, TRUST_UNVERIFIED),
+        (
+            {"generated": {"by": "x/1", "at": "yesterday"}, "verified": _HUMAN_AFTER},
+            TRUST_UNVERIFIED,
+        ),
+        ({"generated": "codex at a date", "verified": _HUMAN_AFTER}, TRUST_UNVERIFIED),
+    ],
+)
+def test_trust_tier_counts_only_current_events(metadata: dict, expected: str) -> None:
+    assert derive_trust_tier(metadata) == expected
+    assert derive_annotation(metadata, now=NOW)["trust_tier"] == expected
+
+
+def test_verification_cannot_promote_without_a_generation_time() -> None:
+    """The recorded interpretation's cost: okf_verify's entry is not current."""
+    from markdown_vault_mcp.okf import append_okf_verification
+
+    text = "---\ngenerated:\n  by: x/1\n---\nBody\n"
+    stamped = append_okf_verification(text, subject="alice", now=NOW)
+    assert derive_trust_tier(frontmatter.loads(stamped).metadata) == TRUST_UNVERIFIED
+
+
+def test_trust_tier_filter_skips_earlier_review() -> None:
+    from markdown_vault_mcp.okf import matches_okf_filters
+
+    earlier = {"generated": {"by": "x/1", "at": _GEN_AT}, "verified": _HUMAN_BEFORE}
+    assert not matches_okf_filters(earlier, {"trust_tier": TRUST_HUMAN}, now=NOW)
+    assert matches_okf_filters(earlier, {"trust_tier": TRUST_UNVERIFIED}, now=NOW)
+
+
+@pytest.mark.parametrize(
+    ("metadata", "current", "earlier", "currency"),
+    [
+        ({}, 0, 0, "no_generation"),
+        ({"verified": [_HUMAN_BEFORE, None]}, 1, 0, "no_generation"),
+        (
+            {
+                "generated": {"by": "x/1", "at": _GEN_AT},
+                "verified": [_HUMAN_BEFORE, _HUMAN_SAME, _PROCESS_AFTER, None],
+            },
+            2,
+            1,
+            "generated_at",
+        ),
+        (
+            {"generated": {"by": "x/1"}, "verified": [_HUMAN_BEFORE, _HUMAN_AFTER]},
+            0,
+            0,
+            "no_generation_time",
+        ),
+    ],
+)
+def test_review_reports_current_and_earlier_events(
+    metadata: dict, current: int, earlier: int, currency: str
+) -> None:
+    review = derive_annotation(metadata, now=NOW)["review"]
+    assert review["current_entries"] == current
+    assert review["earlier_entries"] == earlier
+    assert review["currency"] == currency
+
+
 @pytest.mark.parametrize(
     ("metadata", "expected"),
     [
@@ -239,8 +399,17 @@ def test_derive_trust_tier(metadata: dict, expected: str) -> None:
         ({"stale_after": dt.date(2027, 1, 1)}, False),
         ({"stale_after": "2026-01-01"}, True),
         ({"stale_after": " 2026-01-01 "}, True),
-        ({"stale_after": "not-a-date"}, False),
-        ({"stale_after": 20260101}, False),
+        # A value the server cannot parse is never fresh (OKF 0.3 §5.5,
+        # #2410): it reads as stale.
+        ({"stale_after": "not-a-date"}, True),
+        ({"stale_after": "soon"}, True),
+        ({"stale_after": 20260101}, True),
+        # Null, an empty string and an empty list are an absent key
+        # (§5.5, §11.2), not unparseable; an empty mapping is unparseable.
+        ({"stale_after": None}, False),
+        ({"stale_after": ""}, False),
+        ({"stale_after": []}, False),
+        ({"stale_after": {}}, True),
         # An instant with an offset is compared as one (OKF v0.2 as amended
         # 2026-08-21: "stale when now >= stale_after"; #1373). NOW is
         # 2026-08-07T08:00:00Z.
@@ -253,23 +422,52 @@ def test_derive_trust_tier(metadata: dict, expected: str) -> None:
         # The offset decides, not the calendar day: 2026-08-07T02:00-08:00 is
         # 10:00Z, two hours after NOW.
         ({"stale_after": "2026-08-07T02:00:00-08:00"}, False),
-        # A time with no offset is allowed by neither text of v0.2 and the
-        # amendment says to ignore such a value: treated as absent.
-        ({"stale_after": dt.datetime(2026, 1, 1, 12, 0)}, False),
-        ({"stale_after": "2026-01-01T12:00:00"}, False),
+        # A time with no offset is not a valid OKF timestamp (§5), so it
+        # cannot be parsed and is never fresh (§5.5, #2410), even when it
+        # lies in the future.
+        ({"stale_after": dt.datetime(2026, 1, 1, 12, 0)}, True),
+        ({"stale_after": "2026-01-01T12:00:00"}, True),
+        ({"stale_after": "2099-01-01T00:00:00"}, True),
     ],
 )
 def test_derive_stale(metadata: dict, expected: bool) -> None:
     assert derive_stale(metadata, now=NOW) is expected
 
 
-def test_derive_stale_bare_date_uses_the_server_local_day() -> None:
-    """A bare date is judged against now's local calendar day, not UTC's."""
-    # 2026-08-08T00:30 at +02:00 is still 2026-08-07 in UTC; the bare date
-    # 2026-08-08 is stale there because the server's day has turned.
-    now = dt.datetime(2026, 8, 8, 0, 30, tzinfo=dt.timezone(dt.timedelta(hours=2)))
-    assert derive_stale({"stale_after": dt.date(2026, 8, 8)}, now=now) is True
-    assert derive_stale({"stale_after": dt.date(2026, 8, 9)}, now=now) is False
+_PLUS_ONE = dt.timezone(dt.timedelta(hours=1))
+_MINUS_ONE = dt.timezone(dt.timedelta(hours=-1))
+
+
+@pytest.mark.parametrize(
+    ("now", "expected"),
+    [
+        # OKF 0.3 §5: a date only is "The start of that day in UTC" (#2404).
+        # 00:30+01:00 on the named day is still the day before in UTC.
+        (dt.datetime(2026, 11, 21, 0, 30, tzinfo=_PLUS_ONE), False),
+        (dt.datetime(2026, 11, 21, 1, 0, tzinfo=_PLUS_ONE), True),
+        # 23:30-01:00 the day before is already 00:30Z on the named day.
+        (dt.datetime(2026, 11, 20, 23, 30, tzinfo=_MINUS_ONE), True),
+        (dt.datetime(2026, 11, 20, 22, 59, tzinfo=_MINUS_ONE), False),
+    ],
+)
+@pytest.mark.parametrize(
+    "frontmatter",
+    ["stale_after: 2026-11-21\n", "stale_after: '2026-11-21'\n"],
+    ids=["yaml-native", "quoted"],
+)
+def test_derive_stale_bare_date_is_the_utc_day_start(
+    frontmatter: str, now: dt.datetime, expected: bool
+) -> None:
+    """A date only expires at 00:00 UTC of that day, whatever now's zone."""
+    from markdown_vault_mcp.scanner import parse_frontmatter
+
+    metadata = dict(parse_frontmatter(f"---\n{frontmatter}---\nbody\n").metadata)
+    assert derive_stale(metadata, now=now) is expected
+    freshness = derive_annotation(metadata, now=now)["freshness"]
+    assert freshness == {
+        "state": "expired" if expected else "unexpired",
+        "basis": "utc_day_start",
+    }
 
 
 class TestDeriveAnnotation:
@@ -285,8 +483,18 @@ class TestDeriveAnnotation:
                 "recorded_entries": 0,
                 "malformed_entries": 0,
                 "basis": "supplied_metadata_only",
+                "current_entries": 0,
+                "earlier_entries": 0,
+                "currency": "no_generation",
             },
-            "review_applicability": {"review": "none", "basis": "no_review_supplied"},
+            "review_applicability": {"state": "none", "basis": "no_review_supplied"},
+            "attribution": {
+                "state": "missing",
+                "recorded_entries": 0,
+                "malformed_entries": 0,
+                "basis": "supplied_metadata_only",
+            },
+            "generation": {"state": "missing", "basis": "supplied_metadata_only"},
         }
 
     def test_full_metadata(self) -> None:
@@ -304,17 +512,27 @@ class TestDeriveAnnotation:
             "status": "deprecated",
             "stale": True,
             "trust_tier": TRUST_HUMAN,
-            "freshness": {"state": "expired", "basis": "server_local_date"},
+            "freshness": {"state": "expired", "basis": "utc_day_start"},
             "review": {
                 "state": "recorded",
                 "recorded_entries": 1,
                 "malformed_entries": 0,
                 "basis": "supplied_metadata_only",
+                "current_entries": 1,
+                "earlier_entries": 0,
+                "currency": "no_generation",
             },
             "review_applicability": {
-                "snapshot": "unbound",
+                "state": "unknown",
                 "basis": "no_snapshot_binding",
             },
+            "attribution": {
+                "state": "missing",
+                "recorded_entries": 0,
+                "malformed_entries": 0,
+                "basis": "supplied_metadata_only",
+            },
+            "generation": {"state": "missing", "basis": "supplied_metadata_only"},
         }
 
     def test_unknown_status_passes_through(self) -> None:
@@ -325,31 +543,121 @@ class TestDeriveAnnotation:
         annotation = derive_annotation({"type": 5}, now=NOW)
         assert "type" not in annotation
 
-    def test_blank_status_defaults(self) -> None:
-        annotation = derive_annotation({"status": "  "}, now=NOW)
+    @pytest.mark.parametrize("raw", [None, "", []])
+    def test_absent_status_defaults(self, raw: object) -> None:
+        # OKF 0.3 §11.2 rule 1: null, "" and [] are the same as absent.
+        annotation = derive_annotation({"status": raw}, now=NOW)
         assert annotation["status"] == OKF_STATUS_DEFAULT
 
-    def test_search_mode_counts_sources(self) -> None:
-        annotation = derive_annotation(
+    @pytest.mark.parametrize(
+        ("raw", "shown"),
+        [
+            (3, "3"),
+            (1.5, "1.5"),
+            (True, "true"),
+            (False, "false"),
+            (["stable"], '["stable"]'),
+            ({"a": 1}, '{"a": 1}'),
+            (dt.date(2026, 1, 2), "2026-01-02"),
+            ("Stable", "Stable"),
+            (" stable ", " stable "),
+            ("  ", "  "),
+        ],
+    )
+    def test_status_outside_vocabulary_is_raw_and_not_stable(
+        self, raw: object, shown: str
+    ) -> None:
+        # OKF 0.3 §5.4: "A value that is not in this list is not `stable`.
+        # ... Consumers SHOULD show the raw value." The tokens are exact.
+        annotation = derive_annotation({"status": raw}, now=NOW)
+        assert annotation["status"] == shown
+        assert annotation["status"] != OKF_STATUS_DEFAULT
+
+
+_ABSENT = object()
+
+
+@pytest.mark.parametrize(
+    ("metadata", "sources_bad", "generated_bad"),
+    [
+        (
+            {"type": "Note", **({field: value} if value is not _ABSENT else {})},
+            field == "sources" and sources_bad,
+            field == "generated" and generated_bad,
+        )
+        for field in ("sources", "generated")
+        for value, sources_bad, generated_bad in [
+            (_ABSENT, False, False),
+            # OKF 0.3 §11.2 rule 1: null, "" and [] are an absent key.
+            (None, False, False),
+            (False, True, True),
+            (0, True, True),
+            ("", False, False),
+            ("https://example.com", True, True),
+            ([], False, False),
+            ([{}], True, True),
+            ([{"resource": "https://a"}, {}], True, True),
+            ([{}, "bad"], True, True),
+            ([None], True, True),
+            ({}, True, True),
+            ({"at": "2026-11-14"}, True, True),
+            # #2386, OKF §5.2: generated needs an actor `by`; `at` is optional
+            # but, when present, must be an OKF §5 timestamp: a date-time with
+            # an offset or a date (#2400). §5.1: every sources entry needs
+            # `resource`.
+            ({"by": None}, True, True),
+            ({"by": ""}, True, True),
+            ({"by": 7}, True, True),
+            ({"by": "codex", "extension": True}, True, True),
+            ({"by": "codex/1.0"}, True, False),
+            ({"by": "codex/1.0", "at": "2026-11-14"}, True, False),
+            ({"by": "codex/1.0", "at": "2026-11-14T09:00:00"}, True, True),
+            ({"by": "codex/1.0", "at": "2026-11-14T09:00:00Z"}, True, False),
+        ]
+    ]
+    + [
+        ({"sources": []}, False, False),
+        ({"sources": "https://a"}, True, False),
+        ({"sources": [{"resource": "https://a"}, "bad"]}, True, False),
+        # Direct library input: UserDict is not produced by a YAML fixture.
+        ({"sources": [UserDict()], "generated": UserDict({"by": None})}, True, True),
+        ({"sources": [UserDict({"resource": "https://a"})]}, False, False),
+        (
             {"sources": [{"resource": "https://a"}, {"resource": "https://b"}]},
-            now=NOW,
-        )
-        assert annotation["sources_count"] == 2
-        assert "sources" not in annotation
-
-    def test_read_mode_includes_sources(self) -> None:
-        sources = [{"resource": "https://a", "id": "a"}]
+            False,
+            False,
+        ),
+        ({"sources": [{"resource": "https://a", "id": "a"}]}, False, False),
+    ],
+)
+def test_provenance_shape_matrix(
+    metadata: dict[str, Any], sources_bad: bool, generated_bad: bool
+) -> None:
+    original = deepcopy(metadata)
+    for include_sources in (False, True):
         annotation = derive_annotation(
-            {"sources": sources}, now=NOW, include_sources=True
+            metadata, now=NOW, include_sources=include_sources
         )
-        assert annotation["sources"] == sources
-        assert "sources_count" not in annotation
-
-    def test_empty_or_malformed_sources_omitted(self) -> None:
-        for metadata in ({"sources": []}, {"sources": "https://a"}):
-            annotation = derive_annotation(metadata, now=NOW, include_sources=True)
+        assert (annotation["attribution"]["malformed_entries"] > 0) is sources_bad
+        assert (annotation["generation"]["state"] == "malformed") is generated_bad
+        assert "malformed_sources" not in annotation
+        assert "malformed_generated" not in annotation
+        sources = metadata.get("sources")
+        # OKF 0.3 §11.2 rule 2: one item is a list with one item.
+        if sources not in (None, "", []) and not isinstance(sources, list):
+            sources = [sources]
+        if isinstance(sources, list) and sources:
+            if include_sources:
+                assert annotation["sources"] == sources
+                assert "sources_count" not in annotation
+            else:
+                assert annotation["sources_count"] == len(sources)
+                assert "sources" not in annotation
+        else:
             assert "sources" not in annotation
             assert "sources_count" not in annotation
+        assert "generated" not in annotation
+        assert metadata == original
 
 
 class TestOkfConfig:
@@ -472,9 +780,18 @@ def test_parse_stale_filter_rejects_garbage() -> None:
         ({"status": "draft"}, {"status": "stable"}, False),
         ({"status": "deprecated"}, {"status": "deprecated"}, True),
         ({"status": "archived"}, {"status": "archived"}, True),  # unknown passes
+        ({"status": 3}, {"status": "stable"}, False),  # OKF 0.3 §5.4
+        ({"status": 3}, {"status": "3"}, True),  # raw value shown as text
+        ({"status": True}, {"status": "stable"}, False),
+        ({"status": "Stable"}, {"status": "stable"}, False),  # exact token
+        ({"status": None}, {"status": "stable"}, True),  # §11.2 rule 1
         ({}, {"stale": "false"}, True),
         ({"stale_after": "2000-01-01"}, {"stale": "true"}, True),
         ({"stale_after": "2999-01-01"}, {"stale": "true"}, False),
+        # An unparseable value is never fresh (§5.5, #2410).
+        ({"stale_after": "soon"}, {"stale": "false"}, False),
+        ({"stale_after": "soon"}, {"stale": "true"}, True),
+        ({"stale_after": "2026-01-01T00:00:00"}, {"stale": "false"}, False),
         ({}, {"trust_tier": "unverified"}, True),
         (
             {"verified": [{"by": "human:a", "at": "2026-01-01T00:00:00Z"}]},
@@ -500,6 +817,24 @@ def test_matches_okf_filters(
     from markdown_vault_mcp.okf import matches_okf_filters
 
     assert matches_okf_filters(metadata, okf_filters, now=NOW) is expected
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("untyped.md", True),
+        ("sub/untyped.md", True),
+        ("index.md", False),  # reserved (§3.1)
+        ("sub/index.md", False),
+        ("log.md", False),
+        (".hidden/untyped.md", False),  # not a bundle member (§3.2 rule 4)
+        ("notes/.wip.md", False),
+    ],
+)
+def test_null_type_matches_untyped_members_only(path: str, expected: bool) -> None:
+    from markdown_vault_mcp.okf import matches_okf_filters
+
+    assert matches_okf_filters({}, {"type": None}, path=path, now=NOW) is expected
 
 
 PLAYBOOK_NOTE = """---
@@ -744,6 +1079,66 @@ def _build_audit_vault(root: Path) -> None:
 
 
 class TestOkfAudit:
+    def test_provenance_audit_boundaries(self, tmp_path: Path) -> None:
+        from markdown_vault_mcp.okf import OkfFinding, audit_bundle
+
+        malformed = (
+            "---\ntype: Note\nsources: [{id: x}]\ngenerated: false\n---\n# Note\n"
+        )
+        for path in ("z.md", "b.md", "a.md", "index.md", "log.md", "drop-excluded.md"):
+            (tmp_path / path).write_text(malformed, encoding="utf-8")
+        (tmp_path / "b.md").write_text(
+            "---\ntype: Note\nsources: https://example.com\n"
+            "generated: codex at a date\n---\n# Zebra\n",
+            encoding="utf-8",
+        )
+        for path, provenance in (
+            ("sources-only.md", "sources: https://example.com\n"),
+            ("sources-only-2.md", "sources: {id: x}\n"),
+            ("absent-sources.md", "sources: null\ngenerated: ''\n"),
+            ("generated-only.md", "generated: codex at a date\n"),
+            ("neither.md", ""),
+            (
+                "valid.md",
+                "sources: []\ngenerated: {by: codex/1.0, at: '2026-11-14T09:00:00Z'}\n",
+            ),
+        ):
+            (tmp_path / path).write_text(
+                f"---\ntype: Note\n{provenance}---\n# Note\n", encoding="utf-8"
+            )
+        (tmp_path / "broken.md").write_text(
+            "---\nsources: [\ngenerated: false\n---\n", encoding="utf-8"
+        )
+        report = audit_bundle(tmp_path, exclude_patterns=["*excluded*"], example_cap=1)
+        assert report.malformed_sources == OkfFinding(5, ("a.md",))
+        assert report.malformed_generated == OkfFinding(4, ("a.md",))
+        assert report.unparseable_frontmatter == OkfFinding(1, ("broken.md",))
+        assert report.total_notes == 10
+        assert report.conformant_notes == 9
+        assert report.missing_type.count == 0
+        empty = audit_bundle(tmp_path / "missing")
+        assert empty.malformed_sources == empty.malformed_generated == OkfFinding(0, ())
+        no_examples = audit_bundle(
+            tmp_path, exclude_patterns=["*excluded*"], example_cap=0
+        )
+        assert no_examples.malformed_sources == OkfFinding(5, ())
+        assert no_examples.malformed_generated == OkfFinding(4, ())
+        valid = audit_bundle(
+            tmp_path,
+            exclude_patterns=[
+                "a.md",
+                "b.md",
+                "z.md",
+                "sources-only*",
+                "generated-only.md",
+                "broken.md",
+                "*excluded*",
+            ],
+        )
+        assert valid.total_notes == valid.conformant_notes == 3
+        assert valid.unparseable_frontmatter.count == 0
+        assert valid.malformed_sources == valid.malformed_generated == OkfFinding(0, ())
+
     def test_mixed_vault_report(self, tmp_path: Path) -> None:
         from markdown_vault_mcp.okf import OkfDetector, audit_bundle
 
@@ -751,19 +1146,54 @@ class TestOkfAudit:
         report = audit_bundle(tmp_path, detector=OkfDetector(tmp_path, mode="auto"))
         assert report.active is True
         assert report.declared_version == "0.2"
-        # Non-reserved notes: good, untyped, broken, misplaced, odd-status,
-        # junk/excluded (not excluded in this run).
-        assert report.total_notes == 6
+        # Concepts and possible concepts: good, broken, misplaced, odd-status.
+        # untyped and junk/excluded have no type: not concepts (§3.2).
+        assert report.total_notes == 4
         assert report.conformant_notes == 3  # good, misplaced, odd-status
         assert report.missing_type.count == 2  # untyped, junk/excluded
         assert report.unparseable_frontmatter.examples == ("guides/broken.md",)
-        assert report.misplaced_okf_version.examples == ("guides/misplaced.md",)
+        # okf_version on a concept is an extension key under OKF 0.3 §4.1
+        # (#2427): no finding.
+        assert not hasattr(report, "misplaced_okf_version")
         assert report.unknown_status.examples == ("guides/odd-status.md",)
         assert report.log_heading_shape.examples == ("junk/log.md",)
         assert report.index_frontmatter.examples == ("guides/index.md",)
         assert report.root_index_missing is False
-        assert report.wikilink_files.examples == ("guides/untyped.md",)
-        assert report.missing_recommended.count >= 3
+        # Concept rules skip the non-concept untyped.md and its wikilink.
+        assert report.wikilink_files.count == 0
+        assert report.missing_recommended.examples == (
+            "guides/misplaced.md",
+            "guides/odd-status.md",
+        )
+
+    def test_unknown_status_counts_every_value_outside_vocabulary(
+        self, tmp_path: Path
+    ) -> None:
+        from markdown_vault_mcp.okf import audit_bundle
+
+        statuses = {
+            "int.md": "3",
+            "bool.md": "true",
+            "list.md": "[stable]",
+            "case.md": "Stable",
+            "padded.md": '" stable "',
+            "null.md": "null",
+            "empty.md": '""',
+            "ok.md": "draft",
+        }
+        for name, value in statuses.items():
+            (tmp_path / name).write_text(
+                f"---\ntype: Note\nstatus: {value}\n---\n# N\n", encoding="utf-8"
+            )
+        report = audit_bundle(tmp_path)
+        assert report.unknown_status.count == 5
+        assert set(report.unknown_status.examples) == {
+            "int.md",
+            "bool.md",
+            "list.md",
+            "case.md",
+            "padded.md",
+        }
 
     def test_exclude_patterns_whitelist(self, tmp_path: Path) -> None:
         from markdown_vault_mcp.okf import audit_bundle
@@ -893,11 +1323,40 @@ class TestOkfAudit:
         from markdown_vault_mcp.okf import OkfAuditReport, OkfFinding
 
         none = OkfFinding(count=0, examples=())
-        # The v4.1.0 positional signature: every field up to missing_recommended.
-        report = OkfAuditReport(
-            "auto", "0.2", True, 0, 0, none, none, none, none, none, False, none, none
+        sentinel = OkfFinding(1, ("index.md",))
+        # The positional signature up to missing_recommended. #2427 removed
+        # misplaced_okf_version from it; the report is not public library
+        # interface (tests/public_import_surface.txt).
+        legacy = (
+            "auto",
+            "0.2",
+            True,
+            0,
+            0,
+            none,
+            none,
+            none,
+            none,
+            False,
+            none,
+            none,
         )
+        report = OkfAuditReport(*legacy)
+        with_index = OkfAuditReport(*legacy, sentinel)
         assert report.index_frontmatter == none
+        assert with_index.index_frontmatter == sentinel
+        for constructed in (report, with_index):
+            assert (
+                constructed.malformed_sources == constructed.malformed_generated == none
+            )
+            assert asdict(constructed)["malformed_sources"] == {
+                "count": 0,
+                "examples": (),
+            }
+            assert asdict(constructed)["malformed_generated"] == {
+                "count": 0,
+                "examples": (),
+            }
 
 
 class TestIndexFrontmatterAudit:
@@ -923,33 +1382,72 @@ class TestIndexFrontmatterAudit:
     @pytest.mark.parametrize(
         "text",
         [
-            '---\nokf_version: "0.2"\ntitle: Bundle\n---\n# Bundle\n',
+            '---\nokf_version: "0.3"\ntitle: Bundle\n---\n# Bundle\n',
             "---\ntitle: Bundle\n---\n# Bundle\n",
+            '---\nokf_version: "0.3"\ntitle: Acme\ndescription: Retail tables.\n'
+            "license: CC-BY-4.0\nx-acme-owner: data-team\n---\n# Bundle\n",
             "---\n---\n# Bundle\n",
             "---\n# only a comment\n---\n# Bundle\n",
-            "---\n- a\n- b\n---\n# Bundle\n",
-            "---\n: [broken\n---\n# Bundle\n",
             '\n---\nokf_version: "0.2"\ntitle: Bundle\n---\n# Bundle\n',
         ],
         ids=[
             "extra-key",
             "title-only",
+            "bundle-metadata",
             "empty",
             "comment-only",
-            "sequence",
-            "malformed",
             "leading-blank-line",
         ],
     )
-    def test_root_index_finding(self, tmp_path: Path, text: str) -> None:
+    def test_root_index_may_carry_bundle_metadata(
+        self, tmp_path: Path, text: str
+    ) -> None:
+        # OKF 0.3 §8.1: the root index MAY carry okf_version, title,
+        # description, license and extension keys (#2414).
         from markdown_vault_mcp.okf import audit_bundle
 
         _write_root_index(tmp_path, text)
         report = audit_bundle(tmp_path)
-        assert report.index_frontmatter.examples == ("index.md",)
+        assert report.index_frontmatter.count == 0
+        assert report.unparseable_frontmatter.count == 0
+        assert report.total_notes == 0
+
+    @pytest.mark.parametrize(
+        "text",
+        ["---\n- a\n- b\n---\n# Bundle\n", "---\n: [broken\n---\n# Bundle\n"],
+        ids=["sequence", "malformed"],
+    )
+    def test_root_index_block_not_a_mapping_is_unparseable(
+        self, tmp_path: Path, text: str
+    ) -> None:
+        # §11.1 rule 1 covers every .md file, reserved ones included (#2413).
+        from markdown_vault_mcp.okf import audit_bundle
+
+        _write_root_index(tmp_path, text)
+        report = audit_bundle(tmp_path)
+        assert report.unparseable_frontmatter.examples == ("index.md",)
+        assert report.index_frontmatter.count == 0
         # A reserved file is not a note: the concept counts do not move.
         assert report.total_notes == 0
-        assert report.unparseable_frontmatter.count == 0
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "---\ntitle: Guides\n---\n# Guides\n",
+            "---\n---\n# Guides\n",
+            "---\n: [broken\n---\n# Guides\n",
+        ],
+        ids=["title", "empty", "malformed"],
+    )
+    def test_folder_index_with_a_block(self, tmp_path: Path, text: str) -> None:
+        # §8: an index file in a subdirectory has no frontmatter.
+        from markdown_vault_mcp.okf import audit_bundle
+
+        (tmp_path / "guides").mkdir()
+        (tmp_path / "guides" / "index.md").write_text(text, encoding="utf-8")
+        report = audit_bundle(tmp_path)
+        assert report.index_frontmatter.examples == ("guides/index.md",)
+        assert report.total_notes == 0
 
     @pytest.mark.parametrize(
         "text",
@@ -963,7 +1461,7 @@ class TestIndexFrontmatterAudit:
         (tmp_path / "guides" / "index.md").write_text(text, encoding="utf-8")
         assert audit_bundle(tmp_path).index_frontmatter.count == 0
 
-    def test_folder_index_declaring_okf_version_is_both_findings(
+    def test_folder_index_declaring_okf_version_is_one_finding(
         self, tmp_path: Path
     ) -> None:
         from markdown_vault_mcp.okf import audit_bundle
@@ -973,8 +1471,10 @@ class TestIndexFrontmatterAudit:
             '---\nokf_version: "0.2"\n---\n# Guides\n', encoding="utf-8"
         )
         report = audit_bundle(tmp_path)
+        # §8: a folder index has no frontmatter, okf_version included; it is
+        # one finding, not two (#2427).
         assert report.index_frontmatter.examples == ("guides/index.md",)
-        assert report.misplaced_okf_version.examples == ("guides/index.md",)
+        assert report.unparseable_frontmatter.count == 0
 
     def test_excluded_index_is_not_reported(self, tmp_path: Path) -> None:
         from markdown_vault_mcp.okf import audit_bundle
@@ -986,24 +1486,119 @@ class TestIndexFrontmatterAudit:
         report = audit_bundle(tmp_path, exclude_patterns=["junk/**"])
         assert report.index_frontmatter.count == 0
 
-    def test_root_index_finding_behind_a_bom(self, tmp_path: Path) -> None:
-        # The rule reads presence and keys from one string, so it starts
-        # seeing a BOM-prefixed index as soon as the reader does (#1407).
+    def test_folder_index_finding_behind_a_bom(self, tmp_path: Path) -> None:
+        # The rule reads presence from the same string the reader does, so it
+        # sees a BOM-prefixed index as soon as the reader does (#1407).
         from markdown_vault_mcp.okf import audit_bundle
 
-        (tmp_path / "index.md").write_bytes(
-            b'\xef\xbb\xbf---\nokf_version: "0.2"\ntitle: Bundle\n---\n# Bundle\n'
+        (tmp_path / "guides").mkdir()
+        (tmp_path / "guides" / "index.md").write_bytes(
+            b"\xef\xbb\xbf---\ntitle: Guides\n---\n# Guides\n"
         )
-        assert audit_bundle(tmp_path).index_frontmatter.examples == ("index.md",)
+        assert audit_bundle(tmp_path).index_frontmatter.examples == ("guides/index.md",)
 
-    def test_log_frontmatter_is_not_an_index_finding(self, tmp_path: Path) -> None:
+
+class TestLogFileAudit:
+    """#2413: OKF 0.3 §9 and §11.1 rule 2 hold every log.md to its format."""
+
+    def test_log_frontmatter_is_a_log_finding(self, tmp_path: Path) -> None:
         from markdown_vault_mcp.okf import audit_bundle
 
         (tmp_path / "log.md").write_text(
             "---\ntitle: Log\n---\n# Log\n\n## 2026-08-07\n\n- fine\n",
             encoding="utf-8",
         )
-        assert audit_bundle(tmp_path).index_frontmatter.count == 0
+        report = audit_bundle(tmp_path)
+        assert report.log_frontmatter.examples == ("log.md",)
+        assert report.index_frontmatter.count == 0
+        assert report.unparseable_frontmatter.count == 0
+        assert report.log_heading_shape.count == 0
+
+    def test_unparseable_log_block_is_both_findings(self, tmp_path: Path) -> None:
+        from markdown_vault_mcp.okf import audit_bundle
+
+        (tmp_path / "sub").mkdir()
+        (tmp_path / "sub" / "log.md").write_text(
+            "---\n: [broken\n---\n# Log\n\n## 2026-08-07\n", encoding="utf-8"
+        )
+        report = audit_bundle(tmp_path)
+        assert report.unparseable_frontmatter.examples == ("sub/log.md",)
+        assert report.log_frontmatter.examples == ("sub/log.md",)
+        assert report.total_notes == 0
+
+    def test_body_only_log_with_date_headings_has_no_finding(
+        self, tmp_path: Path
+    ) -> None:
+        from markdown_vault_mcp.okf import audit_bundle
+
+        (tmp_path / "log.md").write_text(
+            "# Log\n\n## 2026-08-07\n\n- fine\n", encoding="utf-8"
+        )
+        report = audit_bundle(tmp_path)
+        assert report.log_frontmatter.count == 0
+        assert report.log_heading_shape.count == 0
+
+    def test_non_date_heading_is_reported(self, tmp_path: Path) -> None:
+        from markdown_vault_mcp.okf import audit_bundle
+
+        (tmp_path / "log.md").write_text(
+            "# Log\n\n## Last week\n\n- vague\n", encoding="utf-8"
+        )
+        assert audit_bundle(tmp_path).log_heading_shape.examples == ("log.md",)
+
+
+class TestNonConceptAudit:
+    """#2406: OKF 0.3 §3.2, a file without frontmatter or type is no concept."""
+
+    def test_typeless_files_are_warned_about_not_counted(self, tmp_path: Path) -> None:
+        from markdown_vault_mcp.okf import audit_bundle
+
+        (tmp_path / "concept.md").write_text(
+            "---\ntype: Playbook\n---\n# Concept\n", encoding="utf-8"
+        )
+        (tmp_path / "README.md").write_text("# Read me\n", encoding="utf-8")
+        (tmp_path / "AGENTS.md").write_text(
+            "---\ntitle: Agents\n---\n# Agents\nSee [[concept]].\n",
+            encoding="utf-8",
+        )
+        report = audit_bundle(tmp_path)
+        assert report.total_notes == report.conformant_notes == 1
+        assert report.missing_type.examples == ("AGENTS.md", "README.md")
+        # Consumers skip a non-concept: no concept or evidence rule sees it.
+        assert report.wikilink_files.count == 0
+        assert report.missing_recommended.examples == ("concept.md",)
+        assert report.missing_freshness.examples == ("concept.md",)
+        assert report.evidence_unavailable.count == 0
+
+    def test_dot_paths_are_not_part_of_the_bundle(self, tmp_path: Path) -> None:
+        # OKF 0.3 §3.2 rule 4: "Files and directories whose names start with
+        # `.` are not part of the bundle" (#2451).
+        from markdown_vault_mcp.okf import audit_bundle
+
+        for rel in (".dot.md", ".hidden/x.md", "guides/.nested/log.md"):
+            (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / rel).write_text("---\ntype: Note\n---\n# X\n", encoding="utf-8")
+        (tmp_path / "concept.md").write_text(
+            "---\ntype: Playbook\n---\n# Concept\n", encoding="utf-8"
+        )
+        report = audit_bundle(tmp_path)
+        assert report.total_notes == 1
+        assert report.missing_recommended.examples == ("concept.md",)
+        assert report.log_frontmatter.count == 0
+
+    def test_note_block_that_is_not_a_mapping_is_unparseable(
+        self, tmp_path: Path
+    ) -> None:
+        # §11.1 rule 1: the block must parse as a YAML mapping; a sequence
+        # parses to no keys, so it must not pass as a typeless non-concept.
+        from markdown_vault_mcp.okf import audit_bundle
+
+        (tmp_path / "list.md").write_text("---\n- a\n---\n# L\n", encoding="utf-8")
+        report = audit_bundle(tmp_path)
+        assert report.unparseable_frontmatter.examples == ("list.md",)
+        assert report.missing_type.count == 0
+        assert report.total_notes == 1
+        assert report.conformant_notes == 0
 
 
 # --- Phase 4 (#963): migration transform pure helpers -----------------------
@@ -1248,10 +1843,9 @@ class TestReservedFrontmatterPolicy:
         }
 
     def test_okf_version_is_never_synthesized(self) -> None:
-        """A folder index carrying ``okf_version`` audits as ``misplaced``.
+        """A generated folder index never gains ``okf_version``.
 
-        Only the bundle root may declare it, so seeding it would trade the
-        missing-frontmatter defect for a conformance one.
+        Only the bundle-root ``index.md`` declares the version (§8.1).
         """
         policy = ReservedFrontmatterPolicy(required_fields=("title",))
         assert "okf_version" not in policy.build(None, title="guides")

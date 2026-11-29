@@ -18,7 +18,9 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import frontmatter
 import yaml
+from frontmatter.default_handlers import BaseHandler, YAMLHandler
 
+from markdown_vault_mcp._yaml12 import YAML12_HANDLER
 from markdown_vault_mcp.hashing import compute_etag
 from markdown_vault_mcp.types import (
     Chunk,
@@ -37,13 +39,14 @@ from markdown_vault_mcp.utils.fs import (
     iter_markdown_files,
 )
 from markdown_vault_mcp.utils.links import (
+    _RE_FENCED_CODE,
+    _RE_INLINE_CODE,
     decode_markdown_destination,
     is_anchor_destination,
-    is_pointy_destination,
-    split_markdown_fragment,
+    parse_markdown_destination,
 )
 from markdown_vault_mcp.utils.links import (
-    find_bracket_span as _find_bracket_span,
+    FOOTNOTE_LABEL_PREFIX as _FOOTNOTE_LABEL_PREFIX,
 )
 from markdown_vault_mcp.utils.links import (
     inline_link_follows as _inline_link_follows,
@@ -52,10 +55,13 @@ from markdown_vault_mcp.utils.links import (
     iter_bracket_links as _iter_bracket_links,
 )
 from markdown_vault_mcp.utils.links import (
+    iter_definition_matches as _iter_definition_matches,
+)
+from markdown_vault_mcp.utils.links import (
     iter_inline_links as _iter_inline_links,
 )
 from markdown_vault_mcp.utils.links import (
-    trailing_title_pattern as _RE_TRAILING_TITLE,
+    iter_reference_targets as _iter_reference_targets,
 )
 from markdown_vault_mcp.utils.text import decode_utf8
 
@@ -794,11 +800,40 @@ class MalformedFrontmatterError(yaml.YAMLError):
     """
 
 
+def frontmatter_handler(text: str) -> BaseHandler | None:
+    """The handler for the frontmatter block *text* opens with, if any.
+
+    A block opens on the first line of *text* or not at all. A YAML block's
+    first line is exactly ``---`` (OKF 0.3 §4, #2452), read by
+    :data:`~markdown_vault_mcp._yaml12.YAML12_HANDLER`. python-frontmatter
+    stripped leading whitespace first and took ``----`` or ``--- `` as a
+    delimiter. TOML and JSON blocks keep their own handlers, anchored at the
+    first line the same way.
+
+    Args:
+        text: Raw markdown text, after any byte order mark.
+
+    Returns:
+        The handler, or ``None`` when *text* does not open with a block.
+    """
+    if YAML12_HANDLER.detect(text):
+        return YAML12_HANDLER
+    for handler in frontmatter.handlers:
+        if not isinstance(handler, YAMLHandler) and handler.detect(text):
+            return handler
+    return None
+
+
 def parse_frontmatter(text: str) -> frontmatter.Post:
     """Parse *text* as markdown-with-frontmatter, one error for one failure.
 
     The package's single entry point to ``frontmatter.loads``, so no caller
-    has to know which handler will run or which error it raises (#1408). A
+    has to know which handler will run or which error it raises (#1408).
+    A YAML block is read by the YAML 1.2 core schema (OKF 0.3 §4, #2415), so
+    a date or timestamp arrives as the string written, not a ``date``. A
+    block opens only on the first line (:func:`frontmatter_handler`); one
+    leading U+FEFF is an encoding signature, not content, and is skipped
+    first, as OKF's own parser does (#2452). A
     YAML failure propagates as the ``yaml.YAMLError`` it already was; every
     other handler's failure — all of them ``ValueError`` subclasses — is
     re-raised as :class:`MalformedFrontmatterError`, which is one.
@@ -813,8 +848,14 @@ def parse_frontmatter(text: str) -> frontmatter.Post:
     Raises:
         MalformedFrontmatterError: The block is present but unreadable.
     """
+    text = text.removeprefix("\ufeff")
+    handler = frontmatter_handler(text)
+    if handler is None:
+        # What frontmatter.loads returns for text with no block, without
+        # letting it strip leading blank lines and find one there (#2452).
+        return frontmatter.Post(text.replace("\r\n", "\n").strip())
     try:
-        return frontmatter.loads(text)
+        return frontmatter.loads(text, handler=handler)
     except ValueError as exc:
         # yaml.YAMLError is not a ValueError, so it is never caught here and
         # reaches the caller unchanged.
@@ -830,11 +871,11 @@ def strip_frontmatter_block(text: str) -> str:
     ``NoteContent.content`` — and every other raw file text in this package —
     includes the block, so it has to come off first.
 
-    Detection is delegated to ``python-frontmatter`` and so agrees with
-    :func:`parse_note` about *where* the block ends: the same handlers, the
-    same offset-zero anchoring (an identical block later in the body is body
-    text), and the same reading of an unterminated block as no frontmatter at
-    all. Unlike :func:`frontmatter.parse` the body is not stripped, so a first
+    Detection is :func:`frontmatter_handler`'s, shared with
+    :func:`parse_frontmatter`, so the two agree about *where* the block ends:
+    the same handlers, the same first-line anchoring (a block after a blank
+    line, or later in the body, is body text), and the same reading of an
+    unterminated block as no frontmatter at all. Unlike :func:`frontmatter.parse` the body is not stripped, so a first
     line that is an indented code block keeps its indentation.
 
     The newlines separating the block from the body are dropped — they are the
@@ -847,8 +888,8 @@ def strip_frontmatter_block(text: str) -> str:
     Returns:
         The body. *text* unchanged when it opens with no frontmatter block.
     """
-    candidate = text.lstrip()
-    handler = frontmatter.detect_format(candidate, frontmatter.handlers)
+    candidate = text.removeprefix("\ufeff")
+    handler = frontmatter_handler(candidate)
     if handler is None:
         return text
     try:
@@ -1025,45 +1066,6 @@ _EXTERNAL_URL_PREFIXES = ("//",)
 # as a scheme too.
 _RE_URI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:")
 
-# Fenced code block: a ``` or ~~~ run opening a line (after indentation or
-# quote markers), with an optional info string, closed by the same run
-# opening a later line. Anchoring both fences to a line start is what keeps
-# three backticks in running prose from swallowing the blank line after
-# them, which would let a stray ``[`` pair across it (#1334); a same-line
-# multi-backtick span is a code span, matched by _RE_INLINE_CODE.
-_RE_FENCED_CODE = re.compile(
-    r"^[ \t>]*(```|~~~)[^\n]*\n.*?^[ \t>]*\1", re.DOTALL | re.MULTILINE
-)
-# Inline code: a backtick run and its closing run on one line.
-# Retry only at run starts: an unsuccessful run has the same following
-# text from every interior backtick, so retrying there is quadratic (#1749).
-# Keep the literal first so the engine can skip ordinary prose quickly.
-_RE_INLINE_CODE = re.compile(r"`(?<!``)`*[^`\n]+`+")
-#: A reference definition's line start: optional whitespace, then the ``[``
-#: that opens the label. What follows is read by :func:`_find_bracket_span`
-#: and :data:`_RE_REF_DEF_TAIL` rather than by one pattern, so an escaped
-#: ``]`` inside the label does not close it (#1519). ``\s*`` rather than
-#: ``[ \t]*`` because the class it replaces used ``\s*``: a line indented
-#: with an exotic Unicode space is still a definition, as it was before.
-_RE_REF_DEF_OPEN = re.compile(r"^\s*\[", re.MULTILINE)
-#: What follows a definition's ``]:`` — the target, to the end of its line.
-#: The destination may sit on the next line (§4.7), so the gap admits one
-#: line ending; ``(.+)`` then requires a non-empty destination.
-#:
-#: **One** line ending, not any run of whitespace. A blank line ends the
-#: attempt (§4.7: the destination may be "preceded by ... up to one line
-#: ending"), and a gap of ``\s*`` crossed it — so ``[:]:`` followed by a
-#: blank line and an unrelated ``[ar]: x.md`` defined the label ``:`` with
-#: that whole line as its target. Nothing referenced such a definition
-#: until the shortcut form arrived (#1531), which is why a wrong entry in
-#: the table produced no wrong row and went unseen.
-_RE_REF_DEF_TAIL = re.compile(r"[ \t]*\n?[ \t]*(.+)$", re.MULTILINE)
-#: A CommonMark blank line holds only spaces or tabs, so a label may not
-#: cross one even when the "empty" line is not literally empty.
-_RE_BLANK_LINE = re.compile(r"\n[ \t]*\n")
-# Markdown footnotes ([^label] / [^label]: body) differ from reference-style
-# links by exactly this character, and both reference scans read them.
-_FOOTNOTE_LABEL_PREFIX = "^"
 #: Wikilink: [[path]], [[path|alias]], or [[path\|alias]] (Obsidian
 #: table-cell escape). The target excludes a line ending: a name carrying
 #: one names no file, and the row it stored was broken by construction
@@ -1254,14 +1256,63 @@ def _strip_inline_code(region: str) -> str:
     return _RE_INLINE_CODE.sub("", region)
 
 
+def is_out_of_root_target(path: str) -> bool:
+    """Tell whether a stored link target lies above the vault root.
+
+    Such a target is what :func:`_link_row_target` keeps for a link whose
+    ``..`` climbs past the root (#2416): external for resolution, so never
+    a note, an edge or a rename candidate, but kept as a link row so the
+    broken-link report lists it.
+
+    Args:
+        path: A link row's ``target_path``.
+
+    Returns:
+        True when *path* is ``..`` or begins with ``../``.
+    """
+    return path == ".." or path.startswith("../")
+
+
 def _resolve_link_path(
+    target: str, source_rel: str, *, decode_markdown: bool = False
+) -> tuple[str | None, str | None]:
+    """Resolve a raw link target to a vault path, or ``None`` if it is external.
+
+    The resolution is :func:`_link_row_target`'s; a target whose ``..``
+    segments climb above the vault root is external, as OKF 0.3 §6 defines
+    it ("A value that resolves to a location outside the bundle root is
+    external"), and resolves to ``None`` rather than to a path inside the
+    vault (#2416).
+
+    Args:
+        target: Raw target string from the link (may include ``#fragment``).
+        source_rel: Relative POSIX path of the source document.
+        decode_markdown: Whether *target* is a markdown destination as
+            written (see :func:`_link_row_target`).
+
+    Returns:
+        A ``(resolved_path, fragment)`` tuple; ``resolved_path`` is ``None``
+        when the target lies outside the vault root.
+    """
+    resolved, fragment = _link_row_target(
+        target, source_rel, decode_markdown=decode_markdown
+    )
+    if is_out_of_root_target(resolved):
+        return None, fragment
+    return resolved, fragment
+
+
+def _link_row_target(
     target: str, source_rel: str, *, decode_markdown: bool = False
 ) -> tuple[str, str | None]:
     """Resolve a raw link target against the source document's directory.
 
-    Splits off any fragment identifier (``#heading``), resolves the path
-    relative to the source document using POSIX semantics, and clamps any
-    traversal above the vault root to the root.
+    Splits off any fragment identifier (``#heading``) and resolves the path
+    relative to the source document using POSIX semantics. A target whose
+    ``..`` segments climb above the vault root keeps the surplus ``..``
+    segments in front (``../../x.md`` from ``a/n.md`` gives ``../x.md``):
+    that names its location relative to the root, and no indexed note can
+    have such a path, so the link row is reported broken (#2416).
 
     Args:
         target: Raw target string from the link (may include ``#fragment``).
@@ -1274,7 +1325,8 @@ def _resolve_link_path(
 
     Returns:
         A ``(resolved_path, fragment)`` tuple where ``resolved_path`` is the
-        vault-relative POSIX path with forward slashes and ``fragment`` is the
+        root-relative POSIX path with forward slashes, led by ``..`` segments
+        when the target lies above the vault root, and ``fragment`` is the
         heading identifier or ``None``.
     """
     # Split fragment BEFORE decoding: an encoded ``%23`` or an escaped
@@ -1285,14 +1337,12 @@ def _resolve_link_path(
     # extractor, so only a markdown destination is split here.
     fragment: str | None = None
     if decode_markdown:
-        if is_pointy_destination(target):
-            target = target[1:-1]
-        target, fragment = split_markdown_fragment(target)
         # A refused percent-escape leaves that layer as written, so it never
-        # invents a resolvable name; the traversal clamp below still runs on
-        # whatever comes out, so a decoded ``%2E%2E`` cannot climb above the
-        # root. See :func:`~markdown_vault_mcp.utils.links.decode_markdown_destination`.
-        target = decode_markdown_destination(target)
+        # invents a resolvable name; the root check below still runs on
+        # whatever comes out, so a decoded ``%2E%2E`` that climbs above the
+        # root is external like a literal ``..``. See :func:`~markdown_vault_mcp.utils.links.decode_markdown_destination`.
+        parsed = parse_markdown_destination(target)
+        target, fragment = parsed.path, parsed.fragment
 
     if not target:
         # Link with only a fragment — points to the source document itself.
@@ -1311,18 +1361,22 @@ def _resolve_link_path(
         # Resolve relative to the source document's directory.
         resolved = PurePosixPath(source_rel).parent / target
 
-    # Normalise (collapse /../ and /./) without going above root.
-    parts = resolved.parts
+    # Normalise (collapse /../ and /./). A ``..`` with nothing left to pop
+    # leaves the vault root: the target is external (OKF 0.3 §6), and
+    # dropping the segment instead would land on an unrelated in-vault note,
+    # so it is counted and kept in front of what remains.
+    above = 0
     normalised: list[str] = []
-    for part in parts:
+    for part in resolved.parts:
         if part == "..":
             if normalised:
                 normalised.pop()
-            # else: clamp — traversal above root is dropped silently
+            else:
+                above += 1
         elif part != ".":
             normalised.append(part)
 
-    resolved_str = "/".join(normalised)
+    resolved_str = "/".join([".."] * above + normalised)
 
     return resolved_str, fragment
 
@@ -1346,7 +1400,9 @@ def extract_links(
     ``mailto:``, ``file:``, ``obsidian:``, and so on, by shape rather than
     by allowlist, #1335) and protocol-relative ``//host`` targets. So are
     same-document anchors in every spelling — ``[text](#heading)``,
-    ``[text][ref]`` with a ``#`` target, and ``[[#heading]]``.
+    ``[text][ref]`` with a ``#`` target, and ``[[#heading]]``. A target whose
+    ``..`` climbs above the vault root is external too (OKF 0.3 §6) but is
+    kept, led by ``..``, so it is reported as a broken link (#2416).
 
     The link graph is notes-only (#1333): a target whose extension is on the
     attachment allowlist names a file the index never holds, so recording
@@ -1404,7 +1460,8 @@ def _extract_inline_links(
     exist (#1521). This function decides only which of those links the
     index holds: external URLs, pure anchor links (``#section`` within the
     same document) and destinations naming an attachment (#1333) are not
-    vault links and are skipped here.
+    vault links and are skipped here. A target above the vault root is kept,
+    led by ``..``, as a broken link (#2416).
     """
     links: list[LinkInfo] = []
     for link in _iter_inline_links(region):
@@ -1417,7 +1474,9 @@ def _extract_inline_links(
         if is_anchor_destination(raw_target):
             # Pure anchor link — skip (points to a section in the same doc).
             continue
-        resolved, fragment = _resolve_link_path(
+        # A target above the vault root keeps its row, led by ``..``, so the
+        # broken-link report lists it; it can never be a note (#2416).
+        resolved, fragment = _link_row_target(
             raw_target, source_path, decode_markdown=True
         )
         if names_attachment(resolved, attachment_extensions):
@@ -1636,147 +1695,9 @@ def _iter_reference_usages(
         yield region[open_index + 1 : close_index], raw_target
 
 
-def _definition_destination_end(clean: str, pos: int) -> int | None:
-    """Index just past a definition's destination, or ``None`` if there is none.
-
-    §4.7's destination, not §6.3's: a definition's runs to the first
-    whitespace (or to ``>``, in the pointy form), where an inline one runs
-    to its closing ``)``. That is why :func:`_parse_destination` cannot be
-    reused here despite parsing the same two forms.
-
-    This exists because the definition scan's tail is deliberately greedy
-    to the end of the line, which over-matches: ``[TODO]: revisit [a][r]
-    later`` is yielded as a definition of ``TODO``. Harmless while nothing
-    consumed the span — but :func:`_blank_reference_definitions` now cuts
-    that span out of the region, so the whole line, links and all, left
-    the index. Blanking stops at the destination instead, so prose a
-    reader still parses survives the cut.
-
-    Args:
-        clean: Body text with code removed and line endings normalised.
-        pos: Index of the tail's first character. ``_RE_REF_DEF_TAIL``'s
-            ``(.+)`` guarantees one exists, so this never reads past the
-            end — but it may be a *space*, since the pattern backtracks
-            to leave one behind on a tail of pure whitespace, and that is
-            the "no destination here" case.
-
-    Returns:
-        The index just past the destination, or ``None`` when nothing
-        parses as one — in which case the caller keeps the greedy end,
-        since there is no better answer than the one the scan already had.
-    """
-    if clean[pos] == "<":
-        index = pos + 1
-        while index < len(clean) and clean[index] not in ">\n":
-            index += 2 if clean[index] == "\\" else 1
-        return index + 1 if index < len(clean) and clean[index] == ">" else None
-    index = pos
-    while index < len(clean) and clean[index] not in " \t\n":
-        index += 2 if clean[index] == "\\" else 1
-    return min(index, len(clean)) if index > pos else None
-
-
-#: A definition's optional title, and nothing else, to the line's end. What
-#: follows the destination is blanked with it when it is a title, and left
-#: alone when it is prose.
-_RE_TITLE_ONLY = re.compile(
-    r"""[ \t]*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\))[ \t]*"""
-)
-
-
-def _blank_end(clean: str, tail: re.Match[str], dest_end: int) -> int:
-    """How far :func:`_blank_reference_definitions` may cut this definition.
-
-    To the end of the destination, plus a trailing title when the rest of
-    the line is exactly one. Anything else on the line is prose a reader
-    still parses, so it stays — that is the whole point of not simply
-    using ``tail.end()``.
-    """
-    rest = clean[dest_end : tail.end()]
-    return tail.end() if _RE_TITLE_ONLY.fullmatch(rest) else dest_end
-
-
-def _iter_definition_matches(clean: str) -> Iterator[tuple[str, str, int, int]]:
-    """Yield ``(label, target, start, end)`` for each ``[label]: target`` line.
-
-    The label is read by :func:`_find_bracket_span` so an escaped ``]``
-    does not close it (#1519); the rest keeps the shape of the pattern this
-    replaced (``^\\s*\\[([^\\]]+)\\]:\\s*(.+)$``, multi-line), including the
-    destination's freedom to sit on the next line and the greedy run to
-    that line's end — **except where §4.7 says the old pattern was wrong**.
-    Neither the destination nor the label may cross a blank line, and the
-    old pattern let both; a label must hold a non-whitespace character,
-    and ``[^\\]]+`` admitted ``[ ]``. The greedy tail is kept, because the
-    table has always been built from it, but *end* no longer follows it —
-    see :func:`_blank_end`.
-
-    Args:
-        clean: Body text with code removed and line endings normalised.
-
-    Yields:
-        ``(label, target, start, end)`` — both as written and neither
-        stripped, with *start* and *end* bounding the whole definition so
-        that :func:`_blank_reference_definitions` can cut it out.
-    """
-    pos = 0
-    while (opener := _RE_REF_DEF_OPEN.search(clean, pos)) is not None:
-        bracket = opener.end() - 1
-        span = _find_bracket_span(clean, bracket)
-        if span is None:
-            # ``return``, not ``continue``: the scan starts on that ``[``,
-            # so a span is missing only when no unescaped ``]`` follows it
-            # anywhere — and a later definition would need one too.
-            return
-        _, close_index, label = span
-        tail = (
-            _RE_REF_DEF_TAIL.match(clean, close_index + 2)
-            # A label may run across a line ending but never across a
-            # *blank* one (§6.3), and the span scan does not know that: in
-            # ``[ar]\n[\n\n[ar]: x.md`` the stray ``[`` opened a label that
-            # swallowed the blank line and the real definition with it, so
-            # ``ar`` was never defined at all. Invisible until the shortcut
-            # form (#1531) started resolving against this table.
-            #
-            # A blank line is one holding only spaces or tabs, not just
-            # ``\n\n``: testing for the literal pair let the same defect
-            # through on the whitespace-dirty spelling, which is the more
-            # common one in a hand-edited note.
-            if label
-            and _RE_BLANK_LINE.search(label) is None
-            and clean[close_index + 1 : close_index + 2] == ":"
-            else None
-        )
-        dest_end = (
-            None if tail is None else _definition_destination_end(clean, tail.start(1))
-        )
-        if tail is None or dest_end is None:
-            # Not a definition after all — either nothing followed the
-            # ``:``, or what did is no destination: ``[r]:`` alone and
-            # ``[r]: <unclosed`` both define nothing, and a reader reads
-            # such a line as ordinary prose, so a ``[r]`` in it is a
-            # shortcut like any other. Rejecting it *here* rather than
-            # when blanking is what keeps the table and the cut in
-            # lockstep: leave it in the table and the label resolves to
-            # junk; drop it from the cut alone and the two disagree.
-            #
-            # Resume past this ``[``, where the engine's next start
-            # position would have been; the label's own ``]`` is not a
-            # safe resume point, since a line start inside the span can
-            # open a definition of its own.
-            pos = bracket + 1
-            continue
-        yield (
-            label,
-            tail.group(1),
-            opener.start(),
-            _blank_end(clean, tail, dest_end),
-        )
-        pos = tail.end()
-
-
 def _iter_reference_definitions(clean: str) -> Iterator[tuple[str, str]]:
     """Yield ``(label, target)`` for each ``[label]: target`` line."""
-    for label, target, _start, _end in _iter_definition_matches(clean):
+    for label, target, *_ in _iter_definition_matches(clean):
         yield label, target
 
 
@@ -1828,7 +1749,7 @@ def _blank_reference_definitions(region: str) -> str:
     """
     return _blank_spans(
         region,
-        [(start, end) for _l, _t, start, end in _iter_definition_matches(region)],
+        [(start, end) for _l, _t, start, end, _o in _iter_definition_matches(region)],
     )
 
 
@@ -1869,29 +1790,7 @@ def _collect_reference_definitions(clean: str) -> dict[str, str]:
     Returns:
         Lower-cased label to raw target; a later definition wins.
     """
-    ref_defs: dict[str, str] = {}
-    for label, target in _iter_reference_definitions(clean):
-        ref_key = label.strip().lower()
-        if not ref_key:
-            # §4.7 requires a non-whitespace character in the label, and
-            # the old pattern's ``[^\]]+`` admitted ``[ ]``, keying it as
-            # ``""``. Another latent table entry nothing could reference
-            # until the shortcut rung arrived, at which point both ``[]``
-            # and ``[ ]`` resolved against it — the second being every
-            # unchecked task-list box in the vault.
-            continue
-        if ref_key.startswith(_FOOTNOTE_LABEL_PREFIX):
-            # Footnote definition: the body is prose, so storing it as a
-            # target resolved whatever the footnote said as a vault path.
-            continue
-        # The destination as written, title stripped (escape-aware): the
-        # pointy, escaped and entity spellings are decoded at resolution,
-        # like an inline destination (#1353).
-        ref_target = _RE_TRAILING_TITLE.sub("", target.strip(" \t")).strip(" \t")
-        if not ref_target or ref_target == "<>":
-            continue
-        ref_defs[ref_key] = ref_target
-    return ref_defs
+    return {key: dest for key, dest, _ in _iter_reference_targets(clean)}
 
 
 def _extract_reference_links(
@@ -1923,7 +1822,9 @@ def _extract_reference_links(
     reference. That half is still a live check below.
 
     What is decided here is only which resolved targets the index holds:
-    external URLs, pure anchors and attachments (#1333) are skipped.
+    external URLs, pure anchors and attachments (#1333) are skipped; a
+    target above the vault root is kept, led by ``..``, as a broken link
+    (#2416).
     """
     links: list[LinkInfo] = []
     usable = _blank_wikilinks(_blank_reference_definitions(region))
@@ -1943,7 +1844,7 @@ def _extract_reference_links(
             continue
         if is_anchor_destination(raw_target):
             continue
-        resolved, fragment = _resolve_link_path(
+        resolved, fragment = _link_row_target(
             raw_target, source_path, decode_markdown=True
         )
         if names_attachment(resolved, attachment_extensions):
@@ -2120,7 +2021,9 @@ def _extract_wikilinks(
         # FTSIndex.resolve_vault_wikilinks() can resolve them vault-wide
         # against the full indexed document set.
         if raw_path.startswith("./") or raw_path.startswith("../"):
-            resolved, path_fragment = _resolve_link_path(raw_path, source_path)
+            # Above the vault root it keeps its ``..`` lead and reads as
+            # broken (#2416).
+            resolved, path_fragment = _link_row_target(raw_path, source_path)
             fragment = fragment or path_fragment
         else:
             resolved = raw_path
@@ -2148,7 +2051,8 @@ def parse_note(
     """Parse a single markdown file into a ParsedNote.
 
     Reads raw bytes for hash computation, decodes as UTF-8, parses frontmatter
-    with ``python-frontmatter``, resolves title, and chunks content.
+    with ``python-frontmatter``, resolves title, chunks content, and derives
+    literal citation edges from the same snapshot.
 
     Args:
         path: Absolute path to the markdown file.
@@ -2204,6 +2108,8 @@ def parse_note(
         for _, level, text in _scan_headings(body.splitlines(keepends=True))
     ]
 
+    from markdown_vault_mcp.citations import citation_edges
+
     note = ParsedNote(
         path=rel_str,
         frontmatter=metadata,
@@ -2214,6 +2120,7 @@ def parse_note(
         links=links,
         content_chars=content_chars,
         headings=headings,
+        citations=citation_edges(text),
     )
     logger.debug(
         "parse_note path=%s title=%r chunks=%d links=%d",
