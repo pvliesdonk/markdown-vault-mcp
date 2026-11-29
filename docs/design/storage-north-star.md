@@ -31,7 +31,7 @@ Three layers, each built on the one below, and each able only to narrow what the
 2. **What the server presents.** These are the vault's notes and attachments, and, where an OKF bundle is in scope, the bundle that OKF's own rules make of them. "the okf layer can only serve whatever the lower layer finds … if the (storage) backend decided something didn't exist. Then it cannot exist for higher layers" (account holder, 29 November 2026).
 3. **What a query retrieves.** The index and search admit a subset of what is presented. The exclude settings decide that subset, and they are retrieval policy only.
 
-A link to something the server does not see is a link to a missing file. The layers answer the first and last rows of the OKF north star's table, "Does this file exist in the selected scope?" and "Should this query retrieve it?". They answer each in one place, so no rule for an exception is needed in another (account holder, 29 November 2026: "we are now building rules for every exception, which seems counter productive").
+A link to something the server does not see is a link to a missing file. The layers answer two of the questions in the OKF north star's table: "Does this file exist in the selected scope?" and "Should this query retrieve it?". They answer each in one place, so no rule for an exception is needed in another (account holder, 29 November 2026: "we are now building rules for every exception, which seems counter productive").
 
 ## Content and metadata
 
