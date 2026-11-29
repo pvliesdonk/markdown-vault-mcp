@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
+from markdown_vault_mcp._path_policy import is_canonical_vault_path
 from markdown_vault_mcp.embed_text import EmbedTextBuilder
 from markdown_vault_mcp.fts_index import (
     INDEX_SEMANTICS_VERSION,
@@ -581,6 +582,44 @@ class IndexManager:
             if (keep_paths is None or row["path"] not in keep_paths)
             and self._is_path_excluded(row["path"])
         ]
+        return self._purge_paths(stale_paths, vectors)
+
+    def _purge_non_canonical(
+        self, vectors: EmbeddingStore | None
+    ) -> tuple[int, EmbeddingStore | None]:
+        """Delete rows stored under a spelling no client can send any more (#2605).
+
+        An earlier release indexed a client's write under the path as sent,
+        so ``sub/../z.md`` held a row of its own beside the scan's ``z.md``.
+        Such a row never enters tracker state, so no change detection ever
+        reports it deleted; this pass is what removes it, with its vectors.
+
+        Args:
+            vectors: The currently-loaded vector index handle, or ``None``.
+
+        Returns:
+            Tuple ``(purged_count, vectors)``, as :meth:`_purge_stale_excluded`.
+        """
+        stale_paths = [
+            row["path"]
+            for row in self._build_state_rows()
+            if not is_canonical_vault_path(row["path"])
+        ]
+        return self._purge_paths(stale_paths, vectors)
+
+    def _purge_paths(
+        self, stale_paths: list[str], vectors: EmbeddingStore | None
+    ) -> tuple[int, EmbeddingStore | None]:
+        """Delete *stale_paths* from the index and the vector store.
+
+        Args:
+            stale_paths: Indexed paths to remove.
+            vectors: The currently-loaded vector index handle, or ``None``.
+
+        Returns:
+            Tuple ``(purged_count, vectors)``; *vectors* may have been
+            lazily loaded, so callers must adopt the returned handle.
+        """
         if stale_paths and vectors is None:
             # Opened if need be; None for a store never built, one of another
             # model (#1778) or while an import defers vectors (#1505).
@@ -817,7 +856,8 @@ class IndexManager:
         which files have been added, modified, or deleted since the last
         scan.  Only changed files are re-parsed and re-indexed.  Files
         matching ``exclude_patterns`` are skipped, and any previously indexed
-        documents that now match the patterns are purged.
+        documents that now match the patterns are purged, as are rows an
+        earlier release stored under a non-canonical spelling (#2605).
 
         Thread-safety: this method runs on the single-owner
         :class:`~markdown_vault_mcp.indexing.IndexWriter` thread (#559), so
@@ -876,12 +916,16 @@ class IndexManager:
                 "reindex_purged_stale_excluded count=%d",
                 stale_excluded,
             )
+        non_canonical, vectors = self._purge_non_canonical(vectors)
+        if non_canonical:
+            logger.info("reindex_purged_non_canonical count=%d", non_canonical)
+        stale_purged = stale_excluded + non_canonical
 
         # A bulk purge leaves dead FTS5 segments behind; merge them away
         # when this pass crossed the optimize threshold (issue #255
         # follow-up: the exclusion upgrade path can purge most of the
         # corpus at boot and bloat the index file with dead segments).
-        if should_optimize(deleted_purged + stale_excluded, docs_before_purge):
+        if should_optimize(deleted_purged + stale_purged, docs_before_purge):
             self._fts.optimize()
 
         def _checkpoint() -> None:
@@ -914,9 +958,10 @@ class IndexManager:
         # whole index to disk every run is pure churn — particularly under a
         # file watcher that may fire reindex repeatedly (#720). ``stale_excluded``
         # must be included: purging excluded docs removes their vectors
-        # above, mutating the in-memory index even when the file diff is empty.
+        # above, mutating the in-memory index even when the file diff is empty,
+        # and so must the non-canonical rows purged with them (#2605).
         vector_index_changed = bool(
-            indexed_added or indexed_modified or changes.deleted or stale_excluded
+            indexed_added or indexed_modified or changes.deleted or stale_purged
         )
         if vectors is not None and vector_index_changed:
             vectors.checkpoint()

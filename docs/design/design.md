@@ -2355,9 +2355,16 @@ Folder arguments that only filter a listing or search (`list_documents`,
 against the stored folder column, not resolved, and are not admitted. The
 conventions resolver (`get_conventions`) resolves its folder with
 `Path.resolve()` and creates no identity, so it is not admitted either.
-Index rows that an earlier release stored under a `..` spelling stay in the
-index: admission does not remove them, and a client can no longer address
-them.
+An earlier release indexed a client's write under the spelling it was sent
+in, so `sub/../z.md` kept a row beside the scan's `z.md`. Such a row never
+enters tracker state, so change detection never reports it deleted.
+`reindex()`, and with it the boot reconciliation pass, therefore drops every
+row whose path has an empty, `.` or `..` segment
+(`_path_policy.is_canonical_vault_path`), with its vectors, and logs
+`reindex_purged_non_canonical count=%d`; the canonical row is the one left.
+A full `build_index()` already drops every row its scan does not rewrite. No
+`INDEX_SEMANTICS_VERSION` bump: the pass removes rows on every reindex rather
+than changing how a row is derived from a note's bytes.
 
 ### Security: Path Traversal Protection
 
