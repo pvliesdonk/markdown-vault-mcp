@@ -1543,6 +1543,23 @@ class SearchManager:
 
         return notes + self._list_attachments(pattern=pattern, folder=folder)
 
+    def list_indexed(self, *, folder: str | None = None) -> builtins.list[NoteInfo]:
+        """List the notes the keyword index holds, in path order.
+
+        The index's population, for the server's own upkeep that is defined
+        over it; a client listing is :meth:`list`.
+
+        Args:
+            folder: A folder already folded through :func:`normalize_folder`,
+                or ``None`` for the whole vault.
+
+        Returns:
+            One :class:`~markdown_vault_mcp.types.NoteInfo` per live row.
+        """
+        return [
+            fts_row_to_note_info(row) for row in self._fts.list_notes(folder=folder)
+        ]
+
     def _list_attachments(
         self, *, pattern: str | None, folder: str | None
     ) -> builtins.list[AttachmentInfo]:
