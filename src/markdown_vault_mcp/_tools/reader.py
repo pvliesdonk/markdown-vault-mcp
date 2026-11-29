@@ -390,8 +390,15 @@ def register(mcp: FastMCP) -> None:
         Returns:
             List of info dicts. Every entry has a 'kind' field.
             Notes: path, title, folder, frontmatter, modified_at, kind=`"note"`,
-            and content_chars (int): body length in characters, frontmatter
-            excluded; 0 for a note indexed before the field existed.
+            content_chars (int): body length in characters, frontmatter
+            excluded; 0 for a note indexed before the field existed or not
+            indexed at all, and state: `"searchable"` when search can return
+            the note, otherwise why not: `"malformed"` (its frontmatter does
+            not parse), `"unreadable"` (not readable as text),
+            `"not_indexed"` (not taken into the index yet) or
+            `"unavailable"` (the vault's storage could not be read where the
+            note was). A note that is not searchable is titled by its file
+            name and matches no filter while its frontmatter is unknown.
             Attachments (when include_attachments=True): path, folder,
             mime_type, size_bytes, modified_at, kind=`"attachment"`.
             Body content is not included in either case.

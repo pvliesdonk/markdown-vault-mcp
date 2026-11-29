@@ -656,6 +656,23 @@ class Vault:
             indexed_frontmatter_fields=chunking_meta.indexed_frontmatter_fields,
             attachment_extensions=chunking_meta.attachment_extensions,
         )
+        # One client path policy for every facet: the facets are the client
+        # boundary, while server upkeep calls the managers directly (#2605).
+        # It knows the root so a link into a closed folder is closed too, and
+        # the operator's list of what the server does not serve (#2602).
+        self._path_policy = PathPolicy(
+            self._source_dir, no_access=settings.no_access_patterns
+        )
+        # What the store serves as content, within the same bound and without
+        # the vault metadata (#1442): listings and the OKF
+        # audit enumerate through it.
+        self._content = FileContentEnumerator(
+            self._source_dir,
+            policy=self._path_policy,
+            conventions_file=settings.conventions_file,
+            templates_folder=settings.templates_folder,
+            attachment_extensions=settings.attachment_extensions,
+        )
         # 3. SearchManager (receives IndexManager callbacks via constructor)
         self._search_mgr = SearchManager(
             fts=self._fts,
@@ -666,6 +683,8 @@ class Vault:
             okf_detector=self._okf,
             exclude_patterns=self._index_excludes,
             attachment_extensions=self._attachment_extensions,
+            content=self._content,
+            required_frontmatter=self._required_frontmatter,
             link_manager=self._link_mgr,
             # rebuild_embeddings is invoked from SearchManager._load_vectors when an
             # owned store is corrupt or of another identity (a model change),
@@ -795,22 +814,6 @@ class Vault:
         from markdown_vault_mcp.managers.link_report import UnresolvedLinkReporter
         from markdown_vault_mcp.managers.okf_migrate import OkfMigrationManager
 
-        # One client path policy for every facet: the facets are the client
-        # boundary, while server upkeep calls the managers directly (#2605).
-        # It knows the root so a link into a closed folder is closed too, and
-        # the operator's list of what the server does not serve (#2602).
-        self._path_policy = PathPolicy(
-            self._source_dir, no_access=settings.no_access_patterns
-        )
-        # What the store serves as content, within the same bound and without
-        # the vault metadata (#1442): the OKF audit enumerates through it.
-        self._content = FileContentEnumerator(
-            self._source_dir,
-            policy=self._path_policy,
-            conventions_file=settings.conventions_file,
-            templates_folder=settings.templates_folder,
-            attachment_extensions=settings.attachment_extensions,
-        )
         # Facets (#604): thin views over the shared managers/coordinator, exposed via the reader/writer/graph/index accessors.
         self._reader_facet = ReaderFacet(
             search_mgr=self._search_mgr,

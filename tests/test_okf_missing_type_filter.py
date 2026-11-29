@@ -60,7 +60,10 @@ def test_missing_type_respects_admission_and_reserved_paths(tmp_path: Path) -> N
     for note in scan_directory(tmp_path, exclude_patterns=["excluded.md"]):
         fts.upsert_note(note)
     mgr = SearchManager(
-        fts=fts, source_dir=tmp_path, okf_detector=OkfDetector(tmp_path)
+        fts=fts,
+        source_dir=tmp_path,
+        okf_detector=OkfDetector(tmp_path),
+        exclude_patterns=["excluded.md"],
     )
     assert {row.path for row in mgr.list()} == {
         "index.md",

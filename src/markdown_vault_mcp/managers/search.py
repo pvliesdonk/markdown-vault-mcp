@@ -15,9 +15,10 @@ import json
 import logging
 import mimetypes
 import sqlite3
+from dataclasses import fields
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
-from markdown_vault_mcp._path_policy import closed_patterns, real_vault_path
 from markdown_vault_mcp._path_search import search_paths
 from markdown_vault_mcp.embed_text import is_embeddable
 from markdown_vault_mcp.exceptions import (
@@ -28,6 +29,12 @@ from markdown_vault_mcp.exceptions import (
     InvalidRequestError,
     StoreCorruptError,
     StoreOpenError,
+)
+from markdown_vault_mcp.inventory import (
+    HEAD_READ_CHARS,
+    IndexFacts,
+    InventoryScope,
+    classify_entry,
 )
 from markdown_vault_mcp.managers._ranking import (
     ChannelRow as _ChannelRow,
@@ -65,12 +72,14 @@ from markdown_vault_mcp.okf import (
     okf_downweight_factor,
     parse_stale_filter,
 )
+from markdown_vault_mcp.scanner import parse_frontmatter
 from markdown_vault_mcp.types import (
     DEFAULT_SEARCH_MODES,
     AttachmentInfo,
     BacklinkInfo,
     DocumentMeta,
     GroupedResult,
+    ListedNote,
     NoteContext,
     NoteInfo,
     OutlinkInfo,
@@ -78,21 +87,12 @@ from markdown_vault_mcp.types import (
     VaultStats,
 )
 from markdown_vault_mcp.utils import (
-    artifact_suffix,
     effective_attachment_extensions,
     folder_matches,
     fts_row_to_note_info,
-    has_md_suffix,
-    is_allowed_artifact_suffix,
     is_path_excluded,
     normalize_folder,
     validate_path,
-)
-from markdown_vault_mcp.utils.fs import (
-    GLOB_SYMLINK_KWARGS,
-    ClosedPattern,
-    closed_by,
-    is_regular_file,
 )
 
 if TYPE_CHECKING:
@@ -101,6 +101,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from markdown_vault_mcp.interfaces import (
+        ContentEnumerator,
         EmbeddingStore,
         KeywordGraphIndex,
         RunsExactQueries,
@@ -118,7 +119,7 @@ if TYPE_CHECKING:
         PathQuery,
         PathSearchResult,
     )
-    from markdown_vault_mcp.types import FTSResult
+    from markdown_vault_mcp.types import ContentEntry, FTSResult, NoteState
 
 logger = logging.getLogger(__name__)
 
@@ -221,6 +222,11 @@ class SearchManager:
             ``rebuild_embeddings``.
         vector_slot: The vault's vector store; ``None`` builds one from
             *embeddings_path* and *embedding_provider* with the numpy backend.
+        content: What the content store serves, which :meth:`list` lists
+            (#1442); ``None`` lists *source_dir* with the default served set
+            and conventions filenames, and no templates folder.
+        required_frontmatter: The frontmatter keys a note must carry to be a
+            vault member; :meth:`list` leaves out a note missing one.
     """
 
     def __init__(
@@ -243,6 +249,8 @@ class SearchManager:
         folder_weights: dict[str, float] | None = None,
         embed_text_format: str = "v1",
         vector_slot: VectorStoreSlot | None = None,
+        content: ContentEnumerator | None = None,
+        required_frontmatter: Sequence[str] | None = None,
     ) -> None:
         self._fts = fts
         self._source_dir = source_dir
@@ -283,6 +291,14 @@ class SearchManager:
             )
         # The vector store is opened lazily through the slot (#1777).
         self._slot = vector_slot
+        if content is None:
+            from markdown_vault_mcp.source_probe import FileContentEnumerator
+
+            content = FileContentEnumerator(
+                source_dir, attachment_extensions=attachment_extensions
+            )
+        self._content = content
+        self._required_frontmatter = tuple(required_frontmatter or ())
 
     # ------------------------------------------------------------------
     # Vector index property (shared with IndexManager's EmbeddingsManager)
@@ -1485,7 +1501,16 @@ class SearchManager:
         include_attachments: bool = False,
         filters: Mapping[str, str | None] | None = None,
     ) -> list[NoteInfo | AttachmentInfo]:
-        """List documents (and optionally attachments) in the vault.
+        """List the notes (and optionally attachments) the vault serves.
+
+        What exists comes from the content store, never from the index
+        (#1442): a note the index holds no row for is listed with a
+        :attr:`~markdown_vault_mcp.types.ListedNote.state` saying why search
+        cannot return it, and an index row whose file is gone is not listed.
+        The exclude patterns narrow the listing as retrieval policy, and a
+        note missing a required field is not listed. When the store's walk
+        was incomplete, a note the index holds that the walk did not reach
+        is listed as ``unavailable``, never left out as if it were gone.
 
         Args:
             folder: If provided, only return documents in this folder (and
@@ -1493,24 +1518,27 @@ class SearchManager:
                 the value is folded through :func:`normalize_folder`.
             pattern: Unix glob matched against the relative path using
                 :func:`fnmatch.fnmatch`.  Example: ``"Journal/*.md"``.
-            include_attachments: When ``True``, also return non-.md files
-                that match the attachment allowlist.  Each
+            include_attachments: When ``True``, also return the attachments
+                the store lists.  Each
                 :class:`~markdown_vault_mcp.types.AttachmentInfo` entry
                 includes ``kind="attachment"`` and ``mime_type``.
             filters: Optional ``{frontmatter_key: value}`` equality filters
-                (AND semantics), evaluated against each note's stored
-                frontmatter (any key, list membership for list values). On
+                (AND semantics), evaluated against each note's frontmatter
+                (any key, list membership for list values). On
                 an active OKF bundle the dimensions ``status`` (absent
                 means ``stable``), ``stale`` (``true``/``false``), and
                 ``trust_tier`` carry OKF semantics; ``{"type": None}``
                 selects the untyped notes :meth:`okf_stats` counts, never a
-                reserved file or a path outside the bundle.
-                Attachments carry no frontmatter, so any filter excludes them.
+                reserved file or a path outside the bundle. A note whose
+                frontmatter could not be read (``malformed``,
+                ``unreadable``) matches no filter, and neither does an
+                attachment.
 
         Returns:
-            List of :class:`~markdown_vault_mcp.types.NoteInfo` (and
-            optionally :class:`~markdown_vault_mcp.types.AttachmentInfo`)
-            objects.
+            :class:`~markdown_vault_mcp.types.ListedNote` objects in path
+            order, then (optionally)
+            :class:`~markdown_vault_mcp.types.AttachmentInfo` objects in
+            path order.
 
         Raises:
             InvalidRequestError: If a null filter is unsupported or an active
@@ -1518,30 +1546,29 @@ class SearchManager:
         """
         folder = normalize_folder(folder)
         plain_filters, okf_filters = self._split_okf_filters(filters)
-        rows = self._fts.list_notes(folder=folder)
-        note_infos = [fts_row_to_note_info(row) for row in rows]
-
-        if pattern:
-            note_infos = [n for n in note_infos if fnmatch.fnmatch(n.path, pattern)]
-        if plain_filters:
-            note_infos = [
-                n
-                for n in note_infos
-                if self._metadata_matches_filters(n.frontmatter, plain_filters)
+        listing = self._content.list_content()
+        entries = [
+            entry
+            for entry in listing.entries
+            if self._is_listed(entry.path, folder, pattern)
+        ]
+        notes = self._listed_notes(entries, folder, pattern, listing.complete)
+        if filters:
+            notes = [
+                note
+                for note in notes
+                if self._note_matches(note, plain_filters, okf_filters)
             ]
-        if okf_filters:
-            note_infos = [
-                n
-                for n in note_infos
-                if matches_okf_filters(n.frontmatter, okf_filters, path=n.path)
-            ]
-        notes: list[NoteInfo | AttachmentInfo] = list(note_infos)
-
+        listed: list[NoteInfo | AttachmentInfo] = list(notes)
         if not include_attachments or filters:
             # Attachments carry no frontmatter: any filter excludes them.
-            return notes
-
-        return notes + self._list_attachments(pattern=pattern, folder=folder)
+            return listed
+        for entry in entries:
+            if entry.kind == "attachment":
+                attachment = _attachment_info(entry)
+                if attachment is not None:
+                    listed.append(attachment)
+        return listed
 
     def list_indexed(self, *, folder: str | None = None) -> builtins.list[NoteInfo]:
         """List the notes the keyword index holds, in path order.
@@ -1560,144 +1587,119 @@ class SearchManager:
             fts_row_to_note_info(row) for row in self._fts.list_notes(folder=folder)
         ]
 
-    def _list_attachments(
-        self, *, pattern: str | None, folder: str | None
-    ) -> builtins.list[AttachmentInfo]:
-        """Scan the filesystem for allowlisted non-.md attachments.
+    def _is_listed(self, path: str, folder: str | None, pattern: str | None) -> bool:
+        """Whether *path* falls in the listing's scope and is not excluded."""
+        if self._is_path_excluded(path):
+            return False
+        if pattern and not fnmatch.fnmatch(path, pattern):
+            return False
+        return folder is None or folder_matches(_parent_folder(path), folder)
 
-        Attachments are not indexed, so this walks the source tree directly.
-        The scan runs without any lock — the result is a best-effort
-        snapshot and is not atomic with an FTS note listing.
-
-        Args:
-            pattern: Optional Unix glob matched against the relative path.
-            folder: Optional folder restriction (exact or sub-folder prefix).
-
-        Returns:
-            List of :class:`~markdown_vault_mcp.types.AttachmentInfo`.
-        """
-        exts = self._effective_attachment_extensions()
-        attachments: builtins.list[AttachmentInfo] = []
-        for abs_path in self._source_dir.rglob("*", **GLOB_SYMLINK_KWARGS):
-            info = self._attachment_info(
-                abs_path, exts=exts, pattern=pattern, folder=folder
-            )
-            if info is not None:
-                attachments.append(info)
-        return attachments
-
-    def _attachment_rel_path(self, abs_path: Path) -> Path | None:
-        """Vault-relative path of *abs_path*, or ``None`` when out of scope.
-
-        Out of scope: outside ``source_dir``, a match against the exclude
-        patterns (mirrors ``scan_directory`` behaviour), or a real location
-        that a path the server does not serve covers (a link into one;
-        #2602).
-        """
-        try:
-            # rglob yields paths anchored at the unresolved self._source_dir;
-            # using .resolve() here would mismatch when source_dir is itself
-            # a symlink and silently drop every attachment.
-            rel = abs_path.relative_to(self._source_dir)
-        except ValueError as exc:
-            logger.warning(
-                "attachment_skipped path=%s reason=outside_source_dir error=%s",
-                abs_path,
-                exc,
-            )
-            return None
-        patterns = self._attachment_excludes()
-        if is_path_excluded(rel.as_posix(), patterns):
-            return None
-        # A link into a path the server does not serve (#2602).
-        real = real_vault_path(self._source_dir, rel.as_posix())
-        if real is not None and closed_by(real, patterns):
-            return None
-        return rel
-
-    def _attachment_excludes(self) -> builtins.list[str]:
-        """The exclusion an attachment listing applies (#2602).
-
-        The vault's list already carries the closed patterns of what it does
-        not serve. A manager built without them, as in a direct library
-        construction, closes the default: every dot path and ``.git``.
-        """
-        patterns = [*(self._exclude_patterns or ())]
-        if not any(isinstance(p, ClosedPattern) for p in patterns):
-            patterns.extend(ClosedPattern(p) for p in closed_patterns())
-        return patterns
-
-    def _attachment_info(
+    def _listed_notes(
         self,
-        abs_path: Path,
-        *,
-        exts: frozenset[str],
-        pattern: str | None,
+        entries: builtins.list[ContentEntry],
         folder: str | None,
-    ) -> AttachmentInfo | None:
-        """Classify one filesystem entry as an attachment, or ``None`` to skip.
-
-        Applies the allowlist, scope, glob-pattern, and folder filters in
-        order, then stats the file for size/mtime.
+        pattern: str | None,
+        complete: bool,
+    ) -> builtins.list[ListedNote]:
+        """The notes among *entries*, with the index's metadata where it has a row.
 
         Args:
-            abs_path: Absolute path yielded by the source-tree walk.
-            exts: Effective attachment-extension allowlist.
-            pattern: Optional Unix glob matched against the relative path.
-            folder: Optional folder restriction (exact or sub-folder prefix).
+            entries: The store's entries in scope, in path order.
+            folder: The normalized folder scope, for the index's rows.
+            pattern: The path glob, for the rows an incomplete walk missed.
+            complete: Whether the store's walk read every folder.
 
         Returns:
-            An :class:`~markdown_vault_mcp.types.AttachmentInfo`, or
-            ``None`` when the entry is filtered out or unreadable.
+            The listed notes in path order.
         """
-        suffix = artifact_suffix(abs_path)
-        try:
-            is_file = is_regular_file(abs_path)
-        except OSError as exc:
-            # A listing drops what it cannot stat rather than failing whole,
-            # but says so: on 3.14 is_file() would have dropped it silently
-            # (#1625).
-            logger.warning(
-                "attachment_skipped path=%s reason=stat_error error=%s", abs_path, exc
+        rows = {row["path"]: row for row in self._fts.list_notes(folder=folder)}
+        scope = InventoryScope(
+            index=IndexFacts(
+                live=frozenset(rows),
+                tombstones={
+                    row["path"]: row["skip_category"]
+                    for row in self._fts.list_tombstones()
+                },
+            ),
+            is_index_excluded=self._is_path_excluded,
+        )
+        notes: builtins.list[ListedNote] = []
+        for entry in entries:
+            if entry.kind != "note":
+                continue
+            row = rows.pop(entry.path, None)
+            note = (
+                _listed(row, "searchable")
+                if row is not None
+                else self._unindexed_note(entry, scope)
             )
+            if note is not None:
+                notes.append(note)
+        if complete:
+            return notes
+        # The walk missed part of the store: what the index last saw there is
+        # unavailable, not absent (storage north star, #1442).
+        notes.extend(
+            _listed(row, "unavailable")
+            for path, row in rows.items()
+            if self._content.serves(path) and self._is_listed(path, folder, pattern)
+        )
+        notes.sort(key=lambda note: note.path)
+        return notes
+
+    def _unindexed_note(
+        self, entry: ContentEntry, scope: InventoryScope
+    ) -> ListedNote | None:
+        """A listed note the index holds no row for; ``None`` when not admitted.
+
+        Its frontmatter comes from the store's bounded read, as the inventory
+        reads it. A note missing a required field is no vault member, so it
+        is not listed, whether the index recorded that or has not read the
+        note yet.
+        """
+        head = self._content.read_head(entry.path, HEAD_READ_CHARS + 1)
+        classified = classify_entry(entry, head, scope)
+        if classified.retrieval == "not_admitted":
             return None
-        if (
-            not is_file
-            or has_md_suffix(abs_path)
-            or not is_allowed_artifact_suffix(suffix, exts)
+        state: NoteState = (
+            "not_indexed"
+            if classified.frontmatter == "ok"
+            else cast("NoteState", classified.frontmatter)
+        )
+        frontmatter = (
+            dict(parse_frontmatter(head[:HEAD_READ_CHARS]).metadata)
+            if head is not None and state == "not_indexed"
+            else {}
+        )
+        if state == "not_indexed" and any(
+            field not in frontmatter for field in self._required_frontmatter
         ):
             return None
-        rel = self._attachment_rel_path(abs_path)
-        if rel is None:
-            return None
-        # POSIX spelling throughout: `str(Path)` yields OS separators, so on
-        # Windows this produced `docs\\api` where the index, the exclusion
-        # check above, and a normalized `folder` argument all use `docs/api`
-        # — nested attachments then matched nothing.
-        rel_path = rel.as_posix()
-        if pattern and not fnmatch.fnmatch(rel_path, pattern):
-            return None
-        rel_folder = rel.parent.as_posix()
-        if rel_folder == ".":
-            rel_folder = ""
-        if folder is not None and not folder_matches(rel_folder, folder):
-            return None
-        try:
-            stat = abs_path.stat()
-        except OSError as exc:
-            logger.warning(
-                "attachment_skipped path=%s reason=stat_error error=%s",
-                abs_path,
-                exc,
-            )
-            return None
-        mime_type, _ = mimetypes.guess_type(rel_path)
-        return AttachmentInfo(
-            path=rel_path,
-            folder=rel_folder,
-            mime_type=mime_type,
-            size_bytes=stat.st_size,
-            modified_at=stat.st_mtime,
+        return ListedNote(
+            path=entry.path,
+            title=PurePosixPath(entry.path).stem,
+            folder=_parent_folder(entry.path),
+            frontmatter=frontmatter,
+            modified_at=entry.modified_at or 0.0,
+            state=state,
+        )
+
+    def _note_matches(
+        self,
+        note: ListedNote,
+        plain_filters: dict[str, str] | None,
+        okf_filters: dict[str, str | None],
+    ) -> bool:
+        """Whether *note* matches every filter; unread frontmatter matches none."""
+        if note.state in ("malformed", "unreadable"):
+            return False
+        if plain_filters and not self._metadata_matches_filters(
+            note.frontmatter, plain_filters
+        ):
+            return False
+        return not okf_filters or matches_okf_filters(
+            note.frontmatter, okf_filters, path=note.path
         )
 
     def list_folders(self) -> builtins.list[str]:
@@ -2103,3 +2105,37 @@ class SearchManager:
             folder_notes=folder_notes,
             tags=tags,
         )
+
+
+def _listed(row: dict[str, Any], state: NoteState) -> ListedNote:
+    """The listing row for a note the index holds a row for."""
+    info = fts_row_to_note_info(row)
+    return ListedNote(
+        **{field.name: getattr(info, field.name) for field in fields(NoteInfo)},
+        state=state,
+    )
+
+
+def _parent_folder(path: str) -> str:
+    """The folder of vault-relative *path*, ``""`` at the vault root."""
+    parent = PurePosixPath(path).parent.as_posix()
+    return "" if parent == "." else parent
+
+
+def _attachment_info(entry: ContentEntry) -> AttachmentInfo | None:
+    """The listing row for an attachment the store listed.
+
+    An attachment whose facts the store could not read is left out of the
+    listing, and said so, rather than failing the listing whole (#1625).
+    """
+    if entry.size is None or entry.modified_at is None:
+        logger.warning("attachment_skipped path=%s reason=stat_error", entry.path)
+        return None
+    mime_type, _ = mimetypes.guess_type(entry.path)
+    return AttachmentInfo(
+        path=entry.path,
+        folder=_parent_folder(entry.path),
+        mime_type=mime_type,
+        size_bytes=entry.size,
+        modified_at=entry.modified_at,
+    )

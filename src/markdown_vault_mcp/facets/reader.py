@@ -375,9 +375,11 @@ class ReaderFacet:
         include_attachments: bool = False,
         filters: Mapping[str, str | None] | None = None,
     ) -> list[NoteInfo | AttachmentInfo]:
-        """List documents (and optionally attachments) in the vault.
+        """List the documents (and optionally attachments) the vault serves.
 
-        Delegates to :meth:`SearchManager.list`.
+        Delegates to :meth:`SearchManager.list`, which lists the content
+        store, not the index (#1442): each note carries a ``state`` saying
+        whether search can return it.
 
         Args:
             folder: If provided, only return documents in this folder (and
@@ -392,12 +394,13 @@ class ReaderFacet:
                 (AND semantics). On an active OKF bundle, ``status`` /
                 ``stale`` / ``trust_tier`` carry OKF semantics, and
                 ``{"type": None}`` selects untyped notes. Any filter
-                excludes attachments (they carry no frontmatter).
+                excludes attachments (they carry no frontmatter) and notes
+                whose frontmatter could not be read.
 
         Returns:
-            List of :class:`~markdown_vault_mcp.types.NoteInfo` (and
-            optionally :class:`~markdown_vault_mcp.types.AttachmentInfo`)
-            objects.
+            :class:`~markdown_vault_mcp.types.ListedNote` objects (and
+            optionally :class:`~markdown_vault_mcp.types.AttachmentInfo`
+            objects), each kind in path order.
         """
         return self._search_mgr.list(
             folder=folder,

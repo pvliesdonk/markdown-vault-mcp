@@ -23,7 +23,7 @@ prose rather than in the type.
 **Two divergences are deliberate and PRESERVED here, not unified** (#1240):
 
 * **Case.**  Routing is case-sensitive (:func:`is_note`).
-  ``SearchManager._attachment_info`` is case-*insensitive* and uses
+  The attachment listing (``FileContentEnumerator._kind``) is case-*insensitive* and uses
   :func:`has_md_suffix`.  ``DocumentManager.read``'s note-size cap uses a third
   spelling (``path.lower().endswith(".md")``) and stays inline, because that
   method validates no extension at all — a file named ``NOTE.MD`` really does
