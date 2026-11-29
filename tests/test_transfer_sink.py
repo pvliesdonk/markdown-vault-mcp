@@ -476,3 +476,27 @@ async def test_extension_refusal_logs_the_setting(
         "MARKDOWN_VAULT_MCP_ATTACHMENT_EXTENSIONS" in r.getMessage()
         for r in caplog.records
     )
+
+
+async def test_upload_of_a_note_without_a_required_field_is_422(
+    config: ProjectConfig, source_dir: Path
+) -> None:
+    """A required-field refusal reaches the uploader as its own fault (#1606)."""
+    config = replace(config, required_fields=("title",))
+    vault = Vault(
+        source_dir=config.source_dir,
+        settings=VaultSettings.from_project_config(config),
+    )
+    try:
+        sink = VaultTransferSink(config, vault_provider=lambda: vault)
+        handle = await sink.validate("inbox/new.md", "upload")
+        with pytest.raises(TransferSinkError) as exc:
+            await sink.write(handle, b"No title.\n")
+        assert exc.value.status_code == 422
+        assert "'title'" in str(exc.value)
+        assert not (source_dir / "inbox").exists()
+        handle = await sink.validate("inbox/new.md", "upload")
+        await sink.write(handle, b"---\ntitle: New\n---\nBody.\n")
+        assert (source_dir / "inbox" / "new.md").exists()
+    finally:
+        vault.close()

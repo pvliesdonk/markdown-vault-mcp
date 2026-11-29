@@ -364,6 +364,8 @@ class WriterFacet:
             InvalidRequestError: If *path* has a ``..`` segment, escapes the
                 source directory or names an ``index.md`` the server
                 generates (#1419).
+            MissingRequiredFieldsError: If the note would be created without
+                a required frontmatter field, or lose one it has (#1606).
         """
         path = self._admit(path)
 
@@ -450,6 +452,8 @@ class WriterFacet:
             InvalidRequestError: If *path* has a ``..`` segment, escapes the
                 source directory or names an ``index.md`` the server
                 generates (#1419).
+            MissingRequiredFieldsError: If the edit would remove a required
+                frontmatter field the note has (#1606).
         """
         path = self._admit(path)
         result = self._with_link_report(
@@ -507,6 +511,8 @@ class WriterFacet:
             InvalidRequestError: If *content* is empty, or *path* has a ``..``
                 segment, escapes the source directory or names an
                 ``index.md`` the server generates (#1419).
+            MissingRequiredFieldsError: If *create_if_missing* would create
+                a note without a required frontmatter field (#1606).
         """
         path = self._admit(path)
         result = self._with_link_report(

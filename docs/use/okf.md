@@ -218,6 +218,8 @@ If you set `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS`, documents missing any listed fi
 
 Anything already in the file wins, so a title you wrote yourself and the root `index.md`'s `okf_version` declaration are left alone. On a vault that sets no required fields nothing changes: the reserved files carry no frontmatter, exactly as before.
 
+Client writes are held to the same fields. The server refuses a write that would leave a new note without them or drop one from a note that has it, and nothing is written. In an active bundle that rule leaves `index.md` and `log.md` alone, because they are navigation and history rather than concepts, so a client can write a body-only folder `index.md` or `log.md` as the format asks. Under `OKF_MODE=auto` the root `index.md` that declares `okf_version` counts as the bundle root from the write that declares it, so declaring a bundle needs no required fields either. The write is accepted, and for now the index still leaves such a file out of `search` and `list_documents`, as it does any file without the fields; [#1438](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1438) tracks admitting it.
+
 ## The server's own OKF actions {#the-enforced-write-layer}
 
 The steps above keep a bundle conformant by convention. You can also grant the server three actions of its own on the writes that go through it, each with its own setting:

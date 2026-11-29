@@ -236,6 +236,58 @@ Vault(
   the index entirely and will not be searchable. At scan completion, the
   number of skipped documents is logged at `INFO` level.
 
+**Writes keep the required fields (#1606, #1610).** A client write may not
+produce a note the index leaves out for a missing field. The rule is
+monotone: a write that would create a note lacking a required key, or remove
+a required key from a note that has it, is refused before anything lands,
+parent folders included, with a change-the-request outcome
+(`MissingRequiredFieldsError`, an `InvalidRequestError`) naming the fields. A
+change to a note that already lacks one goes through, so it can be repaired
+in steps, and the refusal is per field: dropping `tags` from a note that has
+`tags` but lacks `title` is refused. `append(create_if_missing=True)` follows
+the same rule on the text it would create, and its refusal points to
+`write(frontmatter=...)`. The check lives in `_required_fields.py` and runs in
+`DocumentManager._finalize_content_write`, the tail `write`, `edit`,
+`append` and `replace_text` share (an upload of a `.md` file, `fetch` to a
+`.md` path and `okf_verify` go through `write`), on the text that would be stored, after the OKF stamp. It tests key
+presence only, as admission does, so `title: null` counts. `rename` and
+`move_folder` move content without changing its keys, so they do not reach
+the check.
+Four cases fall outside the rule:
+
+- A path `MARKDOWN_VAULT_MCP_INDEX_EXCLUDE` matches: the index never admits
+  it, whatever it carries.
+- In an active OKF bundle (`OkfState.active`, read semantics, not a grant),
+  a reserved `index.md` or `log.md` inside the bundle: navigation and history
+  are not concepts (OKF north star: "A concept schema applies to concepts.
+  Navigation receives navigation validation"). Whether the index admits them
+  is #1438.
+- Under `OKF_MODE=auto`, a write of the vault-root `index.md` whose written
+  frontmatter declares a usable `okf_version` (the detector's own test): that
+  write makes the file the bundle root, so it is navigation even before a
+  bundle is active. The OKF north star settles this: "The role is read from
+  the written content, by the same rule every consumer applies, never from a
+  folder or a file name beyond the names OKF reserves." Under `off` a
+  declaration turns nothing on, so the file stays a note.
+- A frontmatter block that does not parse: that is a `parse_error` skip, not
+  a missing field, so a new one is written as given and a stored one counts
+  as carrying no fields. A titled note can therefore lose its title in two
+  accepted writes, breaking the block and then rewriting without it; both
+  leave a skip that `get_index_status` reports.
+
+Because the exemptions follow the path, `rename` can still produce a note
+the index leaves out, for instance an untitled `_templates/t.md` renamed out
+of the excluded folder. Rename is not refused for that; the note appears in
+`skipped_files` like any other.
+
+The server's own writes pass the same check and never trip it: the reserved
+files it generates or appends to carry the required fields through
+`ReservedFrontmatterPolicy`, and `okf_convert_links` rewrites links in notes
+the index already admits, leaving their keys in place. Two writes bypass the
+tail and change no key: a rename's link rewrites in other notes, and the
+`log.md` repair, which keeps the opening block and removes only identical
+repeats of it.
+
 ### Index exclusion (#2607)
 
 `MARKDOWN_VAULT_MCP_INDEX_EXCLUDE` (library: `VaultSettings.exclude_patterns`)
@@ -1405,7 +1457,7 @@ Two-layer model:
 
 | Library signal | Outcome |
 |-|-|
-| `InvalidRequestError`, and its subclasses `DocumentNotFoundError`, `EmbeddingsNotConfiguredError`, `NoteTooLargeError`, `SubmodulePathError` and `SummarizeTimeoutError` | Change the request |
+| `InvalidRequestError`, and its subclasses `DocumentNotFoundError`, `EmbeddingsNotConfiguredError`, `MissingRequiredFieldsError`, `NoteTooLargeError`, `SubmodulePathError` and `SummarizeTimeoutError` | Change the request |
 | `EditConflictError` | Change the request |
 | `DocumentExistsError` | Change the request |
 | `ReadOnlyError` | Change the request |
@@ -1461,6 +1513,7 @@ operator learns why the note was left out.
 | `InvalidRequestError` | The path helpers; `read()`, `get_toc()`, `edit()`, `append()`, `write()` and `move_folder()` arguments; search's `chunks_per_file`; the OKF `stale` filter; `get_diff()`'s ref; revision reads; attachment paths (a `.md` path, an extension off the allowlist); `summarize()` arguments, and paths that hold no note that exists within the read limit | The caller's request cannot be served as sent: an argument out of range or missing, a path outside the vault or of the wrong type, a heading that does not exist. A `ValueError` subclass, so `except ValueError` still catches it (#1608) |
 | `DocumentNotFoundError` | `edit()`, `append()`, `delete()`, `rename()`, `move_folder()`, attachment `delete()`/`rename()`/`read_attachment()`/`read_attachment_bytes()`/`attachment_size()`, section `read()`, `get_toc()`, the graph and context lookups | The document or folder is not on disk or, for lookups that read the index, not in the index. A subclass of `InvalidRequestError` |
 | `SubmodulePathError` | `write()`, `append()`, `edit()`, `delete()`, `rename()`, `move_folder()`, `write_attachment()`, `okf_convert_links()`, `okf_generate_index()`, `okf_seed_log()` | The path lies in a git submodule or plain nested repository, or the folder holds one, so git would never commit the change (#1564, #1949). A subclass of `InvalidRequestError` |
+| `MissingRequiredFieldsError` | `write()`, `edit()`, `append()`, `replace_text` | With `required_frontmatter` set, the stored note would lack a required key: a new note without one, or a key removed from a note that has it (#1606). Carries `path` and `missing`. A subclass of `InvalidRequestError` |
 | `ReadOnlyError` | `write()`, `edit()`, `delete()`, `rename()`; `build_embeddings(force=True)` | `read_only=True`; for a forced rebuild, a vault built with `owns_index_files=False`, which never creates or replaces the embedding store's files (#1778) |
 | `EditConflictError` | `edit()` | `old_text` not found or appears more than once. Includes optional diagnostic fields: `closest_match_line`, `first_diff_char`, `expected_snippet`, `found_snippet` |
 | `DocumentExistsError` | `rename()` | `new_path` already exists |
@@ -6202,7 +6255,9 @@ force the whole note through the model context first. A newline is inserted
 between the existing content and the appended text when the file does not
 already end with one. `create_if_missing` (default `false`) opts into
 creating a missing note instead of raising `DocumentNotFoundError`, so a
-mistyped path fails loudly by default. The operation flows through
+mistyped path fails loudly by default. On a vault with required frontmatter
+fields, creating a note without them is refused like any other write
+(Frontmatter handling, #1606), pointing to `write(frontmatter=...)`. The operation flows through
 `DocumentManager.append` and is treated as an `edit` `WriteOperation` for
 the OKF enforced-write enricher, folder-convention maintenance, and the git
 commit callback; it returns a `WriteResult` (`created` is `true` only when

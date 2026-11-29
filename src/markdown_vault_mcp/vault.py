@@ -69,6 +69,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from markdown_vault_mcp._commit_scope import CommitScope
+    from markdown_vault_mcp._required_fields import RequiredFieldsGuard
     from markdown_vault_mcp.git import PullResult, VersionedStore
     from markdown_vault_mcp.git.submodules import SubmoduleGuard
     from markdown_vault_mcp.indexing.head_reconciler import ReconcileOutcome
@@ -721,6 +722,26 @@ class Vault:
             title_field=self._title_field,
             okf_write_enrich=self._okf_write_enrich,
             submodule_guard=self._build_submodule_guard(),
+            required_fields=self._build_required_fields_guard(),
+        )
+
+    def _build_required_fields_guard(self) -> RequiredFieldsGuard | None:
+        """Refuse writes the required-frontmatter gate would not admit (#1606).
+
+        ``None`` when no field is required, so the write path does nothing
+        extra. The guard reads OKF read semantics, not a grant, to tell
+        navigation from notes, and the mode, so a root ``index.md`` that
+        declares OKF under ``auto`` counts as navigation.
+        """
+        if not self._required_frontmatter:
+            return None
+        from markdown_vault_mcp._required_fields import RequiredFieldsGuard
+        from markdown_vault_mcp.utils import is_path_excluded
+
+        return RequiredFieldsGuard(
+            required=tuple(self._required_frontmatter),
+            is_excluded=lambda path: is_path_excluded(path, self._exclude_patterns),
+            okf_state=self._okf.state,
         )
 
     def _build_submodule_guard(self) -> SubmoduleGuard | None:

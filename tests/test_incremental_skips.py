@@ -136,17 +136,21 @@ def test_failed_dirty_parse_preserves_skip(
 
 
 def test_append_created_skip_is_reported_after_refresh(tmp_path: Path) -> None:
-    """The issue's append caller sees its skip after waiting for the native writer."""
+    """An append's skip is reported after waiting for the native writer.
+
+    The note arrives after the build, so only the append's dirty-path refresh
+    can record it. Creating it through append is refused now (#1606); an
+    append to an untitled note that already exists is allowed.
+    """
     vault = Vault(
         source_dir=tmp_path,
         settings=VaultSettings(read_only=False, required_frontmatter=["title"]),
     )
     try:
         vault.index.build_index()
-        result = vault.writer.append(
-            "new.md", "See [[target]].\n", create_if_missing=True
-        )
-        assert result.created is True
+        (tmp_path / "new.md").write_text("")
+        result = vault.writer.append("new.md", "See [[target]].\n")
+        assert result.created is False
         assert vault.index.wait_for_drain(timeout=5)
         status = vault.index.get_index_status()
         assert status["dirty_paths"] == 0
@@ -312,10 +316,10 @@ def test_dot_prefixed_writer_path_clears_canonical_skip(
     """A ``./`` writer spelling uses the scanner's status identity."""
     spelling = "./note.md"
     canonical = "note.md"
+    # A write may not drop the title of a titled note (#1606), so the
+    # "missing" case rewrites a note that already lacks it.
     initial = (
-        "---\ntitle: Before\n---\nbody\n"
-        if operation in {"missing", "parse"}
-        else "untitled\n"
+        "---\ntitle: Before\n---\nbody\n" if operation == "parse" else "untitled\n"
     )
     (tmp_path / canonical).write_text(initial)
     vault = Vault(
@@ -332,7 +336,7 @@ def test_dot_prefixed_writer_path_clears_canonical_skip(
             vault.writer.rename(spelling, "moved.md")
         else:
             content = (
-                "untitled\n"
+                "still untitled\n"
                 if operation == "missing"
                 else "---\ntitle: [unclosed\n---\nbody\n"
             )
@@ -547,7 +551,10 @@ def test_corrupt_tracker_state_does_not_stop_indexing(tmp_path: Path) -> None:
         assert state.exists()
         state.write_text("{not json")
         vault.writer.write("good.md", "---\ntitle: Good\n---\nbody\n")
-        vault.writer.write("untitled.md", "no title\n")
+        # Created on disk and changed through the writer: a write may not
+        # create a note without its title (#1606).
+        (source / "untitled.md").write_text("")
+        vault.writer.append("untitled.md", "no title\n")
         assert vault.index.wait_for_drain(timeout=5)
         assert vault._fts.get_note("good.md") is not None
         assert vault._fts.get_tombstone("untitled.md") is not None

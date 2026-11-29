@@ -32,6 +32,8 @@ outside the vault or a heading the document does not have. It is also a
 ::: markdown_vault_mcp.exceptions.SummarizeTimeoutError
 
 ::: markdown_vault_mcp.exceptions.NoteTooLargeError
+
+::: markdown_vault_mcp.exceptions.MissingRequiredFieldsError
 <!-- vale on -->
 
 ## Document Errors
