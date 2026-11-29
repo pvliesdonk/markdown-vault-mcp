@@ -144,9 +144,11 @@ files:
         id: read_only
         title: "Read-only mode"
         default: false
-      "{PREFIX}_EXCLUDE":
+      "{PREFIX}_INDEX_EXCLUDE":
+        # The id predates the INDEX_EXCLUDE rename (#2607); it stays, so an
+        # install keeps the value it saved under it.
         id: exclude_patterns
-        title: "Exclude patterns"
+        title: "Index exclude patterns"
         # The server itself applies no exclude fallback (unset → scan
         # everything), so the install screens carry the safe default the
         # old hand-written manifests baked into their shell fallbacks.

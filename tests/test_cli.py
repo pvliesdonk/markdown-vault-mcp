@@ -494,17 +494,19 @@ def test_build_vault_valueerror_exits_nonzero() -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("suffix", ["INDEX_EXCLUDE", "EXCLUDE"])
 def test_build_vault_exclude_patterns_from_env(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    suffix: str,
 ) -> None:
-    """MARKDOWN_VAULT_MCP_EXCLUDE reaches Vault._exclude_patterns."""
+    """INDEX_EXCLUDE, and its deprecated name EXCLUDE, reach Vault._exclude_patterns."""
     from markdown_vault_mcp.vault import Vault
 
     vault_dir = tmp_path / "vault"
     vault_dir.mkdir()
     monkeypatch.setenv(f"{_ENV_PREFIX}_SOURCE_DIR", str(vault_dir))
-    monkeypatch.setenv(f"{_ENV_PREFIX}_EXCLUDE", "**/*.log.md,.obsidian/**")
+    monkeypatch.setenv(f"{_ENV_PREFIX}_{suffix}", "**/*.log.md,.obsidian/**")
 
     result = _build_vault().vault
     assert isinstance(result, Vault)
@@ -561,7 +563,7 @@ def test_build_vault_exclude_patterns_are_functional(
     vault_dir = tmp_path / "vault"
     vault_dir.mkdir()
     monkeypatch.setenv(f"{_ENV_PREFIX}_SOURCE_DIR", str(vault_dir))
-    monkeypatch.setenv(f"{_ENV_PREFIX}_EXCLUDE", "**/*.log.md,.obsidian/**")
+    monkeypatch.setenv(f"{_ENV_PREFIX}_INDEX_EXCLUDE", "**/*.log.md,.obsidian/**")
 
     vault = _build_vault().vault
     assert vault._doc_mgr._is_path_excluded("sessions/2026-04-09/chat.log.md") is True
