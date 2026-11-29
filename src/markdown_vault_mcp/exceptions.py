@@ -370,11 +370,15 @@ class IndexUnavailableError(MarkdownMCPError):
 
 
 class VaultUnavailableError(MarkdownMCPError):
-    """The vault folder is empty while the index holds notes; writes are refused.
+    """The store cannot be read in full, so a change built on it is refused.
 
-    What an unmounted volume or an empty bind mount looks like: one file
-    written there would end the protection that keeps the index and the
-    embeddings (#1791), so writes wait until the volume is back.
+    The vault folder is empty while the index holds notes, as an unmounted
+    volume or an empty bind mount looks: one file written there would end
+    the protection that keeps the index and the embeddings (#1791), so
+    writes wait until the volume is back. A generated ``index.md`` is not
+    regenerated from a walk of its folder that could not read every
+    subfolder either, since the listing would drop what the walk missed
+    (#1442). The condition may heal itself.
     """
 
 

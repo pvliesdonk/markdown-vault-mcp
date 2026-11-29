@@ -7,17 +7,26 @@ Vault, mirroring the ``tests/test_move_folder.py`` pattern
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import DocumentUnreadableError, ReadOnlyError
+from markdown_vault_mcp.exceptions import (
+    DocumentUnreadableError,
+    ReadOnlyError,
+    VaultUnavailableError,
+)
+from markdown_vault_mcp.managers.okf_migrate import OkfMigrationManager
+from markdown_vault_mcp.types import ListedNote
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from markdown_vault_mcp.types import ContentListing
 
 
 @pytest.fixture
@@ -40,6 +49,23 @@ def vault(source_dir: Path) -> Iterator[Vault]:
 def _write(vault: Vault, path: str, body: str) -> None:
     vault.writer.write(path, body)
     wait_for_writer_drain(vault)
+
+
+def _place(vault: Vault, path: str, body: str) -> None:
+    """Put a file on disk directly, as an external editor would.
+
+    The index has not taken it in yet, as it would have after a write.
+    """
+    target = vault.source_dir / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(body, encoding="utf-8")
+
+
+def _place_on(root: Path, path: str, body: str) -> None:
+    """Put a file under *root* before any vault is opened on it."""
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(body, encoding="utf-8")
 
 
 def _outlink_targets(vault: Vault, path: str) -> set[str]:
@@ -405,6 +431,178 @@ class TestGenerateIndex:
         assert result.created == ()
         text = (source_dir / "guides" / "index.md").read_text(encoding="utf-8")
         assert text == "# Hand-written\n"
+
+
+class TestGenerateIndexFromTheInventory:
+    """A listing is built from what the store serves, not what the index admits (#1442).
+
+    OKF north star: generated listings "follow OKF's own rules only: the
+    bundle root, the dot prefix (§3.2 rule 4), and the concept rule".
+    """
+
+    @staticmethod
+    def _vault(source_dir: Path, **settings: object) -> Vault:
+        col = Vault(
+            source_dir=source_dir,
+            settings=VaultSettings(read_only=False, **settings),  # type: ignore[arg-type]
+        )
+        col.index.build_index()
+        return col
+
+    def test_lists_index_excluded_notes_and_folders(self, source_dir: Path) -> None:
+        _place_on(source_dir, "kept.md", "# Kept\n")
+        _place_on(
+            source_dir,
+            "draft.md",
+            "---\ntitle: A Draft\ndescription: Not searchable.\n---\n# D\n",
+        )
+        _place_on(source_dir, "drafts/deep.md", "# Deep\n")
+        col = self._vault(source_dir, exclude_patterns=["draft.md", "drafts/**"])
+        try:
+            result = col.writer.okf_generate_index()
+            wait_for_writer_drain(col)
+            root = (source_dir / "index.md").read_text(encoding="utf-8")
+            assert "- [A Draft](/draft.md) - Not searchable." in root
+            assert "- [drafts/](/drafts/index.md)" in root
+            assert "- [Kept](/kept.md)" in root
+            assert result.created == ("drafts/index.md",)
+            assert "- [Deep](/drafts/deep.md)" in (
+                source_dir / "drafts" / "index.md"
+            ).read_text(encoding="utf-8")
+        finally:
+            col.close()
+
+    def test_lists_a_note_the_index_has_not_read(self, vault: Vault) -> None:
+        _write(vault, "kept.md", "# Kept\n")
+        # Placed behind the index's back: no row until the next scan.
+        _place(vault, "fresh.md", "---\nheadline: Fresh\n---\n# Fresh Heading\n")
+        vault.writer.okf_generate_index()
+        wait_for_writer_drain(vault)
+        root = (vault.source_dir / "index.md").read_text(encoding="utf-8")
+        assert "- [Fresh Heading](/fresh.md)" in root
+
+    def test_titles_an_unread_note_by_the_title_field(self, source_dir: Path) -> None:
+        _place_on(source_dir, "kept.md", "# Kept\n")
+        col = self._vault(source_dir, title_field="headline")
+        try:
+            _place(col, "fresh.md", "---\nheadline: Fresh\n---\n# Heading\n")
+            col.writer.okf_generate_index()
+            wait_for_writer_drain(col)
+            root = (source_dir / "index.md").read_text(encoding="utf-8")
+            assert "- [Fresh](/fresh.md)" in root
+        finally:
+            col.close()
+
+    def test_lists_a_malformed_note_by_its_stem(self, vault: Vault) -> None:
+        _write(vault, "kept.md", "# Kept\n")
+        _place(vault, "broken.md", "---\ntitle: [unclosed\n---\n# Broken\n")
+        vault.index.reindex()
+        vault.writer.okf_generate_index()
+        wait_for_writer_drain(vault)
+        root = (vault.source_dir / "index.md").read_text(encoding="utf-8")
+        assert "- [broken](/broken.md)" in root
+
+    def test_lists_a_note_missing_a_required_field(self, gated_vault: Vault) -> None:
+        # REQUIRED_FIELDS decides index admission only (#1610): such a note
+        # is an ordinary bundle member.
+        _write(gated_vault, "kept.md", "---\ntitle: Kept\n---\n# K\n")
+        _place(gated_vault, "untitled.md", "---\ndescription: D.\n---\n# Untitled\n")
+        gated_vault.index.reindex()
+        gated_vault.writer.okf_generate_index()
+        wait_for_writer_drain(gated_vault)
+        root = (gated_vault.source_dir / "index.md").read_text(encoding="utf-8")
+        assert "/kept.md)" in root
+        assert "- [Untitled](/untitled.md) - D." in root
+
+    def test_leaves_out_the_templates_folder(self, source_dir: Path) -> None:
+        _place_on(source_dir, "kept.md", "# Kept\n")
+        _place_on(source_dir, "_templates/daily.md", "# Daily\n")
+        col = self._vault(source_dir, templates_folder="_templates")
+        try:
+            col.writer.okf_generate_index()
+            wait_for_writer_drain(col)
+            root = (source_dir / "index.md").read_text(encoding="utf-8")
+            assert "_templates" not in root
+            assert not (source_dir / "_templates" / "index.md").exists()
+        finally:
+            col.close()
+
+    def test_lists_no_note_whose_file_is_gone(self, vault: Vault) -> None:
+        _write(vault, "kept.md", "# Kept\n")
+        _write(vault, "gone.md", "# Gone\n")
+        # Removed behind the index's back: its row is still there.
+        (vault.source_dir / "gone.md").unlink()
+        vault.writer.okf_generate_index()
+        wait_for_writer_drain(vault)
+        root = (vault.source_dir / "index.md").read_text(encoding="utf-8")
+        assert "/gone.md" not in root
+
+    def test_refuses_a_folder_whose_walk_was_incomplete(
+        self, vault: Vault, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write(vault, "guides/one.md", "# One\n")
+        _write(vault, "guides/index.md", "# Hand-written\n")
+        real_list = vault._content.list_content
+
+        def incomplete(**kwargs: object) -> ContentListing:
+            return replace(real_list(**kwargs), complete=False)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(vault._content, "list_content", incomplete)
+        with pytest.raises(VaultUnavailableError, match="'guides'"):
+            vault.writer.okf_generate_index(folder="guides")
+        text = (vault.source_dir / "guides" / "index.md").read_text(encoding="utf-8")
+        assert text == "# Hand-written\n"
+
+    def test_refuses_before_writing_any_subfolder_index(
+        self, vault: Vault, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write(vault, "guides/one.md", "# One\n")
+        real_list = vault._content.list_content
+
+        def incomplete(**kwargs: object) -> ContentListing:
+            return replace(real_list(**kwargs), complete=False)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(vault._content, "list_content", incomplete)
+        with pytest.raises(VaultUnavailableError, match="the vault root"):
+            vault.writer.okf_generate_index()
+        assert not (vault.source_dir / "index.md").exists()
+        assert not (vault.source_dir / "guides" / "index.md").exists()
+
+    def test_an_empty_vault_gets_an_empty_listing(self, vault: Vault) -> None:
+        # An empty root reads as an incomplete walk (#1791), but with nothing
+        # indexed either there is nothing a listing could lose.
+        result = vault.writer.okf_generate_index()
+        assert (result.path, result.entries) == ("index.md", 0)
+
+    def test_lists_no_dot_path_the_store_serves(self) -> None:
+        # OKF 0.3 §3.2 rule 4 holds even where an operator serves a dot path.
+        notes = [
+            ListedNote(
+                path=path, title=path, folder="", frontmatter={}, modified_at=0.0
+            )
+            for path in (".wip.md", "a.md", ".hidden/b.md", "c/.d.md", "c/e.md")
+        ]
+        entries, subfolders = OkfMigrationManager._entries("", notes)
+        assert [link for _, link, _ in entries] == ["/a.md"]
+        assert subfolders == {"c"}
+        inner, _ = OkfMigrationManager._entries("c/", notes[3:])
+        assert [link for _, link, _ in inner] == ["/c/e.md"]
+
+    def test_walks_the_store_once_per_call(
+        self, vault: Vault, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write(vault, "a/b/c/note.md", "# Note\n")
+        real_list = vault._content.list_content
+        calls: list[object] = []
+
+        def counted(**kwargs: object) -> ContentListing:
+            calls.append(kwargs.get("folder"))
+            return real_list(**kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(vault._content, "list_content", counted)
+        result = vault.writer.okf_generate_index()
+        assert result.created == ("a/index.md", "a/b/index.md", "a/b/c/index.md")
+        assert calls == [None]
 
 
 class TestSeedLog:
