@@ -224,6 +224,26 @@ class TestDesignationFollowsTheResolvedFolder:
         finally:
             vault.close()
 
+    @pytest.mark.parametrize(
+        "target", ["../other/index.md", "../other/note.md"], ids=["listing", "note"]
+    )
+    def test_a_symlinked_listing_is_not_written_through(
+        self, root: Path, target: str
+    ) -> None:
+        (root / "other").mkdir()
+        (root / "other" / "index.md").write_text(_AUTHORED, encoding="utf-8")
+        (root / "other" / "note.md").write_text("# Note\n", encoding="utf-8")
+        (root / "guides" / "index.md").symlink_to(target)
+        vault = _vault(root, "guides")
+        try:
+            vault.writer.write("guides/new.md", "# New\n")
+            wait_for_writer_drain(vault)
+            assert _text(root, "other/index.md") == _AUTHORED
+            assert _text(root, "other/note.md") == "# Note\n"
+            assert (root / "guides" / "index.md").is_symlink()
+        finally:
+            vault.close()
+
     def test_a_folder_resolving_outside_the_vault_is_not_designated(
         self, root: Path, tmp_path: Path
     ) -> None:

@@ -302,25 +302,35 @@ class ConventionMaintainer:
 
         Decided on the folder's resolved vault-relative path, so a directory
         symlink cannot reach an undesignated listing under a designated
-        spelling (the canonical-path guard of #2210, by salmonumbrella). A
-        folder that cannot be resolved inside the vault is not designated, so
-        its listing is preserved.
+        spelling. The folder's ``index.md`` must also resolve to that folder's
+        own ``index.md``, so a leaf symlink cannot carry the regeneration to
+        another listing or a note. Both are the path guards of #2210, by
+        salmonumbrella. A folder or listing that cannot be resolved inside the
+        vault is not designated, so it is preserved.
 
         Args:
             folder: Vault-relative folder (``""`` for the vault root).
 
         Returns:
-            Whether a ``OKF_GENERATED_INDEXES`` pattern matches it.
+            Whether a ``OKF_GENERATED_INDEXES`` pattern matches it and its
+            ``index.md`` lands in it.
         """
         if not self._generated_indexes:
             return False
         canonical = self._canonical_folder(folder)
-        if canonical is None:
+        if canonical is None or not folder_is_designated(
+            canonical, self._generated_indexes
+        ):
             return False
-        return folder_is_designated(canonical, self._generated_indexes)
+        listing = self._canonical_folder(f"{folder}/index.md" if folder else "index.md")
+        return listing == (f"{canonical}/index.md" if canonical else "index.md")
 
     def _canonical_folder(self, folder: str) -> str | None:
-        """Return *folder*'s resolved vault-relative path, or ``None``."""
+        """Return *folder*'s resolved vault-relative path, or ``None``.
+
+        Works for a file path too: the ``index.md`` destination check above
+        resolves one.
+        """
         if self._source_dir is None:
             return folder
         try:
