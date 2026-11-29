@@ -236,6 +236,28 @@ Vault(
   the index entirely and will not be searchable. At scan completion, the
   number of skipped documents is logged at `INFO` level.
 
+### Index exclusion (#2607)
+
+`MARKDOWN_VAULT_MCP_INDEX_EXCLUDE` (library: `VaultSettings.exclude_patterns`)
+is retrieval policy. A path one of its glob patterns matches is left out of
+what the index admits: search, listings, embeddings and the link graph. It is
+not access control: a tool given the exact path still reads and writes the
+file. OKF bundle membership never depends on it (OKF north star, "Local
+exclusion is not OKF"). Two places still lean on the patterns as built: the OKF conformance audit
+skips matched files (#2488), and `create_from_template` lists no template
+under a matched folder (#2608). Keeping dot paths away from clients by every
+route is #2602, not this setting.
+
+The account holder chose the name on
+[#1610](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1610)
+(29 November 2026): "Index". `MARKDOWN_VAULT_MCP_EXCLUDE`, the earlier name,
+stays a deprecated alias. Setting it logs `exclude_env_deprecated` once per
+process. Setting both names to different non-empty pattern lists fails at
+startup with a `ConfigurationError` naming both; the same patterns under both
+names are accepted, and a blank value counts as unset. The library names keep
+theirs: `IndexingConfig.exclude_patterns`, `VaultSettings.exclude_patterns`,
+`Vault.exclude_patterns` and the `config://vault` key `exclude_patterns`.
+
 ### Frontmatter Filtering
 
 Hybrid approach:
@@ -6689,7 +6711,8 @@ For MCP server deployment:
 | `MARKDOWN_VAULT_MCP_EMBED_INPUT` | What reaches the embedding provider: `body`, `context` (title and heading) or `context+fields` (also the searchable-field values) | derived from `EMBED_CONTEXT` and `SEARCHABLE_FIELDS` |
 | `MARKDOWN_VAULT_MCP_EMBED_CONTEXT` | Deprecated alias: with `EMBED_INPUT` unset, `true` means `context+fields`; beside `EMBED_INPUT`, `true` only refuses `body` | unset |
 | `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` | Comma-separated required frontmatter fields | none |
-| `MARKDOWN_VAULT_MCP_EXCLUDE` | Comma-separated glob patterns to exclude | none |
+| `MARKDOWN_VAULT_MCP_INDEX_EXCLUDE` | Comma-separated glob patterns for files the index leaves out (search, listings, embeddings, link graph); exact-path tools still reach them | none |
+| `MARKDOWN_VAULT_MCP_EXCLUDE` | Deprecated alias of `INDEX_EXCLUDE`: logs a deprecation once; set to different patterns beside `INDEX_EXCLUDE` it fails at startup | unset |
 | `MARKDOWN_VAULT_MCP_TEMPLATES_FOLDER` | Relative folder path for note templates used by `create_from_template` | `_templates` |
 | `MARKDOWN_VAULT_MCP_PROMPTS_FOLDER` | Path to a directory of user-defined `.md` prompt files; each file becomes an MCP prompt (user prompts override built-ins by name) | disabled |
 | `MARKDOWN_VAULT_MCP_GIT_REPO_URL` | HTTPS URL for managed git mode (clone + remote validation) | disabled |
@@ -6732,7 +6755,7 @@ For MCP server deployment:
 ```bash
 MARKDOWN_VAULT_MCP_SOURCE_DIR=/home/user/Obsidian
 MARKDOWN_VAULT_MCP_READ_ONLY=true
-MARKDOWN_VAULT_MCP_EXCLUDE=.obsidian/**,.trash/**
+MARKDOWN_VAULT_MCP_INDEX_EXCLUDE=.obsidian/**,.trash/**
 MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER=ollama
 ```
 
@@ -6748,7 +6771,7 @@ MARKDOWN_VAULT_MCP_INDEXED_FIELDS=cluster,topics
 ```bash
 MARKDOWN_VAULT_MCP_SOURCE_DIR=/data/vault
 MARKDOWN_VAULT_MCP_READ_ONLY=false
-MARKDOWN_VAULT_MCP_EXCLUDE=.obsidian/**,.trash/**,_templates/**
+MARKDOWN_VAULT_MCP_INDEX_EXCLUDE=.obsidian/**,.trash/**,_templates/**
 MARKDOWN_VAULT_MCP_GIT_REPO_URL=https://github.com/acme/vault.git
 MARKDOWN_VAULT_MCP_GIT_USERNAME=x-access-token
 MARKDOWN_VAULT_MCP_GIT_TOKEN=ghp_xxx

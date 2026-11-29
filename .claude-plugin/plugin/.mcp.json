@@ -10,7 +10,7 @@
     "env": {
       "MARKDOWN_VAULT_MCP_SOURCE_DIR": "${user_config.source_dir}",
       "MARKDOWN_VAULT_MCP_READ_ONLY": "${user_config.read_only}",
-      "MARKDOWN_VAULT_MCP_EXCLUDE": "${user_config.exclude_patterns}",
+      "MARKDOWN_VAULT_MCP_INDEX_EXCLUDE": "${user_config.exclude_patterns}",
       "MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER": "${user_config.embedding_provider}",
       "OLLAMA_HOST": "${user_config.ollama_host}",
       "MARKDOWN_VAULT_MCP_OLLAMA_MODEL": "${user_config.ollama_model}",

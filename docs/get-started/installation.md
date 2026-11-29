@@ -134,7 +134,7 @@ extensions:
     envs:
       MARKDOWN_VAULT_MCP_SOURCE_DIR: /Users/me/Documents/Notes
       MARKDOWN_VAULT_MCP_READ_ONLY: "true"
-      MARKDOWN_VAULT_MCP_EXCLUDE: .obsidian/**,.trash/**
+      MARKDOWN_VAULT_MCP_INDEX_EXCLUDE: .obsidian/**,.trash/**
 ```
 
 This starts a local, read-only vault over stdio, without an HTTP listener.

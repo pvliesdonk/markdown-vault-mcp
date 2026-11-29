@@ -378,6 +378,7 @@ def _clear_vars(monkeypatch: pytest.MonkeyPatch, vault_path: Path) -> None:
         "MARKDOWN_VAULT_MCP_STATE_PATH",
         "MARKDOWN_VAULT_MCP_INDEXED_FIELDS",
         "MARKDOWN_VAULT_MCP_REQUIRED_FIELDS",
+        "MARKDOWN_VAULT_MCP_INDEX_EXCLUDE",
         "MARKDOWN_VAULT_MCP_EXCLUDE",
         "MARKDOWN_VAULT_MCP_GIT_TOKEN",
         "MARKDOWN_VAULT_MCP_BEARER_TOKEN",

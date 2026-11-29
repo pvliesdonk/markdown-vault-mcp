@@ -1677,16 +1677,16 @@ class TestMoveFolderTool:
 
 
 class TestMCPExcludePatterns:
-    """Test that MARKDOWN_VAULT_MCP_EXCLUDE env var is respected by the MCP server."""
+    """Test that MARKDOWN_VAULT_MCP_INDEX_EXCLUDE is respected by the MCP server."""
 
     async def test_exclude_patterns_hides_subfolder_docs(
         self,
         vault_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """list_documents does not return docs matching MARKDOWN_VAULT_MCP_EXCLUDE."""
+        """list_documents does not return docs matching INDEX_EXCLUDE."""
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault_path))
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_EXCLUDE", "subfolder/**")
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEX_EXCLUDE", "subfolder/**")
         monkeypatch.delenv("MARKDOWN_VAULT_MCP_READ_ONLY", raising=False)
 
         server = make_server()

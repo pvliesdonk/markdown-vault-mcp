@@ -153,7 +153,10 @@ class VaultSettings:
         git_pull_interval_s: Interval in seconds for periodic pulls. ``0``
             disables the pull loop.
         exclude_patterns: Glob patterns (relative to *source_dir*) for files
-            and directories to exclude from indexing.
+            and directories the index leaves out, set by
+            ``MARKDOWN_VAULT_MCP_INDEX_EXCLUDE``: search, listings,
+            embeddings and the link graph skip a matched file, while
+            exact-path tools still reach it.
         attachment_extensions: Allowlist of extensions for binary
             attachments, in any case and with or without leading dots
             (``"pdf"``, ``"PDF"`` and ``".pdf"`` are the same type).
