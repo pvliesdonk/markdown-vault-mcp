@@ -266,23 +266,47 @@ async def test_transfer_bundle_scope_is_canonical(
 
 
 def test_reindex_drops_a_legacy_dot_dot_row(
-    vault: Vault, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # The manager route is how an earlier release indexed a client's spelling.
-    vault._doc_mgr.write("sub/../z.md", "# Z\n\nsee [[note]]\n")
-    wait_for_writer_drain(vault)
-    assert "sub/../z.md" in _listed(vault)
-    with caplog.at_level(logging.INFO):
+    root = tmp_path / "vault"
+    (root / "sub").mkdir(parents=True)
+    (root / "note.md").write_text("# Note\n\nbody\n", encoding="utf-8")
+    (root / "sub" / "a.md").write_text("# A\n\nsee [[note]]\n", encoding="utf-8")
+    settings = VaultSettings(read_only=False, index_path=tmp_path / "index.db")
+    with monkeypatch.context() as old_release:
+        # v7.1.0 indexed a client's spelling through the manager route, and
+        # did not yet leave dot paths out of the index (#2602).
+        old_release.setattr("markdown_vault_mcp.vault.closed_patterns", lambda *_a: ())
+        before = Vault(source_dir=root, settings=settings)
+        before.index.build_index()
+        before._doc_mgr.write("sub/../z.md", "# Z\n\nsee [[note]]\n")
+        wait_for_writer_drain(before)
+        assert "sub/../z.md" in _listed(before)
+        before.close()
+    vault = Vault(source_dir=root, settings=settings)
+    try:
+        vault.index.use_existing_index()
+        with caplog.at_level(logging.INFO):
+            vault.index.reindex()
+        assert _listed(vault) == ["note.md", "sub/a.md", "z.md"]
+        backlinks = {link.source_path for link in vault.graph.get_backlinks("note.md")}
+        assert backlinks == {"sub/a.md", "z.md"}
+        # A `..` segment is a dot segment, so the exclusion purge reaches the
+        # row first (#2602); the non-canonical purge (#2605) covers the rest.
+        purged = [
+            r.args
+            for r in caplog.records
+            if r.msg
+            in (
+                "reindex_purged_non_canonical count=%d",
+                "reindex_purged_stale_excluded count=%d",
+            )
+        ]
+        assert purged == [(1,)]
         vault.index.reindex()
-    assert _listed(vault) == ["note.md", "sub/a.md", "z.md"]
-    backlinks = {link.source_path for link in vault.graph.get_backlinks("note.md")}
-    assert backlinks == {"sub/a.md", "z.md"}
-    purged = [
-        r for r in caplog.records if r.msg == "reindex_purged_non_canonical count=%d"
-    ]
-    assert [r.args for r in purged] == [(1,)]
-    vault.index.reindex()
-    assert _listed(vault) == ["note.md", "sub/a.md", "z.md"]
+        assert _listed(vault) == ["note.md", "sub/a.md", "z.md"]
+    finally:
+        vault.close()
 
 
 @pytest.mark.parametrize(

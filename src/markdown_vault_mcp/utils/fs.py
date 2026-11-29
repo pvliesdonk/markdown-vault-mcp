@@ -12,6 +12,7 @@ refused permission, propagates as the fault it is.
 from __future__ import annotations
 
 import errno
+import fnmatch
 import logging
 import os
 import stat
@@ -259,7 +260,11 @@ def iter_markdown_files(
     directory the predicate rejects is never descended.
 
     Symlink handling matches :data:`GLOB_SYMLINK_KWARGS`: symlinked
-    subdirectories are followed only on Python 3.13+. An unreadable directory
+    subdirectories are followed only on Python 3.13+. A link whose target
+    matches a :class:`ClosedPattern` among *exclude_patterns*, a path the
+    server does not serve, such as a plain-named link to ``.obsidian/``, is
+    skipped (#2602); a closed path spelled as such is left to the caller's
+    exclude filter. An unreadable directory
     (permission denied, broken link) is skipped rather than aborting the walk,
     but — unlike ``glob``'s silent suppression — it is logged at WARNING so a
     dropped subtree is observable instead of vanishing without a trace (#835).
@@ -283,6 +288,8 @@ def iter_markdown_files(
     """
     anchored, anydepth = _dir_prune_rules(exclude_patterns or ())
     source_str = os.fspath(source_dir)
+    closed = [p for p in exclude_patterns or () if isinstance(p, ClosedPattern)]
+    root_real = os.path.realpath(source_str) if closed else None
 
     def _on_walk_error(exc: OSError) -> None:
         # os.walk drops the offending directory and continues; surface it so a
@@ -309,7 +316,73 @@ def iter_markdown_files(
                     kept.append(name)
             # Mutate in place so os.walk does not descend the pruned dirs.
             dirnames[:] = kept
+        if _WALK_FOLLOWLINKS and root_real is not None:
+            dirnames[:] = [
+                name
+                for name in dirnames
+                if not _reaches_closed_path(root_real, Path(dirpath, name), closed)
+            ]
         base = source_dir / rel_prefix if rel_prefix else source_dir
         for filename in filenames:
-            if is_note(filename):
+            if is_note(filename) and not _reaches_closed_path(
+                root_real, Path(dirpath, filename), closed
+            ):
                 yield base / filename
+
+
+class ClosedPattern(str):
+    """An exclude pattern of paths the server does not serve (#2602).
+
+    An ordinary string to every exclude check. The vault marks the closed
+    patterns it adds to the index's exclusion with this type, so the walk
+    can judge a link's target by them alone: the operator's index exclusion
+    keeps judging the link's own path only.
+    """
+
+    __slots__ = ()
+
+
+def closed_by(path: str, patterns: Sequence[str] | None) -> bool:
+    """Whether a :class:`ClosedPattern` among *patterns* matches *path*.
+
+    Args:
+        path: A vault-relative path, ``/``-separated.
+        patterns: An exclude-pattern list, possibly holding closed patterns.
+
+    Returns:
+        ``True`` when *path*, or the folder it names (``<path>/``), matches a
+        closed pattern.
+    """
+    return bool(path) and any(
+        fnmatch.fnmatch(path, p) or fnmatch.fnmatch(f"{path}/", p)
+        for p in patterns or ()
+        if isinstance(p, ClosedPattern)
+    )
+
+
+def _reaches_closed_path(
+    root_real: str | None, entry: Path, closed: Sequence[str]
+) -> bool:
+    """Whether *entry* is a symbolic link that leads into a closed path (#2602).
+
+    The target is judged below the deepest folder it shares with the walk's
+    real root, so a link from a walked subfolder into the vault's
+    ``.obsidian/`` counts even when the walk starts below the vault root.
+
+    Args:
+        root_real: The walk root, with every link resolved; ``None`` judges
+            no link.
+        entry: A directory entry the walk found.
+        closed: The closed patterns to judge the target by.
+
+    Returns:
+        ``True`` when *entry* is a link whose target a closed pattern matches.
+    """
+    if root_real is None or not entry.is_symlink():
+        return False
+    target = os.path.realpath(entry)
+    try:
+        below = os.path.relpath(target, os.path.commonpath([root_real, target]))
+    except ValueError:  # no common folder at all, as across Windows drives
+        return False
+    return below != os.curdir and closed_by(Path(below).as_posix(), closed)

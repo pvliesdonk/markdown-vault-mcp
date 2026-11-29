@@ -121,7 +121,8 @@ def test_bundle_folder_scope(vault: Vault, config: ProjectConfig):
     assert members == {"guides/one.md"}
     scoped = build_okf_bundle(vault, config, folder=".hidden")
     assert not _members(scoped.data)
-    assert scoped.excluded == 1
+    # No dot path is listed at all (#2602), so none is in scope to skip.
+    assert scoped.excluded == 0
 
 
 def test_bundle_is_byte_reproducible(vault: Vault, config: ProjectConfig):

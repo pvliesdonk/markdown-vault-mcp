@@ -563,23 +563,28 @@ class TextReplacer:
         """Yield the notes under *folder* that a folder selection covers.
 
         The walk is the indexer's (:func:`iter_markdown_files`). It leaves out
-        every path with a component starting with ``.`` and every path an
-        exclude pattern matches, which search leaves out too, and every path
-        that resolves outside the vault.
+        every path the index's exclusion matches, which search leaves out too:
+        the operator's exclude patterns and the paths the server does not
+        serve (#2602), by default every dot path. A note reached through a
+        link is judged at its real location too, so a link into a closed
+        folder covers nothing. It also leaves out every path that resolves
+        outside the vault.
         """
         root = self._doc_mgr.source_dir
+        real_root = root.resolve()
         for abs_path in iter_markdown_files(_folder_root(folder, root)):
-            relative = abs_path.relative_to(root)
-            path = relative.as_posix()
-            if any(part.startswith(".") for part in relative.parts):
-                continue
+            path = abs_path.relative_to(root).as_posix()
             if self._doc_mgr.is_excluded(path) or not could_be_regular_file(abs_path):
                 continue
             try:
-                yield path, resolve_inside(path, root)
+                resolved = resolve_inside(path, root)
             except InvalidRequestError:
                 # A symlink out of the vault is not a vault note.
                 continue
+            real = resolved.relative_to(real_root).as_posix()
+            if real != path and self._doc_mgr.is_excluded(real):
+                continue
+            yield path, resolved
 
 
 class _ReadBudget:

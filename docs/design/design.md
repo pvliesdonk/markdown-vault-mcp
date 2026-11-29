@@ -2569,6 +2569,33 @@ direction.
   `get_conventions` and the write results, the OKF detector reading the root
   `index.md`, and the git engine read and write as before; the conventions
   files and git history are vault metadata, read server-side.
+- **The index works on what is served.** The vault appends
+  `closed_patterns(no_access_patterns)` to the exclusion the index, search
+  and document managers enforce, each marked as a `utils.fs.ClosedPattern`
+  (a plain `str` subclass). The scanner, change detection, the attachment
+  listing and the `replace_text` folder walk therefore leave out what the
+  server does not serve, so search, listings, the link graph and embeddings
+  never hold it. The configured list stays apart: `Vault.exclude_patterns`
+  and the config resource report it without the closed patterns. A row an
+  earlier release stored for a closed path matches the exclusion, so the
+  stale-exclusion purge (#255) drops it, with its vectors, on the next
+  reindex; that purge also reaches a `..` spelling before the non-canonical
+  purge above does. `iter_markdown_files` skips a link whose target a
+  `ClosedPattern` matches, judged below the deepest folder the target shares
+  with the walk's root; plain exclude patterns keep judging a link's own path
+  only. So a plain-named link into `.obsidian/`, or into a folder the operator
+  listed, is not indexed. A row an earlier release stored under such a link is
+  reported deleted by change detection, but its file is still there, so the
+  vector reconciler would keep its vectors: `reindex()` purges such a row
+  through `_purge_paths`, which opens the store, and the reconciler's
+  exclusion check (`_is_vector_excluded`) counts a path whose real location is
+  closed as excluded. The attachment listing judges a file's real location the
+  same way, and the `replace_text` folder walk judges a note's real location
+  against the whole index exclusion. A closed path spelled as one is left to
+  the caller's exclude filter, so the conventions resolver, which walks with
+  the configured patterns only, still finds `.conventions.md`. No
+  `INDEX_SEMANTICS_VERSION` bump: this changes which paths the index admits,
+  not how a row is derived from a note's bytes.
 
 Folder arguments that only filter a listing or search (`list_documents`,
 `search`, `get_recent`, `get_similar`, `get_broken_links`) are compared
@@ -4128,10 +4155,11 @@ reads it: UTF-8, a leading BOM dropped, line endings read as `\n`.
 
 **Selection.** A note named in `paths` is validated as `edit` validates its
 `path`, so an excluded path is reachable by name and a dot path is refused,
-as no client reaches one (#2602). A folder walk
-uses the indexer's walk (`iter_markdown_files`) and leaves out every path with
-a component starting with `.` and every path an exclude pattern matches, as
-search leaves them out. The walk is a selection, not an OKF enumeration:
+as no client reaches one (#2602). A folder walk uses the indexer's walk
+(`iter_markdown_files`) and leaves out every path the index's exclusion
+matches, as search leaves them out: the exclude patterns and what the server
+does not serve (#2602). A note reached through a link is also judged at its
+real location. The walk is a selection, not an OKF enumeration:
 bundle membership never rests on the exclude settings (OKF north star, "Local
 exclusion is not OKF"). A note reached twice, through a symlink or through
 both a folder and a path, is covered once; a symlink out of the vault is not
