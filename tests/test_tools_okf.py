@@ -212,11 +212,14 @@ class TestNonOkfBaseline:
         assert set(read) == _APP_READ_KEYS
         assert set(context) == _APP_CONTEXT_KEYS
 
-    async def test_indexed_fields_not_extended(self) -> None:
+    async def test_indexed_fields_extended_without_declaration(self) -> None:
+        # Stored under auto whether or not the vault declares OKF, so a
+        # mid-run declaration needs no rebuild (#2487); they carry no OKF
+        # semantics until then.
         async with Client(make_server()) as client:
             await wait_for_mcp_writer_drain(client)
             stats = _structured(await client.call_tool("stats", {}))
-        assert "type" not in stats["indexed_frontmatter_fields"]
+        assert "type" in stats["indexed_frontmatter_fields"]
 
     async def test_config_resource_reports_inactive(self) -> None:
         async with Client(make_server()) as client:

@@ -187,7 +187,8 @@ def build_okf_write_enrich(
 
     Returns ``None`` (zero overhead, no detector probe) when ``okf_write`` is
     disabled. Otherwise returns a callable that, for ``write`` / ``edit`` of a
-    concept on an OKF-active vault, stamps ``generated`` provenance and
+    concept while the server's own OKF actions are on (the grant keeps them on
+    whatever the declaration says, #2487), stamps ``generated`` provenance and
     carries the stored note's ``verified`` across in place of the written
     text's — unless the current request carries a suppressing
     :class:`OkfWriteIntent` (``okf_verify``). A concept is a non-reserved
@@ -197,7 +198,7 @@ def build_okf_write_enrich(
 
     Args:
         okf_write: The ``OKF_WRITE`` operator flag.
-        detector: The vault's OKF detector (active-state probe).
+        detector: The vault's OKF detector (server-actions probe).
         version: The package version for the tool actor default.
 
     Returns:
@@ -219,7 +220,7 @@ def build_okf_write_enrich(
         intent = current_okf_intent()
         if intent is not None and intent.suppress:
             return text
-        if not detector.state().active:
+        if not detector.state().server_actions_active:
             return text
         if not is_written_concept(path, text):
             # The stamp is for concepts (OKF north star, #2486): any other

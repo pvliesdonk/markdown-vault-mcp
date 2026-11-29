@@ -31,6 +31,7 @@ import json
 import logging
 import posixpath
 import re
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -174,17 +175,29 @@ _MAX_READ_CHARS = 65536
 class OkfState:
     """Snapshot of OKF detection for one probe.
 
+    ``active`` and ``declared_version`` can disagree: once a declaration has
+    been seen, read semantics stay on for the life of the process (#2487),
+    while ``declared_version`` reports what this probe read.
+
     Attributes:
         mode: Configured mode (``"auto"`` / ``"off"`` / ``"on"``).
-        declared_version: ``okf_version`` value from the root ``index.md``
-            frontmatter, or ``None`` when absent/unreadable.
-        active: Whether read semantics are in effect — declared under
-            ``auto``, always under ``on``, never under ``off``.
+        declared_version: ``okf_version`` value this probe read from the
+            root ``index.md`` frontmatter, or ``None`` when absent/unreadable.
+        active: Whether read semantics are in effect: always under ``on``,
+            never under ``off``, and under ``auto`` from the first probe that
+            reads a declaration until the process ends. An operator grant
+            never sets it: read-side behaviour does not depend on the
+            switches.
+        server_actions_active: Whether the server's own OKF actions
+            (stamping, reserved-file upkeep) may run: under any mode but
+            ``off``, when read semantics are active or an operator grant is
+            configured. A grant keeps them on whatever the declaration says.
     """
 
     mode: str
     declared_version: str | None
     active: bool
+    server_actions_active: bool = False
 
 
 class OkfDetector:
@@ -196,16 +209,33 @@ class OkfDetector:
     detection works before the index exists (managed-git mode) and a
     mid-session declaration takes effect on the next call.
 
+    Under ``auto`` the declaration is a signal to turn on, never to turn off
+    (OKF north star, #2487): the first probe that reads one latches read
+    semantics on, and a later probe that finds it removed or unparseable
+    leaves them on, so a mid-edit root ``index.md`` does not make the bundle
+    flap. Noticing that the declaration is gone takes a restart.
+
     Args:
         source_dir: Root directory of the markdown vault.
         mode: Configured OKF mode — ``"auto"`` (follow the declaration),
             ``"off"`` (never active), or ``"on"`` (active regardless).
+        granted: Whether the operator grants the server any of its own OKF
+            actions (today ``OKF_WRITE``). A grant keeps those actions on
+            whatever the declaration says; it does not turn on read
+            semantics.
     """
 
-    def __init__(self, source_dir: Path, mode: str = "auto") -> None:
+    def __init__(
+        self, source_dir: Path, mode: str = "auto", *, granted: bool = False
+    ) -> None:
         self._source_dir = source_dir
         self._mode = mode
+        self._granted = granted
         self._warned_versions: set[str] = set()
+        # One-way False -> True. The lock serialises only that transition so
+        # the latch is logged once; the steady-state read is lock-free.
+        self._latched = False
+        self._latch_lock = threading.Lock()
 
     @property
     def mode(self) -> str:
@@ -216,29 +246,48 @@ class OkfDetector:
         """Return the current detection snapshot.
 
         Returns:
-            The mode, declared version (probed unless mode is ``"off"``),
-            and whether read semantics are active.
+            The mode, the version this probe read (probed unless mode is
+            ``"off"``), whether read semantics are active, and whether the
+            server's own OKF actions may run.
         """
         if self._mode == "off":
             return OkfState(mode=self._mode, declared_version=None, active=False)
         version = self._probe_declared_version()
+        if version is not None:
+            self._warn_unknown_version(version)
+            self._latch(version)
+        active = self._mode == "on" or self._latched
+        return OkfState(
+            mode=self._mode,
+            declared_version=version,
+            active=active,
+            server_actions_active=active or self._granted,
+        )
+
+    def _latch(self, version: str) -> None:
+        """Turn read semantics on for the life of the process (#2487)."""
+        if self._latched:
+            return
+        with self._latch_lock:
+            if self._latched:
+                return
+            self._latched = True
+        logger.info("okf_declaration_latched declared=%s", version)
+
+    def _warn_unknown_version(self, version: str) -> None:
+        """Warn once per value about a declared version OKF does not name."""
         # Warn-once dedup is best-effort: concurrent first probes may each
         # log the warning (set membership is checked without a lock). The
         # worst case is a duplicate log line, which does not justify
         # synchronizing a read path.
-        if (
-            version is not None
-            and version not in KNOWN_OKF_VERSIONS
-            and version not in self._warned_versions
-        ):
-            self._warned_versions.add(version)
-            logger.warning(
-                "okf_unknown_version declared=%s known=%s",
-                version,
-                ",".join(KNOWN_OKF_VERSIONS),
-            )
-        active = self._mode == "on" or version is not None
-        return OkfState(mode=self._mode, declared_version=version, active=active)
+        if version in KNOWN_OKF_VERSIONS or version in self._warned_versions:
+            return
+        self._warned_versions.add(version)
+        logger.warning(
+            "okf_unknown_version declared=%s known=%s",
+            version,
+            ",".join(KNOWN_OKF_VERSIONS),
+        )
 
     def _probe_declared_version(self) -> str | None:
         """Read ``okf_version`` from the root ``index.md`` frontmatter.

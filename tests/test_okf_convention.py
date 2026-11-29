@@ -47,7 +47,7 @@ class _FakeDetector:
         self._active = active
 
     def state(self) -> Any:
-        return type("S", (), {"active": self._active})()
+        return type("S", (), {"server_actions_active": self._active})()
 
 
 class _FakeMigrate:
@@ -459,15 +459,16 @@ class TestConventionMaintenanceIntegration:
         finally:
             col.close()
 
-    def test_inactive_bundle_skips_maintenance(self, tmp_path: Path) -> None:
-        # OKF_WRITE on but no declaration and mode auto → not active.
+    def test_grant_maintains_without_declaration(self, tmp_path: Path) -> None:
+        # OKF_WRITE is the grant: under auto it maintains whatever the root
+        # index.md declares (#2487).
         root = tmp_path / "v3"
         (root / "guides").mkdir(parents=True)
         col = _build_vault(root, okf_write=True, okf_mode="auto")
         try:
             col.writer.write("guides/note.md", "# N\n")
             wait_for_writer_drain(col)
-            assert col.reader.read("guides/log.md") is None
+            assert col.reader.read("guides/log.md") is not None
         finally:
             col.close()
 

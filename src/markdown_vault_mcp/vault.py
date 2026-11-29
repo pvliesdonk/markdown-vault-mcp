@@ -418,18 +418,22 @@ class Vault:
         self._read_only = settings.read_only
         self._write_protect_existing = settings.write_protect_existing
         self._report_unresolved_links = settings.report_unresolved_links
-        # OKF detection (disk probe, index-independent). When read semantics
-        # are active at construction time, the OKF scalar keys join the
-        # effective indexed-field set so `document_tags` carries them; the
-        # extended set also feeds the chunking provenance string, so the
-        # startup where detection first flips cold-rebuilds the tag table
-        # once (design okf.md §3). A vault that declares OKF mid-session
-        # gains annotations immediately but indexed OKF tags only on the
-        # next startup.
-        self._okf = OkfDetector(self._source_dir, settings.okf_mode)
+        # OKF detection (disk probe, index-independent). The grant keeps the
+        # server's own OKF actions on whatever the declaration says (#2487);
+        # the first state() latches a declaration present at startup. Unless
+        # OKF is off, the OKF scalar keys join the effective indexed-field set
+        # whether or not the vault declares OKF, so a declaration arriving
+        # mid-run finds `document_tags` already carrying them and nothing
+        # waits for a restart (design okf.md §3). The extended set feeds the
+        # chunking provenance string, so the first startup on this rule
+        # rebuilds the index once.
+        self._okf = OkfDetector(
+            self._source_dir, settings.okf_mode, granted=settings.okf_write
+        )
+        self._okf.state()
         configured_field_count = len(settings.indexed_frontmatter_fields or [])
-        self._indexed_frontmatter_fields: list[str] = settings.effective_indexed_fields(
-            okf_active=self._okf.state().active
+        self._indexed_frontmatter_fields: list[str] = (
+            settings.effective_indexed_fields()
         )
         extended = self._indexed_frontmatter_fields[configured_field_count:]
         if extended:
@@ -884,7 +888,8 @@ class Vault:
         """Return configured and effective OKF write-layer state.
 
         Args:
-            active: The current OKF detection result.
+            active: Whether the server's own OKF actions are on
+                (:attr:`~markdown_vault_mcp.okf.OkfState.server_actions_active`).
 
         Returns:
             Configured OKF write flag and whether the layer is effective.

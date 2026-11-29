@@ -179,6 +179,67 @@ class TestOkfDetector:
     def test_mode_property(self, tmp_path: Path) -> None:
         assert OkfDetector(tmp_path, mode="on").mode == "on"
 
+    def test_removed_declaration_keeps_read_semantics_on(self, tmp_path: Path) -> None:
+        _write_root_index(tmp_path, '---\nokf_version: "0.3"\n---\n')
+        detector = OkfDetector(tmp_path, mode="auto")
+        assert detector.state().active is True
+        (tmp_path / "index.md").unlink()
+        state = detector.state()
+        assert state.active is True
+        assert state.declared_version is None
+
+    def test_unparseable_root_index_does_not_flap(self, tmp_path: Path) -> None:
+        _write_root_index(tmp_path, '---\nokf_version: "0.3"\n---\n')
+        detector = OkfDetector(tmp_path, mode="auto")
+        assert detector.state().active is True
+        _write_root_index(tmp_path, '---\nokf_version: "0.3\n---\n')
+        assert detector.state().active is True
+
+    def test_latch_is_per_detector(self, tmp_path: Path) -> None:
+        _write_root_index(tmp_path, '---\nokf_version: "0.3"\n---\n')
+        assert OkfDetector(tmp_path, mode="auto").state().active is True
+        (tmp_path / "index.md").unlink()
+        assert OkfDetector(tmp_path, mode="auto").state().active is False
+
+    def test_latch_logs_once(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        _write_root_index(tmp_path, '---\nokf_version: "0.3"\n---\n')
+        detector = OkfDetector(tmp_path, mode="auto")
+        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp.okf"):
+            detector.state()
+            detector.state()
+        latched = [r for r in caplog.records if "okf_declaration_latched" in r.msg]
+        assert len(latched) == 1
+
+    def test_grant_keeps_server_actions_on_without_declaration(
+        self, tmp_path: Path
+    ) -> None:
+        state = OkfDetector(tmp_path, mode="auto", granted=True).state()
+        assert state.server_actions_active is True
+        # Read semantics never depend on the switches.
+        assert state.active is False
+
+    def test_no_grant_and_no_declaration_keeps_server_actions_off(
+        self, tmp_path: Path
+    ) -> None:
+        assert OkfDetector(tmp_path, mode="auto").state().server_actions_active is False
+
+    def test_declaration_turns_server_actions_on(self, tmp_path: Path) -> None:
+        _write_root_index(tmp_path, '---\nokf_version: "0.3"\n---\n')
+        state = OkfDetector(tmp_path, mode="auto").state()
+        assert state.server_actions_active is True
+
+    def test_off_mode_ignores_the_grant(self, tmp_path: Path) -> None:
+        state = OkfDetector(tmp_path, mode="off", granted=True).state()
+        assert state.active is False
+        assert state.server_actions_active is False
+
+    def test_on_mode_is_active_without_declaration(self, tmp_path: Path) -> None:
+        state = OkfDetector(tmp_path, mode="on", granted=True).state()
+        assert state.active is True
+        assert state.server_actions_active is True
+
 
 class TestVaultIntegration:
     def test_okf_stats_none_without_detector(self, tmp_path: Path) -> None:

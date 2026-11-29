@@ -359,16 +359,15 @@ class VaultSettings:
             okf_write=config.content.okf_write,
         )
 
-    def effective_indexed_fields(self, *, okf_active: bool) -> list[str]:
-        """Return the indexed-frontmatter set, OKF-extended when active.
+    def effective_indexed_fields(self) -> list[str]:
+        """Return the indexed-frontmatter set, OKF-extended unless OKF is off.
 
-        When OKF read semantics are active at construction time, the OKF
-        scalar keys (``type`` / ``status`` / ``stale_after``) join the
-        configured set so ``document_tags`` carries them (design okf.md §3).
-
-        Args:
-            okf_active: Whether the vault's OKF detection probe reports
-                active read semantics.
+        Under any ``okf_mode`` but ``"off"``, the OKF scalar keys (``type`` /
+        ``status`` / ``stale_after``) join the configured set so
+        ``document_tags`` carries them (design okf.md §3). Under ``"auto"``
+        they are stored whether or not the vault declares OKF, so a bundle
+        declared mid-run has them at once with no rebuild (#2487); storing a
+        key gives it no OKF semantics, which still follow detection.
 
         Returns:
             The effective field list (possibly empty, never ``None``).
@@ -379,7 +378,7 @@ class VaultSettings:
         from markdown_vault_mcp.okf import OKF_INDEXED_FIELDS
 
         fields = list(self.indexed_frontmatter_fields or [])
-        if okf_active:
+        if self.okf_mode != "off":
             fields.extend(key for key in OKF_INDEXED_FIELDS if key not in fields)
         return fields
 
