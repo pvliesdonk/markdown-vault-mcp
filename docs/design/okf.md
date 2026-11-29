@@ -172,13 +172,14 @@ placement in `config.py`, wizard metadata via field
 |---|---|---|---|
 | `MARKDOWN_VAULT_MCP_OKF_MODE` | `auto` / `off` / `on` | `auto` | `auto`: read semantics + advisory conventions once the vault declares `okf_version` in root `index.md`, kept on until restart (#2487). `off`: never apply OKF semantics (collision escape hatch). `on`: force read semantics even without the marker (bundle the operator cannot edit). |
 | `MARKDOWN_VAULT_MCP_OKF_WRITE` | bool | `false` | Stamp provenance on the server's own writes of a concept (§6), and nothing else (#2380). Runs whatever the root `index.md` declares under `auto` or `on` (#2487), without turning on read semantics; `true` with mode `off` is a config validation error. |
-| `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX` | bool | `false` | The server keeps folder `index.md` listings current after writes, deletes, renames and folder moves (§6.0, #2380). Same mode requirement as `OKF_WRITE`: a grant, active whatever the declaration says, and an error with mode `off`. It is the grant that makes a bundle *managed* in the north star's sense, for OKF-version upgrades (#2423), since navigation regeneration is the maintenance an upgrade rides on; nothing acts on that yet. |
+| `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX` | bool | `false` | The server keeps the folder `index.md` listings `OKF_GENERATED_INDEXES` designates current after writes, deletes, renames and folder moves (§6.0, #2380); it never regenerates or creates any other. Same mode requirement as `OKF_WRITE`: a grant, active whatever the declaration says, and an error with mode `off`. It is the grant that makes a bundle *managed* in the north star's sense, for OKF-version upgrades (#2423), since navigation regeneration is the maintenance an upgrade rides on; nothing acts on that yet. |
+| `MARKDOWN_VAULT_MCP_OKF_GENERATED_INDEXES` | comma-separated folder patterns | unset | The folders whose `index.md` the index grant may regenerate (§6.0, #2380). `.` is the root; patterns match whole segments, `*` within one and `**` across any depth (`**` includes the root). Unset designates nothing, because "granting maintenance designates nothing by itself" (north star). Decided on the folder's resolved path, so a directory symlink does not designate its target under another name. A `..` segment is a config error. It never limits `log.md` upkeep or an explicit `okf_generate_index`. |
 | `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_LOG` | bool | `false` | The server appends to the folder's `log.md` after writes and edits (§6.0, #2380). Same mode requirement. |
 | `MARKDOWN_VAULT_MCP_OKF_VERIFY` | `elicit` / `off` / `trust-auth` | `elicit` | How `okf_verify` attributes a human review (§6). The tool follows the general write policy, not a grant (#2380): it is listed on a writable vault whenever the mode is not `off`. Under mode `off` the setting is ignored and startup logs `okf_verify_inert` at INFO for a non-default value; it is never a startup error. |
 | `MARKDOWN_VAULT_MCP_OKF_RECONCILE` (proposed, #1412) | bool | `false` | The server may repair provenance on notes it did not write (§6.0). Same mode requirement. |
 
-The names `OKF_MAINTAIN_INDEX` and `OKF_MAINTAIN_LOG` are proposals from
-the implementation of #2380 that the account holder may rename; the name of
+The names `OKF_MAINTAIN_INDEX`, `OKF_MAINTAIN_LOG` and
+`OKF_GENERATED_INDEXES` are proposals from the implementation of #2380 that the account holder may rename; the name of
 `OKF_RECONCILE` is still a candidate.
 
 ### Detection
@@ -587,7 +588,10 @@ and each behaviour below names the switch that owns it. Until #2380,
 stamps only, and the maintain question is answered by two grants,
 `OKF_MAINTAIN_INDEX` and `OKF_MAINTAIN_LOG`, because the north star keeps
 navigation and history apart ("They share a reserved-file status, but they
-do not share a regeneration model"). `okf_verify` follows the general write
+do not share a regeneration model"). The index grant regenerates only the
+listings `OKF_GENERATED_INDEXES` designates, which starts empty, as the
+break the account holder took on #2380 set out; the designation never scopes the log. `okf_verify` follows
+the general write
 policy rather than a switch (account holder, 29 November 2026, #2380: "The
 second"). Refusing client writes to maintained paths (#1419), reporting
 (#1432) and `OKF_RECONCILE` are not implemented. Its principles (what the
@@ -623,7 +627,7 @@ them.
 | Question | Switch | Yes | No |
 |---|---|---|---|
 | Does the server stamp what it writes? | `OKF_WRITE` (exists) | `generated` set on own `write`/`edit`/`append`, `verified` kept as history | the note is written as given |
-| Is the server the maintainer of the navigation listings? | `OKF_MAINTAIN_INDEX` (#2380) | regenerates `index.md` after any indexed change to a non-reserved note (#1392; a reserved-file change never triggers its own regeneration, #1414), and refuses client writes to those paths (#1419, not yet implemented) | no automatic listing upkeep |
+| Is the server the maintainer of the navigation listings? | `OKF_MAINTAIN_INDEX` (#2380), for the listings `OKF_GENERATED_INDEXES` designates | regenerates a designated `index.md` after any indexed change to a non-reserved note (#1392; a reserved-file change never triggers its own regeneration, #1414), and refuses client writes to those paths (#1419, not yet implemented) | no automatic listing upkeep |
 | Is the server the maintainer of the history? | `OKF_MAINTAIN_LOG` (#2380) | appends to `log.md` today; curates it per the log design later (#2381) | no automatic log upkeep |
 | May the server repair notes it did not write? | `OKF_RECONCILE` (proposed) | repairs provenance on ingested external changes, per the provenance design (separate, #1420); it may add or correct and never erases history, since earlier events "stay in the file as history" (OKF 0.3 §5.3; north star, #2459) | no automatic repair |
 
@@ -791,7 +795,11 @@ Tool tags following switches: #1412.
   each alone, #2380): on successful writes, append a `log.md` entry
   (newest-first, `## YYYY-MM-DD` section, `**Update**:`-style bullet) under
   the log grant, and refresh the affected folder's `index.md` listing under
-  the index grant. The section heading is
+  the index grant when `OKF_GENERATED_INDEXES` designates it. Automatic
+  generation passes the designation to `generate_index`, which then creates
+  no index in an undesignated subfolder and points only at one that already
+  exists; the climb to the nearest indexed ancestor stops below an
+  undesignated folder. The section heading is
   the server's *local* calendar day, as §9 has it and as a reader of the
   log expects, while the same write's `generated.at` is a UTC instant
   (#1372); around local midnight the two can name different days, which is

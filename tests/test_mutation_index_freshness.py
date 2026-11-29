@@ -273,6 +273,7 @@ def test_okf_refresh_waits_behind_initial_build(
         settings=VaultSettings(
             read_only=False,
             okf_maintain_index=operation == "maintain",
+            okf_generated_indexes=("**",),
             okf_maintain_log=operation == "maintain",
         ),
     )

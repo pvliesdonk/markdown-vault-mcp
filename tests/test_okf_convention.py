@@ -31,7 +31,7 @@ from tests.conftest import wait_for_writer_drain
 from tests.fixtures.git import make_superproject
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
 _FIXED = date(2026, 8, 9)
@@ -53,12 +53,16 @@ class _FakeDetector:
 class _FakeMigrate:
     def __init__(self) -> None:
         self.index_calls: list[str] = []
+        self.predicates: list[Callable[[str], bool] | None] = []
         self.raise_on_index = False
 
-    def generate_index(self, *, folder: str = "") -> None:
+    def generate_index(
+        self, *, folder: str = "", designated: Callable[[str], bool] | None = None
+    ) -> None:
         if self.raise_on_index:
             raise RuntimeError("boom")
         self.index_calls.append(folder)
+        self.predicates.append(designated)
 
 
 class _FakeDoc:
@@ -109,6 +113,7 @@ def _maintainer(
         okf_migrate=migrate,  # type: ignore[arg-type]
         detector=_FakeDetector(active),  # type: ignore[arg-type]
         maintain_index=True,
+        generated_indexes=("**",),
         maintain_log=True,
         sync_index=lambda: None,
         today=lambda: _FIXED,
@@ -128,6 +133,8 @@ class TestMaintainerGuards:
             )
         ]
         assert migrate.index_calls == ["guides"]
+        # Automatic generation is limited to the designation (#2380).
+        assert migrate.predicates == [m.is_designated]
 
     def test_edit_uses_edited_verb(self) -> None:
         m, doc, _ = _maintainer()
@@ -287,6 +294,7 @@ def _build_vault(
             okf_mode=okf_mode,
             okf_write=okf_write,
             okf_maintain_index=upkeep,
+            okf_generated_indexes=("**",),
             okf_maintain_log=upkeep,
             required_frontmatter=required_frontmatter,
         ),
@@ -385,6 +393,7 @@ class TestConventionMaintenanceIntegration:
                 okf_mode="on",
                 okf_write=True,
                 okf_maintain_index=True,
+                okf_generated_indexes=("**",),
                 okf_maintain_log=True,
             ),
         )
@@ -681,6 +690,7 @@ class TestRefreshIndexesGuards:
             okf_migrate=migrate,  # type: ignore[arg-type]
             detector=_FakeDetector(active),  # type: ignore[arg-type]
             maintain_index=True,
+            generated_indexes=("**",),
             maintain_log=True,
         )
         return maintainer, migrate
@@ -702,6 +712,7 @@ class TestRefreshIndexesGuards:
             okf_migrate=migrate,  # type: ignore[arg-type]
             detector=_FakeDetector(True),  # type: ignore[arg-type]
             maintain_index=True,
+            generated_indexes=("**",),
             maintain_log=True,
         )
         maintainer.refresh_indexes(["a", "b"], trigger_paths=["a/x.md"])
@@ -767,6 +778,7 @@ class TestMaintainerFolderWalks:
                 okf_migrate=_FakeMigrate(),  # type: ignore[arg-type]
                 detector=_FakeDetector(True),  # type: ignore[arg-type]
                 maintain_index=True,
+                generated_indexes=("**",),
                 maintain_log=True,
                 source_dir=source,
             )
@@ -780,6 +792,7 @@ class TestMaintainerFolderWalks:
             okf_migrate=_FakeMigrate(),  # type: ignore[arg-type]
             detector=_FakeDetector(True),  # type: ignore[arg-type]
             maintain_index=True,
+            generated_indexes=("**",),
             maintain_log=True,
             source_dir=source_dir,
         )
@@ -836,6 +849,7 @@ class TestIndexRefreshEdgeCases:
                 read_only=False,
                 okf_mode="on",
                 okf_maintain_index=True,
+                okf_generated_indexes=("**",),
                 okf_maintain_log=True,
             ),
         )

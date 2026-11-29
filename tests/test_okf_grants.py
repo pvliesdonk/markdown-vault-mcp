@@ -44,9 +44,16 @@ def root(request: pytest.FixtureRequest, tmp_path: Path) -> Path:
 
 
 def _vault(root: Path, **grants: bool) -> Vault:
+    # Every folder is designated, so a listing appears only where the
+    # index grant is on: the designation itself grants nothing.
     vault = Vault(
         source_dir=root,
-        settings=VaultSettings(read_only=False, okf_mode="auto", **grants),
+        settings=VaultSettings(
+            read_only=False,
+            okf_mode="auto",
+            okf_generated_indexes=("**",),
+            **grants,
+        ),
     )
     vault.index.build_index()
     return vault
@@ -322,18 +329,22 @@ class TestGrantsInertOnReadOnly:
 
 class TestGuidance:
     @staticmethod
-    def _okf_sentence(**grants: bool) -> str:
+    def _okf_sentence(**grants: object) -> str:
         from markdown_vault_mcp._instructions import GuidanceConfig, _domain_snippets
 
         snippets = _domain_snippets(
-            GuidanceConfig(read_only=False, okf_mode="auto", **grants)
+            GuidanceConfig(read_only=False, okf_mode="auto", **grants)  # type: ignore[arg-type]
         )
         (sentence,) = [s.text for s in snippets if "OKF bundle" in s.text]
         return sentence
 
     def test_both_upkeep_grants_leave_reserved_files_to_server(self) -> None:
-        text = self._okf_sentence(okf_maintain_index=True, okf_maintain_log=True)
-        assert "Leave 'log.md'/'index.md' to the server." in text
+        text = self._okf_sentence(
+            okf_maintain_index=True,
+            okf_maintain_log=True,
+            okf_generated_indexes=("**",),
+        )
+        assert "Leave 'log.md', and 'index.md' in folders matching '**', to" in text
 
     def test_no_upkeep_grant_asks_the_agent(self) -> None:
         text = self._okf_sentence()
@@ -344,5 +355,8 @@ class TestGuidance:
         assert "Leave 'log.md' to the server; for edits, update 'index.md'." in text
 
     def test_index_only(self) -> None:
-        text = self._okf_sentence(okf_maintain_index=True)
-        assert "Leave 'index.md' to the server; for edits, update 'log.md'." in text
+        text = self._okf_sentence(okf_maintain_index=True, okf_generated_indexes=(".",))
+        assert (
+            "Leave 'index.md' in folders matching '.' to the server; for "
+            "edits, update 'log.md' and any other 'index.md'."
+        ) in text

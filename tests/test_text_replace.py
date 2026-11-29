@@ -776,6 +776,7 @@ class TestOkf:
             okf_mode="on",
             okf_write=True,
             okf_maintain_index=True,
+            okf_generated_indexes=("**",),
             okf_maintain_log=True,
         )
         try:

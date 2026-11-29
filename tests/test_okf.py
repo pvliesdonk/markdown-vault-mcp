@@ -793,9 +793,10 @@ class TestOkfInstructions:
             okf_mode="on",
             okf_maintain_index=True,
             okf_maintain_log=True,
+            okf_generated_indexes=("**",),
         )
         assert "update 'log.md'/'index.md'" not in text
-        assert "Leave 'log.md'/'index.md' to the server" in text
+        assert "and 'index.md' in folders matching '**', to the server" in text
 
     def test_unmaintained_vault_still_asks_the_agent_to_update_navigation(
         self,

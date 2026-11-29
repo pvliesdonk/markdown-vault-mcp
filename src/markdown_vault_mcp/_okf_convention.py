@@ -27,11 +27,13 @@ import logging
 import os
 from contextlib import nullcontext
 from datetime import date
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from markdown_vault_mcp._commit_scope import auxiliary_commit_writes
 from markdown_vault_mcp._okf_write import current_okf_intent, okf_write_suppressed
+from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.okf import (
     OKF_LOG_TITLE,
     ReservedFrontmatterPolicy,
@@ -40,7 +42,7 @@ from markdown_vault_mcp.okf import (
     is_okf_reserved_file,
 )
 from markdown_vault_mcp.scanner import strip_frontmatter_block
-from markdown_vault_mcp.utils import folder_of
+from markdown_vault_mcp.utils import folder_of, normalize_folder, resolve_inside
 from markdown_vault_mcp.utils.fs import is_regular_file
 
 if TYPE_CHECKING:
@@ -58,6 +60,53 @@ logger = logging.getLogger(__name__)
 _OPERATION_VERB: dict[str, str] = {"write": "wrote", "edit": "edited"}
 
 
+def folder_is_designated(folder: str, patterns: tuple[str, ...]) -> bool:
+    """Return whether a folder matches the operator's designation patterns.
+
+    Patterns match whole path segments: ``*`` and ``?`` stay inside one
+    segment and only ``**`` crosses separators, so ``a/**`` does not
+    designate ``a`` itself. The empty folder is the vault root, matched by
+    ``.`` (or ``/``, ``./``) and by ``**``. Leading ``./`` or ``/`` and a
+    trailing ``/`` in a pattern are ignored. Matching is case-sensitive.
+    Contributed by salmonumbrella in #2210.
+
+    Args:
+        folder: Vault-relative folder, or an empty string for the root.
+        patterns: The designation patterns (``OKF_GENERATED_INDEXES``).
+
+    Returns:
+        Whether any pattern matches the folder.
+    """
+
+    def matches(parts: tuple[str, ...], glob: tuple[str, ...]) -> bool:
+        if not glob:
+            return not parts
+        if glob[0] == "**":
+            if not glob[1:]:
+                return bool(parts)
+            return matches(parts, glob[1:]) or (
+                bool(parts) and matches(parts[1:], glob)
+            )
+        return (
+            bool(parts)
+            and fnmatchcase(parts[0], glob[0])
+            and matches(parts[1:], glob[1:])
+        )
+
+    for pattern in patterns:
+        glob = tuple(
+            part
+            for part in (normalize_folder(pattern) or "").split("/")
+            if part and part != "."
+        )
+        if not folder:
+            if not glob or glob == ("**",):
+                return True
+        elif matches(tuple(folder.split("/")), glob):
+            return True
+    return False
+
+
 class ConventionMaintainer:
     """Keep a written note's folder ``log.md`` / ``index.md`` current (#964)."""
 
@@ -69,6 +118,7 @@ class ConventionMaintainer:
         detector: OkfDetector,
         maintain_index: bool = False,
         maintain_log: bool = False,
+        generated_indexes: tuple[str, ...] = (),
         sync_index: Callable[[], object] | None = None,
         write_lock: AbstractContextManager[object] | None = None,
         today: Callable[[], date] = date.today,
@@ -88,6 +138,10 @@ class ConventionMaintainer:
                 ``index.md`` listings. Off by default.
             maintain_log: The ``OKF_MAINTAIN_LOG`` grant: append to
                 ``log.md``. Off by default.
+            generated_indexes: The ``OKF_GENERATED_INDEXES`` patterns: the
+                folders whose ``index.md`` the index grant may regenerate.
+                Empty (the default) designates nothing, so no listing is
+                regenerated; it never limits the log.
             sync_index: Optional preflight hook for existing integrations.
                 Its return value is ignored. Vault leaves it unset because
                 ``generate_index`` owns the required index refresh (#1464).
@@ -112,6 +166,7 @@ class ConventionMaintainer:
         self._detector = detector
         self._maintain_index = maintain_index
         self._maintain_log = maintain_log
+        self._generated_indexes = generated_indexes
         self._sync_index = sync_index
         self._write_lock: AbstractContextManager[object] = (
             write_lock if write_lock is not None else nullcontext()
@@ -124,14 +179,16 @@ class ConventionMaintainer:
         """Refresh the written note's folder ``log.md`` and its listing.
 
         The listing refreshed is the folder's ``index.md``, or, when the
-        folder has none, the nearest indexed ancestor's, which creates an
-        ``index.md`` at each missing level down to the note (#1647).
+        folder has none, the nearest indexed designated ancestor's, which
+        creates an ``index.md`` at each missing designated level down to the
+        note (#1647, #2380).
 
         A no-op unless *operation* is a content write (``write`` / ``edit``)
         while the server's own OKF actions are on, and never for a write whose
         target is itself a reserved file (that would recurse and is not a
-        maintenance trigger). The log is appended only under the log grant and
-        the listing refreshed only under the index grant (#2380).
+        maintenance trigger). The log is appended only under the log grant, in
+        any folder, and the listing refreshed only under the index grant and
+        only when the operator designates it as generated (#2380).
         Never raises — each secondary write is isolated so one failure neither
         blocks the other nor rolls back the primary write.
 
@@ -160,9 +217,12 @@ class ConventionMaintainer:
                 self._append_log(folder, path, operation)
             if self._maintain_index:
                 # A note in a folder without an index is listed from the
-                # nearest indexed level, which indexes every missing level
-                # below (#1647).
-                self._refresh_index(self.indexed_anchor(folder))
+                # nearest indexed level, which indexes every missing
+                # designated level below (#1647); an undesignated anchor's
+                # listing is left as it is (#2380).
+                anchor = self.indexed_anchor(folder)
+                if self.is_designated(anchor):
+                    self._refresh_index(anchor)
 
     def refresh_indexes(
         self,
@@ -176,7 +236,8 @@ class ConventionMaintainer:
         A folder in *folders* is refreshed only if it already has an
         ``index.md``: the change can only have made that listing stale. A
         folder in *create* is refreshed regardless, as a folder a note was
-        written into is (#1609). Nothing without the index grant (#2380). The
+        written into is (#1609). Only designated folders are refreshed, and
+        nothing without the index grant (#2380). The
         same guards as :meth:`maintain` apply: nothing while the server's OKF
         actions are off or under a suppressed
         intent, and nothing when every *trigger_paths* entry is a reserved
@@ -189,13 +250,14 @@ class ConventionMaintainer:
             folders: Folders whose existing listing may be stale.
             trigger_paths: The vault-relative paths the change touched.
             create: Folders a note arrived in, refreshed even without an
-                ``index.md`` yet.
+                ``index.md`` yet when designated.
         """
         if not self._maintain_index or not self._maintains_after(trigger_paths):
             return
-        wanted = [f for f in folders if self._has_index(f)]
+        wanted = [f for f in folders if self.is_designated(f) and self._has_index(f)]
+        made = [f for f in create if self.is_designated(f)]
         with okf_write_suppressed(), auxiliary_commit_writes():
-            for folder in dict.fromkeys([*wanted, *create]):
+            for folder in dict.fromkeys([*wanted, *made]):
                 # A folder outside the bundle keeps no server listing (#2451).
                 if is_bundle_member_path(folder):
                     self._refresh_index(folder)
@@ -235,22 +297,64 @@ class ConventionMaintainer:
                 )
         return found
 
-    def indexed_anchor(self, folder: str) -> str:
-        """Return the nearest folder at or above *folder* with an ``index.md``.
+    def is_designated(self, folder: str) -> bool:
+        """Whether the operator designates *folder*'s ``index.md`` as generated.
 
-        Regenerating that listing reaches *folder*: ``generate_index`` creates
-        each missing subfolder index below it (#1647), so a note or folder
-        arriving under unindexed levels is listed at every level (#1609).
+        Decided on the folder's resolved vault-relative path, so a directory
+        symlink cannot reach an undesignated listing under a designated
+        spelling (the canonical-path guard of #2210, by salmonumbrella). A
+        folder that cannot be resolved inside the vault is not designated, so
+        its listing is preserved.
 
         Args:
             folder: Vault-relative folder (``""`` for the vault root).
 
         Returns:
-            The anchor folder, or ``""`` when no level has an index.
+            Whether a ``OKF_GENERATED_INDEXES`` pattern matches it.
+        """
+        if not self._generated_indexes:
+            return False
+        canonical = self._canonical_folder(folder)
+        if canonical is None:
+            return False
+        return folder_is_designated(canonical, self._generated_indexes)
+
+    def _canonical_folder(self, folder: str) -> str | None:
+        """Return *folder*'s resolved vault-relative path, or ``None``."""
+        if self._source_dir is None:
+            return folder
+        try:
+            resolved = resolve_inside(folder or ".", self._source_dir)
+            rel = resolved.relative_to(self._source_dir.resolve())
+        except (InvalidRequestError, OSError, RuntimeError, ValueError):
+            # RuntimeError: a symlink loop on Python before 3.13.
+            return None
+        return "" if rel == Path() else rel.as_posix()
+
+    def indexed_anchor(self, folder: str) -> str:
+        """Return the nearest folder at or above *folder* with an ``index.md``.
+
+        Regenerating that listing reaches *folder*: ``generate_index`` creates
+        each missing designated subfolder index below it (#1647), so a note or
+        folder arriving under unindexed levels is listed at every designated
+        level (#1609). The climb stops below an undesignated parent (#2380),
+        so the anchor may itself be undesignated; callers then leave it alone.
+
+        Args:
+            folder: Vault-relative folder (``""`` for the vault root).
+
+        Returns:
+            The anchor folder, or ``""`` when every level up to the root has
+            no index and is designated.
         """
         current = folder
         while current != "" and not self._has_index(current):
-            current = folder_of(current)
+            parent = folder_of(current)
+            if not self.is_designated(parent):
+                # The climb never passes through a listing the operator did
+                # not designate, since regenerating it is not allowed (#2380).
+                break
+            current = parent
         return current
 
     def _maintains_after(self, trigger_paths: Iterable[str]) -> bool:
@@ -352,7 +456,9 @@ class ConventionMaintainer:
         try:
             if self._sync_index is not None:
                 self._sync_index()
-            self._okf_migrate.generate_index(folder=folder)
+            self._okf_migrate.generate_index(
+                folder=folder, designated=self.is_designated
+            )
         except Exception:
             logger.warning(
                 "okf_convention_index_failed path=%s", index_path, exc_info=True

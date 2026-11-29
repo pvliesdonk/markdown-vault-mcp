@@ -169,7 +169,9 @@ class OkfMigrationManager:
             notes_scanned=scanned,
         )
 
-    def generate_index(self, *, folder: str = "") -> OkfIndexResult:
+    def generate_index(
+        self, *, folder: str = "", designated: Callable[[str], bool] | None = None
+    ) -> OkfIndexResult:
         """Generate a reserved ``index.md`` listing for *folder* from the TOC.
 
         Progressive disclosure (OKF spec): the listing carries only the
@@ -177,8 +179,9 @@ class OkfMigrationManager:
         subfolder's own ``index.md`` — it does not flatten the whole
         subtree, so each level defers depth to the level below. A subfolder
         without an ``index.md`` gets one generated the same way, down to the
-        deepest level, so no pointer names a missing file (#1647); an
-        existing subfolder index is pointed at and left as it is. Existing
+        deepest level, so no pointer names a missing file (#1647), unless
+        *designated* leaves that subfolder out (#2380); an existing
+        subfolder index is pointed at and left as it is. Existing
         frontmatter is preserved (the root ``index.md``'s ``okf_version``
         declaration must survive regeneration), and any field the vault
         requires but the file lacks is seeded, so a freshly generated index
@@ -193,6 +196,12 @@ class OkfMigrationManager:
                 :func:`~markdown_vault_mcp.utils.normalize_folder`, so the
                 path arithmetic below is never handed a spelling with
                 surrounding slashes.
+            designated: Restricts the subfolders this call descends into to
+                the operator's designation (#2380): a subfolder it does not
+                designate gets no generated index, and a pointer only when it
+                already has its own ``index.md``, which is left as it is.
+                ``None``, for an explicit migration call, restricts nothing.
+                Contributed by salmonumbrella in #2210.
 
         Returns:
             An :class:`~markdown_vault_mcp.okf.OkfIndexResult`.
@@ -247,6 +256,12 @@ class OkfMigrationManager:
             if not self._doc_mgr.in_submodule(prefix + sub)
             or self._has_index(prefix + sub)
         }
+        if designated is not None:
+            subfolders = {
+                sub
+                for sub in subfolders
+                if designated(prefix + sub) or self._has_index(prefix + sub)
+            }
         # Immediate notes first, then a pointer into each subfolder's index.
         entries = note_entries + [
             (f"{sub}/", f"/{prefix}{sub}/index.md", None) for sub in sorted(subfolders)
@@ -260,7 +275,7 @@ class OkfMigrationManager:
                 # No index can be made there, so no pointer may lead to one.
                 entries.remove((f"{sub}/", f"/{prefix}{sub}/index.md", None))
                 continue
-            child = self.generate_index(folder=f"{prefix}{sub}")
+            child = self.generate_index(folder=f"{prefix}{sub}", designated=designated)
             created += [child.path, *child.created]
 
         index_path = f"{folder}/index.md" if folder else "index.md"

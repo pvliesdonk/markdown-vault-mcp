@@ -2153,7 +2153,8 @@ the spec itself says, dated and sourced, in
   keeps the server's own actions on whatever the declaration says without
   turning read semantics on (#2487; okf.md Detection). Each action is
   gated on its own grant: `OKF_WRITE` stamps, `OKF_MAINTAIN_INDEX` keeps
-  folder listings current, `OKF_MAINTAIN_LOG` keeps `log.md`, and none
+  current the folder listings `OKF_GENERATED_INDEXES` designates (none by
+  default), `OKF_MAINTAIN_LOG` keeps `log.md` in every folder, and none
   implies another (#2380; okf.md §6.0). Unknown declared
   versions log a `WARNING` once and are treated as detected (the spec's
   permissive-consumer rule, applied to the marker itself). Configured via

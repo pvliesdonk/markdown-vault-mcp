@@ -34,6 +34,7 @@ def _vault(root: Path, *, granted: bool) -> Vault:
             okf_mode="auto",
             okf_write=granted,
             okf_maintain_index=granted,
+            okf_generated_indexes=("**",),
             okf_maintain_log=granted,
         ),
     )

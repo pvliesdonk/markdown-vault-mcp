@@ -269,7 +269,10 @@ def test_failed_build_keeps_primary_okf_write_and_existing_listing(
     col = Vault(
         source_dir=tmp_path,
         settings=VaultSettings(
-            read_only=False, okf_maintain_index=True, okf_maintain_log=True
+            read_only=False,
+            okf_maintain_index=True,
+            okf_generated_indexes=("**",),
+            okf_maintain_log=True,
         ),
     )
 

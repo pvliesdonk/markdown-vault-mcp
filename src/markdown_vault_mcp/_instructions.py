@@ -81,6 +81,9 @@ class GuidanceConfig:
             current, which decides whether the agent is asked to.
         okf_maintain_log: Whether the server keeps ``log.md`` current, which
             decides whether the agent is asked to.
+        okf_generated_indexes: The folder patterns whose ``index.md`` the
+            server regenerates under ``okf_maintain_index``; empty means it
+            regenerates none.
         boot_reindex: Whether startup reconciles changes made while no
             server ran; when it does not, the agent is told to reindex.
     """
@@ -91,6 +94,7 @@ class GuidanceConfig:
     okf_mode: str = "off"
     okf_maintain_index: bool = False
     okf_maintain_log: bool = False
+    okf_generated_indexes: tuple[str, ...] = ()
     boot_reindex: bool = True
 
 
@@ -100,7 +104,8 @@ def _okf_upkeep_sentence(config: GuidanceConfig) -> str:
     Who keeps a reserved file current decides what to tell the agent: a file
     the server maintains is regenerated, so asking the agent to edit it
     invites work the next write silently replaces (#1431). Each file follows
-    its own upkeep grant (#2380).
+    its own upkeep grant (#2380), and the server regenerates only the
+    listings the operator designates, so the sentence names those folders.
 
     Args:
         config: The configuration the guidance branches on.
@@ -108,13 +113,21 @@ def _okf_upkeep_sentence(config: GuidanceConfig) -> str:
     Returns:
         One sentence naming who updates ``log.md`` and ``index.md``.
     """
-    if config.okf_maintain_log and config.okf_maintain_index:
-        return "Leave 'log.md'/'index.md' to the server."
-    if config.okf_maintain_log:
-        return "Leave 'log.md' to the server; for edits, update 'index.md'."
-    if config.okf_maintain_index:
-        return "Leave 'index.md' to the server; for edits, update 'log.md'."
-    return "For edits, update 'log.md'/'index.md'."
+    log = config.okf_maintain_log
+    if not (config.okf_maintain_index and config.okf_generated_indexes):
+        if log:
+            return "Leave 'log.md' to the server; for edits, update 'index.md'."
+        return "For edits, update 'log.md'/'index.md'."
+    folders = ", ".join(f"'{pattern}'" for pattern in config.okf_generated_indexes)
+    if log:
+        return (
+            f"Leave 'log.md', and 'index.md' in folders matching {folders}, to "
+            "the server; for edits, update any other 'index.md'."
+        )
+    return (
+        f"Leave 'index.md' in folders matching {folders} to the server; for "
+        "edits, update 'log.md' and any other 'index.md'."
+    )
 
 
 def _domain_snippets(config: GuidanceConfig) -> list[Snippet]:

@@ -474,11 +474,12 @@ class ProjectConfig:
         metadata={
             "help": (
                 "OKF (Open Knowledge Format) index upkeep. When true, the "
-                "server keeps folder index.md listings current after the "
-                "writes, deletes, renames and folder moves made through it, "
-                "whatever the root index.md declares. Regenerating the root "
-                "index.md keeps its frontmatter, the OKF version declaration "
-                "included. "
+                "server keeps the folder index.md listings that "
+                "OKF_GENERATED_INDEXES designates current after the writes, "
+                "deletes, renames and folder moves made through it, whatever "
+                "the root index.md declares; it leaves every other index.md "
+                "as it is. Regenerating the root index.md keeps its "
+                "frontmatter, the OKF version declaration included. "
                 "Requires OKF_MODE to be auto or on (a true value with "
                 "OKF_MODE=off is a config error). Off by default."
             ),
@@ -493,8 +494,29 @@ class ProjectConfig:
                 "OKF (Open Knowledge Format) log upkeep. When true, the server "
                 "appends a dated entry to a folder's log.md after each write "
                 "or edit made through it to a note in that folder, whatever "
-                "the root index.md declares. Requires OKF_MODE to be auto or on (a true value "
-                "with OKF_MODE=off is a config error). Off by default."
+                "the root index.md declares, in every folder: "
+                "OKF_GENERATED_INDEXES does not limit it. Requires OKF_MODE "
+                "to be auto or on (a true value with OKF_MODE=off is a "
+                "config error). Off by default."
+            ),
+            "tags": ("content",),
+            "wizard": {"group": "Content"},
+        },
+    )
+    okf_generated_indexes: Sequence[str] | None = field(
+        default=None,
+        metadata={
+            "help": (
+                "Comma-separated vault-relative folders whose index.md "
+                "OKF_MAINTAIN_INDEX may regenerate as generated output; "
+                "every other index.md is left as it is. Use . for the vault "
+                "root; * matches one folder name and ** any depth, so "
+                ".,* designates the root and its top-level folders, and "
+                ".,** every folder. A pattern matches whole folder names, so "
+                "docs designates docs but not docs/a. Without a value nothing "
+                "is designated, and OKF_MAINTAIN_INDEX alone regenerates no "
+                "listing. It does not limit an explicit call to the OKF index "
+                "generation tool."
             ),
             "tags": ("content",),
             "wizard": {"group": "Content"},
@@ -1299,6 +1321,7 @@ class ProjectConfig:
             okf_write=self.okf_write,
             okf_maintain_index=self.okf_maintain_index,
             okf_maintain_log=self.okf_maintain_log,
+            okf_generated_indexes=self.okf_generated_indexes,
             okf_verify=self.okf_verify,
             service_subjects=self.service_subjects,
         )
@@ -1535,6 +1558,7 @@ class ProjectConfig:
             okf_maintain_log=to_bool(
                 env(_ENV_PREFIX, "OKF_MAINTAIN_LOG"), default=False
             ),
+            okf_generated_indexes=opt_list(env(_ENV_PREFIX, "OKF_GENERATED_INDEXES")),
             okf_verify=(env(_ENV_PREFIX, "OKF_VERIFY", "elicit") or "elicit")
             .strip()
             .lower(),

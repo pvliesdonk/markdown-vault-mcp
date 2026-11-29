@@ -112,7 +112,7 @@ src/markdown_vault_mcp/
   citations.py         -- literal footnote/source joins and indexed citation edges (#1446)
   okf.py               -- OKF detection probe + pure read-side annotations: type/status/staleness/trust (#961)
   okf_bundle.py        -- OKF bundle-zip export from live vault state, served via an okf-bundle download ref (#963)
-  _okf_convention.py   -- OKF reserved-file upkeep after writes, each under its own grant: log.md bullet (OKF_MAINTAIN_LOG) + index.md refresh (OKF_MAINTAIN_INDEX) (#964, #2380); index.md refresh after delete/rename/move_folder (#1609), from the nearest indexed ancestor (#1647)
+  _okf_convention.py   -- OKF reserved-file upkeep after writes, each under its own grant: log.md bullet (OKF_MAINTAIN_LOG) + index.md refresh of designated listings (OKF_MAINTAIN_INDEX, OKF_GENERATED_INDEXES) (#964, #2380); index.md refresh after delete/rename/move_folder (#1609), from the nearest indexed ancestor (#1647)
   _frontmatter_splice.py -- rewrite single top-level frontmatter keys in place, verified by re-reading, for the OKF stamp and okf_verify (#2419)
   _trivial_edit.py     -- whether a write is a trivial edit that keeps generated.at: equal frontmatter apart from server keys and an equal CommonMark token stream (#2418)
   _yaml12.py           -- YAML 1.2 core-schema frontmatter loader, 1.1/1.2-safe dumper and the python-frontmatter handler every read and write uses (#2415)
