@@ -113,15 +113,16 @@ async def test_empty_folder_says_it_holds_no_templates(vault: Path) -> None:
     assert "list_documents" not in text
 
 
-async def test_missing_folder_keeps_the_list_documents_step(vault: Path) -> None:
+async def test_missing_folder_asks_for_the_template_name(vault: Path) -> None:
     assert not (vault / "_templates").exists()
 
     text = await _prompt_text()
 
-    assert "list_documents(folder=<templates folder>)" in text
+    assert "ask the user for the name of the template" in text
+    assert "list_documents" not in text
 
 
-async def test_folder_escaping_the_vault_keeps_the_list_documents_step(
+async def test_folder_escaping_the_vault_asks_for_the_template_name(
     vault: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _write(tmp_path / "elsewhere" / "meeting.md")
@@ -130,7 +131,8 @@ async def test_folder_escaping_the_vault_keeps_the_list_documents_step(
 
     text = await _prompt_text()
 
-    assert "list_documents(folder=<templates folder>)" in text
+    assert "ask the user for the name of the template" in text
+    assert "list_documents" not in text
     assert "meeting.md" not in text
 
 
@@ -155,7 +157,7 @@ async def test_skips_names_that_break_the_code_span(vault: Path) -> None:
 @pytest.mark.skipif(
     not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root reads anything"
 )
-async def test_unreadable_folder_keeps_the_list_documents_step(vault: Path) -> None:
+async def test_unreadable_folder_asks_for_the_template_name(vault: Path) -> None:
     locked = vault / "_templates" / "locked"
     _write(locked / "meeting.md")
     locked.chmod(0)
@@ -164,7 +166,8 @@ async def test_unreadable_folder_keeps_the_list_documents_step(vault: Path) -> N
     finally:
         locked.chmod(0o755)
 
-    assert "list_documents(folder=<templates folder>)" in text
+    assert "ask the user for the name of the template" in text
+    assert "list_documents" not in text
 
 
 async def test_symlink_loop_does_not_break_the_prompt(vault: Path) -> None:
@@ -212,8 +215,8 @@ async def test_folder_outside_the_vault_warns_once_without_traceback(
     first = await _prompt_text()
     second = await _prompt_text()
 
-    assert "list_documents(folder=<templates folder>)" in first
-    assert "list_documents(folder=<templates folder>)" in second
+    assert "ask the user for the name of the template" in first
+    assert "ask the user for the name of the template" in second
     [record] = _listing_warnings(caplog)
     assert record.levelno == logging.WARNING
     assert record.args == ("../elsewhere", "outside_vault")

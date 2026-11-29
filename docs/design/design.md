@@ -7024,7 +7024,8 @@ admits and so returned nothing for an excluded templates folder.
   with a backtick or a control character.
 - **When it falls back.** With no vault root, a missing folder, a folder that
   resolves outside the vault, or a directory that cannot be listed, the prompt
-  keeps the ``list_documents`` step. The last two are the operator's to fix
+  has the model ask the user for the template's name: templates are vault
+  metadata, so ``list_documents`` lists none (#1442). The last two are the operator's to fix
   and recur on every render, so each logs ``template_listing_failed`` at
   WARNING once per process per folder and reason (``reason=outside_vault`` or
   ``reason=unreadable``), with no traceback.
