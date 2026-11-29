@@ -11,9 +11,12 @@ Part of the ``vault.py`` facade decomposition (#576); reached via the
 from __future__ import annotations
 
 import dataclasses
+import logging
 from typing import TYPE_CHECKING, TypeVar
 
+from markdown_vault_mcp._okf_convention import listing_move_refusal, listing_refusal
 from markdown_vault_mcp._path_policy import PathPolicy
+from markdown_vault_mcp.exceptions import ReadOnlyError
 from markdown_vault_mcp.managers.text_replace import TextReplacer
 from markdown_vault_mcp.okf import is_okf_reserved_file
 from markdown_vault_mcp.utils import folder_of, is_note
@@ -50,6 +53,14 @@ if TYPE_CHECKING:
 
 _R = TypeVar("_R", "WriteResult", "EditResult")
 
+logger = logging.getLogger(__name__)
+
+#: Why replace_text leaves a generated listing alone (#1419).
+_REASON_GENERATED_LISTING = (
+    "the index.md listing this server generates for its folder; change the "
+    "notes there instead and the server regenerates it"
+)
+
 
 class WriterFacet:
     """Document-mutation operations, backed by :class:`DocumentManager`.
@@ -57,7 +68,10 @@ class WriterFacet:
     Every path argument is admitted through the vault's ``PathPolicy``
     first (#2605): one with a ``..`` segment raises
     :exc:`InvalidRequestError`, and the canonical spelling the policy returns
-    is the path used from then on.
+    is the path used from then on. A client change to an ``index.md`` the
+    server generates is then refused (#1419, :meth:`refuse_generated_listing`);
+    the ``okf_*`` migration methods and the server's own upkeep write through
+    the document manager and are not.
     """
 
     def __init__(
@@ -80,7 +94,9 @@ class WriterFacet:
                 (#964); ``None`` (the default, and whenever neither
                 ``OKF_MAINTAIN_INDEX`` nor ``OKF_MAINTAIN_LOG`` is on, #2380)
                 disables ``log.md`` / ``index.md`` upkeep on ``write`` /
-                ``edit`` and on each note :meth:`apply_replace` writes.
+                ``edit`` and on each note :meth:`apply_replace` writes. It
+                also decides which listings refuse client changes (#1419);
+                ``None`` refuses none.
             previous_revision: Resolves the revision holding a note's current
                 content, for the overwrite breadcrumb (#1137).  ``None`` (the
                 default, and on a vault without git) omits the breadcrumb.
@@ -103,7 +119,51 @@ class WriterFacet:
         self._convention_maintainer = convention_maintainer
         self._previous_revision = previous_revision
         self._link_reporter = link_reporter
-        self._replacer = TextReplacer(doc_mgr, after_write=self._after_edit)
+        self._replacer = TextReplacer(
+            doc_mgr, after_write=self._after_edit, refusal=self._replace_refusal
+        )
+
+    def refuse_generated_listing(self, path: str, argument: str = "path") -> None:
+        """Refuse a client change to an ``index.md`` the server generates (#1419).
+
+        OKF north star, principle 3: "A client write to a reserved file is
+        refused only while the server maintains it". The server maintains a
+        listing while index upkeep is granted, its own OKF actions are on, the
+        vault is writable and the operator designates the listing's resolved
+        folder. A read-only vault is left to refuse the write itself.
+
+        Args:
+            path: A path already admitted by the vault's ``PathPolicy``.
+            argument: The parameter that named it, for the error text.
+
+        Raises:
+            InvalidRequestError: If *path* resolves to such a listing.
+        """
+        maintainer = self._convention_maintainer
+        if maintainer is None:
+            return
+        folder = maintainer.generated_listing_folder(path)
+        if folder is None:
+            return
+        try:
+            self._doc_mgr.ensure_writable()
+        except ReadOnlyError:
+            return
+        logger.info("okf_generated_listing_refused path=%s folder=%s", path, folder)
+        raise listing_refusal(argument, path, folder)
+
+    def _admit(self, path: str, argument: str = "path") -> str:
+        """Admit a client path for a change and refuse a generated listing."""
+        path = self._paths.admit_write(path)
+        self.refuse_generated_listing(path, argument)
+        return path
+
+    def _replace_refusal(self, path: str) -> str | None:
+        """Why replace_text must not write *path*, or ``None`` (#1419)."""
+        maintainer = self._convention_maintainer
+        if maintainer is None or maintainer.generated_listing_folder(path) is None:
+            return None
+        return _REASON_GENERATED_LISTING
 
     def _after_edit(self, path: str) -> None:
         """Run the upkeep :meth:`edit` runs after writing *path*."""
@@ -301,10 +361,11 @@ class WriterFacet:
                 for a file that does not yet exist.
             DocumentExistsError: If write protection is enabled and *path*
                 already exists while no *if_match* is supplied.
-            InvalidRequestError: If *path* has a ``..`` segment or escapes the
-                source directory.
+            InvalidRequestError: If *path* has a ``..`` segment, escapes the
+                source directory or names an ``index.md`` the server
+                generates (#1419).
         """
-        path = self._paths.admit_write(path)
+        path = self._admit(path)
 
         # Read before writing: the auto-commit is asynchronous, so afterwards
         # the note's newest commit may already be this write's own.  Both steps
@@ -386,10 +447,11 @@ class WriterFacet:
             ConcurrentModificationError: If *if_match* is provided and does
                 not match.
             DocumentNotFoundError: If the file does not exist.
-            InvalidRequestError: If *path* has a ``..`` segment or escapes the
-                source directory.
+            InvalidRequestError: If *path* has a ``..`` segment, escapes the
+                source directory or names an ``index.md`` the server
+                generates (#1419).
         """
-        path = self._paths.admit_write(path)
+        path = self._admit(path)
         result = self._with_link_report(
             path,
             report_unresolved_links,
@@ -443,9 +505,10 @@ class WriterFacet:
             ConcurrentModificationError: If *if_match* is provided and does
                 not match.
             InvalidRequestError: If *content* is empty, or *path* has a ``..``
-                segment or escapes the source directory.
+                segment, escapes the source directory or names an
+                ``index.md`` the server generates (#1419).
         """
-        path = self._paths.admit_write(path)
+        path = self._admit(path)
         result = self._with_link_report(
             path,
             report_unresolved_links,
@@ -481,8 +544,10 @@ class WriterFacet:
             ConcurrentModificationError: If *if_match* is provided and does
                 not match.
             DocumentNotFoundError: If *path* does not exist.
+            InvalidRequestError: If *path* names an ``index.md`` the server
+                generates (#1419).
         """
-        path = self._paths.admit_write(path)
+        path = self._admit(path)
         result = self._doc_mgr.delete(path, if_match=if_match)
         if self._convention_maintainer is not None and is_note(path):
             # The folder's listing still names the deleted note (#1609).
@@ -533,10 +598,11 @@ class WriterFacet:
             DocumentNotFoundError: If *old_path* does not exist.
             DocumentExistsError: If *new_path* already exists.
             InvalidRequestError: If *old_path* or *new_path* has a ``..``
-                segment or escapes the source directory.
+                segment, escapes the source directory or names an
+                ``index.md`` the server generates (#1419).
         """
-        old_path = self._paths.admit_write(old_path)
-        new_path = self._paths.admit_write(new_path)
+        old_path = self._admit(old_path, "old_path")
+        new_path = self._admit(new_path, "new_path")
         result = self._doc_mgr.rename(
             old_path,
             new_path,
@@ -591,7 +657,9 @@ class WriterFacet:
                 or empty.
             DocumentExistsError: If any destination file already exists.
             InvalidRequestError: If either path has a ``..`` segment or
-                escapes the vault, or the two paths are nested.
+                escapes the vault, the two paths are nested, or a moved
+                ``index.md`` the server does not generate would land on one
+                it does (#1419).
             OSError: If the OS raises during the move phase (e.g. a permission
                 error or full disk). The collision gate prevents pre-existing
                 destination clashes, but a mid-move OS error leaves the subtree
@@ -599,6 +667,7 @@ class WriterFacet:
         """
         old_dir = self._paths.admit_write(old_dir)
         new_dir = self._paths.admit_write(new_dir)
+        self._refuse_listing_landing(old_dir, new_dir)
         result = self._doc_mgr.move_folder(old_dir, new_dir)
         if self._convention_maintainer is not None:
             # The moved index.md files still list the old paths, and the old
@@ -616,6 +685,25 @@ class WriterFacet:
                 create=[maintainer.indexed_anchor(folder_of(new_root))],
             )
         return result
+
+    def _refuse_listing_landing(self, old_dir: str, new_dir: str) -> None:
+        """Refuse a move that would put an authored ``index.md`` on a kept listing.
+
+        A moved listing the server generates may go anywhere (#1419).
+        """
+        maintainer = self._convention_maintainer
+        if maintainer is None:
+            return
+        found = maintainer.authored_listing_landing(old_dir, new_dir)
+        if found is None:
+            return
+        try:
+            self._doc_mgr.ensure_writable()
+        except ReadOnlyError:
+            return
+        source, landing = found
+        logger.info("okf_generated_listing_refused path=%s source=%s", landing, source)
+        raise listing_move_refusal(new_dir, source, landing)
 
     def write_attachment(
         self,
@@ -640,7 +728,8 @@ class WriterFacet:
             DocumentExistsError: If write protection is enabled and *path*
                 already exists while no *if_match* is supplied.
             InvalidRequestError: If the path has a ``..`` segment, escapes the
-                source directory or has an extension not in the allowlist.
+                source directory, has an extension not in the allowlist or
+                resolves to an ``index.md`` the server generates (#1419).
         """
-        path = self._paths.admit_write(path)
+        path = self._admit(path)
         return self._doc_mgr.write_attachment(path, content, if_match=if_match)

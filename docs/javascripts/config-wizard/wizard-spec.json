@@ -717,7 +717,7 @@
       "label": "Okf Generated Indexes",
       "type": "text",
       "var": "MARKDOWN_VAULT_MCP_OKF_GENERATED_INDEXES",
-      "help": "Comma-separated vault-relative folders whose index.md OKF_MAINTAIN_INDEX may regenerate as generated output; every other index.md is left as it is. Use . for the vault root; * matches one folder name and ** any depth, so .,* designates the root and its top-level folders, and .,** every folder. A pattern matches whole folder names, so docs designates docs but not docs/a. Without a value nothing is designated, and OKF_MAINTAIN_INDEX alone regenerates no listing. It does not limit an explicit call to the OKF index generation tool.",
+      "help": "Comma-separated vault-relative folders whose index.md OKF_MAINTAIN_INDEX may regenerate as generated output; every other index.md is left as it is. Use . for the vault root; * matches one folder name and ** any depth, so .,* designates the root and its top-level folders, and .,** every folder. A pattern matches whole folder names, so docs designates docs but not docs/a. Without a value nothing is designated, and OKF_MAINTAIN_INDEX alone regenerates no listing. It does not limit an explicit call to the OKF index generation tool. Under OKF_MAINTAIN_INDEX the server refuses a client's write, edit, delete, rename, upload or text replacement of a designated index.md.",
       "advancedGroup": "Content"
     },
     {

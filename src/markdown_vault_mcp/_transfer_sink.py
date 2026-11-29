@@ -42,7 +42,6 @@ from markdown_vault_mcp.exceptions import (
     DocumentExistsError,
     DocumentNotFoundError,
     InvalidRequestError,
-    SubmodulePathError,
 )
 from markdown_vault_mcp.okf_bundle import build_okf_bundle
 from markdown_vault_mcp.utils import (
@@ -261,8 +260,8 @@ class VaultTransferSink:
         The handle is the canonical vault-relative path. Download validation is
         stat-only (existence without a read); upload validation checks the
         destination is a note or an allowed attachment outside git submodules
-        and nested repositories, and rejects existing files when overwrite
-        protection is enabled.
+        and nested repositories and not an ``index.md`` the server generates,
+        and rejects existing files when overwrite protection is enabled.
         ``kind`` selects which.
 
         Args:
@@ -280,7 +279,8 @@ class VaultTransferSink:
                 extension, a bundle ref with OKF disabled, a bundle scope
                 naming a folder that does not exist, an upload destination
                 inside a git submodule or nested repository, or an existing
-                upload destination when overwrite protection is enabled.
+                upload destination when overwrite protection is enabled, or
+                an ``index.md`` listing the server generates (#1419).
             ConfigurationError: When the lifespan built no vault (the
                 configured directory does not exist): a link must not be
                 minted that can only fail when followed.
@@ -301,7 +301,11 @@ class VaultTransferSink:
                 await asyncio.to_thread(
                     vault._doc_mgr.refuse_folder_in_submodule, ref, "ref"
                 )
-            except SubmodulePathError as exc:
+                # A listing the server generates takes no upload (#1419).
+                await asyncio.to_thread(
+                    vault.writer.refuse_generated_listing, ref, "ref"
+                )
+            except InvalidRequestError as exc:
                 raise _reject(str(exc)) from None
             if self._config.write_protect_existing and is_regular_file(destination):
                 logger.info(
