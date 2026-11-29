@@ -355,7 +355,7 @@ class TestRequestBounds:
             ({"pattern": "x", "replacement": "y" * 16385}, "replacement is longer"),
             ({"pattern": "x", "folders": ()}, "no notes selected"),
             ({"pattern": "x", "paths": ("b.txt",), "folders": ()}, r"end with '\.md'"),
-            ({"pattern": "x", "paths": ("../out.md",), "folders": ()}, "traversal"),
+            ({"pattern": "x", "paths": ("/out.md",), "folders": ()}, "traversal"),
         ],
     )
     def test_malformed_requests(
@@ -416,7 +416,7 @@ class TestSelection:
         finally:
             col.close()
 
-    @pytest.mark.parametrize("folder", ["a/deep", "a/../a/deep/", "./a/deep"])
+    @pytest.mark.parametrize("folder", ["a/deep", "a//deep/", "./a/deep"])
     def test_a_folder_walk_covers_only_that_folder(
         self, vault: Vault, folder: str
     ) -> None:
@@ -425,7 +425,7 @@ class TestSelection:
 
     def test_a_folder_outside_the_vault_is_refused(self, vault: Vault) -> None:
         request = _req(pattern="foo", folders=("../",))
-        with pytest.raises(InvalidRequestError, match="traversal"):
+        with pytest.raises(InvalidRequestError, match=r"'\.\.' segment"):
             vault.writer.preview_replace(request)
 
     def test_one_file_reached_twice_is_covered_once(

@@ -232,7 +232,7 @@ def test_facet_keeps_existing_access_and_size_limits(tmp_path: Path) -> None:
         for path in ["other.txt", "ONE.MD", "folder"]:
             with pytest.raises(InvalidRequestError, match=r"not a \.md note"):
                 vault.reader.inspect_citations(path)
-        for path in ["missing.md", "../outside.md"]:
+        for path in ["missing.md", "/outside.md"]:
             with pytest.raises(DocumentNotFoundError):
                 vault.reader.inspect_citations(path)
     finally:

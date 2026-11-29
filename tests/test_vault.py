@@ -966,7 +966,7 @@ class TestWrite:
     def test_write_path_traversal_rejected(self, writable: Vault) -> None:
         """write() rejects paths that escape the source directory."""
         with pytest.raises(ValueError, match="traversal"):
-            writable.writer.write("../../etc/passwd.md", "malicious")
+            writable.writer.write("/etc/passwd.md", "malicious")
 
     def test_write_non_md_extension_rejected(self, writable: Vault) -> None:
         """write() rejects paths that do not end with .md."""
@@ -2241,7 +2241,7 @@ class TestAttachmentHelpers:
         """_validate_attachment_path() raises ValueError on path traversal."""
         col = Vault(source_dir=vault_path)
         with pytest.raises(ValueError, match="traversal"):
-            col._validate_attachment_path("../../etc/passwd.pdf")
+            col._validate_attachment_path("/etc/passwd.pdf")
 
     def test_validate_attachment_path_rejects_disallowed_ext(
         self, vault_path: Path
@@ -3561,7 +3561,7 @@ class TestFtsRowToNoteInfoMalformedJson:
 class TestReadErrorPaths:
     def test_read_returns_none_for_path_traversal(self, vault: Vault) -> None:
         """read() returns None for paths that escape the source directory."""
-        result = vault.reader.read("../secret.md")
+        result = vault.reader.read("/secret.md")
         assert result is None
 
     def test_read_returns_none_when_file_deleted_from_disk(

@@ -98,7 +98,7 @@ async def test_validate_download_missing_note_raises(sink: VaultTransferSink) ->
 
 async def test_validate_download_traversal_raises(sink: VaultTransferSink) -> None:
     with _rejected(r"traversal|escape|outside|Invalid"):
-        await sink.validate("../secret.png", "download")
+        await sink.validate("/secret.png", "download")
 
 
 async def test_validate_download_missing_attachment_raises(
@@ -169,7 +169,7 @@ async def test_upload_overwrites_with_operator_opt_out(
 
 async def test_validate_upload_traversal_raises(sink: VaultTransferSink) -> None:
     with _rejected(r"traversal|escape|outside|Invalid"):
-        await sink.validate("../evil.png", "upload")
+        await sink.validate("/evil.png", "upload")
 
 
 async def test_validate_upload_bad_extension_raises(sink: VaultTransferSink) -> None:
@@ -341,7 +341,7 @@ async def test_validate_bundle_missing_folder_raises(sink: VaultTransferSink) ->
 
 
 async def test_validate_bundle_traversal_raises(sink: VaultTransferSink) -> None:
-    with _rejected(r"traversal"):
+    with _rejected(r"'\.\.' segment"):
         await sink.validate("okf-bundle:../secret", "download")
 
 

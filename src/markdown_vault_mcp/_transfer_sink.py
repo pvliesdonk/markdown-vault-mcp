@@ -104,6 +104,36 @@ def _inside(
         raise _reject(f"{exc}. {hint}") from None
 
 
+def _admit_ref(vault: Vault, ref: str, kind: TransferKind) -> str:
+    """Admit a link ref through the vault's path policy (#2605).
+
+    Args:
+        vault: The live vault, whose policy admits client paths.
+        ref: A vault-relative path, or an ``okf-bundle`` ref.
+        kind: ``"download"`` admits for a read, ``"upload"`` for a write.
+
+    Returns:
+        *ref* in its canonical spelling; for a bundle ref, the bundle ref
+        rebuilt around the canonical folder scope.
+
+    Raises:
+        ToolError: At INFO, if *ref* or its bundle scope has a ``..`` segment.
+    """
+    policy = vault.path_policy
+    admit = policy.admit_read if kind == "download" else policy.admit_write
+    scope = _bundle_scope(ref) if kind == "download" else None
+    if scope is None:
+        try:
+            return admit(ref)
+        except InvalidRequestError as exc:
+            raise _reject(f"{exc}.") from None
+    try:
+        scope = admit(scope).strip("/")
+    except InvalidRequestError as exc:
+        raise _reject(f"{exc}. {_BUNDLE_FOLDER_HINT}") from None
+    return f"{_OKF_BUNDLE_REF}:{scope}" if scope else _OKF_BUNDLE_REF
+
+
 def _extension_rejected(ext: str) -> ToolError:
     """Reject an attachment extension the vault does not allow."""
     # The operator's setting goes in the log, not the model's text (#1639).
@@ -228,7 +258,7 @@ class VaultTransferSink:
     async def validate(self, ref: str, kind: TransferKind) -> str:
         """Validate a link ref; return the opaque sink handle or raise to reject.
 
-        The handle is the vault-relative path itself. Download validation is
+        The handle is the canonical vault-relative path. Download validation is
         stat-only (existence without a read); upload validation checks the
         destination is a note or an allowed attachment outside git submodules
         and nested repositories, and rejects existing files when overwrite
@@ -240,21 +270,23 @@ class VaultTransferSink:
             kind: ``"download"`` or ``"upload"``.
 
         Returns:
-            The vault-relative path (or the ``okf-bundle`` ref verbatim), stored
-            as the sink handle.
+            The vault-relative path in its canonical spelling (#2605), or the
+            ``okf-bundle`` ref around its canonical folder scope, stored as
+            the sink handle.
 
         Raises:
-            ToolError: At INFO, rejecting the ref: path traversal, a missing
-                download source, a disallowed attachment extension, a bundle
-                ref with OKF disabled, a bundle scope naming a folder that does
-                not exist, an upload destination inside a git submodule or
-                nested repository, or an existing upload destination when
-                overwrite protection is enabled.
+            ToolError: At INFO, rejecting the ref: a ``..`` segment, path
+                traversal, a missing download source, a disallowed attachment
+                extension, a bundle ref with OKF disabled, a bundle scope
+                naming a folder that does not exist, an upload destination
+                inside a git submodule or nested repository, or an existing
+                upload destination when overwrite protection is enabled.
             ConfigurationError: When the lifespan built no vault (the
                 configured directory does not exist): a link must not be
                 minted that can only fail when followed.
         """
         vault = self._vault()  # refuse to mint against a vault that is not there
+        ref = _admit_ref(vault, ref, kind)
         source_dir = self._config.source_dir
         exts = self._config.content.attachment_extensions
         if kind == "download":
