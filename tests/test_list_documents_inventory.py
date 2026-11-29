@@ -237,8 +237,10 @@ class _PartialStore:
     def __init__(self, inner: FileContentEnumerator) -> None:
         self._inner = inner
 
-    def list_content(self, *, versions: bool = False) -> ContentListing:
-        del versions
+    def list_content(
+        self, *, versions: bool = False, folder: str | None = None
+    ) -> ContentListing:
+        del versions, folder
         return ContentListing((ContentEntry("seen.md", "note", 7),), complete=False)
 
     def serves(self, path: str) -> bool:
@@ -366,3 +368,21 @@ def test_a_note_not_indexed_yet_missing_a_required_field_is_not_admitted(
         "plain.md": "not_admitted",
         "titled.md": "searchable",
     }
+
+
+def test_a_folder_listing_walks_only_that_folder(tmp_path: Path) -> None:
+    _write(tmp_path, {"a/one.md": "# One\n", "b/two.md": "# Two\n"})
+    asked: list[str | None] = []
+    store = FileContentEnumerator(tmp_path)
+
+    class _Recording(_PartialStore):
+        def list_content(
+            self, *, versions: bool = False, folder: str | None = None
+        ) -> ContentListing:
+            asked.append(folder)
+            return store.list_content(versions=versions, folder=folder)
+
+    mgr = _indexed_manager(tmp_path, content=_Recording(store))
+    assert [n.path for n in mgr.list(folder="a/")] == ["a/one.md"]
+    assert [n.path for n in mgr.list(folder="")] == []
+    assert asked == ["a", None]

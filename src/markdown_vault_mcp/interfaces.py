@@ -506,8 +506,10 @@ class ContentEnumerator(Protocol):
     database store would answer the same questions.
     """
 
-    def list_content(self, *, versions: bool = False) -> ContentListing:
-        """List every note and attachment served, and whether the walk read all."""
+    def list_content(
+        self, *, versions: bool = False, folder: str | None = None
+    ) -> ContentListing:
+        """List the notes and attachments served (under *folder*), and whether the walk read all."""
         ...
 
     def serves(self, path: str) -> bool:
