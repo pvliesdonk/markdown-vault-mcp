@@ -952,8 +952,9 @@ class SearchManager:
             filters: Dict of ``{frontmatter_key: value}`` pairs (AND
                 semantics).  Only works for fields in
                 ``indexed_frontmatter_fields`` for keyword search. On an
-                active OKF bundle, ``{"type": None}`` selects indexed,
-                non-reserved notes without a non-empty string type.
+                active OKF bundle, ``{"type": None}`` selects the indexed
+                untyped notes :meth:`okf_stats` counts, never a reserved
+                file or a path outside the bundle.
             folder: If provided, restrict results to documents in this
                 folder (and its sub-folders).  ``""`` restricts to
                 root-level documents; the value is folded through
@@ -1496,7 +1497,8 @@ class SearchManager:
                 an active OKF bundle the dimensions ``status`` (absent
                 means ``stable``), ``stale`` (``true``/``false``), and
                 ``trust_tier`` carry OKF semantics; ``{"type": None}``
-                selects non-reserved notes without a non-empty string type.
+                selects the untyped notes :meth:`okf_stats` counts, never a
+                reserved file or a path outside the bundle.
                 Attachments carry no frontmatter, so any filter excludes them.
 
         Returns:

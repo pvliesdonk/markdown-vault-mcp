@@ -186,7 +186,8 @@ class ReaderFacet:
             mode: ``"keyword"`` for BM25 FTS5, ``"semantic"`` for cosine
                 similarity, or ``"hybrid"`` for Reciprocal Rank Fusion of both.
             filters: Dict of ``{frontmatter_key: value}`` pairs (AND semantics).
-                Only works for fields in ``indexed_frontmatter_fields``.
+                Only works for fields in ``indexed_frontmatter_fields``. On an
+                active OKF bundle, ``{"type": None}`` selects untyped notes.
             folder: If provided, restrict results to documents in this folder
                 (and its sub-folders).
             chunks_per_file: Maximum number of sections returned per file.
@@ -359,7 +360,8 @@ class ReaderFacet:
                 includes ``kind="attachment"`` and ``mime_type``.
             filters: Optional ``{frontmatter_key: value}`` equality filters
                 (AND semantics). On an active OKF bundle, ``status`` /
-                ``stale`` / ``trust_tier`` carry OKF semantics. Any filter
+                ``stale`` / ``trust_tier`` carry OKF semantics, and
+                ``{"type": None}`` selects untyped notes. Any filter
                 excludes attachments (they carry no frontmatter).
 
         Returns:
