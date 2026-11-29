@@ -11,6 +11,7 @@ import importlib.resources
 import inspect
 import keyword
 import logging
+import os
 import re
 from pathlib import Path, PurePosixPath
 from string import Template
@@ -22,8 +23,10 @@ if TYPE_CHECKING:
 from fastmcp import FastMCP
 
 from ._icons import _TOOL_ICONS
+from .exceptions import InvalidRequestError
 from .scanner import parse_frontmatter
-from .utils.fs import is_directory
+from .utils import is_note, resolve_inside
+from .utils.fs import is_directory, is_regular_file
 from .utils.text import read_text_utf8
 
 _BUILTIN_PROMPTS_DIR = importlib.resources.files("markdown_vault_mcp").joinpath(
@@ -51,6 +54,11 @@ _SUMMARIZE_ROUTE_NOTE = (
 )
 
 logger = logging.getLogger(__name__)
+
+# Cap on the templates create_from_template lists (#2608). The walk descends
+# no further once one past it is found; it reads directory entries only,
+# never file contents.
+_MAX_LISTED_TEMPLATES = 50
 
 # Argument names must be plain, non-keyword Python identifiers: they become
 # parameters of a synthetic inspect.Signature (see _build_prompt_fn), so a name
@@ -434,13 +442,152 @@ def register_prompts(mcp: FastMCP) -> None:
                 )
 
 
-def _register_create_from_template(mcp: FastMCP, templates_folder: str | None) -> None:
+def _listable_name(name: str) -> bool:
+    """True when a templates-folder entry name may appear in the prompt.
+
+    Dot names are skipped, and so is a name that could break out of the
+    prompt's code span or line (a backtick, a newline or another control
+    character).
+    """
+    return not name.startswith(".") and name.isprintable() and "`" not in name
+
+
+def _raise_walk_error(err: OSError) -> None:
+    """``os.walk`` error hook: surface an unreadable directory to the caller."""
+    raise err
+
+
+def _walk_templates(root: Path, folder: str) -> list[str]:
+    """Collect template paths under *root* in sorted walk order.
+
+    Symlinked directories are not followed; a broken or looping symlink, and a
+    symlinked file whose target lies outside *root*, are skipped. Stops one past
+    :data:`_MAX_LISTED_TEMPLATES` so the caller can tell the list was cut.
+
+    Args:
+        root: Resolved absolute templates folder.
+        folder: The templates folder as configured, vault-relative.
+
+    Returns:
+        Vault-relative template paths spelled under *folder*.
+
+    Raises:
+        OSError: If a directory under *root* cannot be listed.
+    """
+    found: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(root, onerror=_raise_walk_error):
+        dirnames[:] = sorted(d for d in dirnames if _listable_name(d))
+        base = Path(dirpath)
+        for name in sorted(filenames):
+            path = base / name
+            if not (_listable_name(name) and is_note(name)):
+                continue
+            if not (is_regular_file(path) and path.resolve().is_relative_to(root)):
+                continue
+            found.append((PurePosixPath(folder) / path.relative_to(root)).as_posix())
+            if len(found) > _MAX_LISTED_TEMPLATES:
+                return found
+    return found
+
+
+def _list_templates(source_dir: Path, templates_folder: str) -> list[str] | None:
+    """List the templates in *templates_folder*, read from disk (#2608).
+
+    Reads the folder directly, as the conventions resolver reads conventions
+    files, so the index-exclude setting does not hide a template from it.
+
+    Args:
+        source_dir: Root directory of the vault.
+        templates_folder: The configured vault-relative templates folder.
+
+    Returns:
+        Up to one more than :data:`_MAX_LISTED_TEMPLATES` vault-relative
+        template paths (an empty list for a folder with none), or ``None``
+        when the folder is missing, lies outside the vault or cannot be read.
+    """
+    try:
+        root = resolve_inside(templates_folder, source_dir)
+        if not is_directory(root):
+            return None
+        return _walk_templates(root, templates_folder)
+    # RuntimeError: a symlink loop under Path.resolve before Python 3.13.
+    except (InvalidRequestError, OSError, RuntimeError):
+        logger.warning(
+            "template_listing_failed folder=%s", templates_folder, exc_info=True
+        )
+        return None
+
+
+def _discovery_step(templates: list[str] | None, templates_folder: str | None) -> str:
+    """Return step 1 of the ``create_from_template`` workflow.
+
+    Args:
+        templates: Template paths from :func:`_list_templates`, or ``None``
+            when the server did not list the folder.
+        templates_folder: The configured templates folder.
+
+    Returns:
+        The step text, ending in a newline.
+    """
+    if templates is None:
+        return (
+            "1. If `template_name` is missing, call `list_documents(folder=<templates folder>)`, "
+            "show available templates, and ask the user to pick one.\n"
+        )
+    if not templates:
+        return (
+            f"1. If `template_name` is missing: the templates folder `{templates_folder}` "
+            "holds no templates, so tell the user and stop.\n"
+        )
+    shown = templates[:_MAX_LISTED_TEMPLATES]
+    lines = "".join(f"   - `{path}`\n" for path in shown)
+    more = (
+        f"   These are the first {len(shown)}; if none fits, ask the user "
+        "for the template's name.\n"
+        if len(templates) > len(shown)
+        else ""
+    )
+    return (
+        "1. If `template_name` is missing, show the user these templates "
+        "and ask them to pick one:\n" + lines + more
+    )
+
+
+def _clean_template_name(template_name: str) -> str:
+    """Normalize *template_name*, popping the ``..`` segments inside it.
+
+    Args:
+        template_name: The prompt argument as given.
+
+    Returns:
+        A relative POSIX path that cannot climb out of the templates folder,
+        or ``""``.
+    """
+    cleaned = template_name.strip().replace("\\", "/").lstrip("/")
+    resolved: list[str] = []
+    for part in PurePosixPath(cleaned).parts if cleaned else ():
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if resolved:
+                resolved.pop()
+        else:
+            resolved.append(part)
+    return str(PurePosixPath(*resolved)) if resolved else ""
+
+
+def _register_create_from_template(
+    mcp: FastMCP, templates_folder: str | None, source_dir: Path | None = None
+) -> None:
     """Register the built-in ``create_from_template`` prompt on *mcp*.
 
     The prompt body closes over *templates_folder* so the guidance references
     the configured templates directory. Path components in ``template_name`` are
-    normalized inline (``..`` segments are popped) so the displayed example path
-    cannot escape the templates folder.
+    normalized (``..`` segments are popped) so the displayed example path
+    cannot escape the templates folder. Without a ``template_name``, the prompt
+    lists the templates under *source_dir* at render time (#2608); with no
+    *source_dir*, or a folder it cannot list, it points the model at
+    ``list_documents`` instead.
     """
 
     @mcp.prompt(tags={"write"}, icons=_TOOL_ICONS["write"])
@@ -454,23 +601,20 @@ def _register_create_from_template(mcp: FastMCP, templates_folder: str | None) -
         # A bare ``str`` keeps FastMCP from appending a JSON-schema sentence to
         # the argument; the empty default is "not given" (browse first).
         template_hint = repr(template_name) if template_name else "None"
-        template_name_clean = template_name.strip().replace("\\", "/").lstrip("/")
-        if template_name_clean:
-            resolved: list[str] = []
-            for part in PurePosixPath(template_name_clean).parts:
-                if part in ("", "."):
-                    continue
-                elif part == "..":
-                    if resolved:
-                        resolved.pop()
-                else:
-                    resolved.append(part)
-            template_name_clean = str(PurePosixPath(*resolved)) if resolved else ""
+        template_name_clean = _clean_template_name(template_name)
         template_path = (
             str(PurePosixPath(templates_folder) / template_name_clean)
             if template_name_clean and templates_folder is not None
             else ""
         )
+        templates = (
+            _list_templates(source_dir, templates_folder)
+            if not template_name_clean
+            and source_dir is not None
+            and templates_folder is not None
+            else None
+        )
+        vault_tools = "`read`" if templates is not None else "`list_documents`, `read`"
         return (
             "## Role\n"
             "You are a note assistant that creates new notes from vault templates.\n\n"
@@ -482,9 +626,8 @@ def _register_create_from_template(mcp: FastMCP, templates_folder: str | None) -
             "Guide the user through this workflow: discover template -> read template -> gather values -> write the new note.\n\n"
             "## Format\n"
             "Follow these exact steps in order:\n"
-            "1. If `template_name` is missing, call `list_documents(folder=<templates folder>)`, "
-            "show available templates, and ask the user to pick one.\n"
-            "2. Resolve template path and call `read(path=<template path>)`.\n"
+            + _discovery_step(templates, templates_folder)
+            + "2. Resolve template path and call `read(path=<template path>)`.\n"
             f"   If a name is already provided, start with `read(path='{template_path or '<templates_folder>/<template_name>'}')`.\n"
             "3. Present the template structure and ask the user for missing values.\n"
             "4. Call `get_conventions(path='')` and propose a target note path in the folder "
@@ -498,7 +641,7 @@ def _register_create_from_template(mcp: FastMCP, templates_folder: str | None) -
             "`write(path=..., content=..., frontmatter=..., if_match=<destination read etag>)`. "
             "Use the destination's etag, never the template's.\n\n"
             "## Constraints\n"
-            "- Use only vault tools (`list_documents`, `read`, `get_conventions`, `write`) for this flow.\n"
+            f"- Use only vault tools ({vault_tools}, `get_conventions`, `write`) for this flow.\n"
             "- Never overwrite an existing file without explicit user confirmation.\n"
             "- If a write conflicts, report it; do not retry without if_match.\n"
             "- If the selected template does not exist, return a clear error and ask for another template.\n"
@@ -547,6 +690,7 @@ def register_domain_prompts(
     prompts_folder: str | None,
     *,
     summarize_tool_available: bool = False,
+    source_dir: Path | None = None,
 ) -> None:
     """Register the config-dependent prompts on *mcp*.
 
@@ -579,6 +723,9 @@ def register_domain_prompts(
             is registered (``config.summarize.has_provider()``); controls
             whether ``summarize-subtree`` recommends it via its
             ``${route_note}`` slot (#1035).
+        source_dir: The vault root, from which ``create_from_template`` lists
+            the templates folder when rendered (#2608). ``None`` keeps the
+            prompt pointing the model at ``list_documents`` instead.
     """
     user_prompt_defs = _load_user_prompt_defs(prompts_folder)
     if user_prompt_defs:
@@ -589,7 +736,7 @@ def register_domain_prompts(
         )
 
     if "create_from_template" not in user_prompt_defs:
-        _register_create_from_template(mcp, templates_folder)
+        _register_create_from_template(mcp, templates_folder, source_dir)
 
     if "summarize-subtree" not in user_prompt_defs:
         _register_summarize_subtree(mcp, summarize_tool_available)
