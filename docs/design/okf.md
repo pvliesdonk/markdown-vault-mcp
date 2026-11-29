@@ -170,11 +170,11 @@ placement in `config.py`, wizard metadata via field
 
 | Env var | Values | Default | Meaning |
 |---|---|---|---|
-| `MARKDOWN_VAULT_MCP_OKF_MODE` | `auto` / `off` / `on` | `auto` | `auto`: read semantics + advisory conventions when the vault declares `okf_version` in root `index.md`. `off`: never apply OKF semantics (collision escape hatch). `on`: force read semantics even without the marker (bundle the operator cannot edit). |
-| `MARKDOWN_VAULT_MCP_OKF_WRITE` | bool | `false` | Stamp provenance on the server's own writes and expose `okf_verify` (§6). Requires effective read mode on (declared under `auto`, or mode `on`); `true` with mode `off` is a config validation error. In the shipped code it also switches on reserved-file maintenance, which §6.0 gives its own switch. |
+| `MARKDOWN_VAULT_MCP_OKF_MODE` | `auto` / `off` / `on` | `auto` | `auto`: read semantics + advisory conventions once the vault declares `okf_version` in root `index.md`, kept on until restart (#2487). `off`: never apply OKF semantics (collision escape hatch). `on`: force read semantics even without the marker (bundle the operator cannot edit). |
+| `MARKDOWN_VAULT_MCP_OKF_WRITE` | bool | `false` | Stamp provenance on the server's own writes and expose `okf_verify` (§6). Runs whatever the root `index.md` declares under `auto` or `on` (#2487), without turning on read semantics; `true` with mode `off` is a config validation error. In the shipped code it also switches on reserved-file maintenance, which §6.0 gives its own switch. |
 | `MARKDOWN_VAULT_MCP_OKF_VERIFY` | `elicit` / `off` / `trust-auth` | `elicit` | How `okf_verify` attributes a human review (§6). Only meaningful with `OKF_WRITE` on; a non-default value with it off is a config validation error. |
-| `MARKDOWN_VAULT_MCP_OKF_MAINTAIN` (proposed, #1412) | bool | `false` | The server is the maintainer of `index.md` / `log.md` (§6.0). Same read-mode requirement as `OKF_WRITE`. |
-| `MARKDOWN_VAULT_MCP_OKF_RECONCILE` (proposed, #1412) | bool | `false` | The server may repair provenance on notes it did not write (§6.0). Same read-mode requirement. |
+| `MARKDOWN_VAULT_MCP_OKF_MAINTAIN` (proposed, #1412) | bool | `false` | The server is the maintainer of `index.md` / `log.md` (§6.0). Same mode requirement as `OKF_WRITE`: a grant, active whatever the declaration says, and an error with mode `off`. |
+| `MARKDOWN_VAULT_MCP_OKF_RECONCILE` (proposed, #1412) | bool | `false` | The server may repair provenance on notes it did not write (§6.0). Same mode requirement. |
 
 The names of the two proposed settings are candidates; the `config-contract`
 skill fixes them at implementation.
@@ -189,8 +189,24 @@ mode, declared version and active state, as well as `okf_write_configured`
 and `okf_write_effective`. Active `stats.okf` reports the configured and
 effective write layer as `write_configured` and `write_effective`; it is
 absent when detection is inactive. Effective means `OKF_WRITE` is enabled,
-OKF is active, and the vault is not read-only. Independent services remain
-the subject of #1412.
+the server's own OKF actions are on, and the vault is not read-only.
+Independent services remain the subject of #1412.
+
+**The declaration and the grant (#2487).** The detector derives two states,
+each in one place (`OkfState`). `active` is read semantics: always under `on`,
+never under `off`, and under `auto` latched by the first probe that reads a
+declaration, for the life of the process. A later probe that finds the
+declaration removed or unparseable leaves it on, so a mid-edit root
+`index.md` does not make the bundle flap; noticing the removal takes a
+restart. `declared_version` reports what the current probe read, so the two
+can disagree after a removal. `server_actions_active` gates the stamp and
+the reserved-file maintainer: under any mode but `off`, it is on when read
+semantics are, or when the operator grants an action (`OKF_WRITE` today,
+passed to the detector as `granted`). A grant keeps the server's own actions
+on whatever the declaration says, and never turns read semantics on, which
+follow only `OKF_MODE` and the declaration (north star: "Read-side behaviour
+never depends on the switches"). The latch is one-way; a lock serialises
+only the False-to-True transition so `okf_declaration_latched` logs once.
 
 The declared value turns detection on and selects no rules: every bundle is
 read by OKF 0.3's rules, with none of §12.1's optional fallbacks (#2422). The
@@ -398,12 +414,18 @@ accepted; datetime awareness requires a non-None `utcoffset()`.
    histograms (channel 2) exclude them as well.
 
 **Indexing integration:** OKF scalar fields ride the existing
-`document_tags` machinery — when detection is on, the effective
+`document_tags` machinery — under any `OKF_MODE` but `off`, the effective
 `indexed_frontmatter_fields` set is extended with the OKF keys
-(`type`, `status`, `stale_after`). Per the Frontmatter Filtering design,
-changing the effective indexed-field set alters chunking provenance and
-triggers a one-time cold rebuild of `document_tags` on the startup where
-detection first flips — an accepted, logged cost. Complex fields
+(`type`, `status`, `stale_after`), whether or not the vault declares OKF
+(#2487). Storing a key gives it no OKF semantics; those still follow
+detection. A vault that declares OKF mid-run therefore finds the keys
+already indexed and converges with no rebuild and no restart, and no mixed
+state of annotations on and indexed OKF fields off exists. Per the
+Frontmatter Filtering design, changing the effective indexed-field set alters
+chunking provenance and triggers a one-time cold rebuild of the keyword
+index; the field set now changes only when `OKF_MODE` moves to or from `off`
+or the configured fields change, plus once on the first startup under this
+rule. Embeddings of unchanged notes survive it. Complex fields
 (`sources`, `verified`, `generated`) stay in the raw JSON blob and are
 consumed at annotation time only.
 
@@ -609,9 +631,10 @@ the server's own generators; and `okf_verify` exists only under
 `OKF_WRITE`, as the table says. A "no" above means the server
 initiates nothing, not that an operation is unreachable. Each
 switch defaults to off, and none implies another. What the server then
-actually does additionally requires an active bundle and a writable
-vault, so all three are inert on `auto` with no declaration and on a
-read-only vault, and `OKF_MODE=off` conflicts with a switch only when it
+actually does additionally requires a writable vault, so all three are
+inert on a read-only vault. (This section also had them inert on `auto`
+with no declaration; the adopted north star supersedes that: a grant keeps
+its scope active whatever the declaration says, #2487.) and `OKF_MODE=off` conflicts with a switch only when it
 is true, as with `OKF_WRITE=true` today. Read-side behaviour is not an
 ownership question and never depends on the switches. The switches are per
 instance; how one instance treats another's commits is the ingest
@@ -760,7 +783,8 @@ Tool tags following switches: #1412.
   versions of what the advisory layer asks the agent to do. Generated
   `index.md` content derives from the same data as `get_toc`.
   **Status:** shipped in phase 5b (see §9). Maintenance runs only for
-  `write` / `edit` on an OKF-active vault, skips a write whose target is
+  `write` / `edit` while the server's own OKF actions are on (granted or
+  active, whatever the declaration says, #2487), skips a write whose target is
   itself a reserved file (`index.md` / `log.md`) so it never recurses, and is
   skipped for suppressed writes (`okf_verify`, the one-shot migrations) so an
   attestation or mechanical rewrite does not churn the reserved files. A

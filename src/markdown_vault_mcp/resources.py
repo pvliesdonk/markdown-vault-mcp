@@ -119,7 +119,7 @@ def register_resources(mcp: FastMCP) -> None:
         convention_folders = await asyncio.to_thread(vault.conventions.list_folders)
         okf_state = await asyncio.to_thread(vault.okf.state)
         okf_write_configured, okf_write_effective = vault.okf_write_state(
-            active=okf_state.active
+            active=okf_state.server_actions_active
         )
         return _stale_resource(
             vault,

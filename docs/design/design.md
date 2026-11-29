@@ -2164,7 +2164,12 @@ the spec itself says, dated and sourced, in
 
 - **Detection** (`okf.py::OkfDetector`): a pure disk-I/O probe in the
   `ConventionsResolver` mold — no index coupling, works pre-clone, and a
-  mid-session declaration takes effect on the next call. Unknown declared
+  mid-session declaration takes effect on the next call. Under `auto` the
+  declaration latches read semantics on for the life of the process: a
+  removed or unparseable declaration leaves them on until restart, and the
+  `OKF_WRITE` grant keeps the server's own actions on whatever the
+  declaration says without turning read semantics on (#2487; okf.md
+  Detection). Unknown declared
   versions log a `WARNING` once and are treated as detected (the spec's
   permissive-consumer rule, applied to the marker itself). Configured via
   `MARKDOWN_VAULT_MCP_OKF_MODE` (`auto` default / `off` / `on`); the
@@ -2232,8 +2237,8 @@ the spec itself says, dated and sourced, in
   apart as `reserved_count`; retrieval-excluded files are absent from
   these counts but included in `okf_validate`). Its `write_configured` reports the
   vault's configured `OKF_WRITE` flag and `write_effective` is true only
-  when that flag is enabled, OKF detection is active, and the vault is not
-  read-only. The section remains absent when OKF is inactive.
+  when that flag is enabled, the server's own OKF actions are on (any mode
+  but `off`, #2487), and the vault is not read-only. The section remains absent when OKF is inactive.
   `config://vault` reports those same values as `okf_write_configured` and
   `okf_write_effective`, including when inactive, and reports `okf_mode` /
   `okf_active` / `okf_declared_version`. When read-only and `OKF_WRITE` are

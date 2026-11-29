@@ -442,7 +442,8 @@ class ProjectConfig:
             "help": (
                 "OKF (Open Knowledge Format) read semantics. With auto "
                 "(the default), read annotations switch on when the vault "
-                "declares an OKF version in its root index.md. Use off to "
+                "declares an OKF version in its root index.md and stay on "
+                "until the server restarts. Use off to "
                 "disable OKF semantics entirely, or on to force them for an "
                 "undeclared vault. Annotations are read-only; write "
                 "behavior is never affected."
@@ -455,9 +456,9 @@ class ProjectConfig:
         default=False,
         metadata={
             "help": (
-                "OKF (Open Knowledge Format) enforced write layer. When true on "
-                "an OKF-active vault, the server stamps generated provenance on "
-                "each write of a concept (a .md file other than index.md and "
+                "OKF (Open Knowledge Format) enforced write layer. When true, "
+                "the server stamps generated provenance, whatever the root "
+                "index.md declares, on each write of a concept (a .md file other than index.md and "
                 "log.md with a non-empty type) and keeps any recorded verified "
                 "events as history. "
                 "It also keeps each written folder's log.md and "

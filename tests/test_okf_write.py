@@ -361,7 +361,7 @@ def _active_detector(tmp_path: Path) -> OkfDetector:
 
 
 def _inactive_detector(tmp_path: Path) -> OkfDetector:
-    """An auto-mode detector over a vault with no declaration (inactive)."""
+    """An auto-mode detector with no declaration and no grant (actions off)."""
     return OkfDetector(tmp_path, mode="auto")
 
 
@@ -395,12 +395,18 @@ class TestBuildOkfWriteEnrich:
         assert enrich(_CONCEPT, "delete", path="n.md") == _CONCEPT
         assert enrich(_CONCEPT, "rename", path="n.md") == _CONCEPT
 
-    def test_noop_when_inactive(self, tmp_path: Path) -> None:
+    def test_noop_when_server_actions_off(self, tmp_path: Path) -> None:
         enrich = build_okf_write_enrich(
             okf_write=True, detector=_inactive_detector(tmp_path), version="1"
         )
         assert enrich is not None
         assert enrich(_CONCEPT, "write", path="n.md") == _CONCEPT
+
+    def test_granted_detector_stamps_without_declaration(self, tmp_path: Path) -> None:
+        detector = OkfDetector(tmp_path, mode="auto", granted=True)
+        enrich = build_okf_write_enrich(okf_write=True, detector=detector, version="1")
+        assert enrich is not None
+        assert "generated" in fm.loads(enrich(_CONCEPT, "write", path="n.md")).metadata
 
     def test_suppress_intent_makes_it_a_noop(self, tmp_path: Path) -> None:
         enrich = build_okf_write_enrich(
