@@ -815,9 +815,14 @@ is one higher, so that OKF v0.3 conformance takes `025` (§ Revisions).
   contributor features [#2311][2311], [#2124][2124] (narrowed) and
   [#2090][2090], and the bug [#1938][1938] (§ Revisions, 28 November 2026).
 - **[027 okf-capabilities-inventory](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/27)**
-  (major): capability settings, gating and reporting ([#2380][2380],
-  [#1411][1411], [#1432][1432]), then inventory ([#1442][1442], [#1421][1421],
-  [#1610][1610], [#1606][1606]) and [#1419][1419].
+  (major): what exclusion means ([#1610][1610]) and the fixes it settles
+  ([#1606][1606], [#2607][2607], [#2608][2608]); clients kept out of dot paths
+  ([#2602][2602], after [#2605][2605]) and from protected paths
+  ([#1411][1411]); the audit freed from local exclusion ([#2488][2488]) and
+  the bundle inventory built on it ([#1442][1442], [#1421][1421]); capability
+  grants that the declaration cannot switch off ([#2487][2487],
+  [#2380][2380], [#1419][1419], [#1432][1432]), shipped together; and
+  [#2604][2604] (§ Revisions, 29 November 2026).
 - **[028 git-contracts](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/28)**
   (patch; refactor and tests may need `override_version`): [#1308][1308],
   [#1310][1310], [#1569][1569], [#2224][2224].
@@ -841,7 +846,8 @@ is one higher, so that OKF v0.3 conformance takes `025` (§ Revisions).
 - **[037 okf-review-binding](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/41)**
   (major): [#1445][1445] and [#1413][1413].
 - **[038 okf-publication](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/34)**
-  (major): [#1448][1448].
+  (major): [#1448][1448], and [#2568][2568], whose validity is to be settled
+  when the package is refined.
 - **[039 okf-repair](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/32)**
   (major): [#1420][1420], [#2061][2061] and [#2062][2062].
 - **[040 okf-navigation](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/31)**
@@ -1751,6 +1757,54 @@ already streams its publish. One new departure surfaced in review:
 It is unpackaged, with the other exclusion issues of
 `027 okf-capabilities-inventory` its likely home.
 
+### 29 November 2026 — settle `027`'s decisions
+
+`stated` — The owner reviewed `027`'s contributed pull requests against the
+north star and answered the questions they raised. "Issues are (likely)
+contributed by coding agents ... They must still be checked for sanity and
+alignment with the project north star" (owner, 29 November 2026). Each answer
+is recorded verbatim on its issue:
+- [#1610][1610]: the exclude setting is a retrieval filter, renamed with an
+  alias: "Agreed with rename and alias", and the name: "Index"
+  ([#2607][2607]);
+- [#1610][1610]: keeping the agent out of a path is a separate ask, covering
+  `.git` and `.obsidian`: "All dot path is probably better" ([#2602][2602]),
+  filed as a normal public issue: "Normal route is fine", in this package:
+  "027 agreed";
+- [#1606][1606]: a write that leaves a note without its required fields is
+  refused monotonically, `append(create_if_missing)` refuses with a hint, and
+  link upkeep inside files the index leaves out is a follow-up
+  ([#2606][2606]): "Agreed";
+- [#2380][2380]: grants for the root bundle first: "Root bundle first. That
+  leaves creating the follow-up" ([#2603][2603]); the `OKF_WRITE`
+  transition moves here from [#1412][1412]: "Take the break"; `okf_verify`
+  follows the general write policy: "The second";
+- [#1438][1438]: PR #2201 stays with it in `032`: "Keep there";
+- [#2568][2568]: "I'm not sure it's a valid issue. But push to 037", placed in
+  `038 okf-publication`, which holds the export work;
+- contributed pull requests: "We land them. Or if we have to recreate a PR,
+  then make sure they get credit via such a footer";
+- delivery: "Please use /gh-stack where possible. Then CI and review can run
+  in parallel without being blocked on rebases".
+
+`derived` — The contributed pull requests for this package were cut on 18–20
+November, before `025` and before the north star's re-adoption. The larger
+ones contradict it in some passage: an `OKF_WRITE` alias that turns on
+upkeep, the root index designated by default, the per-call declaration check
+that [#2487][2487] removes, and inventory that hides excluded files. They are
+reimplemented from `main` reusing their parts, with credit; the smaller fixes
+are adopted with changes. No pull request
+addressed [#2487][2487], on which the capability chain rests. The capability
+chain ships as one stack merged at once, so `main` never holds `OKF_WRITE`
+reduced to stamping without the grants that replace it.
+
+`evidenced` — A probe on `main` at v7.1.0 found client tools reading and
+writing inside `.git/` and `.obsidian/`, including writing an Obsidian
+plugin's code ([#2602][2602]). [#1432][1432]'s reported gap is mostly closed:
+`config://vault` reports `okf_write_configured` and `okf_write_effective`
+(`resources.py`). Review surfaced [#2604][2604], [#2605][2605] and
+[#2608][2608], which join the package as bugs that should ship next.
+
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
 [1198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1198
@@ -2009,3 +2063,10 @@ It is unpackaged, with the other exclusion issues of
 [2521]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2521
 [2522]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2522
 [2568]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2568
+[2602]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2602
+[2603]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2603
+[2604]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2604
+[2605]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2605
+[2606]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2606
+[2607]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2607
+[2608]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2608
