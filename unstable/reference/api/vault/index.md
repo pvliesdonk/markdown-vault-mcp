@@ -252,6 +252,12 @@ Raises:
 | `ConfigurationError`    | If settings.embedding_store names no registered backend.                                                |
 | `ValueError`            | If vector_store is given without an embedding_provider, or the chunk strategy is unknown.               |
 
+### `path_policy`
+
+The policy that admits every client-supplied vault path (#2605).
+
+The facets call it on each path argument; a client route that takes a path without a facet, such as a transfer link, calls it the same way.
+
 ### `reader`
 
 Read-only facet: search, read, list, toc, similar, stats, history.

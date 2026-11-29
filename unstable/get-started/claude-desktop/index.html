@@ -2937,13 +2937,13 @@ where.exe<span class="w"> </span>markdown-vault-mcp<span class="w">    </span><s
 <span class="w">      </span><span class="nt">"env"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">        </span><span class="nt">"MARKDOWN_VAULT_MCP_SOURCE_DIR"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/Users/me/Documents/Notes"</span><span class="p">,</span>
 <span class="w">        </span><span class="nt">"MARKDOWN_VAULT_MCP_READ_ONLY"</span><span class="p">:</span><span class="w"> </span><span class="s2">"true"</span><span class="p">,</span>
-<span class="w">        </span><span class="nt">"MARKDOWN_VAULT_MCP_EXCLUDE"</span><span class="p">:</span><span class="w"> </span><span class="s2">".obsidian/**,.trash/**"</span>
+<span class="w">        </span><span class="nt">"MARKDOWN_VAULT_MCP_INDEX_EXCLUDE"</span><span class="p">:</span><span class="w"> </span><span class="s2">".obsidian/**,.trash/**"</span>
 <span class="w">      </span><span class="p">}</span>
 <span class="w">    </span><span class="p">}</span>
 <span class="w">  </span><span class="p">}</span>
 <span class="p">}</span>
 </code></pre></div>
-<p><code>MARKDOWN_VAULT_MCP_EXCLUDE</code> keeps an Obsidian vault's settings folder and trash out of the results. The server writes nothing into the vault for itself. The search index lives in memory and is rebuilt at each start; set <code>MARKDOWN_VAULT_MCP_INDEX_PATH</code> to a file outside the vault to keep it between starts, and the server keeps its change-tracking file beside it.</p>
+<p><code>MARKDOWN_VAULT_MCP_INDEX_EXCLUDE</code> keeps an Obsidian vault's settings folder and trash out of search and listings; a tool given an exact path still reaches those files. The server writes nothing into the vault for itself. The search index lives in memory and is rebuilt at each start; set <code>MARKDOWN_VAULT_MCP_INDEX_PATH</code> to a file outside the vault to keep it between starts, and the server keeps its change-tracking file beside it.</p>
 <p>The first task, after the check in step 4:</p>
 <blockquote>
 <p>Search my vault for notes about <a topic you have written about>, and summarize what they say.</p>

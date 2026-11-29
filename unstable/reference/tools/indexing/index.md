@@ -60,6 +60,8 @@ Dict with the following fields:
 
 The index, and the embeddings when semantic search is configured, have caught up once status is `"queryable"`, `queue_depth` is 0, `in_flight` is `None`, and `dirty_paths` and `dirty_embeddings` are both 0.
 
+With `REQUIRED_FIELDS=title`, an untitled note accepted by a write appears in `skipped_files` after its index refresh, without waiting for a full scan. Repairing the note removes its entry after refresh. Renaming or deleting it removes the old path. Status reads do not wait for pending writes; use the queue and dirty counts above to check that the refresh has finished.
+
 ## `reindex`
 
 **Reindex Vault.** Changes state, not destructive. Idempotent.

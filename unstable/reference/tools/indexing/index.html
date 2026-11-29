@@ -2935,6 +2935,11 @@ have caught up once status is <code>"queryable"</code>, <code>queue_depth</code>
 <code>in_flight</code> is <code>None</code>, and <code>dirty_paths</code> and <code>dirty_embeddings</code> are both 0.</p>
 <!-- DOMAIN-EXAMPLE-get_index_status-START -->
 <!-- A worked example for this tool; kept across regeneration. -->
+<p>With <code>REQUIRED_FIELDS=title</code>, an untitled note accepted by a write appears in
+<code>skipped_files</code> after its index refresh, without waiting for a full scan.
+Repairing the note removes its entry after refresh. Renaming or deleting it
+removes the old path. Status reads do not wait for pending writes; use the
+queue and dirty counts above to check that the refresh has finished.</p>
 <!-- DOMAIN-EXAMPLE-get_index_status-END -->
 
 <h2 id="reindex"><code>reindex</code><a class="headerlink" href="#reindex" title="Permanent link">&para;</a></h2>

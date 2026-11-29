@@ -4564,6 +4564,10 @@
 <p>The read / write / graph / index operations live on four cohesive facets,
 reached through the <code>reader</code> / <code>writer</code> / <code>graph</code> / <code>index</code> accessors on the
 <a href="../vault/"><code>Vault</code></a> composition root.</p>
+<p>Every path a facet method takes is vault-relative. A path with a <code>..</code> segment
+raises <code>InvalidRequestError</code>, even one that stays inside the vault; pass the
+plain path instead. A <code>.</code> segment or a repeated slash is dropped, so
+<code>./Journal//note.md</code> names <code>Journal/note.md</code>, and results carry that spelling.</p>
 <div class="run highlight" data-expect="results"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">markdown_vault_mcp.vault</span><span class="w"> </span><span class="kn">import</span> <span class="n">Vault</span><span class="p">,</span> <span class="n">VaultSettings</span>
 
@@ -4620,7 +4624,7 @@ continues to support computed OKF filters.</p>
 
 
 <h2 id="markdown_vault_mcp.facets.reader.ReaderFacet" class="doc doc-heading">
-              <code class="highlight language-python"><span class="n">ReaderFacet</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">search_mgr</span><span class="p">,</span> <span class="n">doc_mgr</span><span class="p">,</span> <span class="n">git_query_mgr</span><span class="p">,</span> <span class="n">require_built</span><span class="p">,</span> <span class="n">citation_mgr</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">okf_audit</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">okf_write_state</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+              <code class="highlight language-python"><span class="n">ReaderFacet</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">search_mgr</span><span class="p">,</span> <span class="n">doc_mgr</span><span class="p">,</span> <span class="n">git_query_mgr</span><span class="p">,</span> <span class="n">require_built</span><span class="p">,</span> <span class="n">citation_mgr</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">okf_audit</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">okf_write_state</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">path_policy</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 <a href="#markdown_vault_mcp.facets.reader.ReaderFacet" class="headerlink" title="Permanent link">&para;</a></h2>
 
@@ -4630,6 +4634,10 @@ continues to support computed OKF filters.</p>
 
 
         <p>Read-only queries over the shared managers.</p>
+<p>Every path argument is admitted through the vault's <code>PathPolicy</code>
+first (#2605): one with a <code>..</code> segment raises
+:exc:<code>InvalidRequestError</code>, and the canonical spelling the policy returns
+is the path used from then on.</p>
 
         <p>Hold the managers the read methods delegate to.</p>
 
@@ -4753,6 +4761,23 @@ the composition root does not provide one.</p>
             <td>
               <div class="doc-md-description">
                 <p>Configured and effective write-layer projection.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>path_policy</code>
+            </td>
+            <td>
+                  <code><span title="markdown_vault_mcp._path_policy.PathPolicy">PathPolicy</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Admits every client path argument and returns its
+canonical spelling (#2605); <code>None</code> builds a default policy.</p>
               </div>
             </td>
             <td>
@@ -5270,12 +5295,13 @@ similarity, or <code>"hybrid"</code> for Reciprocal Rank Fusion of both.</p>
                 <code>filters</code>
             </td>
             <td>
-                  <code><span title="dict">dict</span>[<span title="str">str</span>, <span title="str">str</span>] | None</code>
+                  <code><span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="str">str</span> | None] | None</code>
             </td>
             <td>
               <div class="doc-md-description">
                 <p>Dict of <code>{frontmatter_key: value}</code> pairs (AND semantics).
-Only works for fields in <code>indexed_frontmatter_fields</code>.</p>
+Only works for fields in <code>indexed_frontmatter_fields</code>. On an
+active OKF bundle, <code>{"type": None}</code> selects untyped notes.</p>
               </div>
             </td>
             <td>
@@ -5553,8 +5579,8 @@ parsed (#1608).</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If <em>path</em> holds a NUL byte (#1636), or
-<em>section</em> is empty or names no heading.</p>
+                <p>If <em>path</em> holds a NUL byte (#1636) or a
+<code>..</code> segment, or <em>section</em> is empty or names no heading.</p>
               </div>
             </td>
           </tr>
@@ -6139,13 +6165,14 @@ includes <code>kind="attachment"</code> and <code>mime_type</code>.</p>
                 <code>filters</code>
             </td>
             <td>
-                  <code><span title="dict">dict</span>[<span title="str">str</span>, <span title="str">str</span>] | None</code>
+                  <code><span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="str">str</span> | None] | None</code>
             </td>
             <td>
               <div class="doc-md-description">
                 <p>Optional <code>{frontmatter_key: value}</code> equality filters
 (AND semantics). On an active OKF bundle, <code>status</code> /
-<code>stale</code> / <code>trust_tier</code> carry OKF semantics. Any filter
+<code>stale</code> / <code>trust_tier</code> carry OKF semantics, and
+<code>{"type": None}</code> selects untyped notes. Any filter
 excludes attachments (they carry no frontmatter).</p>
               </div>
             </td>
@@ -7279,7 +7306,8 @@ in the result.</p>
             <td>
               <div class="doc-md-description">
                 <p>If <em>path</em> is provided but fails path validation
-(unsupported extension or path traversal), or a date is unsupported.</p>
+(a <code>..</code> segment, unsupported extension or path traversal), or
+a date is unsupported.</p>
               </div>
             </td>
           </tr>
@@ -7985,7 +8013,7 @@ replacement across many notes.</p>
 
 
 <h2 id="markdown_vault_mcp.facets.writer.WriterFacet" class="doc doc-heading">
-              <code class="highlight language-python"><span class="n">WriterFacet</span><span class="p">(</span><span class="n">doc_mgr</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">okf_migrate</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">convention_maintainer</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">previous_revision</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">link_reporter</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+              <code class="highlight language-python"><span class="n">WriterFacet</span><span class="p">(</span><span class="n">doc_mgr</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">okf_migrate</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">convention_maintainer</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">previous_revision</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">link_reporter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">path_policy</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 <a href="#markdown_vault_mcp.facets.writer.WriterFacet" class="headerlink" title="Permanent link">&para;</a></h2>
 
@@ -7995,6 +8023,10 @@ replacement across many notes.</p>
 
 
         <p>Document-mutation operations, backed by :class:<code>DocumentManager</code>.</p>
+<p>Every path argument is admitted through the vault's <code>PathPolicy</code>
+first (#2605): one with a <code>..</code> segment raises
+:exc:<code>InvalidRequestError</code>, and the canonical spelling the policy returns
+is the path used from then on.</p>
 
         <p>Hold the managers the write operations delegate to.</p>
 
@@ -8100,6 +8132,23 @@ subprocesses each on a result nobody reads.</p>
 :meth:<code>write</code>, :meth:<code>edit</code> and :meth:<code>append</code> (#1725).
 <code>None</code> (the default) makes such a call raise
 :exc:<code>RuntimeError</code>.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>path_policy</code>
+            </td>
+            <td>
+                  <code><span title="markdown_vault_mcp._path_policy.PathPolicy">PathPolicy</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Admits every client path argument and returns its
+canonical spelling (#2605); <code>None</code> builds a default policy.</p>
               </div>
             </td>
             <td>
@@ -9076,7 +9125,8 @@ already exists while no <em>if_match</em> is supplied.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If <em>path</em> escapes the source directory.</p>
+                <p>If <em>path</em> has a <code>..</code> segment or escapes the
+source directory.</p>
               </div>
             </td>
           </tr>
@@ -9330,7 +9380,8 @@ not match.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If <em>path</em> escapes the source directory.</p>
+                <p>If <em>path</em> has a <code>..</code> segment or escapes the
+source directory.</p>
               </div>
             </td>
           </tr>
@@ -9542,8 +9593,8 @@ not match.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If <em>content</em> is empty or <em>path</em> escapes the
-source directory.</p>
+                <p>If <em>content</em> is empty, or <em>path</em> has a <code>..</code>
+segment or escapes the source directory.</p>
               </div>
             </td>
           </tr>
@@ -9919,8 +9970,8 @@ not match, and <em>tolerate_link_rewrites</em> does not accept it.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If <em>old_path</em> or <em>new_path</em> escapes the source
-directory.</p>
+                <p>If <em>old_path</em> or <em>new_path</em> has a <code>..</code>
+segment or escapes the source directory.</p>
               </div>
             </td>
           </tr>
@@ -10080,8 +10131,8 @@ or empty.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If either path escapes the vault or the two
-paths are nested.</p>
+                <p>If either path has a <code>..</code> segment or
+escapes the vault, or the two paths are nested.</p>
               </div>
             </td>
           </tr>
@@ -10207,8 +10258,8 @@ already exists while no <em>if_match</em> is supplied.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If the path escapes the source directory or
-has an extension not in the allowlist.</p>
+                <p>If the path has a <code>..</code> segment, escapes the
+source directory or has an extension not in the allowlist.</p>
               </div>
             </td>
           </tr>
@@ -10979,7 +11030,7 @@ paths.</p>
 
 
 <h2 id="markdown_vault_mcp.facets.graph.GraphFacet" class="doc doc-heading">
-              <code class="highlight language-python"><span class="n">GraphFacet</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">link_mgr</span><span class="p">,</span> <span class="n">search_mgr</span><span class="p">,</span> <span class="n">require_built</span><span class="p">,</span> <span class="n">okf_detector</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+              <code class="highlight language-python"><span class="n">GraphFacet</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">link_mgr</span><span class="p">,</span> <span class="n">search_mgr</span><span class="p">,</span> <span class="n">require_built</span><span class="p">,</span> <span class="n">okf_detector</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">path_policy</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 <a href="#markdown_vault_mcp.facets.graph.GraphFacet" class="headerlink" title="Permanent link">&para;</a></h2>
 
@@ -10989,6 +11040,10 @@ paths.</p>
 
 
         <p>Link-graph queries, backed by :class:<code>LinkManager</code>.</p>
+<p>Every path argument is admitted through the vault's <code>PathPolicy</code>
+first (#2605): one with a <code>..</code> segment raises
+:exc:<code>InvalidRequestError</code>, and the canonical spelling the policy returns
+is the path used from then on.</p>
 
         <p>Hold the managers and the index-readiness gate.</p>
 
@@ -11068,6 +11123,23 @@ not been built; called by the bucket-3 query methods.</p>
                 <p>Optional OKF detection probe; when read semantics
 are active, graph-view nodes carry the note's OKF <code>type</code>
 (#961). <code>None</code> leaves <code>note_type</code> unset everywhere.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>path_policy</code>
+            </td>
+            <td>
+                  <code><span title="markdown_vault_mcp._path_policy.PathPolicy">PathPolicy</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Admits every client path argument and returns its
+canonical spelling (#2605); <code>None</code> builds a default policy.</p>
               </div>
             </td>
             <td>

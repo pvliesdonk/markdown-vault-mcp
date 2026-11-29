@@ -3177,7 +3177,7 @@ its best-matching sections as snippets.</p>
 <td><code>filters</code></td>
 <td><code>object \| null</code></td>
 <td><code>null</code></td>
-<td>Frontmatter values to match, all of them, such as <code>{"tags": "pacing"}</code>; keys come from <code>indexed_frontmatter_fields</code> in stats, and a list field matches when it holds the value. On an OKF bundle, status (draft, stable or deprecated; stable includes notes with none), stale (<code>"true"</code> or <code>"false"</code>) and <code>trust_tier</code> (unverified, machine-confirmed or human-reviewed) filter too.</td>
+<td>Frontmatter values to match, all of them, such as <code>{"tags": "pacing"}</code>; keys come from <code>indexed_frontmatter_fields</code> in stats, and a list field matches when it holds the value. On an OKF bundle, status (draft, stable or deprecated; stable includes notes with none), stale (<code>"true"</code> or <code>"false"</code>) and <code>trust_tier</code> (unverified, machine-confirmed or human-reviewed) filter too, and <code>{"type": null}</code> matches notes with no type, the <code>untyped_count</code> of stats, never index.md or log.md.</td>
 </tr>
 <tr>
 <td><code>chunks_per_file</code></td>
@@ -3486,7 +3486,7 @@ no body text.</p>
 <td><code>filters</code></td>
 <td><code>object \| null</code></td>
 <td><code>null</code></td>
-<td>Frontmatter values to match, all of them, such as <code>{"tags": "craft"}</code>; any key works, a list field matches when it holds the value, and attachments never match. On an OKF bundle, status (draft, stable or deprecated; stable includes notes with none), stale (<code>"true"</code> or <code>"false"</code>) and <code>trust_tier</code> (unverified, machine-confirmed or human-reviewed) filter too.</td>
+<td>Frontmatter values to match, all of them, such as <code>{"tags": "craft"}</code>; any key works, a list field matches when it holds the value, and attachments never match. On an OKF bundle, status (draft, stable or deprecated; stable includes notes with none), stale (<code>"true"</code> or <code>"false"</code>) and <code>trust_tier</code> (unverified, machine-confirmed or human-reviewed) filter too, and <code>{"type": null}</code> matches notes with no type, the <code>untyped_count</code> of stats, never index.md or log.md.</td>
 </tr>
 <tr>
 <td><code>wait_for_pending_writes</code></td>
@@ -3648,9 +3648,9 @@ vault; their absence does not confirm that the copies agree.</p>
   OKF (Open Knowledge Format) bundle. Carries mode,
   <code>declared_version</code>, a per-<code>type</code> histogram plus <code>untyped_count</code>,
   status and recorded-review trust-tier breakdowns, and <code>stale_count</code>.
-  These counts cover the note population '<code>okf_validate</code>' audits;
-  the classifications do not establish review applicability to
-  current content. The reserved
+  These counts cover indexed notes. '<code>okf_validate</code>' also audits
+  retrieval-excluded files. The classifications do not establish
+  review applicability to current content. The reserved
   <code>index.md</code> / <code>log.md</code> files are counted apart as
   <code>reserved_count</code>. <code>write_configured</code> is the configured OKF write
   flag; <code>write_effective</code> is true when that flag is enabled, OKF
@@ -4061,8 +4061,8 @@ answers while the index is still building.</p>
 <p>None.</p>
 <p><strong>Returns</strong></p>
 <p>Report dict. The audit reads the vault from disk, so it works before
-the index is built, and it skips the vault's excluded paths. Every
-rule except <code>root_index_missing</code> is a finding with <code>count</code> (int) and
+the index is built. Retrieval exclusions do not affect the audit.
+Every rule except <code>root_index_missing</code> is a finding with <code>count</code> (int) and
 up to 20 <code>examples</code> (list[str] of paths).</p>
 <ul>
 <li>mode (str), <code>declared_version</code> (str | None), active (bool): the
@@ -4111,7 +4111,7 @@ up to 20 <code>examples</code> (list[str] of paths).</p>
 <li><code>evidence_unavailable</code>: discovered notes not assessed for evidence
   because reading/parsing failed or the read cap was exceeded.</li>
 </ul>
-<p>Evidence findings cover discovered, non-excluded concepts, not
+<p>Evidence findings cover discovered concepts, not
 complete traversal, truth, or editorial-policy compliance.</p>
 <!-- DOMAIN-EXAMPLE-okf_validate-START -->
 <!-- A worked example for this tool; kept across regeneration. -->

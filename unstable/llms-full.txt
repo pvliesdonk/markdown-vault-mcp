@@ -77,7 +77,7 @@ Over stdio there is no network listener and no authentication. The MCP client st
 
 An authenticated caller has every tool the instance exposes. Each tool runs with the server's own privileges: its filesystem and network access, and any credential in its configuration. `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` and `MARKDOWN_VAULT_MCP_TOOLS_DENY` trim that set for an instance; see [Configuration](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/configuration/index.md).
 
-Every tool works inside the vault directory the server serves, and a path that resolves outside it is refused. Read tools such as `search`, `read` and `get_history` only read the vault. Write tools (`write`, `edit`, `append`, `replace_text`, `delete`, `rename`, `move_folder`, `fetch` and the OKF write tools) change files in it. `MARKDOWN_VAULT_MCP_READ_ONLY=true` hides every write tool. `reindex` and `build_embeddings` stay available in that mode, since they rebuild the index and leave notes untouched.
+Every tool works inside the vault directory the server serves, and a path that resolves outside it is refused. A path with a `..` segment is refused too, even one that stays inside the vault, because a symbolic link in the path can send `..` somewhere other than its spelling suggests; tools take the plain vault-relative path. A `.` segment or a repeated slash is dropped, so `./notes//a.md` names the note `notes/a.md`. Read tools such as `search`, `read` and `get_history` only read the vault. Write tools (`write`, `edit`, `append`, `replace_text`, `delete`, `rename`, `move_folder`, `fetch` and the OKF write tools) change files in it. `MARKDOWN_VAULT_MCP_READ_ONLY=true` hides every write tool. `reindex` and `build_embeddings` stay available in that mode, since they rebuild the index and leave notes untouched.
 
 Some tools send data beyond the vault:
 
@@ -206,14 +206,14 @@ The server needs one setting: `MARKDOWN_VAULT_MCP_SOURCE_DIR`, the absolute path
       "env": {
         "MARKDOWN_VAULT_MCP_SOURCE_DIR": "/Users/me/Documents/Notes",
         "MARKDOWN_VAULT_MCP_READ_ONLY": "true",
-        "MARKDOWN_VAULT_MCP_EXCLUDE": ".obsidian/**,.trash/**"
+        "MARKDOWN_VAULT_MCP_INDEX_EXCLUDE": ".obsidian/**,.trash/**"
       }
     }
   }
 }
 ```
 
-`MARKDOWN_VAULT_MCP_EXCLUDE` keeps an Obsidian vault's settings folder and trash out of the results. The server writes nothing into the vault for itself. The search index lives in memory and is rebuilt at each start; set `MARKDOWN_VAULT_MCP_INDEX_PATH` to a file outside the vault to keep it between starts, and the server keeps its change-tracking file beside it.
+`MARKDOWN_VAULT_MCP_INDEX_EXCLUDE` keeps an Obsidian vault's settings folder and trash out of search and listings; a tool given an exact path still reaches those files. The server writes nothing into the vault for itself. The search index lives in memory and is rebuilt at each start; set `MARKDOWN_VAULT_MCP_INDEX_PATH` to a file outside the vault to keep it between starts, and the server keeps its change-tracking file beside it.
 
 The first task, after the check in step 4:
 
@@ -553,7 +553,7 @@ extensions:
     envs:
       MARKDOWN_VAULT_MCP_SOURCE_DIR: /Users/me/Documents/Notes
       MARKDOWN_VAULT_MCP_READ_ONLY: "true"
-      MARKDOWN_VAULT_MCP_EXCLUDE: .obsidian/**,.trash/**
+      MARKDOWN_VAULT_MCP_INDEX_EXCLUDE: .obsidian/**,.trash/**
 ```
 
 This starts a local, read-only vault over stdio, without an HTTP listener. The settings folder and trash of an Obsidian vault stay out of searches. Ask Goose to find a known note. See [Goose's extension setup](https://goose-docs.ai/docs/getting-started/using-extensions/) for adding the entry through Desktop instead. The [remote client examples](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/get-started/http-client/#vs-code-connect-to-this-vault) cover VS Code and a hosted vault in Goose. This local setup does not need HTTP authentication; a public HTTP server does.
@@ -3433,7 +3433,7 @@ okf_version: "0.3"
 
 This declaration travels with the vault, so the same bundle behaves the same way here and in other OKF tools. The server reads every bundle by the rules of OKF 0.3, whatever version it declares, so a bundle that still declares `0.2` is read as 0.3. For a version it does not know, such as a later release, the server logs an `okf_unknown_version` warning and reads the bundle anyway. The `MARKDOWN_VAULT_MCP_OKF_MODE` environment variable controls how the server responds to it:
 
-Files and folders whose names start with `.`, such as `.drafts/` or `.notes.md`, are not part of the bundle, as OKF 0.3 says. They remain vault files that search can find. The server never treats them as bundle content, though: their results carry no `okf` annotation and match no OKF filter, and the `stats` tool leaves them out of its `okf` counts. `okf_validate` and the export pass over them. Generated `index.md` listings never link or create them, and the write layer neither stamps them nor keeps a `log.md` or `index.md` for them. To keep a file out of a bundle, give it, or a folder above it, a name starting with `.`.
+Files and folders whose names start with `.`, such as `.drafts/` or `.notes.md`, are not part of the bundle, as OKF 0.3 says. They remain vault files that search can find. The server never treats them as bundle content, though: their results carry no `okf` annotation and match no OKF filter, and the `stats` tool leaves them out of its `okf` counts. `okf_validate` and the export pass over them. Generated `index.md` listings never link or create them, and the write layer neither stamps them nor keeps a `log.md` or `index.md` for them. To keep a file out of a bundle, give it, or a folder that contains it, a name starting with `.`.
 
 | Value            | Behaviour                                                                                                                                      |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -3459,7 +3459,7 @@ On a recognised bundle, the server reads a few OKF frontmatter families and surf
 
 The CLI labels recorded review metadata and unknown applicability in human-readable search output. For whole-note text reads, it sends that notice to `stderr`, leaving the note content on `stdout` unchanged. In both, a note without a review, where `review_applicability` reports `none` (no `verified` field or an empty one), gets no notice; a malformed or recorded `verified` field keeps it. The app's note and context views follow the same rule on an OKF bundle: a malformed or recorded `verified` field gets the notice, while an absent or empty one does not. On a vault without OKF they show no notice. The original metadata stays visible in all cases. These notices change only the human-readable presentation. JSON and agent output retain their existing payloads.
 
-You can filter on these dimensions. `search` and `list_documents` accept `status`, `stale`, `trust_tier`, and `type` filters, so `{"stale": "true"}` or `{"status": "deprecated"}` builds a triage listing. See [`list_documents`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#list_documents) for the full filter set.
+You can filter on these dimensions. `search` and `list_documents` accept `status`, `stale`, `trust_tier`, and `type` filters, so `{"stale": "true"}` or `{"status": "deprecated"}` builds a triage listing. On an active OKF bundle, use `{"type": null}` with `search` or `list_documents` to find the searchable untyped notes, the ones `stats` counts in `untyped_count`: their `type` is absent, null, empty or an empty list. Reserved `index.md` and `log.md` files and files under a dot-prefixed path are never matched. Non-string values such as `type: 42` count as missing a usable type, while the existing string equality filter `{"type": "42"}` still matches that value. The filter judges indexed metadata: an unquoted date such as `type: 2026-11-17` is indexed as the string `"2026-11-17"` and does not match null. The null selector is available only to `search` and `list_documents`; CLI and exact query filters accept strings. See [`list_documents`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#list_documents) for the full filter set.
 
 ## Frontmatter fields
 
@@ -3518,7 +3518,9 @@ Adoption is incremental. A note is either conformant or not, and the server tole
 
 Run the `okf_validate` tool to see where the vault stands. It reports conformance as a degree rather than a pass or fail. The report gives the count of concepts (notes with a non-empty `type`) out of the total, alongside a per-rule breakdown with example paths (frontmatter that does not parse, unknown `status` values, and the like). A note without a `type` is not a concept: it does not count against conformance, and the report lists it under `missing_type` so you can decide whether it should become one. The audit reads from disk, so it works before you declare anything. Use it to decide whether to start.
 
-The evidence findings report missing expiry, malformed expiry, review, source or `generated` records, and unavailable assessments. An assessment is unavailable when a discovered concept cannot be read or parsed, or exceeds the read cap. Missing expiry is informational; malformed fields are format observations, not failures of a team's editorial policy. These findings leave the existing conformance ratio unchanged. The report covers discovered, non-excluded paths and does not certify complete traversal or current-review applicability.
+The audit covers the whole bundle, including files your exclude patterns keep out of search and document listings. Exclude patterns decide what the server retrieves, not what the bundle contains, because another OKF consumer never sees them. To keep a file out of the bundle, and so out of the audit, move it outside the bundle root or give it, or a folder that contains it, a name starting with `.` (see [How the server recognises a bundle](#how-the-server-recognises-a-bundle)). This includes a conventions file whose name has no leading dot, such as the older `_conventions.md` or a custom name: the audit reads it like any other file. The default `.conventions.md` stays out.
+
+The evidence findings report missing expiry, malformed expiry, review, source or `generated` records, and unavailable assessments. An assessment is unavailable when a discovered concept cannot be read or parsed, or exceeds the read cap. Missing expiry is informational; malformed fields are format observations, not failures of a team's editorial policy. These findings leave the existing conformance ratio unchanged. The report covers discovered paths regardless of retrieval exclusions and does not certify complete traversal or current-review applicability.
 
 The report also lists folder `index.md` files and `log.md` files that carry frontmatter, which the format does not allow there; the root `index.md` may carry the bundle's `okf_version`, `title`, `description`, `license` and your own keys. That includes reserved files the server generated: with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` set, the server writes the required fields into them so they stay indexed. Leave those fields in place, because an index without them drops out of search and document listings.
 
@@ -5455,7 +5457,8 @@ The tables from here on list every domain variable with its default and descript
 | `MARKDOWN_VAULT_MCP_EMBEDDING_POSTGRES_STATEMENT_TIMEOUT_S` | `30.0`   | No       | With EMBEDDING_STORE=postgres, the longest one query may run, in seconds (0 sets none; at most 2147483.647). The bulk write of a full rebuild is never limited.                                                                                                                                                                                                                                                                                                                     |
 | `MARKDOWN_VAULT_MCP_INDEXED_FIELDS`                         | (none)   | No       | Comma-separated frontmatter fields promoted to the tag index for structured filtering. Changing it cold-rebuilds the index once on next startup; SEARCHABLE_FIELDS inherits this value when unset.                                                                                                                                                                                                                                                                                  |
 | `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS`                        | (none)   | No       | Comma-separated frontmatter fields required on every document; documents missing any are excluded from the index.                                                                                                                                                                                                                                                                                                                                                                   |
-| `MARKDOWN_VAULT_MCP_EXCLUDE`                                | (none)   | No       | Comma-separated glob patterns excluded from scanning (.obsidian/**,.trash/**).                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `MARKDOWN_VAULT_MCP_INDEX_EXCLUDE`                          | (none)   | No       | Comma-separated glob patterns for files the index leaves out (.obsidian/**,.trash/**). Search, listings, embeddings and the link graph skip a matched file; tools given its exact path still read and write it, and OKF bundle membership never depends on it. Replaces EXCLUDE.                                                                                                                                                                                                    |
+| `MARKDOWN_VAULT_MCP_EXCLUDE`                                | (none)   | No       | Deprecated name of INDEX_EXCLUDE, still read. Setting it logs a deprecation warning; setting both to different patterns fails at startup.                                                                                                                                                                                                                                                                                                                                           |
 | `MARKDOWN_VAULT_MCP_TITLE_FIELD`                            | `title`  | No       | Frontmatter field used as the document title (falls back to title, the first H1, then the filename). Changing it cold-rebuilds the index once on next startup.                                                                                                                                                                                                                                                                                                                      |
 | `MARKDOWN_VAULT_MCP_SEARCHABLE_FIELDS`                      | (none)   | No       | Comma-separated frontmatter fields whose text values become keyword-searchable; under EMBED_INPUT=context+fields they also enrich first-chunk embeddings. Inherits INDEXED_FIELDS when unset; the sentinel none means filterable but not searchable. Changing it cold-rebuilds the index once on next startup, and re-embeds once when the values reach the embedding provider.                                                                                                     |
 
@@ -5633,16 +5636,16 @@ Use `list_documents` for a complete listing and read for a path you already know
 
 **Parameters**
 
-| Name                      | Type                                    | Default  | Description                                                                                                                                                                                                                                                                                                                                                                           |
-| ------------------------- | --------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `query`                   | `string`                                | required | Words to match or a natural-language question.                                                                                                                                                                                                                                                                                                                                        |
-| `limit`                   | `integer`                               | `10`     | Maximum notes to return (default 10).                                                                                                                                                                                                                                                                                                                                                 |
-| `mode`                    | `keyword \| semantic \| hybrid \| null` | `null`   | Omit for the best mode this vault serves. `"keyword"` suits exact terms, operators and filenames; `"semantic"` matches meaning only; `"hybrid"` combines both. `"semantic"` and `"hybrid"` need `semantic_search_available` from stats.                                                                                                                                               |
-| `folder`                  | `string \| null`                        | `null`   | Only notes under this folder, a value from `list_folders`; `""` for top-level notes only.                                                                                                                                                                                                                                                                                             |
-| `filters`                 | `object \| null`                        | `null`   | Frontmatter values to match, all of them, such as `{"tags": "pacing"}`; keys come from `indexed_frontmatter_fields` in stats, and a list field matches when it holds the value. On an OKF bundle, status (draft, stable or deprecated; stable includes notes with none), stale (`"true"` or `"false"`) and `trust_tier` (unverified, machine-confirmed or human-reviewed) filter too. |
-| `chunks_per_file`         | `integer \| null`                       | `null`   | Maximum sections per note, at least 1; omit for the server default.                                                                                                                                                                                                                                                                                                                   |
-| `snippet_words`           | `integer \| null`                       | `null`   | Snippet width in words; omit for the server default, 0 for whole sections. read with section set to a result's heading returns that whole section.                                                                                                                                                                                                                                    |
-| `wait_for_pending_writes` | `boolean`                               | `false`  | Wait for recent index writes. On timeout, answer from the current index with \_meta.`index_stale`=true. Default false.                                                                                                                                                                                                                                                                |
+| Name                      | Type                                    | Default  | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------- | --------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `query`                   | `string`                                | required | Words to match or a natural-language question.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `limit`                   | `integer`                               | `10`     | Maximum notes to return (default 10).                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `mode`                    | `keyword \| semantic \| hybrid \| null` | `null`   | Omit for the best mode this vault serves. `"keyword"` suits exact terms, operators and filenames; `"semantic"` matches meaning only; `"hybrid"` combines both. `"semantic"` and `"hybrid"` need `semantic_search_available` from stats.                                                                                                                                                                                                                                                        |
+| `folder`                  | `string \| null`                        | `null`   | Only notes under this folder, a value from `list_folders`; `""` for top-level notes only.                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `filters`                 | `object \| null`                        | `null`   | Frontmatter values to match, all of them, such as `{"tags": "pacing"}`; keys come from `indexed_frontmatter_fields` in stats, and a list field matches when it holds the value. On an OKF bundle, status (draft, stable or deprecated; stable includes notes with none), stale (`"true"` or `"false"`) and `trust_tier` (unverified, machine-confirmed or human-reviewed) filter too, and `{"type": null}` matches notes with no type, the `untyped_count` of stats, never index.md or log.md. |
+| `chunks_per_file`         | `integer \| null`                       | `null`   | Maximum sections per note, at least 1; omit for the server default.                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `snippet_words`           | `integer \| null`                       | `null`   | Snippet width in words; omit for the server default, 0 for whole sections. read with section set to a result's heading returns that whole section.                                                                                                                                                                                                                                                                                                                                             |
+| `wait_for_pending_writes` | `boolean`                               | `false`  | Wait for recent index writes. On timeout, answer from the current index with \_meta.`index_stale`=true. Default false.                                                                                                                                                                                                                                                                                                                                                                         |
 
 **Returns**
 
@@ -5795,13 +5798,13 @@ Use search to find notes by what they say.
 
 **Parameters**
 
-| Name                      | Type             | Default | Description                                                                                                                                                                                                                                                                                                                                                            |
-| ------------------------- | ---------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `folder`                  | `string \| null` | `null`  | Only notes in this folder and its sub-folders, such as `"Journal"`; `""` for top-level notes only; omit for the whole vault.                                                                                                                                                                                                                                           |
-| `pattern`                 | `string \| null` | `null`  | Glob matched against paths, such as `"Journal/*.md"` or `"**/*meeting*.md"`.                                                                                                                                                                                                                                                                                           |
-| `include_attachments`     | `boolean`        | `false` | Also list non-note files, marked kind=`"attachment"` with their `mime_type`. Default false.                                                                                                                                                                                                                                                                            |
-| `filters`                 | `object \| null` | `null`  | Frontmatter values to match, all of them, such as `{"tags": "craft"}`; any key works, a list field matches when it holds the value, and attachments never match. On an OKF bundle, status (draft, stable or deprecated; stable includes notes with none), stale (`"true"` or `"false"`) and `trust_tier` (unverified, machine-confirmed or human-reviewed) filter too. |
-| `wait_for_pending_writes` | `boolean`        | `false` | Wait for recent index writes. On timeout, answer from the current index with \_meta.`index_stale`=true. Default false.                                                                                                                                                                                                                                                 |
+| Name                      | Type             | Default | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------- | ---------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `folder`                  | `string \| null` | `null`  | Only notes in this folder and its sub-folders, such as `"Journal"`; `""` for top-level notes only; omit for the whole vault.                                                                                                                                                                                                                                                                                                                                                    |
+| `pattern`                 | `string \| null` | `null`  | Glob matched against paths, such as `"Journal/*.md"` or `"**/*meeting*.md"`.                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `include_attachments`     | `boolean`        | `false` | Also list non-note files, marked kind=`"attachment"` with their `mime_type`. Default false.                                                                                                                                                                                                                                                                                                                                                                                     |
+| `filters`                 | `object \| null` | `null`  | Frontmatter values to match, all of them, such as `{"tags": "craft"}`; any key works, a list field matches when it holds the value, and attachments never match. On an OKF bundle, status (draft, stable or deprecated; stable includes notes with none), stale (`"true"` or `"false"`) and `trust_tier` (unverified, machine-confirmed or human-reviewed) filter too, and `{"type": null}` matches notes with no type, the `untyped_count` of stats, never index.md or log.md. |
+| `wait_for_pending_writes` | `boolean`        | `false` | Wait for recent index writes. On timeout, answer from the current index with \_meta.`index_stale`=true. Default false.                                                                                                                                                                                                                                                                                                                                                          |
 
 **Returns**
 
@@ -5886,7 +5889,7 @@ Dict with the following fields:
 - `broken_link_count` (int): Links pointing to missing documents. Call '`get_broken_links`' if non-zero.
 - `orphan_count` (int): Notes with no inbound or outbound links. Call '`get_orphan_notes`' if non-zero.
 - remote (dict, optional): Present while the server knows of a problem recording this vault's changes or exchanging them with other copies of it. Carries state, reason, since and detail, a sentence to act on. Absent means no problem is known, not that the copies agree.
-- okf (dict, optional): Present only when the vault is an active OKF (Open Knowledge Format) bundle. Carries mode, `declared_version`, a per-`type` histogram plus `untyped_count`, status and recorded-review trust-tier breakdowns, and `stale_count`. These counts cover the note population '`okf_validate`' audits; the classifications do not establish review applicability to current content. The reserved `index.md` / `log.md` files are counted apart as `reserved_count`. `write_configured` is the configured OKF write flag; `write_effective` is true when that flag is enabled, OKF is active, and the vault is not read-only.
+- okf (dict, optional): Present only when the vault is an active OKF (Open Knowledge Format) bundle. Carries mode, `declared_version`, a per-`type` histogram plus `untyped_count`, status and recorded-review trust-tier breakdowns, and `stale_count`. These counts cover indexed notes. '`okf_validate`' also audits retrieval-excluded files. The classifications do not establish review applicability to current content. The reserved `index.md` / `log.md` files are counted apart as `reserved_count`. `write_configured` is the configured OKF write flag; `write_effective` is true when that flag is enabled, OKF is active, and the vault is not read-only.
 
 Index freshness rides in the response's `_meta.index_stale` field: True when the IndexWriter was non-idle, a write completed inside the read window, or `wait_for_pending_writes` timed out; False otherwise.
 
@@ -6120,7 +6123,7 @@ None.
 
 **Returns**
 
-Report dict. The audit reads the vault from disk, so it works before the index is built, and it skips the vault's excluded paths. Every rule except `root_index_missing` is a finding with `count` (int) and up to 20 `examples` (list[str] of paths).
+Report dict. The audit reads the vault from disk, so it works before the index is built. Retrieval exclusions do not affect the audit. Every rule except `root_index_missing` is a finding with `count` (int) and up to 20 `examples` (list[str] of paths).
 
 - mode (str), `declared_version` (str | None), active (bool): the detection state.
 - `total_notes` (int), `conformant_notes` (int): the progress ratio. `conformant_notes` counts concepts, the files with a non-empty `type`; `total_notes` adds the files whose frontmatter does not parse. Reserved files and non-concepts are not counted.
@@ -6151,7 +6154,7 @@ Evidence observations leave `conformant_notes` unchanged:
 - `malformed_generated`: assessed notes whose `generated` lacks a recognized actor or an `at` that is a date or an offset date-time, the rule `verified` entries follow.
 - `evidence_unavailable`: discovered notes not assessed for evidence because reading/parsing failed or the read cap was exceeded.
 
-Evidence findings cover discovered, non-excluded concepts, not complete traversal, truth, or editorial-policy compliance.
+Evidence findings cover discovered concepts, not complete traversal, truth, or editorial-policy compliance.
 
 ## `query_documents`
 
@@ -6555,6 +6558,8 @@ Dict with the following fields:
 - `skipped_files` (list[dict]): Files dropped from the index for a surfaced deterministic reason. Each entry is `{"path", "category", "detail"}` where `category` is one of `"parse_error"`, `"encoding_error"`, `"missing_frontmatter"`, or `"internal_error"` (an unexpected indexer error, vs a content problem). Empty when nothing was skipped. Distinguishes a parse-dropped note from an unsynced one without reading container logs. Exclude-pattern and transient-I/O skips are intentionally not listed.
 
 The index, and the embeddings when semantic search is configured, have caught up once status is `"queryable"`, `queue_depth` is 0, `in_flight` is `None`, and `dirty_paths` and `dirty_embeddings` are both 0.
+
+With `REQUIRED_FIELDS=title`, an untitled note accepted by a write appears in `skipped_files` after its index refresh, without waiting for a full scan. Repairing the note removes its entry after refresh. Renaming or deleting it removes the old path. Status reads do not wait for pending writes; use the queue and dirty counts above to check that the refresh has finished.
 
 ## `reindex`
 
@@ -7759,7 +7764,7 @@ Summarize a folder or a set of notes with your own model, in batches that keep n
 markdown-vault-mcp search "release notes" --server https://vault.example/proxy/mcp --json
 ```
 
-Use `--mode auto` to let the vault choose its configured search mode; the CLI still defaults to keyword. Explicit semantic or hybrid requests fail when vectors are unavailable. Repeat `--filter KEY=VALUE` for frontmatter predicates that all must match. Values can contain equals signs; duplicate keys fail. Filters use the vault's existing indexed-field and OKF rules.
+Use `--mode auto` to let the vault choose its configured search mode; the CLI still defaults to keyword. Explicit semantic or hybrid requests fail when vectors are unavailable. Repeat `--filter KEY=VALUE` for frontmatter predicates that all must match. Values are strings and can contain equals signs; duplicate keys fail. Filters use the vault's existing indexed-field and OKF rules. For the missing-type selector, use the [MCP tools or library](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/use/okf/index.md).
 
 ```
 markdown-vault-mcp search "release notes" --filter tags=release --chunks-per-file 2 --snippet-words 40 --agent
@@ -8626,6 +8631,12 @@ Raises:
 | `ConfigurationError`    | If settings.embedding_store names no registered backend.                                                |
 | `ValueError`            | If vector_store is given without an embedding_provider, or the chunk strategy is unknown.               |
 
+### `path_policy`
+
+The policy that admits every client-supplied vault path (#2605).
+
+The facets call it on each path argument; a client route that takes a path without a facet, such as a transfer link, calls it the same way.
+
 ### `reader`
 
 Read-only facet: search, read, list, toc, similar, stats, history.
@@ -8813,6 +8824,8 @@ Stops the pull loop :meth:`start` started, drains the index writer (deferred emb
 
 The read / write / graph / index operations live on four cohesive facets, reached through the `reader` / `writer` / `graph` / `index` accessors on the [`Vault`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/api/vault/index.md) composition root.
 
+Every path a facet method takes is vault-relative. A path with a `..` segment raises `InvalidRequestError`, even one that stays inside the vault; pass the plain path instead. A `.` segment or a repeated slash is dropped, so `./Journal//note.md` names `Journal/note.md`, and results carry that spelling.
+
 ```
 from pathlib import Path
 from markdown_vault_mcp.vault import Vault, VaultSettings
@@ -8861,23 +8874,26 @@ Exact paths rank first. Literal prefix matches rank ahead of matches within a pa
 
 Invalid indexed fields raise `InvalidRequestError`. Existing ranked search continues to support computed OKF filters.
 
-## `ReaderFacet(*, search_mgr, doc_mgr, git_query_mgr, require_built, citation_mgr=None, okf_audit=None, okf_write_state=None)`
+## `ReaderFacet(*, search_mgr, doc_mgr, git_query_mgr, require_built, citation_mgr=None, okf_audit=None, okf_write_state=None, path_policy=None)`
 
 Read-only queries over the shared managers.
+
+Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on.
 
 Hold the managers the read methods delegate to.
 
 Parameters:
 
-| Name              | Type                                | Description                                                    | Default                                                                                     |
-| ----------------- | ----------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `search_mgr`      | `SearchManager`                     | Search / list / similarity / context / recent / stats queries. | *required*                                                                                  |
-| `doc_mgr`         | `DocumentManager`                   | Document and attachment reads, table-of-contents.              | *required*                                                                                  |
-| `git_query_mgr`   | `GitQueryManager`                   | Git history / diff / revision reads.                           | *required*                                                                                  |
-| `require_built`   | `Callable[[], None]`                | Index-readiness gate for the bucket-3 methods.                 | *required*                                                                                  |
-| `citation_mgr`    | \`CitationManager                   | None\`                                                         | Reverse citation lookup manager, when wired.                                                |
-| `okf_audit`       | \`Callable\[[], OkfAuditReport\]    | None\`                                                         | Bound OKF conformance audit (#962), or None when the composition root does not provide one. |
-| `okf_write_state` | \`Callable\[[], tuple[bool, bool]\] | None\`                                                         | Configured and effective write-layer projection.                                            |
+| Name              | Type                                | Description                                                    | Default                                                                                                     |
+| ----------------- | ----------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `search_mgr`      | `SearchManager`                     | Search / list / similarity / context / recent / stats queries. | *required*                                                                                                  |
+| `doc_mgr`         | `DocumentManager`                   | Document and attachment reads, table-of-contents.              | *required*                                                                                                  |
+| `git_query_mgr`   | `GitQueryManager`                   | Git history / diff / revision reads.                           | *required*                                                                                                  |
+| `require_built`   | `Callable[[], None]`                | Index-readiness gate for the bucket-3 methods.                 | *required*                                                                                                  |
+| `citation_mgr`    | \`CitationManager                   | None\`                                                         | Reverse citation lookup manager, when wired.                                                                |
+| `okf_audit`       | \`Callable\[[], OkfAuditReport\]    | None\`                                                         | Bound OKF conformance audit (#962), or None when the composition root does not provide one.                 |
+| `okf_write_state` | \`Callable\[[], tuple[bool, bool]\] | None\`                                                         | Configured and effective write-layer projection.                                                            |
+| `path_policy`     | \`PathPolicy                        | None\`                                                         | Admits every client path argument and returns its canonical spelling (#2605); None builds a default policy. |
 
 ### `okf_validate()`
 
@@ -8968,15 +8984,15 @@ Search the vault.
 
 Parameters:
 
-| Name              | Type                                       | Description                                     | Default                                                                                                      |
-| ----------------- | ------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `query`           | `str`                                      | Search string.                                  | *required*                                                                                                   |
-| `limit`           | `int`                                      | Maximum number of files (not chunks) to return. | `10`                                                                                                         |
-| `mode`            | \`Literal['keyword', 'semantic', 'hybrid'] | None\`                                          | "keyword" for BM25 FTS5, "semantic" for cosine similarity, or "hybrid" for Reciprocal Rank Fusion of both.   |
-| `filters`         | \`dict[str, str]                           | None\`                                          | Dict of {frontmatter_key: value} pairs (AND semantics). Only works for fields in indexed_frontmatter_fields. |
-| `folder`          | \`str                                      | None\`                                          | If provided, restrict results to documents in this folder (and its sub-folders).                             |
-| `chunks_per_file` | \`int                                      | None\`                                          | Maximum number of sections returned per file. None uses the server default configured at startup.            |
-| `snippet_words`   | \`int                                      | None\`                                          | Width of the snippet window in words. 0 returns the full chunk. None uses the server default.                |
+| Name              | Type                                       | Description                                     | Default                                                                                                    |
+| ----------------- | ------------------------------------------ | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `query`           | `str`                                      | Search string.                                  | *required*                                                                                                 |
+| `limit`           | `int`                                      | Maximum number of files (not chunks) to return. | `10`                                                                                                       |
+| `mode`            | \`Literal['keyword', 'semantic', 'hybrid'] | None\`                                          | "keyword" for BM25 FTS5, "semantic" for cosine similarity, or "hybrid" for Reciprocal Rank Fusion of both. |
+| `filters`         | \`Mapping\[str, str                        | None\]                                          | None\`                                                                                                     |
+| `folder`          | \`str                                      | None\`                                          | If provided, restrict results to documents in this folder (and its sub-folders).                           |
+| `chunks_per_file` | \`int                                      | None\`                                          | Maximum number of sections returned per file. None uses the server default configured at startup.          |
+| `snippet_words`   | \`int                                      | None\`                                          | Width of the snippet window in words. 0 returns the full chunk. None uses the server default.              |
 
 Returns:
 
@@ -9012,10 +9028,10 @@ Returns:
 
 Raises:
 
-| Type                      | Description                                                                |
-| ------------------------- | -------------------------------------------------------------------------- |
-| `DocumentUnreadableError` | If the file exists but cannot be read or parsed (#1608).                   |
-| `InvalidRequestError`     | If path holds a NUL byte (#1636), or section is empty or names no heading. |
+| Type                      | Description                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| `DocumentUnreadableError` | If the file exists but cannot be read or parsed (#1608).                                   |
+| `InvalidRequestError`     | If path holds a NUL byte (#1636) or a .. segment, or section is empty or names no heading. |
 
 ### `find_citing_notes(resource)`
 
@@ -9118,12 +9134,12 @@ Delegates to :meth:`SearchManager.list`.
 
 Parameters:
 
-| Name                  | Type             | Description                                                                                                                                                                    | Default                                                                                                                                                                                                    |
-| --------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `folder`              | \`str            | None\`                                                                                                                                                                         | If provided, only return documents in this folder (and sub-folders).                                                                                                                                       |
-| `pattern`             | \`str            | None\`                                                                                                                                                                         | Unix glob matched against the relative path using :func:fnmatch.fnmatch. Example: "Journal/\*.md".                                                                                                         |
-| `include_attachments` | `bool`           | When True, also return non-.md files that match the attachment allowlist. Each :class:~markdown_vault_mcp.types.AttachmentInfo entry includes kind="attachment" and mime_type. | `False`                                                                                                                                                                                                    |
-| `filters`             | \`dict[str, str] | None\`                                                                                                                                                                         | Optional {frontmatter_key: value} equality filters (AND semantics). On an active OKF bundle, status / stale / trust_tier carry OKF semantics. Any filter excludes attachments (they carry no frontmatter). |
+| Name                  | Type                | Description                                                                                                                                                                    | Default                                                                                            |
+| --------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `folder`              | \`str               | None\`                                                                                                                                                                         | If provided, only return documents in this folder (and sub-folders).                               |
+| `pattern`             | \`str               | None\`                                                                                                                                                                         | Unix glob matched against the relative path using :func:fnmatch.fnmatch. Example: "Journal/\*.md". |
+| `include_attachments` | `bool`              | When True, also return non-.md files that match the attachment allowlist. Each :class:~markdown_vault_mcp.types.AttachmentInfo entry includes kind="attachment" and mime_type. | `False`                                                                                            |
+| `filters`             | \`Mapping\[str, str | None\]                                                                                                                                                                         | None\`                                                                                             |
 
 Returns:
 
@@ -9303,9 +9319,9 @@ Returns:
 
 Raises:
 
-| Type                  | Description                                                                                                        |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `InvalidRequestError` | If path is provided but fails path validation (unsupported extension or path traversal), or a date is unsupported. |
+| Type                  | Description                                                                                                                      |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `InvalidRequestError` | If path is provided but fails path validation (a .. segment, unsupported extension or path traversal), or a date is unsupported. |
 
 ### `get_diff(path, since_sha=None, since_timestamp=None, per_commit=False, limit=None)`
 
@@ -9432,9 +9448,11 @@ Raises:
 
 Create, edit, append, delete, rename, and attachment writes, and one text replacement across many notes.
 
-## `WriterFacet(doc_mgr, *, okf_migrate=None, convention_maintainer=None, previous_revision=None, link_reporter=None)`
+## `WriterFacet(doc_mgr, *, okf_migrate=None, convention_maintainer=None, previous_revision=None, link_reporter=None, path_policy=None)`
 
 Document-mutation operations, backed by :class:`DocumentManager`.
+
+Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on.
 
 Hold the managers the write operations delegate to.
 
@@ -9447,6 +9465,7 @@ Parameters:
 | `convention_maintainer` | \`ConventionMaintainer   | None\`                                               | The OKF enforced-write convention maintainer (#964); None (the default, and whenever OKF_WRITE is off) disables log.md / index.md upkeep on write / edit and on each note :meth:apply_replace writes. |
 | `previous_revision`     | \`Callable\[[str], str   | None\]                                               | None\`                                                                                                                                                                                                |
 | `link_reporter`         | \`UnresolvedLinkReporter | None\`                                               | Answers report_unresolved_links=True on :meth:write, :meth:edit and :meth:append (#1725). None (the default) makes such a call raise :exc:RuntimeError.                                               |
+| `path_policy`           | \`PathPolicy             | None\`                                               | Admits every client path argument and returns its canonical spelling (#2605); None builds a default policy.                                                                                           |
 
 ### `preview_replace(request)`
 
@@ -9619,7 +9638,7 @@ Raises:
 | `ReadOnlyError`               | If the vault is read-only.                                                                                                    |
 | `ConcurrentModificationError` | If if_match is provided and does not match the current file hash, or if_match is supplied for a file that does not yet exist. |
 | `DocumentExistsError`         | If write protection is enabled and path already exists while no if_match is supplied.                                         |
-| `InvalidRequestError`         | If path escapes the source directory.                                                                                         |
+| `InvalidRequestError`         | If path has a .. segment or escapes the source directory.                                                                     |
 
 ### `edit(path, old_text=None, new_text='', if_match=None, line_start=None, line_end=None, *, report_unresolved_links=False)`
 
@@ -9654,7 +9673,7 @@ Raises:
 | `ReadOnlyError`               | If the vault is read-only.                                               |
 | `ConcurrentModificationError` | If if_match is provided and does not match.                              |
 | `DocumentNotFoundError`       | If the file does not exist.                                              |
-| `InvalidRequestError`         | If path escapes the source directory.                                    |
+| `InvalidRequestError`         | If path has a .. segment or escapes the source directory.                |
 
 ### `append(path, content, if_match=None, *, create_if_missing=False, report_unresolved_links=False)`
 
@@ -9680,13 +9699,13 @@ Returns:
 
 Raises:
 
-| Type                          | Description                                                              |
-| ----------------------------- | ------------------------------------------------------------------------ |
-| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949). |
-| `ReadOnlyError`               | If the vault is read-only.                                               |
-| `DocumentNotFoundError`       | If the file does not exist and create_if_missing is False.               |
-| `ConcurrentModificationError` | If if_match is provided and does not match.                              |
-| `InvalidRequestError`         | If content is empty or path escapes the source directory.                |
+| Type                          | Description                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------------ |
+| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).       |
+| `ReadOnlyError`               | If the vault is read-only.                                                     |
+| `DocumentNotFoundError`       | If the file does not exist and create_if_missing is False.                     |
+| `ConcurrentModificationError` | If if_match is provided and does not match.                                    |
+| `InvalidRequestError`         | If content is empty, or path has a .. segment or escapes the source directory. |
 
 ### `delete(path, if_match=None)`
 
@@ -9747,7 +9766,7 @@ Raises:
 | `ConcurrentModificationError` | If if_match is provided and does not match, and tolerate_link_rewrites does not accept it. |
 | `DocumentNotFoundError`       | If old_path does not exist.                                                                |
 | `DocumentExistsError`         | If new_path already exists.                                                                |
-| `InvalidRequestError`         | If old_path or new_path escapes the source directory.                                      |
+| `InvalidRequestError`         | If old_path or new_path has a .. segment or escapes the source directory.                  |
 
 ### `move_folder(old_dir, new_dir)`
 
@@ -9778,7 +9797,7 @@ Raises:
 | `ReadOnlyError`         | If the vault is read-only.                                                                                                                                                                                                                          |
 | `DocumentNotFoundError` | If old_dir is missing, not a directory, or empty.                                                                                                                                                                                                   |
 | `DocumentExistsError`   | If any destination file already exists.                                                                                                                                                                                                             |
-| `InvalidRequestError`   | If either path escapes the vault or the two paths are nested.                                                                                                                                                                                       |
+| `InvalidRequestError`   | If either path has a .. segment or escapes the vault, or the two paths are nested.                                                                                                                                                                  |
 | `OSError`               | If the OS raises during the move phase (e.g. a permission error or full disk). The collision gate prevents pre-existing destination clashes, but a mid-move OS error leaves the subtree partially moved with the index unchanged; reindex recovers. |
 
 ### `write_attachment(path, content, if_match=None)`
@@ -9801,7 +9820,7 @@ Raises:
 | `ReadOnlyError`               | If the vault is read-only.                                                                                                    |
 | `ConcurrentModificationError` | If if_match is provided and does not match the current file hash, or if_match is supplied for a file that does not yet exist. |
 | `DocumentExistsError`         | If write protection is enabled and path already exists while no if_match is supplied.                                         |
-| `InvalidRequestError`         | If the path escapes the source directory or has an extension not in the allowlist.                                            |
+| `InvalidRequestError`         | If the path has a .. segment, escapes the source directory or has an extension not in the allowlist.                          |
 
 ### Replacing text across notes
 
@@ -9921,9 +9940,11 @@ The plan is not one a preview of this request returned; nothing was written.
 
 Backlinks, outlinks, broken links, orphans, most-linked notes, and connection paths.
 
-## `GraphFacet(*, link_mgr, search_mgr, require_built, okf_detector=None)`
+## `GraphFacet(*, link_mgr, search_mgr, require_built, okf_detector=None, path_policy=None)`
 
 Link-graph queries, backed by :class:`LinkManager`.
+
+Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on.
 
 Hold the managers and the index-readiness gate.
 
@@ -9935,6 +9956,7 @@ Parameters:
 | `search_mgr`    | `SearchManager`      | The shared :class:SearchManager; the graph-view assembly methods (#880) use it for node labels (:meth:SearchManager.get_metadata) and semantic edges (:meth:SearchManager.get_similar). | *required*                                                                                                                                               |
 | `require_built` | `Callable[[], None]` | Raises :exc:IndexUnavailableError if the index has not been built; called by the bucket-3 query methods.                                                                                | *required*                                                                                                                                               |
 | `okf_detector`  | \`OkfDetector        | None\`                                                                                                                                                                                  | Optional OKF detection probe; when read semantics are active, graph-view nodes carry the note's OKF type (#961). None leaves note_type unset everywhere. |
+| `path_policy`   | \`PathPolicy         | None\`                                                                                                                                                                                  | Admits every client path argument and returns its canonical spelling (#2605); None builds a default policy.                                              |
 
 ### `get_backlinks(path, *, limit=None)`
 
@@ -11487,7 +11509,7 @@ Keep collaborator overrides on the corresponding `Vault` keyword arguments.
 
 ## API Reference
 
-## `ProjectConfig(server=ServerConfig(), server_name=_default_server_name(), source_dir=DEFAULT_SOURCE_DIR, read_only=False, write_protect_existing=True, report_unresolved_links=False, disable_apps_ui=False, index_path=None, state_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_mb=1, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, indexed_fields=None, required_fields=None, exclude=None, title_field='title', searchable_fields=None, templates_folder='_templates', prompts_folder=None, conventions_file='.conventions.md', okf_mode='auto', okf_write=False, okf_verify='elicit', service_subjects=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, default_search_mode='auto', chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, max_chunk_words=400, max_chunk_chars=None, chunk_overlap_words=40, folder_weights=None, fts_weights=None, embedding_provider=None, ollama_host='http://localhost:11434', openai_api_key=None, voyage_api_key=None, voyage_model='voyage-4', ollama_model='nomic-embed-text', ollama_cpu_only=False, openai_base_url='https://api.openai.com/v1', openai_embedding_model='text-embedding-3-small', fastembed_model='BAAI/bge-small-en-v1.5', fastembed_cache_dir=None, embed_input=None, embed_context=None, embed_timeout_s=30.0, embedding_batch_size=4, git_repo_url=None, git_token=None, git_username='x-access-token', git_pull_interval_s=600, git_push_delay_s=30.0, git_commit_name='markdown-vault-mcp', git_commit_email='noreply@markdown-vault-mcp', git_commit_name_claim=None, git_commit_email_claim=None, git_lfs=True, file_watcher=True, file_watcher_debounce_s=2.0, file_watcher_root_floor=True, boot_reindex=True, github_webhook_secret=None, gitlab_webhook_signing_token=None, gitlab_webhook_secret_token=None, summarize_provider=None, summarize_openai_api_key=None, summarize_openai_base_url=None, summarize_openai_model='gpt-5-mini', summarize_max_tokens=8192, summarize_max_notes=50, summarize_max_input_chars=200000, summarize_timeout=120.0, transfer=TransferConfig(), jobs=JobsConfig())`
+## `ProjectConfig(server=ServerConfig(), server_name=_default_server_name(), source_dir=DEFAULT_SOURCE_DIR, read_only=False, write_protect_existing=True, report_unresolved_links=False, disable_apps_ui=False, index_path=None, state_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_mb=1, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, indexed_fields=None, required_fields=None, index_exclude=None, exclude=None, title_field='title', searchable_fields=None, templates_folder='_templates', prompts_folder=None, conventions_file='.conventions.md', okf_mode='auto', okf_write=False, okf_verify='elicit', service_subjects=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, default_search_mode='auto', chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, max_chunk_words=400, max_chunk_chars=None, chunk_overlap_words=40, folder_weights=None, fts_weights=None, embedding_provider=None, ollama_host='http://localhost:11434', openai_api_key=None, voyage_api_key=None, voyage_model='voyage-4', ollama_model='nomic-embed-text', ollama_cpu_only=False, openai_base_url='https://api.openai.com/v1', openai_embedding_model='text-embedding-3-small', fastembed_model='BAAI/bge-small-en-v1.5', fastembed_cache_dir=None, embed_input=None, embed_context=None, embed_timeout_s=30.0, embedding_batch_size=4, git_repo_url=None, git_token=None, git_username='x-access-token', git_pull_interval_s=600, git_push_delay_s=30.0, git_commit_name='markdown-vault-mcp', git_commit_email='noreply@markdown-vault-mcp', git_commit_name_claim=None, git_commit_email_claim=None, git_lfs=True, file_watcher=True, file_watcher_debounce_s=2.0, file_watcher_root_floor=True, boot_reindex=True, github_webhook_secret=None, gitlab_webhook_signing_token=None, gitlab_webhook_secret_token=None, summarize_provider=None, summarize_openai_api_key=None, summarize_openai_base_url=None, summarize_openai_model='gpt-5-mini', summarize_max_tokens=8192, summarize_max_notes=50, summarize_max_input_chars=200000, summarize_timeout=120.0, transfer=TransferConfig(), jobs=JobsConfig())`
 
 Domain config for Markdown Vault MCP. Compose — don't inherit.
 

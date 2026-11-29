@@ -125,7 +125,7 @@ extensions:
     envs:
       MARKDOWN_VAULT_MCP_SOURCE_DIR: /Users/me/Documents/Notes
       MARKDOWN_VAULT_MCP_READ_ONLY: "true"
-      MARKDOWN_VAULT_MCP_EXCLUDE: .obsidian/**,.trash/**
+      MARKDOWN_VAULT_MCP_INDEX_EXCLUDE: .obsidian/**,.trash/**
 ```
 
 This starts a local, read-only vault over stdio, without an HTTP listener. The settings folder and trash of an Obsidian vault stay out of searches. Ask Goose to find a known note. See [Goose's extension setup](https://goose-docs.ai/docs/getting-started/using-extensions/) for adding the entry through Desktop instead. The [remote client examples](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/get-started/http-client/#vs-code-connect-to-this-vault) cover VS Code and a hosted vault in Goose. This local setup does not need HTTP authentication; a public HTTP server does.

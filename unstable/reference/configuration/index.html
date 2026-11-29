@@ -4404,10 +4404,16 @@ explains how <code>READ_ONLY</code> and <code>WRITE_PROTECT_EXISTING</code> comb
 <td>Comma-separated frontmatter fields required on every document; documents missing any are excluded from the index.</td>
 </tr>
 <tr>
+<td><code>MARKDOWN_VAULT_MCP_INDEX_EXCLUDE</code></td>
+<td>(none)</td>
+<td>No</td>
+<td>Comma-separated glob patterns for files the index leaves out (.obsidian/<strong>,.trash/</strong>). Search, listings, embeddings and the link graph skip a matched file; tools given its exact path still read and write it, and OKF bundle membership never depends on it. Replaces EXCLUDE.</td>
+</tr>
+<tr>
 <td><code>MARKDOWN_VAULT_MCP_EXCLUDE</code></td>
 <td>(none)</td>
 <td>No</td>
-<td>Comma-separated glob patterns excluded from scanning (.obsidian/<strong>,.trash/</strong>).</td>
+<td>Deprecated name of INDEX_EXCLUDE, still read. Setting it logs a deprecation warning; setting both to different patterns fails at startup.</td>
 </tr>
 <tr>
 <td><code>MARKDOWN_VAULT_MCP_TITLE_FIELD</code></td>

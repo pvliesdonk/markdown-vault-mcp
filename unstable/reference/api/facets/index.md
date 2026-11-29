@@ -2,6 +2,8 @@
 
 The read / write / graph / index operations live on four cohesive facets, reached through the `reader` / `writer` / `graph` / `index` accessors on the [`Vault`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/api/vault/index.md) composition root.
 
+Every path a facet method takes is vault-relative. A path with a `..` segment raises `InvalidRequestError`, even one that stays inside the vault; pass the plain path instead. A `.` segment or a repeated slash is dropped, so `./Journal//note.md` names `Journal/note.md`, and results carry that spelling.
+
 ```
 from pathlib import Path
 from markdown_vault_mcp.vault import Vault, VaultSettings
@@ -50,23 +52,26 @@ Exact paths rank first. Literal prefix matches rank ahead of matches within a pa
 
 Invalid indexed fields raise `InvalidRequestError`. Existing ranked search continues to support computed OKF filters.
 
-## `ReaderFacet(*, search_mgr, doc_mgr, git_query_mgr, require_built, citation_mgr=None, okf_audit=None, okf_write_state=None)`
+## `ReaderFacet(*, search_mgr, doc_mgr, git_query_mgr, require_built, citation_mgr=None, okf_audit=None, okf_write_state=None, path_policy=None)`
 
 Read-only queries over the shared managers.
+
+Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on.
 
 Hold the managers the read methods delegate to.
 
 Parameters:
 
-| Name              | Type                                | Description                                                    | Default                                                                                     |
-| ----------------- | ----------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `search_mgr`      | `SearchManager`                     | Search / list / similarity / context / recent / stats queries. | *required*                                                                                  |
-| `doc_mgr`         | `DocumentManager`                   | Document and attachment reads, table-of-contents.              | *required*                                                                                  |
-| `git_query_mgr`   | `GitQueryManager`                   | Git history / diff / revision reads.                           | *required*                                                                                  |
-| `require_built`   | `Callable[[], None]`                | Index-readiness gate for the bucket-3 methods.                 | *required*                                                                                  |
-| `citation_mgr`    | \`CitationManager                   | None\`                                                         | Reverse citation lookup manager, when wired.                                                |
-| `okf_audit`       | \`Callable\[[], OkfAuditReport\]    | None\`                                                         | Bound OKF conformance audit (#962), or None when the composition root does not provide one. |
-| `okf_write_state` | \`Callable\[[], tuple[bool, bool]\] | None\`                                                         | Configured and effective write-layer projection.                                            |
+| Name              | Type                                | Description                                                    | Default                                                                                                     |
+| ----------------- | ----------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `search_mgr`      | `SearchManager`                     | Search / list / similarity / context / recent / stats queries. | *required*                                                                                                  |
+| `doc_mgr`         | `DocumentManager`                   | Document and attachment reads, table-of-contents.              | *required*                                                                                                  |
+| `git_query_mgr`   | `GitQueryManager`                   | Git history / diff / revision reads.                           | *required*                                                                                                  |
+| `require_built`   | `Callable[[], None]`                | Index-readiness gate for the bucket-3 methods.                 | *required*                                                                                                  |
+| `citation_mgr`    | \`CitationManager                   | None\`                                                         | Reverse citation lookup manager, when wired.                                                                |
+| `okf_audit`       | \`Callable\[[], OkfAuditReport\]    | None\`                                                         | Bound OKF conformance audit (#962), or None when the composition root does not provide one.                 |
+| `okf_write_state` | \`Callable\[[], tuple[bool, bool]\] | None\`                                                         | Configured and effective write-layer projection.                                                            |
+| `path_policy`     | \`PathPolicy                        | None\`                                                         | Admits every client path argument and returns its canonical spelling (#2605); None builds a default policy. |
 
 ### `okf_validate()`
 
@@ -157,15 +162,15 @@ Search the vault.
 
 Parameters:
 
-| Name              | Type                                       | Description                                     | Default                                                                                                      |
-| ----------------- | ------------------------------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `query`           | `str`                                      | Search string.                                  | *required*                                                                                                   |
-| `limit`           | `int`                                      | Maximum number of files (not chunks) to return. | `10`                                                                                                         |
-| `mode`            | \`Literal['keyword', 'semantic', 'hybrid'] | None\`                                          | "keyword" for BM25 FTS5, "semantic" for cosine similarity, or "hybrid" for Reciprocal Rank Fusion of both.   |
-| `filters`         | \`dict[str, str]                           | None\`                                          | Dict of {frontmatter_key: value} pairs (AND semantics). Only works for fields in indexed_frontmatter_fields. |
-| `folder`          | \`str                                      | None\`                                          | If provided, restrict results to documents in this folder (and its sub-folders).                             |
-| `chunks_per_file` | \`int                                      | None\`                                          | Maximum number of sections returned per file. None uses the server default configured at startup.            |
-| `snippet_words`   | \`int                                      | None\`                                          | Width of the snippet window in words. 0 returns the full chunk. None uses the server default.                |
+| Name              | Type                                       | Description                                     | Default                                                                                                    |
+| ----------------- | ------------------------------------------ | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `query`           | `str`                                      | Search string.                                  | *required*                                                                                                 |
+| `limit`           | `int`                                      | Maximum number of files (not chunks) to return. | `10`                                                                                                       |
+| `mode`            | \`Literal['keyword', 'semantic', 'hybrid'] | None\`                                          | "keyword" for BM25 FTS5, "semantic" for cosine similarity, or "hybrid" for Reciprocal Rank Fusion of both. |
+| `filters`         | \`Mapping\[str, str                        | None\]                                          | None\`                                                                                                     |
+| `folder`          | \`str                                      | None\`                                          | If provided, restrict results to documents in this folder (and its sub-folders).                           |
+| `chunks_per_file` | \`int                                      | None\`                                          | Maximum number of sections returned per file. None uses the server default configured at startup.          |
+| `snippet_words`   | \`int                                      | None\`                                          | Width of the snippet window in words. 0 returns the full chunk. None uses the server default.              |
 
 Returns:
 
@@ -201,10 +206,10 @@ Returns:
 
 Raises:
 
-| Type                      | Description                                                                |
-| ------------------------- | -------------------------------------------------------------------------- |
-| `DocumentUnreadableError` | If the file exists but cannot be read or parsed (#1608).                   |
-| `InvalidRequestError`     | If path holds a NUL byte (#1636), or section is empty or names no heading. |
+| Type                      | Description                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| `DocumentUnreadableError` | If the file exists but cannot be read or parsed (#1608).                                   |
+| `InvalidRequestError`     | If path holds a NUL byte (#1636) or a .. segment, or section is empty or names no heading. |
 
 ### `find_citing_notes(resource)`
 
@@ -307,12 +312,12 @@ Delegates to :meth:`SearchManager.list`.
 
 Parameters:
 
-| Name                  | Type             | Description                                                                                                                                                                    | Default                                                                                                                                                                                                    |
-| --------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `folder`              | \`str            | None\`                                                                                                                                                                         | If provided, only return documents in this folder (and sub-folders).                                                                                                                                       |
-| `pattern`             | \`str            | None\`                                                                                                                                                                         | Unix glob matched against the relative path using :func:fnmatch.fnmatch. Example: "Journal/\*.md".                                                                                                         |
-| `include_attachments` | `bool`           | When True, also return non-.md files that match the attachment allowlist. Each :class:~markdown_vault_mcp.types.AttachmentInfo entry includes kind="attachment" and mime_type. | `False`                                                                                                                                                                                                    |
-| `filters`             | \`dict[str, str] | None\`                                                                                                                                                                         | Optional {frontmatter_key: value} equality filters (AND semantics). On an active OKF bundle, status / stale / trust_tier carry OKF semantics. Any filter excludes attachments (they carry no frontmatter). |
+| Name                  | Type                | Description                                                                                                                                                                    | Default                                                                                            |
+| --------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `folder`              | \`str               | None\`                                                                                                                                                                         | If provided, only return documents in this folder (and sub-folders).                               |
+| `pattern`             | \`str               | None\`                                                                                                                                                                         | Unix glob matched against the relative path using :func:fnmatch.fnmatch. Example: "Journal/\*.md". |
+| `include_attachments` | `bool`              | When True, also return non-.md files that match the attachment allowlist. Each :class:~markdown_vault_mcp.types.AttachmentInfo entry includes kind="attachment" and mime_type. | `False`                                                                                            |
+| `filters`             | \`Mapping\[str, str | None\]                                                                                                                                                                         | None\`                                                                                             |
 
 Returns:
 
@@ -492,9 +497,9 @@ Returns:
 
 Raises:
 
-| Type                  | Description                                                                                                        |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `InvalidRequestError` | If path is provided but fails path validation (unsupported extension or path traversal), or a date is unsupported. |
+| Type                  | Description                                                                                                                      |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `InvalidRequestError` | If path is provided but fails path validation (a .. segment, unsupported extension or path traversal), or a date is unsupported. |
 
 ### `get_diff(path, since_sha=None, since_timestamp=None, per_commit=False, limit=None)`
 
@@ -621,9 +626,11 @@ Raises:
 
 Create, edit, append, delete, rename, and attachment writes, and one text replacement across many notes.
 
-## `WriterFacet(doc_mgr, *, okf_migrate=None, convention_maintainer=None, previous_revision=None, link_reporter=None)`
+## `WriterFacet(doc_mgr, *, okf_migrate=None, convention_maintainer=None, previous_revision=None, link_reporter=None, path_policy=None)`
 
 Document-mutation operations, backed by :class:`DocumentManager`.
+
+Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on.
 
 Hold the managers the write operations delegate to.
 
@@ -636,6 +643,7 @@ Parameters:
 | `convention_maintainer` | \`ConventionMaintainer   | None\`                                               | The OKF enforced-write convention maintainer (#964); None (the default, and whenever OKF_WRITE is off) disables log.md / index.md upkeep on write / edit and on each note :meth:apply_replace writes. |
 | `previous_revision`     | \`Callable\[[str], str   | None\]                                               | None\`                                                                                                                                                                                                |
 | `link_reporter`         | \`UnresolvedLinkReporter | None\`                                               | Answers report_unresolved_links=True on :meth:write, :meth:edit and :meth:append (#1725). None (the default) makes such a call raise :exc:RuntimeError.                                               |
+| `path_policy`           | \`PathPolicy             | None\`                                               | Admits every client path argument and returns its canonical spelling (#2605); None builds a default policy.                                                                                           |
 
 ### `preview_replace(request)`
 
@@ -808,7 +816,7 @@ Raises:
 | `ReadOnlyError`               | If the vault is read-only.                                                                                                    |
 | `ConcurrentModificationError` | If if_match is provided and does not match the current file hash, or if_match is supplied for a file that does not yet exist. |
 | `DocumentExistsError`         | If write protection is enabled and path already exists while no if_match is supplied.                                         |
-| `InvalidRequestError`         | If path escapes the source directory.                                                                                         |
+| `InvalidRequestError`         | If path has a .. segment or escapes the source directory.                                                                     |
 
 ### `edit(path, old_text=None, new_text='', if_match=None, line_start=None, line_end=None, *, report_unresolved_links=False)`
 
@@ -843,7 +851,7 @@ Raises:
 | `ReadOnlyError`               | If the vault is read-only.                                               |
 | `ConcurrentModificationError` | If if_match is provided and does not match.                              |
 | `DocumentNotFoundError`       | If the file does not exist.                                              |
-| `InvalidRequestError`         | If path escapes the source directory.                                    |
+| `InvalidRequestError`         | If path has a .. segment or escapes the source directory.                |
 
 ### `append(path, content, if_match=None, *, create_if_missing=False, report_unresolved_links=False)`
 
@@ -869,13 +877,13 @@ Returns:
 
 Raises:
 
-| Type                          | Description                                                              |
-| ----------------------------- | ------------------------------------------------------------------------ |
-| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949). |
-| `ReadOnlyError`               | If the vault is read-only.                                               |
-| `DocumentNotFoundError`       | If the file does not exist and create_if_missing is False.               |
-| `ConcurrentModificationError` | If if_match is provided and does not match.                              |
-| `InvalidRequestError`         | If content is empty or path escapes the source directory.                |
+| Type                          | Description                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------------ |
+| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).       |
+| `ReadOnlyError`               | If the vault is read-only.                                                     |
+| `DocumentNotFoundError`       | If the file does not exist and create_if_missing is False.                     |
+| `ConcurrentModificationError` | If if_match is provided and does not match.                                    |
+| `InvalidRequestError`         | If content is empty, or path has a .. segment or escapes the source directory. |
 
 ### `delete(path, if_match=None)`
 
@@ -936,7 +944,7 @@ Raises:
 | `ConcurrentModificationError` | If if_match is provided and does not match, and tolerate_link_rewrites does not accept it. |
 | `DocumentNotFoundError`       | If old_path does not exist.                                                                |
 | `DocumentExistsError`         | If new_path already exists.                                                                |
-| `InvalidRequestError`         | If old_path or new_path escapes the source directory.                                      |
+| `InvalidRequestError`         | If old_path or new_path has a .. segment or escapes the source directory.                  |
 
 ### `move_folder(old_dir, new_dir)`
 
@@ -967,7 +975,7 @@ Raises:
 | `ReadOnlyError`         | If the vault is read-only.                                                                                                                                                                                                                          |
 | `DocumentNotFoundError` | If old_dir is missing, not a directory, or empty.                                                                                                                                                                                                   |
 | `DocumentExistsError`   | If any destination file already exists.                                                                                                                                                                                                             |
-| `InvalidRequestError`   | If either path escapes the vault or the two paths are nested.                                                                                                                                                                                       |
+| `InvalidRequestError`   | If either path has a .. segment or escapes the vault, or the two paths are nested.                                                                                                                                                                  |
 | `OSError`               | If the OS raises during the move phase (e.g. a permission error or full disk). The collision gate prevents pre-existing destination clashes, but a mid-move OS error leaves the subtree partially moved with the index unchanged; reindex recovers. |
 
 ### `write_attachment(path, content, if_match=None)`
@@ -990,7 +998,7 @@ Raises:
 | `ReadOnlyError`               | If the vault is read-only.                                                                                                    |
 | `ConcurrentModificationError` | If if_match is provided and does not match the current file hash, or if_match is supplied for a file that does not yet exist. |
 | `DocumentExistsError`         | If write protection is enabled and path already exists while no if_match is supplied.                                         |
-| `InvalidRequestError`         | If the path escapes the source directory or has an extension not in the allowlist.                                            |
+| `InvalidRequestError`         | If the path has a .. segment, escapes the source directory or has an extension not in the allowlist.                          |
 
 ### Replacing text across notes
 
@@ -1110,9 +1118,11 @@ The plan is not one a preview of this request returned; nothing was written.
 
 Backlinks, outlinks, broken links, orphans, most-linked notes, and connection paths.
 
-## `GraphFacet(*, link_mgr, search_mgr, require_built, okf_detector=None)`
+## `GraphFacet(*, link_mgr, search_mgr, require_built, okf_detector=None, path_policy=None)`
 
 Link-graph queries, backed by :class:`LinkManager`.
+
+Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on.
 
 Hold the managers and the index-readiness gate.
 
@@ -1124,6 +1134,7 @@ Parameters:
 | `search_mgr`    | `SearchManager`      | The shared :class:SearchManager; the graph-view assembly methods (#880) use it for node labels (:meth:SearchManager.get_metadata) and semantic edges (:meth:SearchManager.get_similar). | *required*                                                                                                                                               |
 | `require_built` | `Callable[[], None]` | Raises :exc:IndexUnavailableError if the index has not been built; called by the bucket-3 query methods.                                                                                | *required*                                                                                                                                               |
 | `okf_detector`  | \`OkfDetector        | None\`                                                                                                                                                                                  | Optional OKF detection probe; when read semantics are active, graph-view nodes carry the note's OKF type (#961). None leaves note_type unset everywhere. |
+| `path_policy`   | \`PathPolicy         | None\`                                                                                                                                                                                  | Admits every client path argument and returns its canonical spelling (#2605); None builds a default policy.                                              |
 
 ### `get_backlinks(path, *, limit=None)`
 

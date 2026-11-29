@@ -69,14 +69,14 @@ The server needs one setting: `MARKDOWN_VAULT_MCP_SOURCE_DIR`, the absolute path
       "env": {
         "MARKDOWN_VAULT_MCP_SOURCE_DIR": "/Users/me/Documents/Notes",
         "MARKDOWN_VAULT_MCP_READ_ONLY": "true",
-        "MARKDOWN_VAULT_MCP_EXCLUDE": ".obsidian/**,.trash/**"
+        "MARKDOWN_VAULT_MCP_INDEX_EXCLUDE": ".obsidian/**,.trash/**"
       }
     }
   }
 }
 ```
 
-`MARKDOWN_VAULT_MCP_EXCLUDE` keeps an Obsidian vault's settings folder and trash out of the results. The server writes nothing into the vault for itself. The search index lives in memory and is rebuilt at each start; set `MARKDOWN_VAULT_MCP_INDEX_PATH` to a file outside the vault to keep it between starts, and the server keeps its change-tracking file beside it.
+`MARKDOWN_VAULT_MCP_INDEX_EXCLUDE` keeps an Obsidian vault's settings folder and trash out of search and listings; a tool given an exact path still reaches those files. The server writes nothing into the vault for itself. The search index lives in memory and is rebuilt at each start; set `MARKDOWN_VAULT_MCP_INDEX_PATH` to a file outside the vault to keep it between starts, and the server keeps its change-tracking file beside it.
 
 The first task, after the check in step 4:
 
