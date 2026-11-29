@@ -15,11 +15,34 @@ backslash as a separator, because folder routes fold ``\\`` to ``/`` after
 admission (``normalize_folder``), so ``sub\\..`` would otherwise come back as
 ``sub/..``. A leading ``/`` and a trailing ``/`` are kept, so the containment
 and suffix checks downstream still see them.
+
+A path the server does not serve is closed to clients (#2602): one whose
+canonical spelling, or real location relative to the vault, matches one of
+:func:`closed_patterns`, by default every dot path and always ``.git``, so a
+plain-named symbolic link into ``.obsidian/`` is closed too.
+:meth:`PathPolicy.admit_read` answers such a path as missing and
+:meth:`PathPolicy.admit_write` refuses it. Server upkeep does not pass
+through the policy, so the conventions resolver still reads
+``.conventions.md`` and git works in ``.git/``: in 027 both are read as
+vault metadata by the server itself.
 """
 
 from __future__ import annotations
 
-from markdown_vault_mcp.exceptions import InvalidRequestError
+import fnmatch
+import logging
+import os
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
+
+from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
+from markdown_vault_mcp.utils import is_note
+from markdown_vault_mcp.utils.fs import is_directory, walk_files_strict
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+logger = logging.getLogger(__name__)
 
 
 def canonical_vault_path(path: str) -> str:
@@ -70,14 +93,176 @@ def is_canonical_vault_path(path: str) -> bool:
     return not any(segment in ("", ".", "..") for segment in path.split("/"))
 
 
+#: What the server leaves out of what it serves when the operator sets
+#: nothing: every dot path, a path with a segment starting with ``.`` (#2602).
+#: Under ``fnmatch``, ``*`` crosses ``/``.
+DEFAULT_NO_ACCESS: tuple[str, ...] = (".*", "*/.*")
+#: Always left out, whatever the operator sets: the repository's own data.
+ALWAYS_NO_ACCESS: tuple[str, ...] = (".git", ".git/**", "*/.git", "*/.git/**")
+
+
+def closed_patterns(no_access: Sequence[str] | None = None) -> tuple[str, ...]:
+    """The patterns of paths the server does not serve (#2602).
+
+    Args:
+        no_access: The operator's patterns, which replace
+            :data:`DEFAULT_NO_ACCESS`; ``None`` keeps the default.
+
+    Returns:
+        *no_access* (or the default) followed by :data:`ALWAYS_NO_ACCESS`,
+        each rewritten to match in any letter case (:func:`any_case_glob`).
+    """
+    base = DEFAULT_NO_ACCESS if no_access is None else tuple(no_access)
+    return tuple(any_case_glob(p) for p in (*base, *ALWAYS_NO_ACCESS))
+
+
+def any_case_glob(pattern: str) -> str:
+    """Rewrite an ``fnmatch`` pattern to match its text in any letter case.
+
+    A deny list fails closed: on a case-insensitive file system (the macOS
+    and Windows default) ``.GIT/config`` reaches the real ``.git``, and
+    ``Private/x.md`` the real ``private/``. Closing every case also over-closes
+    on a case-sensitive file system, which is the safe error. Each letter
+    outside a bracket becomes ``[xX]``; a bracket set gains the other case of
+    its content, so ``[a-c]`` becomes ``[a-cA-C]``. A plain ``fnmatch`` of
+    the result, which is how :class:`PathPolicy` matches, then matches in any
+    case.
+
+    Args:
+        pattern: A glob pattern, as ``fnmatch`` reads it.
+
+    Returns:
+        The equivalent pattern that ignores letter case.
+    """
+    out: list[str] = []
+    i = 0
+    while i < len(pattern):
+        ch = pattern[i]
+        end = pattern.find("]", i + 2) if ch == "[" else -1
+        if end != -1:
+            body = pattern[i + 1 : end]
+            neg = body[:1] if body[:1] in "!^" and body else ""
+            body = body[len(neg) :]
+            out.append(f"[{neg}{body}{body.swapcase()}]")
+            i = end + 1
+            continue
+        low, up = ch.lower(), ch.upper()
+        out.append(f"[{low}{up}]" if low != up and len(low) == len(up) == 1 else ch)
+        i += 1
+    return "".join(out)
+
+
+def real_vault_path(source_dir: Path, path: str) -> str | None:
+    """*path*'s real location relative to the real vault root, if inside it.
+
+    Args:
+        source_dir: The vault root.
+        path: A vault-relative path, ``/``-separated.
+
+    Returns:
+        The real location, ``""`` for the root itself, or ``None`` when it
+        lies outside the vault, or *path* is empty or holds a NUL byte (the
+        route's own refusal answers those, #1636).
+    """
+    if not path or "\0" in path:
+        return None
+    root = os.path.realpath(source_dir)
+    relative = os.path.relpath(os.path.realpath(Path(root) / path), root)
+    if relative == os.pardir or relative.startswith(os.pardir + os.sep):
+        return None
+    return "" if relative == os.curdir else Path(relative).as_posix()
+
+
+def _absent(path: str) -> DocumentNotFoundError:
+    """The not-found answer for *path*, chosen from its spelling alone.
+
+    The spelling decides, never the disk, so the answer says nothing about
+    what is there.
+    """
+    if is_note(path):
+        return DocumentNotFoundError.note(path)
+    if not PurePosixPath(path.rstrip("/")).suffix:
+        return DocumentNotFoundError.folder(path)
+    return DocumentNotFoundError.attachment(path)
+
+
+def _closed(argument: str, path: str) -> InvalidRequestError:
+    """The refusal a client write gets for a path the server does not serve.
+
+    The operator's patterns stay out of the text: the model can only pick
+    another path.
+    """
+    return InvalidRequestError(
+        f"{argument} {path!r} is closed to clients: the server does not serve "
+        "it. Pass a different path"
+    )
+
+
 class PathPolicy:
     """The one place a client-supplied vault path is admitted.
 
     Built once by the vault and handed to the client-facing facets, which call
     it first on every path argument. Server upkeep (the OKF convention
-    maintainer, migrations) calls the managers directly and is not subject to
-    it.
+    maintainer, migrations, the conventions resolver) calls the managers
+    directly and is not subject to it.
+
+    A path is *closed*, not served, when its canonical spelling or its real
+    location relative to the vault matches one of :func:`closed_patterns`:
+    by default every dot path, and always ``.git`` (#2602). A folder matches
+    when ``<folder>/`` does, so ``private/**`` closes ``private``. The real
+    location is only known with a *source_dir*; without one the policy
+    judges the spelling alone.
     """
+
+    def __init__(
+        self, source_dir: Path | None = None, no_access: Sequence[str] | None = None
+    ) -> None:
+        """Remember the vault root and what the server does not serve.
+
+        Args:
+            source_dir: The vault root, or ``None`` to judge spellings only.
+            no_access: The operator's patterns of paths the server does not
+                serve, replacing the default of every dot path; ``.git`` is
+                always added (:func:`closed_patterns`).
+        """
+        self._source_dir = source_dir
+        self._closed = closed_patterns(no_access)
+
+    def closes(self, path: str) -> bool:
+        """Whether *path*, in canonical spelling, is closed to clients.
+
+        Args:
+            path: A canonical vault path, as :meth:`admit_read` returns it.
+
+        Returns:
+            ``True`` when the spelling or the real location relative to the
+            vault matches a closed pattern. A path whose real location is
+            outside the vault is left to the containment guard.
+        """
+        spelled = path.strip("/")
+        if self._closes_spelling(spelled):
+            return True
+        if self._source_dir is None:
+            return False
+        real = real_vault_path(self._source_dir, spelled)
+        return real is not None and self._closes_spelling(real)
+
+    def _closes_spelling(self, path: str) -> bool:
+        """Whether the vault-relative spelling *path* matches a closed pattern."""
+        return bool(path) and any(
+            fnmatch.fnmatch(path, p) or fnmatch.fnmatch(f"{path}/", p)
+            for p in self._closed
+        )
+
+    def _admission_closes(self, canonical: str) -> bool:
+        """Whether a client path is closed, judged as sent and with ``\\`` as ``/``.
+
+        The OKF folder tools fold a backslash to ``/`` after admission
+        (``normalize_folder``), so ``sub\\.hidden`` would reach ``sub/.hidden``;
+        the client's path is therefore judged in both spellings. A stored path
+        keeps :meth:`closes`, where a backslash is a file-name character.
+        """
+        return self.closes(canonical) or self.closes(canonical.replace("\\", "/"))
 
     def admit_read(self, path: str) -> str:
         """Admit *path* for a read and return its canonical spelling.
@@ -90,19 +275,95 @@ class PathPolicy:
 
         Raises:
             InvalidRequestError: If *path* has a ``..`` segment.
+            DocumentNotFoundError: If *path* is closed to clients: the
+                not-found answer for a note, an attachment or a folder,
+                chosen from the spelling, whether or not anything is there.
         """
-        return canonical_vault_path(path)
+        canonical = canonical_vault_path(path)
+        if self._admission_closes(canonical):
+            logger.info("client_path_closed path=%s access=%s", canonical, "read")
+            raise _absent(canonical)
+        return canonical
 
-    def admit_write(self, path: str) -> str:
+    def admit_write(self, path: str, *, argument: str = "Path") -> str:
         """Admit *path* for a write, delete or move and return its canonical spelling.
 
         Args:
             path: Vault path as the client sent it.
+            argument: The parameter name the refusal names.
 
         Returns:
             The canonical spelling the write route uses from here on.
 
         Raises:
-            InvalidRequestError: If *path* has a ``..`` segment.
+            InvalidRequestError: If *path* has a ``..`` segment, or is closed
+                to clients.
         """
-        return canonical_vault_path(path)
+        canonical = canonical_vault_path(path)
+        if self._admission_closes(canonical):
+            logger.info("client_path_closed path=%s access=%s", canonical, "write")
+            raise _closed(argument, canonical)
+        return canonical
+
+    def admit_folder_move(self, old_dir: str, new_dir: str) -> tuple[str, str]:
+        """Admit both ends of a folder move and every place a moved file lands.
+
+        A folder moves as a whole: the files in it that the server does not
+        serve (by default its dot files: ``.DS_Store``, ``.gitkeep``, a
+        folder's ``.conventions.md``, any dot subfolder) travel with it
+        unchanged, since the client neither names nor reads them. The move is
+        refused before anything moves when either end is closed, or when a
+        moved file would land in a closed path through a link below
+        *new_dir*. A folder holding a nested git repository is refused by the
+        move's own submodule guard. The refusal does not name the file.
+
+        Args:
+            old_dir: Source folder as the client sent it.
+            new_dir: Destination folder as the client sent it.
+
+        Returns:
+            The canonical spellings of *old_dir* and *new_dir*.
+
+        Raises:
+            InvalidRequestError: If either end has a ``..`` segment or is
+                closed, or a moved file would land in a closed path through a
+                link.
+            OSError: If a folder below *old_dir* cannot be listed.
+        """
+        old = self.admit_write(old_dir, argument="old_dir")
+        new = self.admit_write(new_dir, argument="new_dir")
+        if self._source_dir is not None:
+            self._refuse_closed_landing(self._source_dir, old, new)
+        return old, new
+
+    def _refuse_closed_landing(self, source_dir: Path, old: str, new: str) -> None:
+        """Refuse a folder move that would land a file in a closed path.
+
+        A moved file's part from its first closed segment on travels with the
+        folder, so only its landing path above that segment is judged: that
+        is where a link below *new_dir* could lead into a closed folder. A
+        source that is missing, not a folder, outside the vault or the vault
+        root itself is left to the move's own checks.
+        """
+        old_rel, new_rel = old.strip("/"), new.strip("/")
+        if not real_vault_path(source_dir, old_rel):
+            return
+        old_root = source_dir / old_rel
+        if not is_directory(old_root):
+            return
+        for file in walk_files_strict(old_root):
+            within = file.relative_to(old_root).as_posix().split("/")
+            plain = self._served_prefix(old_rel, within)
+            if plain and self.closes("/".join([new_rel, *plain])):
+                logger.info("client_path_closed path=%s access=%s", new, "move")
+                raise InvalidRequestError(
+                    f"new_dir {new!r} would put a moved file in a path closed "
+                    "to clients. Pass a different new_dir"
+                )
+
+    def _served_prefix(self, folder: str, segments: list[str]) -> list[str]:
+        """The leading *segments* below *folder* the server serves, by spelling."""
+        for end in range(len(segments)):
+            if self._closes_spelling("/".join([folder, *segments[: end + 1]])):
+                return segments[:end]
+        return segments

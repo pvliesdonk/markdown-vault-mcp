@@ -2503,6 +2503,70 @@ also splits on backslashes, because the OKF folder tools fold `\` to `/`
 after admission (`normalize_folder`) and would otherwise turn `sub\..` back
 into `sub/..`. Writing `z.md` as `z.md` is unchanged.
 
+A path the server does not serve is closed to clients (#2602). What exists
+is decided once, at the bottom, and every layer above can only narrow it
+(account holder, recorded on #2602: "if the (storage) backend decided
+something didn't exist. Then it cannot exist for higher layers"): clients,
+the index, the watcher, the history views and OKF all work on the served
+set. `PathPolicy.closes(path)` is true when the canonical spelling, or the
+path's real location relative to the real vault root (`os.path.realpath`),
+matches one of `_path_policy.closed_patterns()`: by default
+`DEFAULT_NO_ACCESS` (`.*`, `*/.*`, every dot path), and always
+`ALWAYS_NO_ACCESS` (`.git` at any depth). A folder matches when `<folder>/`
+does. Every pattern matches in any letter case (`any_case_glob` rewrites each
+letter to `[xX]`): a deny list fails closed, and on a case-insensitive file
+system, the macOS and Windows default, `.GIT/config` reaches the real `.git`
+and `Private/x.md` the real `private/`. On a case-sensitive file system this
+over-closes, which is the safe error. The real location catches a
+plain-named symbolic link into `.obsidian/`; a path whose real location is
+outside the vault is left to the containment guard below, and a vault that
+itself lies under a dot folder is judged relative to its own root.
+Admission also judges a client path with each `\` read as `/`, because the
+OKF folder tools fold it after admission (`\.obsidian` would reach
+`.obsidian/`); a stored path is judged as stored, where a backslash is a
+file-name character. The default keeps `.obsidian/` closed,
+which holds plugin code and settings (a client could otherwise plant and
+enable an Obsidian plugin); `.git/`, which holds the repository, is closed
+whatever is configured. The conventions files and git history are vault
+metadata rather than content (account holder, recorded on #2602): in 027 the
+conventions resolver and the git engine keep reading their dot-path files
+server-side, and moving them to metadata channels is later north-star
+direction.
+
+- **Reads answer as for a missing path.** `admit_read` raises
+  `DocumentNotFoundError`: the note, attachment or folder form, picked from
+  the spelling and never from the disk, so the answer is the same whether or
+  not a file is there. A route whose contract answers a missing path with an
+  empty value gives that value instead: `read` (whole note) and
+  `get_metadata` return `None`, `get_history` returns `[]`, `get_diff`
+  returns no diff, and a folder `get_toc` returns an empty outline. A download
+  link is refused with the missing-file text, a bundle scope with the
+  missing-folder text, and a link redeemed after its path became closed is
+  gone (410). Each denial logs `client_path_closed path=%s access=%s` at
+  INFO.
+- **History never names a closed path.** `get_history` drops closed paths
+  from every entry's `paths_changed`. The commit itself still appears, with
+  its message, even when it touched only closed paths: a commit message is
+  never rewritten, so a message that names a closed path shows it. That is a
+  known limit.
+- **Writes are refused** as a request to change: `admit_write` raises
+  `InvalidRequestError` naming the argument and the path. `move_folder` goes
+  through `admit_folder_move`. A folder moves as a whole: the files in it
+  the server does not serve (by default its dot files: `.DS_Store`,
+  `.gitkeep`, its own `.conventions.md`, any dot subfolder) travel with it
+  unchanged, since the client neither names nor reads them. Before anything
+  moves, the move is refused when either end is closed, or when a moved file
+  would land in a closed path through a link below `new_dir`; only the part
+  of a landing path above the file's first closed segment is judged, since
+  that is where such a link could sit. A folder holding a nested git
+  repository stays refused by the submodule guard (#1564), which only a
+  git-backed writable vault has. The refusal does not name the file. `fetch`
+  is a write route here, since it saves into the vault.
+- **Server upkeep is not a client route.** The conventions resolver behind
+  `get_conventions` and the write results, the OKF detector reading the root
+  `index.md`, and the git engine read and write as before; the conventions
+  files and git history are vault metadata, read server-side.
+
 Folder arguments that only filter a listing or search (`list_documents`,
 `search`, `get_recent`, `get_similar`, `get_broken_links`) are compared
 against the stored folder column, not resolved, and are not admitted. The
@@ -4060,7 +4124,8 @@ unterminated block is body text, as everywhere else. A note is read as `edit`
 reads it: UTF-8, a leading BOM dropped, line endings read as `\n`.
 
 **Selection.** A note named in `paths` is validated as `edit` validates its
-`path`, so a dot path or an excluded path is reachable by name. A folder walk
+`path`, so an excluded path is reachable by name and a dot path is refused,
+as no client reaches one (#2602). A folder walk
 uses the indexer's walk (`iter_markdown_files`) and leaves out every path with
 a component starting with `.` and every path an exclude pattern matches, as
 search leaves them out. The walk is a selection, not an OKF enumeration:

@@ -14,6 +14,7 @@ import pytest
 from markdown_vault_mcp._cli_read import read_payload
 from markdown_vault_mcp._read_payloads import annotate_hits
 from markdown_vault_mcp._tools._common import attach_okf
+from markdown_vault_mcp.exceptions import DocumentNotFoundError
 from markdown_vault_mcp.okf import derive_annotation, matches_okf_filters
 from markdown_vault_mcp.vault import Vault, VaultSettings
 
@@ -59,8 +60,10 @@ def test_hits_outside_the_bundle_get_no_annotation() -> None:
 
 def test_read_annotates_members_only(bundle: Vault) -> None:
     assert "okf" in read_payload(bundle, "member.md")
-    assert "okf" not in read_payload(bundle, ".drafts/hidden.md")
-    assert "okf" not in read_payload(bundle, "notes/.wip.md")
+    # A non-member dot path is not readable by a client at all (#2602).
+    for path in (".drafts/hidden.md", "notes/.wip.md"):
+        with pytest.raises(DocumentNotFoundError):
+            read_payload(bundle, path)
 
 
 async def test_attach_okf_reads_the_payload_path(bundle: Vault) -> None:

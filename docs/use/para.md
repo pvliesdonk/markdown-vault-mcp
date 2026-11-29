@@ -177,8 +177,12 @@ current projects ("this relates to yesterday's slide deck…"). Per-folder
 [convention files](../reference/tools/reader.md#get_conventions) fix this: drop a
 `.conventions.md` into a folder and the server surfaces it to the client at
 write time (in the results of `write`, `edit`, `append` and `fetch`, and through the `get_conventions` tool).
-The files are excluded from search results but stay readable. The leading dot
-also keeps them out of an [OKF](okf.md) bundle.
+The files are excluded from search results. The leading dot makes each one a
+dot path, which no client tool reads or changes by path: the server reads it
+for `get_conventions` and the write results, and you edit it outside the
+server ([security model](../security-model.md)). `move_folder` still moves a
+folder that holds one, and the file goes with it unchanged. The leading dot
+also keeps the files out of an [OKF](okf.md) bundle.
 
 Earlier releases named the file `_conventions.md`. A folder without a
 `.conventions.md` still uses its `_conventions.md`, and the server logs

@@ -15,17 +15,19 @@ the ``Vault.reader`` accessor.
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING
 
 import yaml
 
-from markdown_vault_mcp._path_policy import PathPolicy
+from markdown_vault_mcp._path_policy import PathPolicy, canonical_vault_path
 from markdown_vault_mcp.citations import CitationReport, inspect_citation_text
 from markdown_vault_mcp.exceptions import (
     DocumentNotFoundError,
     DocumentUnreadableError,
     InvalidRequestError,
 )
+from markdown_vault_mcp.types import SubtreeToc
 from markdown_vault_mcp.utils.content_kind import is_note
 
 if TYPE_CHECKING:
@@ -58,7 +60,6 @@ if TYPE_CHECKING:
         NoteContext,
         NoteInfo,
         RevisionContent,
-        SubtreeToc,
         TocEntry,
         VaultStats,
     )
@@ -70,7 +71,11 @@ class ReaderFacet:
     Every path argument is admitted through the vault's ``PathPolicy``
     first (#2605): one with a ``..`` segment raises
     :exc:`InvalidRequestError`, and the canonical spelling the policy returns
-    is the path used from then on.
+    is the path used from then on. A path the server does not serve
+    (#2602), by default a dot path, gets the answer a missing path of its
+    kind gets: ``None`` from :meth:`read` and :meth:`get_metadata`, an empty
+    history, diff or folder outline, and :exc:`DocumentNotFoundError`
+    everywhere else.
     """
 
     def __init__(
@@ -239,15 +244,22 @@ class ReaderFacet:
 
         Returns:
             A :class:`~markdown_vault_mcp.types.NoteContent` instance, or ``None``
-            if there is no file at *path*.
+            if there is no file at *path* or *path* is closed to clients (#2602).
 
         Raises:
             DocumentUnreadableError: If the file exists but cannot be read or
                 parsed (#1608).
+            DocumentNotFoundError: If *section* is given and there is no such
+                note, or *path* is closed to clients.
             InvalidRequestError: If *path* holds a NUL byte (#1636) or a
                 ``..`` segment, or *section* is empty or names no heading.
         """
-        path = self._paths.admit_read(path)
+        try:
+            path = self._paths.admit_read(path)
+        except DocumentNotFoundError:
+            if section is None:
+                return None  # closed to clients, so answered as missing
+            raise
         return self._doc_mgr.read(path, section=section)
 
     def find_citing_notes(self, resource: str) -> dict[str, Any]:
@@ -347,9 +359,12 @@ class ReaderFacet:
 
         Returns:
             A :class:`~markdown_vault_mcp.types.DocumentMeta`, or ``None`` if the
-            document is not indexed.
+            document is not indexed or is closed to clients (#2602).
         """
-        path = self._paths.admit_read(path)
+        try:
+            path = self._paths.admit_read(path)
+        except DocumentNotFoundError:
+            return None  # closed to clients, so answered as missing
         return self._search_mgr.get_metadata(path)
 
     def list_documents(
@@ -441,10 +456,19 @@ class ReaderFacet:
 
         Raises:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
-            DocumentNotFoundError: Note path with no document.
+            DocumentNotFoundError: Note path with no document, or a dot note
+                path (#2602). A dot folder gets the empty outline a missing
+                folder gets.
             InvalidRequestError: Invalid folder path or argument.
         """
-        path = self._paths.admit_read(path)
+        try:
+            path = self._paths.admit_read(path)
+        except DocumentNotFoundError:
+            if is_note(path):
+                raise
+            self._require_built()
+            prefix = canonical_vault_path(path).rstrip("/")
+            return SubtreeToc(path=prefix, notes=[], truncated=False)
         self._require_built()
         return self._doc_mgr.get_toc(path, max_level=max_level, max_notes=max_notes)
 
@@ -583,7 +607,8 @@ class ReaderFacet:
             the commit touched); it is always empty for single-note queries,
             since the path is already determined by the query arguments —
             callers know which file the commit touched without needing it
-            echoed back.
+            echoed back. A closed path (#2602) is never listed in
+            ``paths_changed``, and a dot *path* argument has no history.
 
         Raises:
             InvalidRequestError: If *path* is provided but fails path validation
@@ -591,10 +616,24 @@ class ReaderFacet:
                 a date is unsupported.
         """
         if path is not None:
-            path = self._paths.admit_read(path)
-        return self._git_query_mgr.get_history(
+            try:
+                path = self._paths.admit_read(path)
+            except DocumentNotFoundError:
+                return []  # a closed path (#2602) has no history to a client
+        entries = self._git_query_mgr.get_history(
             path, since=since, until=until, limit=limit
         )
+        # A commit's closed paths are not named (#2602); the commit and its
+        # message still show, a documented limit.
+        return [
+            dataclasses.replace(
+                entry,
+                paths_changed=[
+                    p for p in entry.paths_changed if not self._paths.closes(p)
+                ],
+            )
+            for entry in entries
+        ]
 
     def get_diff(
         self,
@@ -652,7 +691,11 @@ class ReaderFacet:
                 type.
             ValueError: If a git subprocess fails for any other reason.
         """
-        path = self._paths.admit_read(path)
+        try:
+            path = self._paths.admit_read(path)
+        except DocumentNotFoundError:
+            # A closed path (#2602) gets a missing file's answer: no changes.
+            return [] if per_commit else ""
         return self._git_query_mgr.get_diff(
             path,
             since_sha=since_sha,

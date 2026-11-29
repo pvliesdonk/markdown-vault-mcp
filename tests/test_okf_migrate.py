@@ -284,8 +284,13 @@ class TestGenerateIndex:
 
     def test_lists_no_dot_path(self, vault: Vault) -> None:
         # OKF 0.3 §3.2 rule 4: a dot path is not part of the bundle (#2451).
-        for path in ("a.md", ".dot.md", ".hidden/x.md", "sub/b.md", "sub/.wip.md"):
+        for path in ("a.md", "sub/b.md"):
             _write(vault, path, "# Note\n")
+        # No client may write a dot path (#2602); they arrive on disk.
+        for path in (".dot.md", ".hidden/x.md", "sub/.wip.md"):
+            (vault.source_dir / path).parent.mkdir(parents=True, exist_ok=True)
+            (vault.source_dir / path).write_text("# Note\n", encoding="utf-8")
+        vault.index.reindex()
         vault.writer.okf_generate_index()
         wait_for_writer_drain(vault)
         raw = (vault.source_dir / "index.md").read_text(encoding="utf-8")

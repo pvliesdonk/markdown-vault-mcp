@@ -12,6 +12,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from fastmcp.exceptions import ToolError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -219,13 +220,21 @@ class TestConventionsPayloadHelper:
 
 
 @pytest.mark.usefixtures("_conventions_env")
-async def test_hidden_conventions_written_and_applied_without_indexing() -> None:
+async def test_hidden_conventions_applied_without_indexing(
+    conventions_vault: Path,
+) -> None:
+    # No client may write a conventions file (#2602); the operator does.
+    (conventions_vault / "1-Projects").mkdir(exist_ok=True)
+    (conventions_vault / "1-Projects" / ".conventions.md").write_text(
+        "Unique hidden rule.", encoding="utf-8"
+    )
     async with Client(make_server()) as client:
         await wait_for_mcp_writer_drain(client)
-        await client.call_tool(
-            "write",
-            {"path": "1-Projects/.conventions.md", "content": "Unique hidden rule."},
-        )
+        with pytest.raises(ToolError, match="closed to clients"):
+            await client.call_tool(
+                "write",
+                {"path": "1-Projects/.conventions.md", "content": "Overwritten."},
+            )
         result = await client.call_tool(
             "write", {"path": "1-Projects/new.md", "content": "# New"}
         )
