@@ -263,12 +263,12 @@ def test_excluding_dirty_skip_clears_status(
 
 
 @pytest.mark.parametrize(
-    ("pattern", "admitted"), [("blocked.md", True), ("./*", False)]
+    ("pattern", "admitted"), [("blocked.md", False), ("other.md", True)]
 )
-def test_writer_dot_prefix_preserves_exclusion(
+def test_writer_dot_prefix_follows_canonical_exclusion(
     tmp_path: Path, pattern: str, admitted: bool
 ) -> None:
-    """Native writes retain the original lexical exclusion decision."""
+    """A ``./``-spelled write is excluded exactly as its canonical path is (#2605)."""
     vault = Vault(
         source_dir=tmp_path,
         settings=VaultSettings(read_only=False, exclude_patterns=[pattern]),
