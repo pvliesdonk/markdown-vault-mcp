@@ -2877,7 +2877,7 @@ and when the store does not report them.</p>
 
 <h2 id="get_index_status"><code>get_index_status</code><a class="headerlink" href="#get_index_status" title="Permanent link">&para;</a></h2>
 <p><strong>Index Status.</strong> Read-only.</p>
-<p>Report FTS index readiness, progress, and last build error.</p>
+<p>Report FTS index readiness, progress, last build error, and which notes were skipped and whether that list is current.</p>
 <p><strong>Parameters</strong></p>
 <p>None.</p>
 <p><strong>Returns</strong></p>
@@ -2929,6 +2929,12 @@ and when the store does not report them.</p>
   Distinguishes a parse-dropped note from an unsynced one without
   reading container logs. Exclude-pattern and transient-I/O skips
   are intentionally not listed.</li>
+<li><code>skipped_files_stale_since</code> (str | None): <code>None</code> while
+  <code>skipped_files</code> is current. Otherwise the UTC time, as an
+  ISO 8601 timestamp, from which an index refresh could not
+  record a skip change: <code>skipped_files</code> can then miss a note
+  dropped since, or list one repaired since. A <code>reindex</code> that
+  reads every folder brings it current and resets this to <code>None</code>.</li>
 </ul>
 <p>The index, and the embeddings when semantic search is configured,
 have caught up once status is <code>"queryable"</code>, <code>queue_depth</code> is 0,

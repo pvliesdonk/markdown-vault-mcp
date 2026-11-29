@@ -12304,7 +12304,7 @@ detect a write cycle inside a read window.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Return a non-blocking thirteen-key snapshot of build + writer state.</p>
+        <p>Return a non-blocking fourteen-key snapshot of build + writer state.</p>
 <p>Keys: <code>status</code> (<code>"queryable"</code> | <code>"building"</code> | <code>"failed"</code>),
 <code>offline_changes</code> (<code>"reconciled"</code> | <code>"reconciling"</code> |
 <code>"not_reconciled"</code>: whether a build or reindex in this process has
@@ -12315,8 +12315,12 @@ compared the index with every file, #1542), <code>documents_indexed</code>, <cod
 list of <code>{path, category, detail}</code> dicts for files dropped from the
 index for a surfaced deterministic reason (parse / encoding /
 missing-frontmatter / internal-error), read from tracker state
-(#775, #802). A captured build error appears in <code>error</code> as
-diagnostic context without demoting a <code>queryable</code> status;
+(#775, #802), and <code>skipped_files_stale_since</code>: <code>None</code> while
+<code>skipped_files</code> is current, else the UTC ISO 8601 time an
+incremental refresh first failed to read or save it, until a build
+or reindex that read every folder saves tracker state (#2616). A
+captured build error appears in <code>error</code> as diagnostic context
+without demoting a <code>queryable</code> status;
 <code>documents_indexed_error</code> carries a SQLite read failure
 (<code>documents_indexed</code> stays <code>0</code>) (#583).</p>
 

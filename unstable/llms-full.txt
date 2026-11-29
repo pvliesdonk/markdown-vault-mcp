@@ -5592,7 +5592,7 @@ Every tool runs with the server's own privileges; the [security model](https://p
 | Graph           | [`get_most_linked`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/graph/#get_most_linked)                             | Most-Linked Notes         | List the notes with the most backlinks, most first.                                                                                                                                                                                       |
 | Graph           | [`get_connection_path`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/graph/#get_connection_path)                     | Connection Path           | Find the shortest chain of links between two notes, following links in either direction.                                                                                                                                                  |
 | Indexing        | [`embeddings_status`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/indexing/#embeddings_status)                      | Embeddings Status         | Check embedding provider and vector-index status.                                                                                                                                                                                         |
-| Indexing        | [`get_index_status`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/indexing/#get_index_status)                        | Index Status              | Report FTS index readiness, progress, and last build error.                                                                                                                                                                               |
+| Indexing        | [`get_index_status`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/indexing/#get_index_status)                        | Index Status              | Report FTS index readiness, progress, last build error, and which notes were skipped and whether that list is current.                                                                                                                    |
 | Indexing        | [`reindex`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/indexing/#reindex)                                          | Reindex Vault             | Bring the search index up to date with files changed outside this server, such as by an editor or a sync tool; returns counts of added, modified, deleted and unchanged notes.                                                            |
 | Indexing        | [`build_embeddings`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/indexing/#build_embeddings)                        | Build Embeddings          | Bring the vector index behind semantic and hybrid search up to date with the notes; returns the number of chunks embedded.                                                                                                                |
 | Writer          | [`write`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/writer/#write)                                                | Write Note                | Create a note or attachment, or replace one whole; returns its path and whether it was created.                                                                                                                                           |
@@ -6533,7 +6533,7 @@ The four fields above are null until the store is first opened, and when the sto
 
 **Index Status.** Read-only.
 
-Report FTS index readiness, progress, and last build error.
+Report FTS index readiness, progress, last build error, and which notes were skipped and whether that list is current.
 
 **Parameters**
 
@@ -6556,6 +6556,7 @@ Dict with the following fields:
 - `dirty_embeddings` (int): Changed notes not yet re-embedded.
 - `write_generation` (int): A counter that rises each time the index writer finishes a job.
 - `skipped_files` (list[dict]): Files dropped from the index for a surfaced deterministic reason. Each entry is `{"path", "category", "detail"}` where `category` is one of `"parse_error"`, `"encoding_error"`, `"missing_frontmatter"`, or `"internal_error"` (an unexpected indexer error, vs a content problem). Empty when nothing was skipped. Distinguishes a parse-dropped note from an unsynced one without reading container logs. Exclude-pattern and transient-I/O skips are intentionally not listed.
+- `skipped_files_stale_since` (str | None): `None` while `skipped_files` is current. Otherwise the UTC time, as an ISO 8601 timestamp, from which an index refresh could not record a skip change: `skipped_files` can then miss a note dropped since, or list one repaired since. A `reindex` that reads every folder brings it current and resets this to `None`.
 
 The index, and the embeddings when semantic search is configured, have caught up once status is `"queryable"`, `queue_depth` is 0, `in_flight` is `None`, and `dirty_paths` and `dirty_embeddings` are both 0.
 
@@ -10185,9 +10186,9 @@ Block until :meth:`IndexFacet.is_drained`; `True` if drained, `False` on timeout
 
 ### `get_index_status()`
 
-Return a non-blocking thirteen-key snapshot of build + writer state.
+Return a non-blocking fourteen-key snapshot of build + writer state.
 
-Keys: `status` (`"queryable"` | `"building"` | `"failed"`), `offline_changes` (`"reconciled"` | `"reconciling"` | `"not_reconciled"`: whether a build or reindex in this process has compared the index with every file, #1542), `documents_indexed`, `documents_indexed_error`, `error`, `last_reindex_error`, `last_build_embeddings_error`, plus `queue_depth`, `in_flight`, `dirty_paths`, `dirty_embeddings`, `write_generation` merged from the writer, and `skipped_files` — a list of `{path, category, detail}` dicts for files dropped from the index for a surfaced deterministic reason (parse / encoding / missing-frontmatter / internal-error), read from tracker state (#775, #802). A captured build error appears in `error` as diagnostic context without demoting a `queryable` status; `documents_indexed_error` carries a SQLite read failure (`documents_indexed` stays `0`) (#583).
+Keys: `status` (`"queryable"` | `"building"` | `"failed"`), `offline_changes` (`"reconciled"` | `"reconciling"` | `"not_reconciled"`: whether a build or reindex in this process has compared the index with every file, #1542), `documents_indexed`, `documents_indexed_error`, `error`, `last_reindex_error`, `last_build_embeddings_error`, plus `queue_depth`, `in_flight`, `dirty_paths`, `dirty_embeddings`, `write_generation` merged from the writer, and `skipped_files` — a list of `{path, category, detail}` dicts for files dropped from the index for a surfaced deterministic reason (parse / encoding / missing-frontmatter / internal-error), read from tracker state (#775, #802), and `skipped_files_stale_since`: `None` while `skipped_files` is current, else the UTC ISO 8601 time an incremental refresh first failed to read or save it, until a build or reindex that read every folder saves tracker state (#2616). A captured build error appears in `error` as diagnostic context without demoting a `queryable` status; `documents_indexed_error` carries a SQLite read failure (`documents_indexed` stays `0`) (#583).
 
 ### `wait_until_queryable(timeout=None)`
 
