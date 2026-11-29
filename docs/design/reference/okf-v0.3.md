@@ -52,7 +52,9 @@ where the account holder ruled that a departure from the standard is a bug.
 - Depended on by: `src/markdown_vault_mcp/okf.py`, `_okf_write.py`,
   `_okf_convention.py`, `okf_bundle.py`, `managers/okf_migrate.py`, the
   link resolver in `scanner.py`, and `utils/links.py` (written
-  destinations). `docs/design/okf.md` decides what the project does.
+  destinations); the served `okf-spec` skill ships this commit's `SPEC.md`
+  unchanged (`src/markdown_vault_mcp/skills/okf-spec/`).
+  `docs/design/okf.md` decides what the project does.
 
 ## Where the text lives
 
@@ -312,14 +314,17 @@ are named where they exist; a fix rewrites them.
 | 17 | Trivial edit keeps `generated.at` (§5.2) | silent | silent | stated | fixed: a write whose frontmatter is equal apart from `generated`/`verified` and whose body parses to the same CommonMark tokens keeps the stored `generated` (was: every `write`/`edit` restamped) | producer rule | #2418 (fixed) |
 | 18 | No re-serialising unchanged values (§4) | silent | silent | SHOULD NOT | fixed: the stamp and `okf_verify` splice only `generated`/`verified`, keeping every other byte; a block the splice cannot read is still written whole (was: the whole block re-dumped, dropping comments) | SHOULD NOT | #2419 (fixed) |
 | 19 | Unknown `status` (§5.4) | silent | silent | not stable | fixed: any value outside the exact tokens, a non-string one included, is shown as its raw text (`3` → `"3"`) and is not `stable` | stated | #2420 |
-| 20 | `superseded_by` (§5.4) | absent | absent | SHOULD follow | not read | SHOULD | none |
+| 20 | `superseded_by` (§5.4) | absent | absent | SHOULD follow | fixed: a deprecated note's `okf` annotation carries the replacement's resolved vault path, so the client, the consumer that filters, can follow it; the server's own filters do not (account holder, 2026-11-28) | SHOULD | #2421 (fixed) |
 | 21 | Known versions (§12) | — | — | `0.3` | fixed: `KNOWN_OKF_VERSIONS` is `0.1`, `0.2`, `0.3`; the value selects no rules; any other value warns, then reads best-effort | none broken | #2422 (fixed) |
 | 22 | `okf_version` on a concept (§4.1, §8.1) | silent | silent | an extension key; MUST NOT reject unknown keys | fixed: no finding (was `misplaced_okf_version`, a conformance finding); on a folder `index.md` it is `index_frontmatter` | MUST NOT | #2427 (fixed) |
 | 23 | RFC 3339 `date-time` only (§5) | silent | silent | the `date-time` rule; "No other form is valid" | fixed: seconds, a `.` fraction and a `T` separator required, lower-case `t`/`z` and a `:60` leap second accepted (was: `14:00Z`, `,5` fractions and a space accepted; the checker took any `fromisoformat` form) | stated (no keyword) | #2428 (fixed) |
 | 24 | Unknown keys inside `generated` kept (§4.1) | silent | silent | MUST keep | fixed: the stamp sets only `by` and `at` and keeps every other key of the written `generated` in its slot (was: the whole mapping replaced, so `x-model` was lost) | MUST | #2484 (fixed) |
 | 25 | Reserved files carry no frontmatter (§8, §9); trust fields describe concepts (§3.2, §5.3) | n/a | n/a | folder `index.md` and `log.md`: none | fixed: the write stamp applies only to a non-reserved `.md` file whose written frontmatter has a non-empty `type`; any other file lands as given (was: any `write`/`edit` gained `generated`, a body-only `log.md` included) | stated (no keyword) | #2486 (fixed) |
 | 26 | Regenerated root `index.md` keeps its block (§8.1, §4) | silent | silent | MUST keep; SHOULD NOT re-serialize | fixed: the new listing follows the stored block's bytes and an added required field is spliced in (was: the block re-dumped, so comments went and `"0.3"` became `'0.3'`) | MUST / SHOULD NOT | #2485 (fixed) |
-| 27 | Dot paths are not part of the bundle (§3.2 rule 4) | same rule | same rule | stated | fixed for the artifact: the audit, export, generated listings, listing upkeep and the write stamp skip any path with a component starting with `.` (was: counted, exported, listed and stamped). Index and search admission stay retrieval policy (account holder, 2026-11-28, #2451) | stated (no keyword) | #2451 |
+| 27 | Dot paths are not part of the bundle (§3.2 rule 4) | same rule | same rule | stated | fixed: the audit, export, generated listings, listing upkeep and the write stamp skip any path with a component starting with `.`, and its read and search results carry no `okf` annotation and match no OKF filter (was: counted, exported, listed, stamped and annotated). Index and search admission stay retrieval policy (account holder, 2026-11-28, #2451) | stated (no keyword) | #2451 (fixed) |
+| 28 | Producer keys named `x-<producer>-<name>` (§4.1) | silent | silent | SHOULD | fixed: conflict marking writes `x-markdown-vault-mcp-conflict-with` and `x-markdown-vault-mcp-conflict-date` (was `conflict_with`, `conflict_date`); the account holder chose the names and every-vault scope (2026-11-28, #2455) | SHOULD | #2455 (fixed) |
+| 29 | Exact `---` delimiter lines (§4) | `---` at the start | `---` at the start | "MUST start with a line that is exactly `---`"; ends at the next such line | fixed in every vault: a block opens only on an exact first line and closes on the next exact line (was: leading blank lines or spaces, `----` and `--- ` accepted). A leading UTF-8 BOM is an encoding signature, as OKF's own tooling reads it; the spec is silent (account holder, 2026-11-28, #2452; [bom-before-frontmatter.md](bom-before-frontmatter.md)) | MUST | #2452 (fixed) |
+| 30 | No two paths that differ only by case (§6) | silent | silent | SHOULD NOT | fixed for the server's own files: upkeep, `okf_generate_index` and `okf_seed_log` never create an `index.md` or `log.md` beside a case-only variant (was: `sub/index.md` created beside a user's `sub/Index.md`). A client's own write is the client's (account holder, 2026-11-28) | SHOULD NOT | #2454 (fixed) |
 
 Notes on the table:
 
@@ -364,21 +369,62 @@ Notes on the table:
   root-relative links written by `okf_convert_links` (both forms valid),
   and `-` list markers in a generated index (the spec's `*` is an example).
 
+## Rules checked against the server on 2026-11-28 (#2402)
+
+The refute pass named rules this page had not yet checked against the
+server. Each now has a verdict. [observed: `uv run python` probes over
+the stamp, `okf_verify`, conflict marking, `okf_generate_index` and the
+audit on main at c09dad02, 2026-11-28]
+
+- Opening line, "The file MUST start with a line that is exactly `---`"
+  (§4): departed; row 29, #2452. A leading BOM is read as an encoding
+  signature, a reading the spec leaves open
+  ([bom-before-frontmatter.md](bom-before-frontmatter.md)).
+- "Producers SHOULD name their own keys `x-<producer>-<name>`" (§4.1):
+  departed in conflict marking; row 28, #2455.
+- "Producers MUST NOT use them for concepts" (§3.1), on a client write of
+  `index.md` or `log.md` that carries a `type`: not a departure. The bytes
+  of a client's write are the client's; the north star refuses a client
+  write to a reserved file only while the server maintains it, and the
+  server never treats a reserved file as a concept or stamps one (#2453,
+  closed by the account holder, 2026-11-28).
+- "Producers SHOULD NOT make two paths that differ only by case" (§6):
+  departed in the server's own reserved-file writes; row 30, #2454.
+- "Producers SHOULD NOT use custom YAML tags" (§4): conforms. Every value
+  the server writes is a plain string or null, dumped by `InteropDumper`,
+  which quotes dates and date-times as strings (`_yaml12.py`). A tag a
+  client wrote is the client's content: the stamp's splice keeps it byte
+  for byte, and a block that does not load is not a concept, so it is not
+  stamped (row 25).
+- "producers MUST use `human:` for content that a person wrote or
+  confirmed" (§7): `okf_verify` conforms. It records `human:<subject>`, or
+  `human:local` after a confirmed elicitation. The stamp departs: it
+  replaces a supplied `generated.by`, so content a client recorded as
+  `human:carol` is saved as the server's actor. Tracked by #1443 (032),
+  which the north star's "keeps a supplied `generated.by`" settles.
+- §6.1, "A link refers to a concept when its target, without a
+  `#fragment`, resolves (§6) to a concept file": not applicable. No OKF
+  surface builds or presents the §6.4 bundle graph; the link tools serve
+  the vault's link graph, and the graph view only labels nodes with their
+  `type`.
+- "Producers SHOULD put a bundle-root `index.md` with `okf_version` in each
+  bundle" (§8.1): not followed, on purpose. The north star says
+  regeneration "does not invent a declaration when absent", and the server
+  writes `okf_version` only when it upgrades a bundle it manages (#2423,
+  032).
+- "Omit `stale_after` when no review date is known. Do not invent one."
+  (§5.5): conforms. With `required_frontmatter` naming `stale_after`, the
+  reserved-file generators write `stale_after: null`, which "is the same as
+  an absent key" (§5.5, §11.2). Seeding frontmatter into reserved files at
+  all is row 11, #1438 (032). The stamp, `okf_verify` and the transforms
+  write no lifecycle value.
+- "SHOULD calculate staleness only from `stale_after`" (§11.2): conforms.
+  `derive_stale` reads only `stale_after`, and the `stale` filter, the
+  ranking downweight and `okf_stats` use it; `generated.at`, review dates
+  and file times never make a note stale.
+
 ## Not covered
 
-- Rules named by the refute pass and not yet checked against the server:
-  the opening line "MUST start with a line that is exactly `---`" (the
-  server accepts a BOM first, #1407); "Producers SHOULD NOT use custom YAML
-  tags"; the `x-<producer>-<name>` key SHOULD; "Producers MUST NOT use
-  them for concepts" (§3.1) on writes of `index.md` / `log.md` carrying a
-  `type`; "producers MUST use `human:` for content that a person wrote or
-  confirmed"; "Producers SHOULD NOT make two paths that differ only by
-  case"; §6.1's rule that a link refers to a concept only when its
-  fragment-less target is a concept file; the §8.1 SHOULD to put a root
-  `index.md` with a quoted `okf_version` in each bundle; §5.5's "Do not
-  invent one" against `required_frontmatter` seeding; and §11.2's "SHOULD
-  calculate staleness only from `stale_after`". [source: spec] (§3.1, §4,
-  §4.1, §5.5, §6, §6.1, §7, §8.1, §11.2)
 - A tension inside the spec: the YAML 1.2 core schema (§4) has no
   timestamp type, yet §5 says consumers "MUST accept a quoted string and a
   YAML-native timestamp". Rows 4, 5 and 13 assume both hold.

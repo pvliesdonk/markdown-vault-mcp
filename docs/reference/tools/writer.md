@@ -302,6 +302,62 @@ Dict with `old_dir` (str), `new_dir` (str), `files_moved` (int) and
 <!-- A worked example for this tool; kept across regeneration. -->
 <!-- DOMAIN-EXAMPLE-move_folder-END -->
 
+## `replace_text`
+
+**Replace Text Across Notes.** Destructive. Tags: `write`.
+
+Replace every match of one text or regular expression in the bodies of many
+notes; returns a preview with per-note diffs, or each note's outcome.
+
+Use edit for one change in one note. Frontmatter is never matched. A call
+with `dry_run` true returns a plan; the same arguments with `dry_run` false and
+that plan write each note still as the dry run showed it.
+
+**Parameters**
+
+| Name | Type | Default | Description |
+|---|---|---|---|
+| `pattern` | `string` | required | Exact text to find, or a Python regular expression when regex is true. |
+| `replacement` | `string` | `""` | Text each match becomes; with regex, `\1` and `\g<name>` insert capture groups. |
+| `paths` | `array of string \| null` | `null` | Notes to cover, by path. |
+| `folders` | `array of string \| null` | `null` | Folders whose notes are all covered, recursively; `""` is the whole vault. Paths with a part starting with `.` are left out. |
+| `regex` | `boolean` | `false` | Treat pattern as a regular expression. |
+| `dry_run` | `boolean` | `true` | True previews and writes nothing; false writes the plan. |
+| `plan` | `string \| null` | `null` | The plan the dry run returned; needed when `dry_run` is false. |
+
+**Returns**
+
+A dry run returns `dry_run` (true), plan (str), replacements (int),
+scanned (int), notes (list of {path, replacements, diff,
+`diff_truncated`}; diff is null after the first 10 notes) and
+refused (list of {path, reason}: notes it will not write).
+
+A write returns `dry_run` (false), the applied, skipped, refused
+and missing counts (int), and notes (list of {path, status,
+reason}). Status is `applied`; `skipped`, for a note that changed
+since the dry run or that the dry run did not list, which is left
+as it is while the others are written; or `refused`. `missing`
+counts the dry run's notes no longer covered, such as deleted
+ones. While the vault's git clone cannot reach its remote,
+`remote` (dict) is present too, and the change is committed
+locally only.
+
+**Outcomes and errors**
+
+- ValueError: If the request is malformed or past a fixed bound, or a path is not a note inside the vault.
+- DocumentNotFoundError: If a named folder does not exist, or a named path is not a file; a write reports a named note deleted since the dry run instead.
+- ToolError: If `dry_run` is false without a plan, or the plan is not one a dry run with these arguments returned; nothing is written.
+
+<!-- DOMAIN-EXAMPLE-replace_text-START -->
+Change every `DD/MM/YYYY` date under `Journal/` to `YYYY-MM-DD`. First the dry run:
+
+```json
+{"pattern": "(\\d{2})/(\\d{2})/(\\d{4})", "replacement": "\\3-\\2-\\1", "regex": true, "folders": ["Journal"]}
+```
+
+It returns the plan, each note it would change with its count and diff, and the notes it would leave alone. Nothing is written. After reviewing the diffs, send the same arguments with `"dry_run": false` and the returned `"plan"`. Each note still as the dry run showed it is written as `edit` writes it. A note that changed in between, or that the dry run did not list, is reported `skipped` and left alone; a new dry run covers it. Changed arguments write nothing and ask for a new dry run. The call makes one commit on a git-backed vault.
+<!-- DOMAIN-EXAMPLE-replace_text-END -->
+
 ## `fetch`
 
 **Fetch to Vault.** Changes state, not destructive. Idempotent. Tags: `write`.

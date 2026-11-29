@@ -23,6 +23,7 @@ from ._common import (
     attach_conventions,
     attach_okf,
     attach_okf_to_results,
+    attach_remote_health,
 )
 
 
@@ -109,8 +110,9 @@ def register(mcp: FastMCP) -> None:
               metadata rather than applicability to current content),
               `freshness`, `review`, `review_applicability`, `attribution`
               (`sources` in the shape of `review`), `generation`
-              (`generated` as `{state, basis}`), and `sources_count` (when
-              the note cites sources).
+              (`generated` as `{state, basis}`), `sources_count` (when
+              the note cites sources), and, on a deprecated note,
+              `superseded_by` (its replacement's vault path, or null).
             - sections (list[dict]): Up to `chunks_per_file` best-matching
               sections, each with:
 
@@ -170,6 +172,7 @@ def register(mcp: FastMCP) -> None:
         path: str,
         section: str | None = None,
         revision: str | None = None,
+        include_content: bool = True,
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
         """Return a note's text, frontmatter and etag, or an attachment's bytes as
@@ -186,6 +189,8 @@ def register(mcp: FastMCP) -> None:
                 previous_revision; returns the note as it stood then, without an etag.
                 Pass path as the note is named today. To restore that text, write it
                 with the etag of a read without revision.
+            include_content: False returns only path, size_bytes, modified_at and
+                etag, the SHA-256 of the whole file's raw bytes, at any file size.
 
         Returns:
             For .md: dict with path, title, folder, content (the full raw
@@ -196,8 +201,9 @@ def register(mcp: FastMCP) -> None:
             modified_at (Unix timestamp), etag (SHA-256 hex str or null).
             On an active OKF bundle, whole-document reads also carry
             an 'okf' dict (type, status, stale, trust_tier for recorded review
-            metadata, freshness, review, review_applicability, recorded, and the
-            note's 'sources' list when present). review_applicability.state is
+            metadata, freshness, review, review_applicability, recorded, the
+            note's 'sources' list when present, and on a deprecated note
+            superseded_by: its replacement's vault path, or null). review_applicability.state is
             "unknown" when verified has entries or is malformed (no snapshot
             binding) and "none" when it is absent, null, empty or an empty list.
             attribution reports `sources` in the shape of review, and
@@ -208,8 +214,14 @@ def register(mcp: FastMCP) -> None:
             For attachments: dict with path, mime_type (str or null),
             size_bytes (int), content_base64 (str), modified_at (Unix timestamp),
             etag (SHA-256 hex str or null).
-            The 'etag' value can be passed as 'if_match' to write, edit,
+            The 'etag' value is the lowercase hex SHA-256 of the file's raw
+            bytes, frontmatter and any byte-order mark included, so it is not a
+            hash of 'content'. It can be passed as 'if_match' to write, edit,
             delete, or rename to guard against concurrent modifications.
+            With include_content=False: dict with path, size_bytes,
+            modified_at and etag, the same etag a whole-file read returns,
+            for notes and attachments of any size. Neither read size limit
+            applies; the server hashes the whole file and returns none of it.
             With revision=: dict with path, historical_path (the name the note
             carried at that revision), revision, and content: the whole raw
             file, or just one section's body when section= is also given. No
@@ -228,12 +240,19 @@ def register(mcp: FastMCP) -> None:
                 attachment, or git's records do not show the note existing at
                 that revision (a name later reused by a different note is
                 refused rather than answered with the other note's content).
+                With `include_content=False`: if `section` or `revision` is
+                also given.
             DocumentUnreadableError: If the file cannot be read or decoded, its
                 frontmatter does not parse, or git stores it in LFS at that
                 revision.
         """
         return await asyncio.to_thread(
-            read_payload, vault, path, section=section, revision=revision
+            read_payload,
+            vault,
+            path,
+            section=section,
+            revision=revision,
+            include_content=include_content,
         )
 
     @mcp.tool(
@@ -526,7 +545,9 @@ def register(mcp: FastMCP) -> None:
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
         """Report the vault's size, link health and capabilities: the search modes it
-        serves and the frontmatter fields search can filter on.
+        serves and the frontmatter fields search can filter on. Also reports known
+        problems recording changes or exchanging them with other copies of the
+        vault; their absence does not confirm that the copies agree.
 
         Args:
             wait_for_pending_writes: When True, wait until your recent
@@ -560,6 +581,11 @@ def register(mcp: FastMCP) -> None:
               Call 'get_broken_links' if non-zero.
             - orphan_count (int): Notes with no inbound or outbound links.
               Call 'get_orphan_notes' if non-zero.
+            - remote (dict, optional): Present while the server knows of a
+              problem recording this vault's changes or exchanging them with
+              other copies of it. Carries state, reason, since and detail, a
+              sentence to act on. Absent means no problem is known, not that
+              the copies agree.
             - okf (dict, optional): Present only when the vault is an active
               OKF (Open Knowledge Format) bundle. Carries mode,
               declared_version, a per-`type` histogram plus untyped_count,
@@ -584,6 +610,7 @@ def register(mcp: FastMCP) -> None:
         okf_section = await asyncio.to_thread(vault.reader.okf_stats)
         if okf_section is not None:
             payload["okf"] = okf_section
+        attach_remote_health(vault, payload)
         return _staleness_result(
             vault, payload, drained_on_request=drained, gen_before=gen_before
         )
@@ -919,8 +946,8 @@ def register(mcp: FastMCP) -> None:
             - okf (dict, optional): OKF read annotation for this note
               (type, status, stale, trust_tier for recorded review metadata,
               freshness, review, review_applicability, attribution,
-              generation, sources_count). Present only when the vault is an
-              active OKF bundle.
+              generation, sources_count, and superseded_by on a deprecated
+              note). Present only when the vault is an active OKF bundle.
 
             Index freshness is reported out-of-band in the response's
             `_meta.index_stale` field: True when the IndexWriter had

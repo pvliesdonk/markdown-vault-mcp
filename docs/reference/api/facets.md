@@ -34,10 +34,12 @@ vault.index.reindex()
 ## ReaderFacet
 
 Search, exact queries, read, listing, table-of-contents, similarity, context,
-history/diff, revision reads, and attachment reads. Exact query methods check
-library index readiness and raise `IndexUnavailableError` if unavailable; an
-unavailable index is never an exact zero. They accept the [query types](types.md#exact-query-types)
-and return the same projections as the [keyword backend](storage.md#exact-keyword-queries).
+history/diff, revision reads, and attachment reads. Use `read_attachment_bytes`
+for raw bytes; `read_attachment` returns base64 content and metadata. Exact
+query methods check library index readiness and raise `IndexUnavailableError`
+if unavailable; an unavailable index is never an exact zero. They accept the
+[query types](types.md#exact-query-types) and return the same projections as the
+[keyword backend](storage.md#exact-keyword-queries).
 
 ```python { .fragment }
 from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery
@@ -72,10 +74,73 @@ continues to support computed OKF filters.
 
 ## WriterFacet
 
-Create, edit, append, delete, rename, and attachment writes.
+Create, edit, append, delete, rename, and attachment writes, and one text
+replacement across many notes.
 
 <!-- vale off -->
 ::: markdown_vault_mcp.facets.writer.WriterFacet
+<!-- vale on -->
+
+### Replacing text across notes
+
+`preview_replace` computes one replacement across the notes a request covers
+and writes nothing. `apply_replace` takes the plan from that preview,
+recomputes it, and writes each planned note that is still as the preview read
+it. Matches cover each note's body and never its frontmatter. Each write
+behaves like `edit`, OKF stamping and upkeep included.
+
+```python { .fragment }
+from markdown_vault_mcp.managers.text_replace import ReplaceRequest
+
+request = ReplaceRequest(
+    pattern=r"(\d{2})/(\d{2})/(\d{4})",
+    replacement=r"\3-\2-\1",
+    folders=("Journal",),
+    regex=True,
+)
+preview = vault.writer.preview_replace(request)
+# preview.notes: each note it would change, with a count and, for the first
+# ten, a diff; preview.refused: notes it would leave alone, with the reason.
+result = vault.writer.apply_replace(request, preview.plan)
+# Each of result.notes is applied, skipped or refused.
+```
+
+`apply_replace` raises `StalePlanError` and writes nothing when the request
+differs from the previewed one, or the plan is not one a preview returned;
+preview again and apply the new plan. Otherwise it writes the notes that
+still match their preview and leaves the rest as they are:
+
+- a previewed note that changed since the preview is reported `skipped`, with
+  the reason `changed since the preview; preview again to include it`, as is one that changes between the
+  check and its own write;
+- a note that now matches but that the preview did not list is reported
+  `skipped`, with the reason `not in the preview; preview again to include it`;
+- `result.missing` counts the previewed notes the request no longer covers,
+  such as a note deleted from a folder it walks.
+
+Preview again to cover the skipped notes.
+
+A request covers at most 1,000 notes, reads at most 256 KiB per note and
+8 MiB in total, changes at most 200 notes and makes at most 10,000
+replacements. Past a bound, the request is refused with `InvalidRequestError`
+rather than cut short. A regular expression gets 3 seconds across the whole
+selection. A preview shows diffs for the first 10 changed notes, each cut at
+3,000 characters; narrow `paths` or `folders` to see the rest.
+
+<!-- vale off -->
+::: markdown_vault_mcp.managers.text_replace.ReplaceRequest
+
+::: markdown_vault_mcp.managers.text_replace.ReplacePreview
+
+::: markdown_vault_mcp.managers.text_replace.PlannedNote
+
+::: markdown_vault_mcp.managers.text_replace.NoteRefusal
+
+::: markdown_vault_mcp.managers.text_replace.ReplaceResult
+
+::: markdown_vault_mcp.managers.text_replace.NoteOutcome
+
+::: markdown_vault_mcp.managers.text_replace.StalePlanError
 <!-- vale on -->
 
 ## GraphFacet

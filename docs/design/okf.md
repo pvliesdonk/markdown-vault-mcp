@@ -145,7 +145,7 @@ git-synced vaults. Data that could enable byte-changing or write-refusing
 server behavior would be a self-modifying-config loop (the agent could enable
 its own write conventions by writing the marker). Therefore vault content may
 only ever buy *advice and annotations*, never *authority*. This mirrors the
-existing Folder Conventions design (`_conventions.md`): a vault-side channel
+existing Folder Conventions design (`.conventions.md`): a vault-side channel
 that shapes behavior advisorily while the server enforces nothing.
 
 Explicitly rejected alternatives:
@@ -300,6 +300,17 @@ frontmatter blob; not persisted):
   REQUIRED key (`resource`; `by` and `at`) is ignored, and its
   `malformed_entries` count is the warning rule 3 asks for. The server
   reads no OKF-specific `tags`; the generic `tags` indexing is unchanged.
+- `superseded_by`: on a note whose `status` is `deprecated` only, the
+  replacement's vault path, resolved by OKF 0.3 §6 (a value with an RFC
+  3986 scheme, a one-letter one included, or a `//` network-path reference
+  is external; `/` resolves from the bundle root, anything else from the
+  note's folder; percent-decoded, `#fragment` dropped), or `null` when absent or
+  outside the bundle (`okf.resolve_path_field`, lexical; existence is not
+  checked). §5.4's SHOULD falls on "Consumers that filter results to
+  current knowledge", and that consumer is the MCP client: the server
+  resolves the field and never follows it inside a filter (account holder,
+  28 November 2026, #2421: "The consumer is not the server, but the mcp
+  client is suppose. The mcp model reads superseded_by"; "1 and not 2").
 - `review_applicability`: `{state, basis}` stating whether a supplied review
   applies to the current content. No review is bound to a content snapshot,
   so a `verified` value with entries, malformed ones included, reports
@@ -397,7 +408,7 @@ detection first flips — an accepted, logged cost. Complex fields
 consumed at annotation time only.
 
 The advisory write layer needs **zero new server machinery** beyond the
-instructions paragraph: a bundle can already ship a `_conventions.md` saying
+instructions paragraph: a vault can already carry a `.conventions.md` saying
 "maintain log.md" today. Layer 1 makes that the documented default rather
 than a per-vault authoring task.
 
@@ -444,10 +455,14 @@ during migration it is a progress meter:
   `.` is not part of the bundle (OKF 0.3 §3.2 rule 4), so it is skipped
   before any rule; the same predicate (`okf.is_bundle_member_path`) keeps
   it out of export, generated listings, listing and log upkeep, and the
-  write stamp (#2451). This is the bundle as artifact; what the index and
-  search admit stays retrieval policy (account holder, 28 November 2026:
-  "This here is the difference between an okf bundle as interface and as an
-  artifact").
+  write stamp (#2451). On the interface the server presents the same
+  bundle: a non-member's read or search result carries no `okf` annotation,
+  matches no OKF filter, takes no OKF downweight and is left out of
+  `okf_stats`. What the index and search admit stays retrieval policy, so
+  the file is still found (account holder, 28 November 2026: "This here is
+  the difference between an okf bundle as interface and as an artifact";
+  "the server presents a bundle to the client, and for that it doesn't
+  matter how the backend works").
 - Conformance findings follow OKF 0.3 §11.1. Rule 1: a frontmatter block
   in any `.md` file, `index.md` and `log.md` included, that does not parse
   as a YAML mapping (`unparseable_frontmatter`; an empty or comment-only
@@ -876,6 +891,15 @@ carry. Both generators and the `OKF_WRITE` maintainer write through it:
   §8.1 "MUST keep the existing frontmatter", §4 "SHOULD NOT re-serialize",
   #2485; `okf.compose_regenerated_reserved`). Only a block the splice
   cannot handle is serialized whole.
+- **No case-only twins.** The server never creates an `index.md` or
+  `log.md` beside an entry whose name differs from it only by case (OKF 0.3
+  §6, "Producers SHOULD NOT make two paths that differ only by case",
+  #2454; `DocumentManager.case_only_sibling`). `okf_generate_index` and
+  `okf_seed_log` refuse that folder; a parent listing drops the subfolder's
+  pointer rather than link a missing file; automatic upkeep skips it with
+  an INFO `reason=case_collision` line. A client's own write or rename that
+  makes such a pair is the client's choice and lands (account holder,
+  28 November 2026, #2454).
 - **`title_field` gets the derived title** (the same H1 the body builders
   emit); any other required field is seeded as `null`, since the gate tests
   presence rather than value and the server has nothing truthful to put there.
@@ -988,7 +1012,7 @@ generated-bytes download the generic `create_download_link` serves unchanged.
 The bundle is a best-effort *copy*, not yet the publication contract the north
 star asks for (scope, snapshot, explicit root, conformance report; #1448): wikilinks rewritten to root-absolute links
 (reusing `convert_wikilinks_to_markdown` and the resolved outlink graph),
-convention files (`_conventions.md`), the template folder and every path
+convention files (by the configured name, a local exclusion tracked as #2568), the template folder and every path
 with a component starting with `.` excluded (OKF 0.3 §3.2 rule 4, #2451; a
 selected dot folder exports an empty zip, as #2525 proposed), the
 reserved `index.md` / `log.md` kept, non-conformant notes included as-is

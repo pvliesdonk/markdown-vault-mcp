@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from markdown_vault_mcp.config import ProjectConfig
+    from markdown_vault_mcp.embed_text import EmbedInput
 
 #: Where the state file defaulted to before #1693, under the vault root.
 #: Nothing writes there now; ``Vault`` copies a leftover file into the new
@@ -42,6 +43,25 @@ _DEFAULT_STATE_SUFFIX = ".state.json"
 #: of cutting it at a dot (#819), and built from the whole name, so
 #: ``notes.db`` and ``notes.sqlite`` never share vectors.
 _DEFAULT_EMBEDDINGS_SUFFIX = "-embeddings"
+
+
+DEFAULT_CONVENTIONS_FILE = ".conventions.md"
+LEGACY_CONVENTIONS_FILE = "_conventions.md"
+
+
+def conventions_filenames(name: str | None) -> tuple[str, ...]:
+    """Return the ordered filenames used for the configured conventions name.
+
+    Args:
+        name: Configured filename, or None when conventions are disabled.
+
+    Returns:
+        The primary filename and, for the default, its legacy fallback.
+    """
+    names: list[str] = [] if name is None else [name]
+    if name == DEFAULT_CONVENTIONS_FILE:
+        names.append(LEGACY_CONVENTIONS_FILE)
+    return tuple(names)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -163,14 +183,19 @@ class VaultSettings:
             titles (default ``"title"``; falls back to ``title`` → first H1
             → filename stem).
         searchable_frontmatter_fields: Frontmatter keys whose scalar values
-            are keyword-searchable via the FTS ``summary`` column and —
-            because configuring this activates format v2 — prefixed to
-            first-chunk embedding text (triggering a one-time re-embed).
-            ``None`` disables both.
-        embed_context: When ``True``, forces format v2 (document title +
-            chunk heading enrichment) even with no
-            ``searchable_frontmatter_fields``; any searchable field also
-            activates v2 (default ``False`` — raw chunk content).
+            are keyword-searchable via the FTS ``summary`` column; under
+            ``embed_input="context+fields"`` they are also prefixed to
+            first-chunk embedding text. ``None`` means no searchable fields.
+        embed_context: Deprecated in favour of ``embed_input``. Consulted
+            only when ``embed_input`` is ``None``, where ``True`` selects
+            ``context+fields`` (default ``False``).
+        embed_input: What reaches the embedding provider: ``"body"``,
+            ``"context"`` (title and heading) or ``"context+fields"`` (also
+            the searchable-field values on the first chunk). ``None``
+            (default) derives it as before #2311: ``context+fields`` when
+            ``embed_context`` is set or any searchable field is configured,
+            else ``body``. ``Vault`` raises ``ValueError`` for an unknown
+            value, or for ``"body"`` with ``embed_context=True``.
         embedding_batch_size: Maximum number of chunk texts sent to the
             embedding provider per call in the cold-build, convergence, and
             inline-reindex paths (default ``4``).
@@ -180,8 +205,9 @@ class VaultSettings:
             configuration (``None`` or all-``1.0`` keeps the default).
         conventions_file: Well-known per-folder conventions filename resolved
             by :attr:`~markdown_vault_mcp.vault.Vault.conventions`
-            (default ``"_conventions.md"``); ``None``
-            disables folder conventions. When set, the filename is
+            (default ``".conventions.md"``); ``None``
+            disables folder conventions. When set, the filename (and, for
+            the default, its deprecated ``"_conventions.md"`` fallback) is
             automatically appended to *exclude_patterns* (in both fnmatch
             forms) so convention files stay out of the index while remaining
             disk-readable. Must not contain fnmatch metacharacters.
@@ -228,10 +254,11 @@ class VaultSettings:
     title_field: str = "title"
     searchable_frontmatter_fields: Sequence[str] | None = None
     embed_context: bool = False
+    embed_input: EmbedInput | None = None
     embedding_batch_size: int = 4
     folder_weights: dict[str, float] | None = None
     fts_weights: dict[str, float] | None = None
-    conventions_file: str | None = "_conventions.md"
+    conventions_file: str | None = DEFAULT_CONVENTIONS_FILE
     okf_mode: str = "auto"
     okf_write: bool = False
     owns_index_files: bool = True
@@ -267,6 +294,7 @@ class VaultSettings:
         # Function-local import: _assembly imports the git package at module
         # level; keep this module import-light and cycle-free.
         from markdown_vault_mcp.config_sections._assembly import derive_max_chunk_chars
+        from markdown_vault_mcp.embed_text import check_embed_input
 
         git = config.git
         return cls(
@@ -317,6 +345,10 @@ class VaultSettings:
             title_field=config.indexing.title_field,
             searchable_frontmatter_fields=config.indexing.searchable_frontmatter,
             embed_context=config.embeddings.embed_context,
+            embed_input=check_embed_input(
+                config.embeddings.embed_input,
+                embed_context=config.embeddings.embed_context,
+            ),
             embedding_batch_size=config.embeddings.embedding_batch_size,
             # Weight maps are stored as frozen sorted tuples on the config
             # (#639); the Vault API takes plain dicts.
@@ -354,9 +386,10 @@ class VaultSettings:
     def effective_exclude_patterns(self) -> Sequence[str] | None:
         """Return the exclusion patterns with the conventions-file derivation.
 
-        When a conventions file is configured, both fnmatch forms are
-        appended (``name`` and ``**/name`` — the ``**/`` form alone does not
-        match a root-level file) so convention files stay out of the index
+        When a conventions file is configured, both fnmatch forms of each
+        name :func:`conventions_filenames` returns for it are appended
+        (``name`` and ``**/name`` — the ``**/`` form alone does not match a
+        root-level file) so convention files stay out of the index
         while remaining disk-readable.  Without one, the configured patterns
         pass through unchanged (possibly ``None``).
 
@@ -377,8 +410,11 @@ class VaultSettings:
             )
         return [
             *(self.exclude_patterns or []),
-            self.conventions_file,
-            f"**/{self.conventions_file}",
+            *(
+                pattern
+                for name in conventions_filenames(self.conventions_file)
+                for pattern in (name, f"**/{name}")
+            ),
         ]
 
     def effective_embeddings_path(self) -> Path | None:

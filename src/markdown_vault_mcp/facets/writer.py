@@ -2,7 +2,8 @@
 
 A thin view over :class:`~markdown_vault_mcp.managers.document.DocumentManager`
 exposing the vault's write / edit / append / delete / rename / attachment
-operations.
+operations, and one text replacement across many notes, previewed then
+applied.
 Part of the ``vault.py`` facade decomposition (#576); reached via the
 ``Vault.writer`` accessor.
 """
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypeVar
 
+from markdown_vault_mcp.managers.text_replace import TextReplacer
 from markdown_vault_mcp.okf import is_okf_reserved_file
 from markdown_vault_mcp.utils import folder_of, is_note
 
@@ -26,6 +28,11 @@ if TYPE_CHECKING:
     from markdown_vault_mcp.managers.document import DocumentManager
     from markdown_vault_mcp.managers.link_report import UnresolvedLinkReporter
     from markdown_vault_mcp.managers.okf_migrate import OkfMigrationManager
+    from markdown_vault_mcp.managers.text_replace import (
+        ReplacePreview,
+        ReplaceRequest,
+        ReplaceResult,
+    )
     from markdown_vault_mcp.okf import (
         OkfConvertResult,
         OkfIndexResult,
@@ -63,7 +70,8 @@ class WriterFacet:
             convention_maintainer: The OKF enforced-write convention
                 maintainer (#964); ``None`` (the default, and whenever
                 ``OKF_WRITE`` is off) disables ``log.md`` / ``index.md``
-                upkeep on ``write`` / ``edit``.
+                upkeep on ``write`` / ``edit`` and on each note
+                :meth:`apply_replace` writes.
             previous_revision: Resolves the revision holding a note's current
                 content, for the overwrite breadcrumb (#1137).  ``None`` (the
                 default, and on a vault without git) omits the breadcrumb.
@@ -83,6 +91,61 @@ class WriterFacet:
         self._convention_maintainer = convention_maintainer
         self._previous_revision = previous_revision
         self._link_reporter = link_reporter
+        self._replacer = TextReplacer(doc_mgr, after_write=self._after_edit)
+
+    def _after_edit(self, path: str) -> None:
+        """Run the upkeep :meth:`edit` runs after writing *path*."""
+        if self._convention_maintainer is not None:
+            self._convention_maintainer.maintain(path, "edit")
+
+    def preview_replace(self, request: ReplaceRequest) -> ReplacePreview:
+        """Preview one text replacement across many notes, writing nothing (#2031).
+
+        Matches cover each note's body; the frontmatter is never matched.
+
+        Args:
+            request: The pattern, its replacement, and the paths and folders
+                whose notes it covers.
+
+        Returns:
+            :class:`~markdown_vault_mcp.managers.text_replace.ReplacePreview`:
+            the plan token, the notes it would change with their match
+            counts and diffs for the first ten, and the notes it matches but
+            would not write.
+
+        Raises:
+            DocumentNotFoundError: A named note or folder does not exist.
+            InvalidRequestError: The request is malformed, names a path that
+                is not a note, or exceeds one of the fixed bounds.
+        """
+        return self._replacer.preview(request)
+
+    def apply_replace(self, request: ReplaceRequest, plan: str) -> ReplaceResult:
+        """Apply a previewed text replacement, note by note (#2031).
+
+        Refuses, writing nothing, when *plan* is not one a preview of
+        *request* returned. Otherwise writes each previewed note still as the
+        preview read it, as :meth:`edit` writes it, with the same upkeep after
+        each write, and reports every note as applied, skipped (it changed
+        since the preview, or the preview did not list it) or refused (#2592).
+
+        Args:
+            request: The request :meth:`preview_replace` was given.
+            plan: The ``plan`` that preview returned.
+
+        Returns:
+            :class:`~markdown_vault_mcp.managers.text_replace.ReplaceResult`.
+
+        Raises:
+            ReadOnlyError: If the vault is read-only.
+            DocumentNotFoundError: A named folder does not exist, or a named
+                path is no longer a file; a named note deleted since the
+                preview is reported instead.
+            InvalidRequestError: The request is malformed or exceeds a bound.
+            StalePlanError: *plan* is not one a preview of *request*
+                returned; preview again.
+        """
+        return self._replacer.apply(request, plan)
 
     def _with_link_report(
         self, path: str, report: bool, mutate: Callable[[], _R]

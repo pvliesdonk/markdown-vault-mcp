@@ -36,12 +36,14 @@ src/markdown_vault_mcp/
     embeddings.py      -- EmbeddingsManager: vector lifecycle — cold build, convergence, inline embed, deferred flush, status (#1157); internal collaborator, not re-exported
     embedding_import.py -- import_embeddings: `embeddings import` from another store — source resolution (DSN from the environment only), the refusals in order, the dry-run count, ImportReport/ImportRefused (#1505)
     document.py        -- DocumentManager: note CRUD, backlinks, delete/rename/move orchestration; artifact CRUD delegated to ArtifactStore (#1235)
-    artifacts.py       -- ArtifactStore: validate/size/read/write/unlink/move for non-.md artifacts over the manager's shared lock + notifier (#1235); internal collaborator, not re-exported
+    artifacts.py       -- ArtifactStore: validate/size/read/read_bytes/write/unlink/move for non-.md artifacts over the manager's shared lock + notifier (#1235); internal collaborator, not re-exported
     _write_notifier.py -- WriteNotifier: single owner of write-callback dispatch shape incl. the old_path opt-in probe (#894, #1235)
     _write_kernel.py   -- atomic_write / check_if_match / umask cache: the pure write primitives both the note and artifact paths use (#1235)
     _rewrite_ledger.py -- LinkRewriteLedger: bounded in-memory record of link rewrites (path, hash before/after) that lets a rename accept an etag only those rewrites made stale (#1492)
     git_query.py       -- GitQueryManager: git history/diff/revision reads (#610, #1137)
     summarize.py       -- SummarizeManager: LLM-backed note/subtree summarization, map-reduce batching (#922)
+    text_replace.py    -- TextReplacer: one literal or regex replacement across many notes' bodies, previewed as a stateless plan token (a seal over the arguments plus a path and etag tag per note) with counts and span-built diffs, and applied note by note through DocumentManager.rewrite, writing only notes still at their previewed etag, with applied/skipped/refused outcomes; selection and fixed bounds (#2031, #2592)
+    _replace_worker.py -- literal_spans in-process, regex_spans in an isolated `python -I` child killed after a deadline; stdlib-only (#2031)
     okf_migrate.py     -- OkfMigrationManager: one-shot OKF transforms — link conversion, index generation (creates missing subfolder indexes, #1647), log seeding (#963)
     _ranking.py        -- pure ranking pipeline: downweight/boost/grouping/snippets (#759)
   stores/
@@ -55,7 +57,7 @@ src/markdown_vault_mcp/
     _identity.py       -- the embedding-identity check shared by the SQLite and PostgreSQL stores: persisted mapping, malformed = corrupt, another space = incompatible, wanted dimension 0 takes the stored one (#1504)
     _postgres.py       -- the PostgreSQL connection layer: conninfo defaults, connect/SQLSTATE failures as unavailable-with-reason (never corrupt), the vector extension and schema checks, the configured pool; never emits the DSN (#1504)
     _legacy.py         -- the sidecar files releases and edge builds left beside a store: legacy_paths, numbered_files, report_unused_sidecar (#1505)
-    _writer_lock.py    -- one writer process per built-in store: the flock on {base}.lock, shared and counted within a process, a no-op where no lock can be taken; StoreBusyError otherwise (#1505)
+    _writer_lock.py    -- one writer process per built-in store: the platform lock on {base}.lock, shared and counted within a process, a no-op where no lock can be taken; StoreBusyError otherwise (#1505)
     _quarantine.py     -- move_aside: a corrupt built-in store's files renamed to .corrupt-<UTC time> under one suffix, undone on a refused rename (StoreUnavailableError) (#1505)
     numpy_sidecar.py   -- NumpySidecarBackend/NumpySidecarStore: the resident snapshot persisted as `{base}.v2.json` naming a per-persist `{base}.v2.m<N>.npy`; a release's or edge build's `{base}.json` is read only through `legacy_only=True`, read-only, as an upgrade or import source (#1505)
     postgres_vectors.py -- PostgresVectorBackend/PostgresVectorStore: a vault's vectors in a PostgreSQL schema; open sorts every failure into the five outcomes, reads are REPEATABLE READ from the live meta row (#1504)
@@ -76,7 +78,7 @@ src/markdown_vault_mcp/
   facets/
     __init__.py        -- package aggregator: re-exports the five facets (Reader/Writer/Graph/Index/Summarize)
     reader.py          -- ReaderFacet: search/read/list/toc/similar/context/stats/history (#604)
-    writer.py          -- WriterFacet: write/edit/delete/rename/attachments (#604)
+    writer.py          -- WriterFacet: write/edit/delete/rename/attachments (#604); preview_replace/apply_replace over a TextReplacer, with edit's upkeep after each written note (#2031)
     graph.py           -- GraphFacet: backlinks/outlinks/broken/orphans/most-linked/paths (#604); neighborhood/hub graph views (#880)
     index.py           -- IndexFacet: build/reindex/embeddings, readiness, writer + embeddings status (#604)
     summarize.py       -- SummarizeFacet: readiness-gated summarization surface; present only when a backend is configured (#925)
@@ -105,7 +107,7 @@ src/markdown_vault_mcp/
   hashing.py           -- compute_etag / compute_file_hash: shared SHA-256 helpers
   types.py             -- shared dataclasses and result types (NoteInfo, SkippedFile, SKIP_CATEGORIES, ...); storage-contract value types StoreFamily/RevisionToken/PublicationOutcome/SourceState (#1766); EmbeddingIdentity/VectorRow/DocumentRows/ANY_TOKEN (#1767)
   exceptions.py        -- exception hierarchy; ConfigurationError, the canonical config error (#638, moved from pvl-core in #2283); StoreOpenError and its five outcomes (#1766)
-  conventions.py       -- ConventionsResolver: per-folder _conventions.md authoring policy, accumulated root-first
+  conventions.py       -- ConventionsResolver: per-folder .conventions.md authoring policy (deprecated _conventions.md fallback, #1605), accumulated root-first
   citations.py         -- literal footnote/source joins and indexed citation edges (#1446)
   okf.py               -- OKF detection probe + pure read-side annotations: type/status/staleness/trust (#961)
   okf_bundle.py        -- OKF bundle-zip export from live vault state, served via an okf-bundle download ref (#963)
@@ -176,14 +178,14 @@ src/markdown_vault_mcp/
     _outcomes.py       -- library_outcomes: the library's deliberate outcomes raised as INFO/WARNING ToolError under tool_boundary (#1608)
     reader.py          -- read-side tool registrations (search/read/list/toc/context/...)
     query.py           -- exact page/count/aggregate MCP tools and typed wire projections
-    writer.py          -- write-side tool registrations (write/edit/delete/rename/attachments)
+    writer.py          -- write-side tool registrations (write/edit/delete/rename/attachments; replace_text, #2031)
     graph.py           -- link-graph tool registrations
     index.py           -- index/reindex/embeddings-status tool registrations
     git.py             -- git sync/history/diff tool registrations
     summarize.py       -- dual-mode summarize job tool; registered from make_server's DOMAIN-WIRING (#1033)
   resources.py         -- register_resources: MCP resource registrations
-  _skills.py           -- register_skills: serves skills/<name>/SKILL.md over MCP (SEP-2640) via SkillsDirectoryProvider (#1552)
-  skills/              -- agent skills the server ships, one folder per skill (vault-workflow)
+  _skills.py           -- register_skills: serves skills/<name>/SKILL.md over MCP (SEP-2640) via SkillsDirectoryProvider (#1552); disable_skills hides a feature's skills with its tools (#2090)
+  skills/              -- agent skills the server ships, one folder per skill (vault-workflow; okf-spec, the vendored OKF 0.3 SPEC.md with its Apache-2.0 LICENSE.md and PROVENANCE.md)
   prompts.py           -- register_prompts: MCP prompt registrations from static/prompts templates (#609)
   _server_queryable.py -- needs_queryable decorator: MCP-layer wait/block on index readiness (#513)
   _transfer_contract.py -- TransferSink / TransferValidator / TransferKind / TransferReadResult and the TransferSinkError family the sink raises (#2319)

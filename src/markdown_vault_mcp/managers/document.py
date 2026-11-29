@@ -10,6 +10,7 @@ Serializer behavior: ``docs/design/reference/python-frontmatter-pyyaml.md``.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import logging
 import os
 import posixpath
@@ -71,6 +72,7 @@ from markdown_vault_mcp.types import (
     AttachmentContent,
     DeleteResult,
     EditResult,
+    FileEtag,
     MoveFolderResult,
     NoteContent,
     RenameResult,
@@ -149,6 +151,34 @@ def _submodule_links_text(sources: list[str]) -> str:
         f"The links in {names} still name the old path: they are inside a git "
         "submodule or nested repository, which this server does not change. Edit them in the "
         "note's own repository."
+    )
+
+
+def _hash_regular_file(
+    path: str, abs_path: Path, missing: DocumentNotFoundError
+) -> FileEtag:
+    """Stream a regular file through SHA-256, reporting absence as *missing*.
+
+    The path is stat()ed before it is opened, so a FIFO or a directory is
+    absent rather than a hang, and size and mtime come from the open file, so
+    they describe the bytes hashed when a writer replaces the file meanwhile.
+    """
+    try:
+        if not stat.S_ISREG(abs_path.stat().st_mode):
+            raise missing
+        with abs_path.open("rb") as stream:
+            file_stat = os.fstat(stream.fileno())
+            # hashlib reads in bounded chunks: an over-cap file never loads.
+            etag = hashlib.file_digest(stream, "sha256").hexdigest()
+    except (FileNotFoundError, NotADirectoryError):
+        raise missing from None
+    except OSError as exc:
+        raise DocumentUnreadableError(path, str(exc)) from exc
+    return FileEtag(
+        path=path,
+        size_bytes=file_stat.st_size,
+        modified_at=file_stat.st_mtime,
+        etag=etag,
     )
 
 
@@ -286,6 +316,34 @@ class DocumentManager:
         if self._submodule_guard is not None:
             self._submodule_guard.refuse(abs_path, argument, path, holding=holding)
 
+    def case_only_sibling(self, path: str) -> str | None:
+        """Return the vault path of an entry that differs from *path* only by case.
+
+        OKF 0.3 §6: "Producers SHOULD NOT make two paths that differ only by
+        case." The server's own generators ask before creating a reserved
+        file, so a user's ``Index.md`` never gains an ``index.md`` beside it
+        (#2454). On a case-insensitive file system the same check stops the
+        generator writing over that note. An unreadable folder reports no
+        sibling; the write that follows meets the same error.
+
+        Args:
+            path: The vault-relative POSIX path the server is about to create.
+
+        Returns:
+            The colliding entry's vault-relative path, or ``None``.
+        """
+        folder, _, name = path.rpartition("/")
+        base = self._source_dir / folder if folder else self._source_dir
+        try:
+            entries = sorted(child.name for child in base.iterdir())
+        except OSError:
+            return None
+        lowered = name.lower()
+        for entry in entries:
+            if entry != name and entry.lower() == lowered:
+                return f"{folder}/{entry}" if folder else entry
+        return None
+
     def refuse_folder_in_submodule(self, folder: str, argument: str) -> None:
         """Refuse a folder inside a git submodule or nested repository.
 
@@ -340,6 +398,22 @@ class DocumentManager:
         would otherwise silently no-op.
         """
         self._check_writable()
+
+    @property
+    def source_dir(self) -> Path:
+        """The vault root directory, as configured (not resolved)."""
+        return self._source_dir
+
+    def is_excluded(self, path: str) -> bool:
+        """Whether *path* matches a configured exclude pattern.
+
+        Args:
+            path: Vault-relative POSIX path.
+
+        Returns:
+            ``True`` when the index and search leave *path* out.
+        """
+        return self._is_path_excluded(path)
 
     def _is_path_excluded(self, path: str) -> bool:
         """Check whether *path* matches any configured exclude pattern.
@@ -716,6 +790,41 @@ class DocumentManager:
             etag="",  # ETag is whole-file; not meaningful for a section
         )
 
+    def read_etag(self, path: str) -> FileEtag:
+        """Return a note's or attachment's etag, size and mtime without its body.
+
+        The file is streamed through SHA-256 in chunks, so memory stays
+        bounded whatever its size, and neither read cap applies: the bytes
+        are hashed on the server and never returned. Paths are confined and
+        allowlisted exactly as :meth:`read` and :meth:`read_attachment` do.
+
+        Args:
+            path: Relative note or attachment path.
+
+        Returns:
+            A :class:`~markdown_vault_mcp.types.FileEtag` whose ``etag`` equals
+            the one a whole-file read returns.
+
+        Raises:
+            InvalidRequestError: If *path* holds a NUL byte, or is an
+                attachment path that escapes the vault or whose extension is
+                not in the allowlist.
+            DocumentNotFoundError: If no regular file is at *path*.
+            DocumentUnreadableError: If the file system refuses the stat or
+                the read.
+        """
+        if is_note(path):
+            reject_nul(path)
+            abs_path = (self._source_dir / path).resolve()
+            missing = DocumentNotFoundError.note(path)
+            # Confined as read() confines it: outside the vault is absent.
+            if not abs_path.is_relative_to(self._source_dir.resolve()):
+                raise missing
+        else:
+            abs_path = self._artifacts.validate_path(path)
+            missing = DocumentNotFoundError.attachment(path)
+        return _hash_regular_file(path, abs_path, missing)
+
     def attachment_size(self, path: str) -> int:
         """Return the on-disk byte size of an attachment without reading it.
 
@@ -750,6 +859,22 @@ class DocumentManager:
             ValueError: If the file system refuses the ``stat`` or read.
         """
         return self._artifacts.read(path)
+
+    def read_attachment_bytes(self, path: str) -> bytes:
+        """Read an attachment as raw bytes.
+
+        Args:
+            path: Relative attachment path.
+
+        Returns:
+            The attachment bytes.
+
+        Raises:
+            InvalidRequestError: If the path is invalid.
+            DocumentNotFoundError: If no regular file is at the path.
+            ValueError: If the file system refuses the stat or read.
+        """
+        return self._artifacts.read_bytes(path)
 
     def get_toc(
         self,
@@ -1215,6 +1340,38 @@ class DocumentManager:
             )
 
         return EditResult(path=path, replacements=1, match_type=match_type)
+
+    def rewrite(self, path: str, content: str, *, if_match: str) -> None:
+        """Replace an existing note's whole text as an edit (#2031).
+
+        The write path :meth:`edit` takes, for a caller that computed the new
+        text itself: the same submodule refusal, etag check, OKF enrichment
+        (with the replaced text as ``stored``), index update and ``"edit"``
+        write callback.
+
+        Args:
+            path: Relative document path.
+            content: The note's complete new text, frontmatter included.
+            if_match: Etag of the text *content* was derived from.
+
+        Raises:
+            SubmodulePathError: If *path* lies inside a git submodule or
+                nested repository (#1564, #1949).
+            ReadOnlyError: If the vault is read-only.
+            DocumentNotFoundError: If the file does not exist.
+            ConcurrentModificationError: If the file no longer matches
+                *if_match*.
+            InvalidRequestError: If *path* escapes the source directory.
+        """
+        self._check_writable()
+        with self._file_write_lock:
+            abs_path = self._validate_path(path)
+            self._refuse_submodule(abs_path, "path", path)
+            if not is_regular_file(abs_path):
+                raise DocumentNotFoundError.note(path)
+            check_if_match(abs_path, path, if_match)
+            stored = _read_text_utf8(abs_path)
+            self._finalize_content_write(abs_path, path, content, "edit", stored=stored)
 
     def _edit_with_lines(
         self,

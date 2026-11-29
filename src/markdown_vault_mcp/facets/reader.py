@@ -50,6 +50,7 @@ if TYPE_CHECKING:
         AttachmentInfo,
         CommitDiff,
         DocumentMeta,
+        FileEtag,
         GroupedResult,
         HistoryEntry,
         NoteContent,
@@ -664,6 +665,22 @@ class ReaderFacet:
             section["write_effective"] = effective
         return section
 
+    def read_etag(self, path: str) -> FileEtag:
+        """Return a note's or attachment's etag without its body, at any size.
+
+        The etag is the lowercase hex SHA-256 of the file's raw bytes, equal
+        to a whole-file :meth:`read` or :meth:`read_attachment` etag. No read
+        cap applies: a large file is hashed in full on this side and none of
+        its bytes are returned. Delegates to :meth:`DocumentManager.read_etag`.
+
+        Args:
+            path: Relative note or allowed attachment path.
+
+        Returns:
+            A :class:`~markdown_vault_mcp.types.FileEtag`.
+        """
+        return self._doc_mgr.read_etag(path)
+
     def attachment_size(self, path: str) -> int:
         """Return an attachment's on-disk byte size without reading it.
 
@@ -677,3 +694,23 @@ class ReaderFacet:
         Delegates to :meth:`DocumentManager.read_attachment`.
         """
         return self._doc_mgr.read_attachment(path)
+
+    def read_attachment_bytes(self, path: str) -> bytes:
+        """Read a non-.md attachment's raw bytes.
+
+        Unlike :meth:`read_attachment`, this returns the bytes alone, without
+        base64 encoding, an etag or other metadata. Like it, it applies no
+        size cap. Delegates to :meth:`DocumentManager.read_attachment_bytes`.
+
+        Args:
+            path: Relative attachment path.
+
+        Returns:
+            The attachment bytes.
+
+        Raises:
+            InvalidRequestError: If the path is invalid.
+            DocumentNotFoundError: If no regular file is at the path.
+            ValueError: If the file system refuses the stat or read.
+        """
+        return self._doc_mgr.read_attachment_bytes(path)

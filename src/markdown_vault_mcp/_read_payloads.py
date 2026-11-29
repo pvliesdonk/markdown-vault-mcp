@@ -90,20 +90,28 @@ def parse_filters(values: list[str]) -> dict[str, str]:
 
 def annotate_hits(
     results: list[dict[str, Any]],
-    annotation: Callable[[dict[str, Any]], dict[str, Any]] | None,
+    annotation: Callable[..., dict[str, Any]] | None,
 ) -> list[dict[str, Any]]:
     """Attach the native OKF hit annotation when a bundle is active.
 
+    A hit whose path is not part of the bundle (a dot path, OKF 0.3 §3.2
+    rule 4) gets none: it is a vault file, not bundle content (#2451).
+
     Args:
         results: Serialized hits, mutated in place.
-        annotation: Native annotation function, or None for an inactive bundle.
+        annotation: Native annotation function, called with the hit's
+            frontmatter and ``path=``, or None for an inactive bundle.
 
     Returns:
         Hits with native annotations; ordinary vaults remain unchanged.
     """
     if annotation is not None:
+        from markdown_vault_mcp.okf import is_bundle_member_path
+
         for hit in results:
-            hit["okf"] = annotation(hit.get("frontmatter") or {})
+            path = str(hit.get("path", ""))
+            if is_bundle_member_path(path):
+                hit["okf"] = annotation(hit.get("frontmatter") or {}, path=path)
     return results
 
 

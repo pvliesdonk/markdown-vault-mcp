@@ -9,7 +9,7 @@ from typing import Annotated, Any, TypeVar
 from fastmcp.tools import ToolResult
 
 from markdown_vault_mcp.git import SyncHealthReporter
-from markdown_vault_mcp.okf import derive_annotation
+from markdown_vault_mcp.okf import derive_annotation, is_bundle_member_path
 from markdown_vault_mcp.vault import Vault
 
 logger = logging.getLogger(__name__)
@@ -72,13 +72,14 @@ async def attach_conventions(
 
 
 def attach_remote_health(vault: Vault, data: dict[str, Any]) -> dict[str, Any]:
-    """Add a ``remote`` warning to a write result when the clone is unsynced.
+    """Add a ``remote`` warning to write or stats results when the clone is unsynced.
 
     A git-backed vault whose pushes are failing keeps accepting writes: the
     commit lands locally and ``read`` serves it back, so nothing tells the
     caller its content cannot leave the host (#1287).  Every vault-mutating
     write tool passes its result through here so that state travels with the
-    write that is affected by it.
+    write that is affected by it. The stats tool and resource also expose it
+    for read-only monitoring.
 
     The key is **absent** whenever there is nothing to report: no git, or
     no known startup dirt or replication failure. Commit-only vaults can
@@ -91,8 +92,8 @@ def attach_remote_health(vault: Vault, data: dict[str, Any]) -> dict[str, Any]:
     broke can still answer clean; the next one warns.
 
     Args:
-        vault: The vault the write landed in.
-        data: The tool's result dict, mutated in place.
+        vault: The vault whose health is observed.
+        data: The result dict, mutated in place.
 
     Returns:
         *data*, so callers can return it directly.
@@ -134,7 +135,10 @@ async def attach_okf(
 
     The ``okf`` key is omitted entirely when OKF read semantics are not
     active (no declaration under ``auto`` mode, or mode ``off``), keeping
-    non-OKF payloads byte-identical to the pre-OKF behavior. Mirrors
+    non-OKF payloads byte-identical to the pre-OKF behavior. It is also
+    omitted for a note whose ``data["path"]`` is not part of the bundle (a
+    dot path, OKF 0.3 §3.2 rule 4): the server presents no bundle metadata
+    for a file the bundle does not hold (#2451). Mirrors
     :func:`attach_conventions`.
 
     Args:
@@ -149,8 +153,11 @@ async def attach_okf(
     Returns:
         *data*, with the ``okf`` key added when active.
     """
-    if await okf_active(vault):
-        data["okf"] = derive_annotation(metadata or {}, include_sources=include_sources)
+    path = str(data.get("path", ""))
+    if await okf_active(vault) and is_bundle_member_path(path):
+        data["okf"] = derive_annotation(
+            metadata or {}, path=path, include_sources=include_sources
+        )
     return data
 
 

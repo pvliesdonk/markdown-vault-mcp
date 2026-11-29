@@ -8,6 +8,7 @@ These pages record external behavior, with source markers and review dates.
 Read the relevant page before relying on its claims; research it again when
 its `stale_after` date passes. Project decisions belong in `docs/design/`.
 
+- [Windows CRT byte-range locks](windows-byte-locking.md) — offsets, nonblocking errors, release after a crash and binary mode for the writer lock.
 - [Docker Hub PostgreSQL range tags](docker-hub-range-tags.md) — tag shapes and pagination for the scheduled image check.
 - [Watchdog event filtering](watchdog-event-filtering.md) — mutation-only
   subscriptions, Linux native masks and the FSEvents 4.0.2 API floor. Read
@@ -22,9 +23,17 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
 - [Linux ownership of disposable PostgreSQL test containers](test-postgres-container-ownership.md) —
   initial namespace identity, process liveness and static ownership labels used
   by the PostgreSQL fixture to recover after SIGKILL (#1952).
+- [UTF-8 byte order mark before a frontmatter block](bom-before-frontmatter.md) —
+  whether a leading BOM is content or an encoding signature under OKF 0.3
+  §4, per the spec, OKF's own tooling, Unicode, RFC 3629, YAML and
+  CommonMark. Read before changing how a frontmatter block is detected.
 - [Python frontmatter serialization and mapping order](python-frontmatter-pyyaml.md) —
   pinned serializer keyword forwarding, recursive mapping order and formatting
   boundaries used by the document writer and OKF transforms.
+- [Bounding a regular expression with a child process](regex-replacement-worker.md) —
+  why `re` has no timeout, what `subprocess.run` does at one, and what
+  `python -I` keeps off `sys.path`. Read before changing the regex worker of
+  the text replacement across notes.
 - [GitHub and git behaviour behind integration branches](github-integration-branches.md) —
   up-to-date requirements, merge queue, workflow branch filters, closing
   keywords, retargeting, merge methods, knope's commit walk and git's
