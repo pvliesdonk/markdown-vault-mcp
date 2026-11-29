@@ -2600,9 +2600,22 @@ direction.
   the caller's exclude filter, so the conventions resolver, which walks with
   the configured patterns only, still finds `.conventions.md`. The file watcher
   schedules no top-level folder the server does not serve, or link into one,
-  as a watch root (`_is_closed_root`). No
-  `INDEX_SEMANTICS_VERSION` bump: this changes which paths the index admits,
-  not how a row is derived from a note's bytes.
+  as a watch root (`_is_closed_root`). No `INDEX_SEMANTICS_VERSION` bump:
+  this changes which paths the index admits, not how a row is derived from a
+  note's bytes.
+- **OKF works on what is served.** `audit_bundle` takes a `served`
+  predicate; the vault passes `not PathPolicy.closes(path)`, so a file the
+  server does not serve, or a link into a closed folder, is not audited. The
+  generated listings and the export enumerate through the index, which
+  already leaves such files out, and a link to one is a broken link. A dot
+  path the operator serves is still no bundle member (OKF 0.3 §3.2 rule 4,
+  `okf.is_bundle_member_path`). This applies the OKF north star, as amended
+  with the storage north star: "The bundle the server presents is OKF's
+  rules applied to what the server sees." Its table puts "Does this file
+  exist in the selected scope? | Inventory and access-policy question" below
+  OKF, and "Local exclusion is not OKF" keeps `INDEX_EXCLUDE` out of it. This needs no `INDEX_SEMANTICS_VERSION`
+  bump either: the audit walks the disk on each call and stores no row, and
+  the listings and the export read the index the bullet above narrows.
 
 Folder arguments that only filter a listing or search (`list_documents`,
 `search`, `get_recent`, `get_similar`, `get_broken_links`) are compared

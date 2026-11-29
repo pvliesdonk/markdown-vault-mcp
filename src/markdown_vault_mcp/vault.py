@@ -1019,11 +1019,15 @@ class Vault:
     def _okf_audit(self) -> OkfAuditReport:
         """Run the OKF conformance audit over this vault (#962).
 
-        Bound into :class:`ReaderFacet` with the live detection state.
+        Bound into :class:`ReaderFacet` with the live detection state. OKF
+        works on what the server serves (#2602): a file the path policy
+        closes is not audited.
         """
+        policy = self._path_policy
         return audit_bundle(
             self._source_dir,
             detector=self._okf,
+            served=lambda path: not policy.closes(path),
         )
 
     @property
