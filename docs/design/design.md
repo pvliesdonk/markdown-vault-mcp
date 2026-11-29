@@ -296,9 +296,10 @@ what the index admits: search, listings, embeddings and the link graph. It is
 not access control: a tool given the exact path still reads and writes the
 file. OKF bundle membership never depends on it (OKF north star, "Local
 exclusion is not OKF"), and the OKF conformance audit covers matched files
-(#2488). One place still leans on the patterns as built: `create_from_template`
-lists no template under a matched folder (#2608). Keeping dot paths away from clients by every
-route is #2602, not this setting.
+(#2488). `create_from_template` lists the templates folder from disk, so a
+matched templates folder still lists its templates (#2608; see
+[Template listing](#template-listing-2608)). Keeping dot paths away from
+clients by every route is #2602, not this setting.
 
 The account holder chose the name on
 [#1610](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1610)
@@ -6748,9 +6749,49 @@ The config-dependent prompts — ``create_from_template`` (needs the templates
 folder), ``summarize-subtree`` (adapts to the summarize backend, #1035), and
 user-defined prompts (need the prompts folder) — are registered by
 ``register_domain_prompts(mcp, templates_folder, prompts_folder,
-summarize_tool_available=...)``, called from ``_server_wiring``
+summarize_tool_available=..., source_dir=...)``, called from ``_server_wiring``
 (``make_server``'s ``DOMAIN-WIRING`` block) with the already-resolved config values (no
 second environment read; a caller-supplied config is honored — #609).
+
+#### Template listing (#2608)
+
+Rendered without a ``template_name``, ``create_from_template`` lists the
+templates folder itself and puts the list in the prompt text, so the model
+picks a path and opens it with ``read``. The listing reads the folder from
+disk, the way the conventions resolver reads conventions files, so
+``INDEX_EXCLUDE`` patterns that match the folder do not hide its templates.
+Before this, the prompt told the model to call
+``list_documents(folder=<templates folder>)``, which lists only what the index
+admits and so returned nothing for an excluded templates folder.
+
+- **What is listed.** Vault-relative paths of ``.md`` files under the folder,
+  sorted, at most 50; when there are more, the prompt says the list is cut
+  and tells the model to ask for the name. The walk reads directory entries
+  only, never file contents, and stops at the first file past the cap, so at
+  most 51 paths are collected; each directory it enters has its entries read
+  in full by `os.walk`, which bounds the paths returned, not the entries read. Dot files and dot
+  directories (relative to the templates folder) are skipped, symlinked
+  directories are not followed, a broken or looping symlink and a symlinked
+  file whose target lies outside the folder are skipped, and so is a name
+  with a backtick or a control character.
+- **When it falls back.** With no vault root, a missing folder, a folder that
+  resolves outside the vault, or a directory that cannot be listed, the prompt
+  keeps the ``list_documents`` step. The last two are the operator's to fix
+  and recur on every render, so each logs ``template_listing_failed`` at
+  WARNING once per process per folder and reason (``reason=outside_vault`` or
+  ``reason=unreadable``), with no traceback.
+  A folder that exists but holds no templates is reported as empty.
+- **With a ``template_name``.** The prompt keeps its ``read`` instruction and
+  embeds no template content: ``read`` already serves an excluded path, caps
+  the bytes a full-document read returns (``max_note_read_bytes``) and
+  supplies the etag, so embedding would duplicate those bounds in the prompt.
+
+This is an interim. The account holder ruled templates vault metadata ("Yes,
+they are metadata too … we will *eventually* get there, not that we are
+immediately changing everything", on #1610) and, for this bug, "small fix
+now. Review after north star" (#2608). Templates are expected to get a channel
+of their own through the storage north star (#2538); this listing is reviewed
+once that north star is written.
 
 **User-defined prompts**: when ``MARKDOWN_VAULT_MCP_PROMPTS_FOLDER`` is set,
 ``register_domain_prompts()`` scans the directory for ``.md`` files at startup
