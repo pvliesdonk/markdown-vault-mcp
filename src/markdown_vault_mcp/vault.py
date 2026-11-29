@@ -477,6 +477,7 @@ class Vault:
         self._embed_builder = EmbedTextBuilder(
             embed_context=settings.embed_context,
             searchable_fields=tuple(self._searchable_frontmatter_fields),
+            embed_input=settings.embed_input,
         )
         self._git_pull_interval_s = settings.git_pull_interval_s
         # The resolver prunes its folder walk with the *configured* patterns
@@ -676,7 +677,7 @@ class Vault:
         )
 
         # OKF enforced-write enrichment (#964): None (zero overhead) unless
-        # OKF_WRITE is on; when on, it stamps provenance and clears verification
+        # OKF_WRITE is on; when on, it stamps `generated` provenance
         # for write/edit on an OKF-active vault.
         self._okf_write_enrich = build_okf_write_enrich(
             okf_write=settings.okf_write,
@@ -738,6 +739,7 @@ class Vault:
             settings: The resolved construction settings (the OKF write
                 toggle gates the convention maintainer).
         """
+        from markdown_vault_mcp.managers.citations import CitationManager
         from markdown_vault_mcp.managers.link_report import UnresolvedLinkReporter
         from markdown_vault_mcp.managers.okf_migrate import OkfMigrationManager
 
@@ -747,6 +749,7 @@ class Vault:
             doc_mgr=self._doc_mgr,
             git_query_mgr=self._git_query_mgr,
             require_built=self._require_built,
+            citation_mgr=CitationManager(self._fts, lambda: self._okf.state().active),
             okf_audit=self._okf_audit,
             okf_write_state=lambda: self.okf_write_state(active=True),
         )
@@ -809,8 +812,8 @@ class Vault:
         self._head_reconciler = self._build_head_reconciler()
         # Summarize facet is present only when a backend was supplied (the
         # summarize tool is otherwise hidden at the server layer). Promotion
-        # of slow calls to pollable background jobs is owned by the pvl-core
-        # jobs subsystem at the server layer, not by the vault (#1033).
+        # of slow calls to pollable background jobs is owned by ``_jobs`` at
+        # the server layer, not by the vault (#1033).
         self._summarize_facet: SummarizeFacet | None = None
         if self._summarizer is not None:
             from markdown_vault_mcp.managers.summarize import SummarizeManager

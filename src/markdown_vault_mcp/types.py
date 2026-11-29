@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, TypeAlias
 
 if TYPE_CHECKING:
     from markdown_vault_mcp._identity import Principal
+    from markdown_vault_mcp.citations import CitationEdge
     from markdown_vault_mcp.providers import EmbeddingProvider
 
 # The four deterministic, non-excluded skip categories surfaced via
@@ -34,6 +35,16 @@ SEARCH_MODES: tuple[str, ...] = ("keyword", "semantic", "hybrid")
 #: env route validated while the library route did not, and an unrecognised
 #: value reached the dispatch's final branch and ran hybrid silently (#1205).
 DEFAULT_SEARCH_MODES: tuple[str, ...] = ("auto", *SEARCH_MODES)
+
+#: notes_fts column order is the bm25() argument order.
+FTS_COLUMNS: tuple[str, ...] = (
+    "path",
+    "title",
+    "folder",
+    "heading",
+    "content",
+    "summary",
+)
 
 
 @dataclass(frozen=True)
@@ -102,6 +113,7 @@ class ParsedNote:
         content_hash: SHA-256 hash of the raw file content for change detection.
         modified_at: Last-modified time as a Unix timestamp float.
         links: All links extracted from the document body.
+        citations: Literal citation edges extracted from this note snapshot.
         content_chars: Character count of the document body as parsed:
             frontmatter removed and surrounding whitespace normalised by the
             frontmatter parser, except that the first line keeps its
@@ -126,6 +138,7 @@ class ParsedNote:
     links: list[LinkInfo] = field(default_factory=list)
     content_chars: int = 0
     headings: list[TocEntry] = field(default_factory=list)
+    citations: list[CitationEdge] = field(default_factory=list)
 
 
 @dataclass
@@ -279,7 +292,10 @@ class NoteContent:
             above it (#1391).
         frontmatter: Parsed YAML frontmatter as a dict.
         modified_at: Last-modified time as a Unix timestamp float.
-        etag: Opaque hash of file content for optimistic concurrency checks.
+        etag: Lowercase hex SHA-256 of the file's raw bytes, frontmatter
+            and any byte-order mark included; pass it as ``if_match`` to
+            guard a write. It hashes the bytes on disk, not ``content``,
+            which is decoded text. Empty for a section read.
     """
 
     path: str
@@ -533,7 +549,8 @@ class AttachmentContent:
         size_bytes: File size in bytes.
         content_base64: Base64-encoded file content.
         modified_at: Last-modified time as a Unix timestamp float.
-        etag: Opaque hash for optimistic concurrency checks.
+        etag: Lowercase hex SHA-256 of the file's raw bytes; pass it as
+            ``if_match`` to guard a write.
     """
 
     path: str
@@ -563,6 +580,29 @@ class AttachmentInfo:
     size_bytes: int
     modified_at: float
     kind: str = "attachment"
+
+
+@dataclass
+class FileEtag:
+    """A file's etag without its body, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.read_etag`.
+
+    Covers notes and allowed attachments alike, at any size: the read caps
+    do not apply, because no bytes are returned.
+
+    Attributes:
+        path: Relative path from the vault root.
+        size_bytes: File size in bytes.
+        modified_at: Last-modified time as a Unix timestamp float.
+        etag: Lowercase hex SHA-256 of the file's raw bytes, the same value
+            a whole-file :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.read`
+            or :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.read_attachment`
+            returns and ``if_match`` checks.
+    """
+
+    path: str
+    size_bytes: int
+    modified_at: float
+    etag: str
 
 
 @dataclass
@@ -665,7 +705,8 @@ class BrokenLinkInfo:
     Attributes:
         source_path: Relative path of the document containing the broken link.
         source_title: Title of the linking document.
-        target_path: Resolved path the link points to (does not exist).
+        target_path: Resolved path the link points to (does not exist);
+            led by ``..`` when it lies above the vault root (``../x.md``, #2416).
         link_text: Display text of the link.
         link_type: Link syntax: ``"markdown"``, ``"wikilink"``, or ``"reference"``.
         fragment: Heading anchor if present.

@@ -62,11 +62,12 @@ is recorded in [Python packaging boundaries](reference/python-packaging-boundari
 
 ## Shared Infrastructure
 
-Generic FastMCP infrastructure (auth providers, middleware stack, logging
-bootstrap, server-factory helpers, artifact store, CLI helpers) lives in the
-`fastmcp-pvl-core` PyPI package. markdown-vault-mcp composes this library
-via `ServerConfig` (never inheritance) and imports the building blocks
-directly. See `make_server()` in `src/markdown_vault_mcp/server.py` for the
+Generic FastMCP infrastructure (auth providers, the request-logging
+middleware, the logging bootstrap, jobs, transfer links, health routes, server
+info, the instructions builder, `ServerConfig`) came from the
+`fastmcp-pvl-core` PyPI package and was folded into this package in the 015
+pvl-core-fold (#2241); `docs/design/module-map.md` lists the modules. The
+domain config composes `ServerConfig` (never inheritance). See `make_server()` in `src/markdown_vault_mcp/server.py` for the
 assembled call graph.
 
 Design spec: `docs/superpowers/specs/2026-04-20-fastmcp-core-and-copier-template-design.md`.
@@ -90,7 +91,7 @@ markdown-vault-mcp (new package)
 |   +-- _assembly.py   -- domain config-assembly kept out of template-owned config.py: to_vault_settings/to_vault_instances (#1225), derive_max_chunk_chars, git-strategy builder, from_env value resolvers (#900, #952)
 |   +-- vault_settings.py -- VaultSettings: frozen config-derived Vault construction settings + pure effective_* derivations (#1158)
 +-- server.py         -- template-owned skeleton; DOMAIN-WIRING calls _server_wiring.wire_domain (#901)
-+-- _instructions.py  -- contribute_instructions: domain snippets for pvl-core's instructions builder (#901)
++-- _instructions.py  -- contribute_instructions: domain snippets for the instructions builder (#901)
 +-- domain.py         -- Service: owns Vault lifecycle + get_vault/set_pending_config singleton (#902)
 +-- _server_apps.py   -- template-owned MCP Apps scaffold; domain apps in DOMAIN-APP-* sentinels (#905)
 +-- _vault_apps.py    -- domain helpers behind _server_apps sentinels: sandbox-domain + CSP + GraphView serializer (#905)
@@ -175,13 +176,39 @@ Frontmatter is **optional by default**. Documents without frontmatter are
 indexed normally with an empty metadata dict. Title defaults to the first H1
 heading, then the filename (without extension).
 
+A YAML block is read by the YAML 1.2.2 core schema (#2415): PyYAML's C
+loader with the §10.3.2 resolvers swapped in (`_yaml12.py`), chosen in
+`scanner.parse_frontmatter`, the one read entry point. Only null, bool, int
+and float are resolved, so `yes`, `1:30` and every untagged date or
+timestamp arrive as the strings written. Every frontmatter dump passes the
+same handler, whose dumper quotes a string if a YAML 1.1 or a YAML 1.2
+reader would read its plain form as anything else. TOML and JSON blocks
+keep their own handlers. The external rules are in
+[YAML 1.2 core schema](reference/yaml-1-2-core-schema.md).
+
+A block opens only on the first line of the file and, for YAML, only on a
+line that is exactly `---`; it closes on the next line that is exactly
+`---`, a CRLF ending included (OKF 0.3 §4, in every vault, #2452).
+`scanner.frontmatter_handler` decides this for `parse_frontmatter`,
+`strip_frontmatter_block` and the OKF audit's mapping check, and the SPA
+note preview strips the same block. A block after a blank line or a
+leading space, or fenced by `----` or `--- `, is body text.
+python-frontmatter itself stripped the text before detecting and accepted
+any run of three or more dashes with trailing whitespace. One leading
+U+FEFF is an encoding signature and is skipped first, as OKF's own parser,
+validator and scanner do; the spec is silent on it
+([BOM before frontmatter](reference/bom-before-frontmatter.md)).
+
 Content writes serialize supplied frontmatter in caller insertion order,
 including nested mappings and mappings inside lists. Edit, append, OKF
 verification and git conflict marking retain surviving fields in their
 existing order when they serialize a header. This preserves mapping order and
-values, not comments, quoting, whitespace or arbitrary exact formatting. Every
+values, not comments, quoting, whitespace or arbitrary exact formatting. The
+OKF stamp and `okf_verify` are the exception: they splice only the keys they
+change and keep every other byte (#2419, `okf.md` §6). Every
 frontmatter dump (the document writer, the two OKF transforms and the two
-conflict-file writes in `git/conflict.py`) passes `sort_keys=False`; the pinned dependency behavior is recorded in
+conflict-file writes in `git/conflict.py`) passes `sort_keys=False` and the
+YAML 1.2 handler; the pinned dependency behavior is recorded in
 [Python frontmatter serialization](reference/python-frontmatter-pyyaml.md).
 
 **The body the index reads (#2036)**: `scanner.note_body` returns
@@ -458,15 +485,18 @@ configuring structured filters activates it too:
    but not searchable" (the `CONVENTIONS_FILE=none` idiom).
    Date/time-typed values are ISO-coerced (matching `_json_default`) so they
    stay searchable and identical across the build and convergence paths.
-   Configuring this field **also** activates context-enriched embeddings
-   (format v2, knob 5) even when `EMBED_CONTEXT` is unset, so it triggers a
-   one-time full re-embed on the next startup.
+   With `EMBED_INPUT` unset, configuring this field **also** activates
+   context-enriched embeddings (`context+fields`, knob 5), so it triggers a
+   one-time full re-embed on the next startup; under an explicit
+   `EMBED_INPUT=body` or `context` the values stay keyword-only (#2311).
 3. **Weighted BM25** (`MARKDOWN_VAULT_MCP_FTS_WEIGHTS`). Per-column weights
    are persisted into the FTS5 rank configuration
    (`INSERT INTO notes_fts(notes_fts, rank) VALUES('rank', 'bm25(...)')`)
    at init, so every `f.rank` read — including the snippet re-query — ranks
    consistently. All-`1.0`/unset writes the default `bm25()` back
-   (idempotent reset). The weights live in the index, not the process: a
+   (idempotent reset). SearchConfig rejects a map in which all six effective column weights
+   are 0. Omitted columns keep a weight of 1. Repeated weight keys that normalise to the same key
+   must have equal weights. The weights live in the index, not the process: a
    connection already open ranks with a new value as soon as it is
    committed, so only the index's owner writes them, and a read-only open
    ranks with the stored ones (#1758; see
@@ -476,22 +506,37 @@ configuring structured filters activates it too:
    three search modes, immediately before per-file grouping (post-RRF and
    multiplicative in hybrid). Query-time only; `get_similar`/`get_context`
    are deliberately unaffected.
-5. **Context-enriched embeddings** (`MARKDOWN_VAULT_MCP_EMBED_CONTEXT`, or
-   any effective `SEARCHABLE_FIELDS` — including the set inherited from
-   `INDEXED_FIELDS` when `SEARCHABLE_FIELDS` is unset, #927). Format v2 is
-   active when either knob is set. A
+5. **Embedding input** (`MARKDOWN_VAULT_MCP_EMBED_INPUT`, #2311). One
+   value decides what reaches the embedding provider: `body` (format v1,
+   the chunk content unchanged), `context` (format v2: the resolved note
+   title and the chunk heading prefix every chunk) or `context+fields`
+   (`context` plus, on the first chunk only, the searchable-field
+   preamble). Unset, `resolve_embed_input` derives it by the rule that
+   preceded the setting, so an upgrade re-embeds nothing: `context+fields`
+   when the deprecated `EMBED_CONTEXT` is true or any effective
+   `SEARCHABLE_FIELDS` is configured (including the set inherited from
+   `INDEXED_FIELDS`, #927), else `body`. `EMBED_CONTEXT` still parses,
+   logs `embed_context_env_deprecated` once per process, and
+   conflicts only as `EMBED_CONTEXT=true` with `EMBED_INPUT=body` (it
+   asserts the title and heading reach the embedder; `false` asserts
+   nothing, because searchable fields enriched the input regardless), which
+   fails at startup with a `ConfigurationError` naming both. A
    single shared `EmbedTextBuilder` (constructed once in `Vault.__init__`)
-   prefixes embedding input with the note title, chunk heading, and — first
-   chunk only — the searchable-field preamble. `EMBED_CONTEXT` forces v2 even
-   with no searchable fields (title + heading only). Every embedding site (hot
+   resolves the mode at construction. Every embedding site (hot
    reindex, cold build, boot convergence, deferred flush) uses the builder,
    so convergence cannot "heal" enriched vectors back to plain; the chunk's
    preamble participates in the convergence signature so offline
-   summary-only edits re-embed. The active format token
-   (`v1` / `v2;fields=...`) is part of the embedding store's identity;
+   summary-only edits re-embed under `context+fields`, while under `body`
+   and `context` a frontmatter-only edit that leaves the resolved title
+   alone republishes the stored vectors without a provider call. The
+   active format token (`v1` / `v2;fields=...`, the fields being those that
+   reach the embedder, so `context` and `context+fields` over no fields
+   share `v2;fields=`) is part of the embedding store's identity;
    a mismatch at open raises `StoreIncompatibleError`, which on a store the
    vault owns routes to the existing `build_embeddings(force=True)`
-   self-heal.
+   self-heal. The builder keeps the whole searchable list for the keyword
+   index's chunking provenance, so `EMBED_INPUT` changes no stored FTS row
+   and needs no `INDEX_SEMANTICS_VERSION` bump.
 
 `TITLE_FIELD`, `SEARCHABLE_FIELDS`, and `INDEXED_FIELDS` are recorded in
 the FTS chunking provenance (alongside the embedding model and char-cap
@@ -615,7 +660,7 @@ structurally identically.
 
 **Carve-out — folder conventions:** the server may *transport* user-authored,
 free-form convention text stored in well-known in-vault files (default
-`_conventions.md`) to clients — see the "Folder Conventions" section. It never
+`.conventions.md`) to clients — see the "Folder Conventions" section. It never
 parses, ranks by, or special-cases the *content* of that text and imposes no
 taxonomy (PARA, `kind`, or otherwise); the non-goal above — no server-side
 interpretation of vault organisation — is unchanged.
@@ -1201,11 +1246,20 @@ reader pages whole documents in path order, with each page read atomically. Chan
 vectors. Operating-system temporary files are removed when handles close, including at process termination; a create-then-unlink fallback has a brief interval in which termination can leave a name. An unavailable or full scratch directory fails preparation before
 publication. Compatible and owned stores retain previous vectors; an incompatible injected store is emptied before this preparation. Cleanup failures are logged without changing the build outcome.
 Custom non-scalar metadata remains resident to preserve its original objects.
-The built-in publishers still materialize their own generation copies. The
+A streamed SQLite store writes the replayed generation one document at a
+time inside its write transaction and holds no copy of it (#1938). The
+numpy and resident SQLite publishers read the replayed generation twice, as
+the publish contract allows: once to check its paths and count its rows,
+then again to fill one preallocated float32 matrix a document at a time,
+each block normalised as a single document's is (#1938). So they hold the
+generation's vectors once, the matrix a resident store then serves; a
+generation that can be iterated only once, or whose second pass yields
+other documents or row counts, is refused before anything is written. The
 largest document and path bookkeeping also grow independently of the window.
 
-Convergence embeds per document, in the same bounded batches as the cold
-build (#159): a provider failure on one document's chunks (token-context
+Convergence packs missing inputs across documents in bounded requests (#1496).
+If a shared request fails, it retries each affected document separately; a
+provider failure on one document's chunks (token-context
 rejection, transient outage) skips exactly that document (its existing
 vectors stay intact) and the rest still converge. The store write is
 guarded the same way (#935): `replace_document` refuses a vector of another
@@ -1317,7 +1371,7 @@ Two-layer model:
 | `IndexUnavailableError` | The server failed |
 | `StoreCorruptError`, `StoreIncompatibleError` | The server failed |
 
-For `read_attachment()` and `attachment_size()`, an attachment whose `stat` or
+For `read_attachment()`, `read_attachment_bytes()` and `attachment_size()`, an attachment whose `stat` or
 read the file system refuses is a plain `ValueError`, never "not found": absence is judged from `stat()`, not
 `Path.is_file()`, which reports a refused stat as absence (#1625). `summarize()`
 skips missing, oversized and unreadable notes one by one; when none is left, the
@@ -1330,7 +1384,7 @@ the deployment it has, as with `ReadOnlyError`. Hence `EmbeddingsNotConfiguredEr
 is a change of request.
 
 The table is applied in one place. Every tool is `@mcp.tool` over
-pvl-core's `@tool_boundary` over `@library_outcomes`
+`@tool_boundary` (`_tool_boundary.py`) over `@library_outcomes`
 (`_tools/_outcomes.py`); a long-running tool's coroutine takes
 `@library_outcomes` under `register_long_running_tool`, which carries the
 boundary itself. `library_outcomes` raises each "change the request" and
@@ -1361,7 +1415,7 @@ operator learns why the note was left out.
 | Exception | Raised by | When |
 |-|-|-|
 | `InvalidRequestError` | The path helpers; `read()`, `get_toc()`, `edit()`, `append()`, `write()` and `move_folder()` arguments; search's `chunks_per_file`; the OKF `stale` filter; `get_diff()`'s ref; revision reads; attachment paths (a `.md` path, an extension off the allowlist); `summarize()` arguments, and paths that hold no note that exists within the read limit | The caller's request cannot be served as sent: an argument out of range or missing, a path outside the vault or of the wrong type, a heading that does not exist. A `ValueError` subclass, so `except ValueError` still catches it (#1608) |
-| `DocumentNotFoundError` | `edit()`, `append()`, `delete()`, `rename()`, `move_folder()`, attachment `delete()`/`rename()`/`read_attachment()`/`attachment_size()`, section `read()`, `get_toc()`, the graph and context lookups | The document or folder is not on disk or, for lookups that read the index, not in the index. A subclass of `InvalidRequestError` |
+| `DocumentNotFoundError` | `edit()`, `append()`, `delete()`, `rename()`, `move_folder()`, attachment `delete()`/`rename()`/`read_attachment()`/`read_attachment_bytes()`/`attachment_size()`, section `read()`, `get_toc()`, the graph and context lookups | The document or folder is not on disk or, for lookups that read the index, not in the index. A subclass of `InvalidRequestError` |
 | `SubmodulePathError` | `write()`, `append()`, `edit()`, `delete()`, `rename()`, `move_folder()`, `write_attachment()`, `okf_convert_links()`, `okf_generate_index()`, `okf_seed_log()` | The path lies in a git submodule or plain nested repository, or the folder holds one, so git would never commit the change (#1564, #1949). A subclass of `InvalidRequestError` |
 | `ReadOnlyError` | `write()`, `edit()`, `delete()`, `rename()`; `build_embeddings(force=True)` | `read_only=True`; for a forced rebuild, a vault built with `owns_index_files=False`, which never creates or replaces the embedding store's files (#1778) |
 | `EditConflictError` | `edit()` | `old_text` not found or appears more than once. Includes optional diagnostic fields: `closest_match_line`, `first_diff_char`, `expected_snippet`, `found_snippet` |
@@ -1634,7 +1688,13 @@ signature with the store's before calling the provider, so repeated FTS/graph
 retries reuse completed embeddings. Changed content, chunk boundaries/positions,
 titles, headings, or configured frontmatter preambles replace the note's rows,
 embedding only the chunks whose input changed (the others keep their stored
-vectors); an unchanged input under a new token is re-tokened without a provider call. A provider
+vectors); an unchanged input under a new token is re-tokened without a provider call.
+Flush and convergence passes pack inputs across notes up to the configured batch size (#1496).
+A failed shared request retries only each affected note's remaining inputs; a
+provider exception or wrong vector count on a partial request containing one
+note is not repeated. A note held for retry is embedded in requests of its own
+on the next flush, never packed with other notes, so a note the provider keeps
+rejecting cannot fail a shared request on every flush. A provider
 failure keeps the note's rows and holds its path for the next flush, without
 queueing one and without counting as pending work, so a note the provider keeps
 rejecting never leaves the writer undrained; a conflicting write is re-queued
@@ -1912,8 +1972,22 @@ it *transports* user-authored convention text without interpreting it.
 
 **Storage.** Conventions live in-vault as per-folder files with a well-known
 name (`ContentConfig.conventions_file`, env
-`MARKDOWN_VAULT_MCP_CONVENTIONS_FILE`, default `_conventions.md`; the sentinel
-`none` disables the feature). Semantics are CLAUDE.md-style accumulation: a
+`MARKDOWN_VAULT_MCP_CONVENTIONS_FILE`, default `.conventions.md`; the sentinel
+`none` disables the feature). The leading dot keeps the file out of an OKF
+bundle (OKF 0.3 §3.2 rule 4), which is how the OKF north star asks a file
+that is not bundle content to be kept out, rather than by an exclude
+setting (#1605).
+
+**Legacy fallback (deprecated).** With the default name, a folder without
+`.conventions.md` falls back to `_conventions.md`, the default before #1605.
+The fallback is decided per folder: a present `.conventions.md` wins even when
+empty, and a present but unreadable one does not fall back. A configured
+custom name, `_conventions.md` included, has no fallback. Reading a legacy
+file logs `conventions_legacy_filename_deprecated` at WARNING, once per folder
+for the life of the resolver, naming the file and the replacement. The
+fallback is removed in a later major release.
+
+Semantics are CLAUDE.md-style accumulation: a
 root-level file applies vault-wide and nested files *add to* (never replace)
 their ancestors. Content is free-form markdown; a YAML frontmatter block, if
 present, is stripped before transport (fallback to raw text on parse errors).
@@ -1927,16 +2001,18 @@ logs `conventions_truncated` at WARNING.
 
 **Resolution.** `conventions.py::ConventionsResolver` is pure disk I/O with
 zero index coupling: `for_path(path)` walks the ancestor chain root-first
-(one `is_file()` probe per level, no caching), and `list_folders()` walks the
-tree skipping dot-directories. A note path resolves to its parent folder; the
+(a read of the configured name per level, then of the legacy fallback when
+that is absent; no caching), and `list_folders()` walks the tree skipping
+dot-directories. A note path resolves to its parent folder; the
 same `is_relative_to` traversal guard as `validate_path` applies. Disk-read
 resolution means conventions work before the index is built (relevant in
 managed-git mode, where the clone happens inside the server lifespan).
 
 **Index exclusion.** Convention files are excluded from the index but stay
 readable via `read` (which reads from disk). `Vault.__init__` itself derives
-both fnmatch forms (`_conventions.md` and `**/_conventions.md` — the `**/`
-form alone does not match a root-level file) and merges them into its
+both fnmatch forms of each name it reads (`.conventions.md` and
+`**/.conventions.md`, and the same pair for the legacy `_conventions.md` —
+the `**/` form alone does not match a root-level file) and merges them into its
 effective `exclude_patterns`, so direct library construction behaves
 identically to the served path; the filename is validated against fnmatch
 metacharacters (which would invert the exclusion). Excluded paths are
@@ -1945,7 +2021,13 @@ enforced at the index choke points every dirty path flows through —
 (vectors) treat an excluded path as a purge — so any producer (write tools,
 future watchers) is covered, and an MCP `write` to a convention file takes
 effect on disk immediately without ever entering the index. The reconcile
-purge migrates vaults that already had such files indexed. `config://vault`
+purge migrates vaults that already had such files indexed: a
+`.conventions.md` indexed as a note before #1605 leaves the index at the next
+reindex, which by default is the boot reindex. With
+`MARKDOWN_VAULT_MCP_BOOT_REINDEX=false` it stays searchable until a reindex
+runs, as any offline change does. That needs no `INDEX_SEMANTICS_VERSION`
+bump, because it changes which files are admitted, not the rows a note's
+bytes produce. `config://vault`
 reports the vault's *effective* exclude patterns (including the derived
 ones).
 
@@ -1975,11 +2057,58 @@ ones).
    takes the folders it needs from it; where the conventions name none, it
    asks the user rather than assuming a folder name. A read-only prompt uses
    the conventions to interpret the notes it reports on. The example PARA
-   root `_conventions.md` names the layout so the pack has something to read.
+   root `.conventions.md` names the layout so the pack has something to read.
    `tests/test_prompts.py` fails a prompt file without `get_conventions`
    (`tests/test_server.py` pins `create_from_template`), and
    one that calls a write tool without the `write` tag that read-only mode
    hides (#1717).
+
+### Reverse citation lookup (#1446)
+
+`find_citing_notes(resource)` reads persisted citation edges derived from one
+normalized note snapshot. Exact resource matches return indexed notes and label
+counts; unmatched, ambiguous and invalid-resource labels are diagnostics under
+each distinct resource declared by that note. The result is unbounded. Reserved
+files are excluded only while OKF is active. Navigation links do not create edges.
+On the first writer startup after upgrading from index semantics version 12,
+the index rebuilds. A lookup reports `unconverted_notes` for retained indexed
+notes not yet re-read with compatible citation rules; they are omitted until
+re-read. Change detection is hash-based, so an ordinary reindex re-reads only
+changed or previously unreadable notes. If the count stays above zero, call the MCP tool
+`reindex(force=True)` or the library method `build_index(force=True)` for a full
+rebuild. Incompatible or missing schema is unavailable rather than empty. No resource is fetched and attribution
+does not establish support.
+
+### Exact-note citation inspection (#1446, bounded slice)
+
+`ReaderFacet.inspect_citations(path)` and the additive `inspect_citations` MCP
+tool inspect one explicitly selected `.md` note through the existing whole-note
+reader. There is no index-readiness requirement, bundle declaration gate or
+change to OKF annotations. `okf.py`, link scanning and graph navigation are
+unchanged. This is not a vault-wide evidence audit.
+
+`citations.inspect_citation_text` takes only the returned content string. It
+parses its metadata and body together, never using `NoteContent.frontmatter` or
+`etag`: `DocumentManager.read` currently obtains those from a separate disk read.
+The SHA-256 covers LF-normalized returned text encoded as UTF-8, explicitly not
+raw file identity or an optimistic-concurrency token. A newer malformed
+frontmatter snapshot raises `DocumentUnreadableError`, not an empty report.
+
+A direct `markdown-it-py` dependency supplies CommonMark block/inline contexts.
+The narrow extension recognizes literal non-whitespace footnote labels, excludes
+navigation links/images/wikilinks, and omits definition blocks rather than
+interpreting their prose as provenance. Exact IDs join to source-list positions;
+duplicate IDs stay ambiguous even when records are identical. Source metadata
+and extension keys remain literal parsed values; optional absent IDs are listed
+as unkeyed, while malformed shapes are separate observations. Citation IDs remain
+stable under source reordering; response-local list indices do not.
+
+Scope and syntax limits accompany every result. Nothing fetches sources,
+traverses another note, infers evidentiary support or truth, writes metadata,
+or widens access. Source strings are data, not instructions.
+The [user guide](../use/okf.md#inspect-citations-in-one-note) states the supported
+syntax and the [OKF reference](reference/okf-v0.2.md#citation-joins-checked-2026-11-15)
+records the current source/footnote distinction.
 
 ### OKF Read Semantics (phase 1, #960)
 
@@ -2001,17 +2130,57 @@ the spec itself says, dated and sourced, in
   `_tools/_common.py` mirroring `attach_conventions`): when active,
   `search` hits, whole-document `read`s, and `get_context` carry an `okf`
   key — `type` (when declared), `status` (absent ⇒ `stable` per spec),
-  `stale` (a bare `stale_after` date: the server-local day has reached it;
-  an instant with an offset: `now >= stale_after`; an offset-less datetime
-  is ignored — #1357, #1373), and
-  `trust_tier` (`human-reviewed` if any `verified[].by` has the `human:`
-  prefix, else `machine-confirmed` if `verified` is non-empty, else
-  `unverified`; a bare `verified` mapping is a one-element list, as the
-  spec's single-verifier shorthand requires, at every site that reads
-  the field — tier, the `okf_verify` append and its count, #1357). Reads carry the full `sources` list; search hits carry
-  `sources_count`. Section reads omit the key (no frontmatter to derive
+  `stale` (`now >= stale_after`; a date only is the start of that day in
+  UTC, an instant with an offset is that instant, an offset-less datetime
+  is not a timestamp — OKF 0.3 §5, #2404), and
+  `trust_tier` as a recorded-claim label. Only records with a recognized
+  actor shape and an `at` timestamp (offset date-time or date) contribute,
+  and only the current ones (OKF 0.3 §5.3: `at` at or after `generated.at`,
+  or `generated` absent, #2409); malformed records never
+  promote a tier. `freshness` distinguishes missing/malformed/unexpired/expired
+  evidence and its basis; `review` counts usable and malformed records with
+  `basis: supplied_metadata_only`, and splits the usable ones into
+  `current_entries` and `earlier_entries` under a `currency` basis. Neither certifies truth or applicability.
+  `review_applicability` (`{state, basis}`) reports applicability apart from
+  the recorded claims: `unknown` for a `verified` value with entries or a
+  malformed one, `none` when it has no entries (absent, null, empty or an empty list); it never infers snapshot coverage from timestamps.
+  Full reads additionally expose supplied expiry/reviews under `recorded`,
+  preserving parsed values, while compact results omit that projection.
+  The exact contract and supported timestamp subset are in `okf.md` §3.
+  Reads carry the full `sources` list; search hits carry
+  `sources_count`. Both modes add `attribution` (`sources` in `review`'s
+  shape; an entry carrying `resource` is recorded, OKF §5.1) and
+  `generation` (`generated` as `{state, basis}` under OKF §5.2: an actor
+  `by`, and an optional `at` that, when present, has an offset), replacing
+  the unreleased true-only flags (#2386).
+  Mixed source lists remain intact and keep their full count; non-list
+  sources gain no invented list/count. The audit's `malformed_sources` and
+  `malformed_generated` use the same rules and, like the other evidence
+  findings, are withheld for `evidence_unavailable` files. These computed
+  diagnostics change no stored metadata or index semantics. Section reads omit the key (no frontmatter to derive
   from). When inactive, no payload changes at all — the non-OKF baseline
   is byte-identical.
+- **Review presentation (#1413, partial)**: `trust_tier` and the stats
+  `trust` histogram keep their keys and labels and classify the usable
+  recorded claims described above (#1444), so an empty or malformed
+  `verified` yields `unverified`. They describe recorded claims, not
+  authenticated review or applicability to the current content. Human-readable CLI search results
+  label that distinction; text reads print the notice to stderr without
+  changing content on stdout. The CLI keys the notice on
+  `review_applicability`: `none` prints nothing, while `unknown` (recorded
+  or malformed) and a payload without the field keep it (#2385). App note
+  and context views follow the same rule: their app-only routes
+  (`vault_read`, `vault_context`) carry the same `okf` annotation as `read`
+  and `get_context`, present only on an active bundle, and the views show a
+  visible notice for a supplied `verified` field only when that annotation
+  is present and its `review_applicability` is not `none` (#2384). A vault
+  without OKF keeps its previous app output, and the raw metadata stays
+  visible either way. Applicability
+  is explicitly unknown; no timestamp comparison, history inference, byte
+  comparison or metadata rewrite is performed. JSON/agent payloads and
+  filters are unchanged by the presentation slice; the structured
+  `review_applicability` field above carries the same `unknown` to them.
+  Assessment after observed changes remains #1413.
 - **Stats & config surface**: `stats` gains an `okf` section (mode,
   declared version, `type` histogram + untyped count, status/trust
   breakdowns, stale count — aggregated from the same `documents` rows
@@ -2062,22 +2231,38 @@ the spec itself says, dated and sourced, in
   conformance as a degree (``conformant_notes`` of ``total_notes``), not
   a verdict — during a migration it is the progress meter. The audit
   (``okf.audit_bundle``) is pure disk I/O on the detection-probe pattern:
-  index-independent, per-file reads capped at the probe's read limit
-  (frontmatter always fits; a wikilink beyond the cap goes uncounted),
+  index-independent, existing checks capped at the probe's read limit
+  (content beyond the cap goes unexamined),
   usable pre-index and pre-declaration. The vault's *effective* exclude
   patterns double as the audit whitelist. Findings carry a count plus up
-  to 20 example paths and come in three severities — conformance
-  (missing ``type``, unparseable frontmatter, ``okf_version`` outside the
-  bundle root, ``index.md`` frontmatter beyond the root's ``okf_version``
-  — generated indexes included, #1396), advisory (unknown ``status``
-  vocabulary, ``log.md`` heading shape, missing root ``index.md``),
-  informational (wikilink
-  usage, missing recommended fields). Reserved files are exempt from the
-  ``type`` rule. The tool is registered with an ``okf`` tag and hidden
+  to 20 example paths and come in three severities — conformance, by
+  OKF 0.3 §11.1 (frontmatter in any ``.md`` file, reserved ones included,
+  that does not parse as a mapping; a block on a folder ``index.md`` or on
+  any ``log.md``; a ``log.md`` heading that is not ``YYYY-MM-DD`` —
+  generated reserved files included, #1396, #2413, #2414; the root
+  ``index.md`` may carry any keys, and ``okf_version`` on a concept is an
+  extension key, not a finding, #2427),
+  advisory (``missing_type``, the §3.2 warning for a file that is not a
+  concept, #2406; unknown ``status`` vocabulary, malformed ``sources`` and
+  ``generated`` shapes using the annotation predicates, missing root
+  ``index.md``), informational (wikilink usage, missing recommended
+  fields). The ratio counts concepts only. The tool is registered with an ``okf`` tag and hidden
   via ``mcp.disable(tags={"okf"})`` when ``OKF_MODE=off`` (the
   ``disable_apps_ui`` pattern); it is deliberately *not* gated on live
   detection, because auditing before declaring is the migration
   ratchet's first step. Validation is never wired into the write path.
+  Additional evidence findings distinguish missing expiry (informational),
+  malformed expiry/reviews (format observations), and evidence unavailable
+  due to reading/parsing failures or overflow detected by one-character
+  lookahead. These leave `conformant_notes` unchanged and cover only discovered,
+  non-excluded concepts, not complete traversal or editorial-policy compliance.
+  Existing capped conformance checks and discovery rules are unchanged.
+  The provenance findings count parsed non-reserved notes once per field,
+  leaving ``conformant_notes`` unchanged. The report's new fields are all
+  defaulted and appended after ``index_frontmatter``: the provenance fields
+  first, then the evidence fields, preserving existing positional
+  construction.
+  Neither reading nor auditing repairs the files.
 - **Migration transforms (phase 4, #963)**: three one-shot write tools
   move a vault toward the bundle conventions, each built on the existing
   ``DocumentManager.write`` path (atomic write, read-only gate, index
@@ -2101,23 +2286,27 @@ the spec itself says, dated and sourced, in
   seeds only the commits that touched that subtree (via the read-only
   git-history layer's directory support — ``git log -- <dir>``), while the
   bundle root seeds whole-vault history (#974).
-  Both link-writing transforms percent-encode what a plain markdown
-  destination cannot hold (#1494): a vault path is a *name*, and
-  interpolating one that carries a space into ``[t](…)`` verbatim produced
-  something that is not a link — accepted by this project's deliberately
-  tolerant scanner, rejected by Obsidian and by CommonMark §6.3 alike. The
-  encoder is ``utils/links.py::encode_plain_destination``, the write-side
-  counterpart to ``decode_link_target``, and it touches only the space and
-  the ASCII control characters, so a destination stays as readable as the
-  one Obsidian's own writer emits. The tolerant reader is unchanged: what
-  the server *accepts* and what it *emits* are separate decisions, and
-  resolution through the index never established that emitted output
-  parses. Both transforms reach the encoder through
-  ``build_plain_destination``, which first applies the same
-  ``_escape_meaning_changers`` the rename path uses and then attaches the
-  fragment marker, so a name carrying ``#`` or a parenthesis that will not
-  parse is escaped exactly as a rename escapes it and a generated
-  destination cannot disagree with a rewritten one (#1513). A generated
+  Both link-writing transforms write each destination as an RFC 3986 URI
+  reference, which OKF 0.3 §6 requires ("A value that contains a space or
+  another reserved character MUST be percent-encoded", #2417): a vault path
+  is a *name*, and interpolating one that carries a space into ``[t](…)``
+  verbatim produced something that is not a link — accepted by this
+  project's deliberately tolerant scanner, rejected by Obsidian and by
+  CommonMark §6.3 alike (#1494). The encoder is
+  ``utils/links.py::encode_uri_path``, the write-side counterpart to
+  ``decode_link_target``: it keeps literal what RFC 3986 §3.3 admits in a
+  path segment (unreserved, sub-delims, ``:``, ``@``; ``&`` excepted, which
+  a markdown reader would decode as an entity first) and percent-encodes
+  everything else, ``%`` as ``%25``, ``#`` as ``%23`` and non-ASCII as UTF-8
+  octets; a relative path whose first segment holds a ``:`` gets a ``./``
+  dot-segment (§4.2). The tolerant reader is unchanged: what the server
+  *accepts* and what it *emits* are separate decisions, and resolution
+  through the index never established that emitted output parses. Both
+  transforms reach the encoder through ``build_plain_destination``, which
+  the rename path shares, then attaches the fragment (encoded as §3.5
+  allows) and percent-encodes parentheses only when the assembled
+  destination would not parse, so a generated destination cannot disagree
+  with a rewritten one (#1513). A generated
   link's *text* — a title or an alias, not markdown anyone wrote — has its
   brackets escaped by ``escape_link_text`` for the same reason; that output
   is valid CommonMark, and since #1517 (inline) and #1519 (reference) the
@@ -2132,7 +2321,7 @@ the spec itself says, dated and sourced, in
   gets the same unstamped rewrite the tool does. Bundle export
   ships as an overloaded download ref rather than a bespoke tool: the domain
   ``VaultTransferSink`` recognises an ``okf-bundle`` / ``okf-bundle:<folder>``
-  ref on pvl-core's ``create_download_link`` and generates the archive at
+  ref on ``create_download_link`` and generates the archive at
   fetch time via ``okf_bundle.build_okf_bundle`` (wikilinks rewritten,
   convention/template files excluded, reserved ``index.md`` / ``log.md`` kept,
   non-conformant notes as-is, reproducible bytes, never mutating the vault;
@@ -2249,21 +2438,24 @@ lifespan scaffold constructs and drives; the lifespan's `finally` block calls
 (#902/#910, #1765). Callers using `Vault` as a Python library must call
 `close()` explicitly, then close the collaborators they passed in.
 
-### One-Time Transfer Links (pvl-core `register_transfer_routes`)
+### One-Time Transfer Links (`register_transfer_routes`)
 
 The transfer subsystem lets vault files move out-of-band (to a browser or
 another service) without passing bytes through the LLM context. It is an
 HTTP-layer feature: the route and tools are registered only on HTTP/SSE
 transports and only when `MARKDOWN_VAULT_MCP_BASE_URL` is set.
 
-The capability-link machinery — the `/transfer/{token}` route, the KV-backed
+The capability-link machinery is the `/transfer/{token}` route, the KV-backed
 token store, the generic `create_download_link` / `create_upload_link` tools
 (with their titles, hints, icons, and the `write` tag on upload), the TTL
-clamp, and the per-upload size cap — is owned by `fastmcp-pvl-core`
-(`register_transfer_routes`, ADR 0001). It was previously a hand-rolled
-in-memory subsystem in this repo (`transfer/`); #979 retired that and adopted
-the shared framework. markdown-vault-mcp now supplies only the domain hook: a
-`VaultTransferSink` (`_transfer_sink.py`) implementing the core `TransferSink`
+clamp, and the per-upload size cap. It was a hand-rolled in-memory subsystem
+in this repo (`transfer/`) until #979 adopted `fastmcp-pvl-core`'s shared
+framework, and #2241 folds that back in: the registration and the link tools
+are `_transfer_links.py` (#2318), the route handler `_transfer_routes.py` and
+the sink contract `_transfer_contract.py` (#2319), the token store
+`_transfer_store.py` (#2320) and the settings `config_sections.TransferConfig`
+(#2321). The domain part
+is a `VaultTransferSink` (`_transfer_sink.py`) implementing the `TransferSink`
 protocol (`read` / `write`) plus a validator that maps a caller `ref` to a
 vault-relative path. Wiring lives in `_server_wiring.py`, which `server.py`'s
 DOMAIN-WIRING block calls; it calls `register_transfer_routes(mcp, config.server, config.transfer, sink=…,
@@ -2295,16 +2487,17 @@ unguessable token (32 random bytes, URL-safe) is the authorization; no
 
 The token store is KV-backed (`MARKDOWN_VAULT_MCP_KV_STORE_URL`, on-disk state
 by default), so live links survive a server restart. The full state-machine and
-route mechanics are pvl-core's; see its ADR 0001 for the contract.
+route mechanics are `_transfer_store.py` and `_transfer_routes.py`, ported from
+pvl-core, whose ADR 0001 records the contract.
 
 #### Domain seam (`VaultTransferSink`)
 
-The sink is byte-oriented: pvl-core hands it the opaque sink handle and, for an
+The sink is byte-oriented: the route hands it the opaque sink handle and, for an
 upload, the fully-read (size-capped) body.
 
 - **Download** (`read(handle)`): the handle is a vault path. A `.md` note is
   read via `vault.reader.read()` and served as `text/markdown`; any other path
-  is read via `vault.reader.read_attachment()` and served with its MIME type.
+  is read via `vault.reader.read_attachment_bytes()` and served with its MIME type.
   The whole file is materialised in memory (no HTTP range support).
 - **Upload** (`write(handle, body)`): a `.md` body is decoded as UTF-8 (BOM
   stripped; a body that does not decode answers 415) and written via `vault.writer.write()`; other extensions are
@@ -2342,15 +2535,14 @@ The rest of an upload the uploader must change answers 4xx too (#1696), so a
 client's mistake never reads as a server fault: a note body that is not UTF-8
 is **415 Unsupported Media Type** (RFC 9110 §15.5.16 covers a format problem
 found "as a result of inspecting the data directly"), and an
-`InvalidRequestError` from the write path, such as a frontmatter block the OKF
-enforced-write layer cannot parse, is **422 Unprocessable Content**. pvl-core's
+`InvalidRequestError` from the write path is **422 Unprocessable Content**. pvl-core's
 route logs only the status and class, so the sink logs the reason itself
 (`transfer_upload_refused`, INFO).
 The route releases the token reservation on these errors without extending its
 expiry; another upload will still conflict while the destination exists. Any
 other failure still maps to 500. See the versioned
-[pvl-core transfer reference](reference/fastmcp-transfer.md) for the upstream
-error and retry contract.
+[transfer reference](reference/fastmcp-transfer.md) for the error and retry
+contract, recorded against pvl-core before the fold and ported unchanged.
 
 The upload body is raw bytes (not `multipart/form-data`). The destination
 path is decided at link-creation time and cannot be overridden by the uploader.
@@ -2412,10 +2604,11 @@ unless overridden by `-v` (sets both app and FastMCP to `DEBUG`). The `httpx`
 and `httpcore` loggers are pinned to `WARNING` at the default level so their
 per-request `INFO` line does not flood embedding builds; at `-v` they are reset
 to `NOTSET` so the root `DEBUG` level governs and they become visible. This
-mirrors core's `uvicorn.access` / `mcp.server.lowlevel.server` handling, but
-stays domain-local because `fastmcp-pvl-core` does not own these dependencies.
+mirrors the logging setup's `uvicorn.access` / `mcp.server.lowlevel.server`
+handling, but stays in its own module because these are the vault's HTTP-client
+dependencies.
 
-**Request logging:** `make_server()` wires pvl-core's single
+**Request logging:** `make_server()` wires the single
 `RequestLoggingMiddleware` (via `wire_middleware_stack`), which emits
 family conforming, tool-aware lines: a bare event name first, then
 `key=value` pairs, with request timing carried inline on the terminal line.
@@ -2669,6 +2862,7 @@ CREATE TABLE IF NOT EXISTS documents (
     frontmatter_json TEXT,            -- raw YAML frontmatter as JSON (for display)
     content_hash TEXT NOT NULL,       -- SHA256 of raw file content
     modified_at REAL NOT NULL,        -- file mtime
+    citations_derived INTEGER NOT NULL DEFAULT 0, -- producer semantics for citation rows
     skip_category TEXT,               -- NULL = live; else a SKIP_CATEGORIES value
     skip_detail TEXT NOT NULL DEFAULT ''
 );
@@ -2717,6 +2911,21 @@ CREATE INDEX IF NOT EXISTS idx_tags_kv
 
 CREATE INDEX IF NOT EXISTS idx_tags_docid
     ON document_tags(document_id);
+
+-- Citation attribution rows are separate from navigation links (#1446).
+-- This additive table keeps schema_version at 1. Per note: one status
+-- 'declared' row per valid source resource, one row per matched label under
+-- its resource, and one row per other label under resource '' (diagnostic for
+-- each declared resource of that note), so rows grow linearly with the note.
+CREATE TABLE IF NOT EXISTS citations (
+    document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    label TEXT NOT NULL,
+    status TEXT NOT NULL,
+    occurrences INTEGER NOT NULL,
+    resource TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_citations_resource ON citations(resource);
+CREATE INDEX IF NOT EXISTS idx_citations_docid ON citations(document_id);
 
 -- Links: inter-document references extracted from markdown content
 CREATE TABLE IF NOT EXISTS links (
@@ -2803,7 +3012,8 @@ made:
   single decoder, shared by extraction and by the rename-shape comparison.
 - **What is not an escape passes through**: a `%` not followed by two hex
   digits, and `+`, which is a space only in form encoding. A decoded `%2E%2E`
-  meets the same root clamp as a literal `..`, since the decode runs first.
+  meets the same root check as a literal `..`, since the decode runs first:
+  one that climbs above the root is external and broken (#2416).
 - **`raw_target` keeps the spelling as written**, because it is what
   `apply_link_replacement` searches for in the file. Only `target_path` is
   decoded.
@@ -2831,9 +3041,10 @@ into the relative-to-source branch, coming back rewritten as a relative link:
 the #1105 fidelity defect reached by a second route. The comparison is now
 made against the decoded destination, and the replacement is re-encoded
 (`quote`, `safe="/"`) only when the original was encoded; a refused
-destination never decoded, so it is not re-encoded either. No encoding is
-introduced where the author used none, beyond what the new name needs to
-parse at all (below).
+destination never decoded, so it is not re-encoded either. An original
+written literally gets the new name through `encode_uri_path`, which keeps
+literal everything RFC 3986 admits in a path and encodes only the rest
+(below; #2417).
 
 **A destination is read by CommonMark's grammar, in any of its spellings
 (#1353).** It used to be everything up to the first `)`, so the five spellings
@@ -2916,30 +3127,37 @@ a rename rewrites, and `compute_new_raw_target` compared the destination with
 its brackets on, fell into the relative branch and would have written
 `[x](new.md#frag>)`. It now takes the brackets off for the comparison, decodes
 escapes and entities as well as percent-escapes, and puts the brackets back
-on the answer: pointy stays pointy, plain stays plain, and no escaping is
-introduced where the author used none — with two bounded exceptions, drawn
-on what the new name would be *read as* rather than on which character it
-is.
+on the answer: pointy stays pointy, plain stays plain. The new name itself
+is written as an RFC 3986 URI reference through `encode_uri_path` (OKF 0.3
+§6, #2417), inside the brackets too, so it carries no backslash escape; what
+RFC 3986 admits in a path stays literal, so an author who wrote literally
+still sees a literal name wherever the URI grammar allows one. Two classes
+of name motivated the repairs, drawn on what the new name would be *read
+as* rather than on which character it is.
 
 The first is the **re-pointing** class: the link still parses, so nothing
 looks wrong, and it names something else. `#` (and `<`/`>` inside the pointy
 form) is read as a fragment, or as an anchor when the name begins with one,
 and a parenthesis that will not parse in the plain form ends the destination
-early, so `/notes/a)b.md` becomes a link to `notes/a`. Exactly those are
-backslash-escaped on rewrite (`\#y.md`, `<new\>x.md>`, `/notes/a\)b.md`).
-The paren half was first assigned to the *other* class and left unrepaired;
-#1516 showed that only an unbalanced `(` breaks visibly, while a `)`
-re-points silently, so both now escape.
+early, so `/notes/a)b.md` becomes a link to `notes/a`. Those are
+percent-encoded on rewrite (`%23y.md`, `<new%3Ex.md>`, `/notes/a%29b.md`);
+they were backslash-escaped until #2417, but a backslash is not a URI
+character. A literal `%` is always written `%25` and a `&` `%26`, so
+decoding preserves those characters in the path. The paren half was first
+assigned to the *other* class and left unrepaired; #1516 showed that only an
+unbalanced `(` breaks visibly, while a `)` re-points silently, so both are
+now encoded.
 
 The second is the **invalidity** class: a space (or an ASCII control
 character) ends a plain destination and the rest is read as a title, so the
-line is not a link at all. Those are percent-encoded rather than escaped,
+line is not a link at all. Those are percent-encoded,
 matching what Obsidian's own writer emits (`/Project%20Notes/target.md`,
 #1494).
 
-Neither repair reaches the other spellings: `<…>` holds a space and a
+The parenthesis repair does not reach the other spellings: `<…>` holds a
 parenthesis already, and a percent-encoded original is re-encoded by
-`quote`. Escaping stays minimal in both classes — a **balanced** `a(b).md`
+`quote`. An author's fragment is re-attached as found, with only the two
+plain-form repairs (space, unbalanced parenthesis). Encoding stays minimal — a **balanced** `a(b).md`
 parses in the plain form, so it is left literal, and the write-side depth
 limit mirrors the parser's three levels rather than guessing
 (`_MAX_PLAIN_PAREN_DEPTH`; the agreement is pinned by a test, so a change to
@@ -3417,7 +3635,9 @@ scheme (`[A-Za-z][A-Za-z0-9+.-]+:`, so `https:`, `mailto:`, `file:`,
 no scheme to detect. Two or more characters are required before the colon so a
 Windows drive (`C:/notes/x.md`) stays a path; the known cost is that a file
 name shaped like `draft:v2.md` reads as a scheme. The test applies at all three
-extraction sites, wikilinks included. "Pure anchor" covers every spelling of a same-document reference:
+extraction sites, wikilinks included. A relative or root-relative target whose
+`..` climbs above the vault root is external too, but it is reported broken
+rather than skipped (#2416; Path resolution, below). "Pure anchor" covers every spelling of a same-document reference:
 a markdown destination whose *written* path part — brackets off, fragment
 split before any decoding — is empty (`#heading`, `<#heading>`, in an inline
 link or a reference definition), and the wikilink form `[[#heading]]` (issue
@@ -3489,18 +3709,39 @@ with `^`.
 source document's directory. `../sibling.md` from `Journal/2024/today.md` resolves
 to `Journal/sibling.md`. A leading slash makes the target vault-root-relative
 (#969): `/guides/note.md` resolves to `guides/note.md` regardless of the source
-document's location — this is OKF's recommended link style. Traversal above the
-vault root clamps to root.
+document's location — this is OKF's recommended link style. A target whose
+`..` segments climb above the vault root is external and broken (#2416; the
+account holder's ruling, 2026-11-21). External is OKF 0.3 §6's word: "A value
+that resolves to a location outside the bundle root is external. Consumers MUST
+NOT read it from the local file system." Its link row keeps the surplus `..`
+in front of what remains, so `../../x.md` from `a/n.md` is stored as
+`target_path` `../x.md`, with `raw_target` as written. No note can have that
+path, so the row never resolves, is never read from disk, and is no backlink,
+graph edge or rename candidate; the vault-wide fallback never re-points it.
+`get_outlinks` and the orphan queries leave such rows out
+(`_ABOVE_ROOT_SQL` in `fts_index.py`, mirrored by
+`scanner.is_out_of_root_target`), so a note whose only link climbs out is an
+orphan. The broken-link queries keep them: `get_broken_links`,
+`broken_link_count` in `stats`, and the write-time unresolved-link report all
+list the link, so a mistyped destination stays visible. `../x.md` from
+`a/n.md`, which reaches the root without passing it, resolves to `x.md`. The
+rule covers markdown, reference and `./`/`../` wikilink targets alike. Before
+#2416 the
+surplus `..` was dropped, which landed the link on an unrelated note at the
+root; no recorded reason backed that clamp (it arrived with link extraction
+in #185).
 
 **Fragment handling**: `path.md#heading` splits into `target_path=path.md` and
 `fragment=heading`. The fragment is preserved on `LinkInfo` but the target path
 is stored without it.
 
-**Link rewrites preserve the spelling they found.** `rename` and `move_folder`
+**Link rewrites preserve the spelling they found where safe.** `rename` and `move_folder`
 repoint links through `compute_new_raw_target`, which recognises three shapes
 for markdown and reference links: leading-slash root-relative (`/folder/x.md`),
 root-relative matching `old_path` (`folder/x.md`), and relative to the source
-file's directory (`../x.md`). Each is rewritten in its own shape. The first was
+file's directory (`../x.md`). A bare vault path in a nested source is always
+rewritten source-relative, so a later local file cannot shadow it. A
+leading-slash link stays rooted. The first shape was
 missing until issue #1105: `old_path` carries no leading slash, so a
 leading-slash link never compared equal to it and fell into the
 relative-to-source branch, silently converting OKF's recommended spelling (and
@@ -3508,6 +3749,24 @@ what `okf_convert_links` / `okf_generate_index` emit) into a bare relative
 filename on any rename or folder move. Nothing broke — the output was a correct
 relative path — which is what made it a fidelity defect rather than a
 correctness one, and what let it go unnoticed.
+
+**Markdown and reference resolution**: The decoded destination first resolves
+relative to the source. If that indexed path is absent, the resolver searches
+for an exact vault path and then suffix matches, using the wikilink tie-break
+below. Explicit decoded `/`, `./`, and `../` prefixes keep their stated
+location. A destination whose percent decoding is refused does not use the
+vault search; its source-relative literal path remains available. Obsidian's
+precedence when both paths exist is [unverified]; local-first is proposed
+for generic Markdown compatibility. Unlike
+wikilinks, these links do not infer `.md` or match aliases.
+Every pass recomputes the source-relative path from the original destination,
+so adding or removing a target updates the graph consistently.
+On rename with link updates or folder move, fallback links in moved sources and
+vault-path links to moved targets become source-relative so a source-local
+note cannot shadow the intended target. The rewrite does not promise the
+shortest spelling. A rename without link updates leaves bytes as written.
+After a rename with link updates, read the moved note before a guarded write:
+its own rewritten links may have changed its etag.
 
 **Wikilink resolution (Obsidian semantics)**: Wikilinks follow Obsidian's
 vault-wide resolution rules rather than relative path resolution:
@@ -3599,6 +3858,123 @@ and never wait on the refresh for a report nobody reads. An attachment write
 carries no report, because attachments have no `links` rows. A note the
 index does not hold (excluded, or skipped for its frontmatter) has no rows,
 so it reports `[]`, as `get_broken_links` reports nothing for it.
+
+### Text Replacement Across Notes (#2031)
+
+`TextReplacer` (`managers/text_replace.py`) computes one literal or regular
+expression replacement across the notes a request covers: the notes named in
+`paths` and every note under each folder in `folders`. It is reached through
+`WriterFacet.preview_replace`, which writes nothing, and
+`WriterFacet.apply_replace`, which writes the previewed plan.
+
+**Body only.** A match never covers a note's frontmatter block (the account
+holder's choice, [#2031](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2031#issuecomment-7239788112)).
+The block ends where `strip_frontmatter_block` says it does, which is also
+where the indexer and every read-modify-write in the package say it does. An
+unterminated block is body text, as everywhere else. A note is read as `edit`
+reads it: UTF-8, a leading BOM dropped, line endings read as `\n`.
+
+**Selection.** A note named in `paths` is validated as `edit` validates its
+`path`, so a dot path or an excluded path is reachable by name. A folder walk
+uses the indexer's walk (`iter_markdown_files`) and leaves out every path with
+a component starting with `.` and every path an exclude pattern matches, as
+search leaves them out. The walk is a selection, not an OKF enumeration:
+bundle membership never rests on the exclude settings (OKF north star, "Local
+exclusion is not OKF"). A note reached twice, through a symlink or through
+both a folder and a path, is covered once; a symlink out of the vault is not
+covered. A covered note is listed as refused, with its reason, when it
+matches but lies inside a nested repository (version-control north star: "a
+write into a nested history is refused rather than lost"), or when it is not
+UTF-8 text.
+
+**Plan token.** A preview reads each covered note once and takes, from that
+one read, the etag of the raw bytes and the text to match. It returns the
+plan as an opaque token: `rp2_` and the unpadded URL-safe base64 of a
+16-byte seal followed by one 16-byte entry per changed note, in path order.
+An entry is an 8-byte SHA-256 tag of the note's path, then an 8-byte tag of
+its path and etag. The seal is the first 16 bytes of the SHA-256 of the
+pattern, the replacement, the mode, the sorted `paths`, the sorted `folders`
+and the entries, so it binds the arguments and catches a token cut or
+altered in transit. Two previews return the same token exactly when the same
+arguments would change the same notes from the same versions. At the
+200-note bound the token is 4,292 characters; ten notes take 239. Nothing
+is cached: the token carries what the apply checks, and everything else is
+recomputed from the vault. The design is #2187's digest, given per-note
+entries by #2592.
+
+**Apply.** An apply first checks the token's seal against the arguments it
+is given. A token that is malformed, from another format, altered, or
+previewed with another pattern, replacement, mode or selection raises
+`StalePlanError` and writes nothing; the caller previews again. Otherwise it
+recomputes the plan from the notes as they are, with the write lock not
+held, and writes each planned note whose path-and-etag tag is in the token,
+conditional on the etag it was just read at. That is the account holder's
+"Per-note skip, follow-up PR" ([#2031](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2031#issuecomment-7243916494)),
+which keeps the stateless plan of the re-plan ([#2031](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2031#issuecomment-7241060214))
+and makes good the "Per-note outcomes" choice
+([#2031](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2031#issuecomment-7239788112)).
+Each write goes through `DocumentManager.rewrite`, `edit`'s write path: the
+submodule refusal, the `if_match` check, OKF enrichment with the stored
+text, the index update and the `edit` write callback, so stamping and the
+trivial-edit rule behave as they do for `edit`. Each covered note is
+reported:
+
+- `applied` when written;
+- `skipped`, "changed since the preview; preview again to include it", for a previewed note whose etag
+  changed, whether it still matches or not, a named note deleted since, or
+  a note whose write meets an etag conflict or a vanished file after the
+  recompute;
+- `skipped`, "not in the preview; preview again to include it", for a note that matches now but the
+  token does not hold: a new note, one edited into matching, or one the
+  preview refused. It is never written, because nobody saw its diff;
+- `refused`, for a note matching now inside a nested repository or not
+  UTF-8 text. A refused note is never written.
+
+A previewed note the selection no longer reaches (deleted from, or moved
+out of, a walked folder) cannot be named from its path tag, so the result
+counts it in `missing` instead. Any other failure stops the apply as a
+fault, after the notes already written, and a preview then shows what
+remains.
+
+**Upkeep.** After each write, outside the write lock, the facet runs the
+upkeep `edit` runs after its write: `ConventionMaintainer.maintain(path,
+"edit")`, so each written note gets its own `log.md` bullet and listing
+refresh. One editorial event spanning the notes is #2381's, not this
+feature's. A reserved file is an ordinary note here, as it is for `edit`;
+refusing client writes to maintained reserved files is #1419's, for every
+write.
+
+**Commits.** The library adds no commit boundary of its own: under the MCP
+server the tool call is the boundary (#1264), and a direct library caller
+commits per write, as it does for `edit`.
+
+**Regular expressions.** `re` has no timeout and can backtrack
+catastrophically, so a regex runs in `managers/_replace_worker.py` as a
+`python -I` child process, killed after 3 seconds for the whole selection
+(#2187's design; the standard-library behaviour it rests on is in
+[reference/regex-replacement-worker.md](reference/regex-replacement-worker.md)).
+The child returns match spans; the parent assembles the new text. Literal
+mode matches in-process with `str.find`, with no normalised fallback.
+
+**Bounds.** Fixed, and refused rather than truncated: 1,000 covered notes,
+256 KiB per note, 8 MiB read in total, 200 changed notes, 10,000
+replacements, 4 MiB of replacement text, a 4,096-character pattern and a
+16,384-character replacement. A preview gives every changed note its count.
+The first 10 changed notes in path order also get a context-free unified
+diff. It is built from the match spans, so its cost is linear in the note,
+and it is cut at a whole line within 3,000 characters with `diff_truncated`
+set.
+
+**Tool.** `replace_text` (`_tools/writer.py`) is the MCP surface. `dry_run`
+defaults to true, as in #2187, so a call that names no mode only previews.
+A call with `dry_run` false needs the `plan` a dry run returned; without one
+it is refused, and nothing on the server remembers a plan for it. The write
+result does not echo the token back, since the model has no further use for
+it. Every refusal names the next call: `StalePlanError` asks for a new dry
+run with the same arguments, and the library's other request refusals gain
+"Then call replace_text again with dry_run=true." A missing note or folder keeps the
+library's message, which already names the tool that finds the path. The
+tool is tagged `write`, so a read-only server hides it, dry run included.
 
 ### Graph Traversal
 
@@ -3705,7 +4081,7 @@ root already owns:
 
 | Facet | Surface | Collaborators |
 |-|-|-|
-| ``ReaderFacet`` | search, read, read_revision, get_metadata, list, folders, tags, toc, recent, similar, context, stats, history, diff, read_attachment | ``SearchManager``, ``DocumentManager``, ``GitQueryManager``, ``require_built`` |
+| ``ReaderFacet`` | search, read, read_revision, get_metadata, list, folders, tags, toc, recent, similar, context, stats, history, diff, read_attachment, read_attachment_bytes | ``SearchManager``, ``DocumentManager``, ``GitQueryManager``, ``require_built`` |
 | ``WriterFacet`` | write, edit, append, delete, rename, write_attachment | ``DocumentManager``, ``previous_revision`` resolver (#1137), ``UnresolvedLinkReporter`` (#1725) |
 | ``GraphFacet`` | backlinks, outlinks, broken_links, orphans, most_linked, connection_path, neighborhood/hub graph views (#880) | ``LinkManager``, ``SearchManager``, ``require_built`` |
 | ``IndexFacet`` | build/reindex/embeddings (sync + async), readiness, writer status, embeddings_status | ``IndexWriteCoordinator`` (public subset only), ``IndexManager`` (embeddings_status) |
@@ -3812,7 +4188,7 @@ kwargs):
 - `index_path=None`: index is created in-memory (`:memory:` SQLite). If
   provided, persisted to disk; the keyword store creates a missing folder at
   its owning open rather than relying on the writer lock's file, which is
-  skipped without `flock` (#1730).
+  skipped when no supported lock can be taken (#1730).
 - `embeddings_path=None`: the store's files default to `{index name}-embeddings`,
   the name's dots made dashes (`index-db-embeddings.sqlite3` beside `index.db`,
   or `index-db-embeddings.v2.json` with `embedding_store="numpy"`)
@@ -4118,7 +4494,7 @@ acting" is resolved **once, at the MCP tool edge**, into a frozen
 `kind: human|service|local`) — credentials (`GIT_TOKEN`) and permissions
 (`read_only`) deliberately stay off it; they are service configuration, not
 properties of the caller. `resolve_mcp_principal()` performs the single
-request-context read (`fastmcp_pvl_core.get_subject()` + `get_claims()`,
+request-context read (`_subject.get_subject()` + `get_claims()`,
 applying the claim keys registered at startup via
 `configure_identity_claims()`), and the write tools bind the result on a
 contextvar (`write_identity_scope()` in `_tools/writer.py`) around
@@ -4408,7 +4784,8 @@ before it returns.
 One process writes a base path at a time: two writers would pick the same
 next matrix name. Since #1505 this is enforced, for the numpy and
 SQLite stores alike (`stores/_writer_lock.py`): a writer's open (and
-`open_fresh`) takes an advisory `flock` on `{base}.lock` and its `close()`
+`open_fresh`) takes a nonblocking lock on `{base}.lock` (an advisory
+`flock` on POSIX, a CRT byte-range lock on Windows, #1923) and its `close()`
 releases it, and a writer open in another process is refused with
 `StoreBusyError`, a `StoreUnavailableError` (PostgreSQL's writer lease
 raises the same class), so it is reported as unavailable and never rebuilds;
@@ -4422,16 +4799,24 @@ embeddings) logs `writer_job_refused kind=%s err=%s` at DEBUG, and the async
 the caller handles it, the CLI by skipping the step silently and a tool by
 reporting it at INFO (#1733).
 The operating system drops the lock when the holder dies, so a killed server
-leaves none; the file is never deleted, and the pid it names is cleared on
-the last release. The store's directory is created at the writer's open, so
+leaves none (on Windows the release can come late, as the system unlocks a
+dead process's range when its resources allow); the file is never deleted,
+and the pid it names is cleared on the last release. The store's directory is created at the writer's open, so
 the lock covers a store from its first open. Inside one process the writers
 on a base share the lock, counted, so two vaults in one test never block
 themselves, and `VectorStoreSlot.fresh` holds a share (`hold_writer`) across
 closing the old store and opening the fresh one, so no other process can
 take the lock in between; a store collected unclosed gives its share back
 through a finalizer that never waits for the lock's guard, and a forked
-child holds nothing. Where no lock can be taken (no `fcntl`, as on Windows,
-or a lock file that cannot be created) the writer proceeds as before, logged
+child holds nothing. On Windows the lock is byte 32, past the 32-byte pid
+field, because a Windows byte lock also stops other processes reading the
+bytes it covers: the pid stays readable for the refusal, is written in
+binary mode and is padded with spaces rather than truncated, and contention
+(`EACCES`) is the refusal while any other locking error skips the lock; the
+held lock lasts the store's lifetime, not the brief hold Microsoft
+recommends ([Windows byte-range locks](reference/windows-byte-locking.md)).
+Where no lock can be taken (no lock API, or a lock file that cannot be
+created or locked) the writer proceeds as before, logged
 at DEBUG `writer_lock_skipped`; a lock file this user cannot
 write is locked read-only; a lock over a network or VM file share may not
 hold. The keyword index takes the same lock for an owning on-disk open,
@@ -4495,7 +4880,16 @@ rename raising *unavailable*). That catches damage the open did not see, such
 as a damaged store whose identity still reads, which is refused as another
 model and rebuilt through `open_fresh`; it refuses a newer format instead, and
 that write empties a usable database inside its own transaction, so a
-conflict or an interrupt keeps the old rows. `embeddings_status` counts
+conflict or an interrupt keeps the old rows. A streamed store's
+`publish_generation` checks and writes each document as the generation
+arrives, inside that one transaction, keeping only the set of paths seen
+(#1938): a path seen twice, a refused row, or an error from the documents
+themselves rolls the whole publish back, and the previous generation
+stands. The database is created before the documents are read, so a store's
+first publish that fails leaves a file holding the schema and no identity;
+it opens as an empty store at generation 0, as no file does, which is also
+what a first write that conflicts leaves. A resident store checks the
+whole generation before it writes. `embeddings_status` counts
 the database's rows read-only before the store opens. Vectors keep their
 own file so keyword rebuilds never touch them; what WAL with `FULL`
 promises, why the WAL-reset bug does not reach this single-writer use, and
@@ -4795,9 +5189,11 @@ diff, dirty flush, purge loops) and changes only how it mutates. A
 document's rows are replaced in one `replace_document` call, so a vector
 the store refuses (another dimension, a NaN) keeps the document's old rows
 instead of deleting them first. A removal is `remove_document`; the
-points that saved the sidecar call `checkpoint()`. The cold build collects
-every row as float32 and publishes one generation with
-`publish_generation`. A forced rebuild publishes into the open store when
+points that saved the sidecar call `checkpoint()`. The cold build stages
+every row on scratch disk and publishes one generation with
+`publish_generation`, which replays the stage; a streamed SQLite store
+writes each document as it is replayed, and a resident store builds its
+matrix from it in one copy (#1938). A forced rebuild publishes into the open store when
 its identity is the provider's, so readers keep its rows meanwhile and a
 rebuild that embeds nothing leaves them; a store that will not open or
 holds another identity is rebuilt into a fresh one (owned) or emptied in
@@ -4815,13 +5211,21 @@ re-tokens (signature equal, token moved or absent: the stored vectors are
 republished, no provider call), embeds (signature differs), or removes (a
 body-less document, or one the keyword index holds no rows for on a
 tombstone, an exclusion or a `SourceProbe` answering *absent*, #1785; from
-#1505 a tombstone for an unparseable note keeps its rows).
+#1505 a tombstone for an unparseable note keeps its rows). Incremental
+reconciliation can pack missing inputs across documents up to the configured batch
+size (#1496); after a shared failure it retries only each affected document's
+remaining inputs, preserving successful siblings. A provider exception or wrong
+vector count on a partial request containing one document is not repeated. The
+flush passes the paths held for retry (the writer's retry set and the
+manager's retained retries) as `retrying`; each is embedded unpacked. The
+inline reindex reconciles one note per pass, and purge passes only remove, so
+neither packs.
 `IndexManager`'s exclusion purge and reindex deletion loop delete their
 keyword rows and hand the paths to the reconciler too, so every vector
 write carries the token it observed. An empty cold build is published only
 when the keyword index's last build completed and read every directory
 (`is_build_walk_complete()`); the source walk and root check are gone
-from the embedding path. It embeds before
+from the embedding path. The reconciler embeds before
 touching the store and publishes with `replace_document` /
 `remove_document` passing the token it observed, read before the
 keyword-index rows (a revision the rows miss was published after that
@@ -5218,9 +5622,10 @@ another one, and is the explicit switch of choice C.
 
 Out of scope: reusing vectors for a renamed note (matching is by path);
 changing the default built-in store (#1900, § The default embedding store); quarantining damaged
-PostgreSQL tables; #1476's content-history recovery; a memory bound on
-publishing a whole generation, which a full build already holds in memory
-today and #1506's envelope measures.
+PostgreSQL tables; #1476's content-history recovery; a memory bound below
+one matrix on a resident store's generation publish, since that matrix is
+what the store serves (#1938 measures it; a streamed SQLite or PostgreSQL
+publish streams).
 
 ### Measuring the operating envelope (#1506)
 
@@ -5615,6 +6020,13 @@ is vault-relative. The Vault reader remains responsible for root containment.
 The task backend is server-owned rather than process-global:
 `configure_task_backend(mcp, _ENV_PREFIX, config.server)` registers the tasks
 extension on the exact root server before task-enabled tools are registered.
+It keeps a task and its result for two hours from creation
+(`DEFAULT_TASK_RETENTION`, reported to the client as `ttlMs`) unless
+`FASTMCP_DOCKET_EXECUTION_TTL` is set: the upstream 15 minutes is shorter
+than a long index build, and Claude asks a task server to keep a finished
+result for at least an hour so a resumed session can still collect it
+([reference](reference/claude-mcp-client.md)). The `get_job_result` fallback
+keeps its own `JOBS_RESULT_TTL_S` (#2529).
 Python reads of MCP model fields use SDK v2 snake_case names; camelCase remains
 the wire representation only.
 
@@ -5648,7 +6060,7 @@ pattern). Each tool is annotated with MCP `ToolAnnotations`:
 | `get_most_linked` | Find notes ranked by number of inbound links | `True` | `False` | `True` |
 | `get_connection_path` | Shortest undirected path between two notes (BFS, max 10 hops) | `True` | `False` | `True` |
 | `summarize` | LLM summary of a note/set/subtree (references sources by path); dual-mode: native background task, or promotion to a pollable job (#1033) | `True` | `False` | **`False`** |
-| `get_job_result` | Retrieve a background job (a promoted `summarize`, `reindex`, or `build_embeddings`) by `job_id`; pvl-core-owned generic poller (#1033) | `True` | `False` | **`False`** |
+| `get_job_result` | Retrieve a background job (a promoted `summarize`, `reindex`, or `build_embeddings`) by `job_id`; the generic poller from `_job_tools.register_job_tools` (#1033, #2281) | `True` | `False` | **`False`** |
 | `fetch` | Download from URL and save to vault (MCP-to-MCP transfer) | `False` | `False` | `True` |
 
 **Append semantics (#980)**: `append` adds `content` at the end of an
@@ -5671,7 +6083,7 @@ avoid the bare name `list` so type annotations like `list[NoteInfo]` are not
 mis-resolved against the method in class scope.
 
 **Tag-based visibility**: the write tools (`write`, `edit`, `append`,
-`delete`, `rename`, `move_folder`, `fetch`, `git_sync`, the `okf_*` tools,
+`replace_text`, `delete`, `rename`, `move_folder`, `fetch`, `git_sync`, the `okf_*` tools,
 `create_upload_link`) are registered with ``tags={"write"}``. When
 ``read_only=True``, the server calls ``mcp.disable(tags={"write"})`` to hide
 them from clients. This also hides any prompts sharing the ``write`` tag
@@ -5807,7 +6219,7 @@ contain this, both operator-tunable:
   The operator's lever, a higher ``SUMMARIZE_TIMEOUT``, goes in the
   ``summarize_timeout`` WARNING log line, not the model's text (#1608).
 - **Dual-mode execution with background promotion (#1033)** — ``summarize``
-  is registered through ``fastmcp_pvl_core.register_long_running_tool``
+  is registered through ``register_long_running_tool`` (``_job_tools``)
   rather than a bare ``@mcp.tool``, replacing the earlier hand-rolled
   ``SummaryJobStore`` + ``get_summary`` pair (#937). An MCP client that
   speaks background tasks (SEP-2663) runs the call as a protocol-native
@@ -5824,7 +6236,11 @@ contain this, both operator-tunable:
   ``KV_STORE_URL`` unset, core >=4.11.1 defaults to ``file:///data/state``
   where that directory is usable — the Docker image — and in-process
   memory everywhere else), are scoped to the calling subject, and expire
-  ``JOBS_RESULT_TTL_S`` after creation — the same non-durable posture as
+  ``JOBS_RESULT_TTL_S`` after creation. A subject holds at most
+  ``JOBS_MAX_PER_SUBJECT`` of them; a job stops counting once
+  ``get_job_result`` has returned its terminal outcome, and that record then
+  stays readable for at most five minutes, so a poll repeated after a lost
+  response still answers (#2530). Job records share the same non-durable posture as
   index status and transfer tokens (a promoted job dies with the process;
   durable execution is the native task path's job, with a ``redis://``
   tasks backend). Because the ``Jobs`` mechanics are built from the loaded
@@ -5846,12 +6262,14 @@ contain this, both operator-tunable:
   foreground soft-deadline/pollable-job path remains the fallback for clients
   that do not negotiate tasks, including a handshake-era client.
 
-**Composed instructions**: from fastmcp-pvl-core 6 the server's MCP
+**Composed instructions**: since fastmcp-pvl-core 6 the server's MCP
 `instructions` string is not a single templated value but a collection of
 snippets, each added with a semantic role and the tool names it directs calls
-to. The template-owned scaffold contributes a shaped
+to. The builder and finalizer are `_instructions_builder.py`, folded in from
+pvl-core 10.2.0 (#2305). `server.py` contributes a shaped
 `<server name>: <product description>` identity and the documentation pointer;
-pvl-core's `register_*` helpers contribute job-polling and transfer workflows;
+`register_job_tools` contributes the job-polling workflow and
+`register_transfer_routes` the transfer workflow;
 the domain contributes vault capabilities, workflows, and deployment mode.
 All contributors add to one builder obtained via `instructions_for(mcp)`.
 `finalize_instructions(mcp, config.server, env_prefix=...)` renders it once,
@@ -5883,21 +6301,21 @@ interchangeable:
 - **Python conditionals in `_domain_snippets()`** gate on configuration
   (`read_only`, a configured conventions file, an OKF mode, a summarize
   backend, the boot reindex switch). These are the only gate that works for this server's
-  `mcp.disable(tags=...)` calls, which pvl-core deliberately does not model:
+  `mcp.disable(tags=...)` calls, which the builder deliberately does not model:
   a disabled-but-registered tool still counts as exposed at finalize.
 - **The `requires_tools` declaration on a snippet** gates on the operator's
-  `TOOLS_ALLOW` / `TOOLS_DENY` lists. pvl-core drops a snippet whose declared
+  `TOOLS_ALLOW` / `TOOLS_DENY` lists. The builder drops a snippet whose declared
   tools are not all exposed, so workflow prose can never point the model at a
   tool an operator removed. A name belongs in that declaration only when its
   absence makes the snippet actively wrong — not when the snippet merely
   mentions it or offers it as an alternative.
 
-Ordering comes from pvl-core's semantic roles:
+Ordering comes from the builder's semantic roles:
 `IDENTITY`, `ROUTING`, `INSTANCE`, `POLICY`, `CAPABILITIES`, `WORKFLOWS`, then
 `DOCUMENTATION`, with insertion order preserved within a role. The vault
 prelude uses `CAPABILITIES`, workflow fragments use `WORKFLOWS`, and the
 READ-ONLY/READ-WRITE announcement uses `INSTANCE`. General contributors may
-use only `INSTANCE`, `CAPABILITIES`, and `WORKFLOWS`; pvl-core reserves shaped
+use only `INSTANCE`, `CAPABILITIES`, and `WORKFLOWS`; the builder reserves shaped
 identity, operator routing and policy, and the documentation role.
 
 Operators shape the result with three env vars read inside
@@ -5921,7 +6339,7 @@ Whether instructions reach the model depends on the client; see the
 The generated-text compatibility target is a tested configuration matrix,
 not an estimate from the default stdio server. The maximal case enables
 read-write mode, summarization, conventions, OKF, jobs, and HTTP transfer and
-must remain at or below pvl-core's 1,536 UTF-16-unit generated target. It is
+must remain at or below the builder's 1,536 UTF-16-unit generated target. It is
 1,229 units as of #1599, down from 1,507 at #1252's acceptance fix. A second
 case adds representative routing and policy and must remain within Claude Code's 2,048-unit limit.
 The mode, the missing-summarize pointer, conventions, and OKF guidance are
@@ -5941,7 +6359,7 @@ evidence establishes where the floor is.
 category and total ceilings #1253 and #1258 introduced). The only client
 limits with a documented source are per item: Claude Code's 2,048-unit cut on
 each tool description and on the instructions, pinned by the template-owned
-`tests/test_model_facing_text.py`, and pvl-core's 1,536-unit target for the
+`tests/test_model_facing_text.py`, and the builder's 1,536-unit target for the
 generated instructions above. No source derives an aggregate ceiling; the
 category caps were measurements of the day plus one percent, and they
 penalised the move the `writing-model-facing-text` skill prescribes (a fact
@@ -5949,8 +6367,8 @@ leaving a tool description for the parameter that needs it), which is how a
 pvl-core release that only filled empty parameter descriptions tripped one.
 The size of the surface is bounded by writing every description against that
 skill, not by a number. The aggregate cost of an eager client receiving every
-description and schema is pvl-core's problem to solve with a catalog mode
-(pvliesdonk/fastmcp-pvl-core#300); if that study yields a measured threshold,
+description and schema would be addressed by a catalog mode (studied in
+pvliesdonk/fastmcp-pvl-core#300, before the fold); if that study yields a measured threshold,
 a budget derived from it is stated in tokens, per client class, with its
 derivation beside the number.
 
@@ -5986,8 +6404,8 @@ upstream FastMCP #4952).
 - `fetch(url, path, frontmatter?, if_match?, timeout_s?)` downloads content
   from an HTTP/HTTPS URL and dispatches to `write()` (for `.md` paths) or
   `write_attachment()` (for other extensions). The download delegates to
-  `fastmcp_pvl_core.fetch_url`, the hardened shared primitive the tool's
-  original SSRF guard was lifted into (#862; pvl-core #219): scheme
+  `_fetch.fetch_url`, the hardened fetch the tool's original SSRF guard was
+  lifted into in pvl-core (#862; pvl-core #219) and ported back from (#2282): scheme
   allowlist (`http`/`https` only), rejection of any host resolving to a
   non-public address (permit-list model — private, loopback, link-local,
   CGNAT/shared 100.64/10, and reserved ranges are all blocked, with NAT64
@@ -6008,8 +6426,8 @@ upstream FastMCP #4952).
   Through 3.1 the primitive refused every 3xx outright; from the 4.11.2
   floor the guard lives in the transport httpx sends each hop through, so a
   `Location` pointing at an internal target is refused exactly as a directly
-  supplied one is. The posture is not locally configurable — pvl-core owns
-  it — and it was adopted deliberately rather than inherited silently: per-hop
+  supplied one is. The posture is not configurable — `_fetch.py` fixes it —
+  and it was adopted deliberately rather than inherited silently: per-hop
   revalidation is a stronger guarantee than a blanket refusal, and ordinary
   indirection (`http`→`https`, shortened links, CDN hand-offs) now resolves
   instead of erroring. The cost is that the bytes need not come from the host
@@ -6044,6 +6462,39 @@ Prompts are pure template functions with no vault dependency.
 
 Resources return JSON (``mime_type="application/json"``). The ToC resource
 queries the ``note_headings`` table (no file I/O; decision 38).
+
+**Skills served over MCP** (SEP-2640, #1552): `_skills.register_skills`
+serves every skill folder under the package's `skills/` directory through
+FastMCP's `SkillsDirectoryProvider`, which also registers the skills
+extension (`skills/list`, `skills/get`) and serves each file as a `skill://`
+resource. A host that implements the extension shows the model the skill's
+name and description and loads the body on demand
+([reference](reference/claude-mcp-client.md)). The folder holds
+`vault-workflow` and `okf-spec`. `vault-setup` repairs a server that is
+down, so that server cannot serve it, and `vault-summarize` relies on the
+plugin's `vault-mapper` agent. Both stay in the Claude Code plugin, which
+drops its copy of `vault-workflow`: the plugin's own server now serves it. A
+skill carries long-form guidance only; a fact a single call depends on stays
+in that tool's description or result. The server instructions name
+neither skill: a host that implements the extension lists both by name and
+description.
+
+`okf-spec` (#2090) gives an agent that reaches the vault only over MCP the
+text of the one OKF version the server reads and writes. It vendors `SPEC.md`
+of OKF 0.3 byte for byte from `open-knowledge-format/open-knowledge-format`
+at commit `527e81aff5`, the commit [reference/okf-v0.3.md](reference/okf-v0.3.md)
+reads, with the upstream Apache-2.0 `LICENSE.md` and a `PROVENANCE.md` beside
+it; the package metadata stays MIT. `tests/test_served_skills.py` pins the
+file's git blob id, so a new OKF version replaces the file, the provenance
+note, the pin and the reference page together, as the server upgrade the
+OKF north star calls a version move. A skill belonging to a feature is
+listed in `_skills.SKILL_TAGS` under the feature's tag, and
+`_skills.disable_skills` hides its `skill://` URIs by name wherever the
+feature's tools are hidden: `okf-spec` goes when `okf_mode` is `off`, in the
+same pass as the `okf` tools. Tagging the files themselves is not open,
+because `SkillsDirectoryProvider` serves them untagged and the skills
+extension refuses a provider that carries a transform. `skills/list` drops a
+skill once any of its files is unreadable.
 
 **TOC surface** (``get_toc`` tool and ``toc://vault/{path}`` resource): dispatch is by suffix. Paths ending in ``.md`` are note mode; all other paths are folder-prefix mode.
 
@@ -6191,42 +6642,19 @@ Owned-store CLI commands report typed store-open failures on stderr and exit wit
 
 ## Configuration
 
-### The config import floor (#1259)
+### The config import floor (retired, #2355)
 
-Importing `markdown_vault_mcp.config` must succeed with only
-`fastmcp-pvl-core` and PyYAML installed. That is not a style preference: the
-template-owned `scripts/gen_config_surface.py` imports `ProjectConfig` to
-discover this project's domain env vars, and it runs from copier's
-`_migrations` under `uv run --no-project --with fastmcp-pvl-core --with
-pyyaml` — before any project virtualenv exists. Nothing else this project
-declares as a dependency is importable at that moment.
-
-A module-scope import that reaches further fails in a way that reads as
-someone else's bug. `_import_project_config` treats the `ModuleNotFoundError`
-as tolerable (a stderr warning, then `None`), so discovery yields zero domain
-vars; the mcpb install-screen `files:` guard then aborts the run with
-"names config vars that do not exist (check for a typo…)" — pointing at the
-install screen rather than at the import. That is how the weekly copier-update
-workflow failed twice in August 2026, invisibly to anyone running the
-generator locally: from inside the repository, `uv run --no-project` still
-resolves the project's own `.venv`, which has everything installed.
-
-So a domain module reachable from `ProjectConfig` puts any heavier import
-behind `TYPE_CHECKING` (annotations — `from __future__ import annotations` is
-on everywhere, so they never evaluate) plus a function-local import at the
-runtime use site. `config_sections/_assembly.py` → `markdown_vault_mcp.git`
-(the `GitWriteStrategy` construction in `_build_git_strategy`) is one such
-edge; `config_sections/vault_settings.py` → `markdown_vault_mcp.okf` (the
-`OKF_INDEXED_FIELDS` table in `effective_indexed_fields`) is another, and both
-reach `python-frontmatter`. Note that importing `markdown_vault_mcp.git.types`
-would not have helped: a submodule import executes the package `__init__`
-first, and that is where the chain to `frontmatter` runs — which is also why
-the git edge is the older of the two, and why it, not the OKF edge, is what
-the pre-`config_sections/` tree tripped over in August.
-
-`tests/test_config_import_floor.py` enforces the floor by importing
-`config` in a fresh interpreter and asserting it adds no third-party module
-beyond what `fastmcp_pvl_core` and `yaml` already pull in.
+From #1259 to #2355, importing `markdown_vault_mcp.config` had to succeed with
+only `fastmcp-pvl-core` and PyYAML installed, because the config-surface
+generator re-executed itself under `uv run --no-project` with just those two,
+for copier's `_tasks`, before any project virtualenv existed. With the template
+detached (#2240) and the generator's introspection moving into this project
+(#2289), the generator runs in the project's own environment instead, and the
+floor and `tests/test_config_import_floor.py` are gone (owner's choice, recorded
+on #2273). Function-local imports that kept `config_sections/` inside the floor
+(the `markdown_vault_mcp.git` edge in `_assembly.py`, the OKF edge in
+`vault_settings.py`) stay: they also keep `import markdown_vault_mcp.config`
+cheap.
 
 ### Phase 1: Python API Only
 
@@ -6254,7 +6682,8 @@ For MCP server deployment:
 | `MARKDOWN_VAULT_MCP_SEARCHABLE_FIELDS` | Comma-separated frontmatter fields indexed into the FTS `summary` column | defaults to `INDEXED_FIELDS` |
 | `MARKDOWN_VAULT_MCP_FOLDER_WEIGHTS` | Folder-prefix score multipliers (`prefix:weight,...`) | none |
 | `MARKDOWN_VAULT_MCP_FTS_WEIGHTS` | Per-column BM25 weights (`column:weight,...`) | all `1.0` |
-| `MARKDOWN_VAULT_MCP_EMBED_CONTEXT` | Enrich embedding input with title/heading/searchable-field context | `false` |
+| `MARKDOWN_VAULT_MCP_EMBED_INPUT` | What reaches the embedding provider: `body`, `context` (title and heading) or `context+fields` (also the searchable-field values) | derived from `EMBED_CONTEXT` and `SEARCHABLE_FIELDS` |
+| `MARKDOWN_VAULT_MCP_EMBED_CONTEXT` | Deprecated alias: with `EMBED_INPUT` unset, `true` means `context+fields`; beside `EMBED_INPUT`, `true` only refuses `body` | unset |
 | `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` | Comma-separated required frontmatter fields | none |
 | `MARKDOWN_VAULT_MCP_EXCLUDE` | Comma-separated glob patterns to exclude | none |
 | `MARKDOWN_VAULT_MCP_TEMPLATES_FOLDER` | Relative folder path for note templates used by `create_from_template` | `_templates` |
@@ -6479,9 +6908,17 @@ the duplication this removed.
 
 Attachments are **not indexed or searched**: only direct path-based read/write/delete/rename. MIME type is detected via Python's `mimetypes.guess_type()` (no extra dependencies).
 
-The cap is enforced by the `read`, `write`, and `fetch` MCP tools, the layer where attachment bytes flow through the LLM context as base64. The vault library's `read_attachment()` / `write_attachment()` accept any size, so out-of-band byte movement (such as an HTTP transfer route) is not gated by it. Set `MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB=0` to disable the limit. The default was tightened from 10 MB to 1 MB in #442 to keep LLM context bounded; most contexts can't survive a 10 MB base64-encoded attachment, so the old default was a silent context-blow-up. The error message names `MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB` as the knob to raise if the bytes are needed in context.
+`ArtifactStore.read_bytes()` and `vault.reader.read_attachment_bytes()` return
+validated raw bytes for byte-oriented consumers, including transfer downloads
+and OKF bundles. The metadata-bearing `read_attachment()` retains its base64
+content, stat-derived size and modification time, MIME type, and etag. The
+separate stat-only size probe lets MCP reject oversized files before reading.
+
+The cap is enforced by the `read`, `write`, and `fetch` MCP tools, the layer where attachment bytes flow through the LLM context as base64. The vault library's `read_attachment()`, `read_attachment_bytes()`, and `write_attachment()` accept any size, so out-of-band byte movement (such as an HTTP transfer route) is not gated by it. Set `MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB=0` to disable the limit. The default was tightened from 10 MB to 1 MB in #442 to keep LLM context bounded; most contexts can't survive a 10 MB base64-encoded attachment, so the old default was a silent context-blow-up. The error message names `MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB` as the knob to raise if the bytes are needed in context.
 
 A parallel cap on whole-document `read()` for `.md` files (`MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES`, default 256 KB) raises `ValueError` with a message pointing at `read(path, section=heading)` for partial reads. Section reads bypass the cap because they return only the requested section, not the whole document.
+
+**Etag without the body** (#2124). `read(path, include_content=False)`, and `ReaderFacet.read_etag(path)` beneath it, return only `{path, size_bytes, modified_at, etag}` for a note or an allowed attachment, at any size. The etag is the one a whole-file read returns and `if_match` checks: the lowercase hex SHA-256 of the file's raw bytes, frontmatter and any byte-order mark included, and therefore not a hash of `read`'s decoded `content`. This is the documented contract for that value, for notes and attachments alike; no second hash field exists beside it. Neither read cap applies, because no bytes are returned: the file is streamed through `hashlib.file_digest` in fixed-size chunks, so memory stays bounded, but the server reads the whole file on every call, which is the cost an operator pays for a large one. Paths are confined and allowlisted as `read` and `read_attachment` confine them (a note outside the vault or a non-regular file is not found; an attachment extension off the allowlist is refused). Size and mtime come from `fstat` on the file being hashed, so they describe the same bytes when a writer replaces the file meanwhile; an in-place writer can still race the hash, as it can race `read`. The flag combined with `section` or `revision` is refused: a section has no etag of its own, and a read at a revision carries none (see the version-control north star, which keeps a document's content version apart from a revision). The command-line `read` does not expose the flag.
 
 #### MCP Apps
 
@@ -6515,11 +6952,11 @@ MCP Apps are browser-based views that MCP clients supporting the protocol can re
 
 | Tool | Description |
 |-|-|
-| `_vault_context` | Returns full NoteContext JSON for the Context Card view |
+| `_vault_context` | Returns full NoteContext JSON for the Context Card view, plus the `okf` annotation on an active bundle |
 | `_vault_graph_neighborhood` | Returns `{nodes, edges}` for a note's link neighborhood |
 | `_vault_graph_hubs` | Returns `{nodes, edges}` for the most-linked hub notes |
 | `_vault_list` | Returns `{folders, notes}` for a vault directory |
-| `_vault_read` | Returns note content, frontmatter, and metadata |
+| `_vault_read` | Returns note content, frontmatter, and metadata, plus the `okf` annotation on an active bundle |
 | `_vault_search` | Returns search results with snippets (default mode `hybrid`) |
 
 **View navigation behavior**: backlinks, outlinks, and similar-note items rendered inside the Context Card are clickable, and a click loads that note's context **in the same Context Card view** rather than switching the active view. A dedicated "Open in Browser" button (`ctx-browse-btn`) is the only path that calls `navigateTo('browse', {path})` to switch into the Vault Browser. This supersedes any earlier wording that suggested item clicks themselves perform cross-view navigation; keeping the click in-view preserves an exploration flow without losing scroll position or the surrounding dossier.
@@ -6830,7 +7267,14 @@ rejected keeps accepting writes — the commit lands, `read` serves it back —
 so a client whose only route to the repository is this server believes it
 saved work that never left the host. `SyncHealthTracker` is the single place
 that remembers whether the clone is reaching its remote, and the MCP write
-path reports it.
+path reports it. The read-only `stats` tool and `stats://vault` resource
+attach the same snapshot (#1293), so a monitor can see it without writing.
+They read the published snapshot and run no git. Their own descriptions are
+engine-neutral, per the version-control north star's "What callers see"; the
+shared `remote` payload (reason codes and `detail` prose) is #2502's scope.
+The snapshot is process-local and resets on restart, and absence is not proof
+that the copies agree: an untracked outcome such as `fetch_failed` leaves no
+trace in it.
 
 - **Fed from the outcomes, not the call sites.** `_pull_pipeline` and
   `force_push` own the strategy-wide lock and call the implementations under
@@ -7240,7 +7684,7 @@ Safety branch mode for push failures is tracked separately (see #119).
 **Git history queries** (`log -z` framing, `--follow`, rename detection and
 date semantics in [`reference/git-history-queries.md`](reference/git-history-queries.md) § History queries): `GitWriteStrategy` exposes read-only methods for querying the git commit log and reading historical content, none of which modify repository state:
 
-- `get_file_history(repo_path, path, since, limit, until=None, *, is_dir=False)`: runs `git log` with a sentinel-delimited format string to enumerate commits touching a note, a folder subtree, or the entire vault. A repository with no commit yet (unborn HEAD, where `git log` exits 128) has an empty history rather than a failure, and a `since_timestamp` diff there is empty too: `rev-parse --verify --quiet HEAD` is checked first, and its exit 1 counts as unborn only while `symbolic-ref -q HEAD` still names a branch, so an unreadable branch ref stays a fault (#1608). Uses ASCII Record Separator (`\x1e`) as a block delimiter so commit records can be parsed reliably regardless of commit message content. A single-file query uses `--follow` (rename-tracking) pinned to `--find-renames=30` with `-c diff.renameLimit`, returns no per-commit paths, is filtered to the note's own lineage (see the lineage boundary below, #1285), and is supplemented with the commits under the names `--follow` could not reach (`_name_segments`, below, #1306); a directory query (`is_dir=True`, dispatched by `GitQueryManager.get_history` when `path` resolves to a real directory) drops `--follow` and scopes to `git log --name-only -- <dir>`, and vault-wide queries append `--name-only` — both populate each commit's changed file paths (git scopes the `--name-only` output to the directory pathspec, so no sibling files leak in). Both `since` and `until` are passed through verbatim to `git log` and are inclusive at the boundary. The log runs under `-z` (#1282), which NUL-frames both the header fields and the `--name-only` paths: git's default `core.quotePath` otherwise renders a non-ASCII name octal-escaped inside double quotes, and `paths_changed` would carry paths no other tool accepts. `-z` is preferred over `-c core.quotePath=false` because it also covers the names git quotes unconditionally — a double quote, tab, or newline in the path — and it is what the `get_file_at_ref` walk already uses. Path-bearing NUL streams use `run_git_capturing(preserve_newlines=True)` (#1290): stdout is captured as bytes and strictly decoded with Python's existing default text encoding, preserving lone `\r` and `\r\n` pairs. The same capture mode serves rename/lineage walks, revision tree entries, conflict path discovery and ignored-path echoes; patch bodies and note content keep their separate text decoding. Stderr retains ordinary text newline normalization. This establishes CR/CRLF identity, not support for arbitrary filename encodings; Python's newline behavior is recorded in the linked reference.
+- `get_file_history(repo_path, path, since, limit, until=None, *, is_dir=False)`: runs `git log` with a sentinel-delimited format string to enumerate commits touching a note, a folder subtree, or the entire vault. A repository with no commit yet (unborn HEAD, where `git log` exits 128) has an empty history rather than a failure, and a `since_timestamp` diff there is empty too: `rev-parse --verify --quiet HEAD` is checked first, and its exit 1 counts as unborn only while `symbolic-ref -q HEAD` still names a branch, so an unreadable branch ref stays a fault (#1608). Uses ASCII Record Separator (`\x1e`) as a block delimiter so commit records can be parsed reliably regardless of commit message content. A single-file query uses `--follow` (rename-tracking) pinned to `--find-renames=30` with `-c diff.renameLimit`, returns no per-commit paths, is filtered to the note's own lineage (see the lineage boundary below, #1285), and is supplemented with the commits under the names `--follow` could not reach (`_name_segments`, below, #1306); a directory query (`is_dir=True`, dispatched by `GitQueryManager.get_history` when `path` resolves to a real directory) drops `--follow` and scopes to `git log --name-only -- <dir>`, and vault-wide queries append `--name-only` — both populate each commit's changed file paths (git scopes the `--name-only` output to the directory pathspec, so no sibling files leak in). `GitQueryManager` validates `since`, `until` and `since_timestamp` before dispatch: extended ISO calendar dates/times (checked for valid fields and Git's 1970-2099 UTC range), `now`, `today`, `yesterday`, or one or more integer second/minute/hour/day/week/month/year quantities ending in `ago` (at most eight digits each, no leading zeros). Relative quantities conservatively bound months by 31 days and years by 366 days and must fit signed-int seconds and stay a day after the epoch, preventing Git's numeric overflow and absolute-timestamp fallback. Date-only values retain Git's local clock time and require the entire local day to fit its UTC range. Other free-form git dates are refused as `InvalidRequestError` rather than silently guessed (#1631); the no-git empty-result behavior is unchanged. Accepted text is passed through verbatim to git, preserving its timezone and relative-date semantics, except `today`, which is sent as today's local midnight because git before 2.56 ignores the word and reads it as the current time; history bounds remain inclusive. The log runs under `-z` (#1282), which NUL-frames both the header fields and the `--name-only` paths: git's default `core.quotePath` otherwise renders a non-ASCII name octal-escaped inside double quotes, and `paths_changed` would carry paths no other tool accepts. `-z` is preferred over `-c core.quotePath=false` because it also covers the names git quotes unconditionally — a double quote, tab, or newline in the path — and it is what the `get_file_at_ref` walk already uses. Path-bearing NUL streams use `run_git_capturing(preserve_newlines=True)` (#1290): stdout is captured as bytes and strictly decoded with Python's existing default text encoding, preserving lone `\r` and `\r\n` pairs. The same capture mode serves rename/lineage walks, revision tree entries, conflict path discovery and ignored-path echoes; patch bodies and note content keep their separate text decoding. Stderr retains ordinary text newline normalization. This establishes CR/CRLF identity, not support for arbitrary filename encodings; Python's newline behavior is recorded in the linked reference.
 - `get_file_diff(repo_path, path, ref, per_commit, since_timestamp=None, limit=None)`: runs `git diff` or `git show` to produce unified diffs. When `since_sha` is provided (validated as `[0-9a-f]{4,64}` — the upper bound admits the 64-hex commit IDs a `--object-format=sha256` repository yields, #1284), it is used directly as the ref. When `since_timestamp` is provided, `git rev-list --before=<ts> -1 HEAD` resolves it to a SHA (boundary **inclusive**: `--before` returns the most recent commit at or before that instant, meaning a commit whose committer date equals the timestamp is the resolved ref). When `per_commit=True` and `limit` is set, the inner `git log` adds `-n{clamped_limit}` (clamped to `[1, 100]`) to cap the number of commits walked, useful for keeping per-commit responses within LLM context budgets. Output exceeding 50 KB is truncated with a `[diff truncated: N bytes omitted]` note. A caller's SHA is checked first with `rev-parse --verify --quiet <sha>^{commit}`, and one that names no commit is an `InvalidRequestError`; the full id it prints replaces the caller's prefix, which a blob may share. A later git failure that stops the diff is then the repository's, raised as a plain `ValueError` carrying git's stderr (#1608; the git facts are in `reference/git-history-queries.md`). Through the tool layer (Error Handling), an `InvalidRequestError` reaches the model at INFO and any other `ValueError` is a fault the boundary logs with its traceback, answering with a fixed message so git's stderr, which can name server paths, never reaches the model. The `per_commit=True` walk (`_per_commit_rows`) enumerates commits with `git log -z --follow --name-only --find-renames=30`, filters them to the note's own lineage (the boundary below, #1285), supplements them with the commits under the names `--follow` could not reach (`_name_segments`, below, #1306), and reuses each block's path as the pathspec for that commit's diff, so the same `-z` framing is what keeps a non-ASCII note's per-commit diff from coming back empty (#1282). The patch and `--stat` payloads are a separate half of that fix: they name files in their own body, nothing parses them, and they are handed to the caller as text — so `_range_diff`, `_root_commit_diff`, and the per-commit `git diff` render them under `-c core.quotePath=false` rather than under `-z`. Rendering and framing are different problems and take different tools: `-z` is not available for a patch body, and the config override cannot be trusted where output is parsed, because it leaves the unconditionally-quoted names quoted.
 
 - `_lineage(git_root, path, cur_rel, env, *, rev_range=None)` (#1285): the boundary both single-note readers above are filtered by. `git log --follow` does not stop at the commit that created the file it follows: where a name was freed by a rename or a delete and later reused, it walks past that boundary and reports the *previous* occupant's commits under today's note. So the boundary is established from git's own records — `git -c diff.renameLimit=2000 log -z --follow --name-status --find-renames=30 [<range>] -- <path>` walked newest-first carrying a tracked path, exactly as the `get_file_at_ref` walk does, stopping at the `A` (or `C`) record that creates the tracked note. It returns the lineage's commit SHAs and whether that creation was reached. Three properties are load-bearing. It is **its own invocation** rather than a reading of the caller's stream, because `--since` / `--until` and the `-n` cap trim what the caller's `git log` returns and a window that excludes the note's creation would leave no birth record to stop at. It pins **`--find-renames=30`** (#338) because at git's 50% default a commit that renames and substantially rewrites a note reports as a plain `A`, indistinguishable from a reuse. Its callers pin the same threshold (#1297): while they left it to git, this walk followed *further* than the stream it was filtering, and the extra commits it knew about were ones the caller had never listed — a revision `read` served but `get_history` did not report. One threshold across every rename-crossing query is what makes the filter a filter. And a failed invocation returns **unknown rather than empty** (`shas=None`), so a caller falls back to its previous behaviour instead of discarding every commit. Records that do not name the tracked path are ignored rather than treated as a break in identity: a range-bounded walk can hide the rename that would have retargeted it, and dropping the note's own commits on that evidence is worse than following a name one commit too far. The exception is a block that names exactly one path and not the tracked one: a single-path `--follow` walk reports only the path it is following, so git has retargeted the walk itself, and that path is adopted (`_followed_name`, #1779). From git 2.56, `--follow` crosses a rename made while resolving a merge this way, with no `R` record for the merge; without adopting the name, the creation record under the earlier name went unrecognised and an earlier owner of that name had its commits reported. The single-range `get_file_diff` uses the same walk over `<ref>..HEAD`: when it reports the note was created inside that range, the diff is taken against the empty tree instead of `<ref>`, so the note reads as the creation it is rather than pairing one note's content against another's. One shape this cannot see, because git does not record it either: a commit that renames a note away **and** creates a new one under the freed name in the same commit reports as a plain `M` on that path, which is also what defeats `get_file_at_ref`'s walk.
@@ -7609,6 +8053,7 @@ Later decisions (2026-10-22, #1505):
 | # | Topic | Decision | Rationale |
 |-|-|-|-|
 | 35 | Embedding transitions | A full build may consult a read-only donor store and copy a vector whose rebuilt embedding input matches the chunk's, under an equal and known identity, publishing one generation; the released v5.x sidecar upgrades into the configured built-in store automatically, every other switch goes through an explicit `embeddings import`; the released sidecar is never written again and is reported while unused; a missing identity never matches; permission, disk and availability failures never trigger a rebuild, removal or rename; an owned corrupt built-in store is moved aside before its rebuild, refining decision 31 (#1505). | The owner chose automatic only for the built-in upgrade and explicit otherwise (C), keeping the released sidecar (A), and the donor mechanism, on 2026-10-22. Only vectors matching current text are copied, so no stale or deleted note is imported; one mechanism serves the upgrade, a store switch and a restore; #1795's input rebuild is the matching rule already trusted for a store's own rows; the minor release needs the upgrade automatic. **Rejected:** a bulk copy of every row through the contract; converters per pair of stores; an automatic import on every store switch; deleting the released sidecar after the upgrade. |
-| 36 | One owner per keyword index | An owning on-disk open of the keyword index takes `{index}.lock` through the vector stores' writer lock, before any DDL, and holds it until the index closes or is collected (#1890). `index`, `reindex` and `embeddings import` refused by it exit 1 with the "Stop the server first" message and change neither store. A server refused by it logs ERROR `vault_unavailable reason=index_busy`, serves with the vault unavailable (every tool names the other process), retries every `_INDEX_BUSY_RETRY_S` (5 s), and opens the vault once the lock is free, logging `vault_available after=index_busy`. Windows takes no lock (#1923). | Two processes owning one index each ran a writer and change detection over the same rows, and before this a CLI run beside a server rewrote the keyword index before the vector lock refused it (#1890). Refusing at the open is the only point before anything is written. A server that crashed instead would crash-loop under a restart policy while a second server ran; one that stayed unavailable for good would leave a deployment without a vault after a `reindex` overlapped a restart, so it waits for the lock instead. |
+| 36 | One owner per keyword index | An owning on-disk open of the keyword index takes `{index}.lock` through the vector stores' writer lock, before any DDL, and holds it until the index closes or is collected (#1890). `index`, `reindex` and `embeddings import` refused by it exit 1 with the "Stop the server first" message and change neither store. A server refused by it logs ERROR `vault_unavailable reason=index_busy`, serves with the vault unavailable (every tool names the other process), retries every `_INDEX_BUSY_RETRY_S` (5 s), and opens the vault once the lock is free, logging `vault_available after=index_busy`. Windows uses the same writer exclusion (#1923). | Two processes owning one index each ran a writer and change detection over the same rows, and before this a CLI run beside a server rewrote the keyword index before the vector lock refused it (#1890). Refusing at the open is the only point before anything is written. A server that crashed instead would crash-loop under a restart policy while a second server ran; one that stayed unavailable for good would leave a deployment without a vault after a `reindex` overlapped a restart, so it waits for the lock instead. |
 | 37 | Default embedding store | With no store set the vectors live in the SQLite store; an unset search mode is the store's own, streamed for SQLite and PostgreSQL and resident for numpy, resolved by `store_default_search` in both the server config and the library; a 5.x install upgrades into it through the released-sidecar donor (#1900) | #1899 measured a one-note edit at about 0.27 MB against numpy's whole-store rewrite (106 MB to 1.06 GB) and 20–25 MB of search memory against numpy's 165 MB to 2.1 GB, at the cost of p95 latency (about 150 ms deployed, 1 s at growth); resident speed stays one setting away. Rejected: SQLite resident as the default (it holds every vector in memory, as numpy does, and #1899 did not measure it); PostgreSQL (it needs a service the built-in default must not) |
 | 38 | Outline source | The outline (`get_toc`, `toc://vault/{path}`, folder mode included) reads `note_headings`, filled at index time by `parse_note` with the same heading scan `read(path, section=...)` uses, never the chunk table; `INDEX_SEMANTICS_VERSION` 11 fills it on existing vaults. A read-only open of an index without the table (built by an older version) falls back to chunk headings and logs WARNING `toc_heading_table_missing` once. `schema_version` stays 1: the table is additive and an older version reads an index that has it (#2033). | `get_toc` read `sections` from its start (#97), so every heading the chunker gives no chunk was missing: all of a note of 30 lines or fewer, H3+ inside a section within budget, a heading with no body, and a parent re-split at its sub-headings with no text between. Outline and search chunks answer different questions, and tying one to the other let a chunker change silently change the outline. Storing the headings keeps folder mode one query over up to 200 notes. **Rejected:** parsing headings from disk per call, as `read(section=)` does (#741): no schema change, but folder mode would read up to 200 files per call. **Rejected:** making the chunker keep every heading: chunk boundaries serve search, and a row per heading would change ranking and embeddings. **Rejected:** bumping `schema_version`: an older version would then refuse an index it can read. |
+| 39 | Text replacement across notes | One literal or regex replacement covers note bodies only; a preview returns a plan token, per-note counts and bounded diffs and writes nothing; the token seals the arguments and holds a path tag and a path-and-etag tag per changed note; an apply refuses the whole call when the seal does not match its arguments, and otherwise writes each planned note still at its previewed etag through `edit`'s write path and upkeep, reporting it applied, skipped (changed since the preview, or not in it) or refused (#2592); fixed bounds refuse rather than truncate; a regex runs in an isolated process with a 3 s deadline; folder walks skip dot and excluded paths, named paths reach what `edit` reaches; the `replace_text` tool defaults to `dry_run=true` and writes only with a dry run's `plan` (#2031). | The account holder chose body-only matching and per-note outcomes on #2031. The plan digest, the isolated regex process and the refusing bounds come from the contributed #2187. The plan is stateless: the account holder selected "Go, lean rebuild (Recommended)" on [#2031](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2031#issuecomment-7241060214), then "Per-note skip, follow-up PR" on [#2031](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2031#issuecomment-7243916494), which needs the per-note entries the token now carries; 16 bytes a note keeps the echo to 4,292 characters at the 200-note bound. **Rejected:** a cache of previewed plans, which makes an apply depend on server state; an all-or-nothing apply, which #2582 built and #2592 replaced; one `log.md` entry per apply (#2381's editorial event); a token carrying each note's path, which names a deleted note but more than doubles the echo; writing a note that newly matches, whose diff nobody saw; diffing with `difflib`, whose cost grows with how far apart the matches are. |

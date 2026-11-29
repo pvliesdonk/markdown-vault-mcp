@@ -7,9 +7,9 @@ Covers the four pieces of the frontmatter-enforcement phase:
 - The runtime seam in ``_okf_write.py`` (actor resolution, the enrichment
   builder, and the suppress contextvar).
 - Config cross-validation (``OKF_WRITE`` requires ``OKF_MODE != off``).
-- The invalidation matrix end-to-end through a writable, OKF-active vault
-  (body write / body edit / frontmatter-only edit clear ``verified``; rename
-  preserves it) and the ``okf_verify`` tool under both an authed and a
+- The write matrix end-to-end through a writable, OKF-active vault
+  (body write / body edit / append / frontmatter-only edit restamp
+  ``generated`` and keep ``verified`` as history; rename touches neither) and the ``okf_verify`` tool under both an authed and a
   no-auth server.
 """
 
@@ -35,12 +35,13 @@ from markdown_vault_mcp._okf_write import (
     resolve_human_subject,
     tool_actor,
 )
-from markdown_vault_mcp.exceptions import InvalidRequestError
+from markdown_vault_mcp.hashing import compute_etag
 from markdown_vault_mcp.okf import (
     OkfDetector,
     append_okf_verification,
     apply_okf_write_stamp,
 )
+from markdown_vault_mcp.scanner import parse_frontmatter
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import (
     _parse_tool_data,
@@ -71,6 +72,11 @@ def _assert_recent_utc_stamp(value: object) -> None:
 # ---------------------------------------------------------------------------
 
 
+#: The ``human:peter`` event the fixtures carry, as it reads back: a write
+#: keeps it as history (OKF 0.3 §5.3; #2405).
+_KEPT_VERIFIED = [{"by": "human:peter", "at": "2026-01-01"}]
+
+
 class TestApplyOkfWriteStamp:
     @pytest.mark.parametrize("existing_stamp", [False, True])
     def test_preserves_sources_and_other_fields(self, existing_stamp: bool) -> None:
@@ -83,20 +89,62 @@ class TestApplyOkfWriteStamp:
             "x_custom: 1\nalpha: false\n---\n\n# Body\n\nText."
         )
         before = fm.loads(text)
-        post = fm.loads(apply_okf_write_stamp(text, actor="human:writer", now=_NOW))
+        post = fm.loads(
+            apply_okf_write_stamp(
+                text,
+                actor="human:writer",
+                now=_NOW,
+                stored=text.replace("Text.", "Older text."),
+            )
+        )
         expected = (
-            ["zeta", "type", "generated", "sources", "x_custom", "alpha"]
+            ["zeta", "type", "generated", "verified", "sources", "x_custom", "alpha"]
             if existing_stamp
-            else ["zeta", "type", "sources", "x_custom", "alpha", "generated"]
+            else [
+                "zeta",
+                "type",
+                "verified",
+                "sources",
+                "x_custom",
+                "alpha",
+                "generated",
+            ]
         )
         assert list(post.metadata) == expected
         assert post.metadata["generated"] == {"by": "human:writer", "at": _ISO}
         assert list(post.metadata["generated"]) == ["by", "at"]
-        for key in ("zeta", "type", "sources", "x_custom", "alpha"):
+        for key in ("zeta", "type", "verified", "sources", "x_custom", "alpha"):
             assert post.metadata[key] == before.metadata[key]
         assert list(post.metadata["zeta"]) == ["zeta", "alpha"]
         assert list(post.metadata["sources"][0]) == ["resource", "id"]
         assert post.content == before.content
+
+    def test_keeps_unknown_keys_inside_generated(self) -> None:
+        # OKF 0.3 §4.1: a producer "MUST keep the keys that it does not
+        # know", inside ``generated`` too (#2484).
+        text = (
+            "---\ntype: Playbook\ngenerated:\n  x-model: foo\n  by: agent/1.0\n"
+            "  at: '2026-01-01T00:00:00Z'\n  prompt_id: 42\n---\n\nNew text.\n"
+        )
+        out = apply_okf_write_stamp(
+            text,
+            actor="human:bob",
+            now=_NOW,
+            stored=text.replace("New text.", "Old text."),
+        )
+        generated = fm.loads(out).metadata["generated"]
+        assert generated == {
+            "x-model": "foo",
+            "by": "human:bob",
+            "at": _ISO,
+            "prompt_id": 42,
+        }
+        assert list(generated) == ["x-model", "by", "at", "prompt_id"]
+
+    def test_replaces_a_generated_that_is_not_a_mapping(self) -> None:
+        text = "---\ntype: Playbook\ngenerated: yesterday\n---\n\nText.\n"
+        out = apply_okf_write_stamp(text, actor="a/1", now=_NOW)
+        assert fm.loads(out).metadata["generated"] == {"by": "a/1", "at": _ISO}
 
     def test_stamps_generated_on_a_note_without_frontmatter(self) -> None:
         out = apply_okf_write_stamp("# Note\n\nBody.\n", actor="a/1", now=_NOW)
@@ -104,7 +152,10 @@ class TestApplyOkfWriteStamp:
         assert post.metadata["generated"] == {"by": "a/1", "at": _ISO}
         assert "Body." in post.content
 
-    def test_clears_verified_on_content_change(self) -> None:
+    def test_keeps_verified_as_history_on_content_change(self) -> None:
+        # OKF 0.3 §5.3: "Earlier events stay in the file as history." The
+        # stamp moves generated.at; whether an event is current is the
+        # reader's comparison, not the writer's deletion (#2405).
         text = (
             "---\n"
             "verified:\n"
@@ -114,16 +165,51 @@ class TestApplyOkfWriteStamp:
             "---\n"
             "# T\n"
         )
-        out = apply_okf_write_stamp(text, actor="human:x", now=_NOW)
-        meta = fm.loads(out).metadata
-        assert "verified" not in meta
+        stored = text.replace("# T\n", "# Older T\n")
+        out = apply_okf_write_stamp(text, actor="human:x", now=_NOW, stored=stored)
+        # The verified lines are kept byte for byte (#2419), so read them the
+        # way the server does (YAML 1.2: the date stays a string).
+        meta = parse_frontmatter(out).metadata
+        assert meta["verified"] == _KEPT_VERIFIED
         assert meta["generated"] == {"by": "human:x", "at": _ISO}
         # Unrelated fields survive.
         assert meta["title"] == "T"
 
+    def test_verified_comes_from_the_stored_note_not_the_written_text(
+        self,
+    ) -> None:
+        # A write cannot record a review: only okf_verify adds an event.
+        stored = "---\nverified:\n  - by: human:peter\n    at: 2026-01-01\n---\n# T\n"
+        forged = (
+            "---\nverified:\n  - by: human:peter\n    at: 2026-01-01\n"
+            "  - by: human:alice\n    at: '2099-01-01T00:00:00Z'\n---\n# T\n"
+        )
+        out = apply_okf_write_stamp(forged, actor="a/1", now=_NOW, stored=stored)
+        assert fm.loads(out).metadata["verified"] == _KEPT_VERIFIED
+
+    def test_a_write_that_drops_verified_keeps_the_stored_history(self) -> None:
+        stored = "---\nverified:\n  - by: human:peter\n    at: 2026-01-01\n---\n# T\n"
+        out = apply_okf_write_stamp(
+            "# T\n\nNew.\n", actor="a/1", now=_NOW, stored=stored
+        )
+        assert fm.loads(out).metadata["verified"] == _KEPT_VERIFIED
+
+    @pytest.mark.parametrize(
+        "stored",
+        [None, "# T\n", "---\ntitle: [unclosed\n---\n# T\n"],
+        ids=["new-note", "stored-without-verified", "stored-unparseable"],
+    )
+    def test_written_verified_is_dropped_without_stored_history(
+        self, stored: str | None
+    ) -> None:
+        text = (
+            "---\nverified: {by: 'human:alice', at: '2099-01-01T00:00:00Z'}\n---\n# T\n"
+        )
+        out = apply_okf_write_stamp(text, actor="a/1", now=_NOW, stored=stored)
+        assert "verified" not in fm.loads(out).metadata
+
     def test_same_actor_same_instant_re_stamp_is_idempotent(self) -> None:
-        # Once a note carries this exact actor/instant stamp and no verified,
-        # re-stamping is a byte-for-byte no-op — its YAML formatting is frozen.
+        # Once a note carries this exact actor/instant stamp, re-stamping is a byte-for-byte no-op — its YAML formatting is frozen.
         once = apply_okf_write_stamp("# T\n\nBody.\n", actor="t/1", now=_NOW)
         assert apply_okf_write_stamp(once, actor="t/1", now=_NOW) == once
 
@@ -205,7 +291,7 @@ class TestAppendOkfVerification:
         # The pre-existing unquoted YAML date round-trips as a date object; the
         # appended entry carries the ISO string we wrote.
         assert meta["verified"] == [
-            {"by": "human:alice", "at": _dt.date(2026, 1, 1)},
+            {"by": "human:alice", "at": "2026-01-01"},
             {"by": "human:peter", "at": _ISO},
         ]
 
@@ -217,13 +303,21 @@ class TestAppendOkfVerification:
             append_okf_verification(text, subject="peter", now=_NOW)
         ).metadata
         assert meta["verified"] == [
-            {"by": "human:alice", "at": _dt.date(2026, 1, 1)},
+            {"by": "human:alice", "at": "2026-01-01"},
             {"by": "human:peter", "at": _ISO},
         ]
 
-    def test_scalar_verified_is_replaced(self) -> None:
-        # A malformed scalar verified is treated as empty, not crashed on.
+    def test_scalar_verified_is_kept_as_one_item(self) -> None:
+        # OKF 0.3 §11.2 rule 2: a scalar is one item, so it stays in the list.
         text = "---\nverified: nonsense\n---\n# N\n"
+        meta = fm.loads(
+            append_okf_verification(text, subject="peter", now=_NOW)
+        ).metadata
+        assert meta["verified"] == ["nonsense", {"by": "human:peter", "at": _ISO}]
+
+    @pytest.mark.parametrize("value", ["null", "''", "[]"])
+    def test_absent_verified_starts_a_list(self, value: str) -> None:
+        text = f"---\nverified: {value}\n---\n# N\n"
         meta = fm.loads(
             append_okf_verification(text, subject="peter", now=_NOW)
         ).metadata
@@ -242,15 +336,17 @@ class TestActorResolution:
     def test_resolve_human_subject_present(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr("fastmcp_pvl_core.get_subject", lambda: "peter")
-        monkeypatch.setattr("fastmcp_pvl_core.get_claims", lambda: {"sub": "peter"})
+        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: "peter")
+        monkeypatch.setattr(
+            "markdown_vault_mcp._subject.get_claims", lambda: {"sub": "peter"}
+        )
         assert resolve_human_subject() == "peter"
 
     @pytest.mark.parametrize("value", [None, "local"])
     def test_resolve_human_subject_unattributable(
         self, monkeypatch: pytest.MonkeyPatch, value: str | None
     ) -> None:
-        monkeypatch.setattr("fastmcp_pvl_core.get_subject", lambda: value)
+        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: value)
         assert resolve_human_subject() is None
 
 
@@ -269,6 +365,10 @@ def _inactive_detector(tmp_path: Path) -> OkfDetector:
     return OkfDetector(tmp_path, mode="auto")
 
 
+#: The smallest concept: a non-reserved ``.md`` file with a ``type`` (§3.2).
+_CONCEPT = "---\ntype: Note\n---\n# N\n"
+
+
 class TestBuildOkfWriteEnrich:
     def test_returns_none_when_disabled(self, tmp_path: Path) -> None:
         assert (
@@ -283,7 +383,7 @@ class TestBuildOkfWriteEnrich:
             okf_write=True, detector=_active_detector(tmp_path), version="9.9"
         )
         assert enrich is not None
-        meta = fm.loads(enrich("# N\n", "write")).metadata
+        meta = fm.loads(enrich(_CONCEPT, "write", path="n.md")).metadata
         # No request intent bound → default tool actor.
         assert meta["generated"]["by"] == "markdown-vault-mcp/9.9"
 
@@ -292,15 +392,15 @@ class TestBuildOkfWriteEnrich:
             okf_write=True, detector=_active_detector(tmp_path), version="1"
         )
         assert enrich is not None
-        assert enrich("# N\n", "delete") == "# N\n"
-        assert enrich("# N\n", "rename") == "# N\n"
+        assert enrich(_CONCEPT, "delete", path="n.md") == _CONCEPT
+        assert enrich(_CONCEPT, "rename", path="n.md") == _CONCEPT
 
     def test_noop_when_inactive(self, tmp_path: Path) -> None:
         enrich = build_okf_write_enrich(
             okf_write=True, detector=_inactive_detector(tmp_path), version="1"
         )
         assert enrich is not None
-        assert enrich("# N\n", "write") == "# N\n"
+        assert enrich(_CONCEPT, "write", path="n.md") == _CONCEPT
 
     def test_suppress_intent_makes_it_a_noop(self, tmp_path: Path) -> None:
         enrich = build_okf_write_enrich(
@@ -308,7 +408,7 @@ class TestBuildOkfWriteEnrich:
         )
         assert enrich is not None
         with okf_write_suppressed():
-            assert enrich("# N\n", "write") == "# N\n"
+            assert enrich(_CONCEPT, "write", path="n.md") == _CONCEPT
 
     def test_bound_intent_actor_is_used(self, tmp_path: Path) -> None:
         enrich = build_okf_write_enrich(
@@ -316,8 +416,45 @@ class TestBuildOkfWriteEnrich:
         )
         assert enrich is not None
         with okf_write_intent(OkfWriteIntent(actor="human:peter")):
-            meta = fm.loads(enrich("# N\n", "write")).metadata
+            meta = fm.loads(enrich(_CONCEPT, "write", path="n.md")).metadata
         assert meta["generated"]["by"] == "human:peter"
+
+    @pytest.mark.parametrize(
+        ("path", "text"),
+        [
+            ("log.md", "# Log\n\n## 2026-11-28\n* entry\n"),
+            ("sub/index.md", "---\ntype: Note\n---\n# Index\n"),
+            ("index.md", "---\nokf_version: '0.3'\ntype: Note\n---\n# Root\n"),
+            ("notes/readme.md", "# Readme\n"),
+            ("skill/SKILL.md", "---\nname: s\ndescription: d\n---\n# S\n"),
+            ("n.md", "---\ntype: ''\n---\n# N\n"),
+            ("n.md", "---\ntype: '  '\n---\n# N\n"),
+            ("n.md", "---\ntype:\n---\n# N\n"),
+            ("n.md", "---\ntitle: [unclosed\n---\n# N\n"),
+            ("n.txt", _CONCEPT),
+            (".drafts/n.md", _CONCEPT),
+            ("notes/.wip.md", _CONCEPT),
+        ],
+    )
+    def test_a_file_that_is_not_a_concept_lands_as_given(
+        self, tmp_path: Path, path: str, text: str
+    ) -> None:
+        # The stamp is for concepts: a non-reserved .md file whose written
+        # frontmatter has a non-empty type (OKF 0.3 §3.2, #2486).
+        enrich = build_okf_write_enrich(
+            okf_write=True, detector=_active_detector(tmp_path), version="1"
+        )
+        assert enrich is not None
+        assert enrich(text, "write", path=path) == text
+        assert enrich(text, "edit", path=path, stored=text) == text
+
+    def test_a_write_that_gives_a_file_a_type_is_stamped(self, tmp_path: Path) -> None:
+        enrich = build_okf_write_enrich(
+            okf_write=True, detector=_active_detector(tmp_path), version="1"
+        )
+        assert enrich is not None
+        out = enrich(_CONCEPT, "edit", path="readme.md", stored="# Readme\n")
+        assert "generated" in fm.loads(out).metadata
 
 
 class TestIntentContextvar:
@@ -393,6 +530,7 @@ _ROOT_INDEX = '---\nokf_version: "0.2"\ntitle: Root\n---\n# Root\n'
 
 _VERIFIED_NOTE = (
     "---\n"
+    "type: Playbook\n"
     "title: Playbook\n"
     "verified:\n"
     "  - by: human:peter\n"
@@ -427,16 +565,75 @@ def enforced_vault(tmp_path: Path) -> Iterator[Vault]:
         col.close()
 
 
-class TestInvalidationMatrix:
-    def test_body_write_clears_verified_and_stamps(self, enforced_vault: Vault) -> None:
+class TestContentWriteMatrix:
+    def test_body_write_keeps_verified_and_stamps(self, enforced_vault: Vault) -> None:
+        (enforced_vault._source_dir / "note.md").write_text(
+            _VERIFIED_NOTE, encoding="utf-8"
+        )
+        enforced_vault.index.build_index()
+        # The written text drops `verified`; the stored history survives.
+        enforced_vault.writer.write(
+            "note.md", "---\ntype: Playbook\ntitle: Playbook\n---\n# New\n"
+        )
+        wait_for_writer_drain(enforced_vault)
+        meta = _meta(enforced_vault, "note.md")
+        assert meta["verified"] == _KEPT_VERIFIED
+        assert meta["generated"]["by"].startswith("markdown-vault-mcp/")
+        _assert_recent_utc_stamp(meta["generated"]["at"])
+
+    def test_write_cannot_add_a_verification(self, enforced_vault: Vault) -> None:
+        (enforced_vault._source_dir / "note.md").write_text(
+            _VERIFIED_NOTE, encoding="utf-8"
+        )
+        enforced_vault.index.build_index()
+        forged = _VERIFIED_NOTE.replace(
+            "    at: 2026-01-01\n",
+            "    at: 2026-01-01\n  - by: human:alice\n    at: '2099-01-01T00:00:00Z'\n",
+        )
+        enforced_vault.writer.write("note.md", forged)
+        wait_for_writer_drain(enforced_vault)
+        assert _meta(enforced_vault, "note.md")["verified"] == _KEPT_VERIFIED
+
+    def test_new_note_is_written_without_supplied_verified(
+        self, enforced_vault: Vault
+    ) -> None:
         enforced_vault.writer.write("note.md", _VERIFIED_NOTE)
         wait_for_writer_drain(enforced_vault)
         meta = _meta(enforced_vault, "note.md")
         assert "verified" not in meta
         assert meta["generated"]["by"].startswith("markdown-vault-mcp/")
-        _assert_recent_utc_stamp(meta["generated"]["at"])
 
-    def test_body_edit_clears_verified(self, enforced_vault: Vault) -> None:
+    def test_edit_cannot_add_a_verification(self, enforced_vault: Vault) -> None:
+        (enforced_vault._source_dir / "note.md").write_text(
+            _VERIFIED_NOTE, encoding="utf-8"
+        )
+        enforced_vault.index.build_index()
+        enforced_vault.writer.edit(
+            "note.md",
+            old_text="    at: 2026-01-01\n",
+            new_text="    at: 2026-01-01\n  - by: human:alice\n    at: '2099-01-01T00:00:00Z'\n",
+        )
+        wait_for_writer_drain(enforced_vault)
+        assert _meta(enforced_vault, "note.md")["verified"] == _KEPT_VERIFIED
+
+    def test_append_to_a_new_note_drops_supplied_verified(
+        self, enforced_vault: Vault
+    ) -> None:
+        enforced_vault.writer.append("fresh.md", _VERIFIED_NOTE, create_if_missing=True)
+        wait_for_writer_drain(enforced_vault)
+        assert "verified" not in _meta(enforced_vault, "fresh.md")
+
+    def test_write_over_a_non_utf8_note_drops_supplied_verified(
+        self, enforced_vault: Vault
+    ) -> None:
+        # A stored file that is not text has no history to keep; the write
+        # still lands, and the text's own `verified` does not.
+        (enforced_vault._source_dir / "note.md").write_bytes(b"\xff\xfe\x00bad")
+        enforced_vault.writer.write("note.md", _VERIFIED_NOTE)
+        wait_for_writer_drain(enforced_vault)
+        assert "verified" not in _meta(enforced_vault, "note.md")
+
+    def test_body_edit_keeps_verified(self, enforced_vault: Vault) -> None:
         enforced_vault.writer.write("note.md", _VERIFIED_NOTE)
         wait_for_writer_drain(enforced_vault)
         # Re-establish a verified attestation without going through the enricher.
@@ -446,10 +643,11 @@ class TestInvalidationMatrix:
         enforced_vault.writer.edit("note.md", old_text="Body.", new_text="Changed.")
         wait_for_writer_drain(enforced_vault)
         meta = _meta(enforced_vault, "note.md")
-        assert "verified" not in meta
+        assert meta["verified"] == _KEPT_VERIFIED
         assert meta["generated"]["by"].startswith("markdown-vault-mcp/")
+        _assert_recent_utc_stamp(meta["generated"]["at"])
 
-    def test_body_append_clears_verified(self, enforced_vault: Vault) -> None:
+    def test_body_append_keeps_verified(self, enforced_vault: Vault) -> None:
         (enforced_vault._source_dir / "note.md").write_text(
             _VERIFIED_NOTE, encoding="utf-8"
         )
@@ -457,22 +655,24 @@ class TestInvalidationMatrix:
         enforced_vault.writer.append("note.md", "Appended line.\n")
         wait_for_writer_drain(enforced_vault)
         meta = _meta(enforced_vault, "note.md")
-        assert "verified" not in meta
+        assert meta["verified"] == _KEPT_VERIFIED
+        _assert_recent_utc_stamp(meta["generated"]["at"])
         assert meta["generated"]["by"].startswith("markdown-vault-mcp/")
 
-    def test_frontmatter_only_edit_clears_verified(self, enforced_vault: Vault) -> None:
+    def test_frontmatter_only_edit_keeps_verified(self, enforced_vault: Vault) -> None:
         (enforced_vault._source_dir / "note.md").write_text(
             _VERIFIED_NOTE, encoding="utf-8"
         )
         enforced_vault.index.build_index()
-        # Edit a frontmatter line only — still a content change, still invalidates.
+        # Edit a frontmatter line only — still a content write, still restamped.
         enforced_vault.writer.edit(
             "note.md", old_text="title: Playbook", new_text="title: Renamed Playbook"
         )
         wait_for_writer_drain(enforced_vault)
         meta = _meta(enforced_vault, "note.md")
-        assert "verified" not in meta
+        assert meta["verified"] == _KEPT_VERIFIED
         assert meta["title"] == "Renamed Playbook"
+        _assert_recent_utc_stamp(meta["generated"]["at"])
 
     def test_rename_preserves_verified(self, enforced_vault: Vault) -> None:
         (enforced_vault._source_dir / "note.md").write_text(
@@ -482,56 +682,46 @@ class TestInvalidationMatrix:
         enforced_vault.writer.rename("note.md", "renamed.md")
         wait_for_writer_drain(enforced_vault)
         meta = _meta(enforced_vault, "renamed.md")
-        assert meta["verified"] == [{"by": "human:peter", "at": _dt.date(2026, 1, 1)}]
+        assert meta["verified"] == _KEPT_VERIFIED
         # Rename bypasses the enricher: generated is left untouched.
         assert meta["generated"] == {"by": "process:enrich"}
 
 
-class TestUnparseableFrontmatterRefusal:
-    """#1454: the refusal is right; it has to say so in the caller's terms."""
+class TestUnparseableFrontmatterLandsAsGiven:
+    """A block that does not parse makes no concept, so it is not stamped.
+
+    The stamp is for concepts (#2486); #1454's refusal, "nowhere to record
+    the provenance", no longer applies to a file that gets none.
+    """
 
     MALFORMED_JSON = "{\n  not json,\n}\n# body\n"
 
-    def test_write_is_refused_with_the_path_and_the_reason(
+    @pytest.mark.parametrize(
+        "content", [MALFORMED_JSON, "---\ntitle: [unclosed\n---\n# b\n"]
+    )
+    def test_write_lands_byte_for_byte(
+        self, enforced_vault: Vault, content: str
+    ) -> None:
+        enforced_vault.writer.write("bad.md", content)
+        wait_for_writer_drain(enforced_vault)
+        on_disk = (enforced_vault.source_dir / "bad.md").read_text(encoding="utf-8")
+        assert on_disk == content
+
+    def test_edit_of_a_malformed_note_lands_unstamped(
         self, enforced_vault: Vault
     ) -> None:
-        # The stamp cannot be applied to a block that does not parse, so the
-        # write is refused — but it used to surface the parser's own exception,
-        # naming no path and reading like a server fault.
-        # The frontmatter is the caller's own content, so the caller must
-        # change the request (#1608).
-        with pytest.raises(InvalidRequestError, match=r"bad\.md") as excinfo:
-            enforced_vault.writer.write("bad.md", self.MALFORMED_JSON)
-        assert "frontmatter" in str(excinfo.value)
-
-    def test_the_refused_write_leaves_no_file(self, enforced_vault: Vault) -> None:
-        with pytest.raises(ValueError):
-            enforced_vault.writer.write("bad.md", self.MALFORMED_JSON)
-        assert not (enforced_vault.source_dir / "bad.md").exists()
-
-    def test_malformed_yaml_is_refused_the_same_way(
-        self, enforced_vault: Vault
-    ) -> None:
-        # The dialect is not what the refusal is about (#1408).
-        with pytest.raises(InvalidRequestError, match=r"bad\.md"):
-            enforced_vault.writer.write("bad.md", "---\ntitle: [unclosed\n---\n# b\n")
-
-    def test_editing_an_already_malformed_note_names_the_operation(
-        self, enforced_vault: Vault
-    ) -> None:
-        # `edit` matches on raw text, so it reaches the stamp with a block that
-        # never parsed — the refusal has to read for that operation too.
         (enforced_vault.source_dir / "bad.md").write_text(
             self.MALFORMED_JSON, encoding="utf-8"
         )
-        # The stored note's block is at fault here, not the caller's edit, so
-        # this stays a plain ValueError: a server fault by the design (#1608).
-        with pytest.raises(ValueError, match=r"Cannot edit bad\.md") as excinfo:
-            enforced_vault.writer.edit("bad.md", old_text="# body", new_text="# other")
-        assert not isinstance(excinfo.value, InvalidRequestError)
+        enforced_vault.writer.edit("bad.md", old_text="# body", new_text="# other")
+        wait_for_writer_drain(enforced_vault)
+        on_disk = (enforced_vault.source_dir / "bad.md").read_text(encoding="utf-8")
+        assert on_disk == self.MALFORMED_JSON.replace("# body", "# other")
 
-    def test_a_parseable_note_still_stamps(self, enforced_vault: Vault) -> None:
-        enforced_vault.writer.write("ok.md", '{\n"title": "T"\n}\n# T\n')
+    def test_a_parseable_concept_still_stamps(self, enforced_vault: Vault) -> None:
+        enforced_vault.writer.write(
+            "ok.md", '{\n"title": "T", "type": "Note"\n}\n# T\n'
+        )
         wait_for_writer_drain(enforced_vault)
         assert _meta(enforced_vault, "ok.md")["generated"]["by"].startswith(
             "markdown-vault-mcp/"
@@ -617,29 +807,42 @@ def _verified_meta(path: Path) -> Any:
 
 @pytest.mark.usefixtures("enforced_env")
 class TestWriteToolThreadsActor:
-    async def test_write_stamps_tool_actor_and_clears_verified(
+    async def test_write_stamps_tool_actor_and_keeps_verified(
         self, enforced_env: Path
     ) -> None:
         # No auth configured → get_subject() is "local" → tool actor, not human.
+        (enforced_env / "note.md").write_text(_VERIFIED_NOTE, encoding="utf-8")
+        forged = _VERIFIED_NOTE.replace(
+            "    at: 2026-01-01\n",
+            "    at: 2026-01-01\n  - by: human:alice\n    at: '2099-01-01T00:00:00Z'\n",
+        )
+        # A real content change, so the stamp moves (a verified-only change
+        # is a trivial edit that keeps generated, #2418).
+        forged += "\nA new paragraph.\n"
         async with Client(make_server()) as client:
             await wait_for_mcp_writer_drain(client)
+            etag = compute_etag(_VERIFIED_NOTE.encode())
             await client.call_tool(
-                "write", {"path": "note.md", "content": _VERIFIED_NOTE}
+                "write", {"path": "note.md", "content": forged, "if_match": etag}
             )
             await wait_for_mcp_writer_drain(client)
         meta = fm.loads((enforced_env / "note.md").read_text(encoding="utf-8")).metadata
-        assert "verified" not in meta
+        assert meta["verified"] == _KEPT_VERIFIED
         assert meta["generated"]["by"].startswith("markdown-vault-mcp/")
+        _assert_recent_utc_stamp(meta["generated"]["at"])
 
     async def test_write_stamps_human_actor_when_authed(
         self, enforced_env: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr("fastmcp_pvl_core.get_subject", lambda: "peter")
-        monkeypatch.setattr("fastmcp_pvl_core.get_claims", lambda: {"sub": "peter"})
+        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: "peter")
+        monkeypatch.setattr(
+            "markdown_vault_mcp._subject.get_claims", lambda: {"sub": "peter"}
+        )
         async with Client(make_server()) as client:
             await wait_for_mcp_writer_drain(client)
             await client.call_tool(
-                "write", {"path": "note.md", "content": "# N\n\nBody.\n"}
+                "write",
+                {"path": "note.md", "content": "---\ntype: Note\n---\n# N\n"},
             )
             await wait_for_mcp_writer_drain(client)
         meta = fm.loads((enforced_env / "note.md").read_text(encoding="utf-8")).metadata
@@ -663,33 +866,25 @@ class TestWriteToolThreadsActor:
         meta = fm.loads(
             (enforced_env / "guides" / "plain.md").read_text(encoding="utf-8")
         ).metadata
+        # Read back with plain python-frontmatter (YAML 1.1), so the date is
+        # a ``date`` here; the server itself reads it as the string (#2415).
         assert meta["verified"] == [{"by": "human:peter", "at": _dt.date(2026, 1, 1)}]
         assert "generated" not in meta
 
 
 @pytest.mark.usefixtures("enforced_env")
-class TestUnparseableFrontmatterRefusalTool:
-    """The refusal as an MCP client reads it (#1454)."""
+class TestUnparseableFrontmatterTool:
+    """An MCP write of a block that does not parse lands as given (#2486)."""
 
-    async def test_unparseable_frontmatter_is_refused_in_the_client_s_terms(
+    async def test_unparseable_frontmatter_lands_unstamped(
         self, enforced_env: Path
     ) -> None:
-        """The client is told what it did wrong, not what the parser hit.
-
-        The enricher's own exception reached the client as
-        ``Expecting property name enclosed in double quotes`` — no path, no
-        cause, and logged server-side as an unexpected tool failure (#1454).
-        """
+        content = "{\n  not json,\n}\n# b\n"
         async with Client(make_server()) as client:
             await wait_for_mcp_writer_drain(client)
-            with pytest.raises(ToolError) as excinfo:
-                await client.call_tool(
-                    "write", {"path": "bad.md", "content": "{\n  not json,\n}\n# b\n"}
-                )
-        message = str(excinfo.value)
-        assert "bad.md" in message
-        assert "frontmatter" in message
-        assert not (enforced_env / "bad.md").exists()
+            await client.call_tool("write", {"path": "bad.md", "content": content})
+            await wait_for_mcp_writer_drain(client)
+        assert (enforced_env / "bad.md").read_text(encoding="utf-8") == content
 
 
 @pytest.mark.usefixtures("enforced_env")
@@ -699,12 +894,14 @@ class TestFetchThreadsActor:
     ) -> None:
         from unittest.mock import AsyncMock
 
-        from fastmcp_pvl_core import FetchResult
+        from markdown_vault_mcp._fetch import FetchResult
 
         # fetch writes .md notes through DocumentManager.write, so the enricher
         # fires; the provenance actor must be the authenticated caller (#964).
-        monkeypatch.setattr("fastmcp_pvl_core.get_subject", lambda: "peter")
-        monkeypatch.setattr("fastmcp_pvl_core.get_claims", lambda: {"sub": "peter"})
+        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: "peter")
+        monkeypatch.setattr(
+            "markdown_vault_mcp._subject.get_claims", lambda: {"sub": "peter"}
+        )
         # The download is incidental here — only the actor threading on the
         # write path is under test — so fetch_url (a black-box library
         # boundary, #1028) is stubbed with a canned result.
@@ -712,7 +909,7 @@ class TestFetchThreadsActor:
             "markdown_vault_mcp._tools.writer.fetch_url",
             AsyncMock(
                 return_value=FetchResult(
-                    body=b"# Fetched\n\nBody.\n",
+                    body=b"---\ntype: Report\n---\n# Fetched\n\nBody.\n",
                     content_type="text/plain",
                     final_url="https://example.com/report.md",
                 )
@@ -744,8 +941,10 @@ class TestOkfVerifyTrustAuth:
     async def test_appends_verification_when_authed(
         self, trust_auth_env: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr("fastmcp_pvl_core.get_subject", lambda: "peter")
-        monkeypatch.setattr("fastmcp_pvl_core.get_claims", lambda: {"sub": "peter"})
+        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: "peter")
+        monkeypatch.setattr(
+            "markdown_vault_mcp._subject.get_claims", lambda: {"sub": "peter"}
+        )
         async with Client(make_server()) as client:
             await wait_for_mcp_writer_drain(client)
             result = await client.call_tool(
@@ -755,8 +954,8 @@ class TestOkfVerifyTrustAuth:
         payload = _parse_tool_data(result)
         assert payload["verifier"] == "human:peter"
         assert payload["verified_count"] == 1
-        # The append survives — okf_verify suppresses the enricher so its own
-        # write does not clear the verification it just added.
+        # okf_verify suppresses the enricher: verifying is not generating
+        # (OKF 0.3 §5.2), so its own write leaves `generated` alone.
         meta = fm.loads(
             (trust_auth_env / "guides" / "playbook.md").read_text(encoding="utf-8")
         ).metadata
@@ -764,9 +963,32 @@ class TestOkfVerifyTrustAuth:
         assert entry["by"] == "human:peter"
         _assert_recent_utc_stamp(entry["at"])
 
+    @pytest.mark.usefixtures("trust_auth_env")
+    @pytest.mark.parametrize("subject", ["user:alice", "urn:uuid:123", "team/alice"])
+    async def test_written_subject_remains_recorded_on_read(
+        self, monkeypatch: pytest.MonkeyPatch, subject: str
+    ) -> None:
+        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: subject)
+        monkeypatch.setattr(
+            "markdown_vault_mcp._subject.get_claims", lambda: {"sub": subject}
+        )
+        async with Client(make_server()) as client:
+            await wait_for_mcp_writer_drain(client)
+            await client.call_tool("okf_verify", {"path": "guides/playbook.md"})
+            await wait_for_mcp_writer_drain(client)
+            result = await client.call_tool("read", {"path": "guides/playbook.md"})
+        annotation = _parse_tool_data(result)["okf"]
+        assert annotation["trust_tier"] == "human-reviewed"
+        assert annotation["review"]["state"] == "recorded"
+        assert annotation["review"]["recorded_entries"] == 1
+        assert annotation["review"]["malformed_entries"] == 0
+        assert annotation["recorded"]["verified"][0]["by"] == f"human:{subject}"
+
     async def test_missing_note_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr("fastmcp_pvl_core.get_subject", lambda: "peter")
-        monkeypatch.setattr("fastmcp_pvl_core.get_claims", lambda: {"sub": "peter"})
+        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: "peter")
+        monkeypatch.setattr(
+            "markdown_vault_mcp._subject.get_claims", lambda: {"sub": "peter"}
+        )
         async with Client(make_server()) as client:
             await wait_for_mcp_writer_drain(client)
             with pytest.raises(ToolError, match="Document not found"):
@@ -779,8 +1001,10 @@ class TestOkfVerifyTrustAuth:
         # concurrent write landing in that window by mutating the file from
         # inside the transform (which runs after the read); the etag no longer
         # matches, so the write is refused rather than clobbering the change.
-        monkeypatch.setattr("fastmcp_pvl_core.get_subject", lambda: "peter")
-        monkeypatch.setattr("fastmcp_pvl_core.get_claims", lambda: {"sub": "peter"})
+        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: "peter")
+        monkeypatch.setattr(
+            "markdown_vault_mcp._subject.get_claims", lambda: {"sub": "peter"}
+        )
         import markdown_vault_mcp._tools.writer as writer_mod
 
         real_append = writer_mod.append_okf_verification
@@ -802,8 +1026,10 @@ class TestOkfVerifyTrustAuth:
     ) -> None:
         # verified_count is the list length after the append; a bare-mapping
         # verified is one entry, not zero (#1357).
-        monkeypatch.setattr("fastmcp_pvl_core.get_subject", lambda: "peter")
-        monkeypatch.setattr("fastmcp_pvl_core.get_claims", lambda: {"sub": "peter"})
+        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: "peter")
+        monkeypatch.setattr(
+            "markdown_vault_mcp._subject.get_claims", lambda: {"sub": "peter"}
+        )
         (trust_auth_env / "guides" / "playbook.md").write_text(
             "---\nverified:\n  by: human:alice\n  at: 2026-01-01\n---\n# P\n",
             encoding="utf-8",
@@ -837,8 +1063,10 @@ class TestOkfVerifyElicit:
     ) -> None:
         # An affirmative elicitation reply attributes to the authenticated
         # subject and records the verification.
-        monkeypatch.setattr("fastmcp_pvl_core.get_subject", lambda: "peter")
-        monkeypatch.setattr("fastmcp_pvl_core.get_claims", lambda: {"sub": "peter"})
+        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: "peter")
+        monkeypatch.setattr(
+            "markdown_vault_mcp._subject.get_claims", lambda: {"sub": "peter"}
+        )
         async with Client(make_server(), elicitation_handler=_accept_review) as client:
             await wait_for_mcp_writer_drain(client)
             result = await client.call_tool(
@@ -866,8 +1094,10 @@ class TestOkfVerifyElicit:
     async def test_declined_elicitation_writes_nothing(
         self, enforced_env: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr("fastmcp_pvl_core.get_subject", lambda: "peter")
-        monkeypatch.setattr("fastmcp_pvl_core.get_claims", lambda: {"sub": "peter"})
+        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: "peter")
+        monkeypatch.setattr(
+            "markdown_vault_mcp._subject.get_claims", lambda: {"sub": "peter"}
+        )
         async with Client(make_server(), elicitation_handler=_decline_review) as client:
             await wait_for_mcp_writer_drain(client)
             with pytest.raises(ToolError, match="not confirmed"):
@@ -879,8 +1109,10 @@ class TestOkfVerifyElicit:
         self, enforced_env: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Accepting the form but answering 'no' is not an affirmation.
-        monkeypatch.setattr("fastmcp_pvl_core.get_subject", lambda: "peter")
-        monkeypatch.setattr("fastmcp_pvl_core.get_claims", lambda: {"sub": "peter"})
+        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: "peter")
+        monkeypatch.setattr(
+            "markdown_vault_mcp._subject.get_claims", lambda: {"sub": "peter"}
+        )
         async with Client(
             make_server(), elicitation_handler=_accept_negative
         ) as client:
@@ -895,8 +1127,10 @@ class TestOkfVerifyElicit:
     ) -> None:
         # On the modern protocol the client drives the returned input request;
         # with no handler it refuses before issuing a continuation call.
-        monkeypatch.setattr("fastmcp_pvl_core.get_subject", lambda: "peter")
-        monkeypatch.setattr("fastmcp_pvl_core.get_claims", lambda: {"sub": "peter"})
+        monkeypatch.setattr("markdown_vault_mcp._subject.get_subject", lambda: "peter")
+        monkeypatch.setattr(
+            "markdown_vault_mcp._subject.get_claims", lambda: {"sub": "peter"}
+        )
         async with Client(make_server()) as client:
             await wait_for_mcp_writer_drain(client)
             with pytest.raises(MCPError, match="Elicitation not supported"):
@@ -929,9 +1163,11 @@ async def service_token(
     request: pytest.FixtureRequest, enforced_env: Path
 ) -> AsyncIterator[None]:
     """Bind a real static verifier result, including mapped subject labels."""
-    from fastmcp_pvl_core import ServerConfig, build_bearer_auth
     from mcp.server.auth.middleware.auth_context import auth_context_var
     from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+
+    from markdown_vault_mcp._auth import build_bearer_auth
+    from markdown_vault_mcp.config_sections.server import ServerConfig
 
     tokens_file = enforced_env.parent / "tokens.toml"
     tokens_file.write_text(
@@ -958,7 +1194,8 @@ class TestServiceTokenOkf:
     async def test_write_uses_tool_provenance(self, enforced_env: Path) -> None:
         async with Client(make_server()) as client:
             await client.call_tool(
-                "write", {"path": "service.md", "content": "# Service\n"}
+                "write",
+                {"path": "service.md", "content": "---\ntype: Note\n---\n# S\n"},
             )
             await wait_for_mcp_writer_drain(client)
         meta = fm.loads(

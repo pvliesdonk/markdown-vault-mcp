@@ -9,18 +9,8 @@ construction, the
 chunk-cap heuristic, and the ``from_env`` field validators — lives here instead
 (#900, epic #898).
 
-Imports only fastmcp_pvl_core, stdlib, and sibling domain modules (never
-``config`` at runtime) so ``config.py`` can import these without a cycle.
-
-Module-scope imports here are also bound by the config import floor: every
-module reachable from ``ProjectConfig`` at import time must resolve with only
-``fastmcp-pvl-core`` and PyYAML installed, because the template's
-``scripts/gen_config_surface.py`` imports ``ProjectConfig`` under
-``uv run --no-project`` with exactly those two, before any project
-virtualenv exists (#1259). Anything reaching a further third-party package —
-``markdown_vault_mcp.git`` reaches ``python-frontmatter``, for one — belongs
-in ``TYPE_CHECKING`` plus a function-local import at the use site.
-``tests/test_config_import_floor.py`` enforces this.
+Imports only stdlib and sibling domain modules (never ``config`` at
+runtime) so ``config.py`` can import these without a cycle.
 """
 
 from __future__ import annotations
@@ -30,13 +20,15 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from fastmcp_pvl_core import parse_bool as _parse_bool
-
+from markdown_vault_mcp._env import parse_bool as _parse_bool
 from markdown_vault_mcp._identity import (
     configure_identity_claims,
     configure_service_subjects,
 )
-from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
+from markdown_vault_mcp.config_sections.vault_settings import (
+    DEFAULT_CONVENTIONS_FILE,
+    VaultSettings,
+)
 from markdown_vault_mcp.exceptions import ConfigurationError
 from markdown_vault_mcp.utils.fs import is_directory
 
@@ -577,7 +569,7 @@ def resolve_searchable_fields(
 def resolve_conventions_file(raw: str | None) -> str | None:
     """Resolve the ``CONVENTIONS_FILE`` env value.
 
-    Unset/empty defaults to ``_conventions.md``; the sentinel ``none``
+    Unset/empty defaults to ``.conventions.md``; the sentinel ``none``
     disables folder conventions entirely.
 
     Args:
@@ -588,7 +580,7 @@ def resolve_conventions_file(raw: str | None) -> str | None:
     """
     cleaned = (raw or "").strip()
     if not cleaned:
-        return "_conventions.md"
+        return DEFAULT_CONVENTIONS_FILE
     if cleaned.lower() == "none":
         return None
     return cleaned

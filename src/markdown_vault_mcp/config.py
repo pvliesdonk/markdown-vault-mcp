@@ -1,6 +1,6 @@
 """Configuration for Markdown Vault MCP.
 
-Composes :class:`fastmcp_pvl_core.ServerConfig` via the domain
+Composes :class:`~markdown_vault_mcp.config_sections.ServerConfig` via the domain
 :class:`ProjectConfig` dataclass — never inherits.
 
 Add domain-specific fields between the CONFIG-FIELDS sentinels, populate
@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fastmcp_pvl_core import (
+from markdown_vault_mcp.exceptions import (
     # For CONFIG-VALIDATE, which raises it.  The redundant alias marks an
     # explicit re-export, so ruff accepts the import whether or not a check
     # uses it; a `noqa: F401` would become an unused directive (RUF100) the
@@ -29,25 +29,21 @@ from fastmcp_pvl_core import (
 # (keeps the import above in its own statement, so adding a name to the one
 #  below never makes ruff re-sort the two — that fix would be outside the
 #  sentinels.)
-from fastmcp_pvl_core import (
-    JobsConfig,
-    ServerConfig,
-    TransferConfig,
-    # Used by `_default_server_name` below, and re-exported so CONFIG-FROM-ENV
-    # additions don't need a new import.  No `noqa: F401` — that factory makes
-    # the import genuinely used, and a redundant directive fails RUF100.
-    env,
-)
-
+# Used by `_default_server_name` below, and re-exported so CONFIG-FROM-ENV
+# additions don't need a new import.  No `noqa: F401` — that factory makes
+# the import genuinely used, and a redundant directive fails RUF100.
+from markdown_vault_mcp._env import env
 from markdown_vault_mcp._write_tools import write_tools_phrase
 from markdown_vault_mcp.config_sections import (
     ContentConfig,
     EmbeddingsConfig,
     GitConfig,
     IndexingConfig,
+    JobsConfig,
     SearchConfig,
     SummarizeConfig,
     SyncConfig,
+    TransferConfig,
 )
 from markdown_vault_mcp.config_sections._assembly import (
     DEFAULT_SOURCE_DIR,
@@ -74,7 +70,9 @@ from markdown_vault_mcp.config_sections._helpers import (
     parse_opt_int,
     parse_weight_map,
 )
+from markdown_vault_mcp.config_sections.embeddings import read_embed_context
 from markdown_vault_mcp.config_sections.indexing import store_default_search
+from markdown_vault_mcp.config_sections.server import ServerConfig
 
 _ENV_PREFIX = "MARKDOWN_VAULT_MCP"
 
@@ -372,10 +370,12 @@ class ProjectConfig:
         metadata={
             "help": (
                 "Comma-separated frontmatter fields whose text values become "
-                "keyword-searchable and enrich first-chunk embeddings. "
-                "Inherits INDEXED_FIELDS when unset; the sentinel none means "
-                "filterable but not searchable. Changing it cold-rebuilds the "
-                "index and re-embeds once on next startup."
+                "keyword-searchable; under EMBED_INPUT=context+fields they "
+                "also enrich first-chunk embeddings. Inherits INDEXED_FIELDS "
+                "when unset; the sentinel none means filterable but not "
+                "searchable. Changing it cold-rebuilds the index once on next "
+                "startup, and re-embeds once when the values reach the "
+                "embedding provider."
             ),
             "tags": ("indexing",),
             "wizard": {"group": "Indexing"},
@@ -405,12 +405,14 @@ class ProjectConfig:
         },
     )
     conventions_file: str | None = field(
-        default="_conventions.md",
+        default=".conventions.md",
         metadata={
             "help": (
                 "Filename of the per-folder conventions files surfaced to "
                 "clients at write time (bare .md filename without glob "
-                "characters). Set to none to disable folder conventions."
+                "characters). A folder without the default .conventions.md "
+                "falls back to the deprecated _conventions.md and logs a "
+                "warning. Set to none to disable folder conventions."
             ),
             "tags": ("content",),
             "wizard": {"group": "Content"},
@@ -437,8 +439,10 @@ class ProjectConfig:
             "help": (
                 "OKF (Open Knowledge Format) enforced write layer. When true on "
                 "an OKF-active vault, the server stamps generated provenance on "
-                "each write and clears any verified attestation when a note's "
-                "content changes. It also keeps each written folder's log.md and "
+                "each write of a concept (a .md file other than index.md and "
+                "log.md with a non-empty type) and keeps any recorded verified "
+                "events as history. "
+                "It also keeps each written folder's log.md and "
                 "index.md current, and exposes the okf_verify tool. Requires "
                 "OKF_MODE to be auto or on (a true value with OKF_MODE=off is a "
                 "config error). Off by default."
@@ -622,7 +626,8 @@ class ProjectConfig:
             "help": (
                 "Folder-prefix score multipliers (`prefix:weight` pairs, "
                 "comma-separated, weights > 0) applied to all search modes; the deepest "
-                "matching prefix wins (sessions:0.5 demotes sessions/**)."
+                "matching prefix wins (sessions:0.5 demotes sessions/**). Repeated keys "
+                "that normalize to the same prefix must have equal weights."
             ),
             "tags": ("search",),
             "wizard": {"group": "Search tuning"},
@@ -634,7 +639,8 @@ class ProjectConfig:
             "help": (
                 "Per-column BM25 weights (`column:weight` pairs, comma-separated, "
                 "weights >= 0) for keyword ranking. Columns: path, title, folder, "
-                "heading, content, summary."
+                "heading, content, summary. Rejected when all six columns resolve to 0 "
+                "(omitted columns weigh 1). Repeated keys must have equal weights."
             ),
             "tags": ("search",),
             "wizard": {"group": "Search tuning"},
@@ -728,16 +734,37 @@ class ProjectConfig:
             "wizard": {"group": "Embeddings"},
         },
     )
-    embed_context: bool = field(
-        default=False,
+    embed_input: str | None = field(
+        default=None,
         metadata={
             "help": (
-                "Enrich embedding input with the note title, chunk heading, "
-                "and (first chunk) searchable-field values. Flipping it "
-                "re-embeds the whole vault once on next startup."
+                "What each chunk sends to the embedding provider. body sends "
+                "the chunk text only. context adds the note title and chunk "
+                "heading. context+fields adds the SEARCHABLE_FIELDS values to "
+                "each note's first chunk as well. Keyword search and "
+                "filters are the same under all three. Unset derives it from "
+                "the deprecated EMBED_CONTEXT and from SEARCHABLE_FIELDS: "
+                "context+fields when EMBED_CONTEXT is true or any searchable "
+                "field is set, else body. Changing what reaches the provider "
+                "re-embeds the vault once on next startup."
             ),
             "tags": ("embeddings",),
             "wizard": {"group": "Embeddings"},
+        },
+    )
+    embed_context: bool | None = field(
+        default=None,
+        metadata={
+            "help": (
+                "Deprecated in favour of EMBED_INPUT, which takes precedence "
+                "when both are set. Alone, true is the same as "
+                "EMBED_INPUT=context+fields and false is the same as leaving "
+                "it unset. Beside EMBED_INPUT, true asserts that the title and "
+                "heading reach the provider, so EMBED_INPUT=body fails at "
+                "startup. Setting it logs a deprecation warning."
+            ),
+            "tags": ("embeddings",),
+            "wizard": {"control": "none", "group": "Embeddings"},
         },
     )
     embed_timeout_s: float = field(
@@ -1077,23 +1104,23 @@ class ProjectConfig:
     )
     # The soft deadline before a still-running summarize call is promoted to
     # a background job is no longer a summarize-specific knob: it is owned by
-    # the pvl-core jobs subsystem (JOBS_SOFT_DEADLINE_S and friends, #1033).
-    # The transfer subsystem's operator knobs are owned by
-    # ``fastmcp_pvl_core.TransferConfig`` (link TTL default/max, post-success
-    # grace window, crashed-handler lease, per-upload cap). Compose it as a
-    # single field — the config-surface generator discovers its env vars by
-    # AST-walking ``TransferConfig.from_env`` and documents them from core's own
-    # field metadata (help/tags/wizard), so no flat mirror field is needed.
+    # the jobs section (JOBS_SOFT_DEADLINE_S and friends, #1033).
+    # The transfer settings (link TTL default/max, post-success grace window,
+    # crashed-handler lease, per-upload cap) are ``config_sections.TransferConfig``
+    # (#2321). Compose it as a single field: the config-surface generator
+    # discovers its env vars by AST-walking ``TransferConfig.from_env`` and
+    # documents them from its field metadata (help/tags/wizard), so no flat
+    # mirror field is needed.
     transfer: TransferConfig = field(
         default_factory=TransferConfig,
         metadata={"tags": ("transfer",)},
     )
 
-    # The jobs subsystem's operator knobs (soft deadline before a slow tool
-    # call is promoted to a pollable background job, job-record TTL,
-    # per-subject cap) are owned by ``fastmcp_pvl_core.JobsConfig`` (#1033).
-    # Composed the same way as ``transfer`` above so the config-surface
-    # generator discovers the ``JOBS_*`` env vars from core's field metadata.
+    # The jobs settings (soft deadline before a slow tool call is promoted to
+    # a pollable background job, job-record TTL, per-subject cap) are
+    # ``config_sections.JobsConfig`` (#1033, #2308). Composed the same way as
+    # ``transfer`` above, so the config-surface generator discovers the
+    # ``JOBS_*`` env vars from that class's field metadata.
     jobs: JobsConfig = field(
         default_factory=JobsConfig,
         metadata={"tags": ("jobs",)},
@@ -1158,7 +1185,8 @@ class ProjectConfig:
             voyage_model=self.voyage_model,
             fastembed_model=self.fastembed_model,
             fastembed_cache_dir=self.fastembed_cache_dir,
-            embed_context=self.embed_context,
+            embed_context=bool(self.embed_context),
+            embed_input=self.embed_input,
             embed_timeout_s=self.embed_timeout_s,
             embedding_batch_size=self.embedding_batch_size,
         )
@@ -1357,8 +1385,8 @@ class ProjectConfig:
         _ = self.summarize
         _ = self.sync
         _ = self.content
-        # ``transfer`` and ``jobs`` are composed pvl-core section fields
-        # (not section-view properties); each validates its own bounds in its
+        # ``transfer`` and ``jobs`` are composed section fields (not
+        # section-view properties); each validates its own bounds in its
         # ``__post_init__`` at construction time (default_factory and from_env
         # alike), so neither needs re-construction here.
         self._check_embedding_store()
@@ -1479,7 +1507,8 @@ class ProjectConfig:
             fastembed_model=env(_ENV_PREFIX, "FASTEMBED_MODEL")
             or "BAAI/bge-small-en-v1.5",
             fastembed_cache_dir=env(_ENV_PREFIX, "FASTEMBED_CACHE_DIR") or None,
-            embed_context=to_bool(env(_ENV_PREFIX, "EMBED_CONTEXT"), default=False),
+            embed_input=(env(_ENV_PREFIX, "EMBED_INPUT") or "").strip().lower() or None,
+            embed_context=read_embed_context(env(_ENV_PREFIX, "EMBED_CONTEXT")),
             embed_timeout_s=env_float(_ENV_PREFIX, "EMBED_TIMEOUT_S", 30.0),
             embedding_batch_size=env_int(_ENV_PREFIX, "EMBEDDING_BATCH_SIZE", 4),
             git_token=(_git_token := env(_ENV_PREFIX, "GIT_TOKEN") or None),

@@ -1,5 +1,5 @@
 ---
-okf_version: "0.2"
+okf_version: "0.3"
 ---
 
 # External behavior references
@@ -8,6 +8,7 @@ These pages record external behavior, with source markers and review dates.
 Read the relevant page before relying on its claims; research it again when
 its `stale_after` date passes. Project decisions belong in `docs/design/`.
 
+- [Windows CRT byte-range locks](windows-byte-locking.md) — offsets, nonblocking errors, release after a crash and binary mode for the writer lock.
 - [Docker Hub PostgreSQL range tags](docker-hub-range-tags.md) — tag shapes and pagination for the scheduled image check.
 - [Watchdog event filtering](watchdog-event-filtering.md) — mutation-only
   subscriptions, Linux native masks and the FSEvents 4.0.2 API floor. Read
@@ -22,9 +23,17 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
 - [Linux ownership of disposable PostgreSQL test containers](test-postgres-container-ownership.md) —
   initial namespace identity, process liveness and static ownership labels used
   by the PostgreSQL fixture to recover after SIGKILL (#1952).
+- [UTF-8 byte order mark before a frontmatter block](bom-before-frontmatter.md) —
+  whether a leading BOM is content or an encoding signature under OKF 0.3
+  §4, per the spec, OKF's own tooling, Unicode, RFC 3629, YAML and
+  CommonMark. Read before changing how a frontmatter block is detected.
 - [Python frontmatter serialization and mapping order](python-frontmatter-pyyaml.md) —
   pinned serializer keyword forwarding, recursive mapping order and formatting
   boundaries used by the document writer and OKF transforms.
+- [Bounding a regular expression with a child process](regex-replacement-worker.md) —
+  why `re` has no timeout, what `subprocess.run` does at one, and what
+  `python -I` keeps off `sys.path`. Read before changing the regex worker of
+  the text replacement across notes.
 - [GitHub and git behaviour behind integration branches](github-integration-branches.md) —
   up-to-date requirements, merge queue, workflow branch filters, closing
   keywords, retargeting, merge methods, knope's commit walk and git's
@@ -34,6 +43,10 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
 - [GitHub repository security settings](github-repository-security-settings.md) —
   private vulnerability reporting, Dependabot alerts, push protection and the
   security policy file, as `bootstrap.yml` and `SECURITY.md` rely on them.
+- [Claude as an MCP client](claude-mcp-client.md) — what Claude and Claude
+  Code expect of a server that returns tasks, elicits input, serves skills or
+  transfers files: negotiation, retention, polling, limits and where each
+  works. Read before changing `_tasks.py` or the `okf_verify` elicitation.
 - [MCP model-facing text](mcp-model-facing-text.md) — who reads each
   description field, how clients cut and index it, how FastMCP builds it from
   a docstring, and what the vendors say it should carry; the evidence behind
@@ -111,6 +124,21 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   pathspec magic, `add`/`check-ignore`, `commit --only` and identity, ancestry
   and fast-forward, rebase state on disk and conflict markers. Read before
   `git/strategy.py`, `git/conflict.py`, or the pathspec part of `git/_run.py`.
+- [Open Knowledge Format v0.3](okf-v0.3.md) — the current spec (moved to
+  `open-knowledge-format/open-knowledge-format`): date-only timestamps at
+  00:00 UTC, trust from current verification events only, any actor scheme,
+  typeless files as non-concepts, root `index.md` metadata; the 0.2 → 0.3
+  changes and the table of server departures (#2403). Read before `okf.py`,
+  `_okf_write.py`, `_okf_convention.py`, `okf_bundle.py` or link resolution.
+- [YAML 1.2 core schema](yaml-1-2-core-schema.md) — how YAML 1.2.2 resolves
+  plain scalars, how PyYAML's YAML 1.1 resolution differs, and why writes
+  must quote for both. Read before changing `_yaml12.py`, frontmatter
+  parsing or any `frontmatter.dumps` call.
+- [RFC 3339 timestamps](rfc3339-timestamps.md) — the `date-time` and
+  `full-date` grammar OKF timestamps follow, the `Z` / `-00:00` meaning as
+  RFC 9557 updated it, the open erratum on a space separator, and where
+  PyYAML and `fromisoformat` depart. Read before changing timestamp parsing
+  in `okf.py` or `scripts/check_references.py`.
 - [Open Knowledge Format v0.2](okf-v0.2.md) — frontmatter families, trust
   tiers, `stale_after` in both texts of v0.2 (date in July, instant with offset
   since 2026-08-21), reserved files, links, conformance; the timestamp

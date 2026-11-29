@@ -1,10 +1,12 @@
 """OKF (Open Knowledge Format) support: detection and read-side annotations.
 
-OKF (`GoogleCloudPlatform/knowledge-catalog`, ``okf/SPEC.md``) is a bundle
-convention over markdown-with-frontmatter. What the spec says — in both texts
-of "Version 0.2", since it was amended in place on 2026-08-21 — is recorded
-with sources and dates in ``docs/design/reference/okf-v0.2.md``; read it
-before changing a rule here. This module implements phase 1 of
+OKF (``open-knowledge-format/open-knowledge-format``, ``SPEC.md``) is a bundle
+convention over markdown-with-frontmatter. What the current spec, v0.3, says
+is recorded with sources and dates in ``docs/design/reference/okf-v0.3.md``,
+together with every place this server departs from it; read it before
+changing a rule here. The server follows one OKF version only, so the
+deprecated ``okf-v0.2.md`` explains the shipped 0.2-era rules, not a target.
+This module implements phase 1 of
 `docs/design/okf.md`: the vault-side detection probe (``okf_version`` declared
 in the bundle-root ``index.md``) and the pure derivation of per-note read
 annotations (``type`` / ``status`` / staleness / trust tier).
@@ -25,8 +27,11 @@ Write serialization: ``docs/design/reference/python-frontmatter-pyyaml.md``.
 from __future__ import annotations
 
 import datetime as _dt
+import json
 import logging
+import posixpath
 import re
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
@@ -38,24 +43,37 @@ from typing import TYPE_CHECKING, Any
 import frontmatter as fm
 import yaml
 
+from markdown_vault_mcp._frontmatter_splice import REMOVE, splice_keys
+from markdown_vault_mcp._trivial_edit import is_trivial_edit
+from markdown_vault_mcp._yaml12 import YAML12_HANDLER
 from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.scanner import parse_frontmatter
+from markdown_vault_mcp.scanner import (
+    frontmatter_handler,
+    parse_frontmatter,
+    strip_frontmatter_block,
+)
 from markdown_vault_mcp.utils.fs import is_directory
-from markdown_vault_mcp.utils.links import build_plain_destination, escape_link_text
+from markdown_vault_mcp.utils.links import (
+    build_plain_destination,
+    decode_link_target,
+    escape_link_text,
+)
 from markdown_vault_mcp.utils.text import read_text_utf8
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
     from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# --- OKF v0.2 field-mapping table (data, not code) --------------------------
+# --- OKF field-mapping table (data, not code) -------------------------------
 
-#: Spec revisions this implementation knows; anything else logs a warning
-#: and is still treated as detected (permissive-consumer behavior extends
-#: to the marker itself).
-KNOWN_OKF_VERSIONS: tuple[str, ...] = ("0.1", "0.2")
+#: Declared versions that log no warning: 0.3, the one version every bundle
+#: is read as (#2422), plus the earlier versions the 0.3 text names and says
+#: how to read (§12.1, §13). A declared value only turns detection on; it
+#: selects no rules, so a ``0.2`` bundle is read by 0.3's rules. Anything
+#: else logs ``okf_unknown_version`` and is still treated as detected (§12:
+#: best-effort, never refused).
+KNOWN_OKF_VERSIONS: tuple[str, ...] = ("0.1", "0.2", "0.3")
 
 #: Scalar frontmatter keys promoted into ``document_tags`` when detection
 #: is on (feeds the phase-2 filters; harmless to index ahead of them).
@@ -77,6 +95,26 @@ _HUMAN_ACTOR_PREFIX = "human:"
 #: phase 1 — staged for the conformance audit (#962: reserved files are
 #: exempt from the ``type`` rule) and ranking downweights (#965).
 OKF_RESERVED_FILENAMES: tuple[str, ...] = ("index.md", "log.md")
+
+
+def is_bundle_member_path(path: str) -> bool:
+    """Whether a vault-relative path can be a member of an OKF bundle.
+
+    OKF 0.3 §3.2 rule 4: "Files and directories whose names start with
+    ``.`` are not part of the bundle." Such a file may sit in the vault,
+    the server's workspace, as ``.git/`` does in a git-distributed bundle,
+    but it is never a member of the bundle the server presents (#2451): no
+    audit, export, generated listing or stamp treats it as one. This
+    lexical check reads the path only; whether a member is a concept is
+    :func:`is_written_concept`'s question.
+
+    Args:
+        path: A vault-relative POSIX path.
+
+    Returns:
+        Whether no component of *path* starts with ``.``.
+    """
+    return not any(part.startswith(".") for part in PurePosixPath(path).parts)
 
 
 def is_okf_reserved_file(path: str) -> bool:
@@ -207,7 +245,7 @@ class OkfDetector:
 
         Returns:
             The declared version as a string (YAML scalars are normalized,
-            so an unquoted ``0.2`` still reads as ``"0.2"``), or ``None``
+            so an unquoted ``0.3`` still reads as ``"0.3"``), or ``None``
             when the file is missing, unreadable, has no parseable
             frontmatter, or carries no usable ``okf_version``.
         """
@@ -234,37 +272,105 @@ class OkfDetector:
         return None
 
 
+def _is_absent(value: Any) -> bool:
+    """Whether a value counts as an absent key (OKF 0.3 §11.2 rule 1).
+
+    "A null value, an empty string, and an empty list are the same as an
+    absent key." An empty mapping is none of these and stays a value.
+    """
+    return value is None or (isinstance(value, (str, list)) and not value)
+
+
+def _has_value(metadata: Mapping[str, Any], key: str) -> bool:
+    """Whether *key* carries a value not read as absent (§11.2 rule 1)."""
+    return key in metadata and not _is_absent(metadata[key])
+
+
+def _as_list(value: Any) -> list[Any]:
+    """Read a list field's value as a list (OKF 0.3 §11.2 rules 1 and 2).
+
+    An absent value is the empty list, a list is itself, and any other value
+    is "one item as a list with one item".
+    """
+    if _is_absent(value):
+        return []
+    return value if isinstance(value, list) else [value]
+
+
 def verified_entries(metadata: dict[str, Any]) -> list[Any]:
     """Return a note's ``verified`` field as the list the spec defines.
 
-    The field reference allows a single verifier "as a bare mapping without
-    the list dash" and requires consumers to "treat a bare mapping as a
-    one-element list" (#1357). Every reader of ``verified`` goes through
-    here so the shorthand is honoured at each of them alike.
+    OKF 0.3 §5.2 lets a producer write one verifier as a bare ``{by, at}``
+    mapping, and §11.2 rule 2 makes consumers "accept one item as a list
+    with one item" for every list field. A null, empty-string or empty-list
+    value is the same as an absent key (§11.2 rule 1). Every reader of
+    ``verified`` goes through here so these readings hold at each of them.
 
     Args:
         metadata: The note's frontmatter dict.
 
     Returns:
-        The list as written, a bare mapping wrapped as one element, or an
-        empty list when the field is absent or of neither shape.
+        The list as written, any other present value wrapped as one item,
+        or an empty list when the field is absent, null, ``""`` or ``[]``.
     """
-    verified = metadata.get("verified")
-    if isinstance(verified, list):
-        return verified
-    if isinstance(verified, dict):
-        return [verified]
-    return []
+    return _as_list(metadata.get("verified"))
+
+
+def source_entries(metadata: dict[str, Any]) -> list[Any]:
+    """Return a note's ``sources`` field as a list (OKF 0.3 §11.2).
+
+    Read like :func:`verified_entries`: one mapping (or any other single
+    value) is a one-item list, and a null, ``""`` or ``[]`` value is absent.
+
+    Args:
+        metadata: The note's frontmatter dict.
+
+    Returns:
+        The ``sources`` entries, empty when the field is absent.
+    """
+    return _as_list(metadata.get("sources"))
+
+
+def derive_status(metadata: dict[str, Any]) -> str:
+    """Return a note's lifecycle ``status`` as OKF 0.3 §5.4 reads it.
+
+    Absent, null, ``""`` and ``[]`` are the same (§11.2 rule 1) and read as
+    ``stable``. Any other value is kept as written (§11.2 rule 4), and only
+    the exact tokens ``draft``, ``stable`` and ``deprecated`` are the
+    vocabulary: ``Stable`` or a quoted ``" stable "`` is outside it, so it
+    is not ``stable``. A value that is not a string is shown as its JSON
+    text (``3`` → ``"3"``, ``true`` → ``"true"``, a list as a JSON array; a
+    date as its ISO form) so the annotation stays a JSON-safe string a
+    ``status`` filter can match.
+
+    Args:
+        metadata: The note's frontmatter dict.
+
+    Returns:
+        The derived status string.
+    """
+    raw = metadata.get("status")
+    if _is_absent(raw):
+        return OKF_STATUS_DEFAULT
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, _dt.date):
+        return raw.isoformat()
+    return json.dumps(raw, default=str, ensure_ascii=False)
 
 
 def derive_trust_tier(metadata: dict[str, Any]) -> str:
-    """Derive a note's trust tier from its ``verified`` frontmatter.
+    """Derive a note's trust tier from its current ``verified`` events.
 
-    Per the design (§3): ``human-reviewed`` when any well-formed
-    ``verified[].by`` carries the ``human:`` prefix; ``machine-confirmed``
-    when ``verified`` is non-empty (all verifiers non-human); ``unverified``
-    otherwise. Entries that are not mappings are ignored (permissive
-    consumer); a bare mapping is one entry (:func:`verified_entries`).
+    This compatibility label describes recorded claims, not certification.
+    Only entries with a recognized actor shape and an OKF §5 timestamp (a
+    date-time with an offset, or a date) count, and of those only the events OKF 0.3 §5.3 calls current: an
+    ``at`` equal to or later than ``generated.at``, or any event when
+    ``generated`` is absent. When ``generated`` is present without a usable
+    ``at``, no event is current (the recorded interpretation in
+    ``docs/design/okf.md``). Earlier events stay in the file as history and
+    do not count. A malformed sibling does not discard a usable recorded
+    claim. A bare mapping remains one entry (:func:`verified_entries`).
 
     Args:
         metadata: The note's frontmatter dict.
@@ -273,84 +379,388 @@ def derive_trust_tier(metadata: dict[str, Any]) -> str:
         One of :data:`TRUST_UNVERIFIED`, :data:`TRUST_MACHINE`,
         :data:`TRUST_HUMAN`.
     """
-    entries = [entry for entry in verified_entries(metadata) if isinstance(entry, dict)]
-    if any(
-        str(entry.get("by", "")).startswith(_HUMAN_ACTOR_PREFIX) for entry in entries
-    ):
+    currency = _currency(metadata)
+    entries = [
+        entry
+        for entry in verified_entries(metadata)
+        if _review_recorded(entry) and currency.admits(entry)
+    ]
+    if any(_is_human_actor(entry["by"]) for entry in entries):
         return TRUST_HUMAN
     if entries:
         return TRUST_MACHINE
     return TRUST_UNVERIFIED
 
 
-_DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_DATE_ONLY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+#: RFC 3339 §5.6 ``date-time``: ``full-date "T" full-time``, seconds required,
+#: a ``.`` fraction, and ``Z`` or a ``+hh:mm`` / ``-hh:mm`` offset. "T" and
+#: "Z" may be lower case (§5.6 NOTE). Ranges are checked when the instant is
+#: built. OKF 0.3 §5 admits no other form (#2428); the grammar, its open
+#: erratum and PyYAML's looser native timestamps are recorded in
+#: ``docs/design/reference/rfc3339-timestamps.md``.
+_DATE_TIME_RE = re.compile(
+    r"([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt]([0-9]{2}):([0-9]{2}):([0-9]{2})"
+    r"(?:\.([0-9]+))?(?:([Zz])|([+-])([0-9]{2}):([0-9]{2}))"
+)
+
+
+def _is_actor(value: Any) -> bool:
+    """Whether a ``by`` value is an actor in the OKF convention (§7).
+
+    OKF 0.3 §7 gives two forms, ``<producer>/<version>`` and
+    ``<scheme>:<id>`` with an opaque id, and says consumers "MUST accept
+    other schemes". It defines no grammar for a scheme, producer or version,
+    so any string with a ``:`` or ``/`` is an actor (#2407); only a value
+    with neither separator fits no form. An empty string is the same as an
+    absent key (§11.2), and it has no separator either.
+    """
+    return isinstance(value, str) and (":" in value or "/" in value)
+
+
+def _is_human_actor(value: Any) -> bool:
+    """Whether an actor gives the human-reviewed tier (OKF 0.3 §7).
+
+    Only the ``human:`` scheme does, matched exactly: every other scheme,
+    ``team:`` included, and the ``<producer>/<version>`` form are non-human.
+    """
+    return _is_actor(value) and value.startswith(_HUMAN_ACTOR_PREFIX)
+
+
+def _is_instant(value: Any) -> bool:
+    """Whether a value is an OKF §5 timestamp: a date-time with an offset or a date."""
+    return _parse_timestamp(value) is not None
+
+
+#: Currency bases (OKF 0.3 §5.3) reported in ``review.currency``.
+_CURRENCY_NO_GENERATION = "no_generation"
+_CURRENCY_GENERATED_AT = "generated_at"
+_CURRENCY_NO_GENERATION_TIME = "no_generation_time"
+
+
+@dataclass(frozen=True)
+class _Currency:
+    """How a note's verification events are judged current (OKF 0.3 §5.3).
+
+    Attributes:
+        basis: ``no_generation`` (``generated`` absent, or null or empty
+            per §11.2: every event is current), ``generated_at`` (compared with *since*), or
+            ``no_generation_time`` (``generated`` present without a usable
+            ``at``: §5.3 leaves this unstated, and this server reads it as
+            "no event is current").
+        since: The ``generated.at`` instant under ``generated_at``.
+    """
+
+    basis: str
+    since: _dt.datetime | None = None
+
+    def admits(self, entry: Any) -> bool:
+        """Whether a recorded event's ``at`` makes it current."""
+        if self.basis == _CURRENCY_NO_GENERATION:
+            return True
+        if self.since is None or not isinstance(entry, Mapping):
+            return False
+        at = _parse_timestamp(entry.get("at"))
+        return at is not None and at >= self.since
+
+
+def _currency(metadata: dict[str, Any]) -> _Currency:
+    """Read the currency threshold a note's ``generated`` sets (§5.3).
+
+    ``generated`` is absent when the key is missing or, by OKF 0.3 §11.2
+    rule 1, holds a null, an empty string or an empty list.
+    """
+    if not _has_value(metadata, "generated"):
+        return _Currency(_CURRENCY_NO_GENERATION)
+    generated = metadata["generated"]
+    since = (
+        _parse_timestamp(generated.get("at"))
+        if isinstance(generated, Mapping)
+        else None
+    )
+    if since is None:
+        return _Currency(_CURRENCY_NO_GENERATION_TIME)
+    return _Currency(_CURRENCY_GENERATED_AT, since)
+
+
+def _review_recorded(entry: Any) -> bool:
+    """Whether a ``verified`` entry is a verification event (OKF §5.2).
+
+    The spec gives each event a ``by`` (an actor) and an ``at`` (an OKF §5
+    timestamp), so both are required.
+    """
+    return (
+        isinstance(entry, dict)
+        and _is_actor(entry.get("by"))
+        and _is_instant(entry.get("at"))
+    )
+
+
+def _generation_recorded(value: Any) -> bool:
+    """Whether ``generated`` is well formed under OKF §5.2 (#2386).
+
+    The spec requires ``generated.by``, an actor, and describes ``at`` without
+    requiring it, so an absent ``at`` is valid, and a null or empty one is
+    absent (§11.2 rule 1); a present ``at`` must be an OKF §5 timestamp: a
+    date-time with an offset, or a date (#2400).
+    """
+    if not isinstance(value, dict) or not _is_actor(value.get("by")):
+        return False
+    return _is_absent(value.get("at")) or _is_instant(value["at"])
 
 
 def _aware_or_none(value: _dt.datetime, raw: Any) -> _dt.datetime | None:
     """Keep an instant that carries an offset; drop one that does not."""
-    if value.tzinfo is None:
-        logger.debug("okf_stale_after_naive value=%r", raw)
+    if value.utcoffset() is None:
+        logger.debug("okf_timestamp_naive value=%r", raw)
         return None
     return value
 
 
-def _parse_stale_after(raw: Any) -> _dt.date | _dt.datetime | None:
-    """Read a ``stale_after`` value into the shape its text of v0.2 gives it.
-
-    Returns a ``date`` for the July text's calendar-day form, an aware
-    ``datetime`` for the August text's instant form, and ``None`` for
-    anything else — including a datetime without an offset, which neither
-    text allows and the amendment says to ignore (#1373).
-    """
+def _full_date(raw: Any) -> _dt.date | None:
+    """Read an RFC 3339 ``full-date`` (a YAML date or a ``YYYY-MM-DD`` string)."""
     if isinstance(raw, _dt.datetime):
-        return _aware_or_none(raw, raw)
+        return None
     if isinstance(raw, _dt.date):
         return raw
+    if not isinstance(raw, str) or not _DATE_ONLY_RE.fullmatch(raw):
+        return None
+    try:
+        return _dt.date.fromisoformat(raw)
+    except ValueError:
+        logger.debug("okf_timestamp_invalid value=%r", raw)
+        return None
+
+
+def _parse_timestamp(raw: Any) -> _dt.datetime | None:
+    """Read an OKF §5 timestamp value into the instant it names.
+
+    Used for every timestamp key the server reads (``stale_after``,
+    ``generated.at``, ``verified[].at``). A date-time with an offset is that
+    instant; a date only, quoted or YAML-native, is "The start of that day
+    in UTC" (#2404). A string is read by the RFC 3339 grammar alone
+    (#2428): seconds required, a ``.`` fraction, a ``T`` separator.
+    Anything else is ``None``, including a date-time without an offset,
+    which OKF 0.3 says "stays invalid" (§13.2). A YAML-native datetime is a
+    value, accepted when it carries an offset (§5 "MUST accept ... a
+    YAML-native timestamp").
+    """
+    day = _full_date(raw)
+    if day is not None:
+        return _dt.datetime.combine(day, _dt.time.min, tzinfo=_dt.UTC)
+    if isinstance(raw, _dt.datetime):
+        return _aware_or_none(raw, raw)
     if not isinstance(raw, str):
         return None
-    text = raw.strip()
+    parsed = _rfc3339_date_time(raw)
+    if parsed is None:
+        logger.debug("okf_timestamp_invalid value=%r", raw)
+    return parsed
+
+
+def _rfc3339_date_time(text: str) -> _dt.datetime | None:
+    """Read an RFC 3339 §5.6 ``date-time`` string as an aware instant.
+
+    ``None`` for any other text, a value out of range included. A
+    ``time-second`` of 60, which the grammar allows at a leap second, names
+    the second after ``:59``; fraction digits past microseconds are dropped.
+    """
+    match = _DATE_TIME_RE.fullmatch(text)
+    if match is None:
+        return None
+    year, month, day, hour, minute, second = (int(g) for g in match.groups()[:6])
+    fraction, zulu, sign, off_hour, off_minute = match.groups()[6:]
+    if second > 60 or int(off_hour or 0) > 23 or int(off_minute or 0) > 59:
+        return None
+    micro = int((fraction or "0")[:6].ljust(6, "0"))
+    offset = _dt.timedelta(hours=int(off_hour or 0), minutes=int(off_minute or 0))
+    zone = _dt.UTC if zulu else _dt.timezone(offset if sign == "+" else -offset)
     try:
-        parsed = (
-            _dt.date.fromisoformat(text)
-            if _DATE_ONLY_RE.match(text)
-            else _dt.datetime.fromisoformat(text)
+        base = _dt.datetime(
+            year, month, day, hour, minute, min(second, 59), micro, zone
         )
     except ValueError:
-        logger.debug("okf_stale_after_invalid value=%r", raw)
         return None
-    return _aware_or_none(parsed, raw) if isinstance(parsed, _dt.datetime) else parsed
+    return base + _dt.timedelta(seconds=1) if second == 60 else base
 
 
 def derive_stale(metadata: dict[str, Any], *, now: _dt.datetime) -> bool:
     """Derive staleness from ``stale_after``.
 
-    Both texts of OKF v0.2 are honoured (``docs/design/reference/okf-v0.2.md``,
-    "Lifecycle"): a calendar date is stale from that day on, judged by the
-    server-local day of *now* (the July rule, #1357); an instant with an
-    offset is stale when ``now >= stale_after`` (the August rule, #1373). A
-    datetime without an offset is ignored, as the amendment asks.
+    OKF 0.3 §5.5: a concept is stale when ``now >= stale_after``. A date
+    only means the start of that day in UTC (§5), so ``2026-12-31`` is stale
+    from ``2026-12-31T00:00:00Z`` on, whatever the server's own zone
+    (#2404); a date-time with an offset is compared as that instant. A
+    value that does not parse, a date-time without an offset included, is
+    stale: OKF 0.3 §5.5 says a consumer "MUST NOT treat a ``stale_after``
+    value that it cannot parse as fresh" (#2410). An absent, null or empty
+    value, or an empty list, is not stale (§11.2).
 
     Args:
         metadata: The note's frontmatter dict. ``stale_after`` may be a
             ``date`` or ``datetime`` (YAML parses bare timestamps) or their
-            ISO 8601 string spellings; anything else is treated as absent.
-        now: The current instant, timezone-aware. Its local calendar day is
-            what a bare date is compared against.
+            supported extended-calendar spellings (see ``okf.md`` §3);
+            any other present value is unparseable and yields true.
+        now: The current instant, timezone-aware.
 
     Returns:
-        ``True`` iff ``stale_after`` parses and *now* has reached it.
+        ``True`` when *now* has reached a parsed ``stale_after``, or when a
+        present ``stale_after`` does not parse.
     """
-    boundary = _parse_stale_after(metadata.get("stale_after"))
+    raw = metadata.get("stale_after")
+    boundary = _parse_timestamp(raw)
     if boundary is None:
-        return False
-    if isinstance(boundary, _dt.datetime):
-        return now >= boundary
-    return now.date() >= boundary
+        return not _is_absent(raw)
+    return now >= boundary
+
+
+def _attribution_evidence(metadata: dict[str, Any]) -> dict[str, Any]:
+    """Count usable ``sources`` entries apart from malformed ones.
+
+    OKF §5.1 makes ``resource`` "REQUIRED in an entry", so an entry is
+    usable only when it is a mapping whose ``resource`` has a value. §11.2
+    rule 3 ignores any other entry; its malformed count is the warning.
+    """
+    return _entry_evidence(
+        source_entries(metadata),
+        lambda entry: isinstance(entry, Mapping) and _has_value(entry, "resource"),
+    )
+
+
+def _generation_evidence(metadata: dict[str, Any]) -> dict[str, str]:
+    """Judge ``generated`` by OKF §5.2: an actor ``by``, an optional instant ``at``."""
+    if not _has_value(metadata, "generated"):
+        state = "missing"
+    elif _generation_recorded(metadata["generated"]):
+        state = "recorded"
+    else:
+        state = "malformed"
+    return {"state": state, "basis": "supplied_metadata_only"}
+
+
+def _freshness_evidence(metadata: dict[str, Any], now: _dt.datetime) -> dict[str, str]:
+    """Describe the supplied expiry without implying knowledge is true."""
+    if not _has_value(metadata, "stale_after"):
+        return {"state": "missing", "basis": "no_expiry_supplied"}
+    raw = metadata["stale_after"]
+    boundary = _parse_timestamp(raw)
+    if boundary is None:
+        return {"state": "malformed", "basis": "unsupported_expiry"}
+    return {
+        "state": "expired" if now >= boundary else "unexpired",
+        "basis": "offset_instant" if _full_date(raw) is None else "utc_day_start",
+    }
+
+
+def _review_evidence(metadata: dict[str, Any], entries: list[Any]) -> dict[str, Any]:
+    """Count usable recorded claims separately from malformed input.
+
+    Recorded events are further split by OKF 0.3 §5.3 currency:
+    ``current_entries`` feed the trust tier, ``earlier_entries`` have an
+    ``at`` before ``generated.at`` and are history, and ``currency`` names
+    the basis. Under ``no_generation_time`` neither count holds an event.
+    """
+    evidence = _entry_evidence(entries, _review_recorded)
+    currency = _currency(metadata)
+    recorded = [entry for entry in entries if _review_recorded(entry)]
+    current = sum(1 for entry in recorded if currency.admits(entry))
+    evidence["current_entries"] = current
+    evidence["earlier_entries"] = (
+        len(recorded) - current if currency.basis == _CURRENCY_GENERATED_AT else 0
+    )
+    evidence["currency"] = currency.basis
+    return evidence
+
+
+def _entry_evidence(
+    entries: list[Any], usable: Callable[[Any], bool]
+) -> dict[str, Any]:
+    """Report a list-valued field's entries as recorded or malformed.
+
+    *entries* is the field read as a list (:func:`_as_list`), so a field
+    with no entries is ``missing`` whether its key is absent, null, ``""``
+    or ``[]`` (OKF 0.3 §11.2 rule 1), and a single non-list value is one
+    entry (rule 2).
+    """
+    recorded = sum(1 for entry in entries if usable(entry))
+    malformed = len(entries) - recorded
+    state = "recorded" if recorded else "malformed"
+    if not entries:
+        state = "missing"
+    return {
+        "state": state,
+        "recorded_entries": recorded,
+        "malformed_entries": malformed,
+        "basis": "supplied_metadata_only",
+    }
+
+
+def _review_applicability(entries: list[Any]) -> dict[str, str]:
+    """Report whether a supplied review applies to the current content.
+
+    No review is bound to a content snapshot, so a supplied review's
+    applicability is always ``unknown``; ``basis`` says why. Only a
+    ``verified`` with no entries (absent, null, ``""`` or ``[]``) reports
+    ``none``.
+    """
+    if entries:
+        return {"state": "unknown", "basis": "no_snapshot_binding"}
+    return {"state": "none", "basis": "no_review_supplied"}
+
+
+#: An RFC 3986 scheme: ``ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )``. OKF
+#: 0.3 §6 makes a path field a URI reference (RFC 3986), so a one-letter
+#: scheme counts and ``C:/x.md`` is an absolute URI, hence external. This
+#: differs on purpose from ``scanner._RE_URI_SCHEME``, which reads a single
+#: letter as a Windows drive for vault links in Obsidian's dialect (#1335);
+#: an OKF path field is governed by the spec, not by that dialect.
+_RE_URI_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+
+
+def resolve_path_field(value: object, source_path: str) -> str | None:
+    """Resolve an OKF path field to the vault path it names (OKF 0.3 §6).
+
+    §6's resolution rules: "A value with a URI scheme (for example
+    ``https:``) is an absolute URL. A value that starts with ``/`` resolves
+    from the bundle root. Any other value resolves from the directory of
+    the file that contains it." A value is a URI reference, so it is
+    percent-decoded as a link target is
+    (:func:`~markdown_vault_mcp.utils.links.decode_link_target`), and a
+    ``#fragment`` is dropped. Resolution is lexical: it does not check that
+    a file exists there.
+
+    Args:
+        value: The field's value, as read.
+        source_path: Vault-relative path of the note that holds the field.
+
+    Returns:
+        The vault-relative path, or ``None`` for a value that is not a
+        non-empty string, is an absolute URI (any RFC 3986 scheme, one
+        letter included) or a ``//`` network-path reference, or leaves the
+        bundle root (external, §6).
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    target = value.strip().split("#", 1)[0]
+    # A scheme makes an absolute URI; ``//`` opens a network-path reference
+    # (RFC 3986 §4.2), an authority and not a bundle path. Both are external.
+    if not target or _RE_URI_SCHEME.match(target) or target.startswith("//"):
+        return None
+    target = decode_link_target(target)
+    if target.startswith("/"):
+        joined = target.lstrip("/")
+    else:
+        joined = posixpath.join(posixpath.dirname(source_path), target)
+    resolved = posixpath.normpath(joined) if joined else "."
+    if resolved in (".", "..") or resolved.startswith("../"):
+        return None
+    return resolved
 
 
 def derive_annotation(
     metadata: dict[str, Any],
     *,
+    path: str | None = None,
     now: _dt.datetime | None = None,
     include_sources: bool = False,
 ) -> dict[str, Any]:
@@ -358,6 +768,9 @@ def derive_annotation(
 
     Args:
         metadata: The note's frontmatter dict (may be empty).
+        path: The note's vault-relative path. With it, a deprecated note's
+            annotation carries ``superseded_by`` resolved to a vault path
+            (OKF 0.3 §5.4, #2421).
         now: The current instant for staleness, timezone-aware; defaults to
             the server's local now.
         include_sources: When true (``read`` payloads), include the raw
@@ -365,26 +778,54 @@ def derive_annotation(
             ``sources_count``, and only when non-zero.
 
     Returns:
-        The annotation dict: ``status`` (defaulted to ``"stable"``),
+        The annotation dict: ``status`` (per :func:`derive_status`:
+        ``"stable"`` when absent, otherwise the raw value as a string),
         ``stale``, and ``trust_tier`` always; ``type`` only when present
-        and non-empty; sources per *include_sources*.
+        and non-empty; sources per *include_sources*. ``freshness`` and
+        ``review`` describe the supplied evidence and its parsing basis, not
+        truth or applicability to this revision. ``review_applicability``
+        reports that separately as ``{state, basis}``: ``unknown`` when
+        ``verified`` has entries, ``none`` when it has none. A null, ``""``
+        or ``[]`` field reads as absent and a single ``verified`` or
+        ``sources`` value as a one-item list (OKF 0.3 §11.2). Full reads additionally carry ``recorded`` with supplied
+        expiry/reviews as parsed, including malformed values; omitted keys
+        remain absent. ``attribution`` reports ``sources`` in ``review``'s
+        shape, counting entries that carry ``resource`` as recorded (OKF
+        §5.1); ``generation`` reports ``generated`` as ``{state, basis}``
+        under OKF §5.2 (an actor ``by``; an optional ``at`` that, when present,
+        is an OKF §5 timestamp). Both
+        leave the source projections unchanged. ``superseded_by`` appears
+        only when ``status`` is ``deprecated`` and *path* is given, the one
+        status it "has a meaning" with (§5.4): the replacement's vault path
+        per :func:`resolve_path_field`, or ``None`` when there is none or it
+        does not resolve. The server only resolves it; following it is the
+        client's choice (account holder, 28 November 2026, #2421).
     """
     now = now or _dt.datetime.now().astimezone()
     annotation: dict[str, Any] = {}
     note_type = metadata.get("type")
     if isinstance(note_type, str) and note_type.strip():
         annotation["type"] = note_type.strip()
-    status = metadata.get("status")
-    annotation["status"] = (
-        status.strip()
-        if isinstance(status, str) and status.strip()
-        else OKF_STATUS_DEFAULT
-    )
+    annotation["status"] = derive_status(metadata)
+    if path is not None and annotation["status"] == "deprecated":
+        annotation["superseded_by"] = resolve_path_field(
+            metadata.get("superseded_by"), path
+        )
     annotation["stale"] = derive_stale(metadata, now=now)
     annotation["trust_tier"] = derive_trust_tier(metadata)
-    sources = metadata.get("sources")
-    source_list = sources if isinstance(sources, list) else []
+    annotation["freshness"] = _freshness_evidence(metadata, now)
+    entries = verified_entries(metadata)
+    annotation["review"] = _review_evidence(metadata, entries)
+    annotation["review_applicability"] = _review_applicability(entries)
+    annotation["attribution"] = _attribution_evidence(metadata)
+    annotation["generation"] = _generation_evidence(metadata)
+    source_list = source_entries(metadata)
     if include_sources:
+        annotation["recorded"] = {
+            key: metadata[key]
+            for key in ("stale_after", "verified")
+            if _has_value(metadata, key)
+        }
         if source_list:
             annotation["sources"] = source_list
     elif source_list:
@@ -442,19 +883,24 @@ def matches_okf_filters(
     metadata: dict[str, Any],
     okf_filters: dict[str, str],
     *,
+    path: str | None = None,
     now: _dt.datetime | None = None,
 ) -> bool:
     """Evaluate the OKF filter dimensions against one note's frontmatter.
 
     Semantics (design §4): ``status`` matches the derived lifecycle value,
     so ``status=stable`` matches notes with *absent* ``status`` (the spec
-    default); ``stale`` compares the derived staleness; ``trust_tier``
+    default) and never a value outside the vocabulary, which matches its
+    raw text instead (:func:`derive_status`); ``stale`` compares the derived staleness; ``trust_tier``
     compares the derived tier. Filters compose with AND.
 
     Args:
         metadata: The note's frontmatter dict (may be empty).
         okf_filters: The OKF-dimension subset of a ``filters`` dict —
             keys from :data:`OKF_FILTER_KEYS` only.
+        path: The note's vault-relative path. A path that is not part of
+            the bundle (:func:`is_bundle_member_path`) matches no OKF
+            filter: the bundle the server presents does not hold it (#2451).
         now: The current instant for staleness, timezone-aware; defaults to
             the server's local now.
 
@@ -464,6 +910,8 @@ def matches_okf_filters(
     Raises:
         InvalidRequestError: If a ``stale`` value is not a true/false spelling.
     """
+    if path is not None and not is_bundle_member_path(path):
+        return False
     annotation = derive_annotation(metadata, now=now)
     for key, value in okf_filters.items():
         if key == "stale":
@@ -488,44 +936,71 @@ class OkfAuditReport:
 
     Degrees, not verdicts: during a migration the audit is a progress
     meter, so partial conformance is first-class. ``conformance`` findings
-    violate the spec's single hard rule (parseable frontmatter with a
-    non-empty ``type``), its placement rule for ``okf_version``, or its
-    index-file rule; ``advisories`` are tolerated-by-spec deviations worth
-    fixing; ``informational`` entries are not deviations at all (wikilinks
-    only matter at export; recommended fields are optional).
+    break OKF 0.3 §11.1: a frontmatter block in any ``.md`` file that does
+    not parse as a YAML mapping (rule 1), or a reserved file that disagrees
+    with §8 or §9 (rule 2).
+    ``advisories`` are tolerated-by-spec deviations worth fixing;
+    ``informational`` entries are not deviations at all (wikilinks only
+    matter at export; recommended fields are optional). A ``.md`` file with
+    no frontmatter or no ``type`` is not a concept (§3.2): it does not
+    affect conformance and is reported only as the ``missing_type``
+    warning the spec asks validators for.
+
+    Missing freshness is informational; malformed freshness, reviews,
+    sources and generated records are format observations and do not change
+    ``conformant_notes``. Unavailable
+    evidence means no assessment, not absent metadata. These findings cover
+    only discovered, non-excluded concepts; they certify neither complete
+    traversal nor truth nor review applicability.
 
     Attributes:
         mode: Configured OKF mode at audit time.
         declared_version: Declared ``okf_version``, or ``None``.
         active: Whether read semantics were active at audit time.
-        total_notes: Non-reserved markdown files examined.
-        conformant_notes: Notes with parseable frontmatter and a
-            non-empty ``type``.
-        missing_type: Notes lacking a non-empty ``type``.
-        unparseable_frontmatter: Notes whose frontmatter fails to parse.
-        misplaced_okf_version: Notes outside the bundle root carrying
-            ``okf_version``.
-        unknown_status: Notes with a ``status`` outside the spec
+        total_notes: Concepts examined, plus non-reserved files whose
+            frontmatter does not parse (they may be concepts). Non-concepts
+            and reserved files are not counted.
+        conformant_notes: Concepts: non-reserved files whose frontmatter
+            parses and has a non-empty ``type``.
+        missing_type: Non-reserved files with no frontmatter or no
+            non-empty ``type``. Not concepts and not a conformance finding:
+            the §3.2 warning (advisory).
+        unparseable_frontmatter: Files, reserved ones included, whose
+            frontmatter block does not parse as a mapping (§11.1 rule 1).
+            An empty or comment-only block reads as no keys and passes.
+        unknown_status: Concepts with a ``status`` outside the spec
             vocabulary (tolerated; advisory).
         log_heading_shape: ``log.md`` files with ``##`` headings that are
-            not ``YYYY-MM-DD`` dates (advisory).
+            not ``YYYY-MM-DD`` dates (conformance: §9, §11.1 rule 2).
         root_index_missing: Whether the bundle-root ``index.md`` is absent
             (advisory; consumers must tolerate it).
-        wikilink_files: Notes containing wikilinks (informational; only
+        wikilink_files: Concepts containing wikilinks (informational; only
             matters at export).
-        missing_recommended: Notes lacking a recommended ``title`` or
+        missing_recommended: Concepts lacking a recommended ``title`` or
             ``description`` (informational).
-        index_frontmatter: ``index.md`` files carrying frontmatter the
-            format does not allow there: any block on a folder index, and
-            on the bundle root anything but a lone ``okf_version`` key.
-            Server-generated indexes are held to the same rule. An empty or
-            non-mapping block, or YAML that does not parse, counts, since
-            presence is read from the block rather than its keys; keys are
-            read by the same parser as every other rule, so JSON frontmatter
-            is judged by its keys and its syntax is not checked. A folder
-            index declaring ``okf_version`` is also
-            ``misplaced_okf_version``. Declared last and defaulted so earlier
-            positional construction still works.
+        index_frontmatter: Folder ``index.md`` files carrying a frontmatter
+            block, which §8 does not allow there (§11.1 rule 2). The
+            bundle-root ``index.md`` may carry any keys (§8.1) and is held
+            only to rule 1. Server-generated indexes are held to the same
+            rule. Presence is read from the block rather than its keys, so
+            an empty block counts. ``okf_version`` on a folder index is
+            this finding (§8); on a concept it is an extension key (§4.1)
+            and no finding (#2427). Defaulted, like the fields after it.
+        malformed_sources: Assessed concepts whose ``sources`` has an
+            entry without a ``resource``; a single value is a one-item list
+            and a null or empty one is absent (the annotation's
+            ``attribution`` rule).
+        malformed_generated: Assessed concepts whose ``generated`` lacks an
+            actor ``by``, or has an ``at`` that is not an ISO 8601 datetime
+            with an offset (the annotation's ``generation`` rule, OKF §5.2).
+        missing_freshness: Assessed concepts with no expiry supplied.
+        malformed_freshness: Assessed concepts with an unsupported expiry.
+        malformed_review: Assessed concepts with malformed review input.
+        evidence_unavailable: Discovered concepts not assessed for evidence
+            because reading/parsing failed or the read cap was exceeded.
+        log_frontmatter: ``log.md`` files carrying a frontmatter block,
+            parseable or not; §9 says ``log.md`` has none (conformance,
+            §11.1 rule 2). Appended and defaulted like the fields above.
     """
 
     mode: str
@@ -535,13 +1010,19 @@ class OkfAuditReport:
     conformant_notes: int
     missing_type: OkfFinding
     unparseable_frontmatter: OkfFinding
-    misplaced_okf_version: OkfFinding
     unknown_status: OkfFinding
     log_heading_shape: OkfFinding
     root_index_missing: bool
     wikilink_files: OkfFinding
     missing_recommended: OkfFinding
     index_frontmatter: OkfFinding = OkfFinding(count=0, examples=())
+    malformed_sources: OkfFinding = OkfFinding(count=0, examples=())
+    malformed_generated: OkfFinding = OkfFinding(count=0, examples=())
+    missing_freshness: OkfFinding = OkfFinding(count=0, examples=())
+    malformed_freshness: OkfFinding = OkfFinding(count=0, examples=())
+    malformed_review: OkfFinding = OkfFinding(count=0, examples=())
+    evidence_unavailable: OkfFinding = OkfFinding(count=0, examples=())
+    log_frontmatter: OkfFinding = OkfFinding(count=0, examples=())
 
 
 class _FindingAccumulator:
@@ -567,12 +1048,18 @@ class _AuditCounters:
     def __init__(self, cap: int) -> None:
         self.missing_type = _FindingAccumulator(cap)
         self.unparseable = _FindingAccumulator(cap)
-        self.misplaced = _FindingAccumulator(cap)
         self.unknown_status = _FindingAccumulator(cap)
         self.log_shape = _FindingAccumulator(cap)
         self.wikilinks = _FindingAccumulator(cap)
         self.missing_recommended = _FindingAccumulator(cap)
         self.index_frontmatter = _FindingAccumulator(cap)
+        self.log_frontmatter = _FindingAccumulator(cap)
+        self.malformed_sources = _FindingAccumulator(cap)
+        self.malformed_generated = _FindingAccumulator(cap)
+        self.missing_freshness = _FindingAccumulator(cap)
+        self.malformed_freshness = _FindingAccumulator(cap)
+        self.malformed_review = _FindingAccumulator(cap)
+        self.evidence_unavailable = _FindingAccumulator(cap)
         self.total = 0
         self.conformant = 0
         self.root_index_seen = False
@@ -590,26 +1077,80 @@ def _log_headings_conform(body: str) -> bool:
     )
 
 
-def _index_frontmatter_conforms(rel: str, raw: str, metadata: dict[str, Any]) -> bool:
-    """Whether an ``index.md`` carries only the frontmatter §8 allows.
+def _block_is_mapping(raw: str) -> bool:
+    """Whether a leading frontmatter block, if any, loads as a mapping.
 
-    Presence is read from the block, not from *metadata*: an empty,
-    comment-only, non-mapping or unparseable block parses to no keys yet is
-    still a block. The splitter agrees with the parse about where a block
-    is — after leading blank lines, and never when the opening ``---`` is
-    left unclosed.
+    The shared parser reads a block that loads as a sequence or a scalar as
+    no keys, which would make it indistinguishable from a file with no
+    frontmatter. OKF §11.1 rule 1 asks every block to parse "as a YAML
+    mapping"; an empty or comment-only block loads as null, which §11.2
+    reads as absent, so it passes. Called only after the parse succeeded,
+    so the same handler loads the block again without raising.
     """
-    from markdown_vault_mcp.scanner import strip_frontmatter_block
+    candidate = raw.removeprefix("\ufeff")
+    handler = frontmatter_handler(candidate)
+    loaded = handler.load(handler.split(candidate)[0]) if handler else None
+    return loaded is None or isinstance(loaded, dict)
 
-    if strip_frontmatter_block(raw) == raw:
-        return True
-    return rel == _ROOT_INDEX and set(metadata) == {"okf_version"}
+
+def _is_concept(metadata: dict[str, Any]) -> bool:
+    """Whether parsed frontmatter makes a non-reserved file a concept (§3.2)."""
+    note_type = metadata.get("type")
+    return isinstance(note_type, str) and bool(note_type.strip())
+
+
+def is_written_concept(path: str, text: str) -> bool:
+    """Whether a file written at *path* with *text* is an OKF concept (§3.2).
+
+    The rule every consumer applies to find concepts: a non-reserved
+    ``.md`` file "that has frontmatter with a non-empty ``type``", at a path
+    that is part of the bundle (:func:`is_bundle_member_path`). The role
+    is read from the written content and the reserved names only, never
+    from a folder or another file name. A block that does not parse carries
+    no ``type``, so its file is not a concept.
+
+    Args:
+        path: The vault-relative POSIX path the text is written to.
+        text: The full file text as it would land.
+
+    Returns:
+        Whether the written file is a concept.
+    """
+    if (
+        not path.endswith(".md")
+        or is_okf_reserved_file(path)
+        or not is_bundle_member_path(path)
+    ):
+        return False
+    try:
+        metadata = dict(parse_frontmatter(text).metadata)
+    except yaml.YAMLError:
+        return False
+    return _is_concept(metadata)
+
+
+def _audit_reserved(
+    rel: str, name: str, body: str, has_block: bool, acc: _AuditCounters
+) -> None:
+    """Apply §8 and §9 to a reserved file (§11.1 rule 2).
+
+    A folder ``index.md`` and every ``log.md`` have no frontmatter; the
+    bundle-root ``index.md`` may carry any keys (§8.1, extension keys
+    included), so only rule 1 applies to it.
+    """
+    if name == "log.md":
+        if has_block:
+            acc.log_frontmatter.add(rel)
+        if not _log_headings_conform(body):
+            acc.log_shape.add(rel)
+    elif has_block and rel != _ROOT_INDEX:
+        acc.index_frontmatter.add(rel)
 
 
 def _read_capped(file_path: Path, rel: str) -> str | None:
-    """Read up to :data:`_MAX_READ_CHARS` of *file_path*, ``None`` on error."""
+    """Read the audit cap plus one character to detect incomplete evidence."""
     try:
-        return read_text_utf8(file_path, limit=_MAX_READ_CHARS)
+        return read_text_utf8(file_path, limit=_MAX_READ_CHARS + 1)
     except (OSError, UnicodeDecodeError):
         logger.debug("okf_audit_read_failed path=%s", rel, exc_info=True)
         return None
@@ -618,18 +1159,9 @@ def _read_capped(file_path: Path, rel: str) -> str | None:
 def _evaluate_note(
     rel: str, metadata: dict[str, Any], body: str, acc: _AuditCounters
 ) -> None:
-    """Apply the non-reserved-note rules to one parsed note."""
-    note_type = metadata.get("type")
-    if isinstance(note_type, str) and note_type.strip():
-        acc.conformant += 1
-    else:
-        acc.missing_type.add(rel)
-    status = metadata.get("status")
-    if (
-        isinstance(status, str)
-        and status.strip()
-        and status.strip() not in OKF_STATUS_VALUES
-    ):
+    """Apply the concept rules to one concept's parsed frontmatter."""
+    acc.conformant += 1
+    if derive_status(metadata) not in OKF_STATUS_VALUES:
         acc.unknown_status.add(rel)
     if "[[" in body:
         acc.wikilinks.add(rel)
@@ -637,33 +1169,58 @@ def _evaluate_note(
         acc.missing_recommended.add(rel)
 
 
+def _audit_evidence(rel: str, metadata: dict[str, Any], acc: _AuditCounters) -> None:
+    """Report supplied-field shape findings, not local editorial policy."""
+    if not _has_value(metadata, "stale_after"):
+        acc.missing_freshness.add(rel)
+    elif _parse_timestamp(metadata["stale_after"]) is None:
+        acc.malformed_freshness.add(rel)
+    if _review_evidence(metadata, verified_entries(metadata))["malformed_entries"]:
+        acc.malformed_review.add(rel)
+    if _attribution_evidence(metadata)["malformed_entries"]:
+        acc.malformed_sources.add(rel)
+    if _generation_evidence(metadata)["state"] == "malformed":
+        acc.malformed_generated.add(rel)
+
+
 def _audit_file(rel: str, raw: str, acc: _AuditCounters) -> None:
-    """Classify one markdown file and update the audit counters."""
+    """Classify one markdown file and update the audit counters.
+
+    Rule 1 of OKF §11.1 (the block parses as a mapping) applies to every
+    file, reserved ones included. A non-reserved file whose block parses
+    but has no non-empty ``type`` is not a concept (§3.2): it is counted
+    under ``missing_type`` as a warning and skipped by every concept rule.
+    """
+    evidence_available = len(raw) <= _MAX_READ_CHARS
+    raw = raw[:_MAX_READ_CHARS]
+    has_block = strip_frontmatter_block(raw) != raw
     try:
         post = parse_frontmatter(raw)
         metadata: dict[str, Any] = dict(post.metadata)
         body = post.content
-        parse_ok = True
+        parse_ok = not has_block or _block_is_mapping(raw)
     except yaml.YAMLError:
         metadata, body, parse_ok = {}, raw, False
 
     name = rel.rsplit("/", 1)[-1]
     if rel == _ROOT_INDEX:
         acc.root_index_seen = True
-    elif "okf_version" in metadata:
-        acc.misplaced.add(rel)
+    if not parse_ok:
+        acc.unparseable.add(rel)
     if is_okf_reserved_file(rel):
-        if name == "log.md" and not _log_headings_conform(body):
-            acc.log_shape.add(rel)
-        elif name == "index.md" and not _index_frontmatter_conforms(rel, raw, metadata):
-            acc.index_frontmatter.add(rel)
+        _audit_reserved(rel, name, body, has_block, acc)
+        return
+    if parse_ok and not _is_concept(metadata):
+        acc.missing_type.add(rel)
         return
 
     acc.total += 1
-    if not parse_ok:
-        acc.unparseable.add(rel)
-    else:
+    if parse_ok:
         _evaluate_note(rel, metadata, body, acc)
+    if parse_ok and evidence_available:
+        _audit_evidence(rel, metadata, acc)
+    else:
+        acc.evidence_unavailable.add(rel)
 
 
 def audit_bundle(
@@ -676,9 +1233,16 @@ def audit_bundle(
     """Audit the vault's OKF conformance from disk (design §4; #962).
 
     Pure disk I/O, index-independent (the detection-probe pattern): each
-    file is read up to :data:`_MAX_READ_CHARS` characters — frontmatter
-    always fits; a wikilink beyond the cap in a pathological note goes
-    uncounted. The index's effective exclude patterns double as the audit
+    file's existing conformance checks use at most :data:`_MAX_READ_CHARS`
+    characters; content beyond that cap goes unexamined. One extra character
+    detects overflow: evidence findings (freshness, review, sources and
+    generated) are withheld for such files, which count as
+    ``evidence_unavailable`` instead. Read or parse failures also make their
+    evidence assessment unavailable.
+    These observations cover discovered, non-excluded concept files, not a
+    complete inventory or an editorial-policy assessment. A path that is not
+    part of the bundle (a component starting with ``.``, OKF 0.3 §3.2 rule 4)
+    is never audited (#2451). The index's effective exclude patterns double as the audit
     whitelist, so known-nonconforming zones (convention files, configured
     excludes) are skipped via existing config.
 
@@ -716,11 +1280,13 @@ def audit_bundle(
         else []
     )
     for rel in paths:
-        if is_path_excluded(rel, excludes):
+        if is_path_excluded(rel, excludes) or not is_bundle_member_path(rel):
             continue
         raw = _read_capped(source_dir / rel, rel)
         if raw is not None:
             _audit_file(rel, raw, acc)
+        elif rel.rsplit("/", 1)[-1] not in OKF_RESERVED_FILENAMES:
+            acc.evidence_unavailable.add(rel)
 
     return OkfAuditReport(
         mode=state.mode,
@@ -730,13 +1296,19 @@ def audit_bundle(
         conformant_notes=acc.conformant,
         missing_type=acc.missing_type.finding(),
         unparseable_frontmatter=acc.unparseable.finding(),
-        misplaced_okf_version=acc.misplaced.finding(),
         unknown_status=acc.unknown_status.finding(),
         log_heading_shape=acc.log_shape.finding(),
         root_index_missing=not acc.root_index_seen,
         wikilink_files=acc.wikilinks.finding(),
         missing_recommended=acc.missing_recommended.finding(),
         index_frontmatter=acc.index_frontmatter.finding(),
+        malformed_sources=acc.malformed_sources.finding(),
+        malformed_generated=acc.malformed_generated.finding(),
+        missing_freshness=acc.missing_freshness.finding(),
+        malformed_freshness=acc.malformed_freshness.finding(),
+        malformed_review=acc.malformed_review.finding(),
+        evidence_unavailable=acc.evidence_unavailable.finding(),
+        log_frontmatter=acc.log_frontmatter.finding(),
     )
 
 
@@ -854,12 +1426,67 @@ def convert_wikilinks_to_markdown(content: str, outlinks: Any) -> tuple[str, int
             # verbatim, a space ends the destination (#1494), a ``#`` or an
             # unbalanced paren re-points it, and a bracket in the alias ends
             # the link text (#1513).
-            return f"[{escape_link_text(display)}](/{build_plain_destination(tp, fg)})"
+            return f"[{escape_link_text(display)}]({build_plain_destination('/' + tp, fg)})"
 
         pattern = re.compile(r"\[\[" + re.escape(raw_target) + r"(?:\|([^\]]*))?\]\]")
         content, n = pattern.subn(_replace, content)
         converted += n
     return content, converted, skipped
+
+
+def compose_regenerated_reserved(
+    stored: str | None, frontmatter: dict[str, Any] | None, body: str
+) -> str:
+    """Full text of a regenerated reserved file, keeping the stored block's bytes.
+
+    OKF 0.3 §8.1: "A producer that regenerates ``index.md`` MUST keep the
+    existing frontmatter of the bundle-root ``index.md``", and §4: a producer
+    "SHOULD NOT re-serialize values that it did not change" (#2485). When
+    *stored* opens with a block, the new *body* follows that block's exact
+    bytes, comments and quoting included; keys *frontmatter* adds are
+    spliced in (#2419). Only a block the splice cannot handle, or a file
+    with no block yet, is serialized whole.
+
+    Args:
+        stored: The file's current full text, or ``None`` when it does not
+            exist or cannot be read.
+        frontmatter: The mapping the regenerated file must carry, from
+            :meth:`ReservedFrontmatterPolicy.build`, or ``None`` for a
+            body-only file.
+        body: The regenerated body.
+
+    Returns:
+        The full text to write.
+    """
+    if frontmatter is None:
+        return body
+    if stored is not None:
+        kept = _keep_stored_block(stored, frontmatter, body)
+        if kept is not None:
+            return kept
+    return fm.dumps(
+        fm.Post(body, **frontmatter), handler=YAML12_HANDLER, sort_keys=False
+    )
+
+
+def _keep_stored_block(
+    stored: str, frontmatter: dict[str, Any], body: str
+) -> str | None:
+    """*body* after *stored*'s own block, or ``None`` when it cannot be kept."""
+    stored_body = strip_frontmatter_block(stored)
+    if stored_body == stored:
+        return None
+    candidate = stored[: len(stored) - len(stored_body)] + body
+    try:
+        stored_meta = dict(parse_frontmatter(stored).metadata)
+    except yaml.YAMLError:
+        return None
+    if stored_meta == frontmatter:
+        return candidate
+    added = {k: v for k, v in frontmatter.items() if k not in stored_meta}
+    if {**stored_meta, **added} != frontmatter:
+        return None
+    return splice_keys(candidate, added, expected=frontmatter)
 
 
 @dataclass(frozen=True)
@@ -903,9 +1530,9 @@ class ReservedFrontmatterPolicy:
         (:func:`~markdown_vault_mcp.scanner.parse_note_categorized`), and the
         server has nothing truthful to put there.
 
-        ``okf_version`` is never synthesized. The conformance audit flags it
-        on any file but the bundle root as ``misplaced``, so seeding it into
-        a folder's generated index would trade one defect for another.
+        ``okf_version`` is never synthesized: only the bundle-root
+        ``index.md`` declares the version (OKF 0.3 §8.1), and a folder index
+        carries no frontmatter at all (§8).
 
         Args:
             existing: The file's current frontmatter, or ``None`` when the
@@ -1067,19 +1694,97 @@ def okf_timestamp(now: _dt.datetime) -> str:
     return now.astimezone(_dt.UTC).replace(microsecond=0).isoformat()[:-6] + "Z"
 
 
-def apply_okf_write_stamp(text: str, *, actor: str, now: _dt.datetime) -> str:
-    """Stamp ``generated: {by, at}`` and clear ``verified`` on a note's frontmatter.
+#: Marks a stored note that carries no readable ``verified`` key, as distinct
+#: from one whose stored value is ``None``.
+_NO_STORED_VERIFIED = object()
+
+
+def _stored_generated(stored: str) -> Any:
+    """The stored note's ``generated``, or :data:`REMOVE` when it has none.
+
+    Only reached once :func:`is_trivial_edit` has parsed *stored*.
+    """
+    meta = parse_frontmatter(stored).metadata
+    return meta.get("generated", REMOVE)
+
+
+def _restamped_generated(meta: dict[str, Any], actor: str, at: str) -> dict[str, Any]:
+    """The written ``generated`` with ``by`` and ``at`` set, other keys kept.
+
+    OKF 0.3 §4.1: "A producer that modifies an existing file MUST keep the
+    keys that it does not know", including keys inside ``generated`` (#2484).
+    The keys come from the written text's own ``generated``, the producer's
+    claim about this content, never from the stored note's, which describe
+    the content this write replaces. Each key keeps its slot; a missing
+    ``by`` or ``at`` is appended. A ``generated`` that is not a mapping has
+    no keys to keep.
+
+    Args:
+        meta: The written text's frontmatter.
+        actor: The provenance actor for ``generated.by``.
+        at: The spelled instant for ``generated.at``.
+
+    Returns:
+        The ``generated`` mapping to write.
+    """
+    supplied = meta.get("generated")
+    generated: dict[str, Any] = dict(supplied) if isinstance(supplied, dict) else {}
+    generated["by"] = actor
+    generated["at"] = at
+    return generated
+
+
+def _stored_verified(stored: str | None) -> object:
+    """Return the ``verified`` value of the stored note, as stored.
+
+    Args:
+        stored: The note's text on disk before this write, or ``None`` for a
+            new note.
+
+    Returns:
+        The stored value, kept exactly (malformed values included: they are
+        the note's history, not this write's to judge), or
+        ``_NO_STORED_VERIFIED`` when there is none to keep: a new note, a
+        stored note without the key, or one whose block does not parse.
+    """
+    if stored is None:
+        return _NO_STORED_VERIFIED
+    try:
+        meta = parse_frontmatter(stored).metadata
+    except (yaml.YAMLError, ValueError) as exc:
+        # The write itself parsed, so it lands; the history that cannot be
+        # read cannot be carried across, and that loss is worth a line.
+        logger.warning("okf_write_stored_verified_unreadable error=%s", exc)
+        return _NO_STORED_VERIFIED
+    return meta.get("verified", _NO_STORED_VERIFIED)
+
+
+def apply_okf_write_stamp(
+    text: str, *, actor: str, now: _dt.datetime, stored: str | None = None
+) -> str:
+    """Stamp ``generated: {by, at}`` and carry the stored ``verified`` across.
 
     The enforced-write layer's core transform (design §6). Operates on the final
     file text (frontmatter plus body), so it is uniform across the ``write``
     (frontmatter-param) and ``edit`` (raw-splice) paths. ``generated`` describes
     the current bytes and is overwritten with the instant of this write —
     "the content's last meaningful change" — so it moves on every content
-    write; ``verified`` is dropped because a content change invalidates any
-    prior attestation; ``sources`` and every other field are untouched.
-    Surviving fields retain their mapping order, including nested mappings;
-    a new ``generated`` field appends, while replacing it retains its slot.
-    YAML comments and formatting are not retained on serialization.
+    write, except a trivial edit (format or whitespace only: the frontmatter
+    equal apart from ``generated`` and ``verified`` and the body parsing to
+    the same CommonMark tokens), which keeps the stored ``generated`` (OKF 0.3
+    §5.2, #2418). ``verified`` is history: OKF 0.3 §5.3 leaves earlier events in the
+    file, and a reader compares each event's ``at`` with ``generated.at`` to
+    decide which are current (#2405). It is taken from *stored*, never from
+    *text*, so a write neither erases recorded reviews nor adds one of its
+    own; ``okf_verify`` is the only path that records a review. Inside
+    ``generated`` only ``by`` and ``at`` change: keys the server does not
+    know keep their values and slots (OKF 0.3 §4.1, #2484). ``sources``
+    and every other field are untouched.
+    Only ``generated`` and ``verified`` are rewritten: every other line of
+    the block, comments and quoting included, and the body keep their bytes
+    (OKF 0.3 §4, #2419). A new ``generated`` field appends, while replacing
+    it retains its slot. A block the splice cannot handle with certainty is
+    re-serialized whole, which keeps values and order but not comments.
 
     Args:
         text: The full note file text (frontmatter and body).
@@ -1088,31 +1793,54 @@ def apply_okf_write_stamp(text: str, *, actor: str, now: _dt.datetime) -> str:
             ``markdown-vault-mcp/<version>``.
         now: The instant of the write, timezone-aware (spelled by
             :func:`okf_timestamp`).
+        stored: The note's text on disk before this write, read under the
+            same write lock; ``None`` for a new note, which leaves the result
+            without ``verified``.
 
     Returns:
         The stamped file text, or *text* unchanged when the resulting frontmatter
-        is identical (the same actor and instant, no ``verified``) — so a
-        repeated stamp keeps the note's exact bytes and YAML formatting.
+        is identical (the same actor and instant, the stored ``verified``) — so
+        a repeated stamp keeps the note's exact bytes and YAML formatting.
     """
     post = parse_frontmatter(text)
     meta: dict[str, Any] = dict(post.metadata)
     new_meta: dict[str, Any] = dict(meta)
-    new_meta["generated"] = {"by": actor, "at": okf_timestamp(now)}
-    new_meta.pop("verified", None)
+    updates: dict[str, Any] = {
+        "generated": _restamped_generated(meta, actor, okf_timestamp(now))
+    }
+    if stored is not None and is_trivial_edit(stored, text):
+        # OKF 0.3 §5.2: a trivial edit does not change generated.at (#2418).
+        updates["generated"] = _stored_generated(stored)
+    if updates["generated"] is REMOVE:
+        new_meta.pop("generated", None)
+    else:
+        new_meta["generated"] = updates["generated"]
+    kept = _stored_verified(stored)
+    if kept is _NO_STORED_VERIFIED:
+        if "verified" in meta:
+            updates["verified"] = REMOVE
+        new_meta.pop("verified", None)
+    else:
+        if meta.get("verified", _NO_STORED_VERIFIED) != kept:
+            updates["verified"] = kept
+        new_meta["verified"] = kept
     if new_meta == meta:
         return text
-    return fm.dumps(fm.Post(post.content, **new_meta), sort_keys=False)
+    return _write_keys(text, post, updates, new_meta)
 
 
 def append_okf_verification(text: str, *, subject: str, now: _dt.datetime) -> str:
     """Append a ``human:<subject>`` entry to a note's ``verified`` list.
 
     The ``okf_verify`` tool's core transform (design §6): records an attributable
-    human attestation, promoting the note's trust tier to ``human-reviewed``.
-    Preserves other frontmatter values and mapping order, including nested
-    mappings. A new ``verified`` field appends; an existing field retains its
-    slot. The entry keeps the ``{by, at}`` shape :func:`derive_trust_tier` reads.
-    YAML comments, quoting and surrounding whitespace may be normalized.
+    human attestation, promoting the note's trust tier to ``human-reviewed``
+    when the entry is current (OKF 0.3 §5.3; not when ``generated`` is
+    present without a usable ``at``, see :func:`derive_trust_tier`).
+    Only ``verified`` is rewritten; every other line of the block and the
+    body keep their bytes (OKF 0.3 §4, #2419). A new ``verified`` field
+    appends; an existing field retains its slot. The entry keeps the
+    ``{by, at}`` shape :func:`derive_trust_tier` reads. A block the splice
+    cannot handle is re-serialized whole.
 
     Args:
         text: The full note file text (frontmatter and body).
@@ -1129,4 +1857,22 @@ def append_okf_verification(text: str, *, subject: str, now: _dt.datetime) -> st
     verified = list(verified_entries(meta))
     verified.append({"by": f"{_HUMAN_ACTOR_PREFIX}{subject}", "at": okf_timestamp(now)})
     meta["verified"] = verified
-    return fm.dumps(fm.Post(post.content, **meta), sort_keys=False)
+    return _write_keys(text, post, {"verified": verified}, meta)
+
+
+def _write_keys(
+    text: str, post: fm.Post, updates: dict[str, Any], new_meta: dict[str, Any]
+) -> str:
+    """Write *updates* into *text*, keeping every other byte when possible.
+
+    OKF 0.3 §4: "A producer that modifies an existing file SHOULD NOT
+    re-serialize values that it did not change" (#2419). The changed keys
+    are spliced into the existing block; a block the splice cannot handle
+    with certainty, or a note with no block yet, is written whole.
+    """
+    spliced = splice_keys(text, updates, expected=new_meta)
+    if spliced is not None:
+        return spliced
+    return fm.dumps(
+        fm.Post(post.content, **new_meta), handler=YAML12_HANDLER, sort_keys=False
+    )

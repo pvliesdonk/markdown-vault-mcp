@@ -74,7 +74,7 @@ def _frontmatter_of(vault: Vault, path: str) -> dict[str, object]:
 class TestTransformsAreMechanicalThroughEveryEntryPoint:
     """#1401: the suppression belongs to the transform, not to the tool layer.
 
-    The enforced-write layer stamps `generated` and clears `verified` on a
+    The enforced-write layer stamps `generated` on a
     content write. A mechanical rewrite is exempt — `docs/design/okf.md` says
     so without qualifying it by caller — but the suppression was entered in the
     MCP tool handlers only, so a library caller got its bundle stamped.
@@ -256,6 +256,34 @@ class TestGenerateIndex:
         assert "- [Plain Note](/plain.md)" in body
         # index.md does not list itself.
         assert "/index.md)" not in body
+
+    def test_keeps_the_root_frontmatter_bytes(self, vault: Vault) -> None:
+        # OKF 0.3 §8.1 keeps the root block; §4 says not to re-serialize the
+        # values the regeneration did not change (#2485).
+        block = "---\n# the bundle\nokf_version: \"0.3\"\ntitle: 'Acme'\n---\n\n"
+        _write(vault, "index.md", block + "# Old body\n")
+        _write(vault, "plain.md", "# Plain Note\n")
+
+        vault.writer.okf_generate_index()
+        wait_for_writer_drain(vault)
+
+        raw = (vault.source_dir / "index.md").read_text(encoding="utf-8")
+        assert raw.startswith(block)
+        assert "# Old body" not in raw
+        assert "- [Plain Note](/plain.md)" in raw
+
+    def test_lists_no_dot_path(self, vault: Vault) -> None:
+        # OKF 0.3 §3.2 rule 4: a dot path is not part of the bundle (#2451).
+        for path in ("a.md", ".dot.md", ".hidden/x.md", "sub/b.md", "sub/.wip.md"):
+            _write(vault, path, "# Note\n")
+        vault.writer.okf_generate_index()
+        wait_for_writer_drain(vault)
+        raw = (vault.source_dir / "index.md").read_text(encoding="utf-8")
+        assert "/a.md)" in raw
+        assert "/." not in raw and ".hidden" not in raw
+        sub = (vault.source_dir / "sub" / "index.md").read_text(encoding="utf-8")
+        assert ".wip" not in sub
+        assert not (vault.source_dir / ".hidden" / "index.md").exists()
 
     def test_regenerates_under_write_protection(self, source_dir: Path) -> None:
         """Regeneration reads the existing index.md, so the guard exempts it."""
@@ -516,15 +544,17 @@ class TestReservedFilesUnderRequiredFrontmatter:
         self, gated_vault: Vault
     ) -> None:
         # The seeded title keeps the file indexed, and the audit still reports
-        # it: the index-file rule does not ask who wrote the file (#1396).
-        _write(gated_vault, "note.md", "---\ntitle: A Note\n---\n# A Note\n")
+        # a folder index carrying it: the index-file rule does not ask who
+        # wrote the file (#1396). The root index may carry a title (§8.1).
+        _write(gated_vault, "guides/one.md", "---\ntitle: One\n---\n# One\n")
 
         gated_vault.writer.okf_generate_index()
+        gated_vault.writer.okf_generate_index(folder="guides")
         wait_for_writer_drain(gated_vault)
 
-        assert "index.md" in _indexed_paths(gated_vault)
+        assert "guides/index.md" in _indexed_paths(gated_vault)
         report = gated_vault.reader.okf_validate()
-        assert report.index_frontmatter.examples == ("index.md",)
+        assert report.index_frontmatter.examples == ("guides/index.md",)
 
     def test_folder_index_takes_the_folder_name_as_its_title(
         self, gated_vault: Vault
@@ -537,8 +567,7 @@ class TestReservedFilesUnderRequiredFrontmatter:
         index = gated_vault.reader.read("guides/index.md")
         assert result.frontmatter_preserved is False
         assert index.frontmatter["title"] == "guides"
-        # Only the bundle root may declare okf_version; a folder index
-        # carrying it audits as misplaced.
+        # Only the bundle root declares okf_version (§8.1).
         assert "okf_version" not in index.frontmatter
 
     def test_root_declaration_survives_regeneration(self, gated_vault: Vault) -> None:
@@ -551,6 +580,24 @@ class TestReservedFilesUnderRequiredFrontmatter:
         assert result.frontmatter_preserved is True
         assert index.frontmatter["okf_version"] == "0.2"
         assert index.frontmatter["title"] == "Index"
+
+    def test_an_added_required_field_keeps_the_other_bytes(
+        self, gated_vault: Vault
+    ) -> None:
+        # The added title is spliced in; the comment and quoting stay (#2485).
+        _write(
+            gated_vault,
+            "index.md",
+            "---\n# the bundle\nokf_version: '0.3'\n---\n# Old\n",
+        )
+
+        gated_vault.writer.okf_generate_index()
+        wait_for_writer_drain(gated_vault)
+
+        raw = (gated_vault.source_dir / "index.md").read_text(encoding="utf-8")
+        assert raw.startswith(
+            "---\n# the bundle\nokf_version: '0.3'\ntitle: Index\n---"
+        )
 
     def test_subfolder_stays_reachable_from_the_parent_listing(
         self, gated_vault: Vault
@@ -600,3 +647,80 @@ class TestUnreadableReservedFiles:
         with pytest.raises(DocumentUnreadableError):
             vault.writer.okf_generate_index(folder="guides")
         assert (source_dir / "guides" / "index.md").read_bytes() == _UNREADABLE
+
+
+class TestComposeRegeneratedReserved:
+    """The text a regeneration writes (#2485)."""
+
+    BODY = "# Index\n\n- [A](/a.md)\n"
+
+    def test_body_only_when_no_frontmatter_is_needed(self) -> None:
+        from markdown_vault_mcp.okf import compose_regenerated_reserved
+
+        assert compose_regenerated_reserved("---\na: 1\n---\nx", None, self.BODY) == (
+            self.BODY
+        )
+
+    @pytest.mark.parametrize(
+        "stored",
+        [
+            None,
+            "# No block yet\n",
+            "---\ntitle: [unclosed\n---\n# Old\n",
+        ],
+    )
+    def test_serializes_whole_when_the_stored_block_cannot_be_kept(
+        self, stored: str | None
+    ) -> None:
+        from markdown_vault_mcp.okf import compose_regenerated_reserved
+
+        out = compose_regenerated_reserved(stored, {"title": "Index"}, self.BODY)
+        assert out.startswith("---\ntitle: Index\n---\n")
+        assert out.rstrip().endswith(self.BODY.rstrip())
+
+    def test_a_changed_stored_value_is_not_kept(self) -> None:
+        from markdown_vault_mcp.okf import compose_regenerated_reserved
+
+        stored = "---\n# c\ntitle: Old\n---\n# Old\n"
+        out = compose_regenerated_reserved(stored, {"title": "New"}, self.BODY)
+        assert out.startswith("---\ntitle: New\n---\n")
+        assert "# c" not in out
+
+
+class TestNoCaseOnlyReservedFiles:
+    """OKF 0.3 §6: "Producers SHOULD NOT make two paths that differ only by case" (#2454)."""
+
+    def test_generate_index_refuses_beside_a_case_variant(self, vault: Vault) -> None:
+        from markdown_vault_mcp.exceptions import InvalidRequestError
+
+        _write(vault, "sub/Index.md", "# My index note\n")
+        with pytest.raises(InvalidRequestError, match=r"sub/Index\.md"):
+            vault.writer.okf_generate_index(folder="sub")
+        assert sorted(p.name for p in (vault.source_dir / "sub").iterdir()) == [
+            "Index.md"
+        ]
+
+    def test_a_parent_listing_skips_a_subfolder_it_cannot_index(
+        self, vault: Vault
+    ) -> None:
+        _write(vault, "a.md", "# A\n")
+        _write(vault, "sub/INDEX.md", "# Shouting\n")
+        vault.writer.okf_generate_index()
+        wait_for_writer_drain(vault)
+        raw = (vault.source_dir / "index.md").read_text(encoding="utf-8")
+        assert "/sub/" not in raw
+        assert not (vault.source_dir / "sub" / "index.md").exists()
+
+    def test_seed_log_refuses_beside_a_case_variant(self, vault: Vault) -> None:
+        from markdown_vault_mcp.exceptions import InvalidRequestError
+
+        _write(vault, "Log.md", "# My log note\n")
+        with pytest.raises(InvalidRequestError, match=r"Log\.md"):
+            vault.writer.okf_seed_log()
+        assert not (vault.source_dir / "log.md").exists()
+
+    def test_the_same_name_is_not_a_collision(self, vault: Vault) -> None:
+        _write(vault, "index.md", "# Index\n")
+        doc_mgr = vault._doc_mgr
+        assert doc_mgr.case_only_sibling("index.md") is None
+        assert doc_mgr.case_only_sibling("missing/index.md") is None
