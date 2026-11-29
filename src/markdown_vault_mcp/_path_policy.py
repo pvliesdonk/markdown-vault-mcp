@@ -29,14 +29,13 @@ vault metadata by the server itself.
 
 from __future__ import annotations
 
-import fnmatch
 import logging
 import os
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
-from markdown_vault_mcp.utils import is_note
+from markdown_vault_mcp.utils import glob_matcher, is_note
 from markdown_vault_mcp.utils.fs import is_directory, walk_files_strict
 
 if TYPE_CHECKING:
@@ -227,6 +226,7 @@ class PathPolicy:
         """
         self._source_dir = source_dir
         self._closed = closed_patterns(no_access)
+        self._closed_match = glob_matcher(self._closed)
 
     def closes(self, path: str) -> bool:
         """Whether *path*, in canonical spelling, is closed to clients.
@@ -244,14 +244,33 @@ class PathPolicy:
             return True
         if self._source_dir is None:
             return False
-        real = real_vault_path(self._source_dir, spelled)
-        return real is not None and self._closes_spelling(real)
+        return self.closes_resolved(spelled, real_vault_path(self._source_dir, spelled))
+
+    def closes_resolved(self, path: str, real: str | None) -> bool:
+        """Whether *path* is closed, given where it really lies.
+
+        :meth:`closes` with the real location already known, for a caller
+        that resolved it once for several checks, such as a walk.
+
+        Args:
+            path: A canonical vault path.
+            real: Its real location relative to the vault, as
+                :func:`real_vault_path` gives it; ``None`` when it lies
+                outside the vault, which leaves the spelling to decide.
+
+        Returns:
+            ``True`` when the spelling or the real location matches a closed
+            pattern.
+        """
+        spelled = path.strip("/")
+        return self._closes_spelling(spelled) or (
+            real is not None and real != spelled and self._closes_spelling(real)
+        )
 
     def _closes_spelling(self, path: str) -> bool:
         """Whether the vault-relative spelling *path* matches a closed pattern."""
-        return bool(path) and any(
-            fnmatch.fnmatch(path, p) or fnmatch.fnmatch(f"{path}/", p)
-            for p in self._closed
+        return bool(path) and (
+            self._closed_match(path) or self._closed_match(f"{path}/")
         )
 
     def _admission_closes(self, canonical: str) -> bool:

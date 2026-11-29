@@ -327,3 +327,47 @@ def test_reindex_drops_a_legacy_dot_dot_row(
 )
 def test_is_canonical_vault_path(path: str, canonical: bool) -> None:
     assert is_canonical_vault_path(path) is canonical
+
+
+@pytest.mark.parametrize(
+    ("path", "real", "closed"),
+    [
+        ("notes/a.md", "notes/a.md", False),
+        ("notes/a.md", None, False),
+        (".git/config", None, True),
+        ("link.md", ".obsidian/workspace.md", True),
+        ("link.md", "notes/a.md", False),
+    ],
+)
+def test_closes_resolved_judges_the_spelling_and_the_given_real_location(
+    tmp_path: Path, path: str, real: str | None, closed: bool
+) -> None:
+    policy = PathPolicy(tmp_path)
+    assert policy.closes_resolved(path, real) is closed
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "a.md",
+        ".obsidian",
+        "notes/.git/x",
+        "notes/x.GIT",
+        ".Git/config",
+        "private/",
+        "private/deep/x.md",
+        "Private/x.md",
+        "x[1].md",
+        "",
+    ],
+)
+def test_glob_matcher_answers_as_fnmatch_does(name: str) -> None:
+    import fnmatch
+
+    from markdown_vault_mcp._path_policy import closed_patterns
+    from markdown_vault_mcp.utils import glob_matcher
+
+    patterns = (*closed_patterns(["private/**", "x[[]1].md"]), "*.tmp")
+    expected = any(fnmatch.fnmatch(name, p) for p in patterns)
+    assert glob_matcher(patterns)(name) is expected
+    assert glob_matcher(())(name) is False

@@ -21,7 +21,7 @@ import logging
 import os
 import stat as stat_module
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from markdown_vault_mcp._path_policy import PathPolicy, real_vault_path
 from markdown_vault_mcp.config_sections.vault_settings import (
@@ -42,7 +42,7 @@ from markdown_vault_mcp.utils.content_kind import (
     is_allowed_artifact,
     is_note,
 )
-from markdown_vault_mcp.utils.fs import _WALK_FOLLOWLINKS, is_regular_file
+from markdown_vault_mcp.utils.fs import _ABSENT_ERRNOS, _WALK_FOLLOWLINKS
 from markdown_vault_mcp.utils.text import read_text_utf8
 
 if TYPE_CHECKING:
@@ -152,14 +152,21 @@ class FileContentEnumerator:
         self._policy = policy if policy is not None else PathPolicy(source_dir)
         self._metadata_names = frozenset(conventions_filenames(conventions_file))
         self._templates = (templates_folder or "").strip("/")
+        self._templates_prefix = f"{self._templates}/"
         self._extensions = effective_attachment_extensions(attachment_extensions)
 
-    def list_content(self, *, versions: bool = False) -> ContentListing:
+    def list_content(
+        self, *, versions: bool = False, folder: str | None = None
+    ) -> ContentListing:
         """Walk the served content and say whether every folder was read.
 
         Args:
             versions: Also read each entry's content version, which reads
                 every file whole; off by default.
+            folder: Walk only this vault-relative folder and what lies under
+                it, judged as the whole walk judges it: a folder the whole
+                walk would not enter, by its own path or any folder above it,
+                lists nothing. ``None`` or ``""`` walks the whole vault.
 
         Returns:
             The entries sorted by path. A root that is missing, not a folder,
@@ -168,52 +175,101 @@ class FileContentEnumerator:
         """
         if not holds_entries(self._source_dir):
             return ContentListing((), complete=False)
-        root = os.fspath(self._source_dir)
         failures: list[OSError] = []
-
-        def _unreadable(exc: OSError) -> None:
-            logger.warning(
-                "content_walk_dir_unreadable path=%s error=%s", exc.filename, exc
-            )
-            failures.append(exc)
-
         entries: list[ContentEntry] = []
-        for dirpath, dirnames, filenames in os.walk(
-            root, onerror=_unreadable, followlinks=_WALK_FOLLOWLINKS
-        ):
-            rel_dir = PurePosixPath(os.path.relpath(dirpath, root)).as_posix()
-            prefix = "" if rel_dir == "." else f"{rel_dir}/"
-            dirnames[:] = [d for d in dirnames if self._serves_folder(prefix + d)]
-            for name in filenames:
-                entry = self._entry(prefix + name, versions=versions)
-                if entry is not None:
-                    entries.append(entry)
+        start = self._start(folder.strip("/") if folder else "", failures)
+        if start is not None:
+            self._walk(start, entries, failures, versions=versions)
         entries.sort(key=lambda entry: entry.path)
         return ContentListing(tuple(entries), complete=not failures)
 
-    def _serves_folder(self, rel: str) -> bool:
-        """Whether the walk enters folder *rel*: served, and not the templates."""
-        return not self._in_templates(self._spellings(rel)) and not (
-            self._policy.closes(rel)
-        )
+    def _start(self, folder: str, failures: list[OSError]) -> _Place | None:
+        """Where a walk of *folder* begins, or ``None`` when it lists nothing.
 
-    def _spellings(self, rel: str) -> tuple[str, ...]:
-        """*rel* as spelled and, for a link, where it leads inside the vault."""
-        real = real_vault_path(self._source_dir, rel)
-        return (rel,) if real is None or real == rel else (rel, real)
+        Each folder on the way is judged as the whole walk would judge it on
+        entering: it must be a folder under that exact name, a link only on
+        the Python versions whose walk follows links, and served.
+        """
+        place = _Place("", "")
+        for name in folder.split("/") if folder else ():
+            try:
+                with os.scandir(self._abs(place.rel)) as it:
+                    item = next((e for e in it if e.name == name), None)
+            except OSError as exc:
+                _record_unreadable(exc, failures)
+                return None
+            if item is None or not _is_folder(item):
+                return None
+            place = self._child(place, item)
+            if not self._enters(place, item):
+                return None
+        return place
+
+    def _walk(
+        self,
+        start: _Place,
+        entries: list[ContentEntry],
+        failures: list[OSError],
+        *,
+        versions: bool,
+    ) -> None:
+        """List every served entry under *start*, pruning what is not served.
+
+        Only a link is resolved: a name under a folder whose real location is
+        known lies at that location plus its own name.
+        """
+        pending = [start]
+        while pending:
+            place = pending.pop()
+            try:
+                with os.scandir(self._abs(place.rel)) as it:
+                    items = list(it)
+            except OSError as exc:
+                _record_unreadable(exc, failures)
+                continue
+            for item in items:
+                child = self._child(place, item)
+                if _is_folder(item):
+                    if self._enters(child, item):
+                        pending.append(child)
+                    continue
+                entry = self._entry(child, item, versions=versions)
+                if entry is not None:
+                    entries.append(entry)
+
+    def _abs(self, rel: str) -> str:
+        """The absolute path of vault-relative *rel*, as ``os.scandir`` takes it."""
+        return os.fspath(self._source_dir / rel if rel else self._source_dir)
+
+    def _child(self, parent: _Place, item: os.DirEntry[str]) -> _Place:
+        """The place of *item*, found in folder *parent*."""
+        rel = f"{parent.rel}/{item.name}" if parent.rel else item.name
+        if _is_link(item):
+            return _Place(rel, real_vault_path(self._source_dir, rel))
+        if parent.real is None:
+            return _Place(rel, None)
+        return _Place(rel, f"{parent.real}/{item.name}" if parent.real else item.name)
+
+    def _enters(self, place: _Place, item: os.DirEntry[str]) -> bool:
+        """Whether the walk enters folder *place*: served, and not the templates."""
+        if not _WALK_FOLLOWLINKS and _is_link(item):
+            return False
+        return not self._in_templates(_spellings(place)) and not (
+            self._policy.closes_resolved(place.rel, place.real)
+        )
 
     def _in_templates(self, spellings: tuple[str, ...]) -> bool:
         """Whether any of *spellings* is the templates folder or lies in it."""
         folder = self._templates
         return bool(folder) and any(
-            p == folder or p.startswith(f"{folder}/") for p in spellings
+            p == folder or p.startswith(self._templates_prefix) for p in spellings
         )
 
-    def _is_metadata(self, rel: str) -> bool:
-        """Whether file *rel*, or the file a link at *rel* names, is vault metadata."""
-        spellings = self._spellings(rel)
+    def _is_metadata(self, place: _Place) -> bool:
+        """Whether the file at *place*, or the file a link there names, is metadata."""
+        spellings = _spellings(place)
         return self._in_templates(spellings) or any(
-            PurePosixPath(p).name in self._metadata_names for p in spellings
+            p.rpartition("/")[2] in self._metadata_names for p in spellings
         )
 
     def _kind(self, rel: str) -> ContentKind | None:
@@ -224,29 +280,34 @@ class FileContentEnumerator:
             return "attachment"
         return None
 
-    def _entry(self, rel: str, *, versions: bool) -> ContentEntry | None:
-        """The entry for file *rel*, or ``None`` when it is not served content.
+    def _entry(
+        self, place: _Place, item: os.DirEntry[str], *, versions: bool
+    ) -> ContentEntry | None:
+        """The entry for the file at *place*, or ``None`` when it is not served content.
 
         A dangling link and anything but a regular file are not content; a
         file whose stat is refused is seen but inaccessible, and is listed
         without facts.
         """
-        kind = self._kind(rel)
-        if kind is None or not self._serves_file(rel):
+        kind = self._kind(place.rel)
+        if kind is None or not self._serves_file(place):
             return None
-        path = self._source_dir / rel
         try:
-            if not is_regular_file(path):
-                return None
-            stat = path.stat()
+            stat = item.stat()
         except OSError as exc:
-            logger.debug("content_entry_stat_refused path=%s err=%s", rel, exc)
-            return ContentEntry(rel, kind, None)
+            if exc.errno in _ABSENT_ERRNOS:
+                return None
+            logger.debug("content_entry_stat_refused path=%s err=%s", place.rel, exc)
+            return ContentEntry(place.rel, kind, None)
+        if not stat_module.S_ISREG(stat.st_mode):
+            return None
         return ContentEntry(
-            rel,
+            place.rel,
             kind,
             stat.st_size,
-            self._version(path, rel) if versions else None,
+            self._version(self._source_dir / place.rel, place.rel)
+            if versions
+            else None,
             modified_at=stat.st_mtime,
         )
 
@@ -265,11 +326,15 @@ class FileContentEnumerator:
             ``True`` for a note or attachment path within the served set
             that is not vault metadata.
         """
-        return self._kind(path) is not None and self._serves_file(path)
+        if self._kind(path) is None:
+            return False
+        return self._serves_file(_Place(path, real_vault_path(self._source_dir, path)))
 
-    def _serves_file(self, rel: str) -> bool:
-        """Whether file *rel* lies in the served set and is not metadata."""
-        return not self._policy.closes(rel) and not self._is_metadata(rel)
+    def _serves_file(self, place: _Place) -> bool:
+        """Whether the file at *place* lies in the served set and is not metadata."""
+        return not self._policy.closes_resolved(
+            place.rel, place.real
+        ) and not self._is_metadata(place)
 
     def read_head(self, path: str, limit: int) -> str | None:
         """Read the start of a listed entry's text, as far as *limit* characters.
@@ -300,6 +365,50 @@ class FileContentEnumerator:
         except OSError as exc:
             logger.debug("content_entry_read_refused path=%s err=%s", rel, exc)
             return None
+
+
+class _Place(NamedTuple):
+    """A path a walk reached: its spelling and its real location in the vault.
+
+    ``real`` is ``None`` when the path really lies outside the vault.
+    """
+
+    rel: str
+    real: str | None
+
+
+def _spellings(place: _Place) -> tuple[str, ...]:
+    """*place* as spelled and, for a link, where it leads inside the vault."""
+    real = place.real
+    return (place.rel,) if real is None or real == place.rel else (place.rel, real)
+
+
+def _is_link(item: os.DirEntry[str]) -> bool:
+    """Whether *item* is a symbolic link; a refused check counts as one."""
+    try:
+        return item.is_symlink()
+    except OSError:
+        return True
+
+
+def _is_folder(item: os.DirEntry[str]) -> bool:
+    """Whether *item* is a folder, through a link; a refused check is a file.
+
+    ``os.walk``'s own rule, which this walk replaced. Where the file system
+    gives the entry's type in the directory listing, no stat is needed, so a
+    folder whose contents are refused is still entered, and the refusal
+    makes the walk incomplete.
+    """
+    try:
+        return item.is_dir()
+    except OSError:
+        return False
+
+
+def _record_unreadable(exc: OSError, failures: list[OSError]) -> None:
+    """Note a folder the walk could not read: the walk is incomplete."""
+    logger.warning("content_walk_dir_unreadable path=%s error=%s", exc.filename, exc)
+    failures.append(exc)
 
 
 def holds_entries(folder: Path) -> bool:
