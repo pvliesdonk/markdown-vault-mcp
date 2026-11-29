@@ -1646,10 +1646,14 @@ transport), it does not place a single recursive watch on `source_dir`,
 which on a home-directory vault
 would register an OS-level recursive stream over every unrelated subtree
 (and, on macOS, trigger repeated TCC consent prompts). Instead it derives
-its watch roots: each non-excluded immediate child directory of
-`source_dir` is watched recursively — so events deep inside a deliberately
-watched dot-root such as `.claude/` are delivered — and `source_dir`
-itself is watched non-recursively as a floor for root-level files. The
+its watch roots: each immediate child directory of `source_dir` that the
+index's own exclusion (`Vault.exclude_patterns`, the configured patterns with
+the conventions-file derivation) does not leave out is watched recursively,
+except a folder the server does not serve (by default every dot folder) or a
+plain-named link into one, since it is not indexed (#2602). A dot folder the
+operator serves through `MARKDOWN_VAULT_MCP_NO_ACCESS`, such as `.claude/`, is
+watched as #828 intended. `source_dir` itself is watched non-recursively as a
+floor for root-level files. The
 floor is gated by `MARKDOWN_VAULT_MCP_FILE_WATCHER_ROOT_FLOOR` (default
 on); setting it false removes every `source_dir`-rooted registration, at
 the cost of root-level files being picked up only by scans. The vault's
@@ -2594,7 +2598,9 @@ direction.
   same way, and the `replace_text` folder walk judges a note's real location
   against the whole index exclusion. A closed path spelled as one is left to
   the caller's exclude filter, so the conventions resolver, which walks with
-  the configured patterns only, still finds `.conventions.md`. No
+  the configured patterns only, still finds `.conventions.md`. The file watcher
+  schedules no top-level folder the server does not serve, or link into one,
+  as a watch root (`_is_closed_root`). No
   `INDEX_SEMANTICS_VERSION` bump: this changes which paths the index admits,
   not how a row is derived from a note's bytes.
 
