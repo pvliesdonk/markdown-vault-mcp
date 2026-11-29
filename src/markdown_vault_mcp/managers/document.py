@@ -122,6 +122,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
 
     from markdown_vault_mcp._okf_write import OkfWriteEnrich
+    from markdown_vault_mcp._required_fields import RequiredFieldsGuard
     from markdown_vault_mcp.git.submodules import SubmoduleGuard
     from markdown_vault_mcp.interfaces import KeywordGraphIndex
     from markdown_vault_mcp.scanner import ChunkStrategy
@@ -225,6 +226,9 @@ class DocumentManager:
             ``read()`` titles would diverge from search titles.
         submodule_guard: Refuses a write into a git submodule or nested
             repository, which would never be committed (#1564, #1949). ``None`` refuses nothing.
+        required_fields: Refuses a content write that would leave a note
+            without a required frontmatter field (#1606). ``None``, the
+            default when no fields are required, refuses nothing.
     """
 
     def __init__(
@@ -245,6 +249,7 @@ class DocumentManager:
         okf_write_enrich: OkfWriteEnrich | None = None,
         sync_index: Callable[[], None] | None = None,
         submodule_guard: SubmoduleGuard | None = None,
+        required_fields: RequiredFieldsGuard | None = None,
     ) -> None:
         self._fts = fts
         self._source_dir = source_dir
@@ -275,6 +280,7 @@ class DocumentManager:
         # (stamp `generated`; `verified` is kept) before it lands. None when
         # OKF_WRITE is off — zero overhead on the write path.
         self._okf_write_enrich = okf_write_enrich
+        self._required_fields = required_fields
         # The link rewrites this manager made, so a rename can accept an
         # etag that only those rewrites made stale (#1492).
         self._link_rewrites = LinkRewriteLedger()
@@ -1032,6 +1038,8 @@ class DocumentManager:
             DocumentExistsError: If ``write_protect_existing`` is enabled and
                 *path* already exists while no *if_match* is supplied.
             InvalidRequestError: If *path* escapes the source directory.
+            MissingRequiredFieldsError: If the note would be created without
+                a required frontmatter field, or lose one it has (#1606).
         """
         self._check_writable()
         with self._file_write_lock:
@@ -1041,8 +1049,6 @@ class DocumentManager:
                 self._check_no_clobber(abs_path, path, if_match)
             check_if_match(abs_path, path, if_match)
             created = not is_regular_file(abs_path)
-
-            abs_path.parent.mkdir(parents=True, exist_ok=True)
 
             if frontmatter is not None:
                 post = fm.Post(content, **frontmatter)
@@ -1093,8 +1099,10 @@ class DocumentManager:
         """Run the shared tail of every content write.
 
         Enriches *content* through the OKF enforced-write hook (when wired),
-        writes it atomically, marks the path dirty for the index writer, and
-        fires the write callback.  Must be called with ``_file_write_lock``
+        refuses it when it would leave the note without a required field,
+        creates the parent folders, writes it atomically, marks the path
+        dirty for the index writer, and fires the write callback.  Nothing
+        lands before the refusal.  Must be called with ``_file_write_lock``
         held.
 
         Args:
@@ -1106,6 +1114,10 @@ class DocumentManager:
             stored: The file's text before this write, read under the same
                 lock, or ``None`` for a new file. The enricher keeps its
                 ``verified`` (design §6).
+
+        Raises:
+            MissingRequiredFieldsError: If the stored text would lack a
+                required field the note must carry (#1606).
         """
         if self._okf_write_enrich is not None:
             # A block that does not parse makes no concept, so the layer
@@ -1113,10 +1125,33 @@ class DocumentManager:
             content = self._okf_write_enrich(
                 content, operation, path=path, stored=stored
             )
+        if self._required_fields is not None:
+            # After the stamp: the check reads the text that would be stored.
+            self._required_fields.check(
+                path, content, stored=self._prior_text(abs_path, stored)
+            )
+        abs_path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write(abs_path, content)
         if self._mark_paths_dirty is not None:
             self._mark_paths_dirty([path])
         self._notifier.fire(abs_path, content, operation)
+
+    @staticmethod
+    def _prior_text(abs_path: Path, stored: str | None) -> str | None:
+        """The text a content write replaces, ``None`` when it creates the note.
+
+        *stored* is ``None`` for a create, but also for a ``write`` while the
+        OKF layer is off, so existence is read from disk under the held lock.
+        A file that is not UTF-8 text has no frontmatter to keep: ``""``.
+        """
+        if not is_regular_file(abs_path):
+            return None
+        if stored is not None:
+            return stored
+        try:
+            return _read_text_utf8(abs_path)
+        except UnicodeDecodeError:
+            return ""
 
     def append(
         self,
@@ -1162,6 +1197,8 @@ class DocumentManager:
                 not match the current file hash (or the file is missing).
             InvalidRequestError: If *content* is empty or *path* escapes the
                 source directory.
+            MissingRequiredFieldsError: If *create_if_missing* would create
+                a note without a required frontmatter field (#1606).
         """
         self._check_writable()
         if not content:
@@ -1180,7 +1217,6 @@ class DocumentManager:
                 needs_newline = bool(file_content) and not file_content.endswith("\n")
                 new_content = file_content + ("\n" if needs_newline else "") + content
             else:
-                abs_path.parent.mkdir(parents=True, exist_ok=True)
                 new_content = content
 
             # An append is a content edit for the enforced-write layer and
@@ -1286,6 +1322,8 @@ class DocumentManager:
                 more than once.
             InvalidRequestError: If parameter combination is invalid, or line
                 numbers are out of range.
+            MissingRequiredFieldsError: If the edit would remove a required
+                frontmatter field the note has (#1606).
         """
         self._check_writable()
 
@@ -1362,6 +1400,8 @@ class DocumentManager:
             ConcurrentModificationError: If the file no longer matches
                 *if_match*.
             InvalidRequestError: If *path* escapes the source directory.
+            MissingRequiredFieldsError: If *content* would remove a required
+                frontmatter field the note has (#1606).
         """
         self._check_writable()
         with self._file_write_lock:

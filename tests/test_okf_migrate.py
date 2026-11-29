@@ -42,6 +42,16 @@ def _write(vault: Vault, path: str, body: str) -> None:
     wait_for_writer_drain(vault)
 
 
+def _place(vault: Vault, path: str, body: str) -> None:
+    """Put a file on disk directly, as an external editor would.
+
+    For a file the vault's required fields refuse through the writer (#1606).
+    """
+    target = vault.source_dir / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(body, encoding="utf-8")
+
+
 def _outlink_targets(vault: Vault, path: str) -> set[str]:
     return {o.target_path for o in vault.graph.get_outlinks(path)}
 
@@ -571,7 +581,7 @@ class TestReservedFilesUnderRequiredFrontmatter:
         assert "okf_version" not in index.frontmatter
 
     def test_root_declaration_survives_regeneration(self, gated_vault: Vault) -> None:
-        _write(gated_vault, "index.md", '---\nokf_version: "0.2"\n---\n# Old\n')
+        _place(gated_vault, "index.md", '---\nokf_version: "0.2"\n---\n# Old\n')
 
         result = gated_vault.writer.okf_generate_index()
         wait_for_writer_drain(gated_vault)
@@ -585,7 +595,7 @@ class TestReservedFilesUnderRequiredFrontmatter:
         self, gated_vault: Vault
     ) -> None:
         # The added title is spliced in; the comment and quoting stay (#2485).
-        _write(
+        _place(
             gated_vault,
             "index.md",
             "---\n# the bundle\nokf_version: '0.3'\n---\n# Old\n",
@@ -611,7 +621,7 @@ class TestReservedFilesUnderRequiredFrontmatter:
         navigation from the bundle root.
         """
         # Skipped by the gate: no title, so nothing under archive/ is indexed.
-        _write(gated_vault, "archive/draft.md", "# Draft\n")
+        _place(gated_vault, "archive/draft.md", "# Draft\n")
         gated_vault.writer.okf_generate_index(folder="archive")
         wait_for_writer_drain(gated_vault)
 

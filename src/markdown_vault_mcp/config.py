@@ -339,7 +339,9 @@ class ProjectConfig:
         metadata={
             "help": (
                 "Comma-separated frontmatter fields required on every "
-                "document; documents missing any are excluded from the index."
+                "document; documents missing any are excluded from the index. "
+                "A write may not create a document without them, nor drop one "
+                "a document has."
             ),
             "tags": ("indexing",),
             "wizard": {"group": "Indexing"},
