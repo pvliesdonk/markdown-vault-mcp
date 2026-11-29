@@ -53,6 +53,23 @@ def canonical_vault_path(path: str) -> str:
     return lead + "/".join(kept) + trail
 
 
+def is_canonical_vault_path(path: str) -> bool:
+    """Whether a stored vault path is one :class:`PathPolicy` could admit as is.
+
+    For paths the index already holds, which never carry a leading or
+    trailing ``/``. Only ``/`` separates segments here: a stored name with a
+    backslash is a real file name, found by a scan, so it stays.
+
+    Args:
+        path: A vault-relative path as the index stores it.
+
+    Returns:
+        ``False`` when *path* has an empty, ``.`` or ``..`` segment: a
+        spelling an earlier release stored for a client's write (#2605).
+    """
+    return not any(segment in ("", ".", "..") for segment in path.split("/"))
+
+
 class PathPolicy:
     """The one place a client-supplied vault path is admitted.
 

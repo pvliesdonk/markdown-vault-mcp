@@ -10,7 +10,11 @@ from unittest.mock import MagicMock
 import pytest
 from fastmcp.exceptions import ToolError
 
-from markdown_vault_mcp._path_policy import PathPolicy, canonical_vault_path
+from markdown_vault_mcp._path_policy import (
+    PathPolicy,
+    canonical_vault_path,
+    is_canonical_vault_path,
+)
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
@@ -256,3 +260,42 @@ async def test_transfer_bundle_scope_is_canonical(
         "okf-bundle:sub"
     )
     assert await bundle_sink.validate("okf-bundle:.", "download") == "okf-bundle"
+
+
+# --- rows an earlier release stored under a `..` spelling ---------------------
+
+
+def test_reindex_drops_a_legacy_dot_dot_row(
+    vault: Vault, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The manager route is how an earlier release indexed a client's spelling.
+    vault._doc_mgr.write("sub/../z.md", "# Z\n\nsee [[note]]\n")
+    wait_for_writer_drain(vault)
+    assert "sub/../z.md" in _listed(vault)
+    with caplog.at_level(logging.INFO):
+        vault.index.reindex()
+    assert _listed(vault) == ["note.md", "sub/a.md", "z.md"]
+    backlinks = {link.source_path for link in vault.graph.get_backlinks("note.md")}
+    assert backlinks == {"sub/a.md", "z.md"}
+    purged = [
+        r for r in caplog.records if r.msg == "reindex_purged_non_canonical count=%d"
+    ]
+    assert [r.args for r in purged] == [(1,)]
+    vault.index.reindex()
+    assert _listed(vault) == ["note.md", "sub/a.md", "z.md"]
+
+
+@pytest.mark.parametrize(
+    ("path", "canonical"),
+    [
+        ("z.md", True),
+        ("a/b.md", True),
+        ("a\\..\\b.md", True),
+        ("sub/../z.md", False),
+        ("./z.md", False),
+        ("a//b.md", False),
+        ("a/./b.md", False),
+    ],
+)
+def test_is_canonical_vault_path(path: str, canonical: bool) -> None:
+    assert is_canonical_vault_path(path) is canonical
