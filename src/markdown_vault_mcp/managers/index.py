@@ -16,6 +16,7 @@ import logging
 import sqlite3
 import time
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import yaml
@@ -71,6 +72,12 @@ if TYPE_CHECKING:
     from markdown_vault_mcp.tracker import ChangeTracker
 
 logger = logging.getLogger(__name__)
+
+
+def _utc_now() -> datetime:
+    """Return the current time in UTC; a seam for tests."""
+    return datetime.now(UTC)
+
 
 # Wall-clock gap between mid-pass ``state.json`` snapshots during a reindex.
 # Without them an interrupted pass — a short-lived MCP client exiting while
@@ -207,6 +214,8 @@ class IndexManager:
         self._embed_builder = embed_text_builder or EmbedTextBuilder()
         # Whether the last pass found an empty vault folder (#1791).
         self._vault_root_empty = False
+        # When skip status first fell behind the index, until a scan (#2616).
+        self._skip_status_stale_since: str | None = None
         # Composed vector-lifecycle collaborator (#1157). The shared path
         # helpers are injected as callables (per the #736 precedent) so the
         # exclusion and discovery semantics stay defined here.
@@ -407,6 +416,23 @@ class IndexManager:
         start, which never reaches this manager, leaves it as it was.
         """
         return self._vault_root_empty
+
+    @property
+    def skip_status_stale_since(self) -> str | None:
+        """When :meth:`skipped_files` stopped being current, or ``None`` while it is (#2616).
+
+        A UTC ISO 8601 timestamp, set by the first incremental refresh that
+        could not read or save the tracker's skip status, kept by later
+        failures and cleared once a build or reindex that read every folder
+        has saved tracker state.
+        Held in memory only: a restart starts it at ``None``.
+        """
+        return self._skip_status_stale_since
+
+    def _mark_skip_status_stale(self) -> None:
+        """Record that skip status fell behind, keeping the first time it did."""
+        if self._skip_status_stale_since is None:
+            self._skip_status_stale_since = _utc_now().isoformat(timespec="seconds")
 
     def _refuse_empty_root(self) -> bool:
         """Whether this pass must change nothing because the vault folder is empty.
@@ -810,6 +836,9 @@ class IndexManager:
             skipped=skipped_state,
             skip_reasons={**kept.skip_reasons, **skip_reasons},
         )
+        # A folder the walk could not read keeps its old skip entries.
+        if not walk_errors:
+            self._skip_status_stale_since = None
         self._sync_tombstones()
 
         if errored:
@@ -978,6 +1007,9 @@ class IndexManager:
         self._tracker.update_state(
             state_notes, skipped=newly_skipped, skip_reasons=newly_skip_reasons
         )
+        # A folder the walk could not read keeps its old skip entries.
+        if changes.walk_complete:
+            self._skip_status_stale_since = None
         dropped = self._sync_tombstones()
         if vectors is not None and dropped:
             # A tombstone kept its note's vectors (#1505); with the note gone
@@ -1253,8 +1285,9 @@ class IndexManager:
         a ``parse_error`` tombstone, and a note missing required frontmatter
         is tombstoned rather than deleted, so FTS absence keeps meaning
         "not a candidate" (#1129). Successful refreshes update skip status (#1606);
-        an unreadable tracker state file leaves status unchanged for the batch
-        and logs a WARNING, without failing the refresh.
+        a tracker state file that cannot be read or saved leaves that status
+        unchanged, logs a WARNING and marks it stale, without failing the
+        refresh or holding back *on_refreshed* (#2616).
         When the parse failure stems from the file disappearing between
         the existence check and ``parse_note()``, the stale FTS row
         is deleted so keyword/hybrid search results stay consistent with
@@ -1310,8 +1343,8 @@ class IndexManager:
 
         Skip status is bookkeeping: an unreadable, malformed or
         unsupported-version state file must not stop the FTS refresh (#1606).
-        The batch then leaves the registry alone, so status stays stale
-        until the next full scan rewrites it.
+        The batch then leaves the registry alone and marks it stale
+        (:attr:`skip_status_stale_since`) until the next full scan rewrites it.
 
         Returns:
             The paths with a recorded skip, or ``None`` to skip status updates.
@@ -1323,6 +1356,7 @@ class IndexManager:
                 "skip_status_read_failed err=%s outcome=status_not_updated",
                 exc,
             )
+            self._mark_skip_status_stale()
             return None
 
     def _update_skip_status(
@@ -1334,6 +1368,10 @@ class IndexManager:
     ) -> None:
         """Record or clear *path*'s skip unless the batch snapshot failed.
 
+        Like a failed snapshot read, a failed read or save of the state file
+        here never fails the refresh (#2616): it is logged at WARNING, the
+        status is marked stale, and the next full scan records the path.
+
         Args:
             path: Vault-relative path just refreshed in FTS.
             known_skips: The batch snapshot, ``None`` when status is unavailable.
@@ -1342,15 +1380,23 @@ class IndexManager:
         """
         if known_skips is None:
             return
-        if skip is None:
-            self._tracker.update_skip(path, known_skips=known_skips)
-            return
-        self._tracker.update_skip(
-            path,
-            content_hash=content_hash,
-            reason={"category": skip.category, "detail": skip.detail},
-            known_skips=known_skips,
+        reason = (
+            None if skip is None else {"category": skip.category, "detail": skip.detail}
         )
+        try:
+            self._tracker.update_skip(
+                path,
+                content_hash=content_hash,
+                reason=reason,
+                known_skips=known_skips,
+            )
+        except (OSError, ValueError) as exc:
+            logger.warning(
+                "skip_status_update_failed path=%s err=%s outcome=status_not_updated",
+                path,
+                exc,
+            )
+            self._mark_skip_status_stale()
 
     def _process_dirty_path(self, path: str, *, known_skips: set[str] | None) -> None:
         """Refresh one row, propagating any failure that leaves it stale."""
