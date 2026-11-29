@@ -4,8 +4,8 @@ Covers the ``okf`` annotation on ``search`` / ``read`` / ``get_context``
 results and the app-only ``vault_read`` / ``vault_context`` routes, the ``okf`` section of ``stats``, the effective indexed-field
 extension (and the ``document_tags`` filters riding it), the
 ``config://vault`` fields, the server-instructions sentence, and — the
-phase-1 acceptance baseline — that a non-OKF vault's payloads carry no OKF
-keys at all.
+phase-1 acceptance baseline — that a non-OKF vault's note payloads carry no
+OKF keys, while ``stats`` carries only the capability report (#1432).
 """
 
 from __future__ import annotations
@@ -186,9 +186,9 @@ async def _search(client: Client[Any], **kwargs: Any) -> list[dict[str, Any]]:
 
 @pytest.mark.usefixtures("_plain_env")
 class TestNonOkfBaseline:
-    """A vault without a declaration gets zero OKF payload changes."""
+    """A vault without a declaration gets no OKF note annotations."""
 
-    async def test_search_read_context_stats_carry_no_okf_key(self) -> None:
+    async def test_notes_carry_no_okf_key_and_stats_only_capabilities(self) -> None:
         async with Client(make_server()) as client:
             hits = await _search(client)
             assert hits and all("okf" not in hit for hit in hits)
@@ -197,7 +197,13 @@ class TestNonOkfBaseline:
             )
             assert "okf" not in read
             stats = _structured(await client.call_tool("stats", {}))
-            assert "okf" not in stats
+            # The capability report is always present (#1432); the OKF counts
+            # are not, since read semantics are off.
+            assert set(stats["okf"]) == {"capabilities"}
+            assert stats["okf"]["capabilities"]["read_semantics"] == {
+                "active": False,
+                "reason": "not_declared",
+            }
             context = _structured(
                 await client.call_tool(
                     "get_context",
@@ -454,7 +460,11 @@ class TestModeOff:
             assert read["frontmatter"]["generated"] == "codex at a date"
             assert "Zebra malformed provenance." in read["content"]
             stats = _structured(await client.call_tool("stats", {}))
-            assert "okf" not in stats
+            assert set(stats["okf"]) == {"capabilities"}
+            assert stats["okf"]["capabilities"]["read_semantics"] == {
+                "active": False,
+                "reason": "okf_mode_off",
+            }
             assert "type" not in stats["indexed_frontmatter_fields"]
         assert note.read_bytes() == before
         server = make_server()

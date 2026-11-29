@@ -36,9 +36,36 @@ Files and folders whose names start with `.`, such as `.drafts/` or `.notes.md`,
 
 Under `auto`, a declaration turns OKF read semantics on and never off while the server runs. A declaration you add while the server is running takes effect on the next call, and OKF filters and the `type` tag work at once, without a restart or a reindex. Removing the declaration, or saving a root `index.md` whose frontmatter does not parse, leaves read semantics on until the next restart, so a file you are halfway through editing does not switch OKF off and on. Under `auto` the server indexes `type`, `status` and `stale_after` as tag fields whether or not the vault declares OKF, so they appear in `stats` as indexed fields on every vault; indexing a key gives it no OKF meaning. On a vault that did not index them before, the first start after upgrading rebuilds the keyword index once for that reason.
 
-Check the current state through the `config://vault` resource. `okf_active` reports whether read semantics are on, and `okf_declared_version` what the root `index.md` declares right now, so after a removed declaration the first is true and the second is null. Its `okf_write_configured` field reports the configured `OKF_WRITE` flag, and `okf_write_effective` is true when that flag is enabled, `OKF_MODE` is not `off`, and the vault is not read-only. When OKF is active, the `stats` tool's `okf` section reports the same values as `write_configured` and `write_effective`. The section is absent when OKF is inactive; use `config://vault` to inspect that state.
+Check the current state through the `config://vault` resource. `okf_active` reports whether read semantics are on, and `okf_declared_version` what the root `index.md` declares right now, so after a removed declaration the first is true and the second is null.
 
-The effective write state describes provenance stamping only. It does not report index or log upkeep, which have their own grants, or whether `okf_verify` is available. Reporting each capability is planned in [#1432](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1432).
+### Checking what is in effect
+
+`config://vault` reports each OKF capability under `okf_capabilities`, and the `stats` tool reports the same object as `okf.capabilities`, as does `markdown-vault-mcp stats --json`. All three come from the same builder, so they report the same thing. The `okf` section of `stats` is present even when read semantics are off; it then carries the capabilities and nothing else. For a writable vault that grants stamping and index upkeep but designates no listing, and declares no `okf_version`:
+
+```json
+{
+  "read_semantics": {"active": false, "reason": "not_declared"},
+  "stamp": {"configured": true, "effective": true, "reason": "active"},
+  "maintain_index": {"configured": true, "effective": false, "reason": "no_designation", "generated_indexes": []},
+  "maintain_log": {"configured": false, "effective": false, "reason": "not_granted"},
+  "verify": {"configured": true, "effective": true, "reason": "active"}
+}
+```
+
+`stamp`, `maintain_index` and `maintain_log` are your three grants, and `verify` is whether the `okf_verify` tool is listed. `configured` is your setting: the grant, or for `verify` an `OKF_VERIFY` other than `off`. `effective` says whether the capability runs now, and `reason` names the first thing that stops it, checked in this order:
+
+| Reason | Meaning |
+|--------|---------|
+| `okf_mode_off` | `OKF_MODE=off` vetoes every OKF capability. |
+| `not_granted` | The grant is off. |
+| `verify_off` | `OKF_VERIFY=off` hides `okf_verify`. |
+| `read_only` | The vault is read-only, so the server changes nothing. |
+| `no_designation` | Index upkeep is granted, but `OKF_GENERATED_INDEXES` designates no listing, so nothing is regenerated. |
+| `active` | The capability is in effect. |
+
+The declaration never appears as a reason, because a grant runs whatever the root `index.md` says. `read_semantics` is reported apart for the same reason: it follows `OKF_MODE` and the declaration, never a grant. Its reason is `okf_mode_on`, `declared` (a declaration was read since the server started, even if it is gone now), `not_declared` or `okf_mode_off`.
+
+`okf_write_configured` and `okf_write_effective` on `config://vault`, and `write_configured` and `write_effective` in an active `stats` section, are kept for compatibility. They repeat the `stamp` entry.
 
 ## What the metadata means
 
@@ -205,7 +232,7 @@ Each is off by default, and none turns on another: `OKF_WRITE` stamps and nothin
 
 A setting is your grant, so the action runs whatever the root `index.md` says. Under `auto` the server stamps or keeps `log.md` and `index.md` current on a vault that declares nothing, and it keeps doing so if a writer removes the declaration. Nobody who can write to the vault can switch the server's own actions off by editing that file. A grant does not turn on read semantics: without a declaration, results carry no `okf` annotation and OKF filters stay plain until you declare a version or set `OKF_MODE=on`. The server never adds an `okf_version` declaration of its own.
 
-Granting any of them on a read-only deployment is valid, so a writable server and a read-only mirror can share an environment file. Stamping and reserved-file upkeep are inactive there; OKF read semantics remain available. Startup logs `okf_grants_inert` at INFO with each grant's value, and `config://vault` reports `okf_write_effective=false`.
+Granting any of them on a read-only deployment is valid, so a writable server and a read-only mirror can share an environment file. Stamping and reserved-file upkeep are inactive there; OKF read semantics remain available. Startup logs `okf_grants_inert` at INFO with each grant's value, and each granted capability reports `read_only` as its reason ([Checking what is in effect](#checking-what-is-in-effect)).
 
 **Upgrading from 7.1 or earlier:** `OKF_WRITE=true` used to stamp, keep `log.md` and `index.md` current and expose `okf_verify` at once. It now stamps only. To keep the upkeep as it was, add `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_LOG=true`, `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX=true` and `MARKDOWN_VAULT_MCP_OKF_GENERATED_INDEXES=**`, which designates every folder's `index.md`, the root's included. Without a designation the index grant regenerates nothing, and startup logs `okf_generated_indexes_empty` at WARNING. A designated listing no longer accepts client writes, which 7.1 accepted and then overwrote at the next regeneration ([Keeping `log.md` and `index.md` current](#keeping-logmd-and-indexmd-current)). Startup logs `okf_write_stamping_only` at WARNING when `OKF_WRITE` is on without either of them. It is a reminder only, and the server does not grant the upkeep for you. `okf_verify` no longer needs `OKF_WRITE`, so a writable server now lists it whenever `OKF_MODE` is not `off`; set `MARKDOWN_VAULT_MCP_OKF_VERIFY=off` to keep it hidden.
 

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import markdown_vault_mcp.stores.numpy_sidecar  # registers the numpy backend
 import markdown_vault_mcp.stores.sqlite_keyword
 import markdown_vault_mcp.stores.sqlite_vectors  # noqa: F401
+from markdown_vault_mcp._okf_capabilities import OkfCapabilityGrants, capability_report
 from markdown_vault_mcp._path_policy import PathPolicy
 from markdown_vault_mcp.config_sections.indexing import store_default_search
 
@@ -49,6 +50,7 @@ from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
 from markdown_vault_mcp.okf import (
     OkfAuditReport,
     OkfDetector,
+    OkfState,
     ReservedFrontmatterPolicy,
     audit_bundle,
 )
@@ -438,6 +440,14 @@ class Vault:
             ),
         )
         self._okf.state()
+        self._okf_grants = OkfCapabilityGrants(
+            stamp=settings.okf_write,
+            maintain_index=settings.okf_maintain_index,
+            maintain_log=settings.okf_maintain_log,
+            generated_indexes=tuple(settings.okf_generated_indexes or ()),
+            verify=settings.okf_verify,
+            read_only=settings.read_only,
+        )
         configured_field_count = len(settings.indexed_frontmatter_fields or [])
         self._indexed_frontmatter_fields: list[str] = (
             settings.effective_indexed_fields()
@@ -914,18 +924,63 @@ class Vault:
     def okf_write_state(self, *, active: bool) -> tuple[bool, bool]:
         """Return configured and effective OKF provenance-stamping state.
 
-        ``OKF_WRITE`` grants stamping only (#2380), so this reports stamping;
-        index and log upkeep are separate grants it does not cover.
+        Kept for compatibility: it is the ``stamp`` entry of
+        :meth:`okf_capabilities`, which also reports index upkeep, log
+        upkeep and ``okf_verify``. ``OKF_WRITE`` grants stamping only (#2380).
 
         Args:
             active: Whether the server's own OKF actions are on
-                (:attr:`~markdown_vault_mcp.okf.OkfState.server_actions_active`).
+                (:attr:`~markdown_vault_mcp.okf.OkfState.server_actions_active`);
+                stamping is effective only when this is true as well.
 
         Returns:
             Configured ``OKF_WRITE`` flag and whether stamping is effective.
         """
-        configured = self._okf_write_enrich is not None
-        return configured, configured and active and not self._read_only
+        stamp = self.okf_capabilities()["stamp"]
+        return stamp["configured"], stamp["effective"] and active
+
+    def okf_capabilities(self, state: OkfState | None = None) -> dict[str, Any]:
+        """Report each OKF capability's configured and effective state (#1432).
+
+        Entries ``stamp``, ``maintain_index``, ``maintain_log`` and
+        ``verify`` each carry ``configured``, ``effective`` and a ``reason``
+        (``active``, ``okf_mode_off``, ``not_granted``, ``verify_off``,
+        ``read_only`` or ``no_designation``); ``maintain_index`` also lists
+        its ``generated_indexes`` patterns. ``read_semantics`` reports
+        whether OKF read semantics apply, with ``okf_mode_on``, ``declared``,
+        ``not_declared`` or ``okf_mode_off`` as the reason.
+
+        Args:
+            state: The detection snapshot to report on; probed when ``None``.
+                Pass the snapshot a caller already holds so its other fields
+                and the report agree.
+
+        Returns:
+            The JSON-ready report ``config://vault`` and ``stats`` carry.
+        """
+        return capability_report(
+            self._okf_grants, state if state is not None else self._okf.state()
+        )
+
+    def okf_stats_report(self) -> dict[str, Any]:
+        """Return the ``okf`` section of ``stats``: capabilities, plus counts.
+
+        The ``capabilities`` key is always present, so an operator can see why
+        read semantics or a capability is off. The OKF counts of
+        :meth:`ReaderFacet.okf_stats
+        <markdown_vault_mcp.facets.reader.ReaderFacet.okf_stats>` join it
+        while read semantics are active. The report and the choice to add the
+        counts come from one detection probe; read semantics stay on once on,
+        so the probe the counts take themselves finds them on as well.
+
+        Returns:
+            The section the ``stats`` tool and ``stats`` CLI report.
+        """
+        state = self._okf.state()
+        section = self._reader_facet.okf_stats() if state.active else None
+        report = dict(section or {})
+        report["capabilities"] = self.okf_capabilities(state)
+        return report
 
     def _okf_audit(self) -> OkfAuditReport:
         """Run the OKF conformance audit over this vault (#962).

@@ -188,12 +188,27 @@ The names `OKF_MAINTAIN_INDEX`, `OKF_MAINTAIN_LOG` and
 disk-I/O probe (same pattern as `ConventionsResolver`: no index coupling, so
 detection works before the index is built — relevant in managed-git mode where
 the clone happens inside the server lifespan). `config://vault` reports the
-mode, declared version and active state, as well as `okf_write_configured`
-and `okf_write_effective`. Active `stats.okf` reports the configured and
-effective write layer as `write_configured` and `write_effective`; it is
-absent when detection is inactive. Effective means `OKF_WRITE` is enabled,
-the server's own OKF actions are on, and the vault is not read-only. It
-reports stamping only; reporting the upkeep grants is #1432.
+mode, declared version and active state.
+
+**Capability report (#1432).** One pure function,
+`_okf_capabilities.capability_report`, builds the configured-versus-effective
+report from the grants, `OKF_VERIFY`, the read-only flag and one `OkfState`
+snapshot; `Vault.okf_capabilities` serves it, and `config://vault`
+(`okf_capabilities`), the `stats` tool and the `stats` CLI (`okf.capabilities`)
+all carry its output, so they cannot disagree. `stats.okf` is always present
+and carries only the report while read semantics are off; its counts join
+from the same probe once they are on. Entries `stamp`, `maintain_index`
+(with the designated `generated_indexes`), `maintain_log` and `verify`
+(whether `okf_verify` is listed) each carry `configured`, `effective` and a
+`reason`: the first veto that applies, outermost first, `okf_mode_off`, then
+the capability's own setting (`not_granted` / `verify_off`), then
+`read_only`, then `no_designation`, else `active`. No reason names the
+declaration, since a grant runs whatever it says (#2487); `read_semantics`
+(`okf_mode_on` / `declared` / `not_declared` / `okf_mode_off`) is reported
+apart because read-side behaviour never depends on the switches. The shipped
+`okf_write_configured` / `okf_write_effective` and the active section's
+`write_configured` / `write_effective` are kept for compatibility and repeat
+the `stamp` entry.
 
 **The declaration and the grant (#2487).** The detector derives two states,
 each in one place (`OkfState`). `active` is read semantics: always under `on`,
@@ -594,8 +609,9 @@ break the account holder took on #2380 set out; the designation never scopes the
 the general write
 policy rather than a switch (account holder, 29 November 2026, #2380: "The
 second"). Client writes to a designated listing are refused while the
-server maintains it (#1419). Reporting (#1432) and `OKF_RECONCILE` are not
-implemented. Its principles (what the
+server maintains it (#1419). Each capability's configured and effective
+state is reported with its reason (#1432, §2 Detection). `OKF_RECONCILE` is
+not implemented. Its principles (what the
 switches govern, explicit client operations, reserved-file refusal, read-side
 independence, advice not authority, independent capabilities) are settled
 north-star direction since 25 November 2026 (#2459); the switch names and
@@ -679,7 +695,7 @@ declaration buys advice and annotations, never authority to change
 bytes, and a default-on stamp would make the declaration do exactly that.
 
 **Where the implementation constraints live.** The configured-versus-
-runnable projections and the two reporting surfaces: #1432. The
+runnable projections and the two reporting surfaces: #1432, done. The
 instruction snippet's clause: #1431, now following the two upkeep grants.
 Read-only with any grant enabled is accepted and logs `okf_grants_inert` at
 INFO on startup: #1434. `OKF_WRITE` without either upkeep grant logs
@@ -1117,7 +1133,7 @@ so new vaults are conformant from note one.
 | 4 | Migration tools (link conversion, `index.md` generation, `log.md` seeding) + `okf_export` | 1, 3 |
 | 5a | Enforced write layer (`OKF_WRITE`): stamping, verification clearing (removed by #2405), `okf_verify` | 1 |
 | 5b | Enforced-write convention maintenance: `log.md` append + affected-folder `index.md` refresh on successful writes; `index.md` refresh after `delete` / `rename` / `move_folder` (#1609); generated listings create missing subfolder indexes (#1647) | 5a |
-| 5c | Ownership switches (§6.0): `OKF_MAINTAIN_INDEX` and `OKF_MAINTAIN_LOG` (#2380, done), `OKF_RECONCILE`, effective-state reporting (#1432), instruction gating (#1431), read-only startup diagnostic (#1434), reserved-file write refusal (#1419) | 5b |
+| 5c | Ownership switches (§6.0): `OKF_MAINTAIN_INDEX` and `OKF_MAINTAIN_LOG` (#2380, done), `OKF_RECONCILE`, effective-state reporting (#1432, done), instruction gating (#1431), read-only startup diagnostic (#1434), reserved-file write refusal (#1419) | 5b |
 | 6 | Ranking downweights | 1 (own phase: different risk profile) |
 | Docs | Guide, interop sections, examples/prompt packs | trails each phase; guide lands with 4 |
 
