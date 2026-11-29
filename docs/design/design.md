@@ -847,7 +847,9 @@ tracker's `skip_reasons` registry, which stays authoritative for
 `get_index_status.skipped_files`; the two are kept in lockstep by the three
 skip-recording pipelines (`build_index`, `reindex`/`_parse_changed_notes`,
 `process_dirty_paths`). Dirty refreshes persist their per-path registry
-update after the FTS mutation succeeds, before reporting that path refreshed.
+update after the FTS mutation succeeds, before reporting that path refreshed;
+when the state file cannot be read or saved, the registry lags the tombstones
+until the next full scan, as described below.
 Dirty-refresh skip-status entries use the same path as the FTS row: the
 scanner's relative POSIX spelling. Client paths reach the writer already
 canonical (`./` and empty segments collapsed, `..` refused; #2605), so the
@@ -861,7 +863,23 @@ batch avoids reading the full state for each ordinary successful path. When
 that snapshot cannot be read, the batch logs `skip_status_read_failed` at
 WARNING, still refreshes FTS, and leaves the registry untouched: skip status
 then lags the tombstones until the next full scan rewrites the state file.
-Status bookkeeping never stops indexing.
+A per-path registry update that cannot read or save the state file (disk
+full, permissions, a read-only filesystem) is handled the same way (#2616):
+it logs `skip_status_update_failed` at WARNING, the path still counts as
+refreshed, so its refreshed notification and embedding update go ahead, and
+the job does not fail. The next full scan repairs the entry, because the dirty
+refresh never advances the path's tracker hash and the scan therefore
+re-parses it. Status bookkeeping never stops or delays indexing.
+Either failure sets `get_index_status.skipped_files_stale_since` to the UTC
+ISO 8601 time it first happened; later failures keep that time, and a build
+or reindex whose own `update_state` succeeds resets it to `null`, provided
+its walk read every folder: an incomplete walk keeps the old entries of the
+folders it could not read, so the marker stays. The marker
+is held in memory: a restart starts it at `null`. In that case the stale
+entries are covered by `offline_changes`, which does not read `"reconciled"`
+until a build or reindex in the new process has compared the index with every
+file. A full scan whose own save fails (#2617) leaves the
+marker as it was.
 `IndexManager._sync_tombstones` garbage-collects
 tombstones whose path left the registry (a skipped file deleted from disk
 leaves the registry silently — it was never indexed — so its tombstone is

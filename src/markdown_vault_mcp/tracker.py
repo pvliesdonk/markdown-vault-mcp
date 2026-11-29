@@ -471,7 +471,8 @@ class ChangeTracker:
                 after successful persistence. Avoids reads for absent clears.
 
         Raises:
-            OSError: If persisting state fails; the dirty job must retry.
+            OSError: If reading or persisting state fails; the dirty refresh
+                logs it and marks skip status stale (#2616).
             ValueError: If existing state cannot safely be partially updated.
         """
         if content_hash is None and known_skips is not None and path not in known_skips:

@@ -44,7 +44,7 @@ Every tool runs with the server's own privileges; the [security model](../../sec
 | Graph | [`get_most_linked`](graph.md#get_most_linked) | Most-Linked Notes | List the notes with the most backlinks, most first. |
 | Graph | [`get_connection_path`](graph.md#get_connection_path) | Connection Path | Find the shortest chain of links between two notes, following links in either direction. |
 | Indexing | [`embeddings_status`](indexing.md#embeddings_status) | Embeddings Status | Check embedding provider and vector-index status. |
-| Indexing | [`get_index_status`](indexing.md#get_index_status) | Index Status | Report FTS index readiness, progress, and last build error. |
+| Indexing | [`get_index_status`](indexing.md#get_index_status) | Index Status | Report FTS index readiness, progress, last build error, and which notes were skipped and whether that list is current. |
 | Indexing | [`reindex`](indexing.md#reindex) | Reindex Vault | Bring the search index up to date with files changed outside this server, such as by an editor or a sync tool; returns counts of added, modified, deleted and unchanged notes. |
 | Indexing | [`build_embeddings`](indexing.md#build_embeddings) | Build Embeddings | Bring the vector index behind semantic and hybrid search up to date with the notes; returns the number of chunks embedded. |
 | Writer | [`write`](writer.md#write) | Write Note | Create a note or attachment, or replace one whole; returns its path and whether it was created. |
