@@ -2512,6 +2512,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.facets.writer.WriterFacet.refuse_generated_listing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        refuse_generated_listing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#markdown_vault_mcp.facets.writer.WriterFacet.preview_replace" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3961,6 +3972,17 @@
   
     <nav class="md-nav" aria-label="WriterFacet">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.facets.writer.WriterFacet.refuse_generated_listing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        refuse_generated_listing
+      
+    </span>
+  </a>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#markdown_vault_mcp.facets.writer.WriterFacet.preview_replace" class="md-nav__link">
@@ -8026,7 +8048,10 @@ replacement across many notes.</p>
 <p>Every path argument is admitted through the vault's <code>PathPolicy</code>
 first (#2605): one with a <code>..</code> segment raises
 :exc:<code>InvalidRequestError</code>, and the canonical spelling the policy returns
-is the path used from then on.</p>
+is the path used from then on. A client change to an <code>index.md</code> the
+server generates is then refused (#1419, :meth:<code>refuse_generated_listing</code>);
+the <code>okf_*</code> migration methods and the server's own upkeep write through
+the document manager and are not.</p>
 
         <p>Hold the managers the write operations delegate to.</p>
 
@@ -8084,11 +8109,13 @@ the <code>okf_*</code> migration methods unavailable.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The OKF enforced-write convention
-maintainer (#964); <code>None</code> (the default, and whenever
-<code>OKF_WRITE</code> is off) disables <code>log.md</code> / <code>index.md</code>
-upkeep on <code>write</code> / <code>edit</code> and on each note
-:meth:<code>apply_replace</code> writes.</p>
+                <p>The OKF reserved-file upkeep maintainer
+(#964); <code>None</code> (the default, and whenever neither
+<code>OKF_MAINTAIN_INDEX</code> nor <code>OKF_MAINTAIN_LOG</code> is on, #2380)
+disables <code>log.md</code> / <code>index.md</code> upkeep on <code>write</code> /
+<code>edit</code> and on each note :meth:<code>apply_replace</code> writes. It
+also decides which listings refuse client changes (#1419);
+<code>None</code> refuses none.</p>
               </div>
             </td>
             <td>
@@ -8178,6 +8205,99 @@ canonical spelling (#2605); <code>None</code> builds a default policy.</p>
 
 
 
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="markdown_vault_mcp.facets.writer.WriterFacet.refuse_generated_listing" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">refuse_generated_listing</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">argument</span><span class="o">=</span><span class="s1">'path'</span><span class="p">)</span></code>
+
+<a href="#markdown_vault_mcp.facets.writer.WriterFacet.refuse_generated_listing" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Refuse a client change to an <code>index.md</code> the server generates (#1419).</p>
+<p>OKF north star, principle 3: "A client write to a reserved file is
+refused only while the server maintains it". The server maintains a
+listing while index upkeep is granted, its own OKF actions are on, the
+vault is writable and the operator designates the listing's resolved
+folder. A read-only vault is left to refuse the write itself.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>path</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>A path already admitted by the vault's <code>PathPolicy</code>.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>argument</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The parameter that named it, for the error text.</p>
+              </div>
+            </td>
+            <td>
+                  <code>&#39;path&#39;</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code>InvalidRequestError</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <em>path</em> resolves to such a listing.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
 
 <div class="doc doc-object doc-function">
 
@@ -8445,7 +8565,7 @@ since the preview, or the preview did not list it) or refused (#2592).</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code>ReadOnlyError</code>
+                  <code><a class="autorefs autorefs-internal" title="ReadOnlyError (markdown_vault_mcp.exceptions.ReadOnlyError)" href="../exceptions/#markdown_vault_mcp.exceptions.ReadOnlyError">ReadOnlyError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -9088,7 +9208,7 @@ nested repository (#1564, #1949).</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code>ReadOnlyError</code>
+                  <code><a class="autorefs autorefs-internal" title="ReadOnlyError (markdown_vault_mcp.exceptions.ReadOnlyError)" href="../exceptions/#markdown_vault_mcp.exceptions.ReadOnlyError">ReadOnlyError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -9125,8 +9245,20 @@ already exists while no <em>if_match</em> is supplied.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If <em>path</em> has a <code>..</code> segment or escapes the
-source directory.</p>
+                <p>If <em>path</em> has a <code>..</code> segment, escapes the
+source directory or names an <code>index.md</code> the server
+generates (#1419).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code>MissingRequiredFieldsError</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the note would be created without
+a required frontmatter field, or lose one it has (#1606).</p>
               </div>
             </td>
           </tr>
@@ -9345,7 +9477,7 @@ once.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code>ReadOnlyError</code>
+                  <code><a class="autorefs autorefs-internal" title="ReadOnlyError (markdown_vault_mcp.exceptions.ReadOnlyError)" href="../exceptions/#markdown_vault_mcp.exceptions.ReadOnlyError">ReadOnlyError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -9380,8 +9512,20 @@ not match.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If <em>path</em> has a <code>..</code> segment or escapes the
-source directory.</p>
+                <p>If <em>path</em> has a <code>..</code> segment, escapes the
+source directory or names an <code>index.md</code> the server
+generates (#1419).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code>MissingRequiredFieldsError</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the edit would remove a required
+frontmatter field the note has (#1606).</p>
               </div>
             </td>
           </tr>
@@ -9557,7 +9701,7 @@ nested repository (#1564, #1949).</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code>ReadOnlyError</code>
+                  <code><a class="autorefs autorefs-internal" title="ReadOnlyError (markdown_vault_mcp.exceptions.ReadOnlyError)" href="../exceptions/#markdown_vault_mcp.exceptions.ReadOnlyError">ReadOnlyError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -9594,7 +9738,19 @@ not match.</p>
             <td>
               <div class="doc-md-description">
                 <p>If <em>content</em> is empty, or <em>path</em> has a <code>..</code>
-segment or escapes the source directory.</p>
+segment, escapes the source directory or names an
+<code>index.md</code> the server generates (#1419).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code>MissingRequiredFieldsError</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <em>create_if_missing</em> would create
+a note without a required frontmatter field (#1606).</p>
               </div>
             </td>
           </tr>
@@ -9719,7 +9875,7 @@ nested repository (#1564, #1949).</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code>ReadOnlyError</code>
+                  <code><a class="autorefs autorefs-internal" title="ReadOnlyError (markdown_vault_mcp.exceptions.ReadOnlyError)" href="../exceptions/#markdown_vault_mcp.exceptions.ReadOnlyError">ReadOnlyError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -9745,6 +9901,17 @@ not match.</p>
             <td>
               <div class="doc-md-description">
                 <p>If <em>path</em> does not exist.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code>InvalidRequestError</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <em>path</em> names an <code>index.md</code> the server
+generates (#1419).</p>
               </div>
             </td>
           </tr>
@@ -9925,7 +10092,7 @@ or nested repository (#1564, #1949).</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code>ReadOnlyError</code>
+                  <code><a class="autorefs autorefs-internal" title="ReadOnlyError (markdown_vault_mcp.exceptions.ReadOnlyError)" href="../exceptions/#markdown_vault_mcp.exceptions.ReadOnlyError">ReadOnlyError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -9971,7 +10138,8 @@ not match, and <em>tolerate_link_rewrites</em> does not accept it.</p>
             <td>
               <div class="doc-md-description">
                 <p>If <em>old_path</em> or <em>new_path</em> has a <code>..</code>
-segment or escapes the source directory.</p>
+segment, escapes the source directory or names an
+<code>index.md</code> the server generates (#1419).</p>
               </div>
             </td>
           </tr>
@@ -10096,7 +10264,7 @@ or a moved file would land inside one (#1564).</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code>ReadOnlyError</code>
+                  <code><a class="autorefs autorefs-internal" title="ReadOnlyError (markdown_vault_mcp.exceptions.ReadOnlyError)" href="../exceptions/#markdown_vault_mcp.exceptions.ReadOnlyError">ReadOnlyError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -10132,7 +10300,9 @@ or empty.</p>
             <td>
               <div class="doc-md-description">
                 <p>If either path has a <code>..</code> segment or
-escapes the vault, or the two paths are nested.</p>
+escapes the vault, the two paths are nested, or a moved
+<code>index.md</code> the server does not generate would land on one
+it does (#1419).</p>
               </div>
             </td>
           </tr>
@@ -10221,7 +10391,7 @@ nested repository (#1564, #1949).</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code>ReadOnlyError</code>
+                  <code><a class="autorefs autorefs-internal" title="ReadOnlyError (markdown_vault_mcp.exceptions.ReadOnlyError)" href="../exceptions/#markdown_vault_mcp.exceptions.ReadOnlyError">ReadOnlyError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -10259,7 +10429,8 @@ already exists while no <em>if_match</em> is supplied.</p>
             <td>
               <div class="doc-md-description">
                 <p>If the path has a <code>..</code> segment, escapes the
-source directory or has an extension not in the allowlist.</p>
+source directory, has an extension not in the allowlist or
+resolves to an <code>index.md</code> the server generates (#1419).</p>
               </div>
             </td>
           </tr>
@@ -10941,7 +11112,8 @@ in path order.</p>
               <div class="doc-md-description">
                 <p><code>applied</code> (written), <code>skipped</code> (not written: it changed
 since the preview, or the preview did not list it) or <code>refused</code>
-(not written: inside a nested repository, or not UTF-8 text).</p>
+(not written: inside a nested repository, not UTF-8 text, or
+for any other reason the replacer's <code>refusal</code> gives).</p>
               </div>
             </td>
           </tr>

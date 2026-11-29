@@ -2409,6 +2409,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.exceptions.MissingRequiredFieldsError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        MissingRequiredFieldsError
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="MissingRequiredFieldsError">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.exceptions.MissingRequiredFieldsError.created" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        created
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.exceptions.MissingRequiredFieldsError.removed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        removed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#document-errors" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3058,6 +3097,45 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.exceptions.MissingRequiredFieldsError" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        MissingRequiredFieldsError
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="MissingRequiredFieldsError">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.exceptions.MissingRequiredFieldsError.created" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        created
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.exceptions.MissingRequiredFieldsError.removed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        removed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#document-errors" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3442,6 +3520,136 @@ notes, such as <code>summarize</code>, say why (#1637).</p>
 
 
 
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="markdown_vault_mcp.exceptions.MissingRequiredFieldsError" class="doc doc-heading">
+              <code class="highlight language-python"><span class="n">MissingRequiredFieldsError</span><span class="p">(</span><span class="n">message</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">missing</span><span class="p">)</span></code>
+
+<a href="#markdown_vault_mcp.exceptions.MissingRequiredFieldsError" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="InvalidRequestError (markdown_vault_mcp.exceptions.InvalidRequestError)" href="#markdown_vault_mcp.exceptions.InvalidRequestError">InvalidRequestError</a></code></p>
+
+
+
+        <p>Raised for a write that would leave a note without a required field (#1606).</p>
+<p>The vault indexes only notes carrying every configured required
+frontmatter key, so such a note would land on disk and drop out of
+search and listings. The caller can add the fields, so it is an
+:class:<code>InvalidRequestError</code>. The constructors give a create and a
+removal their own next step.</p>
+
+
+<p><span class="doc-section-title">Attributes:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.exceptions.MissingRequiredFieldsError.path">path</span></code></td>
+            <td>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The vault-relative path of the note.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.exceptions.MissingRequiredFieldsError.missing">missing</span></code></td>
+            <td>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The required keys the written note would lack.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="markdown_vault_mcp.exceptions.MissingRequiredFieldsError.created" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">created</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">missing</span><span class="p">)</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#markdown_vault_mcp.exceptions.MissingRequiredFieldsError.created" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>A new note that would lack <em>missing</em>.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="markdown_vault_mcp.exceptions.MissingRequiredFieldsError.removed" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">removed</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">missing</span><span class="p">)</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+<a href="#markdown_vault_mcp.exceptions.MissingRequiredFieldsError.removed" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>A change that would drop <em>missing</em> from a note that has them.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
 
     </div>
 

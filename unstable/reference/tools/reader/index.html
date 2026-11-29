@@ -3644,17 +3644,23 @@ vault; their absence does not confirm that the copies agree.</p>
   other copies of it. Carries state, reason, since and detail, a
   sentence to act on. Absent means no problem is known, not that
   the copies agree.</li>
-<li>okf (dict, optional): Present only when the vault is an active
-  OKF (Open Knowledge Format) bundle. Carries mode,
-  <code>declared_version</code>, a per-<code>type</code> histogram plus <code>untyped_count</code>,
-  status and recorded-review trust-tier breakdowns, and <code>stale_count</code>.
-  These counts cover indexed notes. '<code>okf_validate</code>' also audits
-  retrieval-excluded files. The classifications do not establish
-  review applicability to current content. The reserved
-  <code>index.md</code> / <code>log.md</code> files are counted apart as
-  <code>reserved_count</code>. <code>write_configured</code> is the configured OKF write
-  flag; <code>write_effective</code> is true when that flag is enabled, OKF
-  is active, and the vault is not read-only.</li>
+<li>okf (dict): OKF (Open Knowledge Format) state. Its
+  capabilities entry is always present: <code>read_semantics</code> says
+  whether the vault is read as an OKF bundle, and stamp,
+  <code>maintain_index</code>, <code>maintain_log</code> and verify each carry configured,
+  effective and a reason (active, <code>okf_mode_off</code>, <code>not_granted</code>,
+  <code>verify_off</code>, <code>read_only</code> or <code>no_designation</code>); <code>maintain_index</code> also
+  lists its <code>generated_indexes</code> patterns. <code>config://vault</code> carries
+  the same report. While read semantics are active the section
+  also carries mode, <code>declared_version</code>, a per-<code>type</code> histogram
+  plus <code>untyped_count</code>, status and recorded-review trust-tier
+  breakdowns, and <code>stale_count</code>. These counts cover indexed
+  notes. '<code>okf_validate</code>' also audits retrieval-excluded files.
+  The classifications do not establish review applicability to
+  current content. The reserved <code>index.md</code> / <code>log.md</code> files are
+  counted apart as <code>reserved_count</code>. <code>write_configured</code> and
+  <code>write_effective</code>, kept for compatibility, repeat the stamp
+  entry.</li>
 </ul>
 <p>Index freshness rides in the response's <code>_meta.index_stale</code>
 field: True when the IndexWriter was non-idle, a write completed

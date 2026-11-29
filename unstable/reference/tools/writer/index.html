@@ -3085,6 +3085,7 @@ does not. To check conventions <em>before</em> writing, call
 <ul>
 <li>ValueError: If <code>content_base64</code> is missing/invalid for attachments, or the content exceeds <code>MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB</code>.</li>
 <li><code>MCPError</code>: If <code>if_match</code> is provided and the file has been modified, or <code>if_match</code> is supplied for a file that does not yet exist (ConcurrentModificationError). Also when the server runs with <code>MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING=true</code> (default) and path already exists while no <code>if_match</code> is supplied (DocumentExistsError); use 'edit' or 'append' instead, or read the file first and pass its etag as <code>if_match</code>.</li>
+<li>MissingRequiredFieldsError: If <code>MARKDOWN_VAULT_MCP_REQUIRED_FIELDS</code> names a field the new note lacks or the change removes; nothing is written.</li>
 </ul>
 <!-- DOMAIN-EXAMPLE-write-START -->
 <!-- A worked example for this tool; kept across regeneration. -->
@@ -3172,6 +3173,7 @@ whitespace is used and reported as <code>match_type</code> <code>"normalized"</c
 <li>EditConflictError: If <code>old_text</code> is not found or appears more than once; a not-found error may name the closest line and the first differing character.</li>
 <li>DocumentNotFoundError: If no file exists at the given path.</li>
 <li><code>MCPError</code>: If <code>if_match</code> is provided and the file has been modified (ConcurrentModificationError).</li>
+<li>MissingRequiredFieldsError: On a vault with <code>MARKDOWN_VAULT_MCP_REQUIRED_FIELDS</code> set, if the edit would remove a required field the note has; nothing is written.</li>
 </ul>
 <!-- DOMAIN-EXAMPLE-edit-START -->
 <!-- A worked example for this tool; kept across regeneration. -->
@@ -3245,6 +3247,7 @@ a paragraph or section.</p>
 <li>ValueError: If content is empty.</li>
 <li>DocumentNotFoundError: If no file exists at the given path and <code>create_if_missing</code> is false.</li>
 <li><code>MCPError</code>: If <code>if_match</code> is provided and the file has been modified (ConcurrentModificationError).</li>
+<li>MissingRequiredFieldsError: On a vault with <code>MARKDOWN_VAULT_MCP_REQUIRED_FIELDS</code> set, if <code>create_if_missing</code> would create a note without a required field; nothing is written, and the message points to write with frontmatter.</li>
 </ul>
 <!-- DOMAIN-EXAMPLE-append-START -->
 <!-- A worked example for this tool; kept across regeneration. -->
@@ -3586,6 +3589,7 @@ then pass the path to other tools.</p>
 <ul>
 <li>DocumentExistsError: If the server runs with <code>MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING=true</code> (default) and <em>path</em> already exists while no <em><code>if_match</code></em> is supplied. The save routes through the same guarded <code>write</code> / <code>write_attachment</code> path as the write tools, so read the existing note first and pass its etag as <em><code>if_match</code></em> to replace it deliberately, or fetch to a fresh path.</li>
 <li>InvalidRequestError: If the URL scheme is not http/https, the host is not publicly routable (private, loopback, link-local, carrier-grade NAT and reserved ranges are refused) or cannot be resolved, checked on the supplied URL and on every redirect hop, the download exceeds the size limit, or the response cannot be decoded.</li>
+<li>MissingRequiredFieldsError: If <code>MARKDOWN_VAULT_MCP_REQUIRED_FIELDS</code> names a field the new note lacks or the change removes; nothing is written.</li>
 <li>ToolError: If the remote site answers a non-2xx status (retry later for a 5xx, check the URL otherwise; the message never names the URL) or redirects more times than the client allows.</li>
 <li><code>httpx.HTTPStatusError</code>: On a 429; <code>tool_boundary</code> turns it into a <code>"retry later"</code> answer.</li>
 <li><code>httpx.TransportError</code>: On a timeout or a failed connection; it propagates to <code>tool_boundary</code>.</li>

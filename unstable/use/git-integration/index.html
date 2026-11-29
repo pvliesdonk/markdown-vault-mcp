@@ -3278,8 +3278,8 @@ did. A call that touched many primary files, such as
 <code>okf_convert_links</code> or a <code>replace_text</code> that changed several notes, produces one commit with the
 subject <code>&lt;tool&gt;: N files</code>, where a per-file boundary produced one commit per
 file (<a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/1264">#1264</a>).
-With <code>OKF_WRITE</code> enabled, a single-note <code>write</code>, <code>edit</code>, <code>append</code> or
-<code>delete</code> keeps that note's path in the subject. Its automatic index and log
+With OKF index or log upkeep enabled, a single-note <code>write</code>, <code>edit</code>,
+<code>append</code> or <code>delete</code> keeps that note's path in the subject. Its automatic index and log
 updates remain
 in the same commit; they do not replace the note's subject with a file count.
 Direct writes to <code>index.md</code> or <code>log.md</code> still name their own path.

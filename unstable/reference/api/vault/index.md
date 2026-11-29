@@ -73,7 +73,7 @@ Link conversion, index generation, rename with `update_links=True`, and folder m
 
 ## API Reference
 
-## `VaultSettings(index_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_bytes=1 << 20, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, read_only=True, write_protect_existing=False, report_unresolved_links=False, state_path=None, indexed_frontmatter_fields=None, required_frontmatter=None, git_pull_interval_s=0, exclude_patterns=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, default_search_mode='auto', max_chunk_words=400, max_chunk_chars=None, max_chunk_chars_override=None, chunk_overlap_words=0, summarize_max_notes=50, summarize_max_input_chars=200000, title_field='title', searchable_frontmatter_fields=None, embed_context=False, embed_input=None, embedding_batch_size=4, folder_weights=None, fts_weights=None, conventions_file=DEFAULT_CONVENTIONS_FILE, okf_mode='auto', okf_write=False, owns_index_files=True)`
+## `VaultSettings(index_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_bytes=1 << 20, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, read_only=True, write_protect_existing=False, report_unresolved_links=False, state_path=None, indexed_frontmatter_fields=None, required_frontmatter=None, git_pull_interval_s=0, exclude_patterns=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, default_search_mode='auto', max_chunk_words=400, max_chunk_chars=None, max_chunk_chars_override=None, chunk_overlap_words=0, summarize_max_notes=50, summarize_max_input_chars=200000, title_field='title', searchable_frontmatter_fields=None, embed_context=False, embed_input=None, embedding_batch_size=4, folder_weights=None, fts_weights=None, conventions_file=DEFAULT_CONVENTIONS_FILE, okf_mode='auto', okf_write=False, okf_maintain_index=False, okf_maintain_log=False, okf_generated_indexes=None, okf_verify='elicit', owns_index_files=True)`
 
 Config-derived construction settings for a :class:`~markdown_vault_mcp.vault.Vault`.
 
@@ -123,7 +123,11 @@ Attributes:
 | `fts_weights`                            | \`dict[str, float] | None\`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `conventions_file`                       | \`str              | None\`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `okf_mode`                               | `str`              | OKF (Open Knowledge Format) read-semantics mode — "auto" (default; follow the vault's okf_version declaration in the root index.md), "off", or "on". When read semantics are active at construction time, the OKF scalar keys (type / status / stale_after) extend the effective indexed_frontmatter_fields set. See :attr:~markdown_vault_mcp.vault.Vault.okf.                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `okf_write`                              | `bool`             | Enable the OKF enforced-write layer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `okf_write`                              | `bool`             | Grant OKF provenance stamping on writes of a concept. It stamps only (#2380).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `okf_maintain_index`                     | `bool`             | Grant the server's upkeep of folder index.md listings after writes, deletes, renames and folder moves.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `okf_maintain_log`                       | `bool`             | Grant the server's upkeep of a folder's log.md after writes and edits.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `okf_generated_indexes`                  | \`Sequence[str]    | None\`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `okf_verify`                             | `str`              | How the server's okf_verify tool attests a review ("elicit", "trust-auth" or "off"). The tool is registered by the MCP layer; the vault records the setting only for :meth:~markdown_vault_mcp.vault.Vault.okf_capabilities.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ### `from_project_config(config, *, embedding_context_length=None)`
 
@@ -144,17 +148,11 @@ Returns:
 | --------------- | -------------------------------- |
 | `VaultSettings` | The mapped :class:VaultSettings. |
 
-### `effective_indexed_fields(*, okf_active)`
+### `effective_indexed_fields()`
 
-Return the indexed-frontmatter set, OKF-extended when active.
+Return the indexed-frontmatter set, OKF-extended unless OKF is off.
 
-When OKF read semantics are active at construction time, the OKF scalar keys (`type` / `status` / `stale_after`) join the configured set so `document_tags` carries them (design okf.md §3).
-
-Parameters:
-
-| Name         | Type   | Description                                                            | Default    |
-| ------------ | ------ | ---------------------------------------------------------------------- | ---------- |
-| `okf_active` | `bool` | Whether the vault's OKF detection probe reports active read semantics. | *required* |
+Under any `okf_mode` but `"off"`, the OKF scalar keys (`type` / `status` / `stale_after`) join the configured set so `document_tags` carries them (design okf.md §3). Under `"auto"` they are stored whether or not the vault declares OKF, so a bundle declared mid-run has them at once with no rebuild (#2487); storing a key gives it no OKF semantics, which still follow detection.
 
 Returns:
 
@@ -316,19 +314,51 @@ Enforced by the `read` / `write` / `fetch` MCP tools, not by the vault library i
 
 ### `okf_write_state(*, active)`
 
-Return configured and effective OKF write-layer state.
+Return configured and effective OKF provenance-stamping state.
+
+Kept for compatibility: it is the `stamp` entry of :meth:`okf_capabilities`, which also reports index upkeep, log upkeep and `okf_verify`. `OKF_WRITE` grants stamping only (#2380).
 
 Parameters:
 
-| Name     | Type   | Description                       | Default    |
-| -------- | ------ | --------------------------------- | ---------- |
-| `active` | `bool` | The current OKF detection result. | *required* |
+| Name     | Type   | Description                                                                                                                                                       | Default    |
+| -------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `active` | `bool` | Whether the server's own OKF actions are on (:attr:~markdown_vault_mcp.okf.OkfState.server_actions_active); stamping is effective only when this is true as well. | *required* |
 
 Returns:
 
-| Type                | Description                                                   |
-| ------------------- | ------------------------------------------------------------- |
-| `tuple[bool, bool]` | Configured OKF write flag and whether the layer is effective. |
+| Type                | Description                                                  |
+| ------------------- | ------------------------------------------------------------ |
+| `tuple[bool, bool]` | Configured OKF_WRITE flag and whether stamping is effective. |
+
+### `okf_capabilities(state=None)`
+
+Report each OKF capability's configured and effective state (#1432).
+
+Entries `stamp`, `maintain_index`, `maintain_log` and `verify` each carry `configured`, `effective` and a `reason` (`active`, `okf_mode_off`, `not_granted`, `verify_off`, `read_only` or `no_designation`); `maintain_index` also lists its `generated_indexes` patterns. `read_semantics` reports whether OKF read semantics apply, with `okf_mode_on`, `declared`, `not_declared` or `okf_mode_off` as the reason.
+
+Parameters:
+
+| Name    | Type       | Description | Default                                                                                                                                   |
+| ------- | ---------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `state` | \`OkfState | None\`      | The detection snapshot to report on; probed when None. Pass the snapshot a caller already holds so its other fields and the report agree. |
+
+Returns:
+
+| Type             | Description                                           |
+| ---------------- | ----------------------------------------------------- |
+| `dict[str, Any]` | The JSON-ready report config://vault and stats carry. |
+
+### `okf_stats_report()`
+
+Return the `okf` section of `stats`: capabilities, plus counts.
+
+The `capabilities` key is always present, so an operator can see why read semantics or a capability is off. The OKF counts of :meth:`ReaderFacet.okf_stats <markdown_vault_mcp.facets.reader.ReaderFacet.okf_stats>` join it while read semantics are active. The report and the choice to add the counts come from one detection probe; read semantics stay on once on, so the probe the counts take themselves finds them on as well.
+
+Returns:
+
+| Type             | Description                                      |
+| ---------------- | ------------------------------------------------ |
+| `dict[str, Any]` | The section the stats tool and stats CLI report. |
 
 ### `pause_writes()`
 

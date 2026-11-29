@@ -2440,6 +2440,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.vault.Vault.okf_capabilities" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        okf_capabilities
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.vault.Vault.okf_stats_report" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        okf_stats_report
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#markdown_vault_mcp.vault.Vault.pause_writes" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3423,6 +3445,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.vault.Vault.okf_capabilities" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        okf_capabilities
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.vault.Vault.okf_stats_report" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        okf_stats_report
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#markdown_vault_mcp.vault.Vault.pause_writes" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3630,7 +3674,7 @@
 
 
 <h2 id="markdown_vault_mcp.config_sections.vault_settings.VaultSettings" class="doc doc-heading">
-              <code class="highlight language-python"><span class="n">VaultSettings</span><span class="p">(</span><span class="n">index_path</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">embeddings_path</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">embedding_store</span><span class="o">=</span><span class="s1">'sqlite'</span><span class="p">,</span> <span class="n">embedding_search</span><span class="o">=</span><span class="s1">''</span><span class="p">,</span> <span class="n">embedding_search_workspace_bytes</span><span class="o">=</span><span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="mi">20</span><span class="p">,</span> <span class="n">embedding_postgres_dsn</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">embedding_postgres_schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">embedding_postgres_pool_size</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">embedding_postgres_statement_timeout_s</span><span class="o">=</span><span class="mf">30.0</span><span class="p">,</span> <span class="n">read_only</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">write_protect_existing</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">report_unresolved_links</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">state_path</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">indexed_frontmatter_fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">required_frontmatter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">git_pull_interval_s</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">exclude_patterns</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">attachment_extensions</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_attachment_size_mb</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">max_note_read_bytes</span><span class="o">=</span><span class="mi">262144</span><span class="p">,</span> <span class="n">chunks_per_file</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">snippet_words</span><span class="o">=</span><span class="mi">200</span><span class="p">,</span> <span class="n">length_downweight_alpha</span><span class="o">=</span><span class="mf">0.25</span><span class="p">,</span> <span class="n">default_search_mode</span><span class="o">=</span><span class="s1">'auto'</span><span class="p">,</span> <span class="n">max_chunk_words</span><span class="o">=</span><span class="mi">400</span><span class="p">,</span> <span class="n">max_chunk_chars</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_chunk_chars_override</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">chunk_overlap_words</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">summarize_max_notes</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">summarize_max_input_chars</span><span class="o">=</span><span class="mi">200000</span><span class="p">,</span> <span class="n">title_field</span><span class="o">=</span><span class="s1">'title'</span><span class="p">,</span> <span class="n">searchable_frontmatter_fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">embed_context</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">embed_input</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">embedding_batch_size</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">folder_weights</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fts_weights</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">conventions_file</span><span class="o">=</span><span class="n">DEFAULT_CONVENTIONS_FILE</span><span class="p">,</span> <span class="n">okf_mode</span><span class="o">=</span><span class="s1">'auto'</span><span class="p">,</span> <span class="n">okf_write</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">owns_index_files</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span></code>
+              <code class="highlight language-python"><span class="n">VaultSettings</span><span class="p">(</span><span class="n">index_path</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">embeddings_path</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">embedding_store</span><span class="o">=</span><span class="s1">'sqlite'</span><span class="p">,</span> <span class="n">embedding_search</span><span class="o">=</span><span class="s1">''</span><span class="p">,</span> <span class="n">embedding_search_workspace_bytes</span><span class="o">=</span><span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="mi">20</span><span class="p">,</span> <span class="n">embedding_postgres_dsn</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">embedding_postgres_schema</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">embedding_postgres_pool_size</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">embedding_postgres_statement_timeout_s</span><span class="o">=</span><span class="mf">30.0</span><span class="p">,</span> <span class="n">read_only</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">write_protect_existing</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">report_unresolved_links</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">state_path</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">indexed_frontmatter_fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">required_frontmatter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">git_pull_interval_s</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">exclude_patterns</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">attachment_extensions</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_attachment_size_mb</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">max_note_read_bytes</span><span class="o">=</span><span class="mi">262144</span><span class="p">,</span> <span class="n">chunks_per_file</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">snippet_words</span><span class="o">=</span><span class="mi">200</span><span class="p">,</span> <span class="n">length_downweight_alpha</span><span class="o">=</span><span class="mf">0.25</span><span class="p">,</span> <span class="n">default_search_mode</span><span class="o">=</span><span class="s1">'auto'</span><span class="p">,</span> <span class="n">max_chunk_words</span><span class="o">=</span><span class="mi">400</span><span class="p">,</span> <span class="n">max_chunk_chars</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_chunk_chars_override</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">chunk_overlap_words</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">summarize_max_notes</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span> <span class="n">summarize_max_input_chars</span><span class="o">=</span><span class="mi">200000</span><span class="p">,</span> <span class="n">title_field</span><span class="o">=</span><span class="s1">'title'</span><span class="p">,</span> <span class="n">searchable_frontmatter_fields</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">embed_context</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">embed_input</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">embedding_batch_size</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span> <span class="n">folder_weights</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">fts_weights</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">conventions_file</span><span class="o">=</span><span class="n">DEFAULT_CONVENTIONS_FILE</span><span class="p">,</span> <span class="n">okf_mode</span><span class="o">=</span><span class="s1">'auto'</span><span class="p">,</span> <span class="n">okf_write</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">okf_maintain_index</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">okf_maintain_log</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">okf_generated_indexes</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">okf_verify</span><span class="o">=</span><span class="s1">'elicit'</span><span class="p">,</span> <span class="n">owns_index_files</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
@@ -4213,7 +4257,59 @@ effective <em>indexed_frontmatter_fields</em> set. See
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Enable the OKF enforced-write layer.</p>
+                <p>Grant OKF provenance stamping on writes of a concept.
+It stamps only (#2380).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.config_sections.vault_settings.VaultSettings.okf_maintain_index">okf_maintain_index</span></code></td>
+            <td>
+                  <code><span title="bool">bool</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Grant the server's upkeep of folder <code>index.md</code>
+listings after writes, deletes, renames and folder moves.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.config_sections.vault_settings.VaultSettings.okf_maintain_log">okf_maintain_log</span></code></td>
+            <td>
+                  <code><span title="bool">bool</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Grant the server's upkeep of a folder's <code>log.md</code>
+after writes and edits.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.config_sections.vault_settings.VaultSettings.okf_generated_indexes">okf_generated_indexes</span></code></td>
+            <td>
+                  <code><span title="collections.abc.Sequence">Sequence</span>[<span title="str">str</span>] | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Folder patterns whose <code>index.md</code> the index
+grant may regenerate (<code>.</code> the root, <code>*</code> one folder name,
+<code>**</code> any depth); <code>None</code> designates nothing.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.config_sections.vault_settings.VaultSettings.okf_verify">okf_verify</span></code></td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>How the server's <code>okf_verify</code> tool attests a review
+(<code>"elicit"</code>, <code>"trust-auth"</code> or <code>"off"</code>). The tool is
+registered by the MCP layer; the vault records the setting only
+for :meth:<code>~markdown_vault_mcp.vault.Vault.okf_capabilities</code>.</p>
               </div>
             </td>
           </tr>
@@ -4281,7 +4377,7 @@ only when a remote is configured (repo URL or token), else <code>0</code>.</p>
                 <code>config</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-internal" title="ProjectConfig(server=ServerConfig(), server_name=_default_server_name(), source_dir=DEFAULT_SOURCE_DIR, read_only=False, write_protect_existing=True, report_unresolved_links=False, disable_apps_ui=False, index_path=None, state_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_mb=1, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, indexed_fields=None, required_fields=None, index_exclude=None, exclude=None, title_field='title', searchable_fields=None, templates_folder='_templates', prompts_folder=None, conventions_file='.conventions.md', okf_mode='auto', okf_write=False, okf_verify='elicit', service_subjects=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, default_search_mode='auto', chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, max_chunk_words=400, max_chunk_chars=None, chunk_overlap_words=40, folder_weights=None, fts_weights=None, embedding_provider=None, ollama_host='http://localhost:11434', openai_api_key=None, voyage_api_key=None, voyage_model='voyage-4', ollama_model='nomic-embed-text', ollama_cpu_only=False, openai_base_url='https://api.openai.com/v1', openai_embedding_model='text-embedding-3-small', fastembed_model='BAAI/bge-small-en-v1.5', fastembed_cache_dir=None, embed_input=None, embed_context=None, embed_timeout_s=30.0, embedding_batch_size=4, git_repo_url=None, git_token=None, git_username='x-access-token', git_pull_interval_s=600, git_push_delay_s=30.0, git_commit_name='markdown-vault-mcp', git_commit_email='noreply@markdown-vault-mcp', git_commit_name_claim=None, git_commit_email_claim=None, git_lfs=True, file_watcher=True, file_watcher_debounce_s=2.0, file_watcher_root_floor=True, boot_reindex=True, github_webhook_secret=None, gitlab_webhook_signing_token=None, gitlab_webhook_secret_token=None, summarize_provider=None, summarize_openai_api_key=None, summarize_openai_base_url=None, summarize_openai_model='gpt-5-mini', summarize_max_tokens=8192, summarize_max_notes=50, summarize_max_input_chars=200000, summarize_timeout=120.0, transfer=TransferConfig(), jobs=JobsConfig())
+                  <code><a class="autorefs autorefs-internal" title="ProjectConfig(server=ServerConfig(), server_name=_default_server_name(), source_dir=DEFAULT_SOURCE_DIR, read_only=False, write_protect_existing=True, report_unresolved_links=False, disable_apps_ui=False, index_path=None, state_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_mb=1, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, indexed_fields=None, required_fields=None, index_exclude=None, exclude=None, title_field='title', searchable_fields=None, templates_folder='_templates', prompts_folder=None, conventions_file='.conventions.md', okf_mode='auto', okf_write=False, okf_maintain_index=False, okf_maintain_log=False, okf_generated_indexes=None, okf_verify='elicit', service_subjects=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, default_search_mode='auto', chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, max_chunk_words=400, max_chunk_chars=None, chunk_overlap_words=40, folder_weights=None, fts_weights=None, embedding_provider=None, ollama_host='http://localhost:11434', openai_api_key=None, voyage_api_key=None, voyage_model='voyage-4', ollama_model='nomic-embed-text', ollama_cpu_only=False, openai_base_url='https://api.openai.com/v1', openai_embedding_model='text-embedding-3-small', fastembed_model='BAAI/bge-small-en-v1.5', fastembed_cache_dir=None, embed_input=None, embed_context=None, embed_timeout_s=30.0, embedding_batch_size=4, git_repo_url=None, git_token=None, git_username='x-access-token', git_pull_interval_s=600, git_push_delay_s=30.0, git_commit_name='markdown-vault-mcp', git_commit_email='noreply@markdown-vault-mcp', git_commit_name_claim=None, git_commit_email_claim=None, git_lfs=True, file_watcher=True, file_watcher_debounce_s=2.0, file_watcher_root_floor=True, boot_reindex=True, github_webhook_secret=None, gitlab_webhook_signing_token=None, gitlab_webhook_secret_token=None, summarize_provider=None, summarize_openai_api_key=None, summarize_openai_base_url=None, summarize_openai_model='gpt-5-mini', summarize_max_tokens=8192, summarize_max_notes=50, summarize_max_input_chars=200000, summarize_timeout=120.0, transfer=TransferConfig(), jobs=JobsConfig())
 
   
       dataclass
@@ -4332,7 +4428,7 @@ which resolves the provider and threads this automatically.</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code><a class="autorefs autorefs-internal" title="VaultSettings(index_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_bytes=1 << 20, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, read_only=True, write_protect_existing=False, report_unresolved_links=False, state_path=None, indexed_frontmatter_fields=None, required_frontmatter=None, git_pull_interval_s=0, exclude_patterns=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, default_search_mode='auto', max_chunk_words=400, max_chunk_chars=None, max_chunk_chars_override=None, chunk_overlap_words=0, summarize_max_notes=50, summarize_max_input_chars=200000, title_field='title', searchable_frontmatter_fields=None, embed_context=False, embed_input=None, embedding_batch_size=4, folder_weights=None, fts_weights=None, conventions_file=DEFAULT_CONVENTIONS_FILE, okf_mode='auto', okf_write=False, owns_index_files=True)
+                  <code><a class="autorefs autorefs-internal" title="VaultSettings(index_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_bytes=1 << 20, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, read_only=True, write_protect_existing=False, report_unresolved_links=False, state_path=None, indexed_frontmatter_fields=None, required_frontmatter=None, git_pull_interval_s=0, exclude_patterns=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, default_search_mode='auto', max_chunk_words=400, max_chunk_chars=None, max_chunk_chars_override=None, chunk_overlap_words=0, summarize_max_notes=50, summarize_max_input_chars=200000, title_field='title', searchable_frontmatter_fields=None, embed_context=False, embed_input=None, embedding_batch_size=4, folder_weights=None, fts_weights=None, conventions_file=DEFAULT_CONVENTIONS_FILE, okf_mode='auto', okf_write=False, okf_maintain_index=False, okf_maintain_log=False, okf_generated_indexes=None, okf_verify='elicit', owns_index_files=True)
 
   
       dataclass
@@ -4356,49 +4452,20 @@ which resolves the provider and threads this automatically.</p>
 
 
 <h3 id="markdown_vault_mcp.config_sections.vault_settings.VaultSettings.effective_indexed_fields" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">effective_indexed_fields</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">okf_active</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">effective_indexed_fields</span><span class="p">()</span></code>
 
 <a href="#markdown_vault_mcp.config_sections.vault_settings.VaultSettings.effective_indexed_fields" class="headerlink" title="Permanent link">&para;</a></h3>
 
 
     <div class="doc doc-contents ">
 
-        <p>Return the indexed-frontmatter set, OKF-extended when active.</p>
-<p>When OKF read semantics are active at construction time, the OKF
-scalar keys (<code>type</code> / <code>status</code> / <code>stale_after</code>) join the
-configured set so <code>document_tags</code> carries them (design okf.md §3).</p>
-
-
-<p><span class="doc-section-title">Parameters:</span></p>
-    <table>
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Type</th>
-          <th>Description</th>
-          <th>Default</th>
-        </tr>
-      </thead>
-      <tbody>
-          <tr class="doc-section-item">
-            <td>
-                <code>okf_active</code>
-            </td>
-            <td>
-                  <code><span title="bool">bool</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Whether the vault's OKF detection probe reports
-active read semantics.</p>
-              </div>
-            </td>
-            <td>
-                <em>required</em>
-            </td>
-          </tr>
-      </tbody>
-    </table>
+        <p>Return the indexed-frontmatter set, OKF-extended unless OKF is off.</p>
+<p>Under any <code>okf_mode</code> but <code>"off"</code>, the OKF scalar keys (<code>type</code> /
+<code>status</code> / <code>stale_after</code>) join the configured set so
+<code>document_tags</code> carries them (design okf.md §3). Under <code>"auto"</code>
+they are stored whether or not the vault declares OKF, so a bundle
+declared mid-run has them at once with no rebuild (#2487); storing a
+key gives it no OKF semantics, which still follow detection.</p>
 
 
     <p><span class="doc-section-title">Returns:</span></p>
@@ -4803,7 +4870,7 @@ defaults remain independent of the server's operator defaults.</p>
                 <code>settings</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-internal" title="VaultSettings(index_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_bytes=1 << 20, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, read_only=True, write_protect_existing=False, report_unresolved_links=False, state_path=None, indexed_frontmatter_fields=None, required_frontmatter=None, git_pull_interval_s=0, exclude_patterns=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, default_search_mode='auto', max_chunk_words=400, max_chunk_chars=None, max_chunk_chars_override=None, chunk_overlap_words=0, summarize_max_notes=50, summarize_max_input_chars=200000, title_field='title', searchable_frontmatter_fields=None, embed_context=False, embed_input=None, embedding_batch_size=4, folder_weights=None, fts_weights=None, conventions_file=DEFAULT_CONVENTIONS_FILE, okf_mode='auto', okf_write=False, owns_index_files=True)
+                  <code><a class="autorefs autorefs-internal" title="VaultSettings(index_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_bytes=1 << 20, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, read_only=True, write_protect_existing=False, report_unresolved_links=False, state_path=None, indexed_frontmatter_fields=None, required_frontmatter=None, git_pull_interval_s=0, exclude_patterns=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, default_search_mode='auto', max_chunk_words=400, max_chunk_chars=None, max_chunk_chars_override=None, chunk_overlap_words=0, summarize_max_notes=50, summarize_max_input_chars=200000, title_field='title', searchable_frontmatter_fields=None, embed_context=False, embed_input=None, embedding_batch_size=4, folder_weights=None, fts_weights=None, conventions_file=DEFAULT_CONVENTIONS_FILE, okf_mode='auto', okf_write=False, okf_maintain_index=False, okf_maintain_log=False, okf_generated_indexes=None, okf_verify='elicit', owns_index_files=True)
 
   
       dataclass
@@ -5334,7 +5401,10 @@ vault library itself.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Return configured and effective OKF write-layer state.</p>
+        <p>Return configured and effective OKF provenance-stamping state.</p>
+<p>Kept for compatibility: it is the <code>stamp</code> entry of
+:meth:<code>okf_capabilities</code>, which also reports index upkeep, log
+upkeep and <code>okf_verify</code>. <code>OKF_WRITE</code> grants stamping only (#2380).</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -5357,7 +5427,9 @@ vault library itself.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The current OKF detection result.</p>
+                <p>Whether the server's own OKF actions are on
+(:attr:<code>~markdown_vault_mcp.okf.OkfState.server_actions_active</code>);
+stamping is effective only when this is true as well.</p>
               </div>
             </td>
             <td>
@@ -5383,7 +5455,136 @@ vault library itself.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Configured OKF write flag and whether the layer is effective.</p>
+                <p>Configured <code>OKF_WRITE</code> flag and whether stamping is effective.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="markdown_vault_mcp.vault.Vault.okf_capabilities" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">okf_capabilities</span><span class="p">(</span><span class="n">state</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+
+<a href="#markdown_vault_mcp.vault.Vault.okf_capabilities" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Report each OKF capability's configured and effective state (#1432).</p>
+<p>Entries <code>stamp</code>, <code>maintain_index</code>, <code>maintain_log</code> and
+<code>verify</code> each carry <code>configured</code>, <code>effective</code> and a <code>reason</code>
+(<code>active</code>, <code>okf_mode_off</code>, <code>not_granted</code>, <code>verify_off</code>,
+<code>read_only</code> or <code>no_designation</code>); <code>maintain_index</code> also lists
+its <code>generated_indexes</code> patterns. <code>read_semantics</code> reports
+whether OKF read semantics apply, with <code>okf_mode_on</code>, <code>declared</code>,
+<code>not_declared</code> or <code>okf_mode_off</code> as the reason.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>state</code>
+            </td>
+            <td>
+                  <code><span title="markdown_vault_mcp.okf.OkfState">OkfState</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The detection snapshot to report on; probed when <code>None</code>.
+Pass the snapshot a caller already holds so its other fields
+and the report agree.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The JSON-ready report <code>config://vault</code> and <code>stats</code> carry.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="markdown_vault_mcp.vault.Vault.okf_stats_report" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">okf_stats_report</span><span class="p">()</span></code>
+
+<a href="#markdown_vault_mcp.vault.Vault.okf_stats_report" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return the <code>okf</code> section of <code>stats</code>: capabilities, plus counts.</p>
+<p>The <code>capabilities</code> key is always present, so an operator can see why
+read semantics or a capability is off. The OKF counts of
+:meth:<code>ReaderFacet.okf_stats
+&lt;markdown_vault_mcp.facets.reader.ReaderFacet.okf_stats&gt;</code> join it
+while read semantics are active. The report and the choice to add the
+counts come from one detection probe; read semantics stay on once on,
+so the probe the counts take themselves finds them on as well.</p>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The section the <code>stats</code> tool and <code>stats</code> CLI report.</p>
               </div>
             </td>
           </tr>
