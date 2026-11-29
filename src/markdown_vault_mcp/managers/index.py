@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from markdown_vault_mcp._path_policy import is_canonical_vault_path
+from markdown_vault_mcp._path_policy import is_canonical_vault_path, real_vault_path
 from markdown_vault_mcp.embed_text import EmbedTextBuilder
 from markdown_vault_mcp.fts_index import (
     INDEX_SEMANTICS_VERSION,
@@ -56,6 +56,7 @@ from markdown_vault_mcp.utils import (
     is_path_excluded,
 )
 from markdown_vault_mcp.utils.fs import (
+    closed_by,
     could_be_regular_file,
     is_regular_file,
     iter_markdown_files,
@@ -226,7 +227,7 @@ class IndexManager:
             embedding_provider=embedding_provider,
             embed_text_builder=self._embed_builder,
             embedding_batch_size=embedding_batch_size,
-            is_path_excluded=self._is_path_excluded,
+            is_path_excluded=self._is_vector_excluded,
             vector_slot=vector_slot,
             scratch_dir=scratch_dir,
         )
@@ -269,6 +270,27 @@ class IndexManager:
             ``self._exclude_patterns``.
         """
         return is_path_excluded(path, self._exclude_patterns)
+
+    def _is_vector_excluded(self, path: str) -> bool:
+        """Whether a path's vectors go once it has no keyword rows.
+
+        An excluded path, or one whose real location the server does not
+        serve: a link into a closed folder, whose file is still there
+        (#2602). The vector reconciler asks only about paths with no keyword
+        rows.
+
+        Args:
+            path: Relative POSIX path string.
+
+        Returns:
+            ``True`` when the vectors of *path* are to be removed.
+        """
+        return self._is_path_excluded(path) or self._closed_by_location(path)
+
+    def _closed_by_location(self, path: str) -> bool:
+        """Whether *path*'s real location is one the server does not serve."""
+        real = real_vault_path(self._source_dir, path)
+        return real is not None and closed_by(real, self._exclude_patterns)
 
     def _discover_indexable_candidates(
         self, *, on_walk_error: Callable[[OSError], None] | None = None
@@ -933,7 +955,14 @@ class IndexManager:
         # Corpus size before this purge pass, for the optimize threshold.
         docs_before_purge = self._fts.count_documents()
 
-        deleted_purged = 0
+        # A row stored under a link into a closed folder (#2602) is reported
+        # deleted once the walk skips the link, but its file is still there,
+        # so the vector reconciler would keep its vectors; purge it with them.
+        closed, vectors = self._purge_paths(
+            [path for path in changes.deleted if self._closed_by_location(path)],
+            vectors,
+        )
+        deleted_purged = closed
         for path in changes.deleted:
             deleted_purged += self._fts.delete_by_path(path)
         if vectors is not None and changes.deleted:

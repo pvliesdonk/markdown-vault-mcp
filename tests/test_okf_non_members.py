@@ -73,11 +73,11 @@ async def test_attach_okf_reads_the_payload_path(bundle: Vault) -> None:
     assert "okf" not in hidden
 
 
-def test_search_still_finds_non_members(bundle: Vault) -> None:
-    # Index admission is retrieval policy (north star, "Local exclusion is
-    # not OKF"); only the bundle metadata is withheld.
+def test_search_finds_no_dot_path(bundle: Vault) -> None:
+    # Dot paths are closed to clients (#2602): not OKF membership, which
+    # leaves them out of the bundle too, but the server's client policy.
     paths = {hit.path for hit in bundle.reader.search("shared words")}
-    assert {"member.md", ".drafts/hidden.md", "notes/.wip.md"} <= paths
+    assert paths == {"member.md"}
 
 
 def test_okf_filters_and_stats_count_members_only(bundle: Vault) -> None:

@@ -17,6 +17,7 @@ import mimetypes
 import sqlite3
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
+from markdown_vault_mcp._path_policy import closed_patterns, real_vault_path
 from markdown_vault_mcp._path_search import search_paths
 from markdown_vault_mcp.embed_text import is_embeddable
 from markdown_vault_mcp.exceptions import (
@@ -87,7 +88,12 @@ from markdown_vault_mcp.utils import (
     normalize_folder,
     validate_path,
 )
-from markdown_vault_mcp.utils.fs import GLOB_SYMLINK_KWARGS, is_regular_file
+from markdown_vault_mcp.utils.fs import (
+    GLOB_SYMLINK_KWARGS,
+    ClosedPattern,
+    closed_by,
+    is_regular_file,
+)
 
 if TYPE_CHECKING:
     import builtins
@@ -1566,9 +1572,10 @@ class SearchManager:
     def _attachment_rel_path(self, abs_path: Path) -> Path | None:
         """Vault-relative path of *abs_path*, or ``None`` when out of scope.
 
-        Out of scope: outside ``source_dir``, any dot-prefixed path
-        component, or a match against the configured exclude patterns
-        (mirrors ``scan_directory`` behaviour).
+        Out of scope: outside ``source_dir``, a match against the exclude
+        patterns (mirrors ``scan_directory`` behaviour), or a real location
+        that a path the server does not serve covers (a link into one;
+        #2602).
         """
         try:
             # rglob yields paths anchored at the unresolved self._source_dir;
@@ -1582,12 +1589,26 @@ class SearchManager:
                 exc,
             )
             return None
-        # Skip files where any path component starts with ".".
-        if any(part.startswith(".") for part in rel.parts):
+        patterns = self._attachment_excludes()
+        if is_path_excluded(rel.as_posix(), patterns):
             return None
-        if self._is_path_excluded(rel.as_posix()):
+        # A link into a path the server does not serve (#2602).
+        real = real_vault_path(self._source_dir, rel.as_posix())
+        if real is not None and closed_by(real, patterns):
             return None
         return rel
+
+    def _attachment_excludes(self) -> builtins.list[str]:
+        """The exclusion an attachment listing applies (#2602).
+
+        The vault's list already carries the closed patterns of what it does
+        not serve. A manager built without them, as in a direct library
+        construction, closes the default: every dot path and ``.git``.
+        """
+        patterns = [*(self._exclude_patterns or ())]
+        if not any(isinstance(p, ClosedPattern) for p in patterns):
+            patterns.extend(ClosedPattern(p) for p in closed_patterns())
+        return patterns
 
     def _attachment_info(
         self,

@@ -228,12 +228,12 @@ class TestBuildIndex:
         col = _make_vault(
             vault_path,
             state_path=state_path,
-            exclude_patterns=[".claude/**"],
+            exclude_patterns=["scratch/**"],
         )
         col.index.build_index()
 
         # Add a file inside an excluded directory after the initial index.
-        excluded_dir = vault_path / ".claude" / "agents"
+        excluded_dir = vault_path / "scratch" / "agents"
         excluded_dir.mkdir(parents=True, exist_ok=True)
         (excluded_dir / "knowledge-gaps.md").write_text(
             "---\ntitle: knowledge-gaps\n---\n\n# Knowledge Gaps\n"
@@ -243,7 +243,7 @@ class TestBuildIndex:
 
         # The excluded file should NOT be indexed.
         paths = [row["path"] for row in col._fts.list_notes()]
-        assert ".claude/agents/knowledge-gaps.md" not in paths
+        assert "scratch/agents/knowledge-gaps.md" not in paths
         # The file should not count as added.
         assert result.added == 0
 
@@ -251,7 +251,7 @@ class TestBuildIndex:
         # "added" again since it's never saved to state, but the filter skips it).
         result2 = col.index.reindex()
         paths2 = [row["path"] for row in col._fts.list_notes()]
-        assert ".claude/agents/knowledge-gaps.md" not in paths2
+        assert "scratch/agents/knowledge-gaps.md" not in paths2
         assert result2.added == 0
 
     def test_reindex_purges_stale_excluded_docs(
@@ -262,7 +262,7 @@ class TestBuildIndex:
         index_path = tmp_path / "index.db"
 
         # Phase 1: build index WITHOUT exclude_patterns (simulates old behaviour).
-        excluded_dir = vault_path / ".claude"
+        excluded_dir = vault_path / "scratch"
         excluded_dir.mkdir(parents=True, exist_ok=True)
         (excluded_dir / "test.md").write_text("# Excluded\nSome content.\n")
 
@@ -271,14 +271,14 @@ class TestBuildIndex:
 
         # The file is in the index because no exclude_patterns were set.
         paths1 = [row["path"] for row in col1._fts.list_notes()]
-        assert ".claude/test.md" in paths1
+        assert "scratch/test.md" in paths1
 
         # Phase 2: create a new Vault WITH exclude_patterns and reindex.
         col2 = _make_vault(
             vault_path,
             state_path=state_path,
             index_path=index_path,
-            exclude_patterns=[".claude/**"],
+            exclude_patterns=["scratch/**"],
         )
         # col2 shares the persistent DB; build_index() short-circuits on
         # populated FTS state alone (issue #525), so this is fast.
@@ -287,7 +287,7 @@ class TestBuildIndex:
 
         # The stale excluded doc should be purged.
         paths2 = [row["path"] for row in col2._fts.list_notes()]
-        assert ".claude/test.md" not in paths2
+        assert "scratch/test.md" not in paths2
 
     def test_reindex_purges_stale_excluded_docs_with_embeddings(
         self,
@@ -301,7 +301,7 @@ class TestBuildIndex:
         embeddings_path = tmp_path / "embeddings"
 
         # Phase 1: build + embed WITHOUT exclude_patterns.
-        excluded_dir = vault_path / ".claude"
+        excluded_dir = vault_path / "scratch"
         excluded_dir.mkdir(parents=True, exist_ok=True)
         (excluded_dir / "test.md").write_text("# Excluded\nSome content.\n")
 
@@ -321,7 +321,7 @@ class TestBuildIndex:
                 m for rows in metadata_by_path(col1._vectors).values() for m in rows
             ]
         ]
-        assert ".claude/test.md" in vec_paths1
+        assert "scratch/test.md" in vec_paths1
 
         # Phase 2: reindex WITH exclude_patterns — stale doc purged from both.
         col2 = _make_vault(
@@ -330,13 +330,13 @@ class TestBuildIndex:
             index_path=index_path,
             embeddings_path=embeddings_path,
             embedding_provider=mock_provider,
-            exclude_patterns=[".claude/**"],
+            exclude_patterns=["scratch/**"],
         )
         col2.index.build_index()
         col2.index.reindex()
 
         paths2 = [row["path"] for row in col2._fts.list_notes()]
-        assert ".claude/test.md" not in paths2
+        assert "scratch/test.md" not in paths2
         # Vectors should also be purged (loaded via _load_vectors before purge).
         assert col2._vectors is not None
         vec_paths2 = [
@@ -345,7 +345,7 @@ class TestBuildIndex:
                 m for rows in metadata_by_path(col2._vectors).values() for m in rows
             ]
         ]
-        assert ".claude/test.md" not in vec_paths2
+        assert "scratch/test.md" not in vec_paths2
 
     def test_build_index_purges_stale_excluded_docs(
         self, tmp_path: Path, vault_path: Path
@@ -354,14 +354,14 @@ class TestBuildIndex:
         index_path = tmp_path / "index.db"
 
         # Phase 1: build index WITHOUT exclude_patterns.
-        excluded_dir = vault_path / ".claude"
+        excluded_dir = vault_path / "scratch"
         excluded_dir.mkdir(parents=True, exist_ok=True)
         (excluded_dir / "test.md").write_text("# Excluded\nSome content.\n")
 
         col1 = _make_vault(vault_path, index_path=index_path)
         col1.index.build_index()
         paths1 = [row["path"] for row in col1._fts.list_notes()]
-        assert ".claude/test.md" in paths1
+        assert "scratch/test.md" in paths1
 
         # Phase 2: new Vault WITH exclude_patterns. Per issue #525 the
         # short-circuit fires on populated FTS state alone, so a plain
@@ -370,11 +370,11 @@ class TestBuildIndex:
         col2 = _make_vault(
             vault_path,
             index_path=index_path,
-            exclude_patterns=[".claude/**"],
+            exclude_patterns=["scratch/**"],
         )
         col2.index.build_index(force=True)
         paths2 = [row["path"] for row in col2._fts.list_notes()]
-        assert ".claude/test.md" not in paths2
+        assert "scratch/test.md" not in paths2
 
     def test_build_index_purges_stale_excluded_docs_with_embeddings(
         self,
@@ -387,7 +387,7 @@ class TestBuildIndex:
         embeddings_path = tmp_path / "embeddings"
 
         # Phase 1: build + embed WITHOUT exclude_patterns.
-        excluded_dir = vault_path / ".claude"
+        excluded_dir = vault_path / "scratch"
         excluded_dir.mkdir(parents=True, exist_ok=True)
         (excluded_dir / "test.md").write_text("# Excluded\nSome content.\n")
 
@@ -406,7 +406,7 @@ class TestBuildIndex:
                 m for rows in metadata_by_path(col1._vectors).values() for m in rows
             ]
         ]
-        assert ".claude/test.md" in vec_paths1
+        assert "scratch/test.md" in vec_paths1
 
         # Phase 2: force=True rebuild applies the new exclude_patterns to
         # both FTS and embeddings — see the sibling test for the rationale
@@ -417,13 +417,13 @@ class TestBuildIndex:
             index_path=index_path,
             embeddings_path=embeddings_path,
             embedding_provider=mock_provider,
-            exclude_patterns=[".claude/**"],
+            exclude_patterns=["scratch/**"],
         )
         col2.index.build_index(force=True)
         col2.index.build_embeddings(force=True)
 
         paths2 = [row["path"] for row in col2._fts.list_notes()]
-        assert ".claude/test.md" not in paths2
+        assert "scratch/test.md" not in paths2
         # Vectors loaded and purged, then saved back to disk.
         assert col2._vectors is not None
         vec_paths2 = [
@@ -432,7 +432,7 @@ class TestBuildIndex:
                 m for rows in metadata_by_path(col2._vectors).values() for m in rows
             ]
         ]
-        assert ".claude/test.md" not in vec_paths2
+        assert "scratch/test.md" not in vec_paths2
 
 
 # ---------------------------------------------------------------------------

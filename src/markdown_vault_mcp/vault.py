@@ -19,7 +19,7 @@ import markdown_vault_mcp.stores.numpy_sidecar  # registers the numpy backend
 import markdown_vault_mcp.stores.sqlite_keyword
 import markdown_vault_mcp.stores.sqlite_vectors  # noqa: F401
 from markdown_vault_mcp._okf_capabilities import OkfCapabilityGrants, capability_report
-from markdown_vault_mcp._path_policy import PathPolicy
+from markdown_vault_mcp._path_policy import PathPolicy, closed_patterns
 from markdown_vault_mcp.config_sections.indexing import store_default_search
 
 # _DEFAULT_STATE_* are re-exported here for backwards compatibility (the
@@ -61,6 +61,7 @@ from markdown_vault_mcp.scanner import (
 )
 from markdown_vault_mcp.stores.registry import get_backend
 from markdown_vault_mcp.tracker import ChangeTracker
+from markdown_vault_mcp.utils.fs import ClosedPattern
 from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
 
 if TYPE_CHECKING:
@@ -517,6 +518,14 @@ class Vault:
         self._exclude_patterns: list[str] | None = (
             list(effective_excludes) if effective_excludes is not None else None
         )
+        # The index leaves out what the server does not serve, too (#2602):
+        # existence is decided once, below the index. Kept apart from
+        # _exclude_patterns, the configured list the config resource reports,
+        # and marked so the walk judges a link's target by these alone.
+        self._index_excludes = [
+            *(self._exclude_patterns or []),
+            *map(ClosedPattern, closed_patterns(settings.no_access_patterns)),
+        ]
         self._attachment_extensions = settings.attachment_extensions
         self._max_attachment_size_mb = settings.max_attachment_size_mb
         self._max_note_read_bytes = settings.max_note_read_bytes
@@ -615,7 +624,7 @@ class Vault:
             embeddings_path=self._embeddings_path,
             embedding_provider=self._embedding_provider,
             chunk_strategy=self._chunk_strategy,
-            exclude_patterns=self._exclude_patterns,
+            exclude_patterns=self._index_excludes,
             required_frontmatter=self._required_frontmatter,
             indexed_frontmatter_fields=self._indexed_frontmatter_fields,
             vector_slot=self._vector_slot,
@@ -654,7 +663,7 @@ class Vault:
             embedding_provider=self._embedding_provider,
             indexed_frontmatter_fields=self._indexed_frontmatter_fields,
             okf_detector=self._okf,
-            exclude_patterns=self._exclude_patterns,
+            exclude_patterns=self._index_excludes,
             attachment_extensions=self._attachment_extensions,
             link_manager=self._link_mgr,
             # rebuild_embeddings is invoked from SearchManager._load_vectors when an
@@ -713,7 +722,7 @@ class Vault:
             chunk_strategy=self._chunk_strategy,
             read_only=self._read_only,
             write_protect_existing=self._write_protect_existing,
-            exclude_patterns=self._exclude_patterns,
+            exclude_patterns=self._index_excludes,
             attachment_extensions=self._attachment_extensions,
             max_note_read_bytes=self._max_note_read_bytes,
             on_write_callback=self._write_callback.fire,
@@ -1022,8 +1031,9 @@ class Vault:
         """The effective exclusion patterns, including derived ones.
 
         Contains the configured patterns plus the conventions-file patterns
-        derived in ``__init__`` — the list the scanner, reconcile, and
-        incremental index paths actually enforce.
+        derived in ``__init__``. The scanner, reconcile and incremental index
+        paths enforce these and also leave out every path the server does not
+        serve (#2602), which this list does not repeat.
         """
         return self._exclude_patterns
 

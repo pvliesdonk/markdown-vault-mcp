@@ -132,3 +132,55 @@ def test_an_operator_pattern_closes_in_any_case(cased: Vault) -> None:
     assert cased.reader.read("PRIVATE/x.md") is None
     with pytest.raises(InvalidRequestError, match="closed to clients"):
         cased.writer.write("private/y.md", "# Y\n")
+
+
+def _listed(vault: Vault) -> set[str]:
+    return {doc.path for doc in vault.reader.list_documents(include_attachments=True)}
+
+
+def test_the_index_serves_what_the_list_leaves_open(home: Vault) -> None:
+    # The #828 case: `.claude/` memory notes are indexed and searchable.
+    assert _listed(home) == {".claude/projects/x/memory/n.md", "notes/a.md"}
+    hits = {hit.path for hit in home.reader.search("remembered", mode="keyword")}
+    assert hits == {".claude/projects/x/memory/n.md"}
+
+
+def test_a_link_into_a_listed_folder_is_never_indexed(home: Vault) -> None:
+    (home.source_dir / "private" / "later.md").write_text("# L\n")
+    home.index.reindex()
+    assert not any("secret" in p or "later" in p for p in _listed(home))
+
+
+def test_replace_covers_served_dot_paths_but_no_link_into_a_closed_one(
+    home: Vault,
+) -> None:
+    from markdown_vault_mcp.managers.text_replace import ReplaceRequest
+
+    (home.source_dir / "notes" / "b.md").write_text("# B\n\nremembered\n")
+    (home.source_dir / "private" / "secret.md").write_text("# S\n\nremembered\n")
+    covered = home.writer.preview_replace(
+        ReplaceRequest(pattern="remembered", folders=("", "notes"))
+    )
+    assert sorted(n.path for n in covered.notes) == [
+        ".claude/projects/x/memory/n.md",
+        "notes/b.md",
+    ]
+
+
+def test_the_index_closes_in_any_case(tmp_path: Path) -> None:
+    root = tmp_path / "vault"
+    for folder in (".GIT", "sub/.Git", "private", "PRIVATE", "notes"):
+        (root / folder).mkdir(parents=True)
+        (root / folder / "n.md").write_text("# N\n\nword\n")
+    col = Vault(
+        source_dir=root,
+        settings=VaultSettings(read_only=False, no_access_patterns=["Private/**"]),
+    )
+    try:
+        col.index.build_index()
+        assert _listed(col) == {"notes/n.md"}
+        assert {h.path for h in col.reader.search("word", mode="keyword")} == {
+            "notes/n.md"
+        }
+    finally:
+        col.close()
