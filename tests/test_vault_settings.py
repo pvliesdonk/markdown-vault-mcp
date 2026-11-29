@@ -104,18 +104,25 @@ class TestConstructorContract:
 class TestSettingsDerivations:
     """The pure derivation methods own the construction-time normalisation."""
 
-    def test_effective_indexed_fields_extends_when_okf_active(self) -> None:
-        settings = VaultSettings(indexed_frontmatter_fields=["cluster", "status"])
-        assert settings.effective_indexed_fields(okf_active=False) == [
-            "cluster",
-            "status",
-        ]
-        assert settings.effective_indexed_fields(okf_active=True) == [
+    @pytest.mark.parametrize("mode", ["auto", "on"])
+    def test_effective_indexed_fields_extends_unless_okf_off(self, mode: str) -> None:
+        # Under auto the keys are stored whether or not the vault declares
+        # OKF, so a mid-run declaration needs no rebuild (#2487).
+        settings = VaultSettings(
+            indexed_frontmatter_fields=["cluster", "status"], okf_mode=mode
+        )
+        assert settings.effective_indexed_fields() == [
             "cluster",
             "status",
             "type",
             "stale_after",
         ]
+
+    def test_effective_indexed_fields_unextended_when_okf_off(self) -> None:
+        settings = VaultSettings(
+            indexed_frontmatter_fields=["cluster", "status"], okf_mode="off"
+        )
+        assert settings.effective_indexed_fields() == ["cluster", "status"]
 
     def test_effective_exclude_patterns_passthrough_without_conventions(self) -> None:
         assert VaultSettings(conventions_file=None).effective_exclude_patterns() is None

@@ -6,7 +6,7 @@ Two layers:
   guards (operation, suppression, reserved file, inactive) and the
   failure-isolation contract (a secondary-write failure degrades to a WARNING
   and never propagates).
-- Integration tests through a writable, OKF-active vault with ``OKF_WRITE`` on,
+- Integration tests through a writable, OKF-active vault with the upkeep grants on,
   covering the real ``log.md`` append and ``index.md`` refresh riding a primary
   write, and that the layer stays off when disabled.
 """
@@ -17,13 +17,14 @@ import logging
 from datetime import date
 from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING, Any
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import frontmatter as fm
 import pytest
 
 from markdown_vault_mcp._okf_convention import ConventionMaintainer
 from markdown_vault_mcp._okf_write import okf_write_suppressed
+from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.git.strategy import GitWriteStrategy
 from markdown_vault_mcp.okf import ReservedFrontmatterPolicy
 from markdown_vault_mcp.vault import Vault, VaultSettings
@@ -31,7 +32,7 @@ from tests.conftest import wait_for_writer_drain
 from tests.fixtures.git import make_superproject
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
 _FIXED = date(2026, 8, 9)
@@ -47,18 +48,22 @@ class _FakeDetector:
         self._active = active
 
     def state(self) -> Any:
-        return type("S", (), {"active": self._active})()
+        return type("S", (), {"server_actions_active": self._active})()
 
 
 class _FakeMigrate:
     def __init__(self) -> None:
         self.index_calls: list[str] = []
+        self.predicates: list[Callable[[str], bool] | None] = []
         self.raise_on_index = False
 
-    def generate_index(self, *, folder: str = "") -> None:
+    def generate_index(
+        self, *, folder: str = "", designated: Callable[[str], bool] | None = None
+    ) -> None:
         if self.raise_on_index:
             raise RuntimeError("boom")
         self.index_calls.append(folder)
+        self.predicates.append(designated)
 
 
 class _FakeDoc:
@@ -108,6 +113,9 @@ def _maintainer(
         doc_mgr=doc,  # type: ignore[arg-type]
         okf_migrate=migrate,  # type: ignore[arg-type]
         detector=_FakeDetector(active),  # type: ignore[arg-type]
+        maintain_index=True,
+        generated_indexes=("**",),
+        maintain_log=True,
         sync_index=lambda: None,
         today=lambda: _FIXED,
         reserved_frontmatter=reserved_frontmatter,
@@ -126,6 +134,8 @@ class TestMaintainerGuards:
             )
         ]
         assert migrate.index_calls == ["guides"]
+        # Automatic generation is limited to the designation (#2380).
+        assert migrate.predicates == [m.is_designated]
 
     def test_edit_uses_edited_verb(self) -> None:
         m, doc, _ = _maintainer()
@@ -271,15 +281,22 @@ def _build_vault(
     source: Path,
     *,
     okf_write: bool,
+    maintain: bool | None = None,
     okf_mode: str = "on",
     required_frontmatter: list[str] | None = None,
 ) -> Vault:
+    # Upkeep is its own grant (#2380); by default these tests grant it
+    # together with stamping, as OKF_WRITE alone did before.
+    upkeep = okf_write if maintain is None else maintain
     col = Vault(
         source_dir=source,
         settings=VaultSettings(
             read_only=False,
             okf_mode=okf_mode,
             okf_write=okf_write,
+            okf_maintain_index=upkeep,
+            okf_generated_indexes=("**",),
+            okf_maintain_log=upkeep,
             required_frontmatter=required_frontmatter,
         ),
     )
@@ -376,6 +393,9 @@ class TestConventionMaintenanceIntegration:
                 write_protect_existing=True,
                 okf_mode="on",
                 okf_write=True,
+                okf_maintain_index=True,
+                okf_generated_indexes=("**",),
+                okf_maintain_log=True,
             ),
         )
         col.index.build_index()
@@ -439,35 +459,40 @@ class TestConventionMaintenanceIntegration:
     ) -> None:
         # A direct write to a reserved file must not itself trigger maintenance
         # (which would append a log entry about the log). Seed a note first.
+        # The designated index.md refuses client writes (#1419); log.md does not.
         enforced_vault.writer.write("guides/note.md", "# N\n")
         wait_for_writer_drain(enforced_vault)
-        log_before = _content(enforced_vault, "guides/log.md")
-        enforced_vault.writer.write("guides/index.md", "# Manual index\n")
+        index_before = _content(enforced_vault, "guides/index.md")
+        enforced_vault.writer.write("guides/log.md", "# Manual log\n")
         wait_for_writer_drain(enforced_vault)
-        # log.md unchanged by the reserved-file write.
-        assert _content(enforced_vault, "guides/log.md") == log_before
+        log = _content(enforced_vault, "guides/log.md") or ""
+        assert "guides/log.md" not in log
+        assert _content(enforced_vault, "guides/index.md") == index_before
 
-    def test_disabled_when_okf_write_off(self, tmp_path: Path) -> None:
+    def test_okf_write_alone_maintains_nothing(self, tmp_path: Path) -> None:
+        # OKF_WRITE grants stamping only (#2380).
         root = tmp_path / "v2"
         (root / "guides").mkdir(parents=True)
         (root / "index.md").write_text(_ROOT_INDEX, encoding="utf-8")
-        col = _build_vault(root, okf_write=False)
+        col = _build_vault(root, okf_write=True, maintain=False)
         try:
             col.writer.write("guides/note.md", "# N\n")
             wait_for_writer_drain(col)
             assert col.reader.read("guides/log.md") is None
+            assert col.reader.read("guides/index.md") is None
         finally:
             col.close()
 
-    def test_inactive_bundle_skips_maintenance(self, tmp_path: Path) -> None:
-        # OKF_WRITE on but no declaration and mode auto → not active.
+    def test_grant_maintains_without_declaration(self, tmp_path: Path) -> None:
+        # The upkeep grant maintains under auto whatever the root index.md
+        # declares (#2487).
         root = tmp_path / "v3"
         (root / "guides").mkdir(parents=True)
         col = _build_vault(root, okf_write=True, okf_mode="auto")
         try:
             col.writer.write("guides/note.md", "# N\n")
             wait_for_writer_drain(col)
-            assert col.reader.read("guides/log.md") is None
+            assert col.reader.read("guides/log.md") is not None
         finally:
             col.close()
 
@@ -476,7 +501,7 @@ class TestUpkeepUnderRequiredFrontmatter:
     """End-to-end for #1174 on the path that runs on every save.
 
     The one-shot ``okf_seed_log`` is not the only generator of a reserved
-    ``log.md``: with ``OKF_WRITE`` on, the maintainer creates and rewrites it
+    ``log.md``: with the log grant on, the maintainer creates and rewrites it
     after every content write. Under a required-field gate that made the
     bundle's own history and navigation permanently unlistable, and repairing
     the files by hand did not survive the next save.
@@ -612,7 +637,9 @@ class TestIndexRefreshOnStructuralChanges:
 
         enforced_vault.writer.move_folder("guides/sub", "b")
 
-        walk.assert_called_once_with("b")
+        # The landing check walks the source first (#1419), the refresh then
+        # the destination.
+        assert walk.call_args_list[-1] == call("b")
         refresh.assert_called_once_with(
             [*folders, "guides"],
             trigger_paths=["guides/sub", "b"],
@@ -667,6 +694,9 @@ class TestRefreshIndexesGuards:
             doc_mgr=_FakeDoc(),  # type: ignore[arg-type]
             okf_migrate=migrate,  # type: ignore[arg-type]
             detector=_FakeDetector(active),  # type: ignore[arg-type]
+            maintain_index=True,
+            generated_indexes=("**",),
+            maintain_log=True,
         )
         return maintainer, migrate
 
@@ -686,6 +716,9 @@ class TestRefreshIndexesGuards:
             doc_mgr=doc,  # type: ignore[arg-type]
             okf_migrate=migrate,  # type: ignore[arg-type]
             detector=_FakeDetector(True),  # type: ignore[arg-type]
+            maintain_index=True,
+            generated_indexes=("**",),
+            maintain_log=True,
         )
         maintainer.refresh_indexes(["a", "b"], trigger_paths=["a/x.md"])
         assert migrate.index_calls == ["b"]
@@ -749,6 +782,9 @@ class TestMaintainerFolderWalks:
                 doc_mgr=vault._doc_mgr,
                 okf_migrate=_FakeMigrate(),  # type: ignore[arg-type]
                 detector=_FakeDetector(True),  # type: ignore[arg-type]
+                maintain_index=True,
+                generated_indexes=("**",),
+                maintain_log=True,
                 source_dir=source,
             )
             assert maintainer.subtree_folders(root) == expected
@@ -760,6 +796,9 @@ class TestMaintainerFolderWalks:
             doc_mgr=_FakeDoc(),  # type: ignore[arg-type]
             okf_migrate=_FakeMigrate(),  # type: ignore[arg-type]
             detector=_FakeDetector(True),  # type: ignore[arg-type]
+            maintain_index=True,
+            generated_indexes=("**",),
+            maintain_log=True,
             source_dir=source_dir,
         )
 
@@ -811,7 +850,13 @@ class TestIndexRefreshEdgeCases:
         )
         vault = Vault(
             source_dir=root,
-            settings=VaultSettings(read_only=False, okf_mode="on", okf_write=True),
+            settings=VaultSettings(
+                read_only=False,
+                okf_mode="on",
+                okf_maintain_index=True,
+                okf_generated_indexes=("**",),
+                okf_maintain_log=True,
+            ),
         )
         vault.index.build_index()
         try:
@@ -827,11 +872,17 @@ class TestIndexRefreshEdgeCases:
     def test_renaming_a_note_onto_a_reserved_name_keeps_its_body(
         self, enforced_vault: Vault
     ) -> None:
-        """No regeneration may overwrite the file the rename just placed."""
+        """No regeneration may overwrite the file the rename would place.
+
+        Under ``**`` every listing is generated, so the rename is refused
+        before it lands (#1419) and the note keeps its body where it was.
+        """
         enforced_vault.writer.write("guides/a.md", "# A\n\nbody A precious\n")
-        enforced_vault.writer.rename("guides/a.md", "newf/index.md")
+        with pytest.raises(InvalidRequestError, match="new_path"):
+            enforced_vault.writer.rename("guides/a.md", "newf/index.md")
         wait_for_writer_drain(enforced_vault)
-        assert "body A precious" in (_content(enforced_vault, "newf/index.md") or "")
+        assert "body A precious" in (_content(enforced_vault, "guides/a.md") or "")
+        assert _content(enforced_vault, "newf/index.md") is None
 
     def test_writing_into_a_new_nested_folder_lists_every_level(
         self, enforced_vault: Vault
@@ -846,11 +897,18 @@ class TestIndexRefreshEdgeCases:
     def test_renaming_a_reserved_file_triggers_nothing(
         self, enforced_vault: Vault
     ) -> None:
-        """A reserved-file change never triggers its own regeneration (#1414)."""
+        """A reserved-file change never triggers its own regeneration (#1414).
+
+        A generated listing refuses the rename (#1419), so the reserved file
+        renamed here is the log.
+        """
         enforced_vault.writer.write("guides/a.md", "# A\n\nx\n")
-        enforced_vault.writer.rename("guides/index.md", "guides/was-index.md")
         wait_for_writer_drain(enforced_vault)
-        assert _content(enforced_vault, "guides/index.md") is None
+        index_before = _content(enforced_vault, "guides/index.md")
+        enforced_vault.writer.rename("guides/log.md", "guides/was-log.md")
+        wait_for_writer_drain(enforced_vault)
+        assert _content(enforced_vault, "guides/log.md") is None
+        assert _content(enforced_vault, "guides/index.md") == index_before
 
     def test_rename_into_a_nested_new_folder_leaves_no_broken_pointer(
         self, enforced_vault: Vault

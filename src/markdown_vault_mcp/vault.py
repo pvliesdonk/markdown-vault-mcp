@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import markdown_vault_mcp.stores.numpy_sidecar  # registers the numpy backend
 import markdown_vault_mcp.stores.sqlite_keyword
 import markdown_vault_mcp.stores.sqlite_vectors  # noqa: F401
+from markdown_vault_mcp._okf_capabilities import OkfCapabilityGrants, capability_report
 from markdown_vault_mcp._path_policy import PathPolicy
 from markdown_vault_mcp.config_sections.indexing import store_default_search
 
@@ -49,6 +50,7 @@ from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
 from markdown_vault_mcp.okf import (
     OkfAuditReport,
     OkfDetector,
+    OkfState,
     ReservedFrontmatterPolicy,
     audit_bundle,
 )
@@ -67,6 +69,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from markdown_vault_mcp._commit_scope import CommitScope
+    from markdown_vault_mcp._required_fields import RequiredFieldsGuard
     from markdown_vault_mcp.git import PullResult, VersionedStore
     from markdown_vault_mcp.git.submodules import SubmoduleGuard
     from markdown_vault_mcp.indexing.head_reconciler import ReconcileOutcome
@@ -419,18 +422,36 @@ class Vault:
         self._read_only = settings.read_only
         self._write_protect_existing = settings.write_protect_existing
         self._report_unresolved_links = settings.report_unresolved_links
-        # OKF detection (disk probe, index-independent). When read semantics
-        # are active at construction time, the OKF scalar keys join the
-        # effective indexed-field set so `document_tags` carries them; the
-        # extended set also feeds the chunking provenance string, so the
-        # startup where detection first flips cold-rebuilds the tag table
-        # once (design okf.md §3). A vault that declares OKF mid-session
-        # gains annotations immediately but indexed OKF tags only on the
-        # next startup.
-        self._okf = OkfDetector(self._source_dir, settings.okf_mode)
+        # OKF detection (disk probe, index-independent). The grant keeps the
+        # server's own OKF actions on whatever the declaration says (#2487);
+        # the first state() latches a declaration present at startup. Unless
+        # OKF is off, the OKF scalar keys join the effective indexed-field set
+        # whether or not the vault declares OKF, so a declaration arriving
+        # mid-run finds `document_tags` already carrying them and nothing
+        # waits for a restart (design okf.md §3). The extended set feeds the
+        # chunking provenance string, so the first startup on this rule
+        # rebuilds the index once.
+        self._okf = OkfDetector(
+            self._source_dir,
+            settings.okf_mode,
+            granted=(
+                settings.okf_write
+                or settings.okf_maintain_index
+                or settings.okf_maintain_log
+            ),
+        )
+        self._okf.state()
+        self._okf_grants = OkfCapabilityGrants(
+            stamp=settings.okf_write,
+            maintain_index=settings.okf_maintain_index,
+            maintain_log=settings.okf_maintain_log,
+            generated_indexes=tuple(settings.okf_generated_indexes or ()),
+            verify=settings.okf_verify,
+            read_only=settings.read_only,
+        )
         configured_field_count = len(settings.indexed_frontmatter_fields or [])
-        self._indexed_frontmatter_fields: list[str] = settings.effective_indexed_fields(
-            okf_active=self._okf.state().active
+        self._indexed_frontmatter_fields: list[str] = (
+            settings.effective_indexed_fields()
         )
         extended = self._indexed_frontmatter_fields[configured_field_count:]
         if extended:
@@ -677,9 +698,9 @@ class Vault:
             package_version,
         )
 
-        # OKF enforced-write enrichment (#964): None (zero overhead) unless
+        # OKF provenance stamping (#964): None (zero overhead) unless
         # OKF_WRITE is on; when on, it stamps `generated` provenance
-        # for write/edit on an OKF-active vault.
+        # for write/edit of a concept. OKF_WRITE grants nothing else (#2380).
         self._okf_write_enrich = build_okf_write_enrich(
             okf_write=settings.okf_write,
             detector=self._okf,
@@ -701,6 +722,26 @@ class Vault:
             title_field=self._title_field,
             okf_write_enrich=self._okf_write_enrich,
             submodule_guard=self._build_submodule_guard(),
+            required_fields=self._build_required_fields_guard(),
+        )
+
+    def _build_required_fields_guard(self) -> RequiredFieldsGuard | None:
+        """Refuse writes the required-frontmatter gate would not admit (#1606).
+
+        ``None`` when no field is required, so the write path does nothing
+        extra. The guard reads OKF read semantics, not a grant, to tell
+        navigation from notes, and the mode, so a root ``index.md`` that
+        declares OKF under ``auto`` counts as navigation.
+        """
+        if not self._required_frontmatter:
+            return None
+        from markdown_vault_mcp._required_fields import RequiredFieldsGuard
+        from markdown_vault_mcp.utils import is_path_excluded
+
+        return RequiredFieldsGuard(
+            required=tuple(self._required_frontmatter),
+            is_excluded=lambda path: is_path_excluded(path, self._exclude_patterns),
+            okf_state=self._okf.state,
         )
 
     def _build_submodule_guard(self) -> SubmoduleGuard | None:
@@ -773,18 +814,22 @@ class Vault:
             require_built=self._require_built,
             reserved_frontmatter=reserved_frontmatter,
         )
-        # OKF enforced-write convention maintenance (#964, phase 5b): built only
-        # under OKF_WRITE (mirroring the enricher gating). On a successful
-        # write/edit it appends to the folder's log.md and refreshes its
-        # index.md as secondary writes; failures degrade to a WARNING.
+        # OKF reserved-file upkeep (#964, phase 5b): built only when the
+        # operator grants index or log upkeep, each its own grant apart from
+        # stamping (#2380). On a successful write/edit it appends to the
+        # folder's log.md and refreshes its index.md as secondary writes, each
+        # only under its grant; failures degrade to a WARNING.
         self._okf_convention = None
-        if settings.okf_write:
+        if settings.okf_maintain_index or settings.okf_maintain_log:
             from markdown_vault_mcp._okf_convention import ConventionMaintainer
 
             self._okf_convention = ConventionMaintainer(
                 doc_mgr=self._doc_mgr,
                 okf_migrate=self._okf_migrate,
                 detector=self._okf,
+                maintain_index=settings.okf_maintain_index,
+                maintain_log=settings.okf_maintain_log,
+                generated_indexes=tuple(settings.okf_generated_indexes or ()),
                 write_lock=self._file_write_lock,
                 reserved_frontmatter=reserved_frontmatter,
                 source_dir=self._source_dir,
@@ -898,16 +943,65 @@ class Vault:
         return self._okf
 
     def okf_write_state(self, *, active: bool) -> tuple[bool, bool]:
-        """Return configured and effective OKF write-layer state.
+        """Return configured and effective OKF provenance-stamping state.
+
+        Kept for compatibility: it is the ``stamp`` entry of
+        :meth:`okf_capabilities`, which also reports index upkeep, log
+        upkeep and ``okf_verify``. ``OKF_WRITE`` grants stamping only (#2380).
 
         Args:
-            active: The current OKF detection result.
+            active: Whether the server's own OKF actions are on
+                (:attr:`~markdown_vault_mcp.okf.OkfState.server_actions_active`);
+                stamping is effective only when this is true as well.
 
         Returns:
-            Configured OKF write flag and whether the layer is effective.
+            Configured ``OKF_WRITE`` flag and whether stamping is effective.
         """
-        configured = self._okf_write_enrich is not None
-        return configured, configured and active and not self._read_only
+        stamp = self.okf_capabilities()["stamp"]
+        return stamp["configured"], stamp["effective"] and active
+
+    def okf_capabilities(self, state: OkfState | None = None) -> dict[str, Any]:
+        """Report each OKF capability's configured and effective state (#1432).
+
+        Entries ``stamp``, ``maintain_index``, ``maintain_log`` and
+        ``verify`` each carry ``configured``, ``effective`` and a ``reason``
+        (``active``, ``okf_mode_off``, ``not_granted``, ``verify_off``,
+        ``read_only`` or ``no_designation``); ``maintain_index`` also lists
+        its ``generated_indexes`` patterns. ``read_semantics`` reports
+        whether OKF read semantics apply, with ``okf_mode_on``, ``declared``,
+        ``not_declared`` or ``okf_mode_off`` as the reason.
+
+        Args:
+            state: The detection snapshot to report on; probed when ``None``.
+                Pass the snapshot a caller already holds so its other fields
+                and the report agree.
+
+        Returns:
+            The JSON-ready report ``config://vault`` and ``stats`` carry.
+        """
+        return capability_report(
+            self._okf_grants, state if state is not None else self._okf.state()
+        )
+
+    def okf_stats_report(self) -> dict[str, Any]:
+        """Return the ``okf`` section of ``stats``: capabilities, plus counts.
+
+        The ``capabilities`` key is always present, so an operator can see why
+        read semantics or a capability is off. The OKF counts of
+        :meth:`ReaderFacet.okf_stats
+        <markdown_vault_mcp.facets.reader.ReaderFacet.okf_stats>` join it
+        while read semantics are active. The report and the choice to add the
+        counts come from one detection probe; read semantics stay on once on,
+        so the probe the counts take themselves finds them on as well.
+
+        Returns:
+            The section the ``stats`` tool and ``stats`` CLI report.
+        """
+        state = self._okf.state()
+        section = self._reader_facet.okf_stats() if state.active else None
+        report = dict(section or {})
+        report["capabilities"] = self.okf_capabilities(state)
+        return report
 
     def _okf_audit(self) -> OkfAuditReport:
         """Run the OKF conformance audit over this vault (#962).

@@ -42,6 +42,16 @@ def _write(vault: Vault, path: str, body: str) -> None:
     wait_for_writer_drain(vault)
 
 
+def _place(vault: Vault, path: str, body: str) -> None:
+    """Put a file on disk directly, as an external editor would.
+
+    For a file the vault's required fields refuse through the writer (#1606).
+    """
+    target = vault.source_dir / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(body, encoding="utf-8")
+
+
 def _outlink_targets(vault: Vault, path: str) -> set[str]:
     return {o.target_path for o in vault.graph.get_outlinks(path)}
 
@@ -611,7 +621,7 @@ class TestReservedFilesUnderRequiredFrontmatter:
         navigation from the bundle root.
         """
         # Skipped by the gate: no title, so nothing under archive/ is indexed.
-        _write(gated_vault, "archive/draft.md", "# Draft\n")
+        _place(gated_vault, "archive/draft.md", "# Draft\n")
         gated_vault.writer.okf_generate_index(folder="archive")
         wait_for_writer_drain(gated_vault)
 

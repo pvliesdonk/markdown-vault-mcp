@@ -339,7 +339,9 @@ class ProjectConfig:
         metadata={
             "help": (
                 "Comma-separated frontmatter fields required on every "
-                "document; documents missing any are excluded from the index."
+                "document; documents missing any are excluded from the index. "
+                "A write may not create a document without them, nor drop one "
+                "a document has."
             ),
             "tags": ("indexing",),
             "wizard": {"group": "Indexing"},
@@ -442,7 +444,8 @@ class ProjectConfig:
             "help": (
                 "OKF (Open Knowledge Format) read semantics. With auto "
                 "(the default), read annotations switch on when the vault "
-                "declares an OKF version in its root index.md. Use off to "
+                "declares an OKF version in its root index.md and stay on "
+                "until the server restarts. Use off to "
                 "disable OKF semantics entirely, or on to force them for an "
                 "undeclared vault. Annotations are read-only; write "
                 "behavior is never affected."
@@ -455,15 +458,69 @@ class ProjectConfig:
         default=False,
         metadata={
             "help": (
-                "OKF (Open Knowledge Format) enforced write layer. When true on "
-                "an OKF-active vault, the server stamps generated provenance on "
-                "each write of a concept (a .md file other than index.md and "
-                "log.md with a non-empty type) and keeps any recorded verified "
-                "events as history. "
-                "It also keeps each written folder's log.md and "
-                "index.md current, and exposes the okf_verify tool. Requires "
-                "OKF_MODE to be auto or on (a true value with OKF_MODE=off is a "
+                "OKF (Open Knowledge Format) provenance stamping. When true, "
+                "the server stamps generated provenance, whatever the root "
+                "index.md declares, on each write of a concept (a .md file "
+                "other than index.md and log.md with a non-empty type) and "
+                "keeps any recorded verified events as history. It stamps "
+                "only: index.md and log.md upkeep are OKF_MAINTAIN_INDEX and "
+                "OKF_MAINTAIN_LOG. Requires OKF_MODE to be auto or on (a true "
+                "value with OKF_MODE=off is a config error). Off by default."
+            ),
+            "tags": ("content",),
+            "wizard": {"group": "Content"},
+        },
+    )
+    okf_maintain_index: bool = field(
+        default=False,
+        metadata={
+            "help": (
+                "OKF (Open Knowledge Format) index upkeep. When true, the "
+                "server keeps the folder index.md listings that "
+                "OKF_GENERATED_INDEXES designates current after the writes, "
+                "deletes, renames and folder moves made through it, whatever "
+                "the root index.md declares; it leaves every other index.md "
+                "as it is. Regenerating the root index.md keeps its "
+                "frontmatter, the OKF version declaration included. "
+                "Requires OKF_MODE to be auto or on (a true value with "
+                "OKF_MODE=off is a config error). Off by default."
+            ),
+            "tags": ("content",),
+            "wizard": {"group": "Content"},
+        },
+    )
+    okf_maintain_log: bool = field(
+        default=False,
+        metadata={
+            "help": (
+                "OKF (Open Knowledge Format) log upkeep. When true, the server "
+                "appends a dated entry to a folder's log.md after each write "
+                "or edit made through it to a note in that folder, whatever "
+                "the root index.md declares, in every folder: "
+                "OKF_GENERATED_INDEXES does not limit it. Requires OKF_MODE "
+                "to be auto or on (a true value with OKF_MODE=off is a "
                 "config error). Off by default."
+            ),
+            "tags": ("content",),
+            "wizard": {"group": "Content"},
+        },
+    )
+    okf_generated_indexes: Sequence[str] | None = field(
+        default=None,
+        metadata={
+            "help": (
+                "Comma-separated vault-relative folders whose index.md "
+                "OKF_MAINTAIN_INDEX may regenerate as generated output; "
+                "every other index.md is left as it is. Use . for the vault "
+                "root; * matches one folder name and ** any depth, so "
+                ".,* designates the root and its top-level folders, and "
+                ".,** every folder. A pattern matches whole folder names, so "
+                "docs designates docs but not docs/a. Without a value nothing "
+                "is designated, and OKF_MAINTAIN_INDEX alone regenerates no "
+                "listing. It does not limit an explicit call to the OKF index "
+                "generation tool. Under OKF_MAINTAIN_INDEX the server refuses "
+                "a client's write, edit, delete, rename, upload or text "
+                "replacement of a designated index.md."
             ),
             "tags": ("content",),
             "wizard": {"group": "Content"},
@@ -473,9 +530,9 @@ class ProjectConfig:
         default="elicit",
         metadata={
             "help": (
-                "How the okf_verify tool attributes a human review. This "
-                "applies only when OKF_WRITE is on, which gates the tool. With "
-                "elicit (the default), okf_verify asks the human to confirm "
+                "How the okf_verify tool attributes a human review. The tool "
+                "is listed on a writable vault whenever OKF_MODE is not off. "
+                "With elicit (the default), okf_verify asks the human to confirm "
                 "the review through an MCP elicitation, then records the "
                 "attestation only on an affirmative reply. It fails closed "
                 "when the client cannot elicit or the human declines, so a "
@@ -485,8 +542,8 @@ class ProjectConfig:
                 "client-ID-only identities, and OAuth tokens the issuer marks "
                 "as an application's. This is safe only when the sole "
                 "caller is a human-driven UI. Set off to hide the tool, "
-                "leaving attestation to external tooling. A "
-                "non-default value with OKF_WRITE off is a config error."
+                "leaving attestation to external tooling. With OKF_MODE=off "
+                "the tool is hidden and this setting is ignored."
             ),
             "tags": ("content",),
             "wizard": {"group": "Content"},
@@ -1266,6 +1323,9 @@ class ProjectConfig:
             conventions_file=self.conventions_file,
             okf_mode=self.okf_mode,
             okf_write=self.okf_write,
+            okf_maintain_index=self.okf_maintain_index,
+            okf_maintain_log=self.okf_maintain_log,
+            okf_generated_indexes=self.okf_generated_indexes,
             okf_verify=self.okf_verify,
             service_subjects=self.service_subjects,
         )
@@ -1496,6 +1556,13 @@ class ProjectConfig:
             ),
             okf_mode=(env(_ENV_PREFIX, "OKF_MODE", "auto") or "auto").strip().lower(),
             okf_write=to_bool(env(_ENV_PREFIX, "OKF_WRITE"), default=False),
+            okf_maintain_index=to_bool(
+                env(_ENV_PREFIX, "OKF_MAINTAIN_INDEX"), default=False
+            ),
+            okf_maintain_log=to_bool(
+                env(_ENV_PREFIX, "OKF_MAINTAIN_LOG"), default=False
+            ),
+            okf_generated_indexes=opt_list(env(_ENV_PREFIX, "OKF_GENERATED_INDEXES")),
             okf_verify=(env(_ENV_PREFIX, "OKF_VERIFY", "elicit") or "elicit")
             .strip()
             .lower(),

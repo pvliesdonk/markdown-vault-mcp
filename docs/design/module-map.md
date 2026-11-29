@@ -78,7 +78,7 @@ src/markdown_vault_mcp/
   facets/
     __init__.py        -- package aggregator: re-exports the five facets (Reader/Writer/Graph/Index/Summarize)
     reader.py          -- ReaderFacet: search/read/list/toc/similar/context/stats/history (#604)
-    writer.py          -- WriterFacet: write/edit/delete/rename/attachments (#604); preview_replace/apply_replace over a TextReplacer, with edit's upkeep after each written note (#2031)
+    writer.py          -- WriterFacet: write/edit/delete/rename/attachments (#604); preview_replace/apply_replace over a TextReplacer, with edit's upkeep after each written note (#2031); refuses client changes to a generated index.md after PathPolicy admission (#1419)
     graph.py           -- GraphFacet: backlinks/outlinks/broken/orphans/most-linked/paths (#604); neighborhood/hub graph views (#880)
     index.py           -- IndexFacet: build/reindex/embeddings, readiness, writer + embeddings status (#604)
     summarize.py       -- SummarizeFacet: readiness-gated summarization surface; present only when a backend is configured (#925)
@@ -101,6 +101,7 @@ src/markdown_vault_mcp/
   query_types.py       -- validated note/path requests and typed population/discovery results
   _path_search.py      -- exact/prefix/substring path tiers and bounded ASCII edit matching over indexed metadata
   _path_policy.py      -- PathPolicy: admits every client-supplied vault path at the facets and returns its canonical spelling; refuses `..` segments (#2605)
+  _required_fields.py  -- RequiredFieldsGuard: refuses a content write that would create a note without a required frontmatter field or remove one it has; excluded paths and, in an active OKF bundle, reserved files exempt (#1606)
   _fts_connection.py   -- per-thread sqlite connection registry + SQLITE_LOCKED retry (#760)
   embed_text.py        -- EmbedTextBuilder: single shared builder for (context-enriched) embedding input text
   providers.py         -- embedding provider ABC + implementations
@@ -112,11 +113,12 @@ src/markdown_vault_mcp/
   citations.py         -- literal footnote/source joins and indexed citation edges (#1446)
   okf.py               -- OKF detection probe + pure read-side annotations: type/status/staleness/trust (#961)
   okf_bundle.py        -- OKF bundle-zip export from live vault state, served via an okf-bundle download ref (#963)
-  _okf_convention.py   -- OKF reserved-file maintenance after enforced writes: log.md bullet + index.md refresh (#964); index.md refresh after delete/rename/move_folder (#1609), from the nearest indexed ancestor (#1647)
+  _okf_convention.py   -- OKF reserved-file upkeep after writes, each under its own grant: log.md bullet (OKF_MAINTAIN_LOG) + index.md refresh of designated listings (OKF_MAINTAIN_INDEX, OKF_GENERATED_INDEXES) (#964, #2380); index.md refresh after delete/rename/move_folder (#1609), from the nearest indexed ancestor (#1647)
   _frontmatter_splice.py -- rewrite single top-level frontmatter keys in place, verified by re-reading, for the OKF stamp and okf_verify (#2419)
   _trivial_edit.py     -- whether a write is a trivial edit that keeps generated.at: equal frontmatter apart from server keys and an equal CommonMark token stream (#2418)
   _yaml12.py           -- YAML 1.2 core-schema frontmatter loader, 1.1/1.2-safe dumper and the python-frontmatter handler every read and write uses (#2415)
   _okf_write.py        -- OKF enforced-write runtime: contextvar actor + provenance stamp (#964)
+  _okf_capabilities.py -- configured-versus-effective report of each OKF capability (stamp, index and log upkeep, okf_verify) with its reason, carried by config://vault and stats (#1432)
   _okf_log_repair.py   -- exact-byte legacy log repair proposals, reviewed-etag binding and exclusive original retention (#1403); DocumentManager owns gated application, `admin repair-log` the operator entry
   _identity.py         -- Principal write identity: tool-edge resolution, contextvar carry, claim-key registration (#1160); sole owner of the subject rules (#1231)
   summarizer.py        -- Summarizer ABC + OpenAI-compatible chat-completions backend (#915)

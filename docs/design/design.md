@@ -236,6 +236,58 @@ Vault(
   the index entirely and will not be searchable. At scan completion, the
   number of skipped documents is logged at `INFO` level.
 
+**Writes keep the required fields (#1606, #1610).** A client write may not
+produce a note the index leaves out for a missing field. The rule is
+monotone: a write that would create a note lacking a required key, or remove
+a required key from a note that has it, is refused before anything lands,
+parent folders included, with a change-the-request outcome
+(`MissingRequiredFieldsError`, an `InvalidRequestError`) naming the fields. A
+change to a note that already lacks one goes through, so it can be repaired
+in steps, and the refusal is per field: dropping `tags` from a note that has
+`tags` but lacks `title` is refused. `append(create_if_missing=True)` follows
+the same rule on the text it would create, and its refusal points to
+`write(frontmatter=...)`. The check lives in `_required_fields.py` and runs in
+`DocumentManager._finalize_content_write`, the tail `write`, `edit`,
+`append` and `replace_text` share (an upload of a `.md` file, `fetch` to a
+`.md` path and `okf_verify` go through `write`), on the text that would be stored, after the OKF stamp. It tests key
+presence only, as admission does, so `title: null` counts. `rename` and
+`move_folder` move content without changing its keys, so they do not reach
+the check.
+Four cases fall outside the rule:
+
+- A path `MARKDOWN_VAULT_MCP_INDEX_EXCLUDE` matches: the index never admits
+  it, whatever it carries.
+- In an active OKF bundle (`OkfState.active`, read semantics, not a grant),
+  a reserved `index.md` or `log.md` inside the bundle: navigation and history
+  are not concepts (OKF north star: "A concept schema applies to concepts.
+  Navigation receives navigation validation"). Whether the index admits them
+  is #1438.
+- Under `OKF_MODE=auto`, a write of the vault-root `index.md` whose written
+  frontmatter declares a usable `okf_version` (the detector's own test): that
+  write makes the file the bundle root, so it is navigation even before a
+  bundle is active. The OKF north star settles this: "The role is read from
+  the written content, by the same rule every consumer applies, never from a
+  folder or a file name beyond the names OKF reserves." Under `off` a
+  declaration turns nothing on, so the file stays a note.
+- A frontmatter block that does not parse: that is a `parse_error` skip, not
+  a missing field, so a new one is written as given and a stored one counts
+  as carrying no fields. A titled note can therefore lose its title in two
+  accepted writes, breaking the block and then rewriting without it; both
+  leave a skip that `get_index_status` reports.
+
+Because the exemptions follow the path, `rename` can still produce a note
+the index leaves out, for instance an untitled `_templates/t.md` renamed out
+of the excluded folder. Rename is not refused for that; the note appears in
+`skipped_files` like any other.
+
+The server's own writes pass the same check and never trip it: the reserved
+files it generates or appends to carry the required fields through
+`ReservedFrontmatterPolicy`, and `okf_convert_links` rewrites links in notes
+the index already admits, leaving their keys in place. Two writes bypass the
+tail and change no key: a rename's link rewrites in other notes, and the
+`log.md` repair, which keeps the opening block and removes only identical
+repeats of it.
+
 ### Index exclusion (#2607)
 
 `MARKDOWN_VAULT_MCP_INDEX_EXCLUDE` (library: `VaultSettings.exclude_patterns`)
@@ -244,9 +296,10 @@ what the index admits: search, listings, embeddings and the link graph. It is
 not access control: a tool given the exact path still reads and writes the
 file. OKF bundle membership never depends on it (OKF north star, "Local
 exclusion is not OKF"), and the OKF conformance audit covers matched files
-(#2488). One place still leans on the patterns as built: `create_from_template`
-lists no template under a matched folder (#2608). Keeping dot paths away from clients by every
-route is #2602, not this setting.
+(#2488). `create_from_template` lists the templates folder from disk, so a
+matched templates folder still lists its templates (#2608; see
+[Template listing](#template-listing-2608)). Keeping dot paths away from
+clients by every route is #2602, not this setting.
 
 The account holder chose the name on
 [#1610](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1610)
@@ -1428,7 +1481,7 @@ Two-layer model:
 
 | Library signal | Outcome |
 |-|-|
-| `InvalidRequestError`, and its subclasses `DocumentNotFoundError`, `EmbeddingsNotConfiguredError`, `NoteTooLargeError`, `SubmodulePathError` and `SummarizeTimeoutError` | Change the request |
+| `InvalidRequestError`, and its subclasses `DocumentNotFoundError`, `EmbeddingsNotConfiguredError`, `MissingRequiredFieldsError`, `NoteTooLargeError`, `SubmodulePathError` and `SummarizeTimeoutError` | Change the request |
 | `EditConflictError` | Change the request |
 | `DocumentExistsError` | Change the request |
 | `ReadOnlyError` | Change the request |
@@ -1484,6 +1537,7 @@ operator learns why the note was left out.
 | `InvalidRequestError` | The path helpers; `read()`, `get_toc()`, `edit()`, `append()`, `write()` and `move_folder()` arguments; search's `chunks_per_file`; the OKF `stale` filter; `get_diff()`'s ref; revision reads; attachment paths (a `.md` path, an extension off the allowlist); `summarize()` arguments, and paths that hold no note that exists within the read limit | The caller's request cannot be served as sent: an argument out of range or missing, a path outside the vault or of the wrong type, a heading that does not exist. A `ValueError` subclass, so `except ValueError` still catches it (#1608) |
 | `DocumentNotFoundError` | `edit()`, `append()`, `delete()`, `rename()`, `move_folder()`, attachment `delete()`/`rename()`/`read_attachment()`/`read_attachment_bytes()`/`attachment_size()`, section `read()`, `get_toc()`, the graph and context lookups | The document or folder is not on disk or, for lookups that read the index, not in the index. A subclass of `InvalidRequestError` |
 | `SubmodulePathError` | `write()`, `append()`, `edit()`, `delete()`, `rename()`, `move_folder()`, `write_attachment()`, `okf_convert_links()`, `okf_generate_index()`, `okf_seed_log()` | The path lies in a git submodule or plain nested repository, or the folder holds one, so git would never commit the change (#1564, #1949). A subclass of `InvalidRequestError` |
+| `MissingRequiredFieldsError` | `write()`, `edit()`, `append()`, `replace_text` | With `required_frontmatter` set, the stored note would lack a required key: a new note without one, or a key removed from a note that has it (#1606). Carries `path` and `missing`. A subclass of `InvalidRequestError` |
 | `ReadOnlyError` | `write()`, `edit()`, `delete()`, `rename()`; `build_embeddings(force=True)` | `read_only=True`; for a forced rebuild, a vault built with `owns_index_files=False`, which never creates or replaces the embedding store's files (#1778) |
 | `EditConflictError` | `edit()` | `old_text` not found or appears more than once. Includes optional diagnostic fields: `closest_match_line`, `first_diff_char`, `expected_snippet`, `found_snippet` |
 | `DocumentExistsError` | `rename()` | `new_path` already exists |
@@ -2187,7 +2241,16 @@ the spec itself says, dated and sourced, in
 
 - **Detection** (`okf.py::OkfDetector`): a pure disk-I/O probe in the
   `ConventionsResolver` mold — no index coupling, works pre-clone, and a
-  mid-session declaration takes effect on the next call. Unknown declared
+  mid-session declaration takes effect on the next call. Under `auto` the
+  declaration latches read semantics on for the life of the process: a
+  removed or unparseable declaration leaves them on until restart, and an
+  operator grant (`OKF_WRITE`, `OKF_MAINTAIN_INDEX` or `OKF_MAINTAIN_LOG`)
+  keeps the server's own actions on whatever the declaration says without
+  turning read semantics on (#2487; okf.md Detection). Each action is
+  gated on its own grant: `OKF_WRITE` stamps, `OKF_MAINTAIN_INDEX` keeps
+  current the folder listings `OKF_GENERATED_INDEXES` designates (none by
+  default) and refuses client changes to them (#1419), `OKF_MAINTAIN_LOG` keeps `log.md` in every folder, and none
+  implies another (#2380; okf.md §6.0). Unknown declared
   versions log a `WARNING` once and are treated as detected (the spec's
   permissive-consumer rule, applied to the marker itself). Configured via
   `MARKDOWN_VAULT_MCP_OKF_MODE` (`auto` default / `off` / `on`); the
@@ -2225,8 +2288,9 @@ the spec itself says, dated and sourced, in
   `malformed_generated` use the same rules and, like the other evidence
   findings, are withheld for `evidence_unavailable` files. These computed
   diagnostics change no stored metadata or index semantics. Section reads omit the key (no frontmatter to derive
-  from). When inactive, no payload changes at all — the non-OKF baseline
-  is byte-identical.
+  from). When inactive, no note payload changes at all — the non-OKF
+  baseline is byte-identical; only `stats` carries its capability report
+  (#1432).
 - **Review presentation (#1413, partial)**: `trust_tier` and the stats
   `trust` histogram keep their keys and labels and classify the usable
   recorded claims described above (#1444), so an empty or malformed
@@ -2253,14 +2317,26 @@ the spec itself says, dated and sourced, in
   breakdowns, stale count — aggregated from the same `documents` rows
   `stats` already reads, minus the reserved files, which are counted
   apart as `reserved_count`; retrieval-excluded files are absent from
-  these counts but included in `okf_validate`). Its `write_configured` reports the
-  vault's configured `OKF_WRITE` flag and `write_effective` is true only
-  when that flag is enabled, OKF detection is active, and the vault is not
-  read-only. The section remains absent when OKF is inactive.
-  `config://vault` reports those same values as `okf_write_configured` and
-  `okf_write_effective`, including when inactive, and reports `okf_mode` /
-  `okf_active` / `okf_declared_version`. When read-only and `OKF_WRITE` are
-  both enabled, startup logs INFO `okf_write_inert` (#1434). The default
+  these counts but included in `okf_validate`). The section is always
+  present and always carries `capabilities`, the configured-versus-effective
+  report of #1432; the counts join it only while read semantics are active,
+  read from the same detection probe. The report, built once by
+  `Vault.okf_capabilities`, gives `stamp`, `maintain_index` (with its
+  `generated_indexes`), `maintain_log` and `verify` each `configured`,
+  `effective` and a `reason` (`active`, `okf_mode_off`, `not_granted`,
+  `verify_off`, `read_only`, `no_designation`), plus `read_semantics` with
+  `okf_mode_on` / `declared` / `not_declared` / `okf_mode_off`; `okf.md` §2
+  has the precedence. `config://vault` carries the same report as
+  `okf_capabilities` and reports `okf_mode` / `okf_active` /
+  `okf_declared_version`. Kept for compatibility, `okf_write_configured` /
+  `okf_write_effective` there and `write_configured` / `write_effective` in
+  an active section repeat the `stamp` entry. When the vault is read-only and any
+  grant is enabled, startup logs INFO `okf_grants_inert` (#1434), and
+  `OKF_WRITE` without either upkeep grant logs WARNING
+  `okf_write_stamping_only` (#2380). `okf_verify` is listed on a writable
+  vault whenever the mode is not `off`, following the general write policy
+  rather than a grant (#2380); under mode `off` a non-default
+  `OKF_VERIFY` logs INFO `okf_verify_inert`. The default
   server instructions gain an OKF guidance sentence whenever the mode permits
   detection (same pre-clone rationale as the conventions sentence).
 - **Indexed-field extension**: when detection is active at `Vault`
@@ -2415,6 +2491,21 @@ folders, and the folder of the OKF index, log and link-conversion tools.
 the transfer sink's link validation admit the same way. Server upkeep (the
 OKF convention maintainer, migrations) calls the managers directly and is not
 subject to it.
+
+After admission the writer facet refuses a client change to an `index.md`
+the server generates (#1419): one whose resolved folder
+`OKF_GENERATED_INDEXES` designates while `OKF_MAINTAIN_INDEX` is on, the
+server's own OKF actions are on and the vault is writable
+(`ConventionMaintainer.generated_listing_folder`). Every route that changes a
+file runs it on every path it changes: `write` (attachments included, and
+the `fetch` tool and upload writes that reach it), `edit`, `append`,
+`delete`, both ends of `rename`, each note `replace_text` would write
+(refused per note), and the upload-link validation. `move_folder` is refused
+only when it would land an `index.md` the server does not generate on a
+designated listing. The refusal is an `InvalidRequestError` naming the path
+and saying the listing follows the notes. The OKF generators and the upkeep
+call the managers directly, so they are admitted as the server's own
+generators (okf.md §6.0).
 
 Both methods return the path's canonical spelling, and that spelling is the
 path's identity from then on: the write result, the index row, the embeddings
@@ -4044,8 +4135,9 @@ reported:
 - `skipped`, "not in the preview; preview again to include it", for a note that matches now but the
   token does not hold: a new note, one edited into matching, or one the
   preview refused. It is never written, because nobody saw its diff;
-- `refused`, for a note matching now inside a nested repository or not
-  UTF-8 text. A refused note is never written.
+- `refused`, for a note matching now inside a nested repository, not
+  UTF-8 text, or an `index.md` listing the server generates (#1419). A
+  refused note is never written.
 
 A previewed note the selection no longer reaches (deleted from, or moved
 out of, a walked folder) cannot be named from its path tag, so the result
@@ -4057,9 +4149,9 @@ remains.
 upkeep `edit` runs after its write: `ConventionMaintainer.maintain(path,
 "edit")`, so each written note gets its own `log.md` bullet and listing
 refresh. One editorial event spanning the notes is #2381's, not this
-feature's. A reserved file is an ordinary note here, as it is for `edit`;
-refusing client writes to maintained reserved files is #1419's, for every
-write.
+feature's. A reserved file is an ordinary note here, as it is for `edit`,
+except a listing the server generates, which is refused as every client
+write to it is (#1419).
 
 **Commits.** The library adds no commit boundary of its own: under the MCP
 server the tool call is the boundary (#1264), and a direct library caller
@@ -6187,7 +6279,9 @@ force the whole note through the model context first. A newline is inserted
 between the existing content and the appended text when the file does not
 already end with one. `create_if_missing` (default `false`) opts into
 creating a missing note instead of raising `DocumentNotFoundError`, so a
-mistyped path fails loudly by default. The operation flows through
+mistyped path fails loudly by default. On a vault with required frontmatter
+fields, creating a note without them is refused like any other write
+(Frontmatter handling, #1606), pointing to `write(frontmatter=...)`. The operation flows through
 `DocumentManager.append` and is treated as an `edit` `WriteOperation` for
 the OKF enforced-write enricher, folder-convention maintenance, and the git
 commit callback; it returns a `WriteResult` (`created` is `true` only when
@@ -6678,9 +6772,49 @@ The config-dependent prompts — ``create_from_template`` (needs the templates
 folder), ``summarize-subtree`` (adapts to the summarize backend, #1035), and
 user-defined prompts (need the prompts folder) — are registered by
 ``register_domain_prompts(mcp, templates_folder, prompts_folder,
-summarize_tool_available=...)``, called from ``_server_wiring``
+summarize_tool_available=..., source_dir=...)``, called from ``_server_wiring``
 (``make_server``'s ``DOMAIN-WIRING`` block) with the already-resolved config values (no
 second environment read; a caller-supplied config is honored — #609).
+
+#### Template listing (#2608)
+
+Rendered without a ``template_name``, ``create_from_template`` lists the
+templates folder itself and puts the list in the prompt text, so the model
+picks a path and opens it with ``read``. The listing reads the folder from
+disk, the way the conventions resolver reads conventions files, so
+``INDEX_EXCLUDE`` patterns that match the folder do not hide its templates.
+Before this, the prompt told the model to call
+``list_documents(folder=<templates folder>)``, which lists only what the index
+admits and so returned nothing for an excluded templates folder.
+
+- **What is listed.** Vault-relative paths of ``.md`` files under the folder,
+  sorted, at most 50; when there are more, the prompt says the list is cut
+  and tells the model to ask for the name. The walk reads directory entries
+  only, never file contents, and stops at the first file past the cap, so at
+  most 51 paths are collected; each directory it enters has its entries read
+  in full by `os.walk`, which bounds the paths returned, not the entries read. Dot files and dot
+  directories (relative to the templates folder) are skipped, symlinked
+  directories are not followed, a broken or looping symlink and a symlinked
+  file whose target lies outside the folder are skipped, and so is a name
+  with a backtick or a control character.
+- **When it falls back.** With no vault root, a missing folder, a folder that
+  resolves outside the vault, or a directory that cannot be listed, the prompt
+  keeps the ``list_documents`` step. The last two are the operator's to fix
+  and recur on every render, so each logs ``template_listing_failed`` at
+  WARNING once per process per folder and reason (``reason=outside_vault`` or
+  ``reason=unreadable``), with no traceback.
+  A folder that exists but holds no templates is reported as empty.
+- **With a ``template_name``.** The prompt keeps its ``read`` instruction and
+  embeds no template content: ``read`` already serves an excluded path, caps
+  the bytes a full-document read returns (``max_note_read_bytes``) and
+  supplies the etag, so embedding would duplicate those bounds in the prompt.
+
+This is an interim. The account holder ruled templates vault metadata ("Yes,
+they are metadata too … we will *eventually* get there, not that we are
+immediately changing everything", on #1610) and, for this bug, "small fix
+now. Review after north star" (#2608). Templates are expected to get a channel
+of their own through the storage north star (#2538); this listing is reviewed
+once that north star is written.
 
 **User-defined prompts**: when ``MARKDOWN_VAULT_MCP_PROMPTS_FOLDER`` is set,
 ``register_domain_prompts()`` scans the directory for ``.md`` files at startup
@@ -8140,7 +8274,7 @@ Later decisions (2026-08-18, #1082/#1086):
 | # | Topic | Decision | Rationale |
 |-|-|-|-|
 | 24 | Release mechanics — how a release is cut | The knope release-PR flow replaces python-semantic-release: `Release Prepare` computes the version into a reviewed release PR, merging the PR tags and publishes, promotion is a plain stable prepare guarded by the same-source promotion guard, and a bookkeeping port PR replaces the mandatory merge-back. Decision 23's channel model (trunk-first, short-lived `release/X.Y`, rolling `edge`) survives intact; superseded within it are the semantic-release branch groups, the `finalize`/`force` inputs, the merge-back, and the rc-only-from-branch rule (an rc may continue a reachable series from quiescent trunk) | The version becomes a reviewed decision instead of a publish-time computation, and the "already released forever" failure class dies with the reachability requirement. Authoritative pair: [`release-vision.md`](release-vision.md) (target design) and [`release-migration.md`](release-migration.md) (decisions M1–M6 and the migration record); the implemented behaviour is summarised under [Release channels](#release-channels) above |
-| 25 | OKF ownership — how an operator declares what the server may write into a shared bundle | Three independent boolean switches, each default off and none implying another (`OKF_WRITE` stamps own writes; proposed `OKF_MAINTAIN` owns `index.md`/`log.md`; proposed `OKF_RECONCILE` repairs external notes), not a single ladder | The three writes collide with different things and an operator may want any combination (a git-hook-stamped vault still wants the listing maintained); a ladder forbids valid combinations and forces an enum with aliases; a default that follows another switch is the ladder's mistake in a smaller form. How shipped `OKF_WRITE=true` deployments get there is the epic's plan, not the design (`docs/design/okf.md` §6.0, 2026-09-09) |
+| 25 | OKF ownership — how an operator declares what the server may write into a shared bundle | Independent boolean switches, each default off and none implying another (`OKF_WRITE` stamps own writes; `OKF_MAINTAIN_INDEX` keeps `index.md` listings and `OKF_MAINTAIN_LOG` keeps `log.md`, split in #2380; proposed `OKF_RECONCILE` repairs external notes), not a single ladder | The three writes collide with different things and an operator may want any combination (a git-hook-stamped vault still wants the listing maintained); a ladder forbids valid combinations and forces an enum with aliases; a default that follows another switch is the ladder's mistake in a smaller form. How shipped `OKF_WRITE=true` deployments get there is the epic's plan, not the design (`docs/design/okf.md` §6.0, 2026-09-09) |
 
 Later decisions (2026-09-19, #1535):
 

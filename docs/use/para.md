@@ -404,7 +404,7 @@ The prompt will:
 Use the create_from_template prompt with template_name="project"
 ```
 
-The prompt calls `list_documents` on the templates folder to enumerate choices, `read`s the chosen template, substitutes placeholders, and `write`s the filled note, all through vault tools.
+Without a `template_name`, the prompt lists the templates folder's templates itself, even when `MARKDOWN_VAULT_MCP_INDEX_EXCLUDE` keeps that folder out of search. It then `read`s the chosen template, substitutes placeholders, and `write`s the filled note, all through vault tools.
 
 ## Using the PARA Prompts
 

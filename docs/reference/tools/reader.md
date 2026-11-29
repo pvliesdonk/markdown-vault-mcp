@@ -405,17 +405,23 @@ Dict with the following fields:
   other copies of it. Carries state, reason, since and detail, a
   sentence to act on. Absent means no problem is known, not that
   the copies agree.
-- okf (dict, optional): Present only when the vault is an active
-  OKF (Open Knowledge Format) bundle. Carries mode,
-  `declared_version`, a per-`type` histogram plus `untyped_count`,
-  status and recorded-review trust-tier breakdowns, and `stale_count`.
-  These counts cover indexed notes. '`okf_validate`' also audits
-  retrieval-excluded files. The classifications do not establish
-  review applicability to current content. The reserved
-  `index.md` / `log.md` files are counted apart as
-  `reserved_count`. `write_configured` is the configured OKF write
-  flag; `write_effective` is true when that flag is enabled, OKF
-  is active, and the vault is not read-only.
+- okf (dict): OKF (Open Knowledge Format) state. Its
+  capabilities entry is always present: `read_semantics` says
+  whether the vault is read as an OKF bundle, and stamp,
+  `maintain_index`, `maintain_log` and verify each carry configured,
+  effective and a reason (active, `okf_mode_off`, `not_granted`,
+  `verify_off`, `read_only` or `no_designation`); `maintain_index` also
+  lists its `generated_indexes` patterns. `config://vault` carries
+  the same report. While read semantics are active the section
+  also carries mode, `declared_version`, a per-`type` histogram
+  plus `untyped_count`, status and recorded-review trust-tier
+  breakdowns, and `stale_count`. These counts cover indexed
+  notes. '`okf_validate`' also audits retrieval-excluded files.
+  The classifications do not establish review applicability to
+  current content. The reserved `index.md` / `log.md` files are
+  counted apart as `reserved_count`. `write_configured` and
+  `write_effective`, kept for compatibility, repeat the stamp
+  entry.
 
 Index freshness rides in the response's `_meta.index_stale`
 field: True when the IndexWriter was non-idle, a write completed

@@ -221,7 +221,19 @@ class VaultSettings:
             scalar keys (``type`` / ``status`` / ``stale_after``) extend the
             effective *indexed_frontmatter_fields* set. See
             :attr:`~markdown_vault_mcp.vault.Vault.okf`.
-        okf_write: Enable the OKF enforced-write layer.
+        okf_write: Grant OKF provenance stamping on writes of a concept.
+            It stamps only (#2380).
+        okf_maintain_index: Grant the server's upkeep of folder ``index.md``
+            listings after writes, deletes, renames and folder moves.
+        okf_maintain_log: Grant the server's upkeep of a folder's ``log.md``
+            after writes and edits.
+        okf_generated_indexes: Folder patterns whose ``index.md`` the index
+            grant may regenerate (``.`` the root, ``*`` one folder name,
+            ``**`` any depth); ``None`` designates nothing.
+        okf_verify: How the server's ``okf_verify`` tool attests a review
+            (``"elicit"``, ``"trust-auth"`` or ``"off"``). The tool is
+            registered by the MCP layer; the vault records the setting only
+            for :meth:`~markdown_vault_mcp.vault.Vault.okf_capabilities`.
     """
 
     index_path: Path | None = None
@@ -264,6 +276,10 @@ class VaultSettings:
     conventions_file: str | None = DEFAULT_CONVENTIONS_FILE
     okf_mode: str = "auto"
     okf_write: bool = False
+    okf_maintain_index: bool = False
+    okf_maintain_log: bool = False
+    okf_generated_indexes: Sequence[str] | None = None
+    okf_verify: str = "elicit"
     owns_index_files: bool = True
 
     @classmethod
@@ -360,18 +376,21 @@ class VaultSettings:
             conventions_file=config.content.conventions_file,
             okf_mode=config.content.okf_mode,
             okf_write=config.content.okf_write,
+            okf_maintain_index=config.content.okf_maintain_index,
+            okf_maintain_log=config.content.okf_maintain_log,
+            okf_generated_indexes=config.content.okf_generated_indexes,
+            okf_verify=config.content.okf_verify,
         )
 
-    def effective_indexed_fields(self, *, okf_active: bool) -> list[str]:
-        """Return the indexed-frontmatter set, OKF-extended when active.
+    def effective_indexed_fields(self) -> list[str]:
+        """Return the indexed-frontmatter set, OKF-extended unless OKF is off.
 
-        When OKF read semantics are active at construction time, the OKF
-        scalar keys (``type`` / ``status`` / ``stale_after``) join the
-        configured set so ``document_tags`` carries them (design okf.md §3).
-
-        Args:
-            okf_active: Whether the vault's OKF detection probe reports
-                active read semantics.
+        Under any ``okf_mode`` but ``"off"``, the OKF scalar keys (``type`` /
+        ``status`` / ``stale_after``) join the configured set so
+        ``document_tags`` carries them (design okf.md §3). Under ``"auto"``
+        they are stored whether or not the vault declares OKF, so a bundle
+        declared mid-run has them at once with no rebuild (#2487); storing a
+        key gives it no OKF semantics, which still follow detection.
 
         Returns:
             The effective field list (possibly empty, never ``None``).
@@ -382,7 +401,7 @@ class VaultSettings:
         from markdown_vault_mcp.okf import OKF_INDEXED_FIELDS
 
         fields = list(self.indexed_frontmatter_fields or [])
-        if okf_active:
+        if self.okf_mode != "off":
             fields.extend(key for key in OKF_INDEXED_FIELDS if key not in fields)
         return fields
 

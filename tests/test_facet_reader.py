@@ -57,10 +57,16 @@ class TestReaderFacetBehaviour:
     def test_list_folders_returns_list(self, built: Vault) -> None:
         assert isinstance(built.reader.list_folders(), list)
 
-    def test_list_tags_refuses_an_unindexed_field(self, built: Vault) -> None:
-        # The shared fixture indexes no frontmatter field (#1599).
-        with pytest.raises(InvalidRequestError, match="indexes no frontmatter"):
-            built.reader.list_tags()
+    def test_list_tags_refuses_an_unindexed_field(self, tmp_path: Path) -> None:
+        # OKF off and nothing configured: no frontmatter field is indexed
+        # (#1599). Under auto the OKF keys are always indexed (#2487).
+        vault = Vault(source_dir=tmp_path, settings=VaultSettings(okf_mode="off"))
+        try:
+            vault.index.build_index()
+            with pytest.raises(InvalidRequestError, match="indexes no frontmatter"):
+                vault.reader.list_tags()
+        finally:
+            vault.close()
 
     def test_get_recent_returns_list(self, built: Vault) -> None:
         assert isinstance(built.reader.get_recent(), list)
