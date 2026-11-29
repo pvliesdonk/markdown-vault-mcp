@@ -3581,7 +3581,7 @@ Hard problems we keep solving:
 <p><code>create_from_template</code> is an MCP prompt, not a Python API method. Invoke it through your MCP client (such as Claude):</p>
 <div class="highlight"><pre><span></span><code>Use the create_from_template prompt with template_name="literature"
 </code></pre></div>
-<p>The prompt calls <code>list_documents(folder=&lt;templates_folder&gt;)</code> to enumerate templates, <code>read</code> to fetch the chosen one, and <code>write</code> to create the filled note. All operations go through vault tools.</p>
+<p>Without a <code>template_name</code>, the prompt lists the templates folder's templates itself, even when <code>MARKDOWN_VAULT_MCP_INDEX_EXCLUDE</code> keeps that folder out of search. It then calls <code>read</code> to fetch the chosen template and <code>write</code> to create the filled note. All operations go through vault tools.</p>
 <h2 id="using-the-zettelkasten-prompt">Using the Zettelkasten Prompt<a class="headerlink" href="#using-the-zettelkasten-prompt" title="Permanent link">&para;</a></h2>
 <p>The <code>zettelkasten</code> prompt, an example file in the same folder (<code>prompts/zettelkasten.md</code>), guides you through connecting a note to your vault in five steps:</p>
 <ol>

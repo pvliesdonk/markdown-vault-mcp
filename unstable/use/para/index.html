@@ -3743,7 +3743,7 @@ destination read's etag as <code>if_match</code>; a new note omits <code>if_matc
 <p><code>create_from_template</code> is an MCP prompt, not a Python API method. Invoke it through your MCP client (such as Claude):</p>
 <div class="highlight"><pre><span></span><code>Use the create_from_template prompt with template_name="project"
 </code></pre></div>
-<p>The prompt calls <code>list_documents</code> on the templates folder to enumerate choices, <code>read</code>s the chosen template, substitutes placeholders, and <code>write</code>s the filled note, all through vault tools.</p>
+<p>Without a <code>template_name</code>, the prompt lists the templates folder's templates itself, even when <code>MARKDOWN_VAULT_MCP_INDEX_EXCLUDE</code> keeps that folder out of search. It then <code>read</code>s the chosen template, substitutes placeholders, and <code>write</code>s the filled note, all through vault tools.</p>
 <h2 id="using-the-para-prompts">Using the PARA Prompts<a class="headerlink" href="#using-the-para-prompts" title="Permanent link">&para;</a></h2>
 <p>With <code>MARKDOWN_VAULT_MCP_PROMPTS_FOLDER</code> set (<a href="#get-the-prompts-and-templates">Get the prompts and templates</a>), the <code>para-capture-chats</code>, <code>para-triage</code>, <code>para-project-kickoff</code> and <code>para-weekly-review</code> prompts are available. Each prompt file's front matter carries its description and arguments, which is what a client shows; the sections below say when to reach for each. <a href="../../reference/prompts/#running-a-prompt">Running a prompt</a> covers how each client offers them.</p>
 <h3 id="para-capture-chats"><code>para-capture-chats</code><a class="headerlink" href="#para-capture-chats" title="Permanent link">&para;</a></h3>

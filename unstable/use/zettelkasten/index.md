@@ -407,7 +407,7 @@ The prompt will:
 Use the create_from_template prompt with template_name="literature"
 ```
 
-The prompt calls `list_documents(folder=<templates_folder>)` to enumerate templates, `read` to fetch the chosen one, and `write` to create the filled note. All operations go through vault tools.
+Without a `template_name`, the prompt lists the templates folder's templates itself, even when `MARKDOWN_VAULT_MCP_INDEX_EXCLUDE` keeps that folder out of search. It then calls `read` to fetch the chosen template and `write` to create the filled note. All operations go through vault tools.
 
 ## Using the Zettelkasten Prompt
 
