@@ -893,9 +893,13 @@ again. The repeat is idempotent and makes no embedding provider call for
 unchanged chunks. Two `build_index` markers ride only on the state it
 saves: the empty hash that makes the next reindex retry a note that failed
 to index (#1982), and the one on rows kept under a folder the walk could
-not read (#1929). A failed save drops them, so such a note is re-parsed
-only once its file changes or a later full build runs. This is the
-accepted cost of a double fault.
+not read (#1929). A failed save drops them. A note that failed to index
+in a forced build then stays out of the index for one more reindex: the
+first trusts the old baseline's hash and saves state from the index,
+without the note, and the second finds the note added. A row kept under
+an unread folder is re-parsed only once its file changes or a later full
+build runs. Both need a second fault on top of the failed save, and are
+accepted.
 `IndexManager._sync_tombstones` garbage-collects
 tombstones whose path left the registry (a skipped file deleted from disk
 leaves the registry silently — it was never indexed — so its tombstone is
