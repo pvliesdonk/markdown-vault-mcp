@@ -593,6 +593,34 @@ class TestSkipStateMemory:
         assert result.added == 0
         assert result.skipped == 0
 
+    def test_build_index_leaves_transient_read_failure_unrecorded(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A note whose build read failed transiently is indexed on the next scan (#2604)."""
+        vault = tmp_path / "vault"
+        vault.mkdir()
+        for name in ("a.md", "b.md"):
+            (vault / name).write_text(f"# {name}\n\nbody\n", encoding="utf-8")
+        mgr, fts, _ = _make_index_mgr(vault, tmp_path)
+
+        import markdown_vault_mcp.scanner as scanner_module
+
+        real_parse = scanner_module.parse_note_categorized
+
+        def flaky_parse(abs_path, *args, **kwargs):
+            if abs_path.name == "b.md":
+                return None  # the transient OSError outcome
+            return real_parse(abs_path, *args, **kwargs)
+
+        monkeypatch.setattr(scanner_module, "parse_note_categorized", flaky_parse)
+        mgr.build_index()
+        monkeypatch.undo()
+
+        result = mgr.reindex()
+        assert result.added == 1
+        assert result.skipped == 0
+        assert "b.md" in {row["path"] for row in fts.list_notes()}
+
     def _mgr_with_embeddings(self, vault: Path, state_dir: Path):
         """Build an IndexManager wired with a mock embedding provider."""
         from tests.conftest import MockEmbeddingProvider

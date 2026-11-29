@@ -770,13 +770,17 @@ class IndexManager:
         # Resolve vault-wide wikilinks now that all documents are indexed.
         self._fts.resolve_vault_wikilinks()
 
-        # Record skipped files (excluded, missing frontmatter, unparseable)
-        # in tracker state too, so the first reindex() — including the boot
+        # Record the surfaced skips (missing frontmatter, unparseable) in
+        # tracker state too, so the first reindex() — including the boot
         # reconciliation pass after a cold build (#665) — does not re-report
         # them as added and re-log every skip.
         skipped_state: dict[str, str] = {}
         for abs_path, rel_str in candidates:
-            if rel_str in indexed_paths:
+            # A candidate that produced neither a note nor a surfaced skip
+            # failed to read, possibly transiently: it stays unrecorded, as
+            # parse_note_categorized requires, so the next scan parses it
+            # (#2604).
+            if rel_str in indexed_paths or rel_str not in skip_files:
                 continue
             # A failed hash is possibly transient — left unrecorded so the
             # next scan retries the file (#802; see _record_skip_hash).
@@ -785,13 +789,13 @@ class IndexManager:
                 rel_str,
                 abs_path,
                 event="build_index",
-                surfaced=rel_str in skip_reasons,
+                surfaced=True,
             )
             # Surfaced skips are also recorded as FTS tombstone rows (#1129),
             # reusing the hash just computed so both records cover the same
             # bytes. A transient (unrecorded) hash tombstones nothing —
             # tracker and tombstone stay in lockstep.
-            if recorded and rel_str in skip_files:
+            if recorded:
                 self._tombstone_skip(
                     skip_files[rel_str],
                     abs_path,
