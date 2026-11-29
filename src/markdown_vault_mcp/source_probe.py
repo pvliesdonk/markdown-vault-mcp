@@ -43,6 +43,7 @@ from markdown_vault_mcp.utils.content_kind import (
     is_note,
 )
 from markdown_vault_mcp.utils.fs import _WALK_FOLLOWLINKS, is_regular_file
+from markdown_vault_mcp.utils.text import read_text_utf8
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -244,6 +245,27 @@ class FileContentEnumerator:
         return ContentEntry(
             rel, kind, size, self._version(path, rel) if versions else None
         )
+
+    def read_head(self, path: str, limit: int) -> str | None:
+        """Read the start of a listed entry's text, as far as *limit* characters.
+
+        A bounded read for a reader that needs only a note's frontmatter, as
+        the conventions resolver reads its files; a leading byte order mark
+        is dropped (:func:`~markdown_vault_mcp.utils.text.read_text_utf8`).
+
+        Args:
+            path: A vault-relative path the listing gave.
+            limit: The most characters to read.
+
+        Returns:
+            The text read, or ``None`` when the entry cannot be read or is
+            not UTF-8 within the bound.
+        """
+        try:
+            return read_text_utf8(self._source_dir / path, limit=limit)
+        except (OSError, UnicodeDecodeError) as exc:
+            logger.debug("content_head_read_failed path=%s err=%s", path, exc)
+            return None
 
     @staticmethod
     def _version(path: Path, rel: str) -> RevisionToken | None:
