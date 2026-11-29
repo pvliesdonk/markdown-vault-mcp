@@ -2211,8 +2211,9 @@ the spec itself says, dated and sourced, in
   `malformed_generated` use the same rules and, like the other evidence
   findings, are withheld for `evidence_unavailable` files. These computed
   diagnostics change no stored metadata or index semantics. Section reads omit the key (no frontmatter to derive
-  from). When inactive, no payload changes at all — the non-OKF baseline
-  is byte-identical.
+  from). When inactive, no note payload changes at all — the non-OKF
+  baseline is byte-identical; only `stats` carries its capability report
+  (#1432).
 - **Review presentation (#1413, partial)**: `trust_tier` and the stats
   `trust` histogram keep their keys and labels and classify the usable
   recorded claims described above (#1444), so an empty or malformed
@@ -2239,14 +2240,20 @@ the spec itself says, dated and sourced, in
   breakdowns, stale count — aggregated from the same `documents` rows
   `stats` already reads, minus the reserved files, which are counted
   apart as `reserved_count`; retrieval-excluded files are absent from
-  these counts but included in `okf_validate`). Its `write_configured` reports the
-  vault's configured `OKF_WRITE` flag and `write_effective` is true only
-  when that flag is enabled, the server's own OKF actions are on (any mode
-  but `off`, #2487), and the vault is not read-only. The section remains absent when OKF is inactive.
-  `config://vault` reports those same values as `okf_write_configured` and
-  `okf_write_effective`, including when inactive, and reports `okf_mode` /
-  `okf_active` / `okf_declared_version`. These report stamping only; the
-  upkeep grants are reported by #1432. When the vault is read-only and any
+  these counts but included in `okf_validate`). The section is always
+  present and always carries `capabilities`, the configured-versus-effective
+  report of #1432; the counts join it only while read semantics are active,
+  read from the same detection probe. The report, built once by
+  `Vault.okf_capabilities`, gives `stamp`, `maintain_index` (with its
+  `generated_indexes`), `maintain_log` and `verify` each `configured`,
+  `effective` and a `reason` (`active`, `okf_mode_off`, `not_granted`,
+  `verify_off`, `read_only`, `no_designation`), plus `read_semantics` with
+  `okf_mode_on` / `declared` / `not_declared` / `okf_mode_off`; `okf.md` §2
+  has the precedence. `config://vault` carries the same report as
+  `okf_capabilities` and reports `okf_mode` / `okf_active` /
+  `okf_declared_version`. Kept for compatibility, `okf_write_configured` /
+  `okf_write_effective` there and `write_configured` / `write_effective` in
+  an active section repeat the `stamp` entry. When the vault is read-only and any
   grant is enabled, startup logs INFO `okf_grants_inert` (#1434), and
   `OKF_WRITE` without either upkeep grant logs WARNING
   `okf_write_stamping_only` (#2380). `okf_verify` is listed on a writable

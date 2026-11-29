@@ -117,6 +117,7 @@ src/markdown_vault_mcp/
   _trivial_edit.py     -- whether a write is a trivial edit that keeps generated.at: equal frontmatter apart from server keys and an equal CommonMark token stream (#2418)
   _yaml12.py           -- YAML 1.2 core-schema frontmatter loader, 1.1/1.2-safe dumper and the python-frontmatter handler every read and write uses (#2415)
   _okf_write.py        -- OKF enforced-write runtime: contextvar actor + provenance stamp (#964)
+  _okf_capabilities.py -- configured-versus-effective report of each OKF capability (stamp, index and log upkeep, okf_verify) with its reason, carried by config://vault and stats (#1432)
   _okf_log_repair.py   -- exact-byte legacy log repair proposals, reviewed-etag binding and exclusive original retention (#1403); DocumentManager owns gated application, `admin repair-log` the operator entry
   _identity.py         -- Principal write identity: tool-edge resolution, contextvar carry, claim-key registration (#1160); sole owner of the subject rules (#1231)
   summarizer.py        -- Summarizer ABC + OpenAI-compatible chat-completions backend (#915)
