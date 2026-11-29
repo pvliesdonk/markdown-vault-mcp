@@ -17,13 +17,14 @@ import logging
 from datetime import date
 from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING, Any
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import frontmatter as fm
 import pytest
 
 from markdown_vault_mcp._okf_convention import ConventionMaintainer
 from markdown_vault_mcp._okf_write import okf_write_suppressed
+from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.git.strategy import GitWriteStrategy
 from markdown_vault_mcp.okf import ReservedFrontmatterPolicy
 from markdown_vault_mcp.vault import Vault, VaultSettings
@@ -458,13 +459,15 @@ class TestConventionMaintenanceIntegration:
     ) -> None:
         # A direct write to a reserved file must not itself trigger maintenance
         # (which would append a log entry about the log). Seed a note first.
+        # The designated index.md refuses client writes (#1419); log.md does not.
         enforced_vault.writer.write("guides/note.md", "# N\n")
         wait_for_writer_drain(enforced_vault)
-        log_before = _content(enforced_vault, "guides/log.md")
-        enforced_vault.writer.write("guides/index.md", "# Manual index\n")
+        index_before = _content(enforced_vault, "guides/index.md")
+        enforced_vault.writer.write("guides/log.md", "# Manual log\n")
         wait_for_writer_drain(enforced_vault)
-        # log.md unchanged by the reserved-file write.
-        assert _content(enforced_vault, "guides/log.md") == log_before
+        log = _content(enforced_vault, "guides/log.md") or ""
+        assert "guides/log.md" not in log
+        assert _content(enforced_vault, "guides/index.md") == index_before
 
     def test_okf_write_alone_maintains_nothing(self, tmp_path: Path) -> None:
         # OKF_WRITE grants stamping only (#2380).
@@ -634,7 +637,9 @@ class TestIndexRefreshOnStructuralChanges:
 
         enforced_vault.writer.move_folder("guides/sub", "b")
 
-        walk.assert_called_once_with("b")
+        # The landing check walks the source first (#1419), the refresh then
+        # the destination.
+        assert walk.call_args_list[-1] == call("b")
         refresh.assert_called_once_with(
             [*folders, "guides"],
             trigger_paths=["guides/sub", "b"],
@@ -867,11 +872,17 @@ class TestIndexRefreshEdgeCases:
     def test_renaming_a_note_onto_a_reserved_name_keeps_its_body(
         self, enforced_vault: Vault
     ) -> None:
-        """No regeneration may overwrite the file the rename just placed."""
+        """No regeneration may overwrite the file the rename would place.
+
+        Under ``**`` every listing is generated, so the rename is refused
+        before it lands (#1419) and the note keeps its body where it was.
+        """
         enforced_vault.writer.write("guides/a.md", "# A\n\nbody A precious\n")
-        enforced_vault.writer.rename("guides/a.md", "newf/index.md")
+        with pytest.raises(InvalidRequestError, match="new_path"):
+            enforced_vault.writer.rename("guides/a.md", "newf/index.md")
         wait_for_writer_drain(enforced_vault)
-        assert "body A precious" in (_content(enforced_vault, "newf/index.md") or "")
+        assert "body A precious" in (_content(enforced_vault, "guides/a.md") or "")
+        assert _content(enforced_vault, "newf/index.md") is None
 
     def test_writing_into_a_new_nested_folder_lists_every_level(
         self, enforced_vault: Vault
@@ -886,11 +897,18 @@ class TestIndexRefreshEdgeCases:
     def test_renaming_a_reserved_file_triggers_nothing(
         self, enforced_vault: Vault
     ) -> None:
-        """A reserved-file change never triggers its own regeneration (#1414)."""
+        """A reserved-file change never triggers its own regeneration (#1414).
+
+        A generated listing refuses the rename (#1419), so the reserved file
+        renamed here is the log.
+        """
         enforced_vault.writer.write("guides/a.md", "# A\n\nx\n")
-        enforced_vault.writer.rename("guides/index.md", "guides/was-index.md")
         wait_for_writer_drain(enforced_vault)
-        assert _content(enforced_vault, "guides/index.md") is None
+        index_before = _content(enforced_vault, "guides/index.md")
+        enforced_vault.writer.rename("guides/log.md", "guides/was-log.md")
+        wait_for_writer_drain(enforced_vault)
+        assert _content(enforced_vault, "guides/log.md") is None
+        assert _content(enforced_vault, "guides/index.md") == index_before
 
     def test_rename_into_a_nested_new_folder_leaves_no_broken_pointer(
         self, enforced_vault: Vault

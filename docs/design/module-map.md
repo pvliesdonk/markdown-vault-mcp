@@ -78,7 +78,7 @@ src/markdown_vault_mcp/
   facets/
     __init__.py        -- package aggregator: re-exports the five facets (Reader/Writer/Graph/Index/Summarize)
     reader.py          -- ReaderFacet: search/read/list/toc/similar/context/stats/history (#604)
-    writer.py          -- WriterFacet: write/edit/delete/rename/attachments (#604); preview_replace/apply_replace over a TextReplacer, with edit's upkeep after each written note (#2031)
+    writer.py          -- WriterFacet: write/edit/delete/rename/attachments (#604); preview_replace/apply_replace over a TextReplacer, with edit's upkeep after each written note (#2031); refuses client changes to a generated index.md after PathPolicy admission (#1419)
     graph.py           -- GraphFacet: backlinks/outlinks/broken/orphans/most-linked/paths (#604); neighborhood/hub graph views (#880)
     index.py           -- IndexFacet: build/reindex/embeddings, readiness, writer + embeddings status (#604)
     summarize.py       -- SummarizeFacet: readiness-gated summarization surface; present only when a backend is configured (#925)

@@ -516,7 +516,9 @@ class ProjectConfig:
                 "docs designates docs but not docs/a. Without a value nothing "
                 "is designated, and OKF_MAINTAIN_INDEX alone regenerates no "
                 "listing. It does not limit an explicit call to the OKF index "
-                "generation tool."
+                "generation tool. Under OKF_MAINTAIN_INDEX the server refuses "
+                "a client's write, edit, delete, rename, upload or text "
+                "replacement of a designated index.md."
             ),
             "tags": ("content",),
             "wizard": {"group": "Content"},

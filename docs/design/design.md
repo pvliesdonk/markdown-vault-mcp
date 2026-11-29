@@ -2172,7 +2172,7 @@ the spec itself says, dated and sourced, in
   turning read semantics on (#2487; okf.md Detection). Each action is
   gated on its own grant: `OKF_WRITE` stamps, `OKF_MAINTAIN_INDEX` keeps
   current the folder listings `OKF_GENERATED_INDEXES` designates (none by
-  default), `OKF_MAINTAIN_LOG` keeps `log.md` in every folder, and none
+  default) and refuses client changes to them (#1419), `OKF_MAINTAIN_LOG` keeps `log.md` in every folder, and none
   implies another (#2380; okf.md §6.0). Unknown declared
   versions log a `WARNING` once and are treated as detected (the spec's
   permissive-consumer rule, applied to the marker itself). Configured via
@@ -2407,6 +2407,21 @@ folders, and the folder of the OKF index, log and link-conversion tools.
 the transfer sink's link validation admit the same way. Server upkeep (the
 OKF convention maintainer, migrations) calls the managers directly and is not
 subject to it.
+
+After admission the writer facet refuses a client change to an `index.md`
+the server generates (#1419): one whose resolved folder
+`OKF_GENERATED_INDEXES` designates while `OKF_MAINTAIN_INDEX` is on, the
+server's own OKF actions are on and the vault is writable
+(`ConventionMaintainer.generated_listing_folder`). Every route that changes a
+file runs it on every path it changes: `write` (attachments included, and
+the `fetch` tool and upload writes that reach it), `edit`, `append`,
+`delete`, both ends of `rename`, each note `replace_text` would write
+(refused per note), and the upload-link validation. `move_folder` is refused
+only when it would land an `index.md` the server does not generate on a
+designated listing. The refusal is an `InvalidRequestError` naming the path
+and saying the listing follows the notes. The OKF generators and the upkeep
+call the managers directly, so they are admitted as the server's own
+generators (okf.md §6.0).
 
 Both methods return the path's canonical spelling, and that spelling is the
 path's identity from then on: the write result, the index row, the embeddings
@@ -4036,8 +4051,9 @@ reported:
 - `skipped`, "not in the preview; preview again to include it", for a note that matches now but the
   token does not hold: a new note, one edited into matching, or one the
   preview refused. It is never written, because nobody saw its diff;
-- `refused`, for a note matching now inside a nested repository or not
-  UTF-8 text. A refused note is never written.
+- `refused`, for a note matching now inside a nested repository, not
+  UTF-8 text, or an `index.md` listing the server generates (#1419). A
+  refused note is never written.
 
 A previewed note the selection no longer reaches (deleted from, or moved
 out of, a walked folder) cannot be named from its path tag, so the result
@@ -4049,9 +4065,9 @@ remains.
 upkeep `edit` runs after its write: `ConventionMaintainer.maintain(path,
 "edit")`, so each written note gets its own `log.md` bullet and listing
 refresh. One editorial event spanning the notes is #2381's, not this
-feature's. A reserved file is an ordinary note here, as it is for `edit`;
-refusing client writes to maintained reserved files is #1419's, for every
-write.
+feature's. A reserved file is an ordinary note here, as it is for `edit`,
+except a listing the server generates, which is refused as every client
+write to it is (#1419).
 
 **Commits.** The library adds no commit boundary of its own: under the MCP
 server the tool call is the boundary (#1264), and a direct library caller

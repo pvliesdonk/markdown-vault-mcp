@@ -190,7 +190,8 @@ class NoteOutcome:
         path: Vault-relative note path.
         status: ``applied`` (written), ``skipped`` (not written: it changed
             since the preview, or the preview did not list it) or ``refused``
-            (not written: inside a nested repository, or not UTF-8 text).
+            (not written: inside a nested repository, not UTF-8 text, or
+            for any other reason the replacer's ``refusal`` gives).
         reason: Why it was skipped or refused; ``None`` when applied.
     """
 
@@ -347,6 +348,7 @@ class TextReplacer:
         doc_mgr: DocumentManager,
         *,
         after_write: Callable[[str], None] | None = None,
+        refusal: Callable[[str], str | None] | None = None,
     ) -> None:
         """Hold the collaborators a replacement reads and writes through.
 
@@ -356,9 +358,14 @@ class TextReplacer:
             after_write: Called with each note's path right after its write,
                 outside the write lock, for the upkeep ``edit`` runs after
                 its write; ``None`` runs none.
+            refusal: Called with each matching note's path; a returned reason
+                refuses that note, as a nested repository does. The writer
+                facet passes its refusal of the listings the server generates
+                (#1419). ``None`` refuses none.
         """
         self._doc_mgr = doc_mgr
         self._after_write = after_write
+        self._refusal = refusal
 
     def preview(self, request: ReplaceRequest) -> ReplacePreview:
         """Compute what *request* would change, writing nothing.
@@ -505,8 +512,9 @@ class TextReplacer:
         for snapshot, note_spans in zip(readable, spans, strict=True):
             if not note_spans:
                 continue
-            if self._doc_mgr.in_submodule(snapshot.path):
-                proposal.refused[snapshot.path] = _REASON_NESTED
+            reason = self._refusal_of(snapshot.path)
+            if reason is not None:
+                proposal.refused[snapshot.path] = reason
                 continue
             proposal.changes[snapshot.path] = _Change(snapshot, tuple(note_spans))
         if len(proposal.changes) > MAX_CHANGED_NOTES:
@@ -516,6 +524,12 @@ class TextReplacer:
             )
         proposal.refused = dict(sorted(proposal.refused.items()))
         return proposal
+
+    def _refusal_of(self, path: str) -> str | None:
+        """Why a matching note must not be written, or ``None``."""
+        if self._doc_mgr.in_submodule(path):
+            return _REASON_NESTED
+        return self._refusal(path) if self._refusal is not None else None
 
     def _select(
         self, request: ReplaceRequest, *, keep_missing: bool

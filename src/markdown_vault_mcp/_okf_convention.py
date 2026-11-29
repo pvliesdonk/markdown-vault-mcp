@@ -19,6 +19,10 @@ on whatever the declaration says (#2487). ``OKF_WRITE`` stamps and grants no
 upkeep.
 The secondary writes are done under :func:`okf_write_suppressed` so the
 reserved files are not themselves provenance-stamped.
+
+The maintainer also answers which listings it keeps
+(:meth:`ConventionMaintainer.generated_listing_folder`), so the writer facet
+can refuse a client change to one (#1419).
 """
 
 from __future__ import annotations
@@ -105,6 +109,53 @@ def folder_is_designated(folder: str, patterns: tuple[str, ...]) -> bool:
         elif matches(tuple(folder.split("/")), glob):
             return True
     return False
+
+
+def _listing_place(folder: str) -> str:
+    return f"folder '{folder}'" if folder else "the vault root"
+
+
+def listing_refusal(argument: str, path: str, folder: str) -> InvalidRequestError:
+    """Build the refusal of a client change to a generated listing (#1419).
+
+    Args:
+        argument: The tool parameter that named *path*.
+        path: The path as admitted.
+        folder: The listing's folder, from
+            :meth:`ConventionMaintainer.generated_listing_folder`.
+
+    Returns:
+        The error to raise: the request must change, so tools report it at
+        INFO.
+    """
+    place = _listing_place(folder)
+    return InvalidRequestError(
+        f"{argument} {path!r} is the index.md listing this server generates "
+        f"for {place}, so it takes no changes from a client. Write, edit, "
+        f"rename or delete the notes in {place} instead; the server "
+        "regenerates the listing from them."
+    )
+
+
+def listing_move_refusal(
+    new_dir: str, source: str, landing: str
+) -> InvalidRequestError:
+    """Build the refusal of a folder move onto a generated listing (#1419).
+
+    Args:
+        new_dir: The destination folder as admitted.
+        source: The authored ``index.md`` the move would carry.
+        landing: Where it would land: a listing the server generates.
+
+    Returns:
+        The error to raise, reported at INFO.
+    """
+    return InvalidRequestError(
+        f"new_dir {new_dir!r} would move {source!r} to {landing!r}, the "
+        "index.md listing this server generates for "
+        f"{_listing_place(folder_of(landing))}, which would replace it. Pass "
+        f"another new_dir, or rename {source!r} first."
+    )
 
 
 class ConventionMaintainer:
@@ -324,6 +375,69 @@ class ConventionMaintainer:
             return False
         listing = self._canonical_folder(f"{folder}/index.md" if folder else "index.md")
         return listing == (f"{canonical}/index.md" if canonical else "index.md")
+
+    def generated_listing_folder(self, path: str) -> str | None:
+        """Return the folder whose generated listing *path* is, while kept (#1419).
+
+        The server keeps a folder's listing while the index grant is on, the
+        server's own OKF actions are on and the operator designates the folder
+        (:meth:`is_designated`). The path is resolved first, so a directory or
+        leaf symlink that reaches such a listing is one too, and a designated
+        ``index.md`` that is a symlink to another file is not. The check also
+        covers a listing that does not exist yet, since the server would
+        create it.
+
+        Args:
+            path: Vault-relative path a client asks to change.
+
+        Returns:
+            The listing's resolved folder (``""`` for the vault root), or
+            ``None`` when *path* is not a listing the server keeps.
+        """
+        if not (self._maintain_index and self._generated_indexes):
+            return None
+        canonical = self._canonical_folder(path)
+        if canonical is None or Path(canonical).name != "index.md":
+            return None
+        folder = folder_of(canonical)
+        if not is_bundle_member_path(canonical) or not self.is_designated(folder):
+            return None
+        if not self._detector.state().server_actions_active:
+            return None
+        return folder
+
+    def authored_listing_landing(
+        self, old_dir: str, new_dir: str
+    ) -> tuple[str, str] | None:
+        """Return an ``index.md`` a folder move would put onto a kept listing.
+
+        A moved listing the server generates may land anywhere: where the
+        destination is designated the server regenerates it there. One it
+        does not generate may not land where it keeps a listing, since the
+        next regeneration would replace it (#1419). The move's collision gate
+        already refuses landing on an existing file.
+
+        Args:
+            old_dir: The admitted source folder of the move.
+            new_dir: The admitted destination folder.
+
+        Returns:
+            ``(source, landing)`` for the first such ``index.md``, or ``None``.
+        """
+        if not (self._maintain_index and self._generated_indexes):
+            return None
+        old_root, new_root = old_dir.strip("/"), new_dir.strip("/")
+        for folder in self.subtree_folders(old_root):
+            source = f"{folder}/index.md" if folder else "index.md"
+            if not self._has_index(folder) or (
+                self.generated_listing_folder(source) is not None
+            ):
+                continue
+            landing = (new_root + folder[len(old_root) :]).strip("/")
+            target = f"{landing}/index.md" if landing else "index.md"
+            if self.generated_listing_folder(target) is not None:
+                return source, target
+        return None
 
     def _canonical_folder(self, folder: str) -> str | None:
         """Return *folder*'s resolved vault-relative path, or ``None``.
