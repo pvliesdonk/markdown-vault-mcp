@@ -2148,10 +2148,13 @@ the spec itself says, dated and sourced, in
   `ConventionsResolver` mold — no index coupling, works pre-clone, and a
   mid-session declaration takes effect on the next call. Under `auto` the
   declaration latches read semantics on for the life of the process: a
-  removed or unparseable declaration leaves them on until restart, and the
-  `OKF_WRITE` grant keeps the server's own actions on whatever the
-  declaration says without turning read semantics on (#2487; okf.md
-  Detection). Unknown declared
+  removed or unparseable declaration leaves them on until restart, and an
+  operator grant (`OKF_WRITE`, `OKF_MAINTAIN_INDEX` or `OKF_MAINTAIN_LOG`)
+  keeps the server's own actions on whatever the declaration says without
+  turning read semantics on (#2487; okf.md Detection). Each action is
+  gated on its own grant: `OKF_WRITE` stamps, `OKF_MAINTAIN_INDEX` keeps
+  folder listings current, `OKF_MAINTAIN_LOG` keeps `log.md`, and none
+  implies another (#2380; okf.md §6.0). Unknown declared
   versions log a `WARNING` once and are treated as detected (the spec's
   permissive-consumer rule, applied to the marker itself). Configured via
   `MARKDOWN_VAULT_MCP_OKF_MODE` (`auto` default / `off` / `on`); the
@@ -2223,8 +2226,14 @@ the spec itself says, dated and sourced, in
   but `off`, #2487), and the vault is not read-only. The section remains absent when OKF is inactive.
   `config://vault` reports those same values as `okf_write_configured` and
   `okf_write_effective`, including when inactive, and reports `okf_mode` /
-  `okf_active` / `okf_declared_version`. When read-only and `OKF_WRITE` are
-  both enabled, startup logs INFO `okf_write_inert` (#1434). The default
+  `okf_active` / `okf_declared_version`. These report stamping only; the
+  upkeep grants are reported by #1432. When the vault is read-only and any
+  grant is enabled, startup logs INFO `okf_grants_inert` (#1434), and
+  `OKF_WRITE` without either upkeep grant logs WARNING
+  `okf_write_stamping_only` (#2380). `okf_verify` is listed on a writable
+  vault whenever the mode is not `off`, following the general write policy
+  rather than a grant (#2380); under mode `off` a non-default
+  `OKF_VERIFY` logs INFO `okf_verify_inert`. The default
   server instructions gain an OKF guidance sentence whenever the mode permits
   detection (same pre-clone rationale as the conventions sentence).
 - **Indexed-field extension**: when detection is active at `Vault`
@@ -8104,7 +8113,7 @@ Later decisions (2026-08-18, #1082/#1086):
 | # | Topic | Decision | Rationale |
 |-|-|-|-|
 | 24 | Release mechanics — how a release is cut | The knope release-PR flow replaces python-semantic-release: `Release Prepare` computes the version into a reviewed release PR, merging the PR tags and publishes, promotion is a plain stable prepare guarded by the same-source promotion guard, and a bookkeeping port PR replaces the mandatory merge-back. Decision 23's channel model (trunk-first, short-lived `release/X.Y`, rolling `edge`) survives intact; superseded within it are the semantic-release branch groups, the `finalize`/`force` inputs, the merge-back, and the rc-only-from-branch rule (an rc may continue a reachable series from quiescent trunk) | The version becomes a reviewed decision instead of a publish-time computation, and the "already released forever" failure class dies with the reachability requirement. Authoritative pair: [`release-vision.md`](release-vision.md) (target design) and [`release-migration.md`](release-migration.md) (decisions M1–M6 and the migration record); the implemented behaviour is summarised under [Release channels](#release-channels) above |
-| 25 | OKF ownership — how an operator declares what the server may write into a shared bundle | Three independent boolean switches, each default off and none implying another (`OKF_WRITE` stamps own writes; proposed `OKF_MAINTAIN` owns `index.md`/`log.md`; proposed `OKF_RECONCILE` repairs external notes), not a single ladder | The three writes collide with different things and an operator may want any combination (a git-hook-stamped vault still wants the listing maintained); a ladder forbids valid combinations and forces an enum with aliases; a default that follows another switch is the ladder's mistake in a smaller form. How shipped `OKF_WRITE=true` deployments get there is the epic's plan, not the design (`docs/design/okf.md` §6.0, 2026-09-09) |
+| 25 | OKF ownership — how an operator declares what the server may write into a shared bundle | Independent boolean switches, each default off and none implying another (`OKF_WRITE` stamps own writes; `OKF_MAINTAIN_INDEX` keeps `index.md` listings and `OKF_MAINTAIN_LOG` keeps `log.md`, split in #2380; proposed `OKF_RECONCILE` repairs external notes), not a single ladder | The three writes collide with different things and an operator may want any combination (a git-hook-stamped vault still wants the listing maintained); a ladder forbids valid combinations and forces an enum with aliases; a default that follows another switch is the ladder's mistake in a smaller form. How shipped `OKF_WRITE=true` deployments get there is the epic's plan, not the design (`docs/design/okf.md` §6.0, 2026-09-09) |
 
 Later decisions (2026-09-19, #1535):
 

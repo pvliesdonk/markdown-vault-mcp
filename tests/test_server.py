@@ -515,7 +515,7 @@ def _route_paths(server: FastMCP) -> set[str]:
 
 @pytest.mark.usefixtures("_mcp_env")
 @pytest.mark.parametrize("verify", ["elicit", "off", "trust-auth"])
-async def test_okf_write_inert_on_read_only_server(
+async def test_okf_grants_inert_on_read_only_server(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, verify: str
 ) -> None:
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "true")
@@ -525,13 +525,13 @@ async def test_okf_write_inert_on_read_only_server(
         server = make_server(transport="stdio")
 
     records = [
-        r for r in caplog.records if r.getMessage().startswith("okf_write_inert ")
+        r for r in caplog.records if r.getMessage().startswith("okf_grants_inert ")
     ]
     assert len(records) == 1
     assert records[0].levelno == logging.INFO
-    assert (
-        records[0].getMessage()
-        == f"okf_write_inert reason=read_only okf_verify={verify}"
+    assert records[0].getMessage() == (
+        "okf_grants_inert reason=read_only okf_write=True "
+        "okf_maintain_index=False okf_maintain_log=False"
     )
     if verify == "trust-auth":
         async with Client(server) as client:
@@ -541,7 +541,7 @@ async def test_okf_write_inert_on_read_only_server(
 
 @pytest.mark.usefixtures("_mcp_env")
 @pytest.mark.parametrize(("read_only", "write"), [("true", "false"), ("false", "true")])
-def test_okf_write_inert_silent_otherwise(
+def test_okf_grants_inert_silent_otherwise(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     read_only: str,
@@ -552,7 +552,7 @@ def test_okf_write_inert_silent_otherwise(
     with caplog.at_level(logging.INFO, logger="markdown_vault_mcp._server_wiring"):
         make_server(transport="stdio")
     assert not any(
-        r.getMessage().startswith("okf_write_inert ") for r in caplog.records
+        r.getMessage().startswith("okf_grants_inert ") for r in caplog.records
     )
 
 

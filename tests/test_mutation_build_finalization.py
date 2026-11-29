@@ -50,7 +50,11 @@ def _vault(root: Path, *, maintain: bool = False) -> Vault:
     (root / "links/source.md").write_text("See [[target]].\n")
     return Vault(
         source_dir=root,
-        settings=VaultSettings(read_only=False, okf_write=maintain),
+        settings=VaultSettings(
+            read_only=False,
+            okf_maintain_index=maintain,
+            okf_maintain_log=maintain,
+        ),
     )
 
 

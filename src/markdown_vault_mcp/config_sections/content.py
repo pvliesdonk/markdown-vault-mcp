@@ -24,8 +24,14 @@ class ContentConfig:
     ``index.md``, ``"off"`` never applies OKF semantics, ``"on"`` forces
     them without a declaration.
 
+    ``okf_write`` grants provenance stamping only; ``okf_maintain_index`` and
+    ``okf_maintain_log`` grant the server's upkeep of folder ``index.md``
+    listings and of ``log.md``. Each is off by default and none implies
+    another (OKF north star, #2380).
+
     ``okf_verify`` governs how the ``okf_verify`` tool attests a human review
-    (only meaningful when ``okf_write`` is on, which gates the tool):
+    (the tool is listed on a writable vault whenever ``okf_mode`` is not
+    ``"off"``):
     ``"elicit"`` (default) requires an affirmative MCP elicitation and fails
     closed otherwise, ``"trust-auth"`` attributes to a token's ``sub`` with no
     confirmation and refuses service principals (client-ID-only identities
@@ -45,6 +51,8 @@ class ContentConfig:
     conventions_file: str | None = DEFAULT_CONVENTIONS_FILE
     okf_mode: str = "auto"
     okf_write: bool = False
+    okf_maintain_index: bool = False
+    okf_maintain_log: bool = False
     okf_verify: str = "elicit"
     service_subjects: Sequence[str] | None = None
 
@@ -64,7 +72,9 @@ class ContentConfig:
             ConfigurationError: If ``service_subjects`` is a ``str``/``bytes``
                 or holds a non-string entry, or ``max_attachment_size_mb`` or
                 ``max_note_read_bytes`` is negative, or ``attachment_extensions``
-                is a ``str``/``bytes`` instead of a sequence of strings.
+                is a ``str``/``bytes`` instead of a sequence of strings, or an
+                OKF grant is set with ``okf_mode="off"``, or ``okf_verify``
+                names no known mode.
         """
         if self.attachment_extensions is not None:
             if isinstance(self.attachment_extensions, (str, bytes)):
@@ -115,23 +125,17 @@ class ContentConfig:
             raise ConfigurationError(
                 f"okf_mode must be one of auto/off/on, got {self.okf_mode!r}"
             )
-        # The enforced write layer changes bytes / write outcomes; it is
-        # meaningless without read semantics, so it cannot combine with
-        # okf_mode=off (design §2 trust model / §6).
-        if self.okf_write and self.okf_mode == "off":
-            raise ConfigurationError(
-                "okf_write=true requires okf_mode to be auto or on, not off"
-            )
+        # Each grant is an OKF action of the server's own, which okf_mode=off
+        # vetoes, so a grant cannot combine with it (design §2 trust model /
+        # §6). okf_verify is not a grant: with okf_mode=off the server ignores
+        # it and logs that at startup, never refusing to start.
+        for name in ("okf_write", "okf_maintain_index", "okf_maintain_log"):
+            if getattr(self, name) and self.okf_mode == "off":
+                raise ConfigurationError(
+                    f"{name}=true requires okf_mode to be auto or on, not off"
+                )
         if self.okf_verify not in ("elicit", "off", "trust-auth"):
             raise ConfigurationError(
                 "okf_verify must be one of elicit/off/trust-auth, got "
                 f"{self.okf_verify!r}"
-            )
-        # okf_verify only governs the okf_verify tool, which OKF_WRITE gates; a
-        # non-default value with the enforced layer off is an operator mistake
-        # (the tool is hidden, so the setting would silently do nothing).
-        if not self.okf_write and self.okf_verify != "elicit":
-            raise ConfigurationError(
-                "okf_verify is only meaningful when okf_write is enabled; set "
-                "okf_write=true or leave okf_verify at its default 'elicit'"
             )

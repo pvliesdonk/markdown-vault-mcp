@@ -24,10 +24,18 @@ _DECLARED = '---\nokf_version: "0.3"\n---\n# Index\n'
 _CONCEPT = "---\ntype: Playbook\ntitle: P\n---\n# P\n"
 
 
-def _vault(root: Path, *, okf_write: bool) -> Vault:
+def _vault(root: Path, *, granted: bool) -> Vault:
+    # Stamping, index upkeep and log upkeep are separate grants (#2380);
+    # these tests grant all three or none.
     vault = Vault(
         source_dir=root,
-        settings=VaultSettings(read_only=False, okf_mode="auto", okf_write=okf_write),
+        settings=VaultSettings(
+            read_only=False,
+            okf_mode="auto",
+            okf_write=granted,
+            okf_maintain_index=granted,
+            okf_maintain_log=granted,
+        ),
     )
     vault.index.build_index()
     return vault
@@ -42,7 +50,7 @@ def root(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def granted_undeclared(root: Path) -> Iterator[Vault]:
-    vault = _vault(root, okf_write=True)
+    vault = _vault(root, granted=True)
     try:
         yield vault
     finally:
@@ -92,7 +100,7 @@ class TestDeclarationRemovedMidRun:
     @pytest.fixture
     def declared(self, root: Path) -> Iterator[Vault]:
         (root / "index.md").write_text(_DECLARED, encoding="utf-8")
-        vault = _vault(root, okf_write=True)
+        vault = _vault(root, granted=True)
         try:
             yield vault
         finally:
@@ -113,7 +121,7 @@ class TestDeclarationRemovedMidRun:
 
     def test_unparseable_root_index_does_not_flap(self, root: Path) -> None:
         (root / "index.md").write_text(_DECLARED, encoding="utf-8")
-        vault = _vault(root, okf_write=False)
+        vault = _vault(root, granted=False)
         try:
             (root / "index.md").write_text(
                 '---\nokf_version: "0.3\n---\n', encoding="utf-8"
@@ -128,7 +136,7 @@ class TestDeclaredMidRunWithoutGrant:
     def test_read_semantics_and_type_tags_work_at_once(self, root: Path) -> None:
         (root / "guides" / "p.md").write_text(_CONCEPT, encoding="utf-8")
         (root / "guides" / "plain.md").write_text("# Plain\n", encoding="utf-8")
-        vault = _vault(root, okf_write=False)
+        vault = _vault(root, granted=False)
         try:
             assert vault.okf.state().active is False
             (root / "index.md").write_text(_DECLARED, encoding="utf-8")
@@ -140,7 +148,7 @@ class TestDeclaredMidRunWithoutGrant:
             vault.close()
 
     def test_no_grant_means_no_server_actions(self, root: Path) -> None:
-        vault = _vault(root, okf_write=False)
+        vault = _vault(root, granted=False)
         try:
             (root / "index.md").write_text(_DECLARED, encoding="utf-8")
             _write_concept(vault)
@@ -151,7 +159,7 @@ class TestDeclaredMidRunWithoutGrant:
 
 class TestIndexedFieldsUnderAuto:
     def test_undeclared_auto_vault_indexes_okf_keys(self, root: Path) -> None:
-        vault = _vault(root, okf_write=False)
+        vault = _vault(root, granted=False)
         try:
             fields = vault.reader.stats().indexed_frontmatter_fields
             assert {"type", "status", "stale_after"} <= set(fields)

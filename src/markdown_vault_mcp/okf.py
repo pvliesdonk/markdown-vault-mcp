@@ -219,7 +219,9 @@ class OkfDetector:
         mode: Configured OKF mode — ``"auto"`` (follow the declaration),
             ``"off"`` (never active), or ``"on"`` (active regardless).
         granted: Whether the operator grants the server any of its own OKF
-            actions (today ``OKF_WRITE``). A grant keeps those actions on
+            actions (``OKF_WRITE``, ``OKF_MAINTAIN_INDEX`` or
+            ``OKF_MAINTAIN_LOG``; each action still checks its own grant,
+            #2380). A grant keeps those actions on
             whatever the declaration says; it does not turn on read
             semantics.
     """

@@ -456,15 +456,45 @@ class ProjectConfig:
         default=False,
         metadata={
             "help": (
-                "OKF (Open Knowledge Format) enforced write layer. When true, "
+                "OKF (Open Knowledge Format) provenance stamping. When true, "
                 "the server stamps generated provenance, whatever the root "
-                "index.md declares, on each write of a concept (a .md file other than index.md and "
-                "log.md with a non-empty type) and keeps any recorded verified "
-                "events as history. "
-                "It also keeps each written folder's log.md and "
-                "index.md current, and exposes the okf_verify tool. Requires "
-                "OKF_MODE to be auto or on (a true value with OKF_MODE=off is a "
-                "config error). Off by default."
+                "index.md declares, on each write of a concept (a .md file "
+                "other than index.md and log.md with a non-empty type) and "
+                "keeps any recorded verified events as history. It stamps "
+                "only: index.md and log.md upkeep are OKF_MAINTAIN_INDEX and "
+                "OKF_MAINTAIN_LOG. Requires OKF_MODE to be auto or on (a true "
+                "value with OKF_MODE=off is a config error). Off by default."
+            ),
+            "tags": ("content",),
+            "wizard": {"group": "Content"},
+        },
+    )
+    okf_maintain_index: bool = field(
+        default=False,
+        metadata={
+            "help": (
+                "OKF (Open Knowledge Format) index upkeep. When true, the "
+                "server keeps folder index.md listings current after the "
+                "writes, deletes, renames and folder moves made through it, "
+                "whatever the root index.md declares. Regenerating the root "
+                "index.md keeps its frontmatter, the OKF version declaration "
+                "included. "
+                "Requires OKF_MODE to be auto or on (a true value with "
+                "OKF_MODE=off is a config error). Off by default."
+            ),
+            "tags": ("content",),
+            "wizard": {"group": "Content"},
+        },
+    )
+    okf_maintain_log: bool = field(
+        default=False,
+        metadata={
+            "help": (
+                "OKF (Open Knowledge Format) log upkeep. When true, the server "
+                "appends a dated entry to a folder's log.md after each write "
+                "or edit made through it to a note in that folder, whatever "
+                "the root index.md declares. Requires OKF_MODE to be auto or on (a true value "
+                "with OKF_MODE=off is a config error). Off by default."
             ),
             "tags": ("content",),
             "wizard": {"group": "Content"},
@@ -474,9 +504,9 @@ class ProjectConfig:
         default="elicit",
         metadata={
             "help": (
-                "How the okf_verify tool attributes a human review. This "
-                "applies only when OKF_WRITE is on, which gates the tool. With "
-                "elicit (the default), okf_verify asks the human to confirm "
+                "How the okf_verify tool attributes a human review. The tool "
+                "is listed on a writable vault whenever OKF_MODE is not off. "
+                "With elicit (the default), okf_verify asks the human to confirm "
                 "the review through an MCP elicitation, then records the "
                 "attestation only on an affirmative reply. It fails closed "
                 "when the client cannot elicit or the human declines, so a "
@@ -486,8 +516,8 @@ class ProjectConfig:
                 "client-ID-only identities, and OAuth tokens the issuer marks "
                 "as an application's. This is safe only when the sole "
                 "caller is a human-driven UI. Set off to hide the tool, "
-                "leaving attestation to external tooling. A "
-                "non-default value with OKF_WRITE off is a config error."
+                "leaving attestation to external tooling. With OKF_MODE=off "
+                "the tool is hidden and this setting is ignored."
             ),
             "tags": ("content",),
             "wizard": {"group": "Content"},
@@ -1267,6 +1297,8 @@ class ProjectConfig:
             conventions_file=self.conventions_file,
             okf_mode=self.okf_mode,
             okf_write=self.okf_write,
+            okf_maintain_index=self.okf_maintain_index,
+            okf_maintain_log=self.okf_maintain_log,
             okf_verify=self.okf_verify,
             service_subjects=self.service_subjects,
         )
@@ -1497,6 +1529,12 @@ class ProjectConfig:
             ),
             okf_mode=(env(_ENV_PREFIX, "OKF_MODE", "auto") or "auto").strip().lower(),
             okf_write=to_bool(env(_ENV_PREFIX, "OKF_WRITE"), default=False),
+            okf_maintain_index=to_bool(
+                env(_ENV_PREFIX, "OKF_MAINTAIN_INDEX"), default=False
+            ),
+            okf_maintain_log=to_bool(
+                env(_ENV_PREFIX, "OKF_MAINTAIN_LOG"), default=False
+            ),
             okf_verify=(env(_ENV_PREFIX, "OKF_VERIFY", "elicit") or "elicit")
             .strip()
             .lower(),

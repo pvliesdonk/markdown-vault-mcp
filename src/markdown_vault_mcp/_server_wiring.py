@@ -132,7 +132,8 @@ def _contribute_identity(mcp: FastMCP, config: ProjectConfig) -> None:
                 config.summarize.max_notes if config.summarize.has_provider() else None
             ),
             okf_mode=config.content.okf_mode,
-            okf_write=config.content.okf_write,
+            okf_maintain_index=config.content.okf_maintain_index,
+            okf_maintain_log=config.content.okf_maintain_log,
             boot_reindex=config.boot_reindex,
         ),
     )
@@ -187,17 +188,46 @@ def _register_transfer(mcp: FastMCP, config: ProjectConfig, transport: str) -> N
     )
 
 
+def _report_okf_grants(config: ProjectConfig) -> None:
+    """Log, once at startup, OKF settings that do less than they might suggest.
+
+    A grant on a read-only vault does nothing; shared writable and read-only
+    configurations remain valid (#1434). ``OKF_WRITE`` without either upkeep
+    grant stamps only, so the server says where index and log upkeep went
+    (#2380); that is a hint, never an implied grant. ``OKF_VERIFY`` under
+    ``OKF_MODE=off`` is ignored rather than refused, since the example env
+    files ship it uncommented.
+
+    Args:
+        config: The loaded server configuration.
+    """
+    content = config.content
+    upkeep = content.okf_maintain_index or content.okf_maintain_log
+    if config.read_only and (content.okf_write or upkeep):
+        logger.info(
+            "okf_grants_inert reason=read_only okf_write=%s "
+            "okf_maintain_index=%s okf_maintain_log=%s",
+            content.okf_write,
+            content.okf_maintain_index,
+            content.okf_maintain_log,
+        )
+    elif content.okf_write and not upkeep:
+        logger.warning(
+            "okf_write_stamping_only needs=okf_maintain_index,okf_maintain_log"
+        )
+    if content.okf_mode == "off" and content.okf_verify != "elicit":
+        logger.info(
+            "okf_verify_inert reason=okf_mode_off okf_verify=%s",
+            content.okf_verify,
+        )
+
+
 def _hide_by_mode(mcp: FastMCP, config: ProjectConfig) -> None:
-    """Hide tools by mode and report inert OKF writes on a read-only vault."""
+    """Hide tools by mode and report OKF settings that do nothing here."""
     # --- Visibility: hide write-tagged components in read-only mode ---
     if config.read_only:
         mcp.disable(tags={"write"})
-        # Shared writable and read-only configurations remain valid (#1434).
-        if config.content.okf_write:
-            logger.info(
-                "okf_write_inert reason=read_only okf_verify=%s",
-                config.content.okf_verify,
-            )
+    _report_okf_grants(config)
 
     # Hide git-managed tools (e.g. git_sync) when not in managed git mode.
     # The two disable passes compose: a tool tagged {"write", "git-managed"}
@@ -281,11 +311,11 @@ def _hide_by_feature(mcp: FastMCP, config: ProjectConfig) -> None:
         # included.
         mcp.disable(tags={"okf"})
         disable_skills(mcp, {"okf"})
-    if not config.content.okf_write or config.content.okf_verify == "off":
-        # The enforced-write layer (#964) is opt-in: hide its tool surface
-        # (okf_verify) unless OKF_WRITE is enabled. Provenance stamping is a
-        # behaviour gated in the write path, not a tool, so it needs no
-        # disable pass here. OKF_VERIFY=off (#990)
-        # hides okf_verify even with the layer on, so attestation happens
-        # solely via external tooling beyond the model's reach.
+    if config.content.okf_verify == "off":
+        # okf_verify is an explicit client operation, so it answers to the
+        # general write policy, not to an OKF grant (#2380): its `write` tag
+        # hides it on a read-only vault and its `okf` tag under
+        # OKF_MODE=off. OKF_VERIFY=off (#990) hides it on its own, so
+        # attestation happens solely via external tooling beyond the
+        # model's reach.
         mcp.disable(tags={"okf-enforce"})

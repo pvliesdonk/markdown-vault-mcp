@@ -785,10 +785,15 @@ class TestOkfInstructions:
     def test_maintained_vault_does_not_ask_the_agent_to_update_navigation(
         self,
     ) -> None:
-        # With OKF_WRITE on the server regenerates each written folder's
+        # With index upkeep on the server regenerates each written folder's
         # index.md wholesale, so an agent that followed "update index.md"
         # lost its edit on the next write into that folder (#1431).
-        text = _guidance(read_only=False, okf_mode="on", okf_write=True)
+        text = _guidance(
+            read_only=False,
+            okf_mode="on",
+            okf_maintain_index=True,
+            okf_maintain_log=True,
+        )
         assert "update 'log.md'/'index.md'" not in text
         assert "Leave 'log.md'/'index.md' to the server" in text
 
@@ -796,7 +801,7 @@ class TestOkfInstructions:
         self,
     ) -> None:
         # Without the maintainer nobody else keeps the reserved files current.
-        text = _guidance(read_only=False, okf_mode="on", okf_write=False)
+        text = _guidance(read_only=False, okf_mode="on")
         assert "update 'log.md'/'index.md'" in text
 
     def test_default_omits_okf_guidance(self) -> None:

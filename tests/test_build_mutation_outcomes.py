@@ -267,7 +267,10 @@ def test_failed_build_keeps_primary_okf_write_and_existing_listing(
     listing = tmp_path / "notes/index.md"
     listing.write_text("# Existing listing\n")
     col = Vault(
-        source_dir=tmp_path, settings=VaultSettings(read_only=False, okf_write=True)
+        source_dir=tmp_path,
+        settings=VaultSettings(
+            read_only=False, okf_maintain_index=True, okf_maintain_log=True
+        ),
     )
 
     def fail(*_args: object, **_kwargs: object) -> None:

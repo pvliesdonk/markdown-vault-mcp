@@ -221,7 +221,12 @@ class VaultSettings:
             scalar keys (``type`` / ``status`` / ``stale_after``) extend the
             effective *indexed_frontmatter_fields* set. See
             :attr:`~markdown_vault_mcp.vault.Vault.okf`.
-        okf_write: Enable the OKF enforced-write layer.
+        okf_write: Grant OKF provenance stamping on writes of a concept.
+            It stamps only (#2380).
+        okf_maintain_index: Grant the server's upkeep of folder ``index.md``
+            listings after writes, deletes, renames and folder moves.
+        okf_maintain_log: Grant the server's upkeep of a folder's ``log.md``
+            after writes and edits.
     """
 
     index_path: Path | None = None
@@ -264,6 +269,8 @@ class VaultSettings:
     conventions_file: str | None = DEFAULT_CONVENTIONS_FILE
     okf_mode: str = "auto"
     okf_write: bool = False
+    okf_maintain_index: bool = False
+    okf_maintain_log: bool = False
     owns_index_files: bool = True
 
     @classmethod
@@ -360,6 +367,8 @@ class VaultSettings:
             conventions_file=config.content.conventions_file,
             okf_mode=config.content.okf_mode,
             okf_write=config.content.okf_write,
+            okf_maintain_index=config.content.okf_maintain_index,
+            okf_maintain_log=config.content.okf_maintain_log,
         )
 
     def effective_indexed_fields(self) -> list[str]:

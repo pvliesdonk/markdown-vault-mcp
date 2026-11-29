@@ -6,7 +6,7 @@ Two layers:
   guards (operation, suppression, reserved file, inactive) and the
   failure-isolation contract (a secondary-write failure degrades to a WARNING
   and never propagates).
-- Integration tests through a writable, OKF-active vault with ``OKF_WRITE`` on,
+- Integration tests through a writable, OKF-active vault with the upkeep grants on,
   covering the real ``log.md`` append and ``index.md`` refresh riding a primary
   write, and that the layer stays off when disabled.
 """
@@ -108,6 +108,8 @@ def _maintainer(
         doc_mgr=doc,  # type: ignore[arg-type]
         okf_migrate=migrate,  # type: ignore[arg-type]
         detector=_FakeDetector(active),  # type: ignore[arg-type]
+        maintain_index=True,
+        maintain_log=True,
         sync_index=lambda: None,
         today=lambda: _FIXED,
         reserved_frontmatter=reserved_frontmatter,
@@ -271,15 +273,21 @@ def _build_vault(
     source: Path,
     *,
     okf_write: bool,
+    maintain: bool | None = None,
     okf_mode: str = "on",
     required_frontmatter: list[str] | None = None,
 ) -> Vault:
+    # Upkeep is its own grant (#2380); by default these tests grant it
+    # together with stamping, as OKF_WRITE alone did before.
+    upkeep = okf_write if maintain is None else maintain
     col = Vault(
         source_dir=source,
         settings=VaultSettings(
             read_only=False,
             okf_mode=okf_mode,
             okf_write=okf_write,
+            okf_maintain_index=upkeep,
+            okf_maintain_log=upkeep,
             required_frontmatter=required_frontmatter,
         ),
     )
@@ -376,6 +384,8 @@ class TestConventionMaintenanceIntegration:
                 write_protect_existing=True,
                 okf_mode="on",
                 okf_write=True,
+                okf_maintain_index=True,
+                okf_maintain_log=True,
             ),
         )
         col.index.build_index()
@@ -447,21 +457,23 @@ class TestConventionMaintenanceIntegration:
         # log.md unchanged by the reserved-file write.
         assert _content(enforced_vault, "guides/log.md") == log_before
 
-    def test_disabled_when_okf_write_off(self, tmp_path: Path) -> None:
+    def test_okf_write_alone_maintains_nothing(self, tmp_path: Path) -> None:
+        # OKF_WRITE grants stamping only (#2380).
         root = tmp_path / "v2"
         (root / "guides").mkdir(parents=True)
         (root / "index.md").write_text(_ROOT_INDEX, encoding="utf-8")
-        col = _build_vault(root, okf_write=False)
+        col = _build_vault(root, okf_write=True, maintain=False)
         try:
             col.writer.write("guides/note.md", "# N\n")
             wait_for_writer_drain(col)
             assert col.reader.read("guides/log.md") is None
+            assert col.reader.read("guides/index.md") is None
         finally:
             col.close()
 
     def test_grant_maintains_without_declaration(self, tmp_path: Path) -> None:
-        # OKF_WRITE is the grant: under auto it maintains whatever the root
-        # index.md declares (#2487).
+        # The upkeep grant maintains under auto whatever the root index.md
+        # declares (#2487).
         root = tmp_path / "v3"
         (root / "guides").mkdir(parents=True)
         col = _build_vault(root, okf_write=True, okf_mode="auto")
@@ -477,7 +489,7 @@ class TestUpkeepUnderRequiredFrontmatter:
     """End-to-end for #1174 on the path that runs on every save.
 
     The one-shot ``okf_seed_log`` is not the only generator of a reserved
-    ``log.md``: with ``OKF_WRITE`` on, the maintainer creates and rewrites it
+    ``log.md``: with the log grant on, the maintainer creates and rewrites it
     after every content write. Under a required-field gate that made the
     bundle's own history and navigation permanently unlistable, and repairing
     the files by hand did not survive the next save.
@@ -668,6 +680,8 @@ class TestRefreshIndexesGuards:
             doc_mgr=_FakeDoc(),  # type: ignore[arg-type]
             okf_migrate=migrate,  # type: ignore[arg-type]
             detector=_FakeDetector(active),  # type: ignore[arg-type]
+            maintain_index=True,
+            maintain_log=True,
         )
         return maintainer, migrate
 
@@ -687,6 +701,8 @@ class TestRefreshIndexesGuards:
             doc_mgr=doc,  # type: ignore[arg-type]
             okf_migrate=migrate,  # type: ignore[arg-type]
             detector=_FakeDetector(True),  # type: ignore[arg-type]
+            maintain_index=True,
+            maintain_log=True,
         )
         maintainer.refresh_indexes(["a", "b"], trigger_paths=["a/x.md"])
         assert migrate.index_calls == ["b"]
@@ -750,6 +766,8 @@ class TestMaintainerFolderWalks:
                 doc_mgr=vault._doc_mgr,
                 okf_migrate=_FakeMigrate(),  # type: ignore[arg-type]
                 detector=_FakeDetector(True),  # type: ignore[arg-type]
+                maintain_index=True,
+                maintain_log=True,
                 source_dir=source,
             )
             assert maintainer.subtree_folders(root) == expected
@@ -761,6 +779,8 @@ class TestMaintainerFolderWalks:
             doc_mgr=_FakeDoc(),  # type: ignore[arg-type]
             okf_migrate=_FakeMigrate(),  # type: ignore[arg-type]
             detector=_FakeDetector(True),  # type: ignore[arg-type]
+            maintain_index=True,
+            maintain_log=True,
             source_dir=source_dir,
         )
 
@@ -812,7 +832,12 @@ class TestIndexRefreshEdgeCases:
         )
         vault = Vault(
             source_dir=root,
-            settings=VaultSettings(read_only=False, okf_mode="on", okf_write=True),
+            settings=VaultSettings(
+                read_only=False,
+                okf_mode="on",
+                okf_maintain_index=True,
+                okf_maintain_log=True,
+            ),
         )
         vault.index.build_index()
         try:
