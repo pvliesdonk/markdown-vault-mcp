@@ -1203,7 +1203,9 @@ class IndexManager:
         A ``yaml.YAMLError`` additionally replaces the note's stale row with
         a ``parse_error`` tombstone, and a note missing required frontmatter
         is tombstoned rather than deleted, so FTS absence keeps meaning
-        "not a candidate" (#1129).
+        "not a candidate" (#1129). Successful refreshes update skip status (#1606);
+        an unreadable tracker state file leaves status unchanged for the batch
+        and logs a WARNING, without failing the refresh.
         When the parse failure stems from the file disappearing between
         the existence check and ``parse_note()``, the stale FTS row
         is deleted so keyword/hybrid search results stay consistent with
@@ -1228,10 +1230,11 @@ class IndexManager:
         if not paths:
             return
         try:
+            known_skips = self._skip_status_snapshot()
             first_error: Exception | None = None
             for path in paths:
                 try:
-                    self._process_dirty_path(path)
+                    self._process_dirty_path(path, known_skips=known_skips)
                     if on_refreshed is not None:
                         on_refreshed(path)
                 except (OSError, UnicodeDecodeError, ValueError) as exc:
@@ -1253,7 +1256,54 @@ class IndexManager:
             # otherwise a later mutation could trust an incomplete refresh.
             self._fts.resolve_vault_wikilinks()
 
-    def _process_dirty_path(self, path: str) -> None:
+    def _skip_status_snapshot(self) -> set[str] | None:
+        """Read the batch's skip membership, or ``None`` when it is unreadable.
+
+        Skip status is bookkeeping: an unreadable, malformed or
+        unsupported-version state file must not stop the FTS refresh (#1606).
+        The batch then leaves the registry alone, so status stays stale
+        until the next full scan rewrites it.
+
+        Returns:
+            The paths with a recorded skip, or ``None`` to skip status updates.
+        """
+        try:
+            return self._tracker.skipped_paths()
+        except (OSError, ValueError) as exc:
+            logger.warning(
+                "skip_status_read_failed err=%s outcome=status_not_updated",
+                exc,
+            )
+            return None
+
+    def _update_skip_status(
+        self,
+        path: str,
+        known_skips: set[str] | None,
+        skip: SkippedFile | None = None,
+        content_hash: str | None = None,
+    ) -> None:
+        """Record or clear *path*'s skip unless the batch snapshot failed.
+
+        Args:
+            path: Vault-relative path just refreshed in FTS.
+            known_skips: The batch snapshot, ``None`` when status is unavailable.
+            skip: The recorded skip, or ``None`` to clear the path's entry.
+            content_hash: Tracker hash for a recorded skip.
+        """
+        if known_skips is None:
+            return
+        if skip is None:
+            self._tracker.update_skip(path, known_skips=known_skips)
+            return
+        self._tracker.update_skip(
+            path,
+            content_hash=content_hash,
+            reason={"category": skip.category, "detail": skip.detail},
+            known_skips=known_skips,
+        )
+
+    def _process_dirty_path(self, path: str, *, known_skips: set[str] | None) -> None:
         """Refresh one row, propagating any failure that leaves it stale."""
         abs_path = self._source_dir / path
         try:
@@ -1265,7 +1315,9 @@ class IndexManager:
                 # never indexed and purges stale rows left from
                 # before the exclusion existed.
                 self._fts.delete_by_path(path)
+                self._update_skip_status(path, known_skips)
                 return
+            path = abs_path.relative_to(self._source_dir).as_posix()
             if is_regular_file(abs_path) and is_note(path):
                 note = parse_note(
                     abs_path,
@@ -1286,22 +1338,27 @@ class IndexManager:
                     # indistinguishable from a deletion. The parsed
                     # note's own hash/mtime cover the exact bytes
                     # that were evaluated (#888 pattern).
+                    skip = SkippedFile(
+                        path=path,
+                        category="missing_frontmatter",
+                        detail=f"missing: {missing}",
+                    )
                     self._fts.upsert_tombstone(
-                        SkippedFile(
-                            path=path,
-                            category="missing_frontmatter",
-                            detail=f"missing: {missing}",
-                        ),
+                        skip,
                         content_hash=note.content_hash,
                         modified_at=note.modified_at,
+                    )
+                    self._update_skip_status(
+                        path, known_skips, skip, content_hash=note.content_hash
                     )
                     return
                 self._fts.upsert_note(note)
             else:
                 self._fts.delete_by_path(path)
+            self._update_skip_status(path, known_skips)
         except (OSError, UnicodeDecodeError, ValueError) as exc:
             logger.warning(
-                "dirty_path_read_failed path=%s err=%s",
+                "dirty_path_refresh_failed path=%s err=%s",
                 path,
                 exc,
             )
@@ -1314,6 +1371,7 @@ class IndexManager:
                 vanished = False
             if vanished:
                 self._fts.delete_by_path(path)
+                self._update_skip_status(path, known_skips)
                 return
             raise
         except yaml.YAMLError as exc:
@@ -1326,11 +1384,15 @@ class IndexManager:
             # note edited into unparseable frontmatter must stop
             # serving its last-good content. A transient read failure
             # must propagate so the writer retains its dirty snapshot.
+            skip = SkippedFile(path=path, category="parse_error", detail=str(exc))
             self._tombstone_skip(
-                SkippedFile(path=path, category="parse_error", detail=str(exc)),
+                skip,
                 abs_path,
                 retry_on_error=True,
             )
+            # The failed parse did not return its bytes. A later hash can
+            # describe a concurrent repair; keep the existing retry marker.
+            self._update_skip_status(path, known_skips, skip, content_hash="")
             return
 
     def flush_dirty_embeddings(
