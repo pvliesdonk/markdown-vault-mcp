@@ -435,6 +435,11 @@ class TestFromProjectConfig:
         assert settings.folder_weights == {"notes": 2.0}
         assert settings.fts_weights == {"title": 3.0}
 
+    def test_templates_folder_reaches_vault_settings(self) -> None:
+        config = ProjectConfig(source_dir=Path("/tmp/vault"), templates_folder="tpl/")
+        assert VaultSettings.from_project_config(config).templates_folder == "tpl"
+        assert VaultSettings().templates_folder is None
+
     def test_chunk_char_cap_derivation(self) -> None:
         config = ProjectConfig(source_dir=Path("/tmp/vault"))
         # No provider context: bounded ceiling fallback (#790).

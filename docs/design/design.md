@@ -2630,9 +2630,11 @@ direction.
   as a watch root (`_is_closed_root`). No `INDEX_SEMANTICS_VERSION` bump:
   this changes which paths the index admits, not how a row is derived from a
   note's bytes.
-- **OKF works on what is served.** `audit_bundle` takes a `served`
-  predicate; the vault passes `not PathPolicy.closes(path)`, so a file the
-  server does not serve, or a link into a closed folder, is not audited. The
+- **OKF works on what is served.** `audit_bundle` audits the notes of the
+  content store's listing (`content`, #1442); the vault passes its
+  `FileContentEnumerator`, built on its `PathPolicy`, so a file the server
+  does not serve, a link into a closed folder, a conventions file and the
+  templates folder are not audited. The
   generated listings and the export enumerate through the index, which
   already leaves such files out, and a link to one is a broken link. A dot
   path the operator serves is still no bundle member (OKF 0.3 §3.2 rule 4,
@@ -5090,6 +5092,23 @@ live under `stores/`.
   `SourceProbe.probe(path)` answers `SourceState`: present with a token,
   absent, or unavailable. The embedding reconciler (#1768) consumes them;
   #1474 supplies the database-backed probe.
+- **Content listing (#1442)**: the store's other answer, which content it
+  serves. A `ContentListing` holds every `ContentEntry` (vault-relative
+  path, `note` or `attachment`, size, and on request the content version
+  `SourceProbe` reports) and says whether the walk was `complete`: an
+  unreadable folder, or a root that holds nothing as an unmounted volume
+  looks (#1791), makes it incomplete, unavailable in part and never empty.
+  `FileContentEnumerator.list_content` is the file store's: it walks the
+  served set (`PathPolicy.closes`, by spelling and by where a link leads),
+  follows folder links on the Python versions the index's walk does, lists
+  a link to a file under its own path, and lists no vault metadata: no file
+  named as a conventions file (every name `conventions_filenames` gives,
+  `_conventions.md` included) and nothing in `TEMPLATES_FOLDER`, judged by
+  spelling and by where a link leads, as the served set is. On the
+  file store those are metadata kept in files of reserved names (storage
+  north star, "Content and metadata"). The OKF audit is its first consumer;
+  listings, export and citations follow (#1442). A consumer types against
+  the listing, so no protocol is added until one needs to pick a store.
 
 Why: #1497, #1504 and #1474 each need the same answers about opening,
 failing, owning and identifying a store, and #1508 showed the embedding

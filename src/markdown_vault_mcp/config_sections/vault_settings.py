@@ -220,7 +220,12 @@ class VaultSettings:
             the default, its deprecated ``"_conventions.md"`` fallback) is
             automatically appended to *exclude_patterns* (in both fnmatch
             forms) so convention files stay out of the index while remaining
-            disk-readable. Must not contain fnmatch metacharacters.
+            disk-readable. Must not contain fnmatch metacharacters. Vault
+            metadata, never content (#1442).
+        templates_folder: Vault-relative folder of note templates, vault
+            metadata the content store never lists as content (#1442);
+            ``None`` (default) names none. The server passes its
+            ``TEMPLATES_FOLDER``.
         okf_mode: OKF (Open Knowledge Format) read-semantics mode —
             ``"auto"`` (default; follow the vault's ``okf_version``
             declaration in the root ``index.md``), ``"off"``, or ``"on"``.
@@ -282,6 +287,7 @@ class VaultSettings:
     folder_weights: dict[str, float] | None = None
     fts_weights: dict[str, float] | None = None
     conventions_file: str | None = DEFAULT_CONVENTIONS_FILE
+    templates_folder: str | None = None
     okf_mode: str = "auto"
     okf_write: bool = False
     okf_maintain_index: bool = False
@@ -383,6 +389,7 @@ class VaultSettings:
             folder_weights=config.search.folder_weight_map,
             fts_weights=config.search.fts_weight_map,
             conventions_file=config.content.conventions_file,
+            templates_folder=config.content.templates_folder,
             okf_mode=config.content.okf_mode,
             okf_write=config.content.okf_write,
             okf_maintain_index=config.content.okf_maintain_index,

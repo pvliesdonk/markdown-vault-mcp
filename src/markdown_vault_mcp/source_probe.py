@@ -8,6 +8,11 @@ least one entry: an unmounted volume, or the empty mount point it leaves,
 must remove nothing (#1791). *Present* carries the file's content hash, the
 keyword index's token, so it reads the file; the deletion rule only asks
 about paths the keyword index holds no rows for.
+
+:class:`FileContentEnumerator` answers the other store question, which
+content the server serves (#1442): every note and attachment within the
+served set, never the vault metadata the file store keeps in files of
+reserved names (the conventions files, the templates folder).
 """
 
 from __future__ import annotations
@@ -18,12 +23,32 @@ import stat as stat_module
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
+from markdown_vault_mcp._path_policy import PathPolicy, real_vault_path
+from markdown_vault_mcp.config_sections.vault_settings import (
+    DEFAULT_CONVENTIONS_FILE,
+    conventions_filenames,
+)
 from markdown_vault_mcp.exceptions import VaultUnavailableError
 from markdown_vault_mcp.hashing import compute_file_hash
-from markdown_vault_mcp.types import SourceState
+from markdown_vault_mcp.types import (
+    ContentEntry,
+    ContentKind,
+    ContentListing,
+    SourceState,
+)
+from markdown_vault_mcp.utils.content_kind import (
+    effective_attachment_extensions,
+    has_md_suffix,
+    is_allowed_artifact,
+    is_note,
+)
+from markdown_vault_mcp.utils.fs import _WALK_FOLLOWLINKS, is_regular_file
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
+
+    from markdown_vault_mcp.types import RevisionToken
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +112,147 @@ class FileSourceProbe:
     def _root_available(self) -> bool:
         """Whether the root is a directory that holds anything at all (see :func:`holds_entries`)."""
         return holds_entries(self._source_dir)
+
+
+class FileContentEnumerator:
+    """Lists the content a directory serves: its notes and attachments (#1442).
+
+    The walk stays within the served set: a folder or file the path policy
+    closes, by its spelling or by where a link leads, is neither entered nor
+    listed. Folder links are followed on the Python versions where the
+    index's walk follows them (:data:`~markdown_vault_mcp.utils.fs.GLOB_SYMLINK_KWARGS`),
+    and a link to a file is listed under its own path, as the file it names.
+    Vault metadata is not content: no file named as a conventions file, at any
+    depth, and nothing in the templates folder is listed, judged like the
+    served set by the spelling and by where a link leads.
+
+    Args:
+        source_dir: The vault's root directory.
+        policy: What the server serves; ``None`` serves the default set,
+            every path but the dot paths and ``.git``.
+        conventions_file: The configured conventions filename; every name
+            :func:`~markdown_vault_mcp.config_sections.vault_settings.conventions_filenames`
+            gives for it is metadata. ``None`` configures none.
+        templates_folder: The vault-relative templates folder, or ``None``.
+        attachment_extensions: The attachment allowlist, as configured
+            (``None`` for the default set).
+    """
+
+    def __init__(
+        self,
+        source_dir: Path,
+        *,
+        policy: PathPolicy | None = None,
+        conventions_file: str | None = DEFAULT_CONVENTIONS_FILE,
+        templates_folder: str | None = None,
+        attachment_extensions: Sequence[str] | None = None,
+    ) -> None:
+        self._source_dir = source_dir
+        self._policy = policy if policy is not None else PathPolicy(source_dir)
+        self._metadata_names = frozenset(conventions_filenames(conventions_file))
+        self._templates = (templates_folder or "").strip("/")
+        self._extensions = effective_attachment_extensions(attachment_extensions)
+
+    def list_content(self, *, versions: bool = False) -> ContentListing:
+        """Walk the served content and say whether every folder was read.
+
+        Args:
+            versions: Also read each entry's content version, which reads
+                every file whole; off by default.
+
+        Returns:
+            The entries sorted by path. A root that is missing, not a folder,
+            unlistable or empty (:func:`holds_entries`) gives no entries and
+            an incomplete walk, as does any folder the walk could not read.
+        """
+        if not holds_entries(self._source_dir):
+            return ContentListing((), complete=False)
+        root = os.fspath(self._source_dir)
+        failures: list[OSError] = []
+
+        def _unreadable(exc: OSError) -> None:
+            logger.warning(
+                "content_walk_dir_unreadable path=%s error=%s", exc.filename, exc
+            )
+            failures.append(exc)
+
+        entries: list[ContentEntry] = []
+        for dirpath, dirnames, filenames in os.walk(
+            root, onerror=_unreadable, followlinks=_WALK_FOLLOWLINKS
+        ):
+            rel_dir = PurePosixPath(os.path.relpath(dirpath, root)).as_posix()
+            prefix = "" if rel_dir == "." else f"{rel_dir}/"
+            dirnames[:] = [d for d in dirnames if self._serves_folder(prefix + d)]
+            for name in filenames:
+                entry = self._entry(prefix + name, versions=versions)
+                if entry is not None:
+                    entries.append(entry)
+        entries.sort(key=lambda entry: entry.path)
+        return ContentListing(tuple(entries), complete=not failures)
+
+    def _serves_folder(self, rel: str) -> bool:
+        """Whether the walk enters folder *rel*: served, and not the templates."""
+        return not self._in_templates(self._spellings(rel)) and not (
+            self._policy.closes(rel)
+        )
+
+    def _spellings(self, rel: str) -> tuple[str, ...]:
+        """*rel* as spelled and, for a link, where it leads inside the vault."""
+        real = real_vault_path(self._source_dir, rel)
+        return (rel,) if real is None or real == rel else (rel, real)
+
+    def _in_templates(self, spellings: tuple[str, ...]) -> bool:
+        """Whether any of *spellings* is the templates folder or lies in it."""
+        folder = self._templates
+        return bool(folder) and any(
+            p == folder or p.startswith(f"{folder}/") for p in spellings
+        )
+
+    def _is_metadata(self, rel: str) -> bool:
+        """Whether file *rel*, or the file a link at *rel* names, is vault metadata."""
+        spellings = self._spellings(rel)
+        return self._in_templates(spellings) or any(
+            PurePosixPath(p).name in self._metadata_names for p in spellings
+        )
+
+    def _kind(self, rel: str) -> ContentKind | None:
+        """What *rel* is as content, or ``None`` when it is not content."""
+        if is_note(rel):
+            return "note"
+        if not has_md_suffix(rel) and is_allowed_artifact(rel, self._extensions):
+            return "attachment"
+        return None
+
+    def _entry(self, rel: str, *, versions: bool) -> ContentEntry | None:
+        """The entry for file *rel*, or ``None`` when it is not served content.
+
+        A dangling link and anything but a regular file are not content; a
+        file whose stat is refused is seen but inaccessible, and is listed
+        without facts.
+        """
+        kind = self._kind(rel)
+        if kind is None or self._policy.closes(rel) or self._is_metadata(rel):
+            return None
+        path = self._source_dir / rel
+        try:
+            if not is_regular_file(path):
+                return None
+            size = path.stat().st_size
+        except OSError as exc:
+            logger.debug("content_entry_stat_refused path=%s err=%s", rel, exc)
+            return ContentEntry(rel, kind, None)
+        return ContentEntry(
+            rel, kind, size, self._version(path, rel) if versions else None
+        )
+
+    @staticmethod
+    def _version(path: Path, rel: str) -> RevisionToken | None:
+        """The content version of *path*, or ``None`` when it cannot be read."""
+        try:
+            return compute_file_hash(path)
+        except OSError as exc:
+            logger.debug("content_entry_read_refused path=%s err=%s", rel, exc)
+            return None
 
 
 def holds_entries(folder: Path) -> bool:

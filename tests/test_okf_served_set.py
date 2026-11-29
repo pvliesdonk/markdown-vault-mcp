@@ -90,3 +90,23 @@ def test_the_export_holds_no_unserved_file(bundle: Vault) -> None:
 def test_a_link_to_an_unserved_file_is_broken(bundle: Vault) -> None:
     broken = {(b.source_path, b.target_path) for b in bundle.graph.get_broken_links()}
     assert ("notes/open.md", "private/secret.md") in broken
+
+
+def test_the_audit_leaves_out_vault_metadata(tmp_path: Path) -> None:
+    root = tmp_path / "vault"
+    (root / "sub").mkdir(parents=True)
+    (root / "_templates").mkdir()
+    (root / "index.md").write_text('---\nokf_version: "0.3"\n---\n# Bundle\n')
+    (root / "sub" / "note.md").write_text(_CONCEPT.format(title="N", body="n"))
+    for rel in ("_conventions.md", "sub/_conventions.md", "_templates/daily.md"):
+        (root / rel).write_text("Untyped metadata.\n")
+    col = Vault(
+        source_dir=root,
+        settings=VaultSettings(okf_mode="on", templates_folder="_templates"),
+    )
+    try:
+        report = col.reader.okf_validate()
+    finally:
+        col.close()
+    assert report.total_notes == 1
+    assert report.missing_type.count == 0
