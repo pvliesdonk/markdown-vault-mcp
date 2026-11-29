@@ -4590,6 +4590,15 @@ reached through the <code>reader</code> / <code>writer</code> / <code>graph</cod
 raises <code>InvalidRequestError</code>, even one that stays inside the vault; pass the
 plain path instead. A <code>.</code> segment or a repeated slash is dropped, so
 <code>./Journal//note.md</code> names <code>Journal/note.md</code>, and results carry that spelling.</p>
+<p>A path the vault does not serve is closed to the facets: by default every dot
+path, one with a segment starting with <code>.</code> (<code>.obsidian/workspace.md</code>,
+<code>.conventions.md</code>), always <code>.git</code>, and a symbolic link into one of them.
+<code>VaultSettings(no_access_patterns=[...])</code> replaces the default list; <code>.git</code>
+is added whatever it holds. A read method answers for a closed path as for a
+missing one: <code>None</code> from <code>read</code> and <code>get_metadata</code>, an empty history or diff,
+and <code>DocumentNotFoundError</code> elsewhere. A write method raises
+<code>InvalidRequestError</code>. A migration script that needs a closed path opens the
+file itself.</p>
 <div class="run highlight" data-expect="results"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">markdown_vault_mcp.vault</span><span class="w"> </span><span class="kn">import</span> <span class="n">Vault</span><span class="p">,</span> <span class="n">VaultSettings</span>
 
@@ -4659,7 +4668,11 @@ continues to support computed OKF filters.</p>
 <p>Every path argument is admitted through the vault's <code>PathPolicy</code>
 first (#2605): one with a <code>..</code> segment raises
 :exc:<code>InvalidRequestError</code>, and the canonical spelling the policy returns
-is the path used from then on.</p>
+is the path used from then on. A path the server does not serve
+(#2602), by default a dot path, gets the answer a missing path of its
+kind gets: <code>None</code> from :meth:<code>read</code> and :meth:<code>get_metadata</code>, an empty
+history, diff or folder outline, and :exc:<code>DocumentNotFoundError</code>
+everywhere else.</p>
 
         <p>Hold the managers the read methods delegate to.</p>
 
@@ -5567,7 +5580,7 @@ a <code>search</code> result unchanged for guaranteed match. <code>None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>if there is no file at <em>path</em>.</p>
+                <p>if there is no file at <em>path</em> or <em>path</em> is closed to clients (#2602).</p>
               </div>
             </td>
           </tr>
@@ -5592,6 +5605,17 @@ a <code>search</code> result unchanged for guaranteed match. <code>None</code>
               <div class="doc-md-description">
                 <p>If the file exists but cannot be read or
 parsed (#1608).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="DocumentNotFoundError (markdown_vault_mcp.exceptions.DocumentNotFoundError)" href="../exceptions/#markdown_vault_mcp.exceptions.DocumentNotFoundError">DocumentNotFoundError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <em>section</em> is given and there is no such
+note, or <em>path</em> is closed to clients.</p>
               </div>
             </td>
           </tr>
@@ -6091,7 +6115,7 @@ need a label rather than the document body (e.g. graph node rendering).</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>document is not indexed.</p>
+                <p>document is not indexed or is closed to clients (#2602).</p>
               </div>
             </td>
           </tr>
@@ -6555,7 +6579,9 @@ first (bucket 3).</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Note path with no document.</p>
+                <p>Note path with no document, or a dot note
+path (#2602). A dot folder gets the empty outline a missing
+folder gets.</p>
               </div>
             </td>
           </tr>
@@ -7304,7 +7330,21 @@ in the result.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>echoed back.</p>
+                <p>echoed back. A closed path (#2602) is never listed in</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(sha, short_sha, timestamp, author, message, paths_changed)
+
+  
+      dataclass
+   (markdown_vault_mcp.types.HistoryEntry)" href="../types/#markdown_vault_mcp.types.HistoryEntry">HistoryEntry</a>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>paths_changed</code>, and a dot <em>path</em> argument has no history.</p>
               </div>
             </td>
           </tr>
@@ -8048,7 +8088,11 @@ replacement across many notes.</p>
 <p>Every path argument is admitted through the vault's <code>PathPolicy</code>
 first (#2605): one with a <code>..</code> segment raises
 :exc:<code>InvalidRequestError</code>, and the canonical spelling the policy returns
-is the path used from then on. A client change to an <code>index.md</code> the
+is the path used from then on. A path the server does not serve
+(#2602), by default a dot path, is refused the same way.
+:meth:<code>move_folder</code> carries along unchanged the files in a folder that
+the server does not serve, and refuses a move that would land a file in
+a closed path through a link. A client change to an <code>index.md</code> the
 server generates is then refused (#1419, :meth:<code>refuse_generated_listing</code>);
 the <code>okf_*</code> migration methods and the server's own upkeep write through
 the document manager and are not.</p>
@@ -9245,9 +9289,9 @@ already exists while no <em>if_match</em> is supplied.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If <em>path</em> has a <code>..</code> segment, escapes the
-source directory or names an <code>index.md</code> the server
-generates (#1419).</p>
+                <p>If <em>path</em> has a <code>..</code> segment, is closed to
+clients, escapes the source directory or names an
+<code>index.md</code> the server generates (#1419).</p>
               </div>
             </td>
           </tr>
@@ -9512,9 +9556,9 @@ not match.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If <em>path</em> has a <code>..</code> segment, escapes the
-source directory or names an <code>index.md</code> the server
-generates (#1419).</p>
+                <p>If <em>path</em> has a <code>..</code> segment, is closed to
+clients, escapes the source directory or names an
+<code>index.md</code> the server generates (#1419).</p>
               </div>
             </td>
           </tr>
@@ -9738,8 +9782,8 @@ not match.</p>
             <td>
               <div class="doc-md-description">
                 <p>If <em>content</em> is empty, or <em>path</em> has a <code>..</code>
-segment, escapes the source directory or names an
-<code>index.md</code> the server generates (#1419).</p>
+segment, is closed to clients, escapes the source directory
+or names an <code>index.md</code> the server generates (#1419).</p>
               </div>
             </td>
           </tr>
@@ -9910,8 +9954,9 @@ not match.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If <em>path</em> names an <code>index.md</code> the server
-generates (#1419).</p>
+                <p>If <em>path</em> has a <code>..</code> segment, is closed to
+clients, escapes the source directory or names an
+<code>index.md</code> the server generates (#1419).</p>
               </div>
             </td>
           </tr>
@@ -10138,8 +10183,8 @@ not match, and <em>tolerate_link_rewrites</em> does not accept it.</p>
             <td>
               <div class="doc-md-description">
                 <p>If <em>old_path</em> or <em>new_path</em> has a <code>..</code>
-segment, escapes the source directory or names an
-<code>index.md</code> the server generates (#1419).</p>
+segment, is closed to clients, escapes the source directory
+or names an <code>index.md</code> the server generates (#1419).</p>
               </div>
             </td>
           </tr>
@@ -10299,10 +10344,11 @@ or empty.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If either path has a <code>..</code> segment or
-escapes the vault, the two paths are nested, or a moved
-<code>index.md</code> the server does not generate would land on one
-it does (#1419).</p>
+                <p>If either path has a <code>..</code> segment, is
+closed to clients or escapes the vault, the two paths are
+nested, a moved file would land in a closed path through a
+link, or a moved <code>index.md</code> the server does not generate
+would land on one it does (#1419).</p>
               </div>
             </td>
           </tr>
@@ -10428,9 +10474,10 @@ already exists while no <em>if_match</em> is supplied.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If the path has a <code>..</code> segment, escapes the
-source directory, has an extension not in the allowlist or
-resolves to an <code>index.md</code> the server generates (#1419).</p>
+                <p>If the path has a <code>..</code> segment, is closed
+to clients, escapes the source directory, has an extension not
+in the allowlist or resolves to an <code>index.md</code> the server
+generates (#1419).</p>
               </div>
             </td>
           </tr>

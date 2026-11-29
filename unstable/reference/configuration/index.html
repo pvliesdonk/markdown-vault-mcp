@@ -4124,6 +4124,12 @@ explains how <code>READ_ONLY</code> and <code>WRITE_PROTECT_EXISTING</code> comb
 <td>Refuse a write that would overwrite an existing file when no if_match etag is supplied. Deliberate replacement still works: read the file first, then pass if_match. Unaffected: edit, append, delete, rename. Set to false to allow blind overwrites.</td>
 </tr>
 <tr>
+<td><code>MARKDOWN_VAULT_MCP_NO_ACCESS</code></td>
+<td>(none)</td>
+<td>No</td>
+<td>Comma-separated glob patterns, matched like INDEX_EXCLUDE, of paths the server does not serve to clients, the index or the watcher. Unset closes every dot path. Setting it replaces that list (.obsidian/<strong>,.trash/</strong>,private/** serves .claude/). Patterns match in any letter case. .git is always closed.</td>
+</tr>
+<tr>
 <td><code>MARKDOWN_VAULT_MCP_REPORT_UNRESOLVED_LINKS</code></td>
 <td><code>false</code></td>
 <td>No</td>

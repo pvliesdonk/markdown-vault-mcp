@@ -77,7 +77,11 @@ Over stdio there is no network listener and no authentication. The MCP client st
 
 An authenticated caller has every tool the instance exposes. Each tool runs with the server's own privileges: its filesystem and network access, and any credential in its configuration. `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` and `MARKDOWN_VAULT_MCP_TOOLS_DENY` trim that set for an instance; see [Configuration](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/configuration/index.md).
 
-Every tool works inside the vault directory the server serves, and a path that resolves outside it is refused. A path with a `..` segment is refused too, even one that stays inside the vault, because a symbolic link in the path can send `..` somewhere other than its spelling suggests; tools take the plain vault-relative path. A `.` segment or a repeated slash is dropped, so `./notes//a.md` names the note `notes/a.md`. Read tools such as `search`, `read` and `get_history` only read the vault. Write tools (`write`, `edit`, `append`, `replace_text`, `delete`, `rename`, `move_folder`, `fetch` and the OKF write tools) change files in it. `MARKDOWN_VAULT_MCP_READ_ONLY=true` hides every write tool. `reindex` and `build_embeddings` stay available in that mode, since they rebuild the index and leave notes untouched.
+Every tool works inside the vault directory the server serves, and a path that resolves outside it is refused. A path with a `..` segment is refused too, even one that stays inside the vault, because a symbolic link in the path can send `..` somewhere other than its spelling suggests; tools take the plain vault-relative path. A `.` segment or a repeated slash is dropped, so `./notes//a.md` names the note `notes/a.md`.
+
+No tool reaches a path the server does not serve. By default that is every dot path, meaning any path with a segment that begins with `.`: `.git/`, `.obsidian/` and `.conventions.md` are all dot paths. `MARKDOWN_VAULT_MCP_NO_ACCESS` replaces that list with the operator's own patterns: `.obsidian/**,.trash/**` serves every other dot folder, such as `.claude/`. `.git` is never served, whatever the list says. A symbolic link that leads into a path the server does not serve is not served either. A read tool answers for such a path as for a path that does not exist, whether or not a file is there, and a write tool, `move_folder` included, refuses it. `get_history` leaves such paths out of a commit's changed paths, though the commit and its message still show. Search, listings, the link graph and the embeddings never hold such a path either, because the index leaves them all out, and the file watcher does not watch them. `move_folder` moves a folder as a whole, the files in it that are not served included, unchanged, and refuses a move whose files would land in a folder the server does not serve by way of a link. Obsidian's plugin code and plugin settings (API keys included) stay out of a client's reach. The server's own work still reads two kinds of vault metadata stored in dot paths: `get_conventions` serves `.conventions.md`, and git keeps working in `.git/`.
+
+Read tools such as `search`, `read` and `get_history` only read the vault. Write tools (`write`, `edit`, `append`, `replace_text`, `delete`, `rename`, `move_folder`, `fetch` and the OKF write tools) change files in it. `MARKDOWN_VAULT_MCP_READ_ONLY=true` hides every write tool. `reindex` and `build_embeddings` stay available in that mode, since they rebuild the index and leave notes untouched.
 
 Some tools send data beyond the vault:
 
@@ -3433,7 +3437,7 @@ okf_version: "0.3"
 
 This declaration travels with the vault, so the same bundle behaves the same way here and in other OKF tools. The server reads every bundle by the rules of OKF 0.3, whatever version it declares, so a bundle that still declares `0.2` is read as 0.3. For a version it does not know, such as a later release, the server logs an `okf_unknown_version` warning and reads the bundle anyway. The `MARKDOWN_VAULT_MCP_OKF_MODE` environment variable controls how the server responds to it:
 
-Files and folders whose names start with `.`, such as `.drafts/` or `.notes.md`, are not part of the bundle, as OKF 0.3 says. They remain vault files that search can find. The server never treats them as bundle content, though: their results carry no `okf` annotation and match no OKF filter, and the `stats` tool leaves them out of its `okf` counts. `okf_validate` and the export pass over them. Generated `index.md` listings never link or create them, and the write layer neither stamps them nor keeps a `log.md` or `index.md` for them. To keep a file out of a bundle, give it, or a folder that contains it, a name starting with `.`.
+Files and folders whose names start with `.`, such as `.drafts/` or `.notes.md`, are not part of the bundle, as OKF 0.3 says. By default the server does not serve them at all; an operator who serves some of them through `MARKDOWN_VAULT_MCP_NO_ACCESS`, such as `.claude/`, makes them vault files that search can find. The server never treats them as bundle content, though: their results carry no `okf` annotation and match no OKF filter, and the `stats` tool leaves them out of its `okf` counts. `okf_validate` and the export pass over them. Generated `index.md` listings never link or create them, and the write layer neither stamps them nor keeps a `log.md` or `index.md` for them. To keep a file out of a bundle, give it, or a folder that contains it, a name starting with `.`.
 
 | Value            | Behaviour                                                                                                                                      |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -3547,7 +3551,7 @@ Adoption is incremental. A note is either conformant or not, and the server tole
 
 Run the `okf_validate` tool to see where the vault stands. It reports conformance as a degree rather than a pass or fail. The report gives the count of concepts (notes with a non-empty `type`) out of the total, alongside a per-rule breakdown with example paths (frontmatter that does not parse, unknown `status` values, and the like). A note without a `type` is not a concept: it does not count against conformance, and the report lists it under `missing_type` so you can decide whether it should become one. The audit reads from disk, so it works before you declare anything. Use it to decide whether to start.
 
-The audit covers the whole bundle, including files your exclude patterns keep out of search and document listings. Exclude patterns decide what the server retrieves, not what the bundle contains, because another OKF consumer never sees them. To keep a file out of the bundle, and so out of the audit, move it outside the bundle root or give it, or a folder that contains it, a name starting with `.` (see [How the server recognises a bundle](#how-the-server-recognises-a-bundle)). This includes a conventions file whose name has no leading dot, such as the older `_conventions.md` or a custom name: the audit reads it like any other file. The default `.conventions.md` stays out.
+The audit covers the whole bundle, including files your exclude patterns keep out of search and document listings. Exclude patterns decide what the server retrieves, not what the bundle contains, because another OKF consumer never sees them. To keep a file out of the bundle, and so out of the audit, move it outside the bundle root or give it, or a folder that contains it, a name starting with `.` (see [How the server recognises a bundle](#how-the-server-recognises-a-bundle)). This includes a conventions file whose name has no leading dot, such as the older `_conventions.md` or a custom name: the audit reads it like any other file. The default `.conventions.md` stays out. The audit, the generated listings and the export also see only what the server serves: a file `MARKDOWN_VAULT_MCP_NO_ACCESS` keeps from everything does not exist for OKF either, and a link to it is a broken link ([security model](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/security-model/index.md)).
 
 The evidence findings report missing expiry, malformed expiry, review, source or `generated` records, and unavailable assessments. An assessment is unavailable when a discovered concept cannot be read or parsed, or exceeds the read cap. Missing expiry is informational; malformed fields are format observations, not failures of a team's editorial policy. These findings leave the existing conformance ratio unchanged. The report covers discovered paths regardless of retrieval exclusions and does not certify complete traversal or current-review applicability.
 
@@ -3697,7 +3701,7 @@ When you want a copy to share or hand to other OKF tooling, download one through
 - `create_download_link` with `ref="okf-bundle"` returns a one-time URL for a zip of the whole vault.
 - `create_download_link` with `ref="okf-bundle:guides"` scopes the zip to a folder subtree.
 
-The export reads from the live vault and never changes it. Wikilinks become the root-absolute markdown links OKF recommends. Convention files, the template folder and every path that is not part of the bundle (a file or folder whose name starts with `.`, which includes the default `.conventions.md`) are left out, while the reserved `index.md` and `log.md` stay in. Selecting a dot folder, such as `ref="okf-bundle:.drafts"`, downloads an empty zip. Non-conformant notes appear as they are.
+The export reads from the live vault and never changes it. Wikilinks become the root-absolute markdown links OKF recommends. Convention files, the template folder and every path that is not part of the bundle (a file or folder whose name starts with `.`, which includes the default `.conventions.md`) are left out, while the reserved `index.md` and `log.md` stay in. Selecting a dot folder, such as `ref="okf-bundle:.drafts"`, is refused as a folder that does not exist, because by default the server does not serve dot paths to clients ([security model](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/security-model/index.md)). Non-conformant notes appear as they are.
 
 It is best-effort packaging rather than a certified publication, in three specific ways. It packages what the **index** currently holds. A note the index left out, whether excluded by pattern, missing a configured required field, or carrying frontmatter that does not parse, is absent from the archive without being reported. It reads the vault as it goes rather than from a point-in-time snapshot, so a write that lands mid-export can leave the archive internally inconsistent; quiesce writes if that matters. And nothing validates the result: the archive carries no conformance report, and building one does not run `okf_validate`. Run `okf_validate` yourself before you publish, and read `get_index_status.skipped_files` to see what the index is leaving out.
 
@@ -3872,7 +3876,7 @@ Do not embed dates in filenames. PARA uses the `deadline` and `created` frontmat
 
 ### Folder conventions
 
-PARA's biggest friction with LLM clients is that not every folder wants the same authoring behavior: a Resource note about a regulation should stay self-contained and timeless, while the LLM's instinct is to weave in your current projects ("this relates to yesterday's slide deck…"). Per-folder [convention files](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#get_conventions) fix this: drop a `.conventions.md` into a folder and the server surfaces it to the client at write time (in the results of `write`, `edit`, `append` and `fetch`, and through the `get_conventions` tool). The files are excluded from search results but stay readable. The leading dot also keeps them out of an [OKF](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/use/okf/index.md) bundle.
+PARA's biggest friction with LLM clients is that not every folder wants the same authoring behavior: a Resource note about a regulation should stay self-contained and timeless, while the LLM's instinct is to weave in your current projects ("this relates to yesterday's slide deck…"). Per-folder [convention files](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#get_conventions) fix this: drop a `.conventions.md` into a folder and the server surfaces it to the client at write time (in the results of `write`, `edit`, `append` and `fetch`, and through the `get_conventions` tool). The files are excluded from search results. The leading dot makes each one a dot path, which no client tool reads or changes by path: the server reads it for `get_conventions` and the write results, and you edit it outside the server ([security model](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/security-model/index.md)). `move_folder` still moves a folder that holds one, and the file goes with it unchanged. The leading dot also keeps the files out of an [OKF](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/use/okf/index.md) bundle.
 
 Earlier releases named the file `_conventions.md`. A folder without a `.conventions.md` still uses its `_conventions.md`, and the server logs `conventions_legacy_filename_deprecated` once for that folder. This fallback is deprecated and goes in a later major release: rename each `_conventions.md` to `.conventions.md`. A folder holding both uses only `.conventions.md`. If you set `MARKDOWN_VAULT_MCP_CONVENTIONS_FILE` to a name of your own, the server reads only that name.
 
@@ -5450,12 +5454,13 @@ An unset description adds nothing. Restart the server and reconnect after changi
 
 The tables from here on list every domain variable with its default and description, one table per group. The first holds the settings that belong to no group, starting with the vault path. [Write safety](#write-safety) explains how `READ_ONLY` and `WRITE_PROTECT_EXISTING` combine.
 
-| Variable                                     | Default       | Required | Description                                                                                                                                                                                                                                                                         |
-| -------------------------------------------- | ------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MARKDOWN_VAULT_MCP_SOURCE_DIR`              | `/data/vault` | No       | Path to the markdown vault directory. When it does not exist, or the server cannot access it, the server starts but every tool fails with a message saying which until it is fixed (managed git mode clones into it). Symbolic links inside the vault are followed on Python 3.13+. |
-| `MARKDOWN_VAULT_MCP_READ_ONLY`               | `false`       | No       | Set to true to hide the write tools (write, edit, append, replace_text, delete, rename, move_folder, fetch, git_sync, the okf\_\* tools, create_upload_link) and serve a search-only vault.                                                                                         |
-| `MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING`  | `true`        | No       | Refuse a write that would overwrite an existing file when no if_match etag is supplied. Deliberate replacement still works: read the file first, then pass if_match. Unaffected: edit, append, delete, rename. Set to false to allow blind overwrites.                              |
-| `MARKDOWN_VAULT_MCP_REPORT_UNRESOLVED_LINKS` | `false`       | No       | Set to true to have write, edit and append list, under unresolved_links, the target of each link the call added that get_broken_links reports. Links the note already held are left out. Off by default, leaving those responses unchanged.                                         |
+| Variable                                     | Default       | Required | Description                                                                                                                                                                                                                                                                                                     |
+| -------------------------------------------- | ------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MARKDOWN_VAULT_MCP_SOURCE_DIR`              | `/data/vault` | No       | Path to the markdown vault directory. When it does not exist, or the server cannot access it, the server starts but every tool fails with a message saying which until it is fixed (managed git mode clones into it). Symbolic links inside the vault are followed on Python 3.13+.                             |
+| `MARKDOWN_VAULT_MCP_READ_ONLY`               | `false`       | No       | Set to true to hide the write tools (write, edit, append, replace_text, delete, rename, move_folder, fetch, git_sync, the okf\_\* tools, create_upload_link) and serve a search-only vault.                                                                                                                     |
+| `MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING`  | `true`        | No       | Refuse a write that would overwrite an existing file when no if_match etag is supplied. Deliberate replacement still works: read the file first, then pass if_match. Unaffected: edit, append, delete, rename. Set to false to allow blind overwrites.                                                          |
+| `MARKDOWN_VAULT_MCP_NO_ACCESS`               | (none)        | No       | Comma-separated glob patterns, matched like INDEX_EXCLUDE, of paths the server does not serve to clients, the index or the watcher. Unset closes every dot path. Setting it replaces that list (.obsidian/**,.trash/**,private/\*\* serves .claude/). Patterns match in any letter case. .git is always closed. |
+| `MARKDOWN_VAULT_MCP_REPORT_UNRESOLVED_LINKS` | `false`       | No       | Set to true to have write, edit and append list, under unresolved_links, the target of each link the call added that get_broken_links reports. Links the note already held are left out. Off by default, leaving those responses unchanged.                                                                     |
 
 ### Embeddings
 
@@ -8519,7 +8524,7 @@ Link conversion, index generation, rename with `update_links=True`, and folder m
 
 ## API Reference
 
-## `VaultSettings(index_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_bytes=1 << 20, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, read_only=True, write_protect_existing=False, report_unresolved_links=False, state_path=None, indexed_frontmatter_fields=None, required_frontmatter=None, git_pull_interval_s=0, exclude_patterns=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, default_search_mode='auto', max_chunk_words=400, max_chunk_chars=None, max_chunk_chars_override=None, chunk_overlap_words=0, summarize_max_notes=50, summarize_max_input_chars=200000, title_field='title', searchable_frontmatter_fields=None, embed_context=False, embed_input=None, embedding_batch_size=4, folder_weights=None, fts_weights=None, conventions_file=DEFAULT_CONVENTIONS_FILE, okf_mode='auto', okf_write=False, okf_maintain_index=False, okf_maintain_log=False, okf_generated_indexes=None, okf_verify='elicit', owns_index_files=True)`
+## `VaultSettings(index_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_bytes=1 << 20, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, read_only=True, write_protect_existing=False, report_unresolved_links=False, state_path=None, indexed_frontmatter_fields=None, required_frontmatter=None, git_pull_interval_s=0, exclude_patterns=None, no_access_patterns=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, default_search_mode='auto', max_chunk_words=400, max_chunk_chars=None, max_chunk_chars_override=None, chunk_overlap_words=0, summarize_max_notes=50, summarize_max_input_chars=200000, title_field='title', searchable_frontmatter_fields=None, embed_context=False, embed_input=None, embedding_batch_size=4, folder_weights=None, fts_weights=None, conventions_file=DEFAULT_CONVENTIONS_FILE, okf_mode='auto', okf_write=False, okf_maintain_index=False, okf_maintain_log=False, okf_generated_indexes=None, okf_verify='elicit', owns_index_files=True)`
 
 Config-derived construction settings for a :class:`~markdown_vault_mcp.vault.Vault`.
 
@@ -8547,6 +8552,7 @@ Attributes:
 | `required_frontmatter`                   | \`Sequence[str]    | None\`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `git_pull_interval_s`                    | `int`              | Interval in seconds for periodic pulls. 0 disables the pull loop.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `exclude_patterns`                       | \`Sequence[str]    | None\`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `no_access_patterns`                     | \`Sequence[str]    | None\`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `attachment_extensions`                  | \`Sequence[str]    | None\`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `max_attachment_size_mb`                 | `float`            | Attachment context-size cap in megabytes, enforced by the read / write / fetch MCP tools (not by the vault library). 0 disables the limit (default 1.0).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `max_note_read_bytes`                    | `int`              | Maximum bytes returned by full-document reads. 0 disables the limit (default 262144, i.e. 256 KB).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -8740,7 +8746,7 @@ OKF detection probe (disk-read, index-independent).
 
 The effective exclusion patterns, including derived ones.
 
-Contains the configured patterns plus the conventions-file patterns derived in `__init__` — the list the scanner, reconcile, and incremental index paths actually enforce.
+Contains the configured patterns plus the conventions-file patterns derived in `__init__`. The scanner, reconcile and incremental index paths enforce these and also leave out every path the server does not serve (#2602), which this list does not repeat.
 
 ### `source_dir`
 
@@ -8923,6 +8929,8 @@ The read / write / graph / index operations live on four cohesive facets, reache
 
 Every path a facet method takes is vault-relative. A path with a `..` segment raises `InvalidRequestError`, even one that stays inside the vault; pass the plain path instead. A `.` segment or a repeated slash is dropped, so `./Journal//note.md` names `Journal/note.md`, and results carry that spelling.
 
+A path the vault does not serve is closed to the facets: by default every dot path, one with a segment starting with `.` (`.obsidian/workspace.md`, `.conventions.md`), always `.git`, and a symbolic link into one of them. `VaultSettings(no_access_patterns=[...])` replaces the default list; `.git` is added whatever it holds. A read method answers for a closed path as for a missing one: `None` from `read` and `get_metadata`, an empty history or diff, and `DocumentNotFoundError` elsewhere. A write method raises `InvalidRequestError`. A migration script that needs a closed path opens the file itself.
+
 ```
 from pathlib import Path
 from markdown_vault_mcp.vault import Vault, VaultSettings
@@ -8975,7 +8983,7 @@ Invalid indexed fields raise `InvalidRequestError`. Existing ranked search conti
 
 Read-only queries over the shared managers.
 
-Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on.
+Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on. A path the server does not serve (#2602), by default a dot path, gets the answer a missing path of its kind gets: `None` from :meth:`read` and :meth:`get_metadata`, an empty history, diff or folder outline, and :exc:`DocumentNotFoundError` everywhere else.
 
 Hold the managers the read methods delegate to.
 
@@ -9128,6 +9136,7 @@ Raises:
 | Type                      | Description                                                                                |
 | ------------------------- | ------------------------------------------------------------------------------------------ |
 | `DocumentUnreadableError` | If the file exists but cannot be read or parsed (#1608).                                   |
+| `DocumentNotFoundError`   | If section is given and there is no such note, or path is closed to clients.               |
 | `InvalidRequestError`     | If path holds a NUL byte (#1636) or a .. segment, or section is empty or names no heading. |
 
 ### `find_citing_notes(resource)`
@@ -9301,11 +9310,11 @@ Returns:
 
 Raises:
 
-| Type                    | Description                                          |
-| ----------------------- | ---------------------------------------------------- |
-| `IndexUnavailableError` | If :meth:IndexFacet.build_index has not been called. |
-| `DocumentNotFoundError` | Note path with no document.                          |
-| `InvalidRequestError`   | Invalid folder path or argument.                     |
+| Type                    | Description                                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `IndexUnavailableError` | If :meth:IndexFacet.build_index has not been called.                                                               |
+| `DocumentNotFoundError` | Note path with no document, or a dot note path (#2602). A dot folder gets the empty outline a missing folder gets. |
+| `InvalidRequestError`   | Invalid folder path or argument.                                                                                   |
 
 ### `get_recent(*, limit=20, folder=None)`
 
@@ -9412,7 +9421,8 @@ Returns:
 | `list[HistoryEntry]` | the commit touched); it is always empty for single-note queries, |
 | `list[HistoryEntry]` | since the path is already determined by the query arguments —    |
 | `list[HistoryEntry]` | callers know which file the commit touched without needing it    |
-| `list[HistoryEntry]` | echoed back.                                                     |
+| `list[HistoryEntry]` | echoed back. A closed path (#2602) is never listed in            |
+| `list[HistoryEntry]` | paths_changed, and a dot path argument has no history.           |
 
 Raises:
 
@@ -9549,7 +9559,7 @@ Create, edit, append, delete, rename, and attachment writes, and one text replac
 
 Document-mutation operations, backed by :class:`DocumentManager`.
 
-Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on. A client change to an `index.md` the server generates is then refused (#1419, :meth:`refuse_generated_listing`); the `okf_*` migration methods and the server's own upkeep write through the document manager and are not.
+Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on. A path the server does not serve (#2602), by default a dot path, is refused the same way. :meth:`move_folder` carries along unchanged the files in a folder that the server does not serve, and refuses a move that would land a file in a closed path through a link. A client change to an `index.md` the server generates is then refused (#1419, :meth:`refuse_generated_listing`); the `okf_*` migration methods and the server's own upkeep write through the document manager and are not.
 
 Hold the managers the write operations delegate to.
 
@@ -9748,14 +9758,14 @@ Returns:
 
 Raises:
 
-| Type                          | Description                                                                                                                   |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                                      |
-| `ReadOnlyError`               | If the vault is read-only.                                                                                                    |
-| `ConcurrentModificationError` | If if_match is provided and does not match the current file hash, or if_match is supplied for a file that does not yet exist. |
-| `DocumentExistsError`         | If write protection is enabled and path already exists while no if_match is supplied.                                         |
-| `InvalidRequestError`         | If path has a .. segment, escapes the source directory or names an index.md the server generates (#1419).                     |
-| `MissingRequiredFieldsError`  | If the note would be created without a required frontmatter field, or lose one it has (#1606).                                |
+| Type                          | Description                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                                        |
+| `ReadOnlyError`               | If the vault is read-only.                                                                                                      |
+| `ConcurrentModificationError` | If if_match is provided and does not match the current file hash, or if_match is supplied for a file that does not yet exist.   |
+| `DocumentExistsError`         | If write protection is enabled and path already exists while no if_match is supplied.                                           |
+| `InvalidRequestError`         | If path has a .. segment, is closed to clients, escapes the source directory or names an index.md the server generates (#1419). |
+| `MissingRequiredFieldsError`  | If the note would be created without a required frontmatter field, or lose one it has (#1606).                                  |
 
 ### `edit(path, old_text=None, new_text='', if_match=None, line_start=None, line_end=None, *, report_unresolved_links=False)`
 
@@ -9783,15 +9793,15 @@ Returns:
 
 Raises:
 
-| Type                          | Description                                                                                               |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                  |
-| `EditConflictError`           | If old_text is not found or appears more than once.                                                       |
-| `ReadOnlyError`               | If the vault is read-only.                                                                                |
-| `ConcurrentModificationError` | If if_match is provided and does not match.                                                               |
-| `DocumentNotFoundError`       | If the file does not exist.                                                                               |
-| `InvalidRequestError`         | If path has a .. segment, escapes the source directory or names an index.md the server generates (#1419). |
-| `MissingRequiredFieldsError`  | If the edit would remove a required frontmatter field the note has (#1606).                               |
+| Type                          | Description                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                                        |
+| `EditConflictError`           | If old_text is not found or appears more than once.                                                                             |
+| `ReadOnlyError`               | If the vault is read-only.                                                                                                      |
+| `ConcurrentModificationError` | If if_match is provided and does not match.                                                                                     |
+| `DocumentNotFoundError`       | If the file does not exist.                                                                                                     |
+| `InvalidRequestError`         | If path has a .. segment, is closed to clients, escapes the source directory or names an index.md the server generates (#1419). |
+| `MissingRequiredFieldsError`  | If the edit would remove a required frontmatter field the note has (#1606).                                                     |
 
 ### `append(path, content, if_match=None, *, create_if_missing=False, report_unresolved_links=False)`
 
@@ -9817,14 +9827,14 @@ Returns:
 
 Raises:
 
-| Type                          | Description                                                                                                                    |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                                       |
-| `ReadOnlyError`               | If the vault is read-only.                                                                                                     |
-| `DocumentNotFoundError`       | If the file does not exist and create_if_missing is False.                                                                     |
-| `ConcurrentModificationError` | If if_match is provided and does not match.                                                                                    |
-| `InvalidRequestError`         | If content is empty, or path has a .. segment, escapes the source directory or names an index.md the server generates (#1419). |
-| `MissingRequiredFieldsError`  | If create_if_missing would create a note without a required frontmatter field (#1606).                                         |
+| Type                          | Description                                                                                                                                          |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                                                             |
+| `ReadOnlyError`               | If the vault is read-only.                                                                                                                           |
+| `DocumentNotFoundError`       | If the file does not exist and create_if_missing is False.                                                                                           |
+| `ConcurrentModificationError` | If if_match is provided and does not match.                                                                                                          |
+| `InvalidRequestError`         | If content is empty, or path has a .. segment, is closed to clients, escapes the source directory or names an index.md the server generates (#1419). |
+| `MissingRequiredFieldsError`  | If create_if_missing would create a note without a required frontmatter field (#1606).                                                               |
 
 ### `delete(path, if_match=None)`
 
@@ -9847,13 +9857,13 @@ Returns:
 
 Raises:
 
-| Type                          | Description                                                              |
-| ----------------------------- | ------------------------------------------------------------------------ |
-| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949). |
-| `ReadOnlyError`               | If the vault is read-only.                                               |
-| `ConcurrentModificationError` | If if_match is provided and does not match.                              |
-| `DocumentNotFoundError`       | If path does not exist.                                                  |
-| `InvalidRequestError`         | If path names an index.md the server generates (#1419).                  |
+| Type                          | Description                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                                        |
+| `ReadOnlyError`               | If the vault is read-only.                                                                                                      |
+| `ConcurrentModificationError` | If if_match is provided and does not match.                                                                                     |
+| `DocumentNotFoundError`       | If path does not exist.                                                                                                         |
+| `InvalidRequestError`         | If path has a .. segment, is closed to clients, escapes the source directory or names an index.md the server generates (#1419). |
 
 ### `rename(old_path, new_path, if_match=None, *, update_links=False, tolerate_link_rewrites=False)`
 
@@ -9879,14 +9889,14 @@ Returns:
 
 Raises:
 
-| Type                          | Description                                                                                                               |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `SubmodulePathError`          | If either path lies inside a git submodule or nested repository (#1564, #1949).                                           |
-| `ReadOnlyError`               | If the vault is read-only.                                                                                                |
-| `ConcurrentModificationError` | If if_match is provided and does not match, and tolerate_link_rewrites does not accept it.                                |
-| `DocumentNotFoundError`       | If old_path does not exist.                                                                                               |
-| `DocumentExistsError`         | If new_path already exists.                                                                                               |
-| `InvalidRequestError`         | If old_path or new_path has a .. segment, escapes the source directory or names an index.md the server generates (#1419). |
+| Type                          | Description                                                                                                                                     |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SubmodulePathError`          | If either path lies inside a git submodule or nested repository (#1564, #1949).                                                                 |
+| `ReadOnlyError`               | If the vault is read-only.                                                                                                                      |
+| `ConcurrentModificationError` | If if_match is provided and does not match, and tolerate_link_rewrites does not accept it.                                                      |
+| `DocumentNotFoundError`       | If old_path does not exist.                                                                                                                     |
+| `DocumentExistsError`         | If new_path already exists.                                                                                                                     |
+| `InvalidRequestError`         | If old_path or new_path has a .. segment, is closed to clients, escapes the source directory or names an index.md the server generates (#1419). |
 
 ### `move_folder(old_dir, new_dir)`
 
@@ -9917,7 +9927,7 @@ Raises:
 | `ReadOnlyError`         | If the vault is read-only.                                                                                                                                                                                                                          |
 | `DocumentNotFoundError` | If old_dir is missing, not a directory, or empty.                                                                                                                                                                                                   |
 | `DocumentExistsError`   | If any destination file already exists.                                                                                                                                                                                                             |
-| `InvalidRequestError`   | If either path has a .. segment or escapes the vault, the two paths are nested, or a moved index.md the server does not generate would land on one it does (#1419).                                                                                 |
+| `InvalidRequestError`   | If either path has a .. segment, is closed to clients or escapes the vault, the two paths are nested, a moved file would land in a closed path through a link, or a moved index.md the server does not generate would land on one it does (#1419).  |
 | `OSError`               | If the OS raises during the move phase (e.g. a permission error or full disk). The collision gate prevents pre-existing destination clashes, but a mid-move OS error leaves the subtree partially moved with the index unchanged; reindex recovers. |
 
 ### `write_attachment(path, content, if_match=None)`
@@ -9934,13 +9944,13 @@ Returns:
 
 Raises:
 
-| Type                          | Description                                                                                                                                                |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                                                                   |
-| `ReadOnlyError`               | If the vault is read-only.                                                                                                                                 |
-| `ConcurrentModificationError` | If if_match is provided and does not match the current file hash, or if_match is supplied for a file that does not yet exist.                              |
-| `DocumentExistsError`         | If write protection is enabled and path already exists while no if_match is supplied.                                                                      |
-| `InvalidRequestError`         | If the path has a .. segment, escapes the source directory, has an extension not in the allowlist or resolves to an index.md the server generates (#1419). |
+| Type                          | Description                                                                                                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                                                                                         |
+| `ReadOnlyError`               | If the vault is read-only.                                                                                                                                                       |
+| `ConcurrentModificationError` | If if_match is provided and does not match the current file hash, or if_match is supplied for a file that does not yet exist.                                                    |
+| `DocumentExistsError`         | If write protection is enabled and path already exists while no if_match is supplied.                                                                                            |
+| `InvalidRequestError`         | If the path has a .. segment, is closed to clients, escapes the source directory, has an extension not in the allowlist or resolves to an index.md the server generates (#1419). |
 
 ### Replacing text across notes
 
@@ -11629,7 +11639,7 @@ Keep collaborator overrides on the corresponding `Vault` keyword arguments.
 
 ## API Reference
 
-## `ProjectConfig(server=ServerConfig(), server_name=_default_server_name(), source_dir=DEFAULT_SOURCE_DIR, read_only=False, write_protect_existing=True, report_unresolved_links=False, disable_apps_ui=False, index_path=None, state_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_mb=1, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, indexed_fields=None, required_fields=None, index_exclude=None, exclude=None, title_field='title', searchable_fields=None, templates_folder='_templates', prompts_folder=None, conventions_file='.conventions.md', okf_mode='auto', okf_write=False, okf_maintain_index=False, okf_maintain_log=False, okf_generated_indexes=None, okf_verify='elicit', service_subjects=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, default_search_mode='auto', chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, max_chunk_words=400, max_chunk_chars=None, chunk_overlap_words=40, folder_weights=None, fts_weights=None, embedding_provider=None, ollama_host='http://localhost:11434', openai_api_key=None, voyage_api_key=None, voyage_model='voyage-4', ollama_model='nomic-embed-text', ollama_cpu_only=False, openai_base_url='https://api.openai.com/v1', openai_embedding_model='text-embedding-3-small', fastembed_model='BAAI/bge-small-en-v1.5', fastembed_cache_dir=None, embed_input=None, embed_context=None, embed_timeout_s=30.0, embedding_batch_size=4, git_repo_url=None, git_token=None, git_username='x-access-token', git_pull_interval_s=600, git_push_delay_s=30.0, git_commit_name='markdown-vault-mcp', git_commit_email='noreply@markdown-vault-mcp', git_commit_name_claim=None, git_commit_email_claim=None, git_lfs=True, file_watcher=True, file_watcher_debounce_s=2.0, file_watcher_root_floor=True, boot_reindex=True, github_webhook_secret=None, gitlab_webhook_signing_token=None, gitlab_webhook_secret_token=None, summarize_provider=None, summarize_openai_api_key=None, summarize_openai_base_url=None, summarize_openai_model='gpt-5-mini', summarize_max_tokens=8192, summarize_max_notes=50, summarize_max_input_chars=200000, summarize_timeout=120.0, transfer=TransferConfig(), jobs=JobsConfig())`
+## `ProjectConfig(server=ServerConfig(), server_name=_default_server_name(), source_dir=DEFAULT_SOURCE_DIR, read_only=False, write_protect_existing=True, no_access=None, report_unresolved_links=False, disable_apps_ui=False, index_path=None, state_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_mb=1, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, indexed_fields=None, required_fields=None, index_exclude=None, exclude=None, title_field='title', searchable_fields=None, templates_folder='_templates', prompts_folder=None, conventions_file='.conventions.md', okf_mode='auto', okf_write=False, okf_maintain_index=False, okf_maintain_log=False, okf_generated_indexes=None, okf_verify='elicit', service_subjects=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, default_search_mode='auto', chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, max_chunk_words=400, max_chunk_chars=None, chunk_overlap_words=40, folder_weights=None, fts_weights=None, embedding_provider=None, ollama_host='http://localhost:11434', openai_api_key=None, voyage_api_key=None, voyage_model='voyage-4', ollama_model='nomic-embed-text', ollama_cpu_only=False, openai_base_url='https://api.openai.com/v1', openai_embedding_model='text-embedding-3-small', fastembed_model='BAAI/bge-small-en-v1.5', fastembed_cache_dir=None, embed_input=None, embed_context=None, embed_timeout_s=30.0, embedding_batch_size=4, git_repo_url=None, git_token=None, git_username='x-access-token', git_pull_interval_s=600, git_push_delay_s=30.0, git_commit_name='markdown-vault-mcp', git_commit_email='noreply@markdown-vault-mcp', git_commit_name_claim=None, git_commit_email_claim=None, git_lfs=True, file_watcher=True, file_watcher_debounce_s=2.0, file_watcher_root_floor=True, boot_reindex=True, github_webhook_secret=None, gitlab_webhook_signing_token=None, gitlab_webhook_secret_token=None, summarize_provider=None, summarize_openai_api_key=None, summarize_openai_base_url=None, summarize_openai_model='gpt-5-mini', summarize_max_tokens=8192, summarize_max_notes=50, summarize_max_input_chars=200000, summarize_timeout=120.0, transfer=TransferConfig(), jobs=JobsConfig())`
 
 Domain config for Markdown Vault MCP. Compose — don't inherit.
 

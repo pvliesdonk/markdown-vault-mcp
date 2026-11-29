@@ -4,6 +4,8 @@ The read / write / graph / index operations live on four cohesive facets, reache
 
 Every path a facet method takes is vault-relative. A path with a `..` segment raises `InvalidRequestError`, even one that stays inside the vault; pass the plain path instead. A `.` segment or a repeated slash is dropped, so `./Journal//note.md` names `Journal/note.md`, and results carry that spelling.
 
+A path the vault does not serve is closed to the facets: by default every dot path, one with a segment starting with `.` (`.obsidian/workspace.md`, `.conventions.md`), always `.git`, and a symbolic link into one of them. `VaultSettings(no_access_patterns=[...])` replaces the default list; `.git` is added whatever it holds. A read method answers for a closed path as for a missing one: `None` from `read` and `get_metadata`, an empty history or diff, and `DocumentNotFoundError` elsewhere. A write method raises `InvalidRequestError`. A migration script that needs a closed path opens the file itself.
+
 ```
 from pathlib import Path
 from markdown_vault_mcp.vault import Vault, VaultSettings
@@ -56,7 +58,7 @@ Invalid indexed fields raise `InvalidRequestError`. Existing ranked search conti
 
 Read-only queries over the shared managers.
 
-Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on.
+Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on. A path the server does not serve (#2602), by default a dot path, gets the answer a missing path of its kind gets: `None` from :meth:`read` and :meth:`get_metadata`, an empty history, diff or folder outline, and :exc:`DocumentNotFoundError` everywhere else.
 
 Hold the managers the read methods delegate to.
 
@@ -209,6 +211,7 @@ Raises:
 | Type                      | Description                                                                                |
 | ------------------------- | ------------------------------------------------------------------------------------------ |
 | `DocumentUnreadableError` | If the file exists but cannot be read or parsed (#1608).                                   |
+| `DocumentNotFoundError`   | If section is given and there is no such note, or path is closed to clients.               |
 | `InvalidRequestError`     | If path holds a NUL byte (#1636) or a .. segment, or section is empty or names no heading. |
 
 ### `find_citing_notes(resource)`
@@ -382,11 +385,11 @@ Returns:
 
 Raises:
 
-| Type                    | Description                                          |
-| ----------------------- | ---------------------------------------------------- |
-| `IndexUnavailableError` | If :meth:IndexFacet.build_index has not been called. |
-| `DocumentNotFoundError` | Note path with no document.                          |
-| `InvalidRequestError`   | Invalid folder path or argument.                     |
+| Type                    | Description                                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `IndexUnavailableError` | If :meth:IndexFacet.build_index has not been called.                                                               |
+| `DocumentNotFoundError` | Note path with no document, or a dot note path (#2602). A dot folder gets the empty outline a missing folder gets. |
+| `InvalidRequestError`   | Invalid folder path or argument.                                                                                   |
 
 ### `get_recent(*, limit=20, folder=None)`
 
@@ -493,7 +496,8 @@ Returns:
 | `list[HistoryEntry]` | the commit touched); it is always empty for single-note queries, |
 | `list[HistoryEntry]` | since the path is already determined by the query arguments —    |
 | `list[HistoryEntry]` | callers know which file the commit touched without needing it    |
-| `list[HistoryEntry]` | echoed back.                                                     |
+| `list[HistoryEntry]` | echoed back. A closed path (#2602) is never listed in            |
+| `list[HistoryEntry]` | paths_changed, and a dot path argument has no history.           |
 
 Raises:
 
@@ -630,7 +634,7 @@ Create, edit, append, delete, rename, and attachment writes, and one text replac
 
 Document-mutation operations, backed by :class:`DocumentManager`.
 
-Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on. A client change to an `index.md` the server generates is then refused (#1419, :meth:`refuse_generated_listing`); the `okf_*` migration methods and the server's own upkeep write through the document manager and are not.
+Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on. A path the server does not serve (#2602), by default a dot path, is refused the same way. :meth:`move_folder` carries along unchanged the files in a folder that the server does not serve, and refuses a move that would land a file in a closed path through a link. A client change to an `index.md` the server generates is then refused (#1419, :meth:`refuse_generated_listing`); the `okf_*` migration methods and the server's own upkeep write through the document manager and are not.
 
 Hold the managers the write operations delegate to.
 
@@ -829,14 +833,14 @@ Returns:
 
 Raises:
 
-| Type                          | Description                                                                                                                   |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                                      |
-| `ReadOnlyError`               | If the vault is read-only.                                                                                                    |
-| `ConcurrentModificationError` | If if_match is provided and does not match the current file hash, or if_match is supplied for a file that does not yet exist. |
-| `DocumentExistsError`         | If write protection is enabled and path already exists while no if_match is supplied.                                         |
-| `InvalidRequestError`         | If path has a .. segment, escapes the source directory or names an index.md the server generates (#1419).                     |
-| `MissingRequiredFieldsError`  | If the note would be created without a required frontmatter field, or lose one it has (#1606).                                |
+| Type                          | Description                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                                        |
+| `ReadOnlyError`               | If the vault is read-only.                                                                                                      |
+| `ConcurrentModificationError` | If if_match is provided and does not match the current file hash, or if_match is supplied for a file that does not yet exist.   |
+| `DocumentExistsError`         | If write protection is enabled and path already exists while no if_match is supplied.                                           |
+| `InvalidRequestError`         | If path has a .. segment, is closed to clients, escapes the source directory or names an index.md the server generates (#1419). |
+| `MissingRequiredFieldsError`  | If the note would be created without a required frontmatter field, or lose one it has (#1606).                                  |
 
 ### `edit(path, old_text=None, new_text='', if_match=None, line_start=None, line_end=None, *, report_unresolved_links=False)`
 
@@ -864,15 +868,15 @@ Returns:
 
 Raises:
 
-| Type                          | Description                                                                                               |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                  |
-| `EditConflictError`           | If old_text is not found or appears more than once.                                                       |
-| `ReadOnlyError`               | If the vault is read-only.                                                                                |
-| `ConcurrentModificationError` | If if_match is provided and does not match.                                                               |
-| `DocumentNotFoundError`       | If the file does not exist.                                                                               |
-| `InvalidRequestError`         | If path has a .. segment, escapes the source directory or names an index.md the server generates (#1419). |
-| `MissingRequiredFieldsError`  | If the edit would remove a required frontmatter field the note has (#1606).                               |
+| Type                          | Description                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                                        |
+| `EditConflictError`           | If old_text is not found or appears more than once.                                                                             |
+| `ReadOnlyError`               | If the vault is read-only.                                                                                                      |
+| `ConcurrentModificationError` | If if_match is provided and does not match.                                                                                     |
+| `DocumentNotFoundError`       | If the file does not exist.                                                                                                     |
+| `InvalidRequestError`         | If path has a .. segment, is closed to clients, escapes the source directory or names an index.md the server generates (#1419). |
+| `MissingRequiredFieldsError`  | If the edit would remove a required frontmatter field the note has (#1606).                                                     |
 
 ### `append(path, content, if_match=None, *, create_if_missing=False, report_unresolved_links=False)`
 
@@ -898,14 +902,14 @@ Returns:
 
 Raises:
 
-| Type                          | Description                                                                                                                    |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                                       |
-| `ReadOnlyError`               | If the vault is read-only.                                                                                                     |
-| `DocumentNotFoundError`       | If the file does not exist and create_if_missing is False.                                                                     |
-| `ConcurrentModificationError` | If if_match is provided and does not match.                                                                                    |
-| `InvalidRequestError`         | If content is empty, or path has a .. segment, escapes the source directory or names an index.md the server generates (#1419). |
-| `MissingRequiredFieldsError`  | If create_if_missing would create a note without a required frontmatter field (#1606).                                         |
+| Type                          | Description                                                                                                                                          |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                                                             |
+| `ReadOnlyError`               | If the vault is read-only.                                                                                                                           |
+| `DocumentNotFoundError`       | If the file does not exist and create_if_missing is False.                                                                                           |
+| `ConcurrentModificationError` | If if_match is provided and does not match.                                                                                                          |
+| `InvalidRequestError`         | If content is empty, or path has a .. segment, is closed to clients, escapes the source directory or names an index.md the server generates (#1419). |
+| `MissingRequiredFieldsError`  | If create_if_missing would create a note without a required frontmatter field (#1606).                                                               |
 
 ### `delete(path, if_match=None)`
 
@@ -928,13 +932,13 @@ Returns:
 
 Raises:
 
-| Type                          | Description                                                              |
-| ----------------------------- | ------------------------------------------------------------------------ |
-| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949). |
-| `ReadOnlyError`               | If the vault is read-only.                                               |
-| `ConcurrentModificationError` | If if_match is provided and does not match.                              |
-| `DocumentNotFoundError`       | If path does not exist.                                                  |
-| `InvalidRequestError`         | If path names an index.md the server generates (#1419).                  |
+| Type                          | Description                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                                        |
+| `ReadOnlyError`               | If the vault is read-only.                                                                                                      |
+| `ConcurrentModificationError` | If if_match is provided and does not match.                                                                                     |
+| `DocumentNotFoundError`       | If path does not exist.                                                                                                         |
+| `InvalidRequestError`         | If path has a .. segment, is closed to clients, escapes the source directory or names an index.md the server generates (#1419). |
 
 ### `rename(old_path, new_path, if_match=None, *, update_links=False, tolerate_link_rewrites=False)`
 
@@ -960,14 +964,14 @@ Returns:
 
 Raises:
 
-| Type                          | Description                                                                                                               |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `SubmodulePathError`          | If either path lies inside a git submodule or nested repository (#1564, #1949).                                           |
-| `ReadOnlyError`               | If the vault is read-only.                                                                                                |
-| `ConcurrentModificationError` | If if_match is provided and does not match, and tolerate_link_rewrites does not accept it.                                |
-| `DocumentNotFoundError`       | If old_path does not exist.                                                                                               |
-| `DocumentExistsError`         | If new_path already exists.                                                                                               |
-| `InvalidRequestError`         | If old_path or new_path has a .. segment, escapes the source directory or names an index.md the server generates (#1419). |
+| Type                          | Description                                                                                                                                     |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SubmodulePathError`          | If either path lies inside a git submodule or nested repository (#1564, #1949).                                                                 |
+| `ReadOnlyError`               | If the vault is read-only.                                                                                                                      |
+| `ConcurrentModificationError` | If if_match is provided and does not match, and tolerate_link_rewrites does not accept it.                                                      |
+| `DocumentNotFoundError`       | If old_path does not exist.                                                                                                                     |
+| `DocumentExistsError`         | If new_path already exists.                                                                                                                     |
+| `InvalidRequestError`         | If old_path or new_path has a .. segment, is closed to clients, escapes the source directory or names an index.md the server generates (#1419). |
 
 ### `move_folder(old_dir, new_dir)`
 
@@ -998,7 +1002,7 @@ Raises:
 | `ReadOnlyError`         | If the vault is read-only.                                                                                                                                                                                                                          |
 | `DocumentNotFoundError` | If old_dir is missing, not a directory, or empty.                                                                                                                                                                                                   |
 | `DocumentExistsError`   | If any destination file already exists.                                                                                                                                                                                                             |
-| `InvalidRequestError`   | If either path has a .. segment or escapes the vault, the two paths are nested, or a moved index.md the server does not generate would land on one it does (#1419).                                                                                 |
+| `InvalidRequestError`   | If either path has a .. segment, is closed to clients or escapes the vault, the two paths are nested, a moved file would land in a closed path through a link, or a moved index.md the server does not generate would land on one it does (#1419).  |
 | `OSError`               | If the OS raises during the move phase (e.g. a permission error or full disk). The collision gate prevents pre-existing destination clashes, but a mid-move OS error leaves the subtree partially moved with the index unchanged; reindex recovers. |
 
 ### `write_attachment(path, content, if_match=None)`
@@ -1015,13 +1019,13 @@ Returns:
 
 Raises:
 
-| Type                          | Description                                                                                                                                                |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                                                                   |
-| `ReadOnlyError`               | If the vault is read-only.                                                                                                                                 |
-| `ConcurrentModificationError` | If if_match is provided and does not match the current file hash, or if_match is supplied for a file that does not yet exist.                              |
-| `DocumentExistsError`         | If write protection is enabled and path already exists while no if_match is supplied.                                                                      |
-| `InvalidRequestError`         | If the path has a .. segment, escapes the source directory, has an extension not in the allowlist or resolves to an index.md the server generates (#1419). |
+| Type                          | Description                                                                                                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SubmodulePathError`          | If path lies inside a git submodule or nested repository (#1564, #1949).                                                                                                         |
+| `ReadOnlyError`               | If the vault is read-only.                                                                                                                                                       |
+| `ConcurrentModificationError` | If if_match is provided and does not match the current file hash, or if_match is supplied for a file that does not yet exist.                                                    |
+| `DocumentExistsError`         | If write protection is enabled and path already exists while no if_match is supplied.                                                                                            |
+| `InvalidRequestError`         | If the path has a .. segment, is closed to clients, escapes the source directory, has an extension not in the allowlist or resolves to an index.md the server generates (#1419). |
 
 ### Replacing text across notes
 
