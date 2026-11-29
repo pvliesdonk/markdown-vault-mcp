@@ -878,12 +878,31 @@ folders it could not read, so the marker stays. The marker
 is held in memory: a restart starts it at `null`. In that case the stale
 entries are covered by `offline_changes`, which does not read `"reconciled"`
 until a build or reindex in the new process has compared the index with every
-file. A full scan whose own save fails (#2617) leaves the
-marker as it was.
+file.
+A build or reindex whose own `update_state` cannot save the state file
+(#2617) keeps everything it did: it logs `tracker_state_save_failed` at
+WARNING, sets the marker (or keeps an earlier time), and returns its
+result, so the build is marked complete and the reindex future resolves.
+Any exception other than `OSError` still fails the scan. The registry and
+the change baseline stay at the last saved state, so the next scan
+compares the vault with that older baseline (for a reindex, its last mid-pass
+checkpoint, if one was saved) and repeats what that baseline does not
+record: after a cold build with no state file it re-parses every note,
+otherwise it reports and re-parses the same added and modified notes
+again. The repeat is idempotent and makes no embedding provider call for
+unchanged chunks. Two `build_index` markers ride only on the state it
+saves: the empty hash that makes the next reindex retry a note that failed
+to index (#1982), and the one on rows kept under a folder the walk could
+not read (#1929). A failed save drops them, so such a note is re-parsed
+only once its file changes or a later full build runs. This is the
+accepted cost of a double fault.
 `IndexManager._sync_tombstones` garbage-collects
 tombstones whose path left the registry (a skipped file deleted from disk
 leaves the registry silently — it was never indexed — so its tombstone is
-dropped after each `update_state`).
+dropped after each `update_state`). It runs only after a successful save:
+against the unsaved registry it would drop the tombstones the scan had
+just written, so a tombstone for a deleted skipped file then waits for the
+next scan that saves.
 
 **Readers.** All direct-`documents` readers query the `documents_live` view,
 so tombstones are invisible to every existing consumer — non-breaking by
