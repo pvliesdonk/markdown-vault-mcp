@@ -1232,6 +1232,8 @@ def register(mcp: FastMCP) -> None:
             IndexUnavailableError: If the index build failed; nothing is changed.
             DocumentUnreadableError: If the folder's index.md exists but cannot be
                 read; it is left untouched.
+            VaultUnavailableError: If part of the folder could not be read;
+                nothing is changed.
         """
         result = await asyncio.to_thread(vault.writer.okf_generate_index, folder=folder)
         return attach_remote_health(vault, asdict(result))

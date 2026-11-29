@@ -218,9 +218,10 @@ def test_a_note_written_since_indexing_is_listed_as_not_indexed(vault: Vault) ->
     rows = {row.path: row for row in vault.reader.list_documents()}
     fresh = rows["fresh.md"]
     assert isinstance(fresh, ListedNote)
+    # Titled as the index would title it: its first H1 here.
     assert (fresh.state, fresh.title, fresh.frontmatter) == (
         "not_indexed",
-        "fresh",
+        "Fresh",
         {"type": "Idea"},
     )
     assert [r.path for r in vault.reader.list_documents(filters={"type": "Idea"})] == [
@@ -357,11 +358,23 @@ def test_the_export_keeps_the_notes_the_index_holds(tmp_path: Path) -> None:
         col.close()
 
 
-def test_the_okf_transforms_keep_the_notes_the_index_holds(tmp_path: Path) -> None:
+def test_the_link_converter_keeps_the_notes_the_index_holds(tmp_path: Path) -> None:
     col = _writable(tmp_path)
     try:
         assert col.writer.okf_convert_links().notes_scanned == 3
-        assert col.writer.okf_generate_index(folder="").entries == 2
+    finally:
+        col.close()
+
+
+def test_a_generated_listing_lists_the_served_notes(tmp_path: Path) -> None:
+    col = _writable(tmp_path)
+    try:
+        assert col.writer.okf_generate_index(folder="").entries == 4
+        body = (col.source_dir / "index.md").read_text(encoding="utf-8")
+        # A note whose frontmatter or text could not be read takes its stem.
+        for line in ("[A](/a.md)", "[B](/b.md)", "[bad](/bad.md)"):
+            assert line in body
+        assert "[binary](/binary.md)" in body
     finally:
         col.close()
 

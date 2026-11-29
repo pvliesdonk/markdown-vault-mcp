@@ -401,8 +401,8 @@ def register(mcp: FastMCP) -> None:
             note was). A `"searchable"` note carries the title and frontmatter
             the index holds, and an `"unavailable"` one those it last held. A
             `"not_indexed"` or `"not_admitted"` note carries the frontmatter
-            read from its file, is titled by its file name, and filters match
-            it like any note. A `"malformed"` or `"unreadable"` note is titled
+            read from its file and the title search will give it, and filters
+            match it like any note. A `"malformed"` or `"unreadable"` note is titled
             by its file name, has empty frontmatter and matches no filter.
             Attachments (when include_attachments=True): path, folder,
             mime_type, size_bytes, modified_at, kind=`"attachment"`.
