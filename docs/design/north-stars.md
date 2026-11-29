@@ -14,6 +14,9 @@ going and `design.md` says what is built today.
 - **North star:** [okf-north-star.md](okf-north-star.md), adopted on
   11 September 2026 and again on 25 November 2026, after it was reopened
   ([#2459](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2459)).
+  Amended with the storage north star, which separates the stored bundle from
+  the one the server presents
+  ([#2538](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2538)).
 - **Under it:** [okf-roadmap.md](okf-roadmap.md) sequences the work.
   [okf.md](okf.md) records the earlier design; it is historical wherever it
   conflicts with the north star.
@@ -44,6 +47,21 @@ going and `design.md` says what is built today.
   - refusals of writes into nested repositories;
   - the user guide's git pages.
 
+### Storage and search
+
+- **North star:** [storage-north-star.md](storage-north-star.md), adopted by merging the pull request that proposes it, after spike [#2463](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2463) ([#2538](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2538)).
+- **Under it:**
+  - epic [#1499](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1499) (embedding storage) and the content side of epic [#1474](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1474) (database-owned vaults);
+  - the roadmap's "Sustainable embedding storage and search" and "Versioned vaults without Git" sections;
+  - [operating-envelope.md](operating-envelope.md), which records the measured capacity.
+- **Governs these modules** in `src/markdown_vault_mcp/`: the `stores/` and `indexing/` packages, `fts_index.py`, `_fts_connection.py`, `_fts_queries.py`, `_path_search.py`, `interfaces.py`, `source_probe.py`, `scanner.py`, `tracker.py`, `embed_text.py`, `managers/index.py`, `managers/search.py`, `managers/_ranking.py`, `managers/embeddings.py`, `managers/_vector_slot.py` and `managers/embedding_import.py`. `indexing/head_reconciler.py` is where it meets version control: version control says when the vault moved, and this north star decides what the index does about it.
+- **Governs storage and search behaviour anywhere else:**
+  - what the server sees: the setting that bounds it, and path admission (`_path_policy.py`) where it applies that bound;
+  - the exclude settings, as retrieval policy;
+  - the embedding providers, where they meet the stores (`providers.py`);
+  - how metadata (conventions, templates, history) is kept apart from the vault's content;
+  - the user guide's storage and search pages (`docs/use/storage.md`, `embeddings.md`, `embedding-stores.md`, `embedding-state.md`, `postgresql.md`).
+
 ## Not yet governed
 
 These subsystems are to get a north star. Each one's research issue lists the
@@ -52,7 +70,6 @@ account holder chose:
 
 | Subsystem | Research | North star |
 |---|---|---|
-| Storage and search | [#2463](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2463) | [#2538](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2538) |
 | The library and its public surfaces | [#2464](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2464) | [#2540](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2540) |
 | The release system | [#2465](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2465) | [#2547](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2547) |
 | The documentation system | [#2467](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2467) | [#2557](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2557) |

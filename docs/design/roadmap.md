@@ -251,9 +251,11 @@ touches existing code" (owner, 22 November 2026).
 subsystem is always made against its adopted north star, a decision the north
 star does not support reopens it instead of being settled in one session or
 pull request, and any contributor or agent working from a clone meets that
-rule in the repository. OKF and version control have adopted north stars; the release vision
-was never adopted, and storage, the library, vault views and the documentation
-system have direction paragraphs here but no governing document. [Refinement #2461][2461] decides
+rule in the repository. OKF, version control, and storage and search have
+adopted north stars. The library, the release system (whose vision document
+was never adopted) and the documentation system each have an issue for
+writing theirs, and vault views has none by the owner's choice
+([registry](north-stars.md)). [Refinement #2461][2461] decides
 which subsystems need one, in what order, and how the rule is enforced. Each
 candidate gets a review first: OKF ([#2459][2459], which reopens the existing
 one), git integration ([#2462][2462], which led to the version-control north
@@ -1804,6 +1806,22 @@ plugin's code ([#2602][2602]). [#1432][1432]'s reported gap is mostly closed:
 `config://vault` reports `okf_write_configured` and `okf_write_effective`
 (`resources.py`). Review surfaced [#2604][2604], [#2605][2605] and
 [#2608][2608], which join the package as bugs that should ship next.
+
+### 29 November 2026 — storage first, with the OKF amendment
+
+`stated` — While 027 was being built, the owner gave the storage north star
+its layered model: what the server sees, what it presents, what a query
+retrieves. It also separates vault metadata (conventions, templates,
+history) from content, and separates the stored bundle from the presented
+one. "It means we need to write one north star and change the okf north star
+in one PR"; asked whether that moves storage ahead of release, the owner chose
+"Storage + OKF first" (owner, 29 November 2026, [#2538][2538]).
+
+`derived` — The [storage north star](storage-north-star.md) is therefore
+drafted first, with the [OKF north star](okf-north-star.md)'s amendment in the
+same pull request, which closes [#2538][2538]. This replaces the 28 November
+order, which put release first. Release ([#2547][2547]) follows, and the order
+of the library ([#2540][2540]) and documentation ([#2557][2557]) is still open.
 
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
