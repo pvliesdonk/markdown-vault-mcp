@@ -107,8 +107,9 @@ class IndexFacet:
         missing-frontmatter / internal-error), read from tracker state
         (#775, #802), and ``skipped_files_stale_since``: ``None`` while
         ``skipped_files`` is current, else the UTC ISO 8601 time an
-        incremental refresh first failed to read or save it, until a build
-        or reindex that read every folder saves tracker state (#2616). A
+        incremental refresh first failed to read or save it, or a build or
+        reindex failed to save tracker state, until a build or reindex that
+        read every folder saves tracker state (#2616, #2617). A
         captured build error appears in ``error`` as diagnostic context
         without demoting a ``queryable`` status;
         ``documents_indexed_error`` carries a SQLite read failure

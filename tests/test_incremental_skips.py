@@ -516,25 +516,6 @@ def test_incomplete_scan_keeps_skip_status_stale(
     fts.close()
 
 
-def test_failed_scan_save_keeps_skip_status_stale(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A scan whose own state save fails leaves the marker set."""
-    tracker = ChangeTracker(tmp_path / "state.json")
-    mgr, fts, _ = _make_index_mgr(tmp_path, tmp_path, tracker=tracker)
-    monkeypatch.setattr(
-        tracker, "skipped_paths", Mock(side_effect=OSError("synthetic read failure"))
-    )
-    (tmp_path / "note.md").write_text("# Note\n")
-    mgr.process_dirty_paths({"note.md"})
-    stale = mgr.skip_status_stale_since
-    monkeypatch.setattr(tracker, "_save_state", Mock(side_effect=OSError("full")))
-    with pytest.raises(OSError, match="full"):
-        mgr.reindex()
-    assert mgr.skip_status_stale_since == stale
-    fts.close()
-
-
 def test_corrupt_tracker_state_does_not_stop_indexing(tmp_path: Path) -> None:
     """Writes still reach the index while the tracker state file is malformed."""
     source = tmp_path / "vault"

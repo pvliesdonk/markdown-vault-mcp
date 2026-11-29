@@ -444,7 +444,8 @@ class IndexManager:
         """When :meth:`skipped_files` stopped being current, or ``None`` while it is (#2616).
 
         A UTC ISO 8601 timestamp, set by the first incremental refresh that
-        could not read or save the tracker's skip status, kept by later
+        could not read or save the tracker's skip status, or the first build
+        or reindex that could not save tracker state (#2617), kept by later
         failures and cleared once a build or reindex that read every folder
         has saved tracker state.
         Held in memory only: a restart starts it at ``None``.
@@ -481,6 +482,53 @@ class IndexManager:
         )
         return True
 
+    def _save_scan_state(
+        self,
+        scan: str,
+        notes: list[ParsedNote],
+        *,
+        skipped: dict[str, str],
+        skip_reasons: dict[str, dict[str, str]],
+        walk_complete: bool,
+    ) -> bool:
+        """Save a completed scan's tracker state; a failed save keeps the scan (#2617).
+
+        The index the scan built stays live either way. An ``OSError`` from
+        the state file (disk full, permissions, a read-only filesystem) is
+        logged at WARNING and marks skip status stale, so
+        :meth:`skipped_files` keeps the last saved registry and the next
+        scan compares the vault against the last saved baseline. Any other
+        exception propagates.
+
+        Args:
+            scan: ``"build_index"`` or ``"reindex"``, for the log record.
+            notes: The notes forming the new indexed state.
+            skipped: The skipped paths this scan recorded.
+            skip_reasons: The surfaced skip reasons this scan recorded.
+            walk_complete: Whether the walk read every folder; only then does
+                a successful save bring skip status current.
+
+        Returns:
+            Whether the state was saved; tombstones follow the registry only
+            when it was.
+        """
+        try:
+            self._tracker.update_state(
+                notes, skipped=skipped, skip_reasons=skip_reasons
+            )
+        except OSError as exc:
+            logger.warning(
+                "tracker_state_save_failed scan=%s err=%s outcome=status_not_updated",
+                scan,
+                exc,
+            )
+            self._mark_skip_status_stale()
+            return False
+        # A folder the walk could not read keeps its old skip entries.
+        if walk_complete:
+            self._skip_status_stale_since = None
+        return True
+
     def _sync_tombstones(self) -> list[str]:
         """Drop tombstone rows whose skip left the tracker registry (#1129).
 
@@ -489,8 +537,9 @@ class IndexManager:
         file that is deleted from disk (or newly excluded) leaves the
         registry silently on the next scan — it was never indexed, so no
         ``deleted`` event fires — and its tombstone must not linger as a
-        phantom candidate. Called after ``update_state`` so the re-read
-        registry reflects this pass.
+        phantom candidate. Called only after ``update_state`` saved, so the
+        re-read registry reflects this pass; against an unsaved one it would
+        drop the tombstones the pass just wrote (#2617).
 
         Returns:
             The dropped paths: their notes were deleted, renamed away or
@@ -744,6 +793,9 @@ class IndexManager:
         so a note deleted since the last build leaves the index (#1965).
         A note that fails to index keeps an empty tracker hash so the next
         reindex retries it, even if its file has not changed (#1982).
+        A tracker state file that cannot be saved does not fail the build:
+        the index it built stays, the failure is logged and skip status is
+        marked stale (#2617).
         Whether a build runs at all is the coordinator's warm-restart check.
 
         Note: the caller is responsible for setting any ``_index_built``
@@ -853,15 +905,14 @@ class IndexManager:
         # Update tracker state so reindex() knows the baseline. Kept rows go in
         # with an empty hash, so the first scan that reads them re-parses them.
         skipped_state.update(dict.fromkeys(kept.skip_reasons, ""))
-        self._tracker.update_state(
+        if self._save_scan_state(
+            "build_index",
             [*kept.notes, *notes],
             skipped=skipped_state,
             skip_reasons={**kept.skip_reasons, **skip_reasons},
-        )
-        # A folder the walk could not read keeps its old skip entries.
-        if not walk_errors:
-            self._skip_status_stale_since = None
-        self._sync_tombstones()
+            walk_complete=not walk_errors,
+        ):
+            self._sync_tombstones()
 
         if errored:
             logger.warning(
@@ -913,6 +964,11 @@ class IndexManager:
         matching ``exclude_patterns`` are skipped, and any previously indexed
         documents that now match the patterns are purged, as are rows an
         earlier release stored under a non-canonical spelling (#2605).
+        A tracker state file that cannot be saved does not fail the pass:
+        its index changes stay, the failure is logged, skip status is marked
+        stale, and the next pass compares the vault against the last saved
+        state (a mid-pass checkpoint, if one was saved), so it repeats the
+        changes that state does not record (#2617).
 
         Thread-safety: this method runs on the single-owner
         :class:`~markdown_vault_mcp.indexing.IndexWriter` thread (#559), so
@@ -1032,14 +1088,14 @@ class IndexManager:
         self._fts.resolve_vault_wikilinks()
 
         # Rebuild tracker state from current FTS index contents.
-        state_notes = self._state_notes_from_index()
-        self._tracker.update_state(
-            state_notes, skipped=newly_skipped, skip_reasons=newly_skip_reasons
+        saved = self._save_scan_state(
+            "reindex",
+            self._state_notes_from_index(),
+            skipped=newly_skipped,
+            skip_reasons=newly_skip_reasons,
+            walk_complete=changes.walk_complete,
         )
-        # A folder the walk could not read keeps its old skip entries.
-        if changes.walk_complete:
-            self._skip_status_stale_since = None
-        dropped = self._sync_tombstones()
+        dropped = self._sync_tombstones() if saved else []
         if vectors is not None and dropped:
             # A tombstone kept its note's vectors (#1505); with the note gone
             # they go too, now rather than at the next full converge.
