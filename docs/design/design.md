@@ -849,8 +849,9 @@ skip-recording pipelines (`build_index`, `reindex`/`_parse_changed_notes`,
 `process_dirty_paths`). Dirty refreshes persist their per-path registry
 update after the FTS mutation succeeds, before reporting that path refreshed.
 Dirty-refresh skip-status entries use the same path as the FTS row: the
-scanner's relative POSIX spelling, including when callers use `./note.md`. A
-path containing `..` keeps the writer's spelling in both, which is #2605.
+scanner's relative POSIX spelling. Client paths reach the writer already
+canonical (`./` and empty segments collapsed, `..` refused; #2605), so the
+exclude patterns match the canonical path whatever spelling the caller used.
 Missing-frontmatter skips retain the parsed bytes' hash;
 dirty YAML failures use an empty tracker hash to force a scan retry, because
 a later hash could describe repaired bytes. Partial registry writes refuse
