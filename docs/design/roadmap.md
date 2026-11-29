@@ -251,9 +251,11 @@ touches existing code" (owner, 22 November 2026).
 subsystem is always made against its adopted north star, a decision the north
 star does not support reopens it instead of being settled in one session or
 pull request, and any contributor or agent working from a clone meets that
-rule in the repository. OKF and version control have adopted north stars; the release vision
-was never adopted, and storage, the library, vault views and the documentation
-system have direction paragraphs here but no governing document. [Refinement #2461][2461] decides
+rule in the repository. OKF, version control, and storage and search have
+adopted north stars. The library, the release system (whose vision document
+was never adopted) and the documentation system each have an issue for
+writing theirs, and vault views has none by the owner's choice
+([registry](north-stars.md)). [Refinement #2461][2461] decides
 which subsystems need one, in what order, and how the rule is enforced. Each
 candidate gets a review first: OKF ([#2459][2459], which reopens the existing
 one), git integration ([#2462][2462], which led to the version-control north

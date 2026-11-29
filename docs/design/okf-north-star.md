@@ -45,7 +45,7 @@ The conclusion is not that reviews were insufficiently meticulous. The reviews r
 
 > **Open (for the account holder): maintaining a bundle the server sees only in part.** Regenerating a listing, repairing links after a rename, or upgrading the declaration writes the presented view into the stored bundle. On disk, a regenerated listing then omits the concepts the server cannot see. The account holder's words so far: "Refuse would be a good option. But I think the problem is when the happens e.g. with a git pull", and "this is probably up to the operator" (29 November 2026). Two readings:
 > - The consequence is the operator's to accept.
-> - The server refuses to maintain a bundle when the operator's own setting could hide something inside its root. That would be a check of configuration alone, which reads no file and is not undone by a pull.
+> - The server refuses to maintain a bundle when the operator's own setting could hide something inside its root. That would be a check of configuration alone, which reads no file.
 
 **A bundle refers to anything outside itself by absolute URL.** A relative link that resolves outside the bundle root is permitted by the format but can never work. It is external, and a consumer "MUST NOT read it from the local file system" (§6), and once the bundle is copied it points nowhere. So the server reads such a link as external and broken, reports it in the audit as a broken link, and never counts it as a conformance failure or a reason to reject the bundle (§11). The server never writes one itself, and a client write that introduces one lands under the general write policy with the problem reported. Links into a bundle from outside it are unaffected. This applies at every bundle boundary, including a link into another bundle in the same vault.
 
@@ -208,6 +208,8 @@ The desired export operation starts with a selected scope and a defined snapshot
 
 It should offer a faithful package with a conformance report and, where requested, a strict publication that succeeds only if its stated requirements are met. A tolerant consumer can still read the former. Neither mode should invent types, sources, authorship, or verification merely to make a validator green. Editorial enrichment belongs before publication as an explicit authoring action.
 
+An export is of the presented bundle: where an operator hides part of a stored bundle from the server, the export holds what the server sees (above).
+
 Physical ZIP reproducibility is useful, but semantic fidelity comes first: membership, link destinations, source attribution, supported artifacts, and a consistent content snapshot. Validation should describe the actual exported artifact, including unknown or unchecked areas. Private runtime state may improve the serving experience, but must not be necessary to interpret the exported knowledge honestly.
 
 **The proposed product should pass these scenarios.** They are behavioral tests of the model, not an implementation checklist.
@@ -228,7 +230,7 @@ Physical ZIP reproducibility is useful, but semantic fidelity comes first: membe
 
 **The decisions worth making now are few.** Adopt document roles independent of who wrote the file. Keep format conformance independent of local editorial and retrieval policy. Preserve producer claims while distinguishing server observations and applicability assessments. Make authoring and verification acts explicit and attributable. Give navigation a state-derived maintenance model and history an editorial one. Treat exchange fidelity as a core responsibility, not a side effect of the search index.
 
-**Decisions taken since adoption.** The account holder settled these while 025 brought the server to OKF 0.3. Each one either applies the spec exactly or fills a gap the spec leaves, and each is now part of this direction:
+**Decisions taken since adoption.** The account holder settled these while 025 brought the server to OKF 0.3, and since. Each one either applies the spec exactly or fills a gap the spec leaves, and each is now part of this direction:
 
 | Decision | The account holder's words | Record |
 |---|---|---|

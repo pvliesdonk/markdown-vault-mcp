@@ -25,7 +25,7 @@ History stays with version control.
 
 Three layers, each built on the one below, and each able only to narrow what the layer below gives it:
 
-1. **What the server sees.** The store decides what exists for the server, content and metadata alike: "The bottom layer of whatever the *server* sees. Either on filesystem or in a database, either metadata or content" (account holder, 29 November 2026). An operator setting bounds it, hiding every dot path by default. A path outside it does not exist for anything above.
+1. **What the server sees.** The store decides what exists for the server, content and metadata alike: "The bottom layer of whatever the *server* sees. Either on filesystem or in a database, either metadata or content" (account holder, 29 November 2026). An operator setting bounds the content the server sees, hiding every dot path by default. A path outside it does not exist for anything above. Metadata is reached through its own channel whatever that setting says (below): the conventions file and the git repository live behind dot paths on the file store.
 2. **What the server presents.** These are the vault's notes and attachments, and, where an OKF bundle is in scope, the bundle that OKF's own rules make of them. "the okf layer can only serve whatever the lower layer finds … if the (storage) backend decided something didn't exist. Then it cannot exist for higher layers" (account holder, 29 November 2026).
 3. **What a query retrieves.** The index and search admit a subset of what is presented. The exclude settings decide that subset, and they are retrieval policy only.
 
@@ -39,7 +39,7 @@ A vault holds two kinds of data:
 
 Metadata is not part of the vault's files. "It is metadata for the vault" (account holder, on the conventions file); on the git engine, "Same"; and "Both are essentially metadata or a different datastream, not integration part of the same vault and its files" (29 November 2026). Templates are metadata too (account holder, 29 November 2026).
 
-Each kind of metadata is reached through its own channel: the conventions through `get_conventions`, history through the history tools. Metadata is never a note, never an OKF bundle member, and never written through the note tools. On the file store it lives in files with reserved names, but that is the file store's encoding, not the model: "we only use this filename because it is a convenient way to better those kinds of data in a single filesystem backend. Same for git. If we would make a *different* backend, say a database backed one, we would logically separate that into different objects" (account holder, 29 November 2026).
+Each kind of metadata is reached through its own channel: the conventions through `get_conventions`, history through the history tools. Metadata is never a note and never an OKF bundle member. On the file store it lives in files with reserved names, but that is the file store's encoding, not the model: "we only use this filename because it is a convenient way to better those kinds of data in a single filesystem backend. Same for git. If we would make a *different* backend, say a database backed one, we would logically separate that into different objects" (account holder, 29 November 2026).
 
 This is direction, not an immediate rework: "We will put that in the north star, which means we will *eventually* get there, not that we are immediately changing everything to be in line with that" (account holder, 29 November 2026).
 
@@ -49,9 +49,9 @@ On the file store, the files on disk are also an exchange format: Obsidian, a cl
 - **The stored bundle** is what those tools see.
 - **The presented bundle** is what the server makes of what it sees.
 
-They coincide unless an operator hides part of a bundle from the server. Then "an operator is on purpose making two *different* bundled" (account holder, 29 November 2026). That is the operator's choice. The server presents and maintains what it sees, and never looks past the served set to check completeness: "The server cannot really tell anyway. Either it has to read files it is told to ignore" (account holder, 29 November 2026).
+They coincide unless an operator hides part of a bundle from the server. Then "an operator is on purpose making two *different* bundled" (account holder, 29 November 2026). That is the operator's choice. The server presents what it sees, and never looks past that bound to check completeness: "The server cannot really tell anyway. Either it has to read files it is told to ignore" (account holder, 29 November 2026).
 
-Incompleteness is the normal state of a vault being edited, not an error to prevent. "it is technically perfectly feasible to have an incomplete bundle … this is probably up to the operator", and "independent of this server, it is possible for a bundle to be incomplete. Especially considering this is a *editing* surface" (account holder, 29 November 2026). Nothing the server presents or maintains assumes a complete vault or bundle.
+Incompleteness is the normal state of a vault being edited, not an error to prevent. "it is technically perfectly feasible to have an incomplete bundle … this is probably up to the operator", and "independent of this server, it is possible for a bundle to be incomplete. Especially considering this is a *editing* surface" (account holder, 29 November 2026). Nothing the server presents assumes a complete vault or bundle. Whether the server may maintain a bundle it sees only in part is marked Open in the OKF north star.
 
 On a database store the question does not arise: no second copy of the vault exists for other tools to read.
 
@@ -61,7 +61,7 @@ The file tree is the content store today. A database-owned store is one destinat
 
 A store answers one question about a document the server has known: is it **present**, with a content version; **absent**; or **unavailable**? Only "absent" allows derived data to be deleted ([#1508](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1508)'s verdict, built in v6.0.0). An unreadable or unmounted store is unavailable, never empty. The content in the store is authoritative, and everything derived from it can be rebuilt and retried.
 
-A document's content version is the version-control north star's "content version": it identifies one document's bytes, and it is a different thing from a revision of the whole vault. The storage contract's per-document token is that content version. The client's etag and the storage token are the same value today. That is not a promise.
+A document's content version is the version-control north star's "content version": it identifies one document's bytes, and it is a different thing from a revision of the whole vault. The storage contract's per-document token is that content version. The version-control north star counts the etag a conditional write checks as part of the same content version.
 
 > **Open (for the account holder): what a document is.** Today a document's identity is a vault-relative path ending in `.md`, and that holds for a database store too (#1508). Is the vault Markdown-only for its lifetime, or may other document types become content ([#1234](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1234); a contributor on [#2311](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2311) asks to keep it strictly Markdown)? If other types may come, identities stay path-shaped but stop requiring `.md`.
 
@@ -75,9 +75,7 @@ Indexes and vector stores are derived from the content and never hold anything t
 
 **Search is exact.** An approximation is admitted only as an option with "measured and documented quality limits", as #1499's outcome states.
 
-**The keyword index and the embeddings are one system.** One chunker serves both, embeddings are built from the keyword index's rows, and one writer serves both. A change to how a note's rows are derived therefore reaches both.
-
-**Today's coupling, and where it goes.** Today the keyword index is also what the server knows exists: listings, generated navigation and export read it. Under the layers above, knowing what exists is the store's job, and the index is a retrieval structure on top. The OKF north star already asks for "an inventory independent of search admission". The road is therefore an inventory that comes from the store, with each index behind a contract of its own, as the vector stores already are.
+**Today's coupling, and where it goes.** Today the keyword index and the embeddings are one system: one chunker serves both, embeddings are built from the keyword index's rows, and one writer serves both. The keyword index is also what the server knows exists: listings, generated navigation and export read it. Under the layers above, knowing what exists is the store's job, and the index is a retrieval structure on top. The OKF north star already asks for "an inventory independent of search admission". The road is therefore an inventory that comes from the store, with each index behind a contract of its own, as the vector stores already are. How far the keyword and vector indexes stay coupled after that is an implementation choice, made against the decoupling goal.
 
 ## Writers
 
