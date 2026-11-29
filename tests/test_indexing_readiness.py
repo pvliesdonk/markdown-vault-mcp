@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from markdown_vault_mcp.exceptions import IndexUnavailableError
+from markdown_vault_mcp.types import ListedNote
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import MockEmbeddingProvider
 
@@ -131,7 +132,9 @@ class TestBucket2PartialReport:
 
         assert results == []
 
-    def test_list_on_unbuilt_returns_empty(self, tmp_path: Path) -> None:
+    def test_list_on_unbuilt_lists_the_store_as_not_indexed(
+        self, tmp_path: Path
+    ) -> None:
         vault = _vault(tmp_path)
         _seed(vault, "a.md")
         _seed(vault, "b.md")
@@ -139,7 +142,10 @@ class TestBucket2PartialReport:
 
         notes = col.reader.list_documents()
 
-        assert notes == []
+        assert [(n.path, n.state) for n in notes if isinstance(n, ListedNote)] == [
+            ("a.md", "not_indexed"),
+            ("b.md", "not_indexed"),
+        ]
 
     def test_stats_on_unbuilt_reports_zero_documents(self, tmp_path: Path) -> None:
         vault = _vault(tmp_path)

@@ -101,6 +101,10 @@ def _listed(vault: Vault) -> list[str]:
     return sorted(doc.path for doc in vault.reader.list_documents())
 
 
+def _indexed(vault: Vault) -> list[str]:
+    return sorted(row["path"] for row in vault._fts.list_notes())
+
+
 @pytest.mark.parametrize(
     ("spelling", "canonical"), [("./z.md", "z.md"), ("sub//./z.md", "sub/z.md")]
 )
@@ -281,14 +285,14 @@ def test_reindex_drops_a_legacy_dot_dot_row(
         before.index.build_index()
         before._doc_mgr.write("sub/../z.md", "# Z\n\nsee [[note]]\n")
         wait_for_writer_drain(before)
-        assert "sub/../z.md" in _listed(before)
+        assert "sub/../z.md" in _indexed(before)
         before.close()
     vault = Vault(source_dir=root, settings=settings)
     try:
         vault.index.use_existing_index()
         with caplog.at_level(logging.INFO):
             vault.index.reindex()
-        assert _listed(vault) == ["note.md", "sub/a.md", "z.md"]
+        assert _indexed(vault) == _listed(vault) == ["note.md", "sub/a.md", "z.md"]
         backlinks = {link.source_path for link in vault.graph.get_backlinks("note.md")}
         assert backlinks == {"sub/a.md", "z.md"}
         # A `..` segment is a dot segment, so the exclusion purge reaches the

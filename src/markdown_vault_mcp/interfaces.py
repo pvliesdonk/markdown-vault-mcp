@@ -17,6 +17,9 @@ The managers depend on these concepts:
   — the storage contract every store shares (#1766): how a store is opened
   and by whom it is closed, and the one question the indexing side asks a
   source about an identity.
+- :class:`ContentEnumerator` — what a content store serves (#1442): the
+  listing a client listing enumerates, a note's bounded head, and whether a
+  path would be listed content at all.
 - :class:`VectorReader`, :class:`VectorPublisher` and :class:`EmbeddingStore`
   — the vector store contract (#1767): vectors in, nearest rows out, with
   no embedding provider inside the store; :class:`ReportsResources` is the
@@ -62,6 +65,7 @@ if TYPE_CHECKING:
         NoteQueryPage,
     )
     from markdown_vault_mcp.types import (
+        ContentListing,
         DocumentRows,
         EmbeddingIdentity,
         ExpectedToken,
@@ -79,6 +83,7 @@ if TYPE_CHECKING:
     )
 
 __all__ = [
+    "ContentEnumerator",
     "DescribesStore",
     "EmbeddingStore",
     "GraphStore",
@@ -489,6 +494,28 @@ class SourceProbe(Protocol):
 
     def probe(self, path: str) -> SourceState:
         """Return whether *path* is present (with its token), absent or unavailable."""
+        ...
+
+
+@runtime_checkable
+class ContentEnumerator(Protocol):
+    """What a content store serves, as the presenting side asks it (#1442).
+
+    The file store's implementation is
+    :class:`~markdown_vault_mcp.source_probe.FileContentEnumerator`; a
+    database store would answer the same questions.
+    """
+
+    def list_content(self, *, versions: bool = False) -> ContentListing:
+        """List every note and attachment served, and whether the walk read all."""
+        ...
+
+    def serves(self, path: str) -> bool:
+        """Whether *path* names content the store would list, present or not."""
+        ...
+
+    def read_head(self, path: str, limit: int) -> str | None:
+        """Read the start of a listed entry's text, ``None`` when unreadable."""
         ...
 
 

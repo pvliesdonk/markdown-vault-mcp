@@ -67,6 +67,19 @@ A vector store takes query vectors, not text: the caller embeds. Publication is 
 ::: markdown_vault_mcp.types.SourceState
 <!-- vale on -->
 
+## Served content
+
+A content store also says which content it serves: every note and
+attachment, and whether its walk read every folder.
+
+<!-- vale off -->
+::: markdown_vault_mcp.interfaces.ContentEnumerator
+
+::: markdown_vault_mcp.types.ContentListing
+
+::: markdown_vault_mcp.types.ContentEntry
+<!-- vale on -->
+
 ## Exact keyword queries
 
 An open `FTSIndex` can query the entire matching note population without

@@ -1079,7 +1079,7 @@ class TestListDocumentsTool:
             )
 
     @pytest.mark.usefixtures("_mcp_env")
-    async def test_list_templates_folder(self, vault_path: Path) -> None:
+    async def test_the_templates_folder_is_not_listed(self, vault_path: Path) -> None:
         template_path = vault_path / "_templates" / "daily.md"
         template_path.parent.mkdir(parents=True, exist_ok=True)
         template_path.write_text("# Daily Template\n\n## Highlights\n\n- \n")
@@ -1088,9 +1088,8 @@ class TestListDocumentsTool:
         async with Client(server) as client:
             await wait_for_mcp_writer_drain(client)
             result = await client.call_tool("list_documents", {"folder": "_templates"})
-        data = _parse_tool_data(result)
-        paths = {doc["path"] for doc in data}
-        assert "_templates/daily.md" in paths
+        # Templates are vault metadata, never listed content (#1442).
+        assert _parse_tool_data(result) == []
 
 
 class TestListFoldersTool:

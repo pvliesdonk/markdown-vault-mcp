@@ -335,6 +335,12 @@ class RevisionContent:
     content: str
 
 
+#: Whether search can return a listed note, and if not, why (#1442).
+NoteState = Literal[
+    "searchable", "malformed", "unreadable", "not_indexed", "unavailable"
+]
+
+
 @dataclass
 class NoteInfo:
     """Summary info for a document, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.list_documents`.
@@ -348,8 +354,9 @@ class NoteInfo:
         kind: Always ``"note"`` for markdown documents; distinguishes from :class:`AttachmentInfo`.
         content_chars: Character count of the note body, frontmatter excluded,
             so a caller can budget batches without reading the note (#1039).
-            ``0`` for a row indexed before this field existed, and for rows
-            from queries that select a narrower column set.
+            ``0`` for a row indexed before this field existed, for rows
+            from queries that select a narrower column set, and for a
+            :class:`ListedNote` the index holds no row for.
     """
 
     path: str
@@ -359,6 +366,26 @@ class NoteInfo:
     modified_at: float
     kind: str = "note"
     content_chars: int = 0
+
+
+@dataclass
+class ListedNote(NoteInfo):
+    """A note as :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.list_documents` lists it (#1442).
+
+    The listing comes from the content store, so it also holds notes the
+    index holds no row for. Such a note is titled by its file stem and,
+    unless its frontmatter was read, carries none.
+
+    Attributes:
+        state: Whether search can return the note: ``"searchable"`` when the
+            index holds it; otherwise why not: ``"malformed"`` (its
+            frontmatter does not parse as a mapping), ``"unreadable"`` (the
+            store cannot read it as text), ``"not_indexed"`` (readable, but
+            the index holds no row for it yet), or ``"unavailable"`` (the
+            store could not be read where the index last saw it).
+    """
+
+    state: NoteState = "searchable"
 
 
 @dataclass
