@@ -252,7 +252,7 @@ class TestCheckCannotRun:
         try:
             with pytest.raises(ReadOnlyError):
                 vault.writer.write(
-                    "../outside.md", "[[Nope]]\n", report_unresolved_links=True
+                    "/outside.md", "[[Nope]]\n", report_unresolved_links=True
                 )
         finally:
             vault.close()

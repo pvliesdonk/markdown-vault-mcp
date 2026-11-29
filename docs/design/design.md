@@ -2360,10 +2360,52 @@ the spec itself says, dated and sourced, in
   because the spec is pre-1.0 with one breaking rename behind it — a
   future revision should be a table edit.
 
+### Client path admission
+
+Every vault path a client supplies is admitted once, at the client boundary,
+before any route uses it (#2605). `_path_policy.PathPolicy` is built once by
+the `Vault` and handed to the reader, writer, graph and summarize facets,
+which call `admit_read(path)` or `admit_write(path)` first on every path
+argument: note and attachment paths, both ends of `rename` and `move_folder`,
+the `get_toc` and `get_history` folder forms, `replace_text`'s paths and
+folders, and the folder of the OKF index, log and link-conversion tools.
+`Vault._validate_path` and `_validate_attachment_path` (the `fetch` tool) and
+the transfer sink's link validation admit the same way. Server upkeep (the
+OKF convention maintainer, migrations) calls the managers directly and is not
+subject to it.
+
+Both methods return the path's canonical spelling, and that spelling is the
+path's identity from then on: the write result, the index row, the embeddings
+and the change tracker all carry it, so one note never gets a second row
+under another spelling. Canonicalisation only rewrites what resolves the same
+whatever the segments are: `.` segments, repeated slashes and a leading `./`
+are dropped (`./notes//a.md` is `notes/a.md`). A leading `/` and a trailing
+`/` are kept for the containment and suffix checks below, and `.` alone
+becomes `""`. The rewrite treats a backslash as an ordinary file-name
+character.
+
+A `..` segment is refused with `InvalidRequestError`, naming the path and
+asking for the plain vault-relative path, even when the path would resolve
+inside the vault. Collapsing `..` lexically disagrees with POSIX resolution
+when the segment before it is a symbolic link (`link/../z.md` resolves
+against the link target's parent), so no rewrite of `..` is safe. The refusal
+also splits on backslashes, because the OKF folder tools fold `\` to `/`
+after admission (`normalize_folder`) and would otherwise turn `sub\..` back
+into `sub/..`. Writing `z.md` as `z.md` is unchanged.
+
+Folder arguments that only filter a listing or search (`list_documents`,
+`search`, `get_recent`, `get_similar`, `get_broken_links`) are compared
+against the stored folder column, not resolved, and are not admitted. The
+conventions resolver (`get_conventions`) resolves its folder with
+`Path.resolve()` and creates no identity, so it is not admitted either.
+Index rows that an earlier release stored under a `..` spelling stay in the
+index: admission does not remove them, and a client can no longer address
+them.
+
 ### Security: Path Traversal Protection
 
-All public **write** methods accepting a `path` parameter call
-`Vault._validate_path()` before any disk I/O. This method:
+After admission, all public **write** methods accepting a `path` parameter
+validate it before any disk I/O. The validation:
 
 1. Refuses a path holding a NUL byte (`utils.reject_nul`), which
    `Path.resolve()` would otherwise reject with a plain `ValueError` that

@@ -9,6 +9,11 @@ The read / write / graph / index operations live on four cohesive facets,
 reached through the `reader` / `writer` / `graph` / `index` accessors on the
 [`Vault`](vault.md) composition root.
 
+Every path a facet method takes is vault-relative. A path with a `..` segment
+raises `InvalidRequestError`, even one that stays inside the vault; pass the
+plain path instead. A `.` segment or a repeated slash is dropped, so
+`./Journal//note.md` names `Journal/note.md`, and results carry that spelling.
+
 ```python { .run data-expect="results" }
 from pathlib import Path
 from markdown_vault_mcp.vault import Vault, VaultSettings

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import markdown_vault_mcp.stores.numpy_sidecar  # registers the numpy backend
 import markdown_vault_mcp.stores.sqlite_keyword
 import markdown_vault_mcp.stores.sqlite_vectors  # noqa: F401
+from markdown_vault_mcp._path_policy import PathPolicy
 from markdown_vault_mcp.config_sections.indexing import store_default_search
 
 # _DEFAULT_STATE_* are re-exported here for backwards compatibility (the
@@ -743,6 +744,9 @@ class Vault:
         from markdown_vault_mcp.managers.link_report import UnresolvedLinkReporter
         from markdown_vault_mcp.managers.okf_migrate import OkfMigrationManager
 
+        # One client path policy for every facet: the facets are the client
+        # boundary, while server upkeep calls the managers directly (#2605).
+        self._path_policy = PathPolicy()
         # Facets (#604): thin views over the shared managers/coordinator, exposed via the reader/writer/graph/index accessors.
         self._reader_facet = ReaderFacet(
             search_mgr=self._search_mgr,
@@ -752,6 +756,7 @@ class Vault:
             citation_mgr=CitationManager(self._fts, lambda: self._okf.state().active),
             okf_audit=self._okf_audit,
             okf_write_state=lambda: self.okf_write_state(active=True),
+            path_policy=self._path_policy,
         )
         # The reserved files the OKF generators write are subject to this
         # vault's own required-frontmatter gate, so the generators need the
@@ -799,12 +804,14 @@ class Vault:
                 is_queryable=self._coordinator.is_queryable,
                 refresh_index=self._coordinator.prepare_index_read,
             ),
+            path_policy=self._path_policy,
         )
         self._graph_facet = GraphFacet(
             link_mgr=self._link_mgr,
             search_mgr=self._search_mgr,
             require_built=self._require_built,
             okf_detector=self._okf,
+            path_policy=self._path_policy,
         )
         self._index_facet = IndexFacet(
             coordinator=self._coordinator, index_mgr=self._index_mgr
@@ -827,11 +834,21 @@ class Vault:
             self._summarize_facet = SummarizeFacet(
                 summarize_mgr=summarize_mgr,
                 require_built=self._require_built,
+                path_policy=self._path_policy,
             )
 
     # ------------------------------------------------------------------
     # Facets (#604)
     # ------------------------------------------------------------------
+
+    @property
+    def path_policy(self) -> PathPolicy:
+        """The policy that admits every client-supplied vault path (#2605).
+
+        The facets call it on each path argument; a client route that takes a
+        path without a facet, such as a transfer link, calls it the same way.
+        """
+        return self._path_policy
 
     @property
     def reader(self) -> ReaderFacet:
@@ -1171,22 +1188,34 @@ class Vault:
     # ------------------------------------------------------------------
 
     def _validate_path(self, path: str) -> Path:
-        """Resolve a relative path and validate it is inside source_dir.
+        """Admit a client note path, then resolve it inside source_dir.
 
         Args:
-            path: Relative document path.
+            path: Relative document path, as the client sent it.
 
         Returns:
             The resolved absolute path.
 
         Raises:
-            ValueError: If the path escapes the source directory or does
-                not end with ``.md``.
+            ValueError: If the path has a ``..`` segment, escapes the source
+                directory or does not end with ``.md``.
         """
         from markdown_vault_mcp.utils import validate_path
 
-        return validate_path(path, self._source_dir)
+        return validate_path(self._path_policy.admit_write(path), self._source_dir)
 
     def _validate_attachment_path(self, path: str) -> Path:
-        """Resolve and validate a non-.md attachment path."""
-        return self._doc_mgr._validate_attachment_path(path)
+        """Admit a client attachment path, then resolve and validate it.
+
+        Args:
+            path: Relative attachment path, as the client sent it.
+
+        Returns:
+            The resolved absolute path.
+
+        Raises:
+            ValueError: If the path has a ``..`` segment, escapes the source
+                directory or is not an allowed attachment.
+        """
+        admitted = self._path_policy.admit_write(path)
+        return self._doc_mgr._validate_attachment_path(admitted)

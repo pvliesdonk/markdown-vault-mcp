@@ -10,8 +10,10 @@ Part of the ``vault.py`` facade decomposition (#576); reached via the
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING, TypeVar
 
+from markdown_vault_mcp._path_policy import PathPolicy
 from markdown_vault_mcp.managers.text_replace import TextReplacer
 from markdown_vault_mcp.okf import is_okf_reserved_file
 from markdown_vault_mcp.utils import folder_of, is_note
@@ -50,7 +52,13 @@ _R = TypeVar("_R", "WriteResult", "EditResult")
 
 
 class WriterFacet:
-    """Document-mutation operations, backed by :class:`DocumentManager`."""
+    """Document-mutation operations, backed by :class:`DocumentManager`.
+
+    Every path argument is admitted through the vault's ``PathPolicy``
+    first (#2605): one with a ``..`` segment raises
+    :exc:`InvalidRequestError`, and the canonical spelling the policy returns
+    is the path used from then on.
+    """
 
     def __init__(
         self,
@@ -60,6 +68,7 @@ class WriterFacet:
         convention_maintainer: ConventionMaintainer | None = None,
         previous_revision: Callable[[str], str | None] | None = None,
         link_reporter: UnresolvedLinkReporter | None = None,
+        path_policy: PathPolicy | None = None,
     ) -> None:
         """Hold the managers the write operations delegate to.
 
@@ -85,8 +94,11 @@ class WriterFacet:
                 :meth:`write`, :meth:`edit` and :meth:`append` (#1725).
                 ``None`` (the default) makes such a call raise
                 :exc:`RuntimeError`.
+            path_policy: Admits every client path argument and returns its
+                canonical spelling (#2605); ``None`` builds a default policy.
         """
         self._doc_mgr = doc_mgr
+        self._paths = path_policy or PathPolicy()
         self._okf_migrate = okf_migrate
         self._convention_maintainer = convention_maintainer
         self._previous_revision = previous_revision
@@ -118,7 +130,7 @@ class WriterFacet:
             InvalidRequestError: The request is malformed, names a path that
                 is not a note, or exceeds one of the fixed bounds.
         """
-        return self._replacer.preview(request)
+        return self._replacer.preview(self._admit_request(request))
 
     def apply_replace(self, request: ReplaceRequest, plan: str) -> ReplaceResult:
         """Apply a previewed text replacement, note by note (#2031).
@@ -145,7 +157,15 @@ class WriterFacet:
             StalePlanError: *plan* is not one a preview of *request*
                 returned; preview again.
         """
-        return self._replacer.apply(request, plan)
+        return self._replacer.apply(self._admit_request(request), plan)
+
+    def _admit_request(self, request: ReplaceRequest) -> ReplaceRequest:
+        """Return *request* with every path and folder in its canonical spelling."""
+        return dataclasses.replace(
+            request,
+            paths=tuple(self._paths.admit_write(path) for path in request.paths),
+            folders=tuple(self._paths.admit_write(f) for f in request.folders),
+        )
 
     def _with_link_report(
         self, path: str, report: bool, mutate: Callable[[], _R]
@@ -186,6 +206,7 @@ class WriterFacet:
             The exact candidate removal and the snapshot ``etag`` that applying
             it requires, or an explanation that there is no candidate.
         """
+        path = self._paths.admit_read(path)
         return self._doc_mgr.okf_preview_log_repair(path)
 
     def okf_apply_log_repair(self, path: str, *, etag: str) -> LogRepairResult:
@@ -199,6 +220,7 @@ class WriterFacet:
         Returns:
             The resulting byte etag and adjacent recovery artifact path.
         """
+        path = self._paths.admit_write(path)
         return self._doc_mgr.okf_apply_log_repair(path, etag=etag)
 
     def okf_convert_links(self, *, folder: str | None = None) -> OkfConvertResult:
@@ -211,6 +233,8 @@ class WriterFacet:
         Returns:
             An :class:`~markdown_vault_mcp.okf.OkfConvertResult`.
         """
+        if folder is not None:
+            folder = self._paths.admit_write(folder)
         return self._migrate().convert_links(folder=folder)
 
     def okf_generate_index(self, *, folder: str = "") -> OkfIndexResult:
@@ -222,6 +246,7 @@ class WriterFacet:
         Returns:
             An :class:`~markdown_vault_mcp.okf.OkfIndexResult`.
         """
+        folder = self._paths.admit_write(folder)
         return self._migrate().generate_index(folder=folder)
 
     def okf_seed_log(self, *, folder: str = "") -> OkfLogResult:
@@ -233,6 +258,7 @@ class WriterFacet:
         Returns:
             An :class:`~markdown_vault_mcp.okf.OkfLogResult`.
         """
+        folder = self._paths.admit_write(folder)
         return self._migrate().seed_log(folder=folder)
 
     def write(
@@ -275,8 +301,10 @@ class WriterFacet:
                 for a file that does not yet exist.
             DocumentExistsError: If write protection is enabled and *path*
                 already exists while no *if_match* is supplied.
-            InvalidRequestError: If *path* escapes the source directory.
+            InvalidRequestError: If *path* has a ``..`` segment or escapes the
+                source directory.
         """
+        path = self._paths.admit_write(path)
 
         # Read before writing: the auto-commit is asynchronous, so afterwards
         # the note's newest commit may already be this write's own.  Both steps
@@ -358,8 +386,10 @@ class WriterFacet:
             ConcurrentModificationError: If *if_match* is provided and does
                 not match.
             DocumentNotFoundError: If the file does not exist.
-            InvalidRequestError: If *path* escapes the source directory.
+            InvalidRequestError: If *path* has a ``..`` segment or escapes the
+                source directory.
         """
+        path = self._paths.admit_write(path)
         result = self._with_link_report(
             path,
             report_unresolved_links,
@@ -412,9 +442,10 @@ class WriterFacet:
                 *create_if_missing* is ``False``.
             ConcurrentModificationError: If *if_match* is provided and does
                 not match.
-            InvalidRequestError: If *content* is empty or *path* escapes the
-                source directory.
+            InvalidRequestError: If *content* is empty, or *path* has a ``..``
+                segment or escapes the source directory.
         """
+        path = self._paths.admit_write(path)
         result = self._with_link_report(
             path,
             report_unresolved_links,
@@ -451,6 +482,7 @@ class WriterFacet:
                 not match.
             DocumentNotFoundError: If *path* does not exist.
         """
+        path = self._paths.admit_write(path)
         result = self._doc_mgr.delete(path, if_match=if_match)
         if self._convention_maintainer is not None and is_note(path):
             # The folder's listing still names the deleted note (#1609).
@@ -500,9 +532,11 @@ class WriterFacet:
                 not match, and *tolerate_link_rewrites* does not accept it.
             DocumentNotFoundError: If *old_path* does not exist.
             DocumentExistsError: If *new_path* already exists.
-            InvalidRequestError: If *old_path* or *new_path* escapes the source
-                directory.
+            InvalidRequestError: If *old_path* or *new_path* has a ``..``
+                segment or escapes the source directory.
         """
+        old_path = self._paths.admit_write(old_path)
+        new_path = self._paths.admit_write(new_path)
         result = self._doc_mgr.rename(
             old_path,
             new_path,
@@ -556,13 +590,15 @@ class WriterFacet:
             DocumentNotFoundError: If *old_dir* is missing, not a directory,
                 or empty.
             DocumentExistsError: If any destination file already exists.
-            InvalidRequestError: If either path escapes the vault or the two
-                paths are nested.
+            InvalidRequestError: If either path has a ``..`` segment or
+                escapes the vault, or the two paths are nested.
             OSError: If the OS raises during the move phase (e.g. a permission
                 error or full disk). The collision gate prevents pre-existing
                 destination clashes, but a mid-move OS error leaves the subtree
                 partially moved with the index unchanged; reindex recovers.
         """
+        old_dir = self._paths.admit_write(old_dir)
+        new_dir = self._paths.admit_write(new_dir)
         result = self._doc_mgr.move_folder(old_dir, new_dir)
         if self._convention_maintainer is not None:
             # The moved index.md files still list the old paths, and the old
@@ -603,7 +639,8 @@ class WriterFacet:
                 for a file that does not yet exist.
             DocumentExistsError: If write protection is enabled and *path*
                 already exists while no *if_match* is supplied.
-            InvalidRequestError: If the path escapes the source directory or
-                has an extension not in the allowlist.
+            InvalidRequestError: If the path has a ``..`` segment, escapes the
+                source directory or has an extension not in the allowlist.
         """
+        path = self._paths.admit_write(path)
         return self._doc_mgr.write_attachment(path, content, if_match=if_match)

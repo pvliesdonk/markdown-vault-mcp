@@ -1338,7 +1338,7 @@ def register(mcp: FastMCP) -> None:
         return attach_remote_health(
             vault,
             {
-                "path": path,
+                "path": note.path,
                 "verifier": f"{_HUMAN_ACTOR_PREFIX}{subject}",
                 "verified_count": verified_count,
             },
