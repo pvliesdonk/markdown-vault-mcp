@@ -771,7 +771,13 @@ class TestOkf:
     def test_each_written_note_gets_edit_upkeep_and_stamping(
         self, okf_root: Path
     ) -> None:
-        col = _vault(okf_root, okf_mode="on", okf_write=True)
+        col = _vault(
+            okf_root,
+            okf_mode="on",
+            okf_write=True,
+            okf_maintain_index=True,
+            okf_maintain_log=True,
+        )
         try:
             request = _req(pattern="foo", replacement="bar")
             preview = col.writer.preview_replace(request)

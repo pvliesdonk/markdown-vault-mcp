@@ -76,11 +76,11 @@ class WriterFacet:
             doc_mgr: The shared :class:`DocumentManager` owned by the root.
             okf_migrate: The OKF migration manager (#963); ``None`` leaves
                 the ``okf_*`` migration methods unavailable.
-            convention_maintainer: The OKF enforced-write convention
-                maintainer (#964); ``None`` (the default, and whenever
-                ``OKF_WRITE`` is off) disables ``log.md`` / ``index.md``
-                upkeep on ``write`` / ``edit`` and on each note
-                :meth:`apply_replace` writes.
+            convention_maintainer: The OKF reserved-file upkeep maintainer
+                (#964); ``None`` (the default, and whenever neither
+                ``OKF_MAINTAIN_INDEX`` nor ``OKF_MAINTAIN_LOG`` is on, #2380)
+                disables ``log.md`` / ``index.md`` upkeep on ``write`` /
+                ``edit`` and on each note :meth:`apply_replace` writes.
             previous_revision: Resolves the revision holding a note's current
                 content, for the overwrite breadcrumb (#1137).  ``None`` (the
                 default, and on a vault without git) omits the breadcrumb.

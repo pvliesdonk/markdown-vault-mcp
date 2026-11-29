@@ -429,7 +429,13 @@ class Vault:
         # chunking provenance string, so the first startup on this rule
         # rebuilds the index once.
         self._okf = OkfDetector(
-            self._source_dir, settings.okf_mode, granted=settings.okf_write
+            self._source_dir,
+            settings.okf_mode,
+            granted=(
+                settings.okf_write
+                or settings.okf_maintain_index
+                or settings.okf_maintain_log
+            ),
         )
         self._okf.state()
         configured_field_count = len(settings.indexed_frontmatter_fields or [])
@@ -681,9 +687,9 @@ class Vault:
             package_version,
         )
 
-        # OKF enforced-write enrichment (#964): None (zero overhead) unless
+        # OKF provenance stamping (#964): None (zero overhead) unless
         # OKF_WRITE is on; when on, it stamps `generated` provenance
-        # for write/edit on an OKF-active vault.
+        # for write/edit of a concept. OKF_WRITE grants nothing else (#2380).
         self._okf_write_enrich = build_okf_write_enrich(
             okf_write=settings.okf_write,
             detector=self._okf,
@@ -777,18 +783,21 @@ class Vault:
             require_built=self._require_built,
             reserved_frontmatter=reserved_frontmatter,
         )
-        # OKF enforced-write convention maintenance (#964, phase 5b): built only
-        # under OKF_WRITE (mirroring the enricher gating). On a successful
-        # write/edit it appends to the folder's log.md and refreshes its
-        # index.md as secondary writes; failures degrade to a WARNING.
+        # OKF reserved-file upkeep (#964, phase 5b): built only when the
+        # operator grants index or log upkeep, each its own grant apart from
+        # stamping (#2380). On a successful write/edit it appends to the
+        # folder's log.md and refreshes its index.md as secondary writes, each
+        # only under its grant; failures degrade to a WARNING.
         self._okf_convention = None
-        if settings.okf_write:
+        if settings.okf_maintain_index or settings.okf_maintain_log:
             from markdown_vault_mcp._okf_convention import ConventionMaintainer
 
             self._okf_convention = ConventionMaintainer(
                 doc_mgr=self._doc_mgr,
                 okf_migrate=self._okf_migrate,
                 detector=self._okf,
+                maintain_index=settings.okf_maintain_index,
+                maintain_log=settings.okf_maintain_log,
                 write_lock=self._file_write_lock,
                 reserved_frontmatter=reserved_frontmatter,
                 source_dir=self._source_dir,
@@ -902,14 +911,17 @@ class Vault:
         return self._okf
 
     def okf_write_state(self, *, active: bool) -> tuple[bool, bool]:
-        """Return configured and effective OKF write-layer state.
+        """Return configured and effective OKF provenance-stamping state.
+
+        ``OKF_WRITE`` grants stamping only (#2380), so this reports stamping;
+        index and log upkeep are separate grants it does not cover.
 
         Args:
             active: Whether the server's own OKF actions are on
                 (:attr:`~markdown_vault_mcp.okf.OkfState.server_actions_active`).
 
         Returns:
-            Configured OKF write flag and whether the layer is effective.
+            Configured ``OKF_WRITE`` flag and whether stamping is effective.
         """
         configured = self._okf_write_enrich is not None
         return configured, configured and active and not self._read_only

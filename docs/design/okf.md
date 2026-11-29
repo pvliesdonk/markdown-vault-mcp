@@ -171,13 +171,15 @@ placement in `config.py`, wizard metadata via field
 | Env var | Values | Default | Meaning |
 |---|---|---|---|
 | `MARKDOWN_VAULT_MCP_OKF_MODE` | `auto` / `off` / `on` | `auto` | `auto`: read semantics + advisory conventions once the vault declares `okf_version` in root `index.md`, kept on until restart (#2487). `off`: never apply OKF semantics (collision escape hatch). `on`: force read semantics even without the marker (bundle the operator cannot edit). |
-| `MARKDOWN_VAULT_MCP_OKF_WRITE` | bool | `false` | Stamp provenance on the server's own writes and expose `okf_verify` (§6). Runs whatever the root `index.md` declares under `auto` or `on` (#2487), without turning on read semantics; `true` with mode `off` is a config validation error. In the shipped code it also switches on reserved-file maintenance, which §6.0 gives its own switch. |
-| `MARKDOWN_VAULT_MCP_OKF_VERIFY` | `elicit` / `off` / `trust-auth` | `elicit` | How `okf_verify` attributes a human review (§6). Only meaningful with `OKF_WRITE` on; a non-default value with it off is a config validation error. |
-| `MARKDOWN_VAULT_MCP_OKF_MAINTAIN` (proposed, #1412) | bool | `false` | The server is the maintainer of `index.md` / `log.md` (§6.0). Same mode requirement as `OKF_WRITE`: a grant, active whatever the declaration says, and an error with mode `off`. |
+| `MARKDOWN_VAULT_MCP_OKF_WRITE` | bool | `false` | Stamp provenance on the server's own writes of a concept (§6), and nothing else (#2380). Runs whatever the root `index.md` declares under `auto` or `on` (#2487), without turning on read semantics; `true` with mode `off` is a config validation error. |
+| `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX` | bool | `false` | The server keeps folder `index.md` listings current after writes, deletes, renames and folder moves (§6.0, #2380). Same mode requirement as `OKF_WRITE`: a grant, active whatever the declaration says, and an error with mode `off`. It is the grant that makes a bundle *managed* in the north star's sense, for OKF-version upgrades (#2423), since navigation regeneration is the maintenance an upgrade rides on; nothing acts on that yet. |
+| `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_LOG` | bool | `false` | The server appends to the folder's `log.md` after writes and edits (§6.0, #2380). Same mode requirement. |
+| `MARKDOWN_VAULT_MCP_OKF_VERIFY` | `elicit` / `off` / `trust-auth` | `elicit` | How `okf_verify` attributes a human review (§6). The tool follows the general write policy, not a grant (#2380): it is listed on a writable vault whenever the mode is not `off`. Under mode `off` the setting is ignored and startup logs `okf_verify_inert` at INFO for a non-default value; it is never a startup error. |
 | `MARKDOWN_VAULT_MCP_OKF_RECONCILE` (proposed, #1412) | bool | `false` | The server may repair provenance on notes it did not write (§6.0). Same mode requirement. |
 
-The names of the two proposed settings are candidates; the `config-contract`
-skill fixes them at implementation.
+The names `OKF_MAINTAIN_INDEX` and `OKF_MAINTAIN_LOG` are proposals from
+the implementation of #2380 that the account holder may rename; the name of
+`OKF_RECONCILE` is still a candidate.
 
 ### Detection
 
@@ -189,8 +191,8 @@ mode, declared version and active state, as well as `okf_write_configured`
 and `okf_write_effective`. Active `stats.okf` reports the configured and
 effective write layer as `write_configured` and `write_effective`; it is
 absent when detection is inactive. Effective means `OKF_WRITE` is enabled,
-the server's own OKF actions are on, and the vault is not read-only.
-Independent services remain the subject of #1412.
+the server's own OKF actions are on, and the vault is not read-only. It
+reports stamping only; reporting the upkeep grants is #1432.
 
 **The declaration and the grant (#2487).** The detector derives two states,
 each in one place (`OkfState`). `active` is read semantics: always under `on`,
@@ -201,8 +203,9 @@ declaration removed or unparseable leaves it on, so a mid-edit root
 restart. `declared_version` reports what the current probe read, so the two
 can disagree after a removal. `server_actions_active` gates the stamp and
 the reserved-file maintainer: under any mode but `off`, it is on when read
-semantics are, or when the operator grants an action (`OKF_WRITE` today,
-passed to the detector as `granted`). A grant keeps the server's own actions
+semantics are, or when the operator grants an action (any of `OKF_WRITE`,
+`OKF_MAINTAIN_INDEX` and `OKF_MAINTAIN_LOG`, passed to the detector as
+`granted`). Each action is still gated on its own grant (#2380). A grant keeps the server's own actions
 on whatever the declaration says, and never turns read semantics on, which
 follow only `OKF_MODE` and the declaration (north star: "Read-side behaviour
 never depends on the switches"). The latch is one-way; a lock serialises
@@ -574,13 +577,20 @@ byte-identical.
 
 Everything here changes bytes or write outcomes; all of it is operator-gated
 by one of the switches in §6.0, none of it is implied by vault declaration,
-and each behaviour below names the switch that owns it. Until §6.0 lands,
-`OKF_WRITE` is the only switch and owns all of it; the section was headed
+and each behaviour below names the switch that owns it. Until #2380,
+`OKF_WRITE` was the only switch and owned all of it; the section was headed
 "enforced write layer (`OKF_WRITE=true`)" for that reason.
 
 ### 6.0 Ownership: three independent switches (proposed, #1412)
 
-**Status:** design, 2026-09-09; not implemented. Its principles (what the
+**Status:** design, 2026-09-09; partly implemented by #2380. `OKF_WRITE`
+stamps only, and the maintain question is answered by two grants,
+`OKF_MAINTAIN_INDEX` and `OKF_MAINTAIN_LOG`, because the north star keeps
+navigation and history apart ("They share a reserved-file status, but they
+do not share a regeneration model"). `okf_verify` follows the general write
+policy rather than a switch (account holder, 29 November 2026, #2380: "The
+second"). Refusing client writes to maintained paths (#1419), reporting
+(#1432) and `OKF_RECONCILE` are not implemented. Its principles (what the
 switches govern, explicit client operations, reserved-file refusal, read-side
 independence, advice not authority, independent capabilities) are settled
 north-star direction since 25 November 2026 (#2459); the switch names and
@@ -612,8 +622,9 @@ them.
 
 | Question | Switch | Yes | No |
 |---|---|---|---|
-| Does the server stamp what it writes? | `OKF_WRITE` (exists) | `generated` set on own `write`/`edit`/`append`, `verified` kept as history; `okf_verify` exposed under `OKF_VERIFY` | the note is written as given; `okf_verify` hidden |
-| Is the server the maintainer of the reserved files? | `OKF_MAINTAIN` (proposed) | regenerates `index.md` after any indexed change to a non-reserved note (#1392; a reserved-file change never triggers its own regeneration, #1414), curates `log.md` per the log design (separate), and refuses client writes to those paths (#1419) | no automatic maintenance |
+| Does the server stamp what it writes? | `OKF_WRITE` (exists) | `generated` set on own `write`/`edit`/`append`, `verified` kept as history | the note is written as given |
+| Is the server the maintainer of the navigation listings? | `OKF_MAINTAIN_INDEX` (#2380) | regenerates `index.md` after any indexed change to a non-reserved note (#1392; a reserved-file change never triggers its own regeneration, #1414), and refuses client writes to those paths (#1419, not yet implemented) | no automatic listing upkeep |
+| Is the server the maintainer of the history? | `OKF_MAINTAIN_LOG` (#2380) | appends to `log.md` today; curates it per the log design later (#2381) | no automatic log upkeep |
 | May the server repair notes it did not write? | `OKF_RECONCILE` (proposed) | repairs provenance on ingested external changes, per the provenance design (separate, #1420); it may add or correct and never erases history, since earlier events "stay in the file as history" (OKF 0.3 §5.3; north star, #2459) | no automatic repair |
 
 The switches govern what the server does **on its own**: stamping as a
@@ -627,15 +638,16 @@ switch; the `okf_*` migration tools additionally answer to `OKF_MODE`
 (their `okf` tag; §7). Two explicit operations are the switches' own: a client
 write to a reserved file is refused while the server maintains it
 (#1419), with the migration tools that generate those files admitted as
-the server's own generators; and `okf_verify` exists only under
-`OKF_WRITE`, as the table says. A "no" above means the server
+the server's own generators. `okf_verify` is an explicit operation on a
+non-reserved note, so it answers to the general write policy and to
+`OKF_MODE` (its `okf` tag), not to `OKF_WRITE` (#2380). A "no" above means the server
 initiates nothing, not that an operation is unreachable. Each
 switch defaults to off, and none implies another. What the server then
 actually does additionally requires a writable vault, so all three are
-inert on a read-only vault. (This section also had them inert on `auto`
+inert on a read-only vault (startup logs `okf_grants_inert` at INFO). (This section also had them inert on `auto`
 with no declaration; the adopted north star supersedes that: a grant keeps
 its scope active whatever the declaration says, #2487.) and `OKF_MODE=off` conflicts with a switch only when it
-is true, as with `OKF_WRITE=true` today. Read-side behaviour is not an
+is true, as with `OKF_WRITE=true`. Read-side behaviour is not an
 ownership question and never depends on the switches. The switches are per
 instance; how one instance treats another's commits is the ingest
 design's question (#1414).
@@ -652,8 +664,11 @@ bytes, and a default-on stamp would make the declaration do exactly that.
 
 **Where the implementation constraints live.** The configured-versus-
 runnable projections and the two reporting surfaces: #1432. The
-instruction snippet's clause: #1431. Read-only with `OKF_WRITE` enabled is
-accepted and logs `okf_write_inert` at INFO on startup: #1434. The
+instruction snippet's clause: #1431, now following the two upkeep grants.
+Read-only with any grant enabled is accepted and logs `okf_grants_inert` at
+INFO on startup: #1434. `OKF_WRITE` without either upkeep grant logs
+`okf_write_stamping_only` at WARNING on startup, a reminder of the #2380
+split that grants nothing. The
 reserved-file guard's admission of the server's own generators: #1419.
 A reserved-file change never triggering its own regeneration: #1414.
 Tool tags following switches: #1412.
@@ -736,7 +751,7 @@ Tool tags following switches: #1412.
   text's value instead would let any caller of `write` forge a
   `human-reviewed` event. Before #2405 the layer removed `verified` on every
   stamped write, so client-supplied events never landed then either.
-- **`okf_verify` tool** (`OKF_WRITE`, attribution per `OKF_VERIFY`): appends `{by: human:<subject>, at}` (`at` a UTC instant, #1372) to `verified`,
+- **`okf_verify` tool** (general write policy, attribution per `OKF_VERIFY`; #2380): appends `{by: human:<subject>, at}` (`at` a UTC instant, #1372) to `verified`,
   promoting the note's tier. `destructiveHint=False`, `idempotentHint=False`.
 
   The authenticated subject is *whose token* is in play, not evidence that a
@@ -747,7 +762,7 @@ Tool tags following switches: #1412.
   `verified`, and the write-time `generated` stamp can only demote: it moves
   `generated.at`, so a review older than the write is no longer current
   (§5.3, #2409). So the attestation path is operator-configurable via
-  `MARKDOWN_VAULT_MCP_OKF_VERIFY` (meaningful only when `OKF_WRITE` is on):
+  `MARKDOWN_VAULT_MCP_OKF_VERIFY` (ignored under `OKF_MODE=off`):
 
   - **`elicit`** (default): the tool issues an MCP **elicitation** asking the
     human to confirm they personally reviewed the note, and writes the
@@ -772,10 +787,11 @@ Tool tags following switches: #1412.
   Trust caveat: `elicit` asks a human to confirm this tool's review entry, but
   the `human-reviewed` tier also classifies supplied metadata. It does not
   authenticate the reviewer or establish applicability to current content.
-- **Convention maintenance** (gated by `OKF_MAINTAIN` once §6.0 lands;
-  today by `OKF_WRITE`): on successful writes, append a `log.md` entry
-  (newest-first, `## YYYY-MM-DD` section, `**Update**:`-style bullet) and
-  refresh the affected folder's `index.md` listing. The section heading is
+- **Convention maintenance** (`OKF_MAINTAIN_LOG` and `OKF_MAINTAIN_INDEX`,
+  each alone, #2380): on successful writes, append a `log.md` entry
+  (newest-first, `## YYYY-MM-DD` section, `**Update**:`-style bullet) under
+  the log grant, and refresh the affected folder's `index.md` listing under
+  the index grant. The section heading is
   the server's *local* calendar day, as §9 has it and as a reader of the
   log expects, while the same write's `generated.at` is a UTC instant
   (#1372); around local midnight the two can name different days, which is
@@ -899,7 +915,7 @@ pointer in the parent listing, because `generate_index` synthesises sub-folder
 pointers from index entries.
 
 `ReservedFrontmatterPolicy` (`okf.py`) is the single owner of what those files
-carry. Both generators and the `OKF_WRITE` maintainer write through it:
+carry. Both generators and the upkeep maintainer write through it:
 
 - **Conditional, not unconditional.** With no required fields configured a
   reserved file needs no frontmatter to be indexed, and the policy returns
@@ -940,7 +956,7 @@ changes neither what the policy seeds nor what the gate admits. The north star
 settles whether the gate should reach reserved files at all: concept field
 requirements do not apply to navigation or history (#1438 carries the change).
 
-The maintainer (`OKF_MAINTAIN`; today `OKF_WRITE`) needs this for a second
+The maintainer (`OKF_MAINTAIN_LOG`, #2380) needs this for a second
 reason: `_append_log` is a
 read-modify-write, so the log's frontmatter has to be carried across the
 rewrite explicitly. Since the maintainer runs after *every* content write, the
@@ -1080,7 +1096,7 @@ so new vaults are conformant from note one.
 | 4 | Migration tools (link conversion, `index.md` generation, `log.md` seeding) + `okf_export` | 1, 3 |
 | 5a | Enforced write layer (`OKF_WRITE`): stamping, verification clearing (removed by #2405), `okf_verify` | 1 |
 | 5b | Enforced-write convention maintenance: `log.md` append + affected-folder `index.md` refresh on successful writes; `index.md` refresh after `delete` / `rename` / `move_folder` (#1609); generated listings create missing subfolder indexes (#1647) | 5a |
-| 5c | Ownership switches (§6.0): `OKF_MAINTAIN`, `OKF_RECONCILE`, effective-state reporting (#1432), instruction gating (#1431), read-only startup diagnostic (#1434), reserved-file write refusal (#1419) | 5b |
+| 5c | Ownership switches (§6.0): `OKF_MAINTAIN_INDEX` and `OKF_MAINTAIN_LOG` (#2380, done), `OKF_RECONCILE`, effective-state reporting (#1432), instruction gating (#1431), read-only startup diagnostic (#1434), reserved-file write refusal (#1419) | 5b |
 | 6 | Ranking downweights | 1 (own phase: different risk profile) |
 | Docs | Guide, interop sections, examples/prompt packs | trails each phase; guide lands with 4 |
 

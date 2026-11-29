@@ -77,8 +77,10 @@ class GuidanceConfig:
         summarize_note_limit: The configured summarize note limit, or ``None``
             when the summarize tool is not configured.
         okf_mode: The configured OKF mode (``"auto"`` / ``"off"`` / ``"on"``).
-        okf_write: Whether the enforced-write layer maintains the reserved
-            files, which decides whether the agent is asked to.
+        okf_maintain_index: Whether the server keeps ``index.md`` listings
+            current, which decides whether the agent is asked to.
+        okf_maintain_log: Whether the server keeps ``log.md`` current, which
+            decides whether the agent is asked to.
         boot_reindex: Whether startup reconciles changes made while no
             server ran; when it does not, the agent is told to reindex.
     """
@@ -87,8 +89,32 @@ class GuidanceConfig:
     conventions_file: str | None = None
     summarize_note_limit: int | None = None
     okf_mode: str = "off"
-    okf_write: bool = False
+    okf_maintain_index: bool = False
+    okf_maintain_log: bool = False
     boot_reindex: bool = True
+
+
+def _okf_upkeep_sentence(config: GuidanceConfig) -> str:
+    """Tell the agent which reserved files it keeps current itself.
+
+    Who keeps a reserved file current decides what to tell the agent: a file
+    the server maintains is regenerated, so asking the agent to edit it
+    invites work the next write silently replaces (#1431). Each file follows
+    its own upkeep grant (#2380).
+
+    Args:
+        config: The configuration the guidance branches on.
+
+    Returns:
+        One sentence naming who updates ``log.md`` and ``index.md``.
+    """
+    if config.okf_maintain_log and config.okf_maintain_index:
+        return "Leave 'log.md'/'index.md' to the server."
+    if config.okf_maintain_log:
+        return "Leave 'log.md' to the server; for edits, update 'index.md'."
+    if config.okf_maintain_index:
+        return "Leave 'index.md' to the server; for edits, update 'log.md'."
+    return "For edits, update 'log.md'/'index.md'."
 
 
 def _domain_snippets(config: GuidanceConfig) -> list[Snippet]:
@@ -129,10 +155,10 @@ def _domain_snippets(config: GuidanceConfig) -> list[Snippet]:
     guidance then points at the client-side ``summarize-subtree`` prompt
     (#1035). Any ``okf_mode`` other than ``"off"`` emits the OKF sentence, on
     the same permits-rather-than-detects reasoning as the conventions one, and
-    ``okf_write`` decides which upkeep it asks for: without the enforced-write
-    layer nobody else keeps ``log.md`` / ``index.md`` current, and with it the
-    server regenerates a written folder's ``index.md``, so telling the agent
-    to edit that file invites work the next write replaces (#1431).
+    the two upkeep grants decide which upkeep it asks for: a reserved file the
+    server does not maintain is kept current by nobody else, and one it does
+    maintain is regenerated, so telling the agent to edit it invites work the
+    next write replaces (#1431). Each file follows its own grant (#2380).
     With ``boot_reindex`` off, files changed while no server ran stay out of
     the index until a reindex runs, and nothing else prompts the model to run
     one, so the sentence names the tool (#1542); a deployment that keeps the
@@ -182,15 +208,7 @@ def _domain_snippets(config: GuidanceConfig) -> list[Snippet]:
             )
         )
     if config.okf_mode != "off":
-        # Who keeps the reserved files current decides what to tell the agent.
-        # Under OKF_WRITE the server regenerates a written folder's 'index.md'
-        # from the listing, so asking the agent to edit it invites work the
-        # next write silently replaces (#1431).
-        upkeep = (
-            "Leave 'log.md'/'index.md' to the server."
-            if config.okf_write
-            else "For edits, update 'log.md'/'index.md'."
-        )
+        upkeep = _okf_upkeep_sentence(config)
         snippets.append(
             Snippet(
                 "When 'stats' reports an OKF bundle, weigh notes by trust tier: "

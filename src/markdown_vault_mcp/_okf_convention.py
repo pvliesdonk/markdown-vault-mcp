@@ -1,19 +1,22 @@
-"""OKF enforced-write convention maintenance (#964, design §6 phase 5b).
+"""OKF reserved-file upkeep (#964, design §6 phase 5b).
 
 The ``index.md`` / ``log.md`` shapes maintained here are the spec's §8 and §9,
 recorded in ``docs/design/reference/okf-v0.2.md``.
 
-After a successful enforced content write (``write`` / ``edit``), the server
-keeps the affected folder's reserved files current: it appends a dated bullet
-to that folder's ``log.md`` and refreshes its ``index.md`` listing. These are
+After a successful content write (``write`` / ``edit``), the server keeps
+the affected folder's reserved files current: it appends a dated bullet to
+that folder's ``log.md`` and refreshes its ``index.md`` listing, each only
+under its own operator grant (``OKF_MAINTAIN_LOG``, ``OKF_MAINTAIN_INDEX``;
+#2380). These are
 *secondary* writes riding the primary write — they flow through the same
 single-writer index path and git-commit callback as any other write (they are
 issued through :class:`DocumentManager`), and any failure degrades to a logged
 ``WARNING`` without disturbing the already-committed primary write.
 
-The maintainer is built only when ``OKF_WRITE`` is enabled (mirroring the
-enricher's gating), and it checks ``detector.state().server_actions_active``
-on every call; the grant keeps that on whatever the declaration says (#2487).
+The maintainer is built only when either upkeep grant is set, and it checks
+``detector.state().server_actions_active`` on every call; a grant keeps that
+on whatever the declaration says (#2487). ``OKF_WRITE`` stamps and grants no
+upkeep.
 The secondary writes are done under :func:`okf_write_suppressed` so the
 reserved files are not themselves provenance-stamped.
 """
@@ -64,6 +67,8 @@ class ConventionMaintainer:
         doc_mgr: DocumentManager,
         okf_migrate: OkfMigrationManager,
         detector: OkfDetector,
+        maintain_index: bool = False,
+        maintain_log: bool = False,
         sync_index: Callable[[], object] | None = None,
         write_lock: AbstractContextManager[object] | None = None,
         today: Callable[[], date] = date.today,
@@ -79,6 +84,10 @@ class ConventionMaintainer:
             okf_migrate: Supplies :meth:`OkfMigrationManager.generate_index`
                 for the ``index.md`` refresh.
             detector: OKF detector; ``server_actions_active`` is probed per write.
+            maintain_index: The ``OKF_MAINTAIN_INDEX`` grant: refresh
+                ``index.md`` listings. Off by default.
+            maintain_log: The ``OKF_MAINTAIN_LOG`` grant: append to
+                ``log.md``. Off by default.
             sync_index: Optional preflight hook for existing integrations.
                 Its return value is ignored. Vault leaves it unset because
                 ``generate_index`` owns the required index refresh (#1464).
@@ -91,7 +100,8 @@ class ConventionMaintainer:
                 :meth:`datetime.date.today`.
             reserved_frontmatter: Frontmatter policy for the maintained
                 ``log.md``, so the log this maintainer rewrites on every
-                enforced write satisfies the vault's own index gate (#1174).
+                write under the log grant satisfies the vault's own index
+                gate (#1174).
                 Defaults to the no-required-fields policy.
             source_dir: The vault root, used after a delete, rename or folder
                 move to find which folders already carry an ``index.md``
@@ -100,6 +110,8 @@ class ConventionMaintainer:
         self._doc_mgr = doc_mgr
         self._okf_migrate = okf_migrate
         self._detector = detector
+        self._maintain_index = maintain_index
+        self._maintain_log = maintain_log
         self._sync_index = sync_index
         self._write_lock: AbstractContextManager[object] = (
             write_lock if write_lock is not None else nullcontext()
@@ -116,8 +128,10 @@ class ConventionMaintainer:
         ``index.md`` at each missing level down to the note (#1647).
 
         A no-op unless *operation* is a content write (``write`` / ``edit``)
-        while the server's own OKF actions are on, and never for a write whose target is itself a
-        reserved file (that would recurse and is not a maintenance trigger).
+        while the server's own OKF actions are on, and never for a write whose
+        target is itself a reserved file (that would recurse and is not a
+        maintenance trigger). The log is appended only under the log grant and
+        the listing refreshed only under the index grant (#2380).
         Never raises — each secondary write is isolated so one failure neither
         blocks the other nor rolls back the primary write.
 
@@ -142,10 +156,13 @@ class ConventionMaintainer:
             return
         folder = folder_of(path)
         with okf_write_suppressed(), auxiliary_commit_writes():
-            self._append_log(folder, path, operation)
-            # A note in a folder without an index is listed from the nearest
-            # indexed level, which indexes every missing level below (#1647).
-            self._refresh_index(self.indexed_anchor(folder))
+            if self._maintain_log:
+                self._append_log(folder, path, operation)
+            if self._maintain_index:
+                # A note in a folder without an index is listed from the
+                # nearest indexed level, which indexes every missing level
+                # below (#1647).
+                self._refresh_index(self.indexed_anchor(folder))
 
     def refresh_indexes(
         self,
@@ -159,8 +176,9 @@ class ConventionMaintainer:
         A folder in *folders* is refreshed only if it already has an
         ``index.md``: the change can only have made that listing stale. A
         folder in *create* is refreshed regardless, as a folder a note was
-        written into is (#1609). The same guards as :meth:`maintain` apply:
-        nothing while the server's OKF actions are off or under a suppressed
+        written into is (#1609). Nothing without the index grant (#2380). The
+        same guards as :meth:`maintain` apply: nothing while the server's OKF
+        actions are off or under a suppressed
         intent, and nothing when every *trigger_paths* entry is a reserved
         file, whose change never triggers its own regeneration (#1414), or is
         not part of the bundle (a dot path, OKF 0.3 §3.2 rule 4, #2451). A dot
@@ -173,7 +191,7 @@ class ConventionMaintainer:
             create: Folders a note arrived in, refreshed even without an
                 ``index.md`` yet.
         """
-        if not self._maintains_after(trigger_paths):
+        if not self._maintain_index or not self._maintains_after(trigger_paths):
             return
         wanted = [f for f in folders if self._has_index(f)]
         with okf_write_suppressed(), auxiliary_commit_writes():
