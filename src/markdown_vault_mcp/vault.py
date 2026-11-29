@@ -730,7 +730,8 @@ class Vault:
 
         ``None`` when no field is required, so the write path does nothing
         extra. The guard reads OKF read semantics, not a grant, to tell
-        navigation from notes.
+        navigation from notes, and the mode, so a root ``index.md`` that
+        declares OKF under ``auto`` counts as navigation.
         """
         if not self._required_frontmatter:
             return None
@@ -740,7 +741,7 @@ class Vault:
         return RequiredFieldsGuard(
             required=tuple(self._required_frontmatter),
             is_excluded=lambda path: is_path_excluded(path, self._exclude_patterns),
-            okf_active=lambda: self._okf.state().active,
+            okf_state=self._okf.state,
         )
 
     def _build_submodule_guard(self) -> SubmoduleGuard | None:

@@ -581,7 +581,7 @@ class TestReservedFilesUnderRequiredFrontmatter:
         assert "okf_version" not in index.frontmatter
 
     def test_root_declaration_survives_regeneration(self, gated_vault: Vault) -> None:
-        _place(gated_vault, "index.md", '---\nokf_version: "0.2"\n---\n# Old\n')
+        _write(gated_vault, "index.md", '---\nokf_version: "0.2"\n---\n# Old\n')
 
         result = gated_vault.writer.okf_generate_index()
         wait_for_writer_drain(gated_vault)
@@ -595,7 +595,7 @@ class TestReservedFilesUnderRequiredFrontmatter:
         self, gated_vault: Vault
     ) -> None:
         # The added title is spliced in; the comment and quoting stay (#2485).
-        _place(
+        _write(
             gated_vault,
             "index.md",
             "---\n# the bundle\nokf_version: '0.3'\n---\n# Old\n",

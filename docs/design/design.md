@@ -253,7 +253,7 @@ the same rule on the text it would create, and its refusal points to
 presence only, as admission does, so `title: null` counts. `rename` and
 `move_folder` move content without changing its keys, so they do not reach
 the check.
-Three cases fall outside the rule:
+Four cases fall outside the rule:
 
 - A path `MARKDOWN_VAULT_MCP_INDEX_EXCLUDE` matches: the index never admits
   it, whatever it carries.
@@ -261,9 +261,14 @@ Three cases fall outside the rule:
   a reserved `index.md` or `log.md` inside the bundle: navigation and history
   are not concepts (OKF north star: "A concept schema applies to concepts.
   Navigation receives navigation validation"). Whether the index admits them
-  is #1438. A write that declares the bundle is judged by the state before
-  it lands, so under `auto` a root `index.md` declaring `okf_version` carries
-  the required fields too; OKF 0.3 §8.1 lets the root carry a `title`.
+  is #1438.
+- Under `OKF_MODE=auto`, a write of the vault-root `index.md` whose written
+  frontmatter declares a usable `okf_version` (the detector's own test): that
+  write makes the file the bundle root, so it is navigation even before a
+  bundle is active. The OKF north star settles this: "The role is read from
+  the written content, by the same rule every consumer applies, never from a
+  folder or a file name beyond the names OKF reserves." Under `off` a
+  declaration turns nothing on, so the file stays a note.
 - A frontmatter block that does not parse: that is a `parse_error` skip, not
   a missing field, so a new one is written as given and a stored one counts
   as carrying no fields. A titled note can therefore lose its title in two

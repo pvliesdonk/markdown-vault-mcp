@@ -18,6 +18,7 @@ from markdown_vault_mcp.exceptions import (
     InvalidRequestError,
     MissingRequiredFieldsError,
 )
+from markdown_vault_mcp.okf import OkfState
 from markdown_vault_mcp.vault import Vault, VaultSettings
 
 if TYPE_CHECKING:
@@ -232,18 +233,57 @@ class TestReservedFiles:
         finally:
             v.close()
 
-    def test_a_declaring_write_is_judged_before_it_lands(self, tmp_path: Path) -> None:
-        # The bundle is not active until the declaration is on disk; the
-        # root index.md may carry a title, so the declaration can carry one.
+    def test_a_root_index_declaring_okf_is_the_bundle_root(
+        self, tmp_path: Path
+    ) -> None:
+        # The role is read from the written content (OKF north star).
+        v = _open(tmp_path, okf_mode="auto")
+        try:
+            assert v.writer.write("index.md", "---\nokf_version: '0.3'\n---\n").created
+        finally:
+            v.close()
+
+    def test_a_numeric_declaration_counts(self, tmp_path: Path) -> None:
+        v = _open(tmp_path, okf_mode="auto")
+        try:
+            result = v.writer.write(
+                "index.md", "# R\n", frontmatter={"okf_version": 0.3}
+            )
+            assert result.created is True
+        finally:
+            v.close()
+
+    def test_a_blank_declaration_does_not_count(self, tmp_path: Path) -> None:
         v = _open(tmp_path, okf_mode="auto")
         try:
             with pytest.raises(MissingRequiredFieldsError):
-                v.writer.write(
-                    "index.md", "# Root\n", frontmatter={"okf_version": "0.3"}
-                )
-            v.writer.write(
-                "index.md", "# Root\n", frontmatter={"okf_version": "0.3", "title": "R"}
-            )
+                v.writer.write("index.md", "---\nokf_version: ' '\n---\n")
+        finally:
+            v.close()
+
+    def test_a_root_index_without_a_declaration_is_a_note(self, tmp_path: Path) -> None:
+        v = _open(tmp_path, okf_mode="auto")
+        try:
+            with pytest.raises(MissingRequiredFieldsError):
+                v.writer.write("index.md", "# Root\n")
+        finally:
+            v.close()
+
+    def test_a_declaration_does_not_count_where_okf_is_off(
+        self, tmp_path: Path
+    ) -> None:
+        v = _open(tmp_path, okf_mode="off")
+        try:
+            with pytest.raises(MissingRequiredFieldsError):
+                v.writer.write("index.md", "---\nokf_version: '0.3'\n---\n")
+        finally:
+            v.close()
+
+    def test_only_the_vault_root_index_declares(self, tmp_path: Path) -> None:
+        v = _open(tmp_path, okf_mode="auto")
+        try:
+            with pytest.raises(MissingRequiredFieldsError):
+                v.writer.write("sub/index.md", "---\nokf_version: '0.3'\n---\n")
         finally:
             v.close()
 
@@ -268,7 +308,9 @@ class TestReservedFiles:
     def test_a_dot_path_index_md_is_not_a_bundle_member(self) -> None:
         # On the guard itself: the client boundary may refuse dot paths first.
         guard = RequiredFieldsGuard(
-            required=("title",), is_excluded=lambda _: False, okf_active=lambda: True
+            required=("title",),
+            is_excluded=lambda _: False,
+            okf_state=lambda: OkfState(mode="on", declared_version=None, active=True),
         )
         guard.check("guides/index.md", "# Guides\n", stored=None)
         with pytest.raises(MissingRequiredFieldsError):
