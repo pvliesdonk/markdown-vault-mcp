@@ -770,6 +770,12 @@ def test_parse_stale_filter_rejects_garbage() -> None:
 @pytest.mark.parametrize(
     ("metadata", "okf_filters", "expected"),
     [
+        ({}, {"type": None}, True),
+        ({"type": None}, {"type": None}, True),
+        ({"type": ""}, {"type": None}, True),
+        ({"type": "  "}, {"type": None}, True),
+        ({"type": 42}, {"type": None}, True),
+        ({"type": "Playbook"}, {"type": None}, False),
         ({}, {"status": "stable"}, True),  # absent status means stable
         ({"status": "draft"}, {"status": "stable"}, False),
         ({"status": "deprecated"}, {"status": "deprecated"}, True),
@@ -806,11 +812,29 @@ def test_parse_stale_filter_rejects_garbage() -> None:
     ],
 )
 def test_matches_okf_filters(
-    metadata: dict, okf_filters: dict[str, str], expected: bool
+    metadata: dict, okf_filters: dict[str, str | None], expected: bool
 ) -> None:
     from markdown_vault_mcp.okf import matches_okf_filters
 
     assert matches_okf_filters(metadata, okf_filters, now=NOW) is expected
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("untyped.md", True),
+        ("sub/untyped.md", True),
+        ("index.md", False),  # reserved (§3.1)
+        ("sub/index.md", False),
+        ("log.md", False),
+        (".hidden/untyped.md", False),  # not a bundle member (§3.2 rule 4)
+        ("notes/.wip.md", False),
+    ],
+)
+def test_null_type_matches_untyped_members_only(path: str, expected: bool) -> None:
+    from markdown_vault_mcp.okf import matches_okf_filters
+
+    assert matches_okf_filters({}, {"type": None}, path=path, now=NOW) is expected
 
 
 PLAYBOOK_NOTE = """---

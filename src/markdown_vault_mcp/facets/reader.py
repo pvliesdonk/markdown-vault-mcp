@@ -28,7 +28,7 @@ from markdown_vault_mcp.exceptions import (
 from markdown_vault_mcp.utils.content_kind import is_note
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from typing import Any, Literal
 
     from markdown_vault_mcp.managers.citations import CitationManager
@@ -173,7 +173,7 @@ class ReaderFacet:
         *,
         limit: int = 10,
         mode: Literal["keyword", "semantic", "hybrid"] | None = None,
-        filters: dict[str, str] | None = None,
+        filters: Mapping[str, str | None] | None = None,
         folder: str | None = None,
         chunks_per_file: int | None = None,
         snippet_words: int | None = None,
@@ -186,7 +186,8 @@ class ReaderFacet:
             mode: ``"keyword"`` for BM25 FTS5, ``"semantic"`` for cosine
                 similarity, or ``"hybrid"`` for Reciprocal Rank Fusion of both.
             filters: Dict of ``{frontmatter_key: value}`` pairs (AND semantics).
-                Only works for fields in ``indexed_frontmatter_fields``.
+                Only works for fields in ``indexed_frontmatter_fields``. On an
+                active OKF bundle, ``{"type": None}`` selects untyped notes.
             folder: If provided, restrict results to documents in this folder
                 (and its sub-folders).
             chunks_per_file: Maximum number of sections returned per file.
@@ -342,7 +343,7 @@ class ReaderFacet:
         folder: str | None = None,
         pattern: str | None = None,
         include_attachments: bool = False,
-        filters: dict[str, str] | None = None,
+        filters: Mapping[str, str | None] | None = None,
     ) -> list[NoteInfo | AttachmentInfo]:
         """List documents (and optionally attachments) in the vault.
 
@@ -359,7 +360,8 @@ class ReaderFacet:
                 includes ``kind="attachment"`` and ``mime_type``.
             filters: Optional ``{frontmatter_key: value}`` equality filters
                 (AND semantics). On an active OKF bundle, ``status`` /
-                ``stale`` / ``trust_tier`` carry OKF semantics. Any filter
+                ``stale`` / ``trust_tier`` carry OKF semantics, and
+                ``{"type": None}`` selects untyped notes. Any filter
                 excludes attachments (they carry no frontmatter).
 
         Returns:

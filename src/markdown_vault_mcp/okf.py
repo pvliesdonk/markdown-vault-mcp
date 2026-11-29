@@ -153,9 +153,8 @@ OKF_STALE_WEIGHT = 0.75
 OKF_RESERVED_WEIGHT = 0.5
 
 #: ``filters`` keys that carry OKF semantics on an active bundle (phase 2,
-#: #961). ``type`` is deliberately absent: it is a plain indexed tag lookup
-#: with no special semantics, so the ordinary ``document_tags`` path
-#: handles it.
+#: #961). String ``type`` values use the ordinary indexed tag lookup;
+#: null ``type`` is routed separately to the missing-type post-filter.
 OKF_FILTER_KEYS: tuple[str, ...] = ("status", "stale", "trust_tier")
 
 #: Accepted spellings for the boolean ``stale`` filter value.
@@ -881,7 +880,7 @@ def parse_stale_filter(value: str) -> bool:
 
 def matches_okf_filters(
     metadata: dict[str, Any],
-    okf_filters: dict[str, str],
+    okf_filters: Mapping[str, str | None],
     *,
     path: str | None = None,
     now: _dt.datetime | None = None,
@@ -892,15 +891,22 @@ def matches_okf_filters(
     so ``status=stable`` matches notes with *absent* ``status`` (the spec
     default) and never a value outside the vocabulary, which matches its
     raw text instead (:func:`derive_status`); ``stale`` compares the derived staleness; ``trust_tier``
-    compares the derived tier. Filters compose with AND.
+    compares the derived tier. A null ``type`` matches an untyped note: one
+    whose :func:`derive_annotation` has no ``type``, the reading the OKF
+    stats count as ``untyped_count`` (OKF 0.3 §11.2: null, an empty string
+    and an empty list are absent). It never matches a reserved file (§3.1).
+    Filters compose with AND.
 
     Args:
         metadata: The note's frontmatter dict (may be empty).
         okf_filters: The OKF-dimension subset of a ``filters`` dict —
-            keys from :data:`OKF_FILTER_KEYS` only.
+            keys from :data:`OKF_FILTER_KEYS`, or ``type`` with a ``None``
+            value.
         path: The note's vault-relative path. A path that is not part of
             the bundle (:func:`is_bundle_member_path`) matches no OKF
             filter: the bundle the server presents does not hold it (#2451).
+            A reserved path never matches a null ``type``. Pass it whenever
+            it is known; without it neither check can run.
         now: The current instant for staleness, timezone-aware; defaults to
             the server's local now.
 
@@ -914,8 +920,13 @@ def matches_okf_filters(
         return False
     annotation = derive_annotation(metadata, now=now)
     for key, value in okf_filters.items():
-        if key == "stale":
-            if annotation["stale"] is not parse_stale_filter(value):
+        if key == "type" and value is None:
+            if "type" in annotation or (
+                path is not None and is_okf_reserved_file(path)
+            ):
+                return False
+        elif key == "stale":
+            if value is None or annotation["stale"] is not parse_stale_filter(value):
                 return False
         elif annotation.get(key) != value:
             return False
