@@ -139,7 +139,7 @@ class OkfMigrationManager:
         # provenance or clear a human attestation, whichever entry point
         # called it (#1401).
         with okf_write_suppressed():
-            for note in self._search_mgr.list(folder=folder, include_attachments=False):
+            for note in self._search_mgr.list_indexed(folder=folder):
                 if self._doc_mgr.in_submodule(note.path):
                     in_submodules += 1
                     continue
@@ -220,17 +220,13 @@ class OkfMigrationManager:
         self._doc_mgr.ensure_writable()
         self._doc_mgr.ensure_index_current()
         self._require_built()
-        from markdown_vault_mcp.types import NoteInfo
-
         folder = normalize_folder(folder) or ""
         self._doc_mgr.refuse_folder_in_submodule(folder, "folder")
         self._refuse_case_collision(f"{folder}/index.md" if folder else "index.md")
         prefix = f"{folder}/" if folder else ""
         note_entries: list[tuple[str, str, str | None]] = []
         subfolders: set[str] = set()
-        for note in self._search_mgr.list(folder=folder or None):
-            if not isinstance(note, NoteInfo):  # pragma: no cover - mypy narrowing
-                continue
+        for note in self._search_mgr.list_indexed(folder=folder or None):
             rel = note.path[len(prefix) :]
             if not is_bundle_member_path(rel):
                 # OKF 0.3 §3.2 rule 4: a dot path is not part of the bundle,
