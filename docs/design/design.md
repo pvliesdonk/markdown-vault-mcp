@@ -2509,9 +2509,13 @@ something didn't exist. Then it cannot exist for higher layers"): clients,
 the index, the watcher, the history views and OKF all work on the served
 set. `PathPolicy.closes(path)` is true when the canonical spelling, or the
 path's real location relative to the real vault root (`os.path.realpath`),
-matches one of `_path_policy.closed_patterns()`: by default
-`DEFAULT_NO_ACCESS` (`.*`, `*/.*`, every dot path), and always
-`ALWAYS_NO_ACCESS` (`.git` at any depth). A folder matches when `<folder>/`
+matches one of `_path_policy.closed_patterns()`: the operator's
+`MARKDOWN_VAULT_MCP_NO_ACCESS` (`VaultSettings.no_access_patterns`), which
+replaces the default `DEFAULT_NO_ACCESS` (`.*`, `*/.*`, every dot path), and
+always `ALWAYS_NO_ACCESS` (`.git` at any depth). The name is a proposal. It
+is the one setting for what exists: an operator who sets it replaces the
+whole list, so `.obsidian/**,.trash/**` serves `.claude/` again (#828), and
+nothing is refused at startup. A folder matches when `<folder>/`
 does. Every pattern matches in any letter case (`any_case_glob` rewrites each
 letter to `[xX]`): a deny list fails closed, and on a case-insensitive file
 system, the macOS and Windows default, `.GIT/config` reaches the real `.git`

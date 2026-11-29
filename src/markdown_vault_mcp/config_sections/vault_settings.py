@@ -157,6 +157,13 @@ class VaultSettings:
             ``MARKDOWN_VAULT_MCP_INDEX_EXCLUDE``: search, listings,
             embeddings and the link graph skip a matched file, while
             exact-path tools still reach it.
+        no_access_patterns: Glob patterns, matched as *exclude_patterns* are,
+            of paths the server does not serve (#2602), set by
+            ``MARKDOWN_VAULT_MCP_NO_ACCESS``: no client reaches them, and they
+            are never indexed, listed or watched; a folder matches when
+            ``<folder>/`` does. ``None`` (default) closes every dot path; a
+            list replaces that default. Patterns match in any letter case,
+            and ``.git`` is always closed.
         attachment_extensions: Allowlist of extensions for binary
             attachments, in any case and with or without leading dots
             (``"pdf"``, ``"PDF"`` and ``".pdf"`` are the same type).
@@ -253,6 +260,7 @@ class VaultSettings:
     required_frontmatter: Sequence[str] | None = None
     git_pull_interval_s: int = 0
     exclude_patterns: Sequence[str] | None = None
+    no_access_patterns: Sequence[str] | None = None
     attachment_extensions: Sequence[str] | None = None
     max_attachment_size_mb: float = 1.0
     max_note_read_bytes: int = 262144
@@ -345,6 +353,7 @@ class VaultSettings:
                 else 0
             ),
             exclude_patterns=config.indexing.exclude_patterns,
+            no_access_patterns=config.no_access,
             attachment_extensions=config.content.attachment_extensions,
             max_attachment_size_mb=config.content.max_attachment_size_mb,
             max_note_read_bytes=config.content.max_note_read_bytes,

@@ -787,8 +787,11 @@ class Vault:
 
         # One client path policy for every facet: the facets are the client
         # boundary, while server upkeep calls the managers directly (#2605).
-        # It knows the root so a link into a dot folder is closed too (#2602).
-        self._path_policy = PathPolicy(self._source_dir)
+        # It knows the root so a link into a closed folder is closed too, and
+        # the operator's list of what the server does not serve (#2602).
+        self._path_policy = PathPolicy(
+            self._source_dir, no_access=settings.no_access_patterns
+        )
         # Facets (#604): thin views over the shared managers/coordinator, exposed via the reader/writer/graph/index accessors.
         self._reader_facet = ReaderFacet(
             search_mgr=self._search_mgr,

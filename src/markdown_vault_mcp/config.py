@@ -157,6 +157,19 @@ class ProjectConfig:
             "tags": ("vault", "readme"),
         },
     )
+    no_access: Sequence[str] | None = field(
+        default=None,
+        metadata={
+            "help": (
+                "Comma-separated glob patterns, matched like INDEX_EXCLUDE, of "
+                "paths the server does not serve to clients, the index or the "
+                "watcher. Unset closes every dot path. Setting it replaces that "
+                "list, e.g. .obsidian/**,.trash/**,private/** serves .claude/. "
+                "Patterns match in any letter case. .git is always closed."
+            ),
+            "tags": ("vault",),
+        },
+    )
     report_unresolved_links: bool = field(
         default=False,
         metadata={
@@ -1456,6 +1469,7 @@ class ProjectConfig:
             "required_fields",
             "index_exclude",
             "exclude",
+            "no_access",
             "searchable_fields",
             "attachment_extensions",
         )
@@ -1509,6 +1523,7 @@ class ProjectConfig:
             write_protect_existing=to_bool(
                 env(_ENV_PREFIX, "WRITE_PROTECT_EXISTING"), default=True
             ),
+            no_access=opt_list(env(_ENV_PREFIX, "NO_ACCESS")),
             report_unresolved_links=to_bool(
                 env(_ENV_PREFIX, "REPORT_UNRESOLVED_LINKS"), default=False
             ),
