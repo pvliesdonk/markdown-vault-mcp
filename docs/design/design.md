@@ -826,16 +826,19 @@ tracker's `skip_reasons` registry, which stays authoritative for
 skip-recording pipelines (`build_index`, `reindex`/`_parse_changed_notes`,
 `process_dirty_paths`). Dirty refreshes persist their per-path registry
 update after the FTS mutation succeeds, before reporting that path refreshed.
-Dirty-refresh skip-status entries use the scanner's relative POSIX spelling,
-including when callers use `./note.md`. For admitted paths containing `..`, skip
-identity follows the writer's resolved target after the existing lexical exclusion
-decision, without rechecking patterns. Missing-frontmatter skips retain the parsed
-bytes' hash;
+Dirty-refresh skip-status entries use the same path as the FTS row: the
+scanner's relative POSIX spelling, including when callers use `./note.md`. A
+path containing `..` keeps the writer's spelling in both, which is #2605.
+Missing-frontmatter skips retain the parsed bytes' hash;
 dirty YAML failures use an empty tracker hash to force a scan retry, because
 a later hash could describe repaired bytes. Partial registry writes refuse
 unreadable, malformed or unsupported-version state rather than replace it;
 status reads remain best effort. One strict membership snapshot per dirty
-batch avoids reading the full state for each ordinary successful path.
+batch avoids reading the full state for each ordinary successful path. When
+that snapshot cannot be read, the batch logs `skip_status_read_failed` at
+WARNING, still refreshes FTS, and leaves the registry untouched: skip status
+then lags the tombstones until the next full scan rewrites the state file.
+Status bookkeeping never stops indexing.
 `IndexManager._sync_tombstones` garbage-collects
 tombstones whose path left the registry (a skipped file deleted from disk
 leaves the registry silently — it was never indexed — so its tombstone is

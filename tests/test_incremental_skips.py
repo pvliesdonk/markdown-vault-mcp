@@ -234,8 +234,6 @@ def test_failed_dirty_skip_recording_retries(
         ("note.md", "note.md", False),
         ("./note.md", "note.md", True),
         ("./note.md", "./*", True),
-        ("sub/../note.md", "note.md", True),
-        ("sub/../note.md", "sub/**", True),
     ],
 )
 def test_excluding_dirty_skip_clears_status(
@@ -243,7 +241,6 @@ def test_excluding_dirty_skip_clears_status(
 ) -> None:
     """Dirty exclusions retain their lexical predicate and existing cleanup target."""
     (tmp_path / "note.md").write_text("untitled\n")
-    (tmp_path / "sub").mkdir()
     tracker = ChangeTracker(tmp_path / "state.json")
     mgr, fts, _ = _make_index_mgr(
         tmp_path, tmp_path, tracker=tracker, required_frontmatter=["title"]
@@ -309,17 +306,12 @@ def test_yaml_repaired_before_later_hash_is_reparsed(
 @pytest.mark.parametrize(
     "operation", ["repair", "delete", "rename", "missing", "parse"]
 )
-@pytest.mark.parametrize(
-    "spelling", ["./note.md", "sub/../note.md", "jump/../note.md", "absent/../note.md"]
-)
-def test_equivalent_writer_path_clears_canonical_skip(
-    tmp_path: Path, operation: str, spelling: str
+def test_dot_prefixed_writer_path_clears_canonical_skip(
+    tmp_path: Path, operation: str
 ) -> None:
-    """Equivalent writer spellings use the actual target's scanner status identity."""
-    (tmp_path / "sub").mkdir()
-    (tmp_path / "physical" / "inner").mkdir(parents=True)
-    (tmp_path / "jump").symlink_to("physical/inner", target_is_directory=True)
-    canonical = "physical/note.md" if spelling.startswith("jump/") else "note.md"
+    """A ``./`` writer spelling uses the scanner's status identity."""
+    spelling = "./note.md"
+    canonical = "note.md"
     initial = (
         "---\ntitle: Before\n---\nbody\n"
         if operation in {"missing", "parse"}
@@ -378,10 +370,10 @@ def test_ordinary_dirty_batch_reads_tracker_once(
     fts.close()
 
 
-def test_unreadable_tracker_fails_batch_without_callback(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_unreadable_tracker_still_refreshes_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A snapshot failure retains retry routing and runs graph recovery."""
+    """A snapshot failure leaves status alone but never fails the FTS refresh."""
     tracker = ChangeTracker(tmp_path / "state.json")
     (tmp_path / "note.md").write_text("untitled\n")
     mgr, fts, _ = _make_index_mgr(
@@ -392,11 +384,45 @@ def test_unreadable_tracker_fails_batch_without_callback(
         "skipped_paths",
         Mock(side_effect=PermissionError("synthetic tracker read failure")),
     )
-    recovered = Mock(wraps=fts.resolve_vault_wikilinks)
+    update = Mock(wraps=tracker.update_skip)
+    monkeypatch.setattr(tracker, "update_skip", update)
     refreshed: list[str] = []
-    monkeypatch.setattr(fts, "resolve_vault_wikilinks", recovered)
-    with pytest.raises(PermissionError, match="synthetic tracker"):
+    with caplog.at_level("WARNING", logger=index_module.__name__):
         mgr.process_dirty_paths({"note.md"}, on_refreshed=refreshed.append)
-    assert refreshed == []
-    assert recovered.call_count == 1
+    assert refreshed == ["note.md"]
+    assert fts.get_tombstone("note.md") is not None
+    assert update.call_count == 0
+    assert [r.msg for r in caplog.records] == [
+        "skip_status_read_failed err=%s outcome=status_not_updated"
+    ]
     fts.close()
+
+
+def test_corrupt_tracker_state_does_not_stop_indexing(tmp_path: Path) -> None:
+    """Writes still reach the index while the tracker state file is malformed."""
+    source = tmp_path / "vault"
+    source.mkdir()
+    state = tmp_path / "state.json"
+    vault = Vault(
+        source_dir=source,
+        settings=VaultSettings(
+            read_only=False, required_frontmatter=["title"], state_path=state
+        ),
+    )
+    try:
+        vault.index.build_index()
+        assert state.exists()
+        state.write_text("{not json")
+        vault.writer.write("good.md", "---\ntitle: Good\n---\nbody\n")
+        vault.writer.write("untitled.md", "no title\n")
+        assert vault.index.wait_for_drain(timeout=5)
+        assert vault._fts.get_note("good.md") is not None
+        assert vault._fts.get_tombstone("untitled.md") is not None
+        assert vault.index.get_index_status()["dirty_paths"] == 0
+        assert state.read_text() == "{not json"
+        vault.index.reindex()
+        assert [s["path"] for s in vault.index.get_index_status()["skipped_files"]] == [
+            "untitled.md"
+        ]
+    finally:
+        vault.close()
