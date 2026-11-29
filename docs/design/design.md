@@ -5109,6 +5109,10 @@ live under `stores/`.
   north star, "Content and metadata"). The OKF audit is its first consumer;
   listings, export and citations follow (#1442). A consumer types against
   the listing, so no protocol is added until one needs to pick a store.
+  `FileContentEnumerator.serves(path)` says whether a path would be listed
+  content, judged as the walk judges a file, so it answers for a path an
+  incomplete walk could not reach. Each entry carries the store's
+  `modified_at` beside its size, a display fact left out of equality.
 - **Inventory classification (#1442)**: `inventory.classify_listing`
   classifies the listing, never the index, for what exists. Each entry
   gets a role by OKF's rules alone (attachment; `index.md` navigation and

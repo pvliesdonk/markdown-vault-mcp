@@ -1273,12 +1273,16 @@ class ContentEntry:
             :class:`~markdown_vault_mcp.interfaces.SourceProbe` reports for a
             present document; ``None`` when it was not asked for or the store
             could not read the content.
+        modified_at: When the content last changed, as a Unix timestamp;
+            ``None`` when the store cannot read its facts. A display fact,
+            left out of equality: the version identifies the content.
     """
 
     path: str
     kind: ContentKind
     size: int | None
     version: RevisionToken | None = None
+    modified_at: float | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
