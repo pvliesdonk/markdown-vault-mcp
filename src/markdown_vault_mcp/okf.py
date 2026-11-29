@@ -64,6 +64,8 @@ from markdown_vault_mcp.utils.text import read_text_utf8
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from markdown_vault_mcp.types import ContentListing
+
 logger = logging.getLogger(__name__)
 
 # --- OKF field-mapping table (data, not code) -------------------------------
@@ -1290,7 +1292,7 @@ def audit_bundle(
     *,
     detector: OkfDetector | None = None,
     example_cap: int = 20,
-    served: Callable[[str], bool] | None = None,
+    content: Callable[[], ContentListing] | None = None,
 ) -> OkfAuditReport:
     """Audit the vault's OKF conformance from disk (design §4; #962).
 
@@ -1304,18 +1306,21 @@ def audit_bundle(
     These observations cover discovered bundle concepts, not a complete
     inventory or an editorial-policy assessment. A path with a component
     starting with ``.`` is not a bundle member and is never audited (OKF 0.3
-    §3.2 rule 4, #2451). Retrieval exclusions do not affect the audit. A
-    file the server does not serve does not exist for OKF (#2602): *served*
-    decides, by the file's spelling and its real location, so a link into a
-    closed folder is not audited either.
+    §3.2 rule 4, #2451). Retrieval exclusions do not affect the audit. The
+    notes come from the content store (#1442): a file the server does not
+    serve does not exist for OKF (#2602), by its spelling or by where a link
+    leads, and vault metadata, the conventions files and the templates
+    folder, is never content, so neither is audited.
 
     Args:
         source_dir: Root directory of the markdown vault.
         detector: Optional detection probe for reporting mode/version
             state; ``None`` reports an inactive, mode-``"off"``-like state.
         example_cap: Maximum example paths kept per finding.
-        served: Whether the server serves a vault-relative path; ``None``
-            serves every path.
+        content: Lists the content the store serves, as
+            :meth:`~markdown_vault_mcp.source_probe.FileContentEnumerator.list_content`
+            does; ``None`` lists *source_dir* with the default served set and
+            conventions filenames, and no templates folder.
 
     Returns:
         The audit report. Empty or missing vault directories yield an
@@ -1324,7 +1329,7 @@ def audit_bundle(
     Raises:
         OSError: If the vault directory cannot be statted (#1625).
     """
-    from markdown_vault_mcp.utils.fs import iter_markdown_files
+    from markdown_vault_mcp.source_probe import FileContentEnumerator
 
     state = (
         detector.state()
@@ -1332,23 +1337,13 @@ def audit_bundle(
         else OkfState(mode="off", declared_version=None, active=False)
     )
     acc = _AuditCounters(example_cap)
-    paths = (
-        sorted(
-            p.relative_to(source_dir).as_posix()
-            for p in iter_markdown_files(
-                source_dir,
-                include_directory=lambda d: (
-                    is_bundle_member_path(d) and (served is None or served(d))
-                ),
-            )
-        )
-        if is_directory(source_dir)
-        else []
-    )
+    if not is_directory(source_dir):
+        paths: list[str] = []
+    else:
+        listing = (content or FileContentEnumerator(source_dir).list_content)()
+        paths = [entry.path for entry in listing.entries if entry.kind == "note"]
     for rel in paths:
         if not is_bundle_member_path(rel):
-            continue
-        if served is not None and not served(rel):
             continue
         raw = _read_capped(source_dir / rel, rel)
         if raw is not None:

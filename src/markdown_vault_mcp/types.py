@@ -1256,6 +1256,48 @@ class SourceState:
             raise ValueError(f"An {self.status} source carries no token.")
 
 
+#: What a content entry is: a Markdown note or an attachment.
+ContentKind = Literal["note", "attachment"]
+
+
+@dataclass(frozen=True)
+class ContentEntry:
+    """One piece of content a store serves, with the facts the store knows (#1442).
+
+    Attributes:
+        path: Vault-relative path, ``/``-separated: the entry's identity.
+        kind: ``"note"`` for a Markdown note, ``"attachment"`` otherwise.
+        size: Size in bytes; ``None`` when the store sees the entry but cannot
+            read its facts (inaccessible, not absent).
+        version: The entry's content version, the token
+            :class:`~markdown_vault_mcp.interfaces.SourceProbe` reports for a
+            present document; ``None`` when it was not asked for or the store
+            could not read the content.
+    """
+
+    path: str
+    kind: ContentKind
+    size: int | None
+    version: RevisionToken | None = None
+
+
+@dataclass(frozen=True)
+class ContentListing:
+    """What a store serves, as one walk found it (#1442).
+
+    Attributes:
+        entries: Every content entry the walk found, sorted by path.
+        complete: Whether the walk read every folder it should have. An
+            unreadable folder, or a root that holds nothing (as an unmounted
+            volume looks, #1791), makes it ``False``: the store is then
+            unavailable in part, never empty, and a consumer that would
+            remove or regenerate something from the listing must not.
+    """
+
+    entries: tuple[ContentEntry, ...]
+    complete: bool
+
+
 # --- Vector store contract (#1767) --------------------------------------------
 
 

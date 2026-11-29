@@ -546,8 +546,14 @@ during migration it is a progress meter:
 - Every report field added after `index_frontmatter` is defaulted and
   appended, provenance fields first and then evidence fields, so positional
   library construction keeps working.
-- Summary ratio ("N of M notes conformant"); retrieval exclusions, including
-  convention-file patterns, do not affect the audit (#2459, #2488).
+- Summary ratio ("N of M notes conformant"); retrieval exclusions do not
+  affect the audit (#2459, #2488).
+- The audited notes are the content store's listing (#1442): what the
+  server serves, without vault metadata. The conventions files, whatever
+  their name (`_conventions.md` included), and the templates folder are
+  metadata, never bundle members, so they are not audited, nor is a link
+  that leads to one (storage north star, "Content and metadata"; account
+  holder, 29 November 2026, "2a"). No exclude pattern decides this.
 - Registered per the Tool Registration Checklist (title, `readOnlyHint`,
   icon, docstring, docs row, enforcement-test coverage).
 
