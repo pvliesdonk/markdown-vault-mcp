@@ -243,9 +243,9 @@ is retrieval policy. A path one of its glob patterns matches is left out of
 what the index admits: search, listings, embeddings and the link graph. It is
 not access control: a tool given the exact path still reads and writes the
 file. OKF bundle membership never depends on it (OKF north star, "Local
-exclusion is not OKF"). Two places still lean on the patterns as built: the OKF conformance audit
-skips matched files (#2488), and `create_from_template` lists no template
-under a matched folder (#2608). Keeping dot paths away from clients by every
+exclusion is not OKF"), and the OKF conformance audit covers matched files
+(#2488). One place still leans on the patterns as built: `create_from_template`
+lists no template under a matched folder (#2608). Keeping dot paths away from clients by every
 route is #2602, not this setting.
 
 The account holder chose the name on
