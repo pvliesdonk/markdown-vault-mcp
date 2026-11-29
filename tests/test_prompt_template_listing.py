@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import TYPE_CHECKING
 
 import pytest
 from fastmcp import Client
 
+from markdown_vault_mcp import prompts
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
@@ -28,6 +30,7 @@ def vault(_clear_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "false")
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_TEMPLATES_FOLDER", "_templates")
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEX_EXCLUDE", "_templates/**")
+    monkeypatch.setattr(prompts, "_TEMPLATE_LISTING_WARNED", set())
     return root
 
 
@@ -184,3 +187,55 @@ async def test_dot_named_templates_folder_still_lists(
     text = await _prompt_text()
 
     assert "`.templates/meeting.md`" in text
+
+
+def _listing_warnings(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [
+        r
+        for r in caplog.records
+        if r.name == "markdown_vault_mcp.prompts"
+        and str(r.msg).startswith("template_listing_failed")
+    ]
+
+
+async def test_folder_outside_the_vault_warns_once_without_traceback(
+    vault: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _write(tmp_path / "elsewhere" / "meeting.md")
+    assert (vault.parent / "elsewhere").is_dir()
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_TEMPLATES_FOLDER", "../elsewhere")
+    caplog.set_level(logging.WARNING, logger="markdown_vault_mcp.prompts")
+
+    first = await _prompt_text()
+    second = await _prompt_text()
+
+    assert "list_documents(folder=<templates folder>)" in first
+    assert "list_documents(folder=<templates folder>)" in second
+    [record] = _listing_warnings(caplog)
+    assert record.levelno == logging.WARNING
+    assert record.args == ("../elsewhere", "outside_vault")
+    assert record.exc_info is None
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root reads anything"
+)
+async def test_unreadable_folder_warns_once(
+    vault: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    locked = vault / "_templates" / "locked"
+    _write(locked / "meeting.md")
+    caplog.set_level(logging.WARNING, logger="markdown_vault_mcp.prompts")
+    locked.chmod(0)
+    try:
+        await _prompt_text()
+        await _prompt_text()
+    finally:
+        locked.chmod(0o755)
+
+    [record] = _listing_warnings(caplog)
+    assert record.args == ("_templates", "unreadable")
+    assert record.exc_info is None

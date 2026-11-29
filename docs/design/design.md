@@ -6681,8 +6681,11 @@ admits and so returned nothing for an excluded templates folder.
   file whose target lies outside the folder are skipped, and so is a name
   with a backtick or a control character.
 - **When it falls back.** With no vault root, a missing folder, a folder that
-  resolves outside the vault, or a directory that cannot be listed (logged as
-  ``template_listing_failed``), the prompt keeps the ``list_documents`` step.
+  resolves outside the vault, or a directory that cannot be listed, the prompt
+  keeps the ``list_documents`` step. The last two are the operator's to fix
+  and recur on every render, so each logs ``template_listing_failed`` at
+  WARNING once per process per folder and reason (``reason=outside_vault`` or
+  ``reason=unreadable``), with no traceback.
   A folder that exists but holds no templates is reported as empty.
 - **With a ``template_name``.** The prompt keeps its ``read`` instruction and
   embeds no template content: ``read`` already serves an excluded path, caps

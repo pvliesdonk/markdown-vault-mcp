@@ -60,6 +60,11 @@ logger = logging.getLogger(__name__)
 # never file contents.
 _MAX_LISTED_TEMPLATES = 50
 
+# (folder, reason) pairs already logged as template_listing_failed, so a
+# misconfigured or unreadable templates folder warns once per process rather
+# than on every render of the prompt.
+_TEMPLATE_LISTING_WARNED: set[tuple[str, str]] = set()
+
 # Argument names must be plain, non-keyword Python identifiers: they become
 # parameters of a synthetic inspect.Signature (see _build_prompt_fn), so a name
 # that is not a valid identifier cannot form a parameter at all.
@@ -510,12 +515,33 @@ def _list_templates(source_dir: Path, templates_folder: str) -> list[str] | None
         if not is_directory(root):
             return None
         return _walk_templates(root, templates_folder)
+    except InvalidRequestError:
+        _warn_listing_failed(templates_folder, "outside_vault")
     # RuntimeError: a symlink loop under Path.resolve before Python 3.13.
-    except (InvalidRequestError, OSError, RuntimeError):
-        logger.warning(
-            "template_listing_failed folder=%s", templates_folder, exc_info=True
-        )
-        return None
+    except (OSError, RuntimeError):
+        _warn_listing_failed(templates_folder, "unreadable")
+    return None
+
+
+def _warn_listing_failed(templates_folder: str, reason: str) -> None:
+    """Log, once per process, why *templates_folder* could not be listed.
+
+    The cause is the operator's configuration or the folder's permissions,
+    which every later render would hit again, so repeating the warning (or
+    its traceback) would only flood the log.
+
+    Args:
+        templates_folder: The configured templates folder.
+        reason: Fixed token naming the cause (``outside_vault``,
+            ``unreadable``).
+    """
+    key = (templates_folder, reason)
+    if key in _TEMPLATE_LISTING_WARNED:
+        return
+    _TEMPLATE_LISTING_WARNED.add(key)
+    logger.warning(
+        "template_listing_failed folder=%s reason=%s", templates_folder, reason
+    )
 
 
 def _discovery_step(templates: list[str] | None, templates_folder: str | None) -> str:
