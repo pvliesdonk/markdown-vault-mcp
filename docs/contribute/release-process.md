@@ -189,7 +189,7 @@ To set the channel up once:
 
 From then on every stable release that is the newest updates the formula.
 The release north star (#2547) decides whether this channel stays; removing
-it means deleting the job, the template and the script.
+it means deleting the job, the template and its test.
 
 ## The release pull request
 
