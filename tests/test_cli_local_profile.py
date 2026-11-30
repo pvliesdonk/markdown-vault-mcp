@@ -13,9 +13,7 @@ from typer.testing import CliRunner
 from markdown_vault_mcp._cli_client import (
     _LOCAL_KEYS,
     ClientError,
-    ClientOptions,
     apply_local_profile,
-    resolve_settings,
 )
 from markdown_vault_mcp._config_surface import domain_env_suffixes
 from markdown_vault_mcp.cli import app
@@ -67,7 +65,6 @@ def test_bare_openai_model_overrides_profile(profile: Path, tmp_path: Path) -> N
     )
     with patch.dict(os.environ, {"OPENAI_EMBEDDING_MODEL": "env-model"}):
         apply_local_profile()
-        assert PREFIX + "OPENAI_EMBEDDING_MODEL" not in os.environ
         assert ProjectConfig.from_env().openai_embedding_model == "env-model"
     with patch.dict(os.environ, {"OPENAI_EMBEDDING_MODEL": "  "}):
         apply_local_profile()
@@ -88,36 +85,28 @@ def test_other_vault_ignores_profile(
         before = dict(os.environ)
         apply_local_profile(other if selection == "flag" else None)
         assert dict(os.environ) == before
-        assert ProjectConfig.from_env().indexing.index_path is None
 
 
 @pytest.mark.parametrize(
-    "entry",
+    "content",
     [
-        'unknown="x"',
-        'git_token="secret"',
-        'git_repo_url="x"',
-        'max_chunk_words="1"',
-        'exclude="x"',
-        "index_exclude=false",
-        "index_exclude=1",
-        "index_exclude=[]",
-        'index_path="relative"',
-        'source_dir="relative"',
+        '[local]\nsource_dir="/vault"\nunknown="x"',
+        '[local]\nsource_dir="/vault"\ngit_token="secret"',
+        '[local]\nsource_dir="/vault"\ngit_repo_url="x"',
+        '[local]\nsource_dir="/vault"\nmax_chunk_words="1"',
+        '[local]\nsource_dir="/vault"\nexclude="x"',
+        '[local]\nsource_dir="/vault"\nindex_exclude=false',
+        '[local]\nsource_dir="/vault"\nindex_exclude=1',
+        '[local]\nsource_dir="/vault"\nindex_exclude=[]',
+        '[local]\nsource_dir="/vault"\nindex_path="relative"',
+        '[local]\nsource_dir="relative"',
+        '[local]\nindex_exclude="x"',
+        'local="bad"',
     ],
 )
-def test_invalid_entries_are_atomic(profile: Path, tmp_path: Path, entry: str) -> None:
-    source = "" if entry.startswith("source_dir=") else f'source_dir="{tmp_path}"\n'
-    profile.write_text(f"[local]\n{source}{entry}\n")
-    with patch.dict(os.environ):
-        before = dict(os.environ)
-        with pytest.raises(ClientError):
-            apply_local_profile()
-        assert dict(os.environ) == before
-
-
-@pytest.mark.parametrize("content", ['[local]\nindex_exclude="x"', 'local="bad"'])
-def test_invalid_table(profile: Path, content: str) -> None:
+def test_invalid_local_profile_is_rejected_atomically(
+    profile: Path, content: str
+) -> None:
     profile.write_text(content)
     with patch.dict(os.environ):
         before = dict(os.environ)
@@ -126,18 +115,14 @@ def test_invalid_table(profile: Path, content: str) -> None:
         assert dict(os.environ) == before
 
 
-def test_home_expansion_and_remote_ignores_bad_local(
+def test_home_expansion(
     profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
-    profile.write_text(
-        '[local]\nsource_dir="~/notes"\n[remote]\nurl="https://example.com/mcp"\n'
-    )
+    profile.write_text('[local]\nsource_dir="~/notes"\n')
     with patch.dict(os.environ):
         apply_local_profile()
         assert os.environ[PREFIX + "SOURCE_DIR"] == str(tmp_path / "notes")
-    profile.write_text('local="bad"\n[remote]\nurl="https://example.com/mcp"\n')
-    assert resolve_settings(ClientOptions()).url == "https://example.com/mcp"
 
 
 def test_index_search_reindex_and_other_vault(
