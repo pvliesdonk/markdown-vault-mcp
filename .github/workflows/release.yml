@@ -1085,8 +1085,13 @@ jobs:
         env:
           VERSION: ${{ needs.release.outputs.version }}
         run: |
-          python3 source/scripts/render_homebrew_formula.py "$VERSION" \
-            "dist/markdown_vault_mcp-${VERSION}.tar.gz" tap/Formula/markdown-vault-mcp.rb
+          filename="markdown_vault_mcp-${VERSION}.tar.gz"
+          SHA256=$(sha256sum "dist/${filename}" | cut -d ' ' -f 1)
+          URL="https://files.pythonhosted.org/packages/source/m/markdown-vault-mcp/${filename}"
+          mkdir -p tap/Formula
+          URL="$URL" SHA256="$SHA256" envsubst '${URL} ${SHA256}' \
+            < source/packaging/homebrew/markdown-vault-mcp.rb.in \
+            > tap/Formula/markdown-vault-mcp.rb
       - name: Commit and push formula
         if: steps.tap_check.outputs.present == 'true'
         env:

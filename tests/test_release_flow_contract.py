@@ -2578,3 +2578,12 @@ def test_homebrew_publish_gates_and_target() -> None:
     assert "tap/Formula/markdown-vault-mcp.rb" in block
     assert "ref: ${{ needs.release.outputs.tag }}" in block
     assert "name: dist" in block
+    assert 'filename="markdown_vault_mcp-${VERSION}.tar.gz"' in block
+    assert 'sha256sum "dist/${filename}"' in block
+    assert (
+        "https://files.pythonhosted.org/packages/source/m/markdown-vault-mcp/${filename}"
+        in block
+    )
+    assert "envsubst '${URL} ${SHA256}'" in block
+    assert "< source/packaging/homebrew/markdown-vault-mcp.rb.in" in block
+    assert "> tap/Formula/markdown-vault-mcp.rb" in block
