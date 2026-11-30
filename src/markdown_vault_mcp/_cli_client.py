@@ -101,6 +101,13 @@ def _profile() -> dict[str, object]:
     return remote
 
 
+def _local_path(key: str, value: str) -> Path:
+    try:
+        return Path(value).expanduser()
+    except RuntimeError:
+        raise ClientError(f"Local setting {key} must be an absolute path.") from None
+
+
 def _validated_local_values(local: object) -> dict[str, str]:
     if not isinstance(local, dict):
         raise ClientError("Client TOML [local] must be a table.")
@@ -115,7 +122,7 @@ def _validated_local_values(local: object) -> dict[str, str]:
                 f"Local setting {key} must be a string written as the environment variable would be."
             )
         if key in _LOCAL_PATHS:
-            path = Path(value).expanduser()
+            path = _local_path(key, value)
             if not path.is_absolute():
                 raise ClientError(f"Local setting {key} must be an absolute path.")
             value = str(path)
@@ -126,10 +133,9 @@ def _validated_local_values(local: object) -> dict[str, str]:
 
 
 def _local_vault_selected(source_dir: str | None, profile_source: str) -> bool:
-    selected = source_dir or env(_PREFIX, "SOURCE_DIR")
+    selected = source_dir if source_dir is not None else env(_PREFIX, "SOURCE_DIR")
     return (
-        not selected
-        or Path(selected).expanduser().resolve() == Path(profile_source).resolve()
+        selected is None or Path(selected).resolve() == Path(profile_source).resolve()
     )
 
 

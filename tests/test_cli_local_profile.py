@@ -54,7 +54,7 @@ def test_defaults_and_precedence(profile: Path, tmp_path: Path) -> None:
         assert os.environ[PREFIX + "INDEX_PATH"] == str(tmp_path / "index.db")
         assert PREFIX + "INDEX_EXCLUDE" not in os.environ
     with patch.dict(os.environ, {PREFIX + "INDEX_PATH": "/override"}):
-        apply_local_profile("")
+        apply_local_profile()
         assert os.environ[PREFIX + "INDEX_PATH"] == "/override"
         assert os.environ[PREFIX + "INDEX_EXCLUDE"] == "private/**"
 
@@ -123,6 +123,46 @@ def test_home_expansion(
     with patch.dict(os.environ):
         apply_local_profile()
         assert os.environ[PREFIX + "SOURCE_DIR"] == str(tmp_path / "notes")
+
+
+def test_literal_home_in_selected_env_does_not_match_profile(
+    profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    profile.write_text(
+        f'[local]\nsource_dir="{tmp_path}/notes"\nindex_path="{tmp_path}/index.db"\n'
+    )
+    with patch.dict(os.environ, {PREFIX + "SOURCE_DIR": "~/notes"}):
+        apply_local_profile()
+        assert PREFIX + "INDEX_PATH" not in os.environ
+
+
+def test_reader_empty_source_dir_does_not_use_profile_index(
+    profile: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    (tmp_path / "note.md").write_text("# Cwd note\n")
+    profile.write_text(
+        f'[local]\nsource_dir="{vault}"\nindex_path="{tmp_path}/index.db"\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    with patch.dict(os.environ):
+        result = CliRunner().invoke(app, ["read", "note.md", "--source-dir", ""])
+        assert PREFIX + "INDEX_PATH" not in os.environ
+    assert result.exit_code == 0, result.output
+    assert "Cwd note" in result.output
+
+
+def test_unknown_home_user_reports_local_key(profile: Path) -> None:
+    profile.write_text('[local]\nsource_dir="~nosuchuser/notes"\n')
+    with patch.dict(os.environ):
+        result = CliRunner().invoke(app, ["read", "note.md"])
+    assert result.exit_code == 2
+    assert result.output.count("ERROR:") == 1
+    assert "source_dir" in result.output
+    assert len(result.output.splitlines()) == 1
 
 
 def test_index_search_reindex_and_other_vault(
