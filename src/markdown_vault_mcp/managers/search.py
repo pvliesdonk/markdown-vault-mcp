@@ -225,8 +225,9 @@ class SearchManager:
         content: What the content store serves, which :meth:`list` lists
             (#1442); ``None`` lists *source_dir* with the default served set
             and conventions filenames, and no templates folder.
-        required_frontmatter: The frontmatter keys a note must carry to be a
-            vault member; :meth:`list` leaves out a note missing one.
+        required_frontmatter: The frontmatter keys a note must carry for the
+            index to admit it; :meth:`list` lists a note missing one as
+            ``not_admitted``.
     """
 
     def __init__(
@@ -1507,8 +1508,8 @@ class SearchManager:
         (#1442): a note the index holds no row for is listed with a
         :attr:`~markdown_vault_mcp.types.ListedNote.state` saying why search
         cannot return it, and an index row whose file is gone is not listed.
-        The exclude patterns narrow the listing as retrieval policy, and a
-        note missing a required field is not listed. When the store's walk
+        The exclude patterns narrow the listing as retrieval policy; a note
+        missing a required field is listed as ``not_admitted``. When the store's walk
         was incomplete, a note the index holds that the walk did not reach
         is listed as ``unavailable``, never left out as if it were gone.
 
@@ -1629,13 +1630,11 @@ class SearchManager:
             if entry.kind != "note":
                 continue
             row = rows.pop(entry.path, None)
-            note = (
+            notes.append(
                 _listed(row, "searchable")
                 if row is not None
                 else self._unindexed_note(entry, scope)
             )
-            if note is not None:
-                notes.append(note)
         if complete:
             return notes
         # The walk missed part of the store: what the index last saw there is
@@ -1648,20 +1647,17 @@ class SearchManager:
         notes.sort(key=lambda note: note.path)
         return notes
 
-    def _unindexed_note(
-        self, entry: ContentEntry, scope: InventoryScope
-    ) -> ListedNote | None:
-        """A listed note the index holds no row for; ``None`` when not admitted.
+    def _unindexed_note(self, entry: ContentEntry, scope: InventoryScope) -> ListedNote:
+        """A listed note the index holds no row for.
 
         Its frontmatter comes from the store's bounded read, as the inventory
-        reads it. A note missing a required field is no vault member, so it
-        is not listed, whether the index recorded that or has not read the
-        note yet.
+        reads it. A note whose frontmatter lacks a required field is
+        ``not_admitted``: an ordinary member the index does not admit
+        (account holder, #1610, 30 November 2026), judged from the note as it
+        is now, whether the index recorded the skip or has not read it yet.
         """
         head = self._content.read_head(entry.path, HEAD_READ_CHARS + 1)
         classified = classify_entry(entry, head, scope)
-        if classified.retrieval == "not_admitted":
-            return None
         state: NoteState = (
             "not_indexed"
             if classified.frontmatter == "ok"
@@ -1675,7 +1671,7 @@ class SearchManager:
         if state == "not_indexed" and any(
             field not in frontmatter for field in self._required_frontmatter
         ):
-            return None
+            state = "not_admitted"
         return ListedNote(
             path=entry.path,
             title=PurePosixPath(entry.path).stem,

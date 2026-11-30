@@ -395,7 +395,8 @@ def register(mcp: FastMCP) -> None:
             indexed at all, and state: `"searchable"` when search can return
             the note, otherwise why not: `"malformed"` (its frontmatter does
             not parse), `"unreadable"` (not readable as text),
-            `"not_indexed"` (not taken into the index yet) or
+            `"not_indexed"` (not taken into the index yet), `"not_admitted"`
+            (missing a frontmatter field the vault requires for search) or
             `"unavailable"` (the vault's storage could not be read where the
             note was). A note that is not searchable is titled by its file
             name and matches no filter while its frontmatter is unknown.

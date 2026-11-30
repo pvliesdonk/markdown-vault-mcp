@@ -337,7 +337,12 @@ class RevisionContent:
 
 #: Whether search can return a listed note, and if not, why (#1442).
 NoteState = Literal[
-    "searchable", "malformed", "unreadable", "not_indexed", "unavailable"
+    "searchable",
+    "malformed",
+    "unreadable",
+    "not_indexed",
+    "not_admitted",
+    "unavailable",
 ]
 
 
@@ -381,7 +386,9 @@ class ListedNote(NoteInfo):
             index holds it; otherwise why not: ``"malformed"`` (its
             frontmatter does not parse as a mapping), ``"unreadable"`` (the
             store cannot read it as text), ``"not_indexed"`` (readable, but
-            the index holds no row for it yet), or ``"unavailable"`` (the
+            the index holds no row for it yet), ``"not_admitted"`` (its
+            frontmatter lacks a field the vault requires, so the index does
+            not admit it), or ``"unavailable"`` (the
             store could not be read where the index last saw it).
     """
 
