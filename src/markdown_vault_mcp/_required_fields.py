@@ -1,15 +1,17 @@
-"""Refuse a write that would leave a note without a required field (#1606).
+"""Report a write that leaves a note without a required field (#1606).
 
 With ``required_frontmatter`` configured, the index admits only a note that
 carries every listed key (:func:`~markdown_vault_mcp.scanner.parse_note_categorized`).
-A write that produced any other note would land on disk and silently drop out
-of search and listings. The rule is monotone: a write may not create a note
-missing a required key, nor remove a required key from a note that has it.
-A change to a note that already lacks one goes through, so the note can be
-repaired in steps.
+A write that produces any other note lands on disk and drops out of search.
+The write is never refused for it: a required field is an authoring standard,
+which the server reports as advice and "never refuses or rewrites anything
+because of it" (OKF north star). The report is monotone: a write that creates
+a note missing a required key, or removes a required key from a note that has
+it, names those keys. A change to a note that already lacks one reports
+nothing, so the note can be repaired in steps without repeating the advice.
 
 The check reads the text that would be stored, after the OKF stamp, and tests
-key presence only, as admission does. Two kinds of path are left alone:
+key presence only, as admission does. Three kinds of path are left alone:
 
 - an excluded path, which the index never admits whatever it carries;
 - in an active OKF bundle, a reserved ``index.md`` or ``log.md``. They are
@@ -21,19 +23,18 @@ key presence only, as admission does. Two kinds of path are left alone:
   applies" (OKF north star).
 
 A block that does not parse is a different admission failure, so the check
-sees no fields in it: a new one is written as given, and a stored one counts
-as lacking every field.
+sees no fields in it: a new one is reported as nothing, and a stored one
+counts as lacking every field.
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NoReturn
+from typing import TYPE_CHECKING
 
 import yaml
 
-from markdown_vault_mcp.exceptions import MissingRequiredFieldsError
 from markdown_vault_mcp.okf import is_bundle_member_path, is_okf_reserved_file
 from markdown_vault_mcp.scanner import parse_frontmatter
 
@@ -71,7 +72,7 @@ def _declares_okf(metadata: Mapping[str, object]) -> bool:
 
 @dataclass(frozen=True)
 class RequiredFieldsGuard:
-    """The write-side half of the ``required_frontmatter`` admission rule.
+    """The write-side report of the ``required_frontmatter`` admission rule.
 
     Attributes:
         required: The configured required frontmatter keys, in order.
@@ -84,31 +85,32 @@ class RequiredFieldsGuard:
     is_excluded: Callable[[str], bool]
     okf_state: Callable[[], OkfState]
 
-    def check(self, path: str, content: str, *, stored: str | None) -> None:
-        """Refuse *content* at *path* when it would drop the note from the index.
+    def check(self, path: str, content: str, *, stored: str | None) -> tuple[str, ...]:
+        """Return the required keys a write of *content* at *path* leaves missing.
 
         Args:
             path: Vault-relative path of the note.
-            content: The full text that would be stored.
+            content: The full text that will be stored.
             stored: The note's current text, or ``None`` when the write
                 creates it. Text that is not UTF-8 is passed as ``""``.
 
-        Raises:
-            MissingRequiredFieldsError: If the write creates a note lacking a
-                required key, or removes one the stored note has.
+        Returns:
+            The required keys, in configured order, that a created note lacks
+            or that the change removes from the stored note; empty when the
+            write leaves none missing, the path is exempt, or the note
+            already lacked them.
         """
         written = _metadata(content)
         if written is None:
-            return
+            return ()
         missing = tuple(key for key in self.required if key not in written)
         if not missing or self._exempt(path, written):
-            return
+            return ()
         if stored is None:
-            self._refuse(MissingRequiredFieldsError.created(path, missing), "create")
+            return self._report(path, missing, "create")
         had = _metadata(stored) or {}
         removed = tuple(key for key in missing if key in had)
-        if removed:
-            self._refuse(MissingRequiredFieldsError.removed(path, removed), "remove")
+        return self._report(path, removed, "remove") if removed else ()
 
     def _exempt(self, path: str, written: Mapping[str, object]) -> bool:
         """Whether *path* is outside the rule: excluded, or OKF navigation.
@@ -128,13 +130,14 @@ class RequiredFieldsGuard:
         return path == _ROOT_INDEX and state.mode == "auto" and _declares_okf(written)
 
     @staticmethod
-    def _refuse(error: MissingRequiredFieldsError, change: str) -> NoReturn:
-        # The operator's setting goes in the log, not the model's text (#1639).
+    def _report(path: str, missing: tuple[str, ...], change: str) -> tuple[str, ...]:
+        # Advice to the writer, not a fault: INFO. The operator's setting goes
+        # in the log, not the model's text (#1639).
         logger.info(
-            "write_refused_required_fields path=%s change=%s missing=%s setting=%s",
-            error.path,
+            "write_missing_required_fields path=%s change=%s missing=%s setting=%s",
+            path,
             change,
-            ",".join(error.missing),
+            ",".join(missing),
             _SETTING,
         )
-        raise error
+        return missing

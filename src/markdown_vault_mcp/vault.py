@@ -735,7 +735,7 @@ class Vault:
         )
 
     def _build_required_fields_guard(self) -> RequiredFieldsGuard | None:
-        """Refuse writes the required-frontmatter gate would not admit (#1606).
+        """Report writes the required-frontmatter gate would not admit (#1606).
 
         ``None`` when no field is required, so the write path does nothing
         extra. The guard reads OKF read semantics, not a grant, to tell

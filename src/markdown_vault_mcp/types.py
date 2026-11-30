@@ -393,12 +393,19 @@ class WriteResult:
             before the call are left out.  ``[]`` when every new link
             resolves; ``None`` when the report was not asked for, or the index
             could not be brought up to date to answer it.
+        missing_required_fields: Advice, set only on a vault with
+            ``required_frontmatter``: the required keys this write left out
+            of a note it created, or removed from a note that had them, in
+            configured order (#1606). The write landed all the same, and the
+            index leaves the note out until the keys are added. ``None``
+            when nothing is missing, or the note already lacked them.
     """
 
     path: str
     created: bool
     previous_revision: str | None = None
     unresolved_links: list[str] | None = None
+    missing_required_fields: list[str] | None = None
 
 
 @dataclass
@@ -413,12 +420,16 @@ class EditResult:
             (``report_unresolved_links=True`` on
             :meth:`~markdown_vault_mcp.facets.writer.WriterFacet.edit`); the
             same contract as :attr:`WriteResult.unresolved_links`.
+        missing_required_fields: The required frontmatter keys the edit
+            removed; the same contract as
+            :attr:`WriteResult.missing_required_fields`.
     """
 
     path: str
     replacements: int
     match_type: str = "exact"
     unresolved_links: list[str] | None = None
+    missing_required_fields: list[str] | None = None
 
 
 @dataclass
