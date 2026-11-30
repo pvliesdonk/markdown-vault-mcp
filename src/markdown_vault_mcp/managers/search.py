@@ -1612,16 +1612,39 @@ class SearchManager:
             vault whose walk found nothing while the index holds nothing
             either is empty, and gives an empty list.
         """
+        entries = self.list_served_content(folder=folder)
+        if entries is None:
+            return None
+        return self._listed_notes([*entries], folder or None, None, complete=True)
+
+    def list_served_content(
+        self, *, folder: str | None = None
+    ) -> tuple[ContentEntry, ...] | None:
+        """List what the content store serves under *folder*, from one walk.
+
+        The notes and attachments as the store listed them, before any
+        retrieval policy: the exclude patterns narrow nothing, and an entry
+        whose facts the store could not read is kept (#1442).
+
+        Args:
+            folder: A folder already folded through :func:`normalize_folder`;
+                ``None`` or ``""`` for the whole vault. The listing covers the
+                folder's whole subtree.
+
+        Returns:
+            The entries in path order, or ``None`` when the store's walk was
+            incomplete: part of the subtree is unavailable, never empty. A
+            vault whose walk found nothing while the index holds nothing
+            either is empty, and gives no entries.
+        """
         listing = self._content.list_content(folder=folder or None)
-        if not listing.complete:
-            # An empty vault reads as an incomplete walk (#1791); with nothing
-            # listed and nothing indexed there is nothing a listing could lose.
-            if folder or listing.entries or self._fts.has_documents():
-                return None
-            return []
-        return self._listed_notes(
-            [*listing.entries], folder or None, None, complete=True
-        )
+        if listing.complete:
+            return listing.entries
+        # An empty vault reads as an incomplete walk (#1791); with nothing
+        # listed and nothing indexed there is nothing a consumer could lose.
+        if folder or listing.entries or self._fts.has_documents():
+            return None
+        return ()
 
     def list_unindexed_notes(self) -> tuple[builtins.list[ListedNote], bool]:
         """List the served notes the index holds no live row for, from one walk.

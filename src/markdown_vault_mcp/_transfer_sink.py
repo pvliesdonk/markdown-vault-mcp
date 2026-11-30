@@ -43,6 +43,7 @@ from markdown_vault_mcp.exceptions import (
     DocumentExistsError,
     DocumentNotFoundError,
     InvalidRequestError,
+    VaultUnavailableError,
 )
 from markdown_vault_mcp.okf_bundle import build_okf_bundle
 from markdown_vault_mcp.utils import (
@@ -444,7 +445,9 @@ class VaultTransferSink:
             A :class:`~markdown_vault_mcp._transfer_contract.TransferReadResult` carrying the zip.
 
         Raises:
-            TransferUnavailableError: The vault is being torn down (retryable 503).
+            TransferUnavailableError: The vault is being torn down, or part of
+                the bundle could not be read (retryable 503): an archive
+                without it would claim less exists (#1442).
             TransferResourceGoneError: A folder scope validated at mint time has
                 since been removed (410 Gone), mirroring the single-file path
                 rather than serving an empty archive.
@@ -455,9 +458,17 @@ class VaultTransferSink:
             raise TransferResourceGoneError(
                 f"bundle folder no longer available: {scope}"
             )
-        result = await asyncio.to_thread(
-            build_okf_bundle, vault, self._config, folder=scope
-        )
+        try:
+            result = await asyncio.to_thread(
+                build_okf_bundle, vault, self._config, folder=scope
+            )
+        except VaultUnavailableError as exc:
+            logger.warning(
+                "transfer_download_bundle_unavailable scope=%s", scope or "(root)"
+            )
+            raise TransferUnavailableError(
+                "part of the bundle could not be read; retry shortly"
+            ) from exc
         stem = scope.rsplit("/", 1)[-1] if scope else _OKF_BUNDLE_REF
         logger.info(
             "transfer_download_bundle scope=%s notes=%d attachments=%d bytes=%d",
