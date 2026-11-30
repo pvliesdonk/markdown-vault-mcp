@@ -158,12 +158,24 @@ def test_folder_and_pattern_select_over_the_inventory(tmp_path: Path) -> None:
         col.close()
 
 
-def test_a_note_missing_a_required_field_is_not_listed(tmp_path: Path) -> None:
+def test_a_note_missing_a_required_field_is_listed_as_not_admitted(
+    tmp_path: Path,
+) -> None:
+    # REQUIRED_FIELDS decides index admission only (account holder, #1610,
+    # 30 November 2026): such a note is an ordinary member, needing triage.
     root = tmp_path / "vault"
-    _write(root, {"titled.md": "---\ntitle: T\n---\n", "plain.md": "# Plain\n"})
+    _write(
+        root,
+        {"titled.md": "---\ntitle: T\n---\n", "plain.md": "---\ntype: Idea\n---\n"},
+    )
     col = _vault(root, required_frontmatter=["title"])
     try:
-        assert _states(col.reader.list_documents()) == {"titled.md": "searchable"}
+        assert _states(col.reader.list_documents()) == {
+            "plain.md": "not_admitted",
+            "titled.md": "searchable",
+        }
+        (plain,) = col.reader.list_documents(filters={"type": "Idea"})
+        assert (plain.path, plain.frontmatter) == ("plain.md", {"type": "Idea"})
     finally:
         col.close()
 
@@ -321,7 +333,7 @@ def test_the_okf_transforms_keep_the_notes_the_index_holds(tmp_path: Path) -> No
         col.close()
 
 
-def test_a_note_not_indexed_yet_missing_a_required_field_is_not_listed(
+def test_a_note_not_indexed_yet_missing_a_required_field_is_not_admitted(
     tmp_path: Path,
 ) -> None:
     root = tmp_path / "vault"
@@ -342,9 +354,15 @@ def test_a_note_not_indexed_yet_missing_a_required_field_is_not_listed(
         built = _states(col.reader.list_documents())
     finally:
         col.close()
-    assert unbuilt == {"bad.md": "malformed", "titled.md": "not_indexed"}
+    assert unbuilt == {
+        "bad.md": "malformed",
+        "plain.md": "not_admitted",
+        "titled.md": "not_indexed",
+    }
     assert built == {
         "bad.md": "malformed",
+        "late.md": "not_admitted",
         "late-titled.md": "not_indexed",
+        "plain.md": "not_admitted",
         "titled.md": "searchable",
     }

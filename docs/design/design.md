@@ -3062,7 +3062,7 @@ class NoteInfo:
 @dataclass
 class ListedNote(NoteInfo):
     """A note as list_documents() lists it, from the content store (#1442)."""
-    state: NoteState = "searchable"   # or malformed / unreadable / not_indexed / unavailable
+    state: NoteState = "searchable"   # or malformed / unreadable / not_indexed / not_admitted / unavailable
 
 @dataclass
 class WriteResult:
@@ -5159,10 +5159,14 @@ live under `stores/`.
   - `INDEX_EXCLUDE` (with the conventions-file patterns the vault derives)
     drops every path it matches, as a path predicate: the listing never
     relies on the index having left the path out.
-  - A note missing a required field is not listed: it is no vault member
-    (#1610). That holds whether the index tombstoned it as
-    `missing_frontmatter` or has not read it yet, when the bounded read's
-    frontmatter lacks a `REQUIRED_FIELDS` key.
+  - A note whose bounded read's frontmatter lacks a `REQUIRED_FIELDS` key
+    is listed as `not_admitted`, with that frontmatter, so filters apply to
+    it: `REQUIRED_FIELDS` decides index admission only, and such a note is
+    an ordinary vault and bundle member. The account holder discarded corpus
+    membership as a use of the setting (#1610, 30 November 2026: "Let's
+    discard this as a use case"). The state is judged from the note as it
+    is now, whether the index tombstoned it as `missing_frontmatter` or has
+    not read it yet.
   - Any other note the index holds no live row for is listed, classified by
     `inventory.classify_entry` from the store's bounded read. Its
     `state` says why search cannot return it: `malformed` (the
