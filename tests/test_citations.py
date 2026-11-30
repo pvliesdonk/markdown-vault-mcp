@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 from dataclasses import asdict
 from typing import TYPE_CHECKING
@@ -557,3 +558,175 @@ def test_upgrade_reports_unconverted_after_unreadable_walk(
         assert reader.get_citation_rows("urn:s")[1] == 0
     finally:
         reader.close()
+
+
+def _vault_with(root: Path, files: dict[str, str], **settings: object) -> Vault:
+    for rel, text in files.items():
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    vault = Vault(source_dir=root, settings=VaultSettings(**settings))  # type: ignore[arg-type]
+    vault.index.build_index()
+    return vault
+
+
+_CITING = _note([{"id": "a", "resource": "urn:s"}], "Claim[^a] and [^x]\n")
+#: One note per shape the citation rows take for ``urn:s``.
+_SHAPES = {
+    "cites.md": _CITING,
+    "uncited.md": _note([{"id": "a", "resource": "urn:s"}], "No marker.\n"),
+    "uncited-with-marker.md": _note(
+        [{"id": "a", "resource": "urn:s"}, {"id": "b", "resource": "urn:t"}],
+        "Only the other[^b].\n",
+    ),
+    "ambiguous.md": _note(
+        [{"id": "a", "resource": "urn:s"}, {"id": "a", "resource": "urn:t"}],
+        "Which[^a]?\n",
+    ),
+    "invalid.md": _note(
+        [{"id": "a", "resource": "urn:s"}, {"id": "b", "resource": 7}],
+        "Bad[^b] good[^a]\n",
+    ),
+    "other.md": _note([{"id": "a", "resource": "urn:t"}], "Elsewhere[^a]\n"),
+}
+
+
+class TestCitationLookupOverTheInventory:
+    """Citation lookup covers every served note, not what search admits (#1442).
+
+    OKF north star: "Citation lookup runs over the bundle's inventory, not over
+    what search admits, like every other enumeration here."
+    """
+
+    def test_finds_an_index_excluded_note(self, tmp_path: Path) -> None:
+        vault = _vault_with(
+            tmp_path,
+            {"kept.md": _CITING, "drafts/wip.md": _CITING},
+            exclude_patterns=["drafts/**"],
+        )
+        try:
+            result = vault.reader.find_citing_notes("urn:s")
+            assert [r["path"] for r in result["citing"]] == [
+                "drafts/wip.md",
+                "kept.md",
+            ]
+            assert result["citing"][0]["labels"] == [{"label": "a", "occurrences": 1}]
+            assert [(r["path"], r["label"]) for r in result["diagnostics"]] == [
+                ("drafts/wip.md", "x"),
+                ("kept.md", "x"),
+            ]
+            assert result["complete"] is True
+        finally:
+            vault.close()
+
+    def test_an_unindexed_note_reports_what_it_will_once_indexed(
+        self, tmp_path: Path
+    ) -> None:
+        vault = _vault_with(tmp_path, {"seed.md": "# Seed\n"})
+        try:
+            for rel, text in _SHAPES.items():
+                (tmp_path / rel).write_text(text, encoding="utf-8")
+            unindexed = vault.reader.find_citing_notes("urn:s")
+            vault.index.reindex()
+            indexed = vault.reader.find_citing_notes("urn:s")
+            assert indexed["citing"], "the shapes must cite urn:s once indexed"
+            for key in ("citing", "diagnostics"):
+                assert unindexed[key] == indexed[key]
+        finally:
+            vault.close()
+
+    def test_resource_matches_exactly(self, tmp_path: Path) -> None:
+        vault = _vault_with(
+            tmp_path, {"drafts/wip.md": _CITING}, exclude_patterns=["drafts/**"]
+        )
+        try:
+            assert vault.reader.find_citing_notes("urn:S")["citing"] == []
+            assert vault.reader.find_citing_notes("urn:s ")["citing"] == []
+            assert vault.reader.find_citing_notes("urn:s")["citing"] != []
+        finally:
+            vault.close()
+
+    def test_vault_metadata_cites_nothing(self, tmp_path: Path) -> None:
+        # The templates folder is metadata, never a note (storage north star),
+        # even where the index still holds its rows.
+        vault = _vault_with(
+            tmp_path,
+            {"kept.md": _CITING, "_templates/daily.md": _CITING},
+            templates_folder="_templates",
+        )
+        try:
+            result = vault.reader.find_citing_notes("urn:s")
+            assert [r["path"] for r in result["citing"]] == ["kept.md"]
+            assert [r["path"] for r in result["diagnostics"]] == ["kept.md"]
+        finally:
+            vault.close()
+
+    def test_an_unindexed_reserved_file_is_left_out_under_okf(
+        self, tmp_path: Path
+    ) -> None:
+        vault = _vault_with(tmp_path, {"kept.md": _CITING}, okf_mode="on")
+        try:
+            (tmp_path / "log.md").write_text(_CITING, encoding="utf-8")
+            result = vault.reader.find_citing_notes("urn:s")
+            assert [r["path"] for r in result["citing"]] == ["kept.md"]
+        finally:
+            vault.close()
+
+    @pytest.mark.skipif(
+        hasattr(os, "geteuid") and os.geteuid() == 0,
+        reason="root bypasses directory permissions",
+    )
+    def test_an_unreadable_folder_keeps_the_indexed_answer(
+        self, tmp_path: Path
+    ) -> None:
+        vault = _vault_with(tmp_path, {"kept.md": _CITING, "locked/one.md": "# 1\n"})
+        locked = tmp_path / "locked"
+        try:
+            locked.chmod(0)
+            result = vault.reader.find_citing_notes("urn:s")
+            assert [r["path"] for r in result["citing"]] == ["kept.md"]
+            assert result["complete"] is False
+        finally:
+            locked.chmod(0o755)
+            vault.close()
+
+    def test_a_declaring_note_that_cannot_be_read_is_reported(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        vault = _vault_with(
+            tmp_path,
+            {"kept.md": _CITING, "drafts/wip.md": _CITING},
+            exclude_patterns=["drafts/**"],
+        )
+        real_read = vault._content.read_head
+
+        def head_only(path: str, limit: int) -> str | None:
+            # The bounded read succeeds; the whole-note read does not.
+            return None if limit > 1_000_000 else real_read(path, limit)
+
+        monkeypatch.setattr(vault._content, "read_head", head_only)
+        caplog.set_level(
+            logging.WARNING, logger="markdown_vault_mcp.managers.citations"
+        )
+        try:
+            result = vault.reader.find_citing_notes("urn:s")
+            assert [r["path"] for r in result["citing"]] == ["kept.md"]
+            assert result["complete"] is False
+            assert [r.args for r in caplog.records] == [("drafts/wip.md",)]
+        finally:
+            vault.close()
+
+    def test_inspect_citations_reads_an_index_excluded_note(
+        self, tmp_path: Path
+    ) -> None:
+        vault = _vault_with(
+            tmp_path, {"drafts/wip.md": _CITING}, exclude_patterns=["drafts/**"]
+        )
+        try:
+            report = vault.reader.inspect_citations("drafts/wip.md")
+            assert [c.id for c in report.citations] == ["a", "x"]
+        finally:
+            vault.close()
