@@ -16,6 +16,8 @@ markdown-vault-mcp admin index
 markdown-vault-mcp search "release notes"
 ```
 
+If the profile also has a `[remote]` table or `MARKDOWN_VAULT_MCP_SERVER_URL` is set, bare read commands still go to that server; use `--local` to read the `[local]` vault instead.
+
 After notes change, run `markdown-vault-mcp admin reindex` to refresh the stored index. Rerunning `admin index` can skip a changed vault.
 
 ## From another machine
