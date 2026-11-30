@@ -2211,8 +2211,8 @@ rows derived by `citation_edges`, the index's own rule, so it reports what it
 will once indexed. No row is stored for it, so no `INDEX_SEMANTICS_VERSION`
 bump. The store bounds both: an index row for a path the store does not serve
 (the templates folder) is dropped, and under OKF a reserved file or a dot path
-is no bundle member. A note missing a `REQUIRED_FIELDS` key is left out, as
-`list_documents` leaves it out. `complete` is false when the walk could not
+is no bundle member. A note missing a `REQUIRED_FIELDS` key is found like any
+other: the setting decides index admission only (#1610). `complete` is false when the walk could not
 read every folder (an empty vault with an empty index is complete), or a note
 outside the index whose bounded read declares the resource could not be read
 whole; the indexed answer is still returned. A note whose bounded read fails

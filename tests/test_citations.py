@@ -635,6 +635,26 @@ class TestCitationLookupOverTheInventory:
         finally:
             vault.close()
 
+    def test_finds_a_note_missing_a_required_field(self, tmp_path: Path) -> None:
+        # REQUIRED_FIELDS decides index admission only (#1610): such a note
+        # is an ordinary member, and its citations count.
+        vault = _vault_with(
+            tmp_path,
+            {"kept.md": "---\ntitle: Kept\n---\n# K\n"},
+            required_frontmatter=["title"],
+        )
+        try:
+            (tmp_path / "untitled.md").write_text(_CITING, encoding="utf-8")
+            vault.index.reindex()
+            result = vault.reader.find_citing_notes("urn:s")
+            assert [r["path"] for r in result["citing"]] == ["untitled.md"]
+            assert [r.path for r in vault.reader.list_documents()] == [
+                "kept.md",
+                "untitled.md",
+            ]
+        finally:
+            vault.close()
+
     def test_resource_matches_exactly(self, tmp_path: Path) -> None:
         vault = _vault_with(
             tmp_path, {"drafts/wip.md": _CITING}, exclude_patterns=["drafts/**"]
