@@ -9,7 +9,7 @@ The `markdown-vault-mcp` command can look things up in a vault without Claude, f
 
 ## On this machine
 
-Put the local vault and index paths in the [client profile](../reference/cli.md#search-a-hosted-vault). Build the index once, then search it:
+Put the local vault and index paths in the [client profile](../reference/cli.md#local-profile). Build the index once, then search it:
 
 ```bash
 markdown-vault-mcp admin index

@@ -488,16 +488,16 @@ def _local_search(
     mode = arguments.get("mode")
     limit = arguments["limit"]
     folder = arguments["folder"]
-    # An in-memory index is empty until built, so build it, keeping its state
-    # in memory too: STATE_PATH may be a running server's (#1691). An on-disk
-    # index is only read: build_index() would rebuild a server's index
-    # whenever this shell's settings differ from the ones it was built with,
-    # and even opening it for writing commits the rank weights (#1758).
     from markdown_vault_mcp._cli_client import apply_local_profile
     from markdown_vault_mcp.exceptions import StoreCorruptError, StoreIncompatibleError
 
     apply_local_profile(source_dir)
     configured = ProjectConfig.from_env().indexing
+    # An in-memory index is empty until built, so build it, keeping its state
+    # in memory too: STATE_PATH may be a running server's (#1691). An on-disk
+    # index is only read: build_index() would rebuild a server's index
+    # whenever this shell's settings differ from the ones it was built with,
+    # and even opening it for writing commits the rank weights (#1758).
     configured_index = configured.index_path
     in_memory = configured_index is None or str(configured_index) == ":memory:"
     if configured_index is not None and not in_memory:
