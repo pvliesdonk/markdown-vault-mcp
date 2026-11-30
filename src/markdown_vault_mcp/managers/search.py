@@ -1628,9 +1628,8 @@ class SearchManager:
 
         For a lookup that answers from the index's rows and reads only what
         the index left out (#1442): an index-excluded note, one not indexed
-        yet, a malformed or unreadable one. A note missing a required field
-        is left out, as :meth:`list` leaves it out, and each note is read as
-        :meth:`list` reads it.
+        yet, a malformed or unreadable one, or one missing a required field.
+        Each note is read as :meth:`list` reads it.
 
         Returns:
             The notes in path order, and whether the store's walk was
