@@ -18,12 +18,8 @@ def test_all_fastembed_marker() -> None:
     for requirement in requirements:
         assert requirement.marker is not None
         for minor in range(11, 15):
-            assert requirement.marker.evaluate(
-                {"python_version": f"3.{minor}", "extra": "all"}
-            )
-        assert not requirement.marker.evaluate(
-            {"python_version": "3.15", "extra": "all"}
-        )
+            assert requirement.marker.evaluate({"python_version": f"3.{minor}"})
+        assert not requirement.marker.evaluate({"python_version": "3.15"})
 
 
 def test_embeddings_fastembed_is_unconditional() -> None:

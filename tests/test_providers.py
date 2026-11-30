@@ -753,7 +753,8 @@ class TestGetEmbeddingProvider:
         ):
             get_embedding_provider(cfg)
         message = str(error.value)
-        assert "embeddings-api" in message and "Ollama, OpenAI or Voyage" in message
+        assert "embeddings-api" in message
+        assert "Ollama, OpenAI or Voyage" in message
         assert (
             "FastEmbed requires onnxruntime, which has no Python 3.15 build yet; "
             "on Python 3.15, use a Python 3.14 environment." in message

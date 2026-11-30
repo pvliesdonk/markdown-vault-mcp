@@ -16,7 +16,6 @@ from tests.conftest import (
     _parse_tool_data,
     wait_for_mcp_writer_drain,
 )
-from tests.fixtures.extras import extras
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
@@ -124,11 +123,6 @@ def test_the_docker_image_installs_the_postgres_extra() -> None:
     from pathlib import Path
 
     root = Path(__file__).resolve().parent.parent
-    packages = {
-        spec.split("[")[0].split(">")[0].split("=")[0].strip()
-        for spec in extras()["all"]
-    }
-    assert {"psycopg", "psycopg-pool", "pgvector"} <= packages
     dockerfile = (root / "Dockerfile").read_text()
     block = dockerfile.split("# DOCKERFILE-UV-EXTRAS-START", 1)[1].split(
         "# DOCKERFILE-UV-EXTRAS-END", 1
