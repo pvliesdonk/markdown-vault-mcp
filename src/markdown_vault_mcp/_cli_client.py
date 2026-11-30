@@ -12,6 +12,19 @@ from urllib.parse import urlsplit
 from markdown_vault_mcp._env import env
 
 _PREFIX = "MARKDOWN_VAULT_MCP"
+_LOCAL_KEYS = frozenset(
+    {
+        "source_dir",
+        "index_path",
+        "index_exclude",
+        "embedding_provider",
+        "fastembed_model",
+        "ollama_model",
+        "voyage_model",
+        "openai_embedding_model",
+    }
+)
+_LOCAL_PATHS = frozenset({"source_dir", "index_path"})
 _TIMEOUT_MESSAGE = "Timeout must be a positive finite number of seconds."
 
 
@@ -42,7 +55,7 @@ class ClientSettings:
     token: str | None = field(default=None, repr=False)
 
 
-def _profile() -> dict[str, object]:
+def _load_profile() -> dict[str, object]:
     selected = env(_PREFIX, "CLIENT_CONFIG")
     path = (
         Path(selected)
@@ -59,14 +72,20 @@ def _profile() -> dict[str, object]:
         raise ClientError("Selected client configuration does not exist.") from None
     except (OSError, ValueError):
         raise ClientError("Cannot read client TOML configuration.") from None
-    remote = data.get("remote", {})
-    if (
-        set(data) - {"remote"}
-        or not isinstance(remote, dict)
-        or set(remote) - {"url", "token_env", "timeout_seconds"}
-    ):
+    if set(data) - {"remote", "local"}:
+        raise ClientError("Client TOML accepts only [remote] and [local] tables.")
+    return data
+
+
+def _profile() -> dict[str, object]:
+    remote = _load_profile().get("remote", {})
+    if not isinstance(remote, dict) or set(remote) - {
+        "url",
+        "token_env",
+        "timeout_seconds",
+    }:
         raise ClientError(
-            "Client TOML accepts only [remote] url, token_env, timeout_seconds."
+            "Client TOML accepts [remote] url, token_env, timeout_seconds and a [local] table."
         )
     for key in ("url", "token_env"):
         if key in remote and (
@@ -76,6 +95,53 @@ def _profile() -> dict[str, object]:
     if "timeout_seconds" in remote:
         _timeout(remote["timeout_seconds"])
     return remote
+
+
+def apply_local_profile(source_dir: str | None = None) -> None:
+    """Fill unset environment settings from the profile for the selected vault.
+
+    Args:
+        source_dir: Optional command-line vault override.
+
+    Raises:
+        ClientError: The local profile is invalid.
+    """
+    local = _load_profile().get("local")
+    if local is None:
+        return
+    if not isinstance(local, dict):
+        raise ClientError("Client TOML [local] must be a table.")
+    values: dict[str, str] = {}
+    for key, value in local.items():
+        if key not in _LOCAL_KEYS:
+            raise ClientError(
+                f"Unknown local setting {key}; other settings and secrets stay in the environment."
+            )
+        if not isinstance(value, str):
+            raise ClientError(
+                f"Local setting {key} must be a string written as the environment variable would be."
+            )
+        if key in _LOCAL_PATHS:
+            path = Path(value).expanduser()
+            if not path.is_absolute():
+                raise ClientError(f"Local setting {key} must be an absolute path.")
+            value = str(path)
+        values[key] = value
+    if "source_dir" not in values:
+        raise ClientError("Client TOML [local] requires source_dir.")
+    selected = source_dir or env(_PREFIX, "SOURCE_DIR")
+    if (
+        selected
+        and Path(selected).expanduser().resolve()
+        != Path(values["source_dir"]).resolve()
+    ):
+        return
+    for key, value in values.items():
+        suffix = key.upper()
+        if suffix == "INDEX_EXCLUDE" and env(_PREFIX, "EXCLUDE") is not None:
+            continue
+        if env(_PREFIX, suffix) is None:
+            os.environ[f"{_PREFIX}_{suffix}"] = value
 
 
 def _timeout(value: object) -> float:

@@ -215,12 +215,19 @@ def _build_vault(
     import os
     from pathlib import Path
 
+    from markdown_vault_mcp._cli_client import ClientError, apply_local_profile
     from markdown_vault_mcp.config_sections._assembly import (
         source_dir_problem,
         to_vault_instances,
         to_vault_settings,
     )
     from markdown_vault_mcp.vault import Vault
+
+    try:
+        apply_local_profile(source_dir)
+    except ClientError as exc:
+        typer.echo(f"ERROR: {exc}", err=True)
+        raise typer.Exit(exc.code) from exc
 
     # --source-dir overrides the env var: set it before from_env() reads it.
     # Deliberate process-env mutation — safe for a single-shot, single-threaded CLI.
@@ -481,13 +488,15 @@ def _local_search(
     mode = arguments.get("mode")
     limit = arguments["limit"]
     folder = arguments["folder"]
-    from markdown_vault_mcp.exceptions import StoreCorruptError, StoreIncompatibleError
-
     # An in-memory index is empty until built, so build it, keeping its state
     # in memory too: STATE_PATH may be a running server's (#1691). An on-disk
     # index is only read: build_index() would rebuild a server's index
     # whenever this shell's settings differ from the ones it was built with,
     # and even opening it for writing commits the rank weights (#1758).
+    from markdown_vault_mcp._cli_client import apply_local_profile
+    from markdown_vault_mcp.exceptions import StoreCorruptError, StoreIncompatibleError
+
+    apply_local_profile(source_dir)
     configured = ProjectConfig.from_env().indexing
     configured_index = configured.index_path
     in_memory = configured_index is None or str(configured_index) == ":memory:"

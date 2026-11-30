@@ -7,6 +7,17 @@ kind: how-to
 
 The `markdown-vault-mcp` command can look things up in a vault without Claude, from a quick search to a count of every matching note. It reads either a vault on the same machine or one that a server elsewhere publishes over MCP. The [command reference](../reference/cli.md) lists every command and option.
 
+## On this machine
+
+Put the local vault and index paths in the [client profile](../reference/cli.md#search-a-hosted-vault). Build the index once, then search it:
+
+```bash
+markdown-vault-mcp admin index
+markdown-vault-mcp search "release notes"
+```
+
+After notes change, run `markdown-vault-mcp admin reindex` to refresh the stored index. Rerunning `admin index` can skip a changed vault.
+
 ## From another machine
 
 ### Install the command
