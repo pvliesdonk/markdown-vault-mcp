@@ -28,6 +28,7 @@ from markdown_vault_mcp.exceptions import (
     InvalidRequestError,
 )
 from markdown_vault_mcp.types import SubtreeToc
+from markdown_vault_mcp.utils import normalize_folder
 from markdown_vault_mcp.utils.content_kind import is_note
 
 if TYPE_CHECKING:
@@ -52,6 +53,7 @@ if TYPE_CHECKING:
         AttachmentContent,
         AttachmentInfo,
         CommitDiff,
+        ContentEntry,
         DocumentMeta,
         FileEtag,
         GroupedResult,
@@ -408,6 +410,37 @@ class ReaderFacet:
             include_attachments=include_attachments,
             filters=filters,
         )
+
+    def list_served_content(
+        self, *, folder: str | None = None
+    ) -> tuple[ContentEntry, ...] | None:
+        """List the notes and attachments the content store serves, from one walk.
+
+        What exists, before any retrieval policy (#1442): unlike
+        :meth:`list_documents`, the exclude patterns narrow nothing, and an
+        entry whose facts the store could not read is kept. Delegates to
+        :meth:`SearchManager.list_served_content`.
+
+        Args:
+            folder: A vault-relative folder, folded through
+                :func:`~markdown_vault_mcp.utils.normalize_folder`;
+                ``None`` or ``""`` for the whole vault. The listing covers the
+                folder's whole subtree.
+
+        Returns:
+            The store's entries in path order, or ``None`` when part of the
+            subtree could not be read: unavailable, never empty. A folder
+            closed to clients lists nothing, as a missing one does.
+
+        Raises:
+            InvalidRequestError: If *folder* has a ``..`` segment.
+        """
+        if folder:
+            try:
+                folder = self._paths.admit_read(folder)
+            except DocumentNotFoundError:
+                return ()
+        return self._search_mgr.list_served_content(folder=normalize_folder(folder))
 
     def list_folders(self) -> list[str]:
         """Return all distinct folder values across the indexed vault.

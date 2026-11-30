@@ -378,7 +378,9 @@ class VaultUnavailableError(MarkdownMCPError):
     writes wait until the volume is back. A generated ``index.md`` is not
     regenerated from a walk of its folder that could not read every
     subfolder either, since the listing would drop what the walk missed
-    (#1442). The condition may heal itself.
+    (#1442), and an OKF bundle is not exported from such a walk, or when a
+    member it lists cannot be read, since the archive would leave files out.
+    The condition may heal itself.
     """
 
 

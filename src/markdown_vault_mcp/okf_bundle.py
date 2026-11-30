@@ -1,23 +1,31 @@
-"""OKF bundle export (#963): build a conformant bundle zip from live vault state.
-
-"Conformant" is the spec's §11, recorded with the link and reserved-file rules
-in ``docs/design/reference/okf-v0.2.md``.
+"""OKF bundle export (#963): package the bundle the server presents as a zip.
 
 Phase 4 of ``docs/design/okf.md`` §7, and the export half of the migration
 story that :mod:`markdown_vault_mcp.managers.okf_migrate` began. The build
-**never mutates the vault**: it reads the notes and attachments in scope,
-rewrites resolvable wikilinks to OKF's recommended root-absolute markdown links
-(reusing :func:`~markdown_vault_mcp.okf.convert_wikilinks_to_markdown` and the
-resolved outlink graph, so links are preserved edge-for-edge), excludes
-convention and template files and every path that is not part of the bundle
-(a component starting with ``.``, OKF 0.3 §3.2 rule 4), keeps the reserved
-navigation files (``index.md`` / ``log.md``), includes non-conformant notes
-as-is, and returns a deterministic zip.
+**never mutates the vault**. Its members are what the content store serves
+in scope with OKF's own rules applied (#1442), never what search admits:
+
+- every served note and attachment is a member unless a path component
+  starts with ``.`` (OKF 0.3 §3.2 rule 4), so a note the exclude patterns
+  keep out of search, one missing a required field, and one whose
+  frontmatter is malformed or whose bytes are not UTF-8 are all exported;
+- vault metadata (the conventions files, the templates folder) is not
+  content, so the store does not list it and the export never sees it;
+- a note the keyword index holds has its resolvable wikilinks rewritten to
+  OKF's recommended root-absolute markdown links (reusing
+  :func:`~markdown_vault_mcp.okf.convert_wikilinks_to_markdown` and the
+  resolved outlink graph, so links are preserved edge-for-edge); every other
+  member is written byte for byte as stored.
+
+The result is a faithful package, not a certified publication: nothing is
+fixed or invented to make it conform, and conformance gaps are reported by
+``okf_validate`` over the same listing, not inside the archive. A walk that
+could not read every folder in scope, or a member that cannot be read,
+refuses the export rather than leaving files out.
 
 It is served through ``create_download_link`` (``_transfer_links``) via an
 ``okf-bundle`` download ref (:class:`~markdown_vault_mcp._transfer_sink.VaultTransferSink`), not
-a bespoke tool; residual conformance gaps are reported separately by
-``okf_validate``, so the bundle itself carries no gap payload.
+a bespoke tool.
 """
 
 from __future__ import annotations
@@ -28,9 +36,8 @@ import zipfile
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from markdown_vault_mcp.exceptions import DocumentNotFoundError, VaultUnavailableError
 from markdown_vault_mcp.okf import convert_wikilinks_to_markdown, is_bundle_member_path
-from markdown_vault_mcp.types import ListedNote, NoteInfo
-from markdown_vault_mcp.utils.text import read_text_utf8
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -53,8 +60,9 @@ class OkfBundleResult:
         data: The zip archive bytes.
         notes: Number of notes written into the bundle.
         attachments: Number of attachments written into the bundle.
-        excluded: Number of listed in-scope files skipped: convention and template
-            files, and paths that are not part of the bundle.
+        excluded: Number of served files in scope that are not part of the
+            bundle: a path with a component starting with ``.``, which the
+            store lists only where the operator serves dot paths.
     """
 
     data: bytes
@@ -63,31 +71,10 @@ class OkfBundleResult:
     excluded: int
 
 
-def _is_excluded(path: str, conventions_file: str | None, templates_root: str) -> bool:
-    """Return whether *path* is excluded from export.
-
-    A path with a component starting with ``.`` is not part of the bundle
-    (OKF 0.3 §3.2 rule 4, #2451), whatever its role, so a selected dot-folder
-    scope exports an empty zip (the rule as #2525 proposed it). Convention
-    files (the per-folder ``_conventions.md``) are authoring guidance, and the
-    template folder holds note scaffolds; neither is bundle content. The
-    reserved ``index.md`` / ``log.md`` are navigation and are kept.
-    """
-    name = path.rsplit("/", 1)[-1]
-    if not is_bundle_member_path(path):
-        return True
-    if conventions_file is not None and name == conventions_file:
-        return True
-    return bool(
-        templates_root
-        and (path == templates_root or path.startswith(f"{templates_root}/"))
-    )
-
-
 def _safe_abs(source_dir: Path, path: str) -> Path:
     """Resolve a vault-relative path under *source_dir*, rejecting any escape.
 
-    ``list_documents`` already yields safe relative paths; this is defence in
+    The content store already yields safe relative paths; this is defence in
     depth before a raw filesystem read.
     """
     resolved = (source_dir / path).resolve()
@@ -96,63 +83,102 @@ def _safe_abs(source_dir: Path, path: str) -> Path:
     return resolved
 
 
+def _read_member(source_dir: Path, path: str) -> bytes | None:
+    """Read a listed member's bytes as stored.
+
+    Returns:
+        The bytes, or ``None`` when the file is gone since the walk listed
+        it: absent now, so not part of the bundle.
+
+    Raises:
+        VaultUnavailableError: If the file is there but cannot be read: the
+            member is unavailable, and leaving it out would export less than
+            the bundle holds.
+    """
+    try:
+        return _safe_abs(source_dir, path).read_bytes()
+    except FileNotFoundError:
+        logger.debug("okf_bundle_member_gone path=%s", path)
+        return None
+    except OSError as exc:
+        logger.warning("okf_bundle_member_unreadable path=%s error=%s", path, exc)
+        raise VaultUnavailableError(
+            f"The bundle member {path!r} could not be read, so the bundle cannot "
+            "be exported in full. The request was fine; retry later, and tell "
+            "the user if it keeps failing."
+        ) from exc
+
+
+def _note_bytes(vault: Vault, path: str, raw: bytes) -> bytes:
+    """The bytes a note is exported as: links rewritten where the index resolved them.
+
+    Only a note the keyword index holds has a resolved outlink graph; any
+    other note (excluded, not admitted, malformed or not UTF-8) is exported
+    as stored. Every byte outside a rewritten wikilink is kept, a byte order
+    mark and line endings included.
+    """
+    try:
+        outlinks = vault.graph.get_outlinks(path)
+    except DocumentNotFoundError:
+        return raw
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw
+    converted, _, _ = convert_wikilinks_to_markdown(text, outlinks)
+    return converted.encode("utf-8")
+
+
 def build_okf_bundle(
     vault: Vault, config: ProjectConfig, *, folder: str = ""
 ) -> OkfBundleResult:
     """Build an OKF bundle zip of *folder* (or the whole vault) from live state.
 
     Args:
-        vault: The live vault — its reader enumerates and reads notes/attachments
-            and its graph supplies the resolved outlinks for wikilink rewriting.
-        config: The project config — supplies the vault root and the
-            convention-file / template-folder names to exclude.
+        vault: The live vault: its content store enumerates the members and
+            its graph supplies the resolved outlinks for wikilink rewriting.
+        config: The project config, which supplies the vault root files are
+            read from.
         folder: Vault-relative folder to scope the bundle to; ``""`` is the whole
             vault.
 
     Returns:
         An :class:`OkfBundleResult` with the zip bytes and per-kind counts.
 
-    Notes:
-        Notes are read raw from disk (``read_text_utf8``) rather than through the
-        note-read cap, so a large note exports in full. The build never writes to
-        the vault.
-    """
-    conventions_file = config.content.conventions_file
-    templates_folder = config.content.templates_folder
-    templates_root = templates_folder.rstrip("/") if templates_folder else ""
-    source_dir = config.source_dir
+    Raises:
+        VaultUnavailableError: If the store could not read every folder in
+            scope, or a member could not be read: part of the bundle is
+            unavailable, and an archive without it would claim less exists.
 
-    # The export keeps the notes the index holds: a note the listing shows
-    # with another state (#1442) is not exported.
-    items = sorted(
-        (
-            item
-            for item in vault.reader.list_documents(
-                folder=folder or None, include_attachments=True
-            )
-            if not isinstance(item, ListedNote)
-            or item.state in ("searchable", "unavailable")
-        ),
-        key=lambda item: item.path,
-    )
+    Notes:
+        Members are read raw from disk rather than through the note-read cap,
+        so a large note exports in full. The build never writes to the vault.
+    """
+    entries = vault.reader.list_served_content(folder=folder or None)
+    if entries is None:
+        where = f"folder {folder!r}" if folder else "the whole vault"
+        logger.warning("okf_bundle_refused folder=%s reason=store_unavailable", folder)
+        raise VaultUnavailableError(
+            f"Part of {where} could not be read, so the bundle cannot be "
+            "exported without leaving files out. The request was fine; retry "
+            "later, and tell the user if it keeps failing."
+        )
 
     buf = io.BytesIO()
     notes = attachments = excluded = 0
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-        for item in items:
-            path = item.path
-            if _is_excluded(path, conventions_file, templates_root):
+        for entry in entries:
+            if not is_bundle_member_path(entry.path):
                 excluded += 1
                 continue
-            if isinstance(item, NoteInfo):
-                content = read_text_utf8(_safe_abs(source_dir, path))
-                new_content, _, _ = convert_wikilinks_to_markdown(
-                    content, vault.graph.get_outlinks(path)
-                )
-                _write(zf, path, new_content.encode("utf-8"))
+            raw = _read_member(config.source_dir, entry.path)
+            if raw is None:
+                continue
+            if entry.kind == "note":
+                _write(zf, entry.path, _note_bytes(vault, entry.path, raw))
                 notes += 1
-            else:  # AttachmentInfo — list_documents yields only these two kinds
-                _write(zf, path, vault.reader.read_attachment_bytes(path))
+            else:
+                _write(zf, entry.path, raw)
                 attachments += 1
 
     logger.info(
