@@ -25,6 +25,10 @@ _LOCAL_KEYS = frozenset(
     }
 )
 _LOCAL_PATHS = frozenset({"source_dir", "index_path"})
+_LOCAL_ALTERNATE_ENV = {
+    "index_exclude": ("MARKDOWN_VAULT_MCP_EXCLUDE",),
+    "openai_embedding_model": ("OPENAI_EMBEDDING_MODEL",),
+}
 _TIMEOUT_MESSAGE = "Timeout must be a positive finite number of seconds."
 
 
@@ -138,7 +142,10 @@ def apply_local_profile(source_dir: str | None = None) -> None:
         return
     for key, value in values.items():
         suffix = key.upper()
-        if suffix == "INDEX_EXCLUDE" and env(_PREFIX, "EXCLUDE") is not None:
+        if any(
+            os.environ.get(name, "").strip()
+            for name in _LOCAL_ALTERNATE_ENV.get(key, ())
+        ):
             continue
         if env(_PREFIX, suffix) is None:
             os.environ[f"{_PREFIX}_{suffix}"] = value
