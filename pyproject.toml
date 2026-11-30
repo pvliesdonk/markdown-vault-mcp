@@ -140,6 +140,7 @@ dev = [
     # PROJECT-DEV-DEPS-START — this project's test and tooling dependencies
     # (respx, hypothesis, ...); kept across copier update.  Never published,
     # unlike an extra in PROJECT-EXTRAS.
+    "packaging",
     # The request-logging trace tests need a real tracer provider (#2341).
     "opentelemetry-sdk",
     # PROJECT-DEV-DEPS-END

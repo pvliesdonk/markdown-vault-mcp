@@ -597,8 +597,8 @@ class TestFastEmbedProvider:
             FastEmbedProvider()
         assert "pip install 'markdown-vault-mcp[embeddings]'" in str(error.value)
         assert (
-            "FastEmbed has no Python 3.15 build yet; on Python 3.15, use a Python 3.14 environment."
-            in str(error.value)
+            "FastEmbed requires onnxruntime, which has no Python 3.15 build yet; "
+            "on Python 3.15, use a Python 3.14 environment." in str(error.value)
         )
 
     def test_dimension_raises_on_empty_embeddings(self) -> None:
@@ -755,8 +755,8 @@ class TestGetEmbeddingProvider:
         message = str(error.value)
         assert "embeddings-api" in message and "Ollama, OpenAI or Voyage" in message
         assert (
-            "FastEmbed has no Python 3.15 build yet; on Python 3.15, use a Python 3.14 environment."
-            in message
+            "FastEmbed requires onnxruntime, which has no Python 3.15 build yet; "
+            "on Python 3.15, use a Python 3.14 environment." in message
         )
         assert "pip install 'markdown-vault-mcp[embeddings]'" in message
 
