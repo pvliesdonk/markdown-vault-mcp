@@ -39,7 +39,7 @@
     "embedding_provider": {
       "type": "string",
       "title": "Embedding provider",
-      "description": "Semantic-search backend: fastembed, ollama, openai, or voyage. FastEmbed needs Python 3.14 or older. Leave empty to disable embeddings.",
+      "description": "Semantic-search backend: fastembed, ollama, openai, or voyage. Leave empty to disable embeddings.",
       "required": false,
       "default": ""
     },

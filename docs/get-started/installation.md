@@ -81,11 +81,11 @@ An upgrade restarts a running service. [Deploy](../deploy/index.md) covers the e
 ```bash
 git clone https://github.com/pvliesdonk/markdown-vault-mcp
 cd markdown-vault-mcp
-uv sync --python 3.14 --all-extras --all-groups
+uv sync --all-extras --all-groups
 uv run markdown-vault-mcp serve
 ```
 
-The all-extras environment needs Python 3.14 or older because the `embeddings` extra requires FastEmbed.
+Until `onnxruntime` publishes a Python 3.15 build, the `embeddings` extra needs Python 3.14 or older for FastEmbed; use `uv sync --python 3.14 --all-extras --all-groups` when needed.
 
 This is the setup for changing the project; [Contribute](../contribute/index.md) continues from here.
 
@@ -101,7 +101,7 @@ The plain package runs the server with keyword search, the write tools and git i
 
 | Extra | Adds |
 |---|---|
-| `embeddings` | FastEmbed, for search by meaning with a local model (Python 3.14 or older) |
+| `embeddings` | FastEmbed, for search by meaning with a local model (until `onnxruntime` publishes a Python 3.15 build, use Python 3.14 or older) |
 | `embeddings-api` | the clients for Ollama, Voyage and OpenAI-compatible embedding services |
 | `file-watcher` | watchdog, so edits made outside the server reach the index without a reindex |
 | `summarize` | the OpenAI SDK the `summarize` tool calls a language model with |

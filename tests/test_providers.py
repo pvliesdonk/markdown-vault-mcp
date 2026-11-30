@@ -595,9 +595,8 @@ class TestFastEmbedProvider:
             pytest.raises(ImportError, match=r"Python 3\.14 or older") as error,
         ):
             FastEmbedProvider()
-        assert "uv tool install --python 3.14 'markdown-vault-mcp[embeddings]'" in str(
-            error.value
-        )
+        assert "until onnxruntime supports Python 3.15" in str(error.value)
+        assert "pip install 'markdown-vault-mcp[embeddings]'" in str(error.value)
 
     def test_dimension_raises_on_empty_embeddings(self) -> None:
         model_instance = MagicMock()
@@ -753,9 +752,8 @@ class TestGetEmbeddingProvider:
         message = str(error.value)
         assert "embeddings-api" in message and "Ollama, OpenAI or Voyage" in message
         assert "Python 3.15" in message and "Python 3.14 or older" in message
-        assert (
-            "uv tool install --python 3.14 'markdown-vault-mcp[embeddings]'" in message
-        )
+        assert "until onnxruntime supports Python 3.15" in message
+        assert "pip install 'markdown-vault-mcp[embeddings]'" in message
 
 
 def test_embedding_provider_requires_context_length():

@@ -814,8 +814,8 @@ class FastEmbedProvider(EmbeddingProvider):
         except ImportError as exc:
             raise ImportError(
                 "FastEmbedProvider requires 'fastembed'. "
-                "FastEmbed needs Python 3.14 or older. Install it with: "
-                "uv tool install --python 3.14 'markdown-vault-mcp[embeddings]'"
+                "FastEmbed needs Python 3.14 or older until onnxruntime supports Python 3.15. Install it with: "
+                "pip install 'markdown-vault-mcp[embeddings]'"
             ) from exc
 
         self._model_name = model_name
@@ -1027,7 +1027,7 @@ def get_embedding_provider(config: ProjectConfig) -> EmbeddingProvider:
     raise RuntimeError(
         "No embedding provider is available. Install one of:\n"
         "  pip install 'markdown-vault-mcp[embeddings-api]'  # Ollama, OpenAI or Voyage; works on Python 3.15\n"
-        "  uv tool install --python 3.14 'markdown-vault-mcp[embeddings]'  # FastEmbed (local; Python 3.14 or older)\n"
+        "  pip install 'markdown-vault-mcp[embeddings]'  # FastEmbed (local; Python 3.14 or older until onnxruntime supports Python 3.15)\n"
         "Or set OPENAI_API_KEY for the OpenAI provider, "
         "or start an Ollama server for the Ollama provider."
     )
