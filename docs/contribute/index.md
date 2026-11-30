@@ -9,7 +9,7 @@ These pages are for whoever changes the project, including the agent working on 
 
 ## Local development
 
-Until `onnxruntime` publishes a Python 3.15 build, the `embeddings` extra needs Python 3.14 or older for FastEmbed; use `uv sync --python 3.14 --all-extras --all-groups` when needed.
+See [the installation note](../get-started/installation.md#python-315-and-fastembed) for the Python-version requirement.
 
 The pull-request gate, the same commands CI runs:
 

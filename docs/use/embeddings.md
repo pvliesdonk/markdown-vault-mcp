@@ -16,7 +16,7 @@ This guide covers configuring each supported embedding provider for semantic sea
 
 All four providers produce embeddings that enable the `semantic` and `hybrid` search modes in the `search` tool.
 
-The server needs the matching package extra: `embeddings` for FastEmbed, `embeddings-api` for Ollama, OpenAI and Voyage (quoted, as in `uv tool install "markdown-vault-mcp[embeddings-api]"`). `[all]` covers both, except FastEmbed on Python 3.15 and later until `onnxruntime` publishes a Python 3.15 build, and the Docker image, the `.mcpb` bundle, the Claude Code plugin and the `.deb`/`.rpm` packages install it. Docker pins Python 3.14; the other installs use the machine's Python and omit FastEmbed on Python 3.15 and later.
+See [the installation note](../get-started/installation.md#python-315-and-fastembed) for extras and Python-version behavior.
 
 ## Ollama
 
@@ -123,8 +123,6 @@ On a large vault the first build takes a while; [Common to all providers](#commo
 
 ### Install
 
-FastEmbed needs Python 3.14 or older until `onnxruntime` publishes a Python 3.15 build.
-
 ```bash
 pip install "markdown-vault-mcp[embeddings]"
 ```
@@ -134,8 +132,6 @@ Or with uv:
 ```bash
 uv pip install "markdown-vault-mcp[embeddings]"
 ```
-
-Until then, the `[all]` extra includes FastEmbed on Python 3.14 and older. To install it with uv, run `uv tool install --python 3.14 "markdown-vault-mcp[all]"`.
 
 ### Configure
 

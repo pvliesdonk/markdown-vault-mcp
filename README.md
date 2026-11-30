@@ -86,9 +86,7 @@ The plain package covers keyword search, the write tools and git. Search by mean
 uv tool install "markdown-vault-mcp[all]"
 ```
 
-On Python 3.15 and later, `[all]` leaves out FastEmbed until `onnxruntime` supports Python 3.15. To include it, use `uv tool install --python 3.14 "markdown-vault-mcp[all]"`.
-
-The Docker image, the `.mcpb` bundle, the Claude Code plugin and the `.deb`/`.rpm` packages install `[all]`. Docker pins Python 3.14; the other installs use the machine's Python and omit FastEmbed on Python 3.15 and later. [Installation](docs/get-started/installation.md#notes-for-this-server) lists each extra.
+On Python 3.15, `[all]` skips FastEmbed; [the installation note](docs/get-started/installation.md#python-315-and-fastembed) explains how to include it.
 
 For VS Code or Goose Desktop, use the
 [remote vault connection examples](docs/get-started/http-client.md#vs-code-connect-to-this-vault)

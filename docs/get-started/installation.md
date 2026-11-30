@@ -85,8 +85,6 @@ uv sync --all-extras --all-groups
 uv run markdown-vault-mcp serve
 ```
 
-Until `onnxruntime` publishes a Python 3.15 build, the `embeddings` extra needs Python 3.14 or older for FastEmbed; use `uv sync --python 3.14 --all-extras --all-groups` when needed.
-
 This is the setup for changing the project; [Contribute](../contribute/index.md) continues from here.
 
 ## Check what you installed
@@ -101,12 +99,12 @@ The plain package runs the server with keyword search, the write tools and git i
 
 | Extra | Adds |
 |---|---|
-| `embeddings` | FastEmbed, for search by meaning with a local model (until `onnxruntime` publishes a Python 3.15 build, use Python 3.14 or older) |
+| `embeddings` | FastEmbed, for search by meaning with a local model |
 | `embeddings-api` | the clients for Ollama, Voyage and OpenAI-compatible embedding services |
 | `file-watcher` | watchdog, so edits made outside the server reach the index without a reindex |
 | `summarize` | the OpenAI SDK the `summarize` tool calls a language model with |
 | `postgres` | the PostgreSQL driver (`psycopg`), its connection pool and pgvector's adapter, for [keeping the embeddings in PostgreSQL](../use/postgresql.md) |
-| `all` | the extras above, subject to the FastEmbed limit below |
+| `all` | the extras above |
 | `debug` | debugpy, for attaching a debugger |
 
 To install them all:
@@ -115,9 +113,9 @@ To install them all:
 uv tool install "markdown-vault-mcp[all]"
 ```
 
-On Python 3.15 and later, `[all]` leaves out FastEmbed until `onnxruntime` supports Python 3.15. To include it, use `uv tool install --python 3.14 "markdown-vault-mcp[all]"`.
+### Python 3.15 and FastEmbed
 
-The Docker image, the `.mcpb` bundle, the Claude Code plugin and the `.deb`/`.rpm` packages install `[all]`. Docker pins Python 3.14; the other installs use the machine's Python and omit FastEmbed on Python 3.15 and later. The `mcp` extra stays for older install commands; the plain package already includes the server. [Embeddings](../use/embeddings.md) explains choosing a provider.
+On Python 3.15 and later, `[all]` omits FastEmbed until `onnxruntime` supports Python 3.15; use `uv tool install --python 3.14 "markdown-vault-mcp[all]"` to include it. Docker pins Python 3.14; the `.deb`, `.rpm`, `.mcpb` bundle and Claude Code plugin also install `[all]` with the machine's Python, and development environments should use `uv sync --python 3.14 --all-extras --all-groups` when FastEmbed is needed. The `mcp` extra stays for older install commands; the plain package already includes the server. [Embeddings](../use/embeddings.md) explains choosing a provider.
 
 ### Goose Desktop: local vault
 
