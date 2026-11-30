@@ -142,8 +142,9 @@ from disk. The templates folder is vault metadata and is never searched. The res
 ambiguous labels, plus labels whose matched source has no valid resource, in notes
 declaring the resource. Results are unbounded. When OKF is active, reserved
 `index.md` and `log.md` files are excluded. Body links alone do not count.
-A `complete` of false means a folder or a citing note was unreadable, and that
-note may be absent.
+A `complete` of false means the server could not read a folder, or a note
+outside the index whose frontmatter declares the resource, so a citing note may
+be absent.
 On the first writer startup after upgrading from index semantics version 12, the
 index rebuilds. `unconverted_notes` counts indexed notes whose citation rows were
 not derived with the current rules, such as a note that could not be re-read

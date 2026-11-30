@@ -679,12 +679,16 @@ class TestCitationLookupOverTheInventory:
     def test_an_unreadable_folder_keeps_the_indexed_answer(
         self, tmp_path: Path
     ) -> None:
-        vault = _vault_with(tmp_path, {"kept.md": _CITING, "locked/one.md": "# 1\n"})
+        vault = _vault_with(tmp_path, {"kept.md": _CITING, "locked/one.md": _CITING})
         locked = tmp_path / "locked"
         try:
             locked.chmod(0)
             result = vault.reader.find_citing_notes("urn:s")
-            assert [r["path"] for r in result["citing"]] == ["kept.md"]
+            # The index's rows do not depend on the walk.
+            assert [r["path"] for r in result["citing"]] == [
+                "kept.md",
+                "locked/one.md",
+            ]
             assert result["complete"] is False
         finally:
             locked.chmod(0o755)
@@ -716,6 +720,16 @@ class TestCitationLookupOverTheInventory:
             assert [r["path"] for r in result["citing"]] == ["kept.md"]
             assert result["complete"] is False
             assert [r.args for r in caplog.records] == [("drafts/wip.md",)]
+        finally:
+            vault.close()
+
+    def test_an_empty_vault_is_complete(self, tmp_path: Path) -> None:
+        # An empty root reads as an incomplete walk (#1791); with nothing
+        # indexed either, nothing can be missing.
+        vault = _vault_with(tmp_path, {})
+        try:
+            result = vault.reader.find_citing_notes("urn:s")
+            assert (result["citing"], result["complete"]) == ([], True)
         finally:
             vault.close()
 

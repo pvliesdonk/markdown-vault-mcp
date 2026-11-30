@@ -251,9 +251,9 @@ Citing notes with their titles, labels and occurrence counts;
 diagnostics for unmatched, ambiguous and invalid-resource labels in
 notes that declare the resource; `unconverted_notes`, the count of
 indexed notes not yet re-read under the current citation rules and so
-left out until a forced reindex; complete, false when a folder or a
-citing note outside the index could not be read; and the syntax and
-scope fields describing coverage. A
+left out until a forced reindex; complete, false when a folder, or a
+note outside the index that declares the resource, was unreadable;
+and the syntax and scope fields describing coverage. A
 matched label is attribution, not evidence that the source supports a
 claim.
 

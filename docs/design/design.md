@@ -2213,8 +2213,11 @@ bump. The store bounds both: an index row for a path the store does not serve
 (the templates folder) is dropped, and under OKF a reserved file or a dot path
 is no bundle member. A note missing a `REQUIRED_FIELDS` key is left out, as
 `list_documents` leaves it out. `complete` is false when the walk could not
-read every folder, or a declaring note could not be read; the indexed answer
-is still returned. Exact resource matches return notes and label
+read every folder (an empty vault with an empty index is complete), or a note
+outside the index whose bounded read declares the resource could not be read
+whole; the indexed answer is still returned. A note whose bounded read fails
+is not known to declare anything, so it does not clear `complete`: the index
+cannot read it either. Exact resource matches return notes and label
 counts; unmatched, ambiguous and invalid-resource labels are diagnostics under
 each distinct resource declared by that note. The result is unbounded. Reserved
 files are excluded only while OKF is active. Navigation links do not create edges.
