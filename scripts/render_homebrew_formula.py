@@ -36,8 +36,6 @@ def main() -> None:
         )
     except (KeyError, ValueError) as exc:
         parser.error(f"invalid formula template: {exc}")
-    if "${" in formula:
-        parser.error("formula contains an unresolved placeholder")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(formula, encoding="utf-8")
 

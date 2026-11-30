@@ -66,8 +66,8 @@ def test_reject_invalid_release(
     assert not output.exists()
 
 
-def test_reject_unresolved_template_placeholder(tmp_path: Path) -> None:
-    """A template needing another value cannot be published partially rendered."""
+def test_reject_unknown_template_placeholder(tmp_path: Path) -> None:
+    """A template with an unknown placeholder cannot be rendered."""
     script = tmp_path / "scripts/render_homebrew_formula.py"
     script.parent.mkdir()
     shutil.copy2(SCRIPT, script)
