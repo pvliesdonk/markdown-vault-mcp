@@ -1290,6 +1290,45 @@ class SourceState:
             raise ValueError(f"An {self.status} source carries no token.")
 
 
+@dataclass(frozen=True)
+class NavigationEntry:
+    """One entry of a folder's synthesized navigation (#1442).
+
+    Attributes:
+        path: Vault-relative path of the note, or of the folder.
+        kind: ``"note"``, or ``"folder"`` for a subfolder holding a note.
+        title: The note's title, or the folder's name.
+        description: The note's frontmatter ``description``; ``None`` for a
+            folder or a note without one.
+    """
+
+    path: str
+    kind: Literal["note", "folder"]
+    title: str
+    description: str | None
+
+
+@dataclass(frozen=True)
+class FolderNavigation:
+    """A folder's navigation: its authored ``index.md``, or a synthesized listing (#1442).
+
+    Attributes:
+        folder: The folder, ``""`` for the vault root.
+        source: ``"authored"`` when the folder has an ``index.md``, served
+            as written; ``"synthesized"`` when it has none and the listing
+            was built from the served notes, never written.
+        content: The ``index.md`` text as stored, frontmatter included, or
+            the synthesized markdown listing.
+        entries: The synthesized listing's notes, then its subfolders, in
+            the order the listing shows them; empty for an authored index.
+    """
+
+    folder: str
+    source: Literal["authored", "synthesized"]
+    content: str
+    entries: tuple[NavigationEntry, ...] = ()
+
+
 #: What a content entry is: a Markdown note or an attachment.
 ContentKind = Literal["note", "attachment"]
 

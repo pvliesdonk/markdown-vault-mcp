@@ -84,6 +84,8 @@ _TOOL_ICONS["find_citing_notes"] = _TOOL_ICONS["inspect_citations"]
 # OKF migration transforms reuse existing icons (#963).
 _TOOL_ICONS["okf_convert_links"] = _TOOL_ICONS["rename"]
 _TOOL_ICONS["okf_generate_index"] = _TOOL_ICONS["get_toc"]
+# Reading a folder's navigation shares the listing icon (#1442).
+_TOOL_ICONS["okf_navigation"] = _TOOL_ICONS["get_toc"]
 _TOOL_ICONS["okf_seed_log"] = _TOOL_ICONS["get_history"]
 
 # OKF enforced-write verification tool reuses the audit icon (#964).
