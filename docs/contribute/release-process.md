@@ -151,11 +151,13 @@ To set the channel up once:
 2. Add `pvliesdonk/homebrew-tap` to the `RELEASE_TOKEN` token's repository
    access at <https://github.com/settings/personal-access-tokens>, with
    `contents: write` (see [GitHub secrets](index.md#github-secrets)).
-3. Seed the formula from the newest stable release, from a checkout of this
-   repository at that release's tag:
+3. Seed the formula from the newest stable release's sdist on PyPI, running
+   the renderer from a checkout of this repository's default branch (a stable
+   tag older than the renderer does not contain it):
 
     ```bash
-    VERSION=X.Y.Z
+    git switch main && git pull
+    VERSION=X.Y.Z  # the newest stable release
     curl -fLO "https://files.pythonhosted.org/packages/source/m/markdown-vault-mcp/markdown_vault_mcp-${VERSION}.tar.gz"
     gh repo clone pvliesdonk/homebrew-tap ../homebrew-tap
     python3 scripts/render_homebrew_formula.py "$VERSION" \
@@ -176,6 +178,9 @@ To set the channel up once:
     it or linking other formulae against it." The verbose output shows which
     file it could not relink; the cause is not yet known
     (`docs/design/reference/homebrew-formula-from-pypi.md`).
+
+5. Once the install works, drop "once the maintainer has published" from the
+   Homebrew sentences in `README.md` and `docs/get-started/installation.md`.
 
 From then on every stable release that is the newest updates the formula.
 The release north star (#2547) decides whether this channel stays; removing

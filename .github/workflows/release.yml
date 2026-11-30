@@ -1026,6 +1026,8 @@ jobs:
       group: release-rolling-homebrew
       cancel-in-progress: false
     steps:
+      # Same convergence design as publish-claude-plugin's recheck, and it
+      # likewise degrades open to the release-time answer on an API failure.
       - name: Recheck Homebrew ordering at publish time
         id: recheck
         env:
