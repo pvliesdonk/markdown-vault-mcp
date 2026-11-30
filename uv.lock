@@ -4,10 +4,10 @@ requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15'",
     "python_full_version == '3.14.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
-    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.14.*' and sys_platform != 'emscripten'",
+    "python_full_version == '3.13.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.13.*' and sys_platform != 'emscripten'",
+    "python_full_version == '3.12.*' and sys_platform == 'emscripten'",
     "python_full_version == '3.12.*' and sys_platform != 'emscripten'",
     "python_full_version >= '3.11.5' and python_full_version < '3.12'",
     "python_full_version < '3.11.5'",
@@ -1809,7 +1809,7 @@ dependencies = [
 
 [package.optional-dependencies]
 all = [
-    { name = "fastembed" },
+    { name = "fastembed", marker = "python_full_version < '3.15'" },
     { name = "fastmcp" },
     { name = "httpx" },
     { name = "numpy" },
@@ -1882,7 +1882,7 @@ docs = ">=3.11.5"
 [package.metadata]
 requires-dist = [
     { name = "debugpy", marker = "extra == 'debug'", specifier = ">=1.8" },
-    { name = "fastembed", marker = "extra == 'all'", specifier = ">=0.3" },
+    { name = "fastembed", marker = "python_full_version < '3.15' and extra == 'all'", specifier = ">=0.3" },
     { name = "fastembed", marker = "extra == 'embeddings'", specifier = ">=0.3" },
     { name = "fastmcp", marker = "extra == 'all'", specifier = ">=4,<5" },
     { name = "fastmcp", marker = "extra == 'mcp'", specifier = ">=4,<5" },

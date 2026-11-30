@@ -13,6 +13,10 @@ verified:
 stale_after: 2027-05-03T16:55:31+00:00
 status: stable
 sources:
+  - id: pypi-onnxruntime
+    title: PyPI JSON metadata for onnxruntime 1.32.0
+    resource: https://pypi.org/pypi/onnxruntime/1.32.0/json
+    accessed: 2026-11-30
   - id: core-metadata
     title: Core metadata specifications
     resource: https://packaging.python.org/en/latest/specifications/core-metadata/
@@ -91,6 +95,13 @@ on it, along with `pyproject.toml`'s `[project.optional-dependencies]` and
   several extras installs the union of their dependencies.
   [source: core-metadata] § Provides-Extra; [source: dep-specifiers] § Extras;
   [source: pyproject-spec] § optional-dependencies
+- onnxruntime 1.32.0 has no CPython 3.15 wheel or source distribution.
+  [source: pypi-onnxruntime] An environment marker on an extra requirement
+  excludes it when the marker is false. [source: dep-specifiers] § Environment Markers
+  With uv 0.13.10, compiling this checkout's `[all]` for Python 3.15 omits
+  FastEmbed and onnxruntime; compiling for 3.14 includes both.
+  [observed: `uv pip compile - --python-version 3.15` and `--python-version 3.14` with `.[all]` on stdin, 2026-11-30]
+  [pins: tests/test_install_extras.py::test_all_fastembed_marker]
 - No standard mechanism makes a requirement apply only when an extra is *not*
   requested. `extra != "name"` "SHOULD NOT be used anymore and MAY be rejected
   or evaluated to false". [source: dep-specifiers] § Environment Markers

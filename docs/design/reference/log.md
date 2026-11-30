@@ -1,5 +1,11 @@
 # Reference research log
 
+## 2026-11-30
+
+- [Python packaging boundaries](python-packaging-boundaries.md): checked PyPI
+  onnxruntime 1.32.0 files and the existing dependency marker specification for
+  #2661; recorded the Python 3.15 wheel gap and conditional extra requirement.
+
 ## 2026-11-28
 
 - New: [Bounding a regular expression with a child process](regex-replacement-worker.md),

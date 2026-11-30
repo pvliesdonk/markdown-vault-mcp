@@ -99,12 +99,12 @@ The plain package runs the server with keyword search, the write tools and git i
 
 | Extra | Adds |
 |---|---|
-| `embeddings` | FastEmbed, for search by meaning with a local model |
+| `embeddings` | FastEmbed, for search by meaning with a local model (Python 3.14 or older) |
 | `embeddings-api` | the clients for Ollama, Voyage and OpenAI-compatible embedding services |
 | `file-watcher` | watchdog, so edits made outside the server reach the index without a reindex |
 | `summarize` | the OpenAI SDK the `summarize` tool calls a language model with |
 | `postgres` | the PostgreSQL driver (`psycopg`), its connection pool and pgvector's adapter, for [keeping the embeddings in PostgreSQL](../use/postgresql.md) |
-| `all` | every extra above |
+| `all` | the extras above, subject to the FastEmbed limit below |
 | `debug` | debugpy, for attaching a debugger |
 
 To install them all:
@@ -112,6 +112,8 @@ To install them all:
 ```bash
 uv tool install "markdown-vault-mcp[all]"
 ```
+
+On Python 3.15 and later, `[all]` leaves out FastEmbed until `onnxruntime` supports Python 3.15. To include it, use `uv tool install --python 3.14 "markdown-vault-mcp[all]"`.
 
 The Docker image, the `.mcpb` bundle and the Claude Code plugin install `[all]`. The `mcp` extra stays for older install commands; the plain package already includes the server. [Embeddings](../use/embeddings.md) explains choosing a provider.
 
