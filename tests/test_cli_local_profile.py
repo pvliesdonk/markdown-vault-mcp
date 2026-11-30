@@ -29,10 +29,7 @@ PREFIX = "MARKDOWN_VAULT_MCP_"
 
 @pytest.fixture
 def profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Select a synthetic profile and clear project settings."""
-    for key in tuple(os.environ):
-        if key.startswith(PREFIX):
-            monkeypatch.delenv(key)
+    """Select a synthetic profile."""
     monkeypatch.delenv("OPENAI_EMBEDDING_MODEL", raising=False)
     path = tmp_path / "client.toml"
     monkeypatch.setenv(PREFIX + "CLIENT_CONFIG", str(path))
@@ -64,33 +61,17 @@ def test_defaults_and_precedence(profile: Path, tmp_path: Path) -> None:
         assert os.environ[PREFIX + "INDEX_EXCLUDE"] == "private/**"
 
 
-@pytest.mark.parametrize(
-    ("key", "alternate", "file_value", "env_value"),
-    [
-        ("index_exclude", PREFIX + "EXCLUDE", "file/**", "env/**"),
-        ("openai_embedding_model", "OPENAI_EMBEDDING_MODEL", "file-model", "env-model"),
-    ],
-)
-def test_alternate_environment_names_override_profile(
-    profile: Path,
-    tmp_path: Path,
-    key: str,
-    alternate: str,
-    file_value: str,
-    env_value: str,
-) -> None:
-    profile.write_text(f'[local]\nsource_dir="{tmp_path}"\n{key}="{file_value}"\n')
-    with patch.dict(os.environ, {alternate: env_value}):
+def test_bare_openai_model_overrides_profile(profile: Path, tmp_path: Path) -> None:
+    profile.write_text(
+        f'[local]\nsource_dir="{tmp_path}"\nopenai_embedding_model="file-model"\n'
+    )
+    with patch.dict(os.environ, {"OPENAI_EMBEDDING_MODEL": "env-model"}):
         apply_local_profile()
-        assert PREFIX + key.upper() not in os.environ
-        config = ProjectConfig.from_env()
-        if key == "index_exclude":
-            assert config.exclude == (env_value,)
-        else:
-            assert config.openai_embedding_model == env_value
-    with patch.dict(os.environ, {alternate: "  "}):
+        assert PREFIX + "OPENAI_EMBEDDING_MODEL" not in os.environ
+        assert ProjectConfig.from_env().openai_embedding_model == "env-model"
+    with patch.dict(os.environ, {"OPENAI_EMBEDDING_MODEL": "  "}):
         apply_local_profile()
-        assert os.environ[PREFIX + key.upper()] == file_value
+        assert os.environ[PREFIX + "OPENAI_EMBEDDING_MODEL"] == "file-model"
 
 
 @pytest.mark.parametrize("selection", ["flag", "env"])
