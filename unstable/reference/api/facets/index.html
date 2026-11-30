@@ -9172,7 +9172,7 @@ in the write and set the result's <code>unresolved_links</code> (#1725).</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code><a class="autorefs autorefs-internal" title="WriteResult(path, created, previous_revision=None, unresolved_links=None)
+                  <code><a class="autorefs autorefs-internal" title="WriteResult(path, created, previous_revision=None, unresolved_links=None, missing_required_fields=None)
 
   
       dataclass
@@ -9186,7 +9186,7 @@ in the write and set the result's <code>unresolved_links</code> (#1725).</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><a class="autorefs autorefs-internal" title="WriteResult(path, created, previous_revision=None, unresolved_links=None)
+                  <code><a class="autorefs autorefs-internal" title="WriteResult(path, created, previous_revision=None, unresolved_links=None, missing_required_fields=None)
 
   
       dataclass
@@ -9200,7 +9200,7 @@ in the write and set the result's <code>unresolved_links</code> (#1725).</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><a class="autorefs autorefs-internal" title="WriteResult(path, created, previous_revision=None, unresolved_links=None)
+                  <code><a class="autorefs autorefs-internal" title="WriteResult(path, created, previous_revision=None, unresolved_links=None, missing_required_fields=None)
 
   
       dataclass
@@ -9214,7 +9214,7 @@ in the write and set the result's <code>unresolved_links</code> (#1725).</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><a class="autorefs autorefs-internal" title="WriteResult(path, created, previous_revision=None, unresolved_links=None)
+                  <code><a class="autorefs autorefs-internal" title="WriteResult(path, created, previous_revision=None, unresolved_links=None, missing_required_fields=None)
 
   
       dataclass
@@ -9292,17 +9292,6 @@ already exists while no <em>if_match</em> is supplied.</p>
                 <p>If <em>path</em> has a <code>..</code> segment, is closed to
 clients, escapes the source directory or names an
 <code>index.md</code> the server generates (#1419).</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                  <code>MissingRequiredFieldsError</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>If the note would be created without
-a required frontmatter field, or lose one it has (#1606).</p>
               </div>
             </td>
           </tr>
@@ -9472,7 +9461,7 @@ in the edit and set the result's <code>unresolved_links</code> (#1725).</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code><a class="autorefs autorefs-internal" title="EditResult(path, replacements, match_type='exact', unresolved_links=None)
+                  <code><a class="autorefs autorefs-internal" title="EditResult(path, replacements, match_type='exact', unresolved_links=None, missing_required_fields=None)
 
   
       dataclass
@@ -9559,17 +9548,6 @@ not match.</p>
                 <p>If <em>path</em> has a <code>..</code> segment, is closed to
 clients, escapes the source directory or names an
 <code>index.md</code> the server generates (#1419).</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                  <code>MissingRequiredFieldsError</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>If the edit would remove a required
-frontmatter field the note has (#1606).</p>
               </div>
             </td>
           </tr>
@@ -9707,7 +9685,7 @@ in the append and set the result's <code>unresolved_links</code>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code><a class="autorefs autorefs-internal" title="WriteResult(path, created, previous_revision=None, unresolved_links=None)
+                  <code><a class="autorefs autorefs-internal" title="WriteResult(path, created, previous_revision=None, unresolved_links=None, missing_required_fields=None)
 
   
       dataclass
@@ -9784,17 +9762,6 @@ not match.</p>
                 <p>If <em>content</em> is empty, or <em>path</em> has a <code>..</code>
 segment, is closed to clients, escapes the source directory
 or names an <code>index.md</code> the server generates (#1419).</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                  <code>MissingRequiredFieldsError</code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>If <em>create_if_missing</em> would create
-a note without a required frontmatter field (#1606).</p>
               </div>
             </td>
           </tr>
@@ -10399,7 +10366,7 @@ partially moved with the index unchanged; reindex recovers.</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code><a class="autorefs autorefs-internal" title="WriteResult(path, created, previous_revision=None, unresolved_links=None)
+                  <code><a class="autorefs autorefs-internal" title="WriteResult(path, created, previous_revision=None, unresolved_links=None, missing_required_fields=None)
 
   
       dataclass

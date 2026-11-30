@@ -1875,7 +1875,7 @@ A download link's `ref` is a vault path: a note (`.md`) or an attachment with an
 
 ### Upload destinations
 
-An upload link names a vault path for a note or an allowed attachment. While `MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING` is on (the default), a link can be minted only for a path that doesn't exist yet. With it off, the upload replaces the file. An uploaded note goes through the normal write path: the index picks it up, and with git on it is committed. A successful upload answers `{"path": ..., "bytes": ...}`. `create_upload_link` is a write tool, so read-only mode hides it.
+An upload link names a vault path for a note or an allowed attachment. While `MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING` is on (the default), a link can be minted only for a path that doesn't exist yet. With it off, the upload replaces the file. An uploaded note goes through the normal write path: the index picks it up, and with git on it is committed. A successful upload answers `{"path": ..., "bytes": ...}`. With `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` set, a note upload that lacks one of those fields, or removes one the note had, is still written, and the answer adds `"missing_required_fields"` naming them. `create_upload_link` is a write tool, so read-only mode hides it.
 
 ### Statuses this server adds
 
@@ -3583,7 +3583,7 @@ If you set `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS`, documents missing any listed fi
 
 Anything already in the file wins, so a title you wrote yourself and the root `index.md`'s `okf_version` declaration are left alone. On a vault that sets no required fields nothing changes: the reserved files carry no frontmatter, exactly as before.
 
-Client writes are held to the same fields. The server refuses a write that would leave a new note without them or drop one from a note that has it, and nothing is written. In an active bundle that rule leaves `index.md` and `log.md` alone, because they are navigation and history rather than concepts, so a client can write a body-only folder `index.md` or `log.md` as the format asks. Under `OKF_MODE=auto` the root `index.md` that declares `okf_version` counts as the bundle root from the write that declares it, so declaring a bundle needs no required fields either. The write is accepted, and for now the index still leaves such a file out of `search` and `list_documents`, as it does any file without the fields; [#1438](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1438) tracks admitting it.
+Client writes are not refused for missing fields. A write that leaves a new note without them, or drops one from a note that has it, still lands, and its result names the missing fields under `missing_required_fields` as advice; the index leaves the note out until they are added. In an active bundle that report leaves `index.md` and `log.md` alone, because they are navigation and history rather than concepts, so a client can write a body-only folder `index.md` or `log.md` as the format asks. Under `OKF_MODE=auto` the root `index.md` that declares `okf_version` counts as the bundle root from the write that declares it, so declaring a bundle reports no missing fields either. For now the index still leaves such a file out of `search` and `list_documents`, as it does any file without the fields; [#1438](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1438) tracks admitting it.
 
 ## The server's own OKF actions
 
@@ -5520,7 +5520,7 @@ The tables from here on list every domain variable with its default and descript
 | `MARKDOWN_VAULT_MCP_EMBEDDING_POSTGRES_POOL_SIZE`           | `4`      | No       | With EMBEDDING_STORE=postgres, the most connections the store opens (at least 1).                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `MARKDOWN_VAULT_MCP_EMBEDDING_POSTGRES_STATEMENT_TIMEOUT_S` | `30.0`   | No       | With EMBEDDING_STORE=postgres, the longest one query may run, in seconds (0 sets none; at most 2147483.647). The bulk write of a full rebuild is never limited.                                                                                                                                                                                                                                                                                                                     |
 | `MARKDOWN_VAULT_MCP_INDEXED_FIELDS`                         | (none)   | No       | Comma-separated frontmatter fields promoted to the tag index for structured filtering. Changing it cold-rebuilds the index once on next startup; SEARCHABLE_FIELDS inherits this value when unset.                                                                                                                                                                                                                                                                                  |
-| `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS`                        | (none)   | No       | Comma-separated frontmatter fields required on every document; documents missing any are excluded from the index. A write may not create a document without them, nor drop one a document has.                                                                                                                                                                                                                                                                                      |
+| `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS`                        | (none)   | No       | Comma-separated frontmatter fields required on every document; documents missing any are excluded from the index. A write that creates a document without them, or drops one, still lands and names the missing fields in its result.                                                                                                                                                                                                                                               |
 | `MARKDOWN_VAULT_MCP_INDEX_EXCLUDE`                          | (none)   | No       | Comma-separated glob patterns for files the index leaves out (.obsidian/**,.trash/**). Search, listings, embeddings and the link graph skip a matched file; tools given its exact path still read and write it, and OKF bundle membership never depends on it. Replaces EXCLUDE.                                                                                                                                                                                                    |
 | `MARKDOWN_VAULT_MCP_EXCLUDE`                                | (none)   | No       | Deprecated name of INDEX_EXCLUDE, still read. Setting it logs a deprecation warning; setting both to different patterns fails at startup.                                                                                                                                                                                                                                                                                                                                           |
 | `MARKDOWN_VAULT_MCP_TITLE_FIELD`                            | `title`  | No       | Frontmatter field used as the document title (falls back to title, the first H1, then the filename). Changing it cold-rebuilds the index once on next startup.                                                                                                                                                                                                                                                                                                                      |
@@ -6720,13 +6720,13 @@ Use edit for targeted changes and append to add to the end. Parent folders are c
 Dict with path (str) and created (bool: true if new file, false if overwrite). On a git-backed vault, an overwrite also carries '`previous_revision`': the commit holding the content this write just replaced. Read it back with read(path, revision=), then write it again with `if_match` set to the etag from a plain read(path). The key is absent when no commit provably holds the replaced content: a create, no git, or content that was never committed (which git cannot recover at all). For .md files, may include 'conventions': the user's authoring conventions for the target folder (root-first list of {folder, path, content}). When present, verify the note you just wrote complies, such as with self-containment or linking-direction rules, and issue a follow-up 'edit' if it does not. To check conventions *before* writing, call '`get_conventions`(path)'.
 
 - `unresolved_links` (list[str] or null, optional): present only for a .md path, when the server runs with `MARKDOWN_VAULT_MCP_REPORT_UNRESOLVED_LINKS=true`. The target, as written, of each link this write added that `get_broken_links` reports; links the note already held are left out. An empty list means every new link resolves; null means the index could not be checked this time.
+- `missing_required_fields` (list[str], optional): present only for a .md path when the server runs with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS`, and this write created the note without some of those frontmatter fields or removed some it had. The write landed; the index leaves the note out until the fields are added, so add them with a follow-up 'edit' or 'write'.
 - remote (dict, optional): present only while the vault's git clone cannot reach its remote, with state, reason, since and detail; the change is committed locally only.
 
 **Outcomes and errors**
 
 - ValueError: If `content_base64` is missing/invalid for attachments, or the content exceeds `MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB`.
 - `MCPError`: If `if_match` is provided and the file has been modified, or `if_match` is supplied for a file that does not yet exist (ConcurrentModificationError). Also when the server runs with `MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING=true` (default) and path already exists while no `if_match` is supplied (DocumentExistsError); use 'edit' or 'append' instead, or read the file first and pass its etag as `if_match`.
-- MissingRequiredFieldsError: If `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` names a field the new note lacks or the change removes; nothing is written.
 
 ## `edit`
 
@@ -6754,6 +6754,7 @@ Read the note first for its current text. When `old_text` has no exact match, a 
 - **`match_type`** (str): `'exact'` or `'normalized'`.
 - **conventions** (list, optional): the user's authoring conventions for the note's folder (root-first list of {folder, path, content}). When present, verify the edited note complies and issue a follow-up 'edit' if it does not.
 - **`unresolved_links`** (list[str] or null, optional): present only when the server runs with `MARKDOWN_VAULT_MCP_REPORT_UNRESOLVED_LINKS=true`. The target, as written, of each link this edit added that `get_broken_links` reports; links the note already held are left out. An empty list means every new link resolves; null means the index could not be checked this time.
+- **`missing_required_fields`** (list[str], optional): present only when the server runs with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` and this edit removed some of those frontmatter fields from the note. The edit landed; the index leaves the note out until the fields are added, so add them with a follow-up 'edit'.
 - **remote** (dict, optional): present only while the vault's git clone cannot reach its remote, with state, reason, since and detail; the change is committed locally only.
 
 **Outcomes and errors**
@@ -6762,7 +6763,6 @@ Read the note first for its current text. When `old_text` has no exact match, a 
 - EditConflictError: If `old_text` is not found or appears more than once; a not-found error may name the closest line and the first differing character.
 - DocumentNotFoundError: If no file exists at the given path.
 - `MCPError`: If `if_match` is provided and the file has been modified (ConcurrentModificationError).
-- MissingRequiredFieldsError: On a vault with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` set, if the edit would remove a required field the note has; nothing is written.
 
 ## `append`
 
@@ -6787,6 +6787,7 @@ Prefer it over edit when the change only adds at the end, such as a log entry. T
 - **created** (bool): true only when `create_if_missing` created a new note.
 - **conventions** (list, optional): the user's authoring conventions for the note's folder (root-first list of {folder, path, content}). When present, verify the appended content complies and issue a follow-up 'edit' if it does not.
 - **`unresolved_links`** (list[str] or null, optional): present only when the server runs with `MARKDOWN_VAULT_MCP_REPORT_UNRESOLVED_LINKS=true`. The target, as written, of each link this append added that `get_broken_links` reports; links the note already held are left out. An empty list means every new link resolves; null means the index could not be checked this time.
+- **`missing_required_fields`** (list[str], optional): present only when the server runs with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` and this append created the note without some of those frontmatter fields. The append landed; the index leaves the note out until the fields are added, so add them with a follow-up 'edit'.
 - **remote** (dict, optional): present only while the vault's git clone cannot reach its remote, with state, reason, since and detail; the change is committed locally only.
 
 **Outcomes and errors**
@@ -6794,7 +6795,6 @@ Prefer it over edit when the change only adds at the end, such as a log entry. T
 - ValueError: If content is empty.
 - DocumentNotFoundError: If no file exists at the given path and `create_if_missing` is false.
 - `MCPError`: If `if_match` is provided and the file has been modified (ConcurrentModificationError).
-- MissingRequiredFieldsError: On a vault with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` set, if `create_if_missing` would create a note without a required field; nothing is written, and the message points to write with frontmatter.
 
 ## `delete`
 
@@ -6963,13 +6963,13 @@ Dict with:
 - `content_type` (str or null): Content-Type from the response
 - `final_url` (str): the URL the bytes actually came from: equal to `url` when nothing redirected, otherwise the last hop. A user name or password in the URL is stripped; the query string is not, so do not log it verbatim
 - conventions (list, optional; .md only): the user's authoring conventions for the target folder (root-first list of {folder, path, content}). When present, verify the saved note complies and issue a follow-up 'edit' if it does not.
+- `missing_required_fields` (list[str], optional; .md only): as on 'write'.
 - remote (dict, optional): present only while the vault's git clone cannot reach its remote, with state, reason, since and detail; the change is committed locally only.
 
 **Outcomes and errors**
 
 - DocumentExistsError: If the server runs with `MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING=true` (default) and *path* already exists while no *`if_match`* is supplied. The save routes through the same guarded `write` / `write_attachment` path as the write tools, so read the existing note first and pass its etag as *`if_match`* to replace it deliberately, or fetch to a fresh path.
 - InvalidRequestError: If the URL scheme is not http/https, the host is not publicly routable (private, loopback, link-local, carrier-grade NAT and reserved ranges are refused) or cannot be resolved, checked on the supplied URL and on every redirect hop, the download exceeds the size limit, or the response cannot be decoded.
-- MissingRequiredFieldsError: If `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` names a field the new note lacks or the change removes; nothing is written.
 - ToolError: If the remote site answers a non-2xx status (retry later for a 5xx, check the URL otherwise; the message never names the URL) or redirects more times than the client allows.
 - `httpx.HTTPStatusError`: On a 429; `tool_boundary` turns it into a `"retry later"` answer.
 - `httpx.TransportError`: On a timeout or a failed connection; it propagates to `tool_boundary`.
@@ -9765,7 +9765,6 @@ Raises:
 | `ConcurrentModificationError` | If if_match is provided and does not match the current file hash, or if_match is supplied for a file that does not yet exist.   |
 | `DocumentExistsError`         | If write protection is enabled and path already exists while no if_match is supplied.                                           |
 | `InvalidRequestError`         | If path has a .. segment, is closed to clients, escapes the source directory or names an index.md the server generates (#1419). |
-| `MissingRequiredFieldsError`  | If the note would be created without a required frontmatter field, or lose one it has (#1606).                                  |
 
 ### `edit(path, old_text=None, new_text='', if_match=None, line_start=None, line_end=None, *, report_unresolved_links=False)`
 
@@ -9801,7 +9800,6 @@ Raises:
 | `ConcurrentModificationError` | If if_match is provided and does not match.                                                                                     |
 | `DocumentNotFoundError`       | If the file does not exist.                                                                                                     |
 | `InvalidRequestError`         | If path has a .. segment, is closed to clients, escapes the source directory or names an index.md the server generates (#1419). |
-| `MissingRequiredFieldsError`  | If the edit would remove a required frontmatter field the note has (#1606).                                                     |
 
 ### `append(path, content, if_match=None, *, create_if_missing=False, report_unresolved_links=False)`
 
@@ -9834,7 +9832,6 @@ Raises:
 | `DocumentNotFoundError`       | If the file does not exist and create_if_missing is False.                                                                                           |
 | `ConcurrentModificationError` | If if_match is provided and does not match.                                                                                                          |
 | `InvalidRequestError`         | If content is empty, or path has a .. segment, is closed to clients, escapes the source directory or names an index.md the server generates (#1419). |
-| `MissingRequiredFieldsError`  | If create_if_missing would create a note without a required frontmatter field (#1606).                                                               |
 
 ### `delete(path, if_match=None)`
 
@@ -12425,31 +12422,33 @@ Attributes:
 
 ## Operation Results
 
-## `WriteResult(path, created, previous_revision=None, unresolved_links=None)`
+## `WriteResult(path, created, previous_revision=None, unresolved_links=None, missing_required_fields=None)`
 
 Result of a write operation.
 
 Attributes:
 
-| Name                | Type        | Description                                                   |
-| ------------------- | ----------- | ------------------------------------------------------------- |
-| `path`              | `str`       | Relative path of the document that was written.               |
-| `created`           | `bool`      | True if the document was newly created; False if overwritten. |
-| `previous_revision` | \`str       | None\`                                                        |
-| `unresolved_links`  | \`list[str] | None\`                                                        |
+| Name                      | Type        | Description                                                   |
+| ------------------------- | ----------- | ------------------------------------------------------------- |
+| `path`                    | `str`       | Relative path of the document that was written.               |
+| `created`                 | `bool`      | True if the document was newly created; False if overwritten. |
+| `previous_revision`       | \`str       | None\`                                                        |
+| `unresolved_links`        | \`list[str] | None\`                                                        |
+| `missing_required_fields` | \`list[str] | None\`                                                        |
 
-## `EditResult(path, replacements, match_type='exact', unresolved_links=None)`
+## `EditResult(path, replacements, match_type='exact', unresolved_links=None, missing_required_fields=None)`
 
 Result of an edit operation.
 
 Attributes:
 
-| Name               | Type        | Description                                                                                            |
-| ------------------ | ----------- | ------------------------------------------------------------------------------------------------------ |
-| `path`             | `str`       | Relative path of the document that was edited.                                                         |
-| `replacements`     | `int`       | Number of text replacements made (always 1 for exact match).                                           |
-| `match_type`       | `str`       | How the replacement was found: "exact" (verbatim match) or "normalized" (whitespace-normalised match). |
-| `unresolved_links` | \`list[str] | None\`                                                                                                 |
+| Name                      | Type        | Description                                                                                            |
+| ------------------------- | ----------- | ------------------------------------------------------------------------------------------------------ |
+| `path`                    | `str`       | Relative path of the document that was edited.                                                         |
+| `replacements`            | `int`       | Number of text replacements made (always 1 for exact match).                                           |
+| `match_type`              | `str`       | How the replacement was found: "exact" (verbatim match) or "normalized" (whitespace-normalised match). |
+| `unresolved_links`        | \`list[str] | None\`                                                                                                 |
+| `missing_required_fields` | \`list[str] | None\`                                                                                                 |
 
 ## `DeleteResult(path)`
 
@@ -12770,29 +12769,6 @@ Raised when `read()` of a whole note is over the server's read limit.
 A read at a git revision applies the same cap but raises a plain :class:`InvalidRequestError`.
 
 The caller can read the note one section at a time instead, so it is an :class:`InvalidRequestError`. Its own type lets a caller that skips such notes, such as `summarize`, say why (#1637).
-
-## `MissingRequiredFieldsError(message, *, path, missing)`
-
-Bases: `InvalidRequestError`
-
-Raised for a write that would leave a note without a required field (#1606).
-
-The vault indexes only notes carrying every configured required frontmatter key, so such a note would land on disk and drop out of search and listings. The caller can add the fields, so it is an :class:`InvalidRequestError`. The constructors give a create and a removal their own next step.
-
-Attributes:
-
-| Name      | Type | Description                                    |
-| --------- | ---- | ---------------------------------------------- |
-| `path`    |      | The vault-relative path of the note.           |
-| `missing` |      | The required keys the written note would lack. |
-
-### `created(path, missing)`
-
-A new note that would lack *missing*.
-
-### `removed(path, missing)`
-
-A change that would drop *missing* from a note that has them.
 
 ## Document Errors
 

@@ -46,29 +46,6 @@ A read at a git revision applies the same cap but raises a plain :class:`Invalid
 
 The caller can read the note one section at a time instead, so it is an :class:`InvalidRequestError`. Its own type lets a caller that skips such notes, such as `summarize`, say why (#1637).
 
-## `MissingRequiredFieldsError(message, *, path, missing)`
-
-Bases: `InvalidRequestError`
-
-Raised for a write that would leave a note without a required field (#1606).
-
-The vault indexes only notes carrying every configured required frontmatter key, so such a note would land on disk and drop out of search and listings. The caller can add the fields, so it is an :class:`InvalidRequestError`. The constructors give a create and a removal their own next step.
-
-Attributes:
-
-| Name      | Type | Description                                    |
-| --------- | ---- | ---------------------------------------------- |
-| `path`    |      | The vault-relative path of the note.           |
-| `missing` |      | The required keys the written note would lack. |
-
-### `created(path, missing)`
-
-A new note that would lack *missing*.
-
-### `removed(path, missing)`
-
-A change that would drop *missing* from a note that has them.
-
 ## Document Errors
 
 ## `DocumentNotFoundError`

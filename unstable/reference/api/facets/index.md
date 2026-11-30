@@ -840,7 +840,6 @@ Raises:
 | `ConcurrentModificationError` | If if_match is provided and does not match the current file hash, or if_match is supplied for a file that does not yet exist.   |
 | `DocumentExistsError`         | If write protection is enabled and path already exists while no if_match is supplied.                                           |
 | `InvalidRequestError`         | If path has a .. segment, is closed to clients, escapes the source directory or names an index.md the server generates (#1419). |
-| `MissingRequiredFieldsError`  | If the note would be created without a required frontmatter field, or lose one it has (#1606).                                  |
 
 ### `edit(path, old_text=None, new_text='', if_match=None, line_start=None, line_end=None, *, report_unresolved_links=False)`
 
@@ -876,7 +875,6 @@ Raises:
 | `ConcurrentModificationError` | If if_match is provided and does not match.                                                                                     |
 | `DocumentNotFoundError`       | If the file does not exist.                                                                                                     |
 | `InvalidRequestError`         | If path has a .. segment, is closed to clients, escapes the source directory or names an index.md the server generates (#1419). |
-| `MissingRequiredFieldsError`  | If the edit would remove a required frontmatter field the note has (#1606).                                                     |
 
 ### `append(path, content, if_match=None, *, create_if_missing=False, report_unresolved_links=False)`
 
@@ -909,7 +907,6 @@ Raises:
 | `DocumentNotFoundError`       | If the file does not exist and create_if_missing is False.                                                                                           |
 | `ConcurrentModificationError` | If if_match is provided and does not match.                                                                                                          |
 | `InvalidRequestError`         | If content is empty, or path has a .. segment, is closed to clients, escapes the source directory or names an index.md the server generates (#1419). |
-| `MissingRequiredFieldsError`  | If create_if_missing would create a note without a required frontmatter field (#1606).                                                               |
 
 ### `delete(path, if_match=None)`
 
