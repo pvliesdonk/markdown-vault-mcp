@@ -5325,6 +5325,22 @@ live under `stores/`.
     round trip) or of `get_toc` (a heading outline of a subtree's notes,
     not a folder's navigation). Like the other read-side OKF tools it does
     not depend on detection, only on `OKF_MODE` not being `off`.
+- **Audit structure and retrieval policy (#1442)**: `audit_bundle`
+  classifies each audited note with `inventory.classify_entry` from the
+  read it already makes (no second walk or read) and reports two things the
+  inventory computed but no surface showed (account holder, 30 November
+  2026: "b"). `OkfAuditReport.nested_bundle_roots` is a structural problem:
+  a folder `index.md` carrying frontmatter, a bundle root inside the bundle
+  (OKF north star: "reported as a structural problem and never resolved one
+  way silently"); those files remain `index_frontmatter` findings.
+  `OkfAuditReport.retrieval_policy` (`OkfRetrievalPolicy`) holds
+  `index_excluded`, the audited notes the exclude settings keep out of
+  search, apart from conformance: no count above it changes with the
+  exclude settings. `audit_bundle` takes the predicate as
+  `is_index_excluded` (the vault passes its effective exclude patterns) and
+  reads the classifier's retrieval state against empty index facts, so the
+  audit stays index-independent. Both fields are appended with defaults,
+  so positional construction keeps working.
 
 Why: #1497, #1504 and #1474 each need the same answers about opening,
 failing, owning and identifying a store, and #1508 showed the embedding

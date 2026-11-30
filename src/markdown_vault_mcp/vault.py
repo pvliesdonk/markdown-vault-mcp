@@ -1041,12 +1041,18 @@ class Vault:
         Bound into :class:`ReaderFacet` with the live detection state. OKF
         works on the content the store serves (#2602, #1442): a file the path
         policy closes, a conventions file and the templates folder are not
-        audited.
+        audited. The exclude settings change no conformance count; the notes
+        they keep out of search are counted apart (#1442).
         """
+        from markdown_vault_mcp.utils import is_path_excluded
+
         return audit_bundle(
             self._source_dir,
             detector=self._okf,
             content=self._content.list_content,
+            is_index_excluded=lambda path: is_path_excluded(
+                path, self._exclude_patterns
+            ),
         )
 
     @property

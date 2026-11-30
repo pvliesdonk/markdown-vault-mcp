@@ -794,6 +794,18 @@ Evidence observations leave `conformant_notes` unchanged:
 Evidence findings cover discovered concepts, not
 complete traversal, truth, or editorial-policy compliance.
 
+Structural problems, which change no count above:
+
+- `nested_bundle_roots`: folder index.md files carrying
+  frontmatter, which marks a bundle root inside the bundle. The
+  same files are `index_frontmatter` findings.
+
+Retrieval policy, kept apart from conformance:
+
+- `retrieval_policy`.`index_excluded`: audited notes the server's
+  exclude settings keep out of search. They stay bundle members
+  and are audited like any other note.
+
 <!-- DOMAIN-EXAMPLE-okf_validate-START -->
 <!-- A worked example for this tool; kept across regeneration. -->
 <!-- DOMAIN-EXAMPLE-okf_validate-END -->
