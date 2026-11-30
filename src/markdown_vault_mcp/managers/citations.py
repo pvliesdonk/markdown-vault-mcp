@@ -82,7 +82,9 @@ class CitationManager:
 
         Returns:
             Citing notes and diagnostics for notes declaring the resource,
-            and ``complete``: whether every folder of the vault was read.
+            and ``complete``: whether every folder of the vault was read, and
+            every note outside the index whose frontmatter declares the
+            resource could be read whole.
 
         Raises:
             InvalidRequestError: If *resource* is blank.

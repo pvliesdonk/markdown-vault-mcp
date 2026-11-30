@@ -1635,7 +1635,8 @@ class SearchManager:
         Returns:
             The notes in path order, and whether the store's walk was
             complete: when it was not, notes in the folders it could not
-            read are missing.
+            read are missing. A walk that found nothing while the index holds
+            nothing either is an empty vault, and complete.
         """
         listing = self._content.list_content()
         facts = IndexFacts.read(self._fts)
@@ -1647,7 +1648,10 @@ class SearchManager:
             for note in (self._unindexed_note(entry, scope),)
             if note is not None
         ]
-        return notes, listing.complete
+        # An empty vault reads as an incomplete walk (#1791); with nothing
+        # listed and nothing indexed, nothing can be missing.
+        empty = not listing.entries and not self._fts.has_documents()
+        return notes, listing.complete or empty
 
     def _is_listed(self, path: str, folder: str | None, pattern: str | None) -> bool:
         """Whether *path* falls in the listing's scope and is not excluded."""
