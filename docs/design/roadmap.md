@@ -1668,6 +1668,12 @@ those reversals in its rediscussion. The vision and
 [release-migration.md](release-migration.md) then become historical. It meets
 the library north star at the `==` pins between distributions.
 
+`evidenced` — Spike [#2465][2465] left "a CLI binary, Homebrew" open as a
+scope question. [#2660][2660] answers it for Homebrew by building it: stable
+releases publish a formula to `pvliesdonk/homebrew-tap` from the PyPI sdist,
+a pointer channel like the mcpb bundle (`release.yml` `publish-homebrew`).
+The release north star [#2547][2547] folds it in or removes it.
+
 `stated` — On vault views: "The visual surface does not have an actual
 *vision*.  It has been created ad-hoc. The North star may just indicate there
 is no current vision. Or we can omit a north star altogether"; the owner chose
@@ -2088,3 +2094,4 @@ of the library ([#2540][2540]) and documentation ([#2557][2557]) is still open.
 [2606]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2606
 [2607]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2607
 [2608]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2608
+[2660]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2660

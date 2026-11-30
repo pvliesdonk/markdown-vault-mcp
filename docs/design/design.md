@@ -8183,10 +8183,25 @@ to the GitHub Release, the Claude Code catalog entry in
 verifies `.claude-plugin/plugin` exists at the tag — a `git-subdir`
 entry pointing at a missing path is uninstallable — validates the bumped
 `marketplace.json`, then pushes with a five-attempt rebase-retry loop
-for concurrent sibling releases), and the MCP Registry receives the new
-`server.json`. The rolling pointers are **ordering-aware**:
+for concurrent sibling releases), the Homebrew formula
+`Formula/markdown-vault-mcp.rb` in `pvliesdonk/homebrew-tap` is rewritten
+by a direct commit (`publish-homebrew`, after `publish-pypi` so its URL
+resolves: `scripts/render_homebrew_formula.py` fills
+`packaging/homebrew/markdown-vault-mcp.rb.in` with the sdist's PyPI
+`packages/source` URL and its SHA-256, the job skips with a notice while the
+tap is absent and fails on any other error reaching it, and pushes with the
+same rebase-retry loop), and the MCP Registry receives the new
+`server.json`. The formula is a pointer like the `.mcpb` bundle: it pins the
+release, installs `markdown-vault-mcp[all]` into a venv on Homebrew's
+`python@3.14` (3.15 waits on #2661), and leaves pip to resolve the
+dependencies at install time, unlike homebrew-core's `resource` rule; whether
+the channel stays is for the release north star (#2547). Homebrew's tap,
+trust and URL behaviour is in
+[the Homebrew reference](reference/homebrew-formula-from-pypi.md). The
+rolling pointers are **ordering-aware**:
 `:latest`/`:vX`/`:vX.Y`, the GitHub latest-release pointer, the docs
-`latest` alias, the marketplace entry, and the registry entry only move
+`latest` alias, the marketplace entry, the Homebrew formula, and the
+registry entry only move
 for a release that is the newest in its series, so a backport patch cut
 from an old `release/X.Y` never repoints them backwards; the immutable
 `:vX.Y.Z` always publishes.
@@ -8198,7 +8213,7 @@ rolling unstable tag — no `:latest`/`:vX.Y`/`:vX` movement), and the
 mcpb bundle and `.deb`/`.rpm` packages are built from the merge commit
 and attached for manual smoke-test (an rc package's postinstall pulls
 the wheel from the release itself, since the version is not on PyPI).
-PyPI, the Claude Code catalog publish, and
+PyPI, the Claude Code catalog publish, the Homebrew formula, and
 the MCP Registry publish are all skipped; rc prepares leave the
 `server.json`/plugin pins untouched at the last published stable, since
 the versions those pins name only exist for stable releases.

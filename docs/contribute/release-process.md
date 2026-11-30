@@ -43,11 +43,13 @@ explains it.
 5. **Verify the fan-out.** Each publish runs as its own job in the Release
    workflow: `publish-pypi`, `publish-docker`, `publish-linux-packages` and
    `publish-mcpb` on every release; `publish-plugin-zip` when the project
-   ships the Claude Code plugin channel; `publish-claude-plugin` and
-   `publish-registry` only for a stable release that is the newest one
-   (a release candidate, or a patch to an older series, skips both by
-   design). The documentation site deploys for the new version. A failed
-   publish job can be re-run from the workflow run; the tag and release
+   ships the Claude Code plugin channel; `publish-claude-plugin`,
+   `publish-homebrew` and `publish-registry` only for a stable release that
+   is the newest one (a release candidate, or a patch to an older series,
+   skips all three by design). `publish-homebrew` also skips, with a notice,
+   while `pvliesdonk/homebrew-tap` does not exist; see
+   [The Homebrew tap](#the-homebrew-tap). The documentation site deploys
+   for the new version. A failed publish job can be re-run from the workflow run; the tag and release
    already exist, and every job derives from the reviewed version string,
    so a re-run publishes the same artefacts.
 6. **If the release was cut from a `release/X.Y` branch**, expect the
@@ -61,7 +63,7 @@ explains it.
 |---|---|---|
 | `edge` | None; the commit is the identity | The newest merged code. Every merge to `main` rebuilds the rolling Docker tag plus an `.mcpb` bundle and a Claude Code plugin `.zip` as workflow artifacts, and the rolling `unstable` docs version deploys from the same trigger. It leaves no git tag, GitHub release, or PyPI entry behind. |
 | Pre-release | `vX.Y.Z-rc.N`, computed and reviewed in its release pull request | A stabilisation step toward exactly that version, normally cut from a `release/X.Y` branch. Publishes a GitHub release with wheels, `sdist`, `.deb`/`.rpm` packages, `.mcpb` bundle, plugin `.zip`, and SBOM attached, plus the wheel on PyPI and a Docker image under its immutable version tag and the rolling `rc` tag. Skips the marketplace and registry entries and the docs deploy. |
-| Stable | `vX.Y.Z` | The full artifact set: PyPI, Docker, Linux packages, GitHub release assets (wheels, `sdist`, `.mcpb` bundle, SBOM), marketplace and registry entries, versioned docs. |
+| Stable | `vX.Y.Z` | The full artifact set: PyPI, Docker, Linux packages, GitHub release assets (wheels, `sdist`, `.mcpb` bundle, SBOM), marketplace and registry entries, the Homebrew formula, versioned docs. |
 
 Pre-releases do reach PyPI, and that does not put them in front of
 ordinary installers. A PEP 440 resolver skips pre-releases unless the
@@ -83,9 +85,9 @@ machine at install time. `edge` still publishes nothing to PyPI: it has no
 version identity to publish under.
 
 Rolling pointers are ordering-aware. The Docker `latest`, `vX`, and `vX.Y`
-tags, the GitHub latest-release pointer, the docs `latest` alias, and the
-marketplace and registry entries follow a release only when it is the
-newest in the relevant series, so a patch release cut from an old
+tags, the GitHub latest-release pointer, the docs `latest` alias, the
+marketplace and registry entries, and the Homebrew formula follow a release
+only when it is the newest in the relevant series, so a patch release cut from an old
 `release/X.Y` branch never moves them back to older content. The Docker
 `rc` tag follows the same rule on the pre-release side: it moves only
 while the candidate's version is still ahead of the newest stable. This holds
@@ -122,6 +124,62 @@ differently: it is a thin pointer that installs `markdown-vault-mcp` from PyPI,
 it is what `/plugin install` reads, and it follows stable releases only.
 Claude Code has no marketplace-free way to install a plugin permanently, so
 a candidate is something you load per session rather than install.
+
+## The Homebrew tap
+
+`publish-homebrew` writes `Formula/markdown-vault-mcp.rb` in
+`pvliesdonk/homebrew-tap`, the repository behind
+`brew install pvliesdonk/tap/markdown-vault-mcp`. It renders
+`packaging/homebrew/markdown-vault-mcp.rb.in` with
+`scripts/render_homebrew_formula.py`, which takes the version and the
+release's sdist and fills in the sdist's PyPI URL and SHA-256. It runs after
+`publish-pypi`, which puts that URL in place, and pushes with the same
+rebase-retry loop as the marketplace bump. A formula already at that version
+is left alone, which makes a re-run safe. Until the tap exists the job skips with a notice; any
+other error reaching the tap fails it.
+
+To set the channel up once:
+
+1. Create the tap as a public repository with a first commit, so it has a
+   default branch to push to:
+
+    ```bash
+    gh repo create pvliesdonk/homebrew-tap --public --add-readme \
+      --description "Homebrew formulae for pvliesdonk projects"
+    ```
+
+2. Add `pvliesdonk/homebrew-tap` to the `RELEASE_TOKEN` token's repository
+   access at <https://github.com/settings/personal-access-tokens>, with
+   `contents: write` (see [GitHub secrets](index.md#github-secrets)).
+3. Seed the formula from the newest stable release, from a checkout of this
+   repository at that release's tag:
+
+    ```bash
+    VERSION=X.Y.Z
+    curl -fLO "https://files.pythonhosted.org/packages/source/m/markdown-vault-mcp/markdown_vault_mcp-${VERSION}.tar.gz"
+    gh repo clone pvliesdonk/homebrew-tap ../homebrew-tap
+    python3 scripts/render_homebrew_formula.py "$VERSION" \
+      "markdown_vault_mcp-${VERSION}.tar.gz" ../homebrew-tap/Formula/markdown-vault-mcp.rb
+    git -C ../homebrew-tap add Formula/markdown-vault-mcp.rb
+    git -C ../homebrew-tap commit -m "chore: add markdown-vault-mcp ${VERSION}"
+    git -C ../homebrew-tap push
+    ```
+
+4. On a Mac, install and test it:
+
+    ```bash
+    brew install --verbose pvliesdonk/tap/markdown-vault-mcp
+    brew test markdown-vault-mcp
+    ```
+
+    Homebrew may print "The formula built, but you may encounter issues using
+    it or linking other formulae against it." The verbose output shows which
+    file it could not relink; the cause is not yet known
+    (`docs/design/reference/homebrew-formula-from-pypi.md`).
+
+From then on every stable release that is the newest updates the formula.
+The release north star (#2547) decides whether this channel stays; removing
+it means deleting the job, the template and the script.
 
 ## The release pull request
 
