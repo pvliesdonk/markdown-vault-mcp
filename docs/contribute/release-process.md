@@ -152,12 +152,14 @@ To set the channel up once:
    access at <https://github.com/settings/personal-access-tokens>, with
    `contents: write` (see [GitHub secrets](index.md#github-secrets)).
 3. Seed the formula from the newest stable release's sdist on PyPI,
-   rendering the template the same way from a checkout of this repository's
-   default branch (a stable tag older than the template does not contain it).
-   On a Mac, `envsubst` comes from Homebrew's `gettext` formula:
+   rendering the template from a checkout that contains it: the default
+   branch once this change has merged, or its pull-request branch
+   (`feat/2660-homebrew-formula`) before then. A stable tag older than the
+   template does not contain it. On a Mac, `envsubst` comes from Homebrew's
+   `gettext` formula:
 
     ```bash
-    git switch main && git pull
+    git switch main && git pull  # before the merge: git switch feat/2660-homebrew-formula
     VERSION=X.Y.Z  # the newest stable release
     curl -fLO "https://files.pythonhosted.org/packages/source/m/markdown-vault-mcp/markdown_vault_mcp-${VERSION}.tar.gz"
     gh repo clone pvliesdonk/homebrew-tap ../homebrew-tap
