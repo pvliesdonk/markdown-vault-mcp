@@ -14,13 +14,17 @@ def test_homebrew_formula_template() -> None:
     template = (REPO_ROOT / "packaging/homebrew/markdown-vault-mcp.rb.in").read_text(
         encoding="utf-8"
     )
+    assert set(re.findall(r"\$\{([^}]+)\}", template)) == {"URL", "SHA256"}
+
     url = "https://example.com/sentinel.tar.gz"
     sha256 = "a" * 64
     rendered = Template(template).safe_substitute(URL=url, SHA256=sha256)
 
-    assert f'  url "{url}"' in rendered.splitlines()
-    assert f'  sha256 "{sha256}"' in rendered.splitlines()
-    assert "${" not in rendered
+    assert (
+        f'  url "{url}"' in rendered.splitlines()
+        and f'  sha256 "{sha256}"' in rendered.splitlines()
+        and "${" not in rendered
+    )
 
     dependency = re.search(r'^\s*depends_on "python@(\d+\.\d+)"$', rendered, re.M)
     interpreter = re.search(

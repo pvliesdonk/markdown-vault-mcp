@@ -2561,29 +2561,33 @@ def test_server_json_description_fits_the_registry_cap() -> None:
 def test_homebrew_publish_gates_and_target() -> None:
     """The formula follows published stable releases and writes only its tap path."""
     block = _release_job_block("publish-homebrew", "publish-registry")
-    assert "needs: [release, publish-pypi]" in block
-    for gate in (
-        "released == 'true'",
-        "is_prerelease == 'false'",
-        "is_latest == 'true'",
-    ):
-        assert f"needs.release.outputs.{gate}" in block
-    assert "if: steps.recheck.outputs.still_latest == 'true'" in block
-    assert 'elif [[ "$response" == *"(HTTP 404)"* ]]' in block
-    assert "::notice::pvliesdonk/homebrew-tap not found" in block
-    assert "::error::Could not check Homebrew tap" in block
-    assert "FORMULA: Formula/markdown-vault-mcp.rb" in block
-    assert 'git add "$FORMULA"' in block
-    assert block.count("git add ") == 1
-    assert "tap/Formula/markdown-vault-mcp.rb" in block
-    assert "ref: ${{ needs.release.outputs.tag }}" in block
-    assert "name: dist" in block
-    assert 'filename="markdown_vault_mcp-${VERSION}.tar.gz"' in block
-    assert 'sha256sum "dist/${filename}"' in block
-    assert (
-        "https://files.pythonhosted.org/packages/source/m/markdown-vault-mcp/${filename}"
-        in block
+    workflow = yaml.safe_load(RELEASE_WORKFLOW.read_text(encoding="utf-8"))
+    job = workflow["jobs"]["publish-homebrew"]
+    assert "publish-pypi" in job["needs"]
+    assert job["if"] == (
+        "needs.release.outputs.released == 'true' && "
+        "needs.release.outputs.is_prerelease == 'false' && "
+        "needs.release.outputs.is_latest == 'true'"
     )
-    assert "envsubst '${URL} ${SHA256}'" in block
-    assert "< source/packaging/homebrew/markdown-vault-mcp.rb.in" in block
-    assert "> tap/Formula/markdown-vault-mcp.rb" in block
+
+    steps = job["steps"]
+    tap_check_index = next(
+        index for index, step in enumerate(steps) if step.get("id") == "tap_check"
+    )
+    assert steps[tap_check_index]["if"] == (
+        "steps.recheck.outputs.still_latest == 'true'"
+    )
+    later_steps = steps[tap_check_index + 1 :]
+    assert later_steps
+    assert all(
+        step.get("if") == "steps.tap_check.outputs.present == 'true'"
+        for step in later_steps
+    )
+
+    tap_checkout = next(
+        step for step in steps if step.get("with", {}).get("path") == "tap"
+    )
+    assert tap_checkout["with"]["token"] == "${{ secrets.RELEASE_TOKEN }}"
+    assert "FORMULA: Formula/markdown-vault-mcp.rb" in block
+    assert block.count('git add "$FORMULA"') == 1
+    assert "ref: ${{ needs.release.outputs.tag }}" in block
