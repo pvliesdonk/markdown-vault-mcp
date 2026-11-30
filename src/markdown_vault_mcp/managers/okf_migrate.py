@@ -54,9 +54,8 @@ from markdown_vault_mcp.okf import (
     build_log_markdown,
     compose_regenerated_reserved,
     convert_wikilinks_to_markdown,
-    is_bundle_member_path,
-    is_okf_reserved_file,
 )
+from markdown_vault_mcp.okf_navigation import listing_entries
 from markdown_vault_mcp.utils import normalize_folder
 
 if TYPE_CHECKING:
@@ -270,7 +269,7 @@ class OkfMigrationManager:
         """
         prefix = f"{folder}/" if folder else ""
         in_folder = [note for note in notes if note.path.startswith(prefix)]
-        note_entries, subfolders = self._entries(prefix, in_folder)
+        note_entries, subfolders = listing_entries(prefix, in_folder)
         subfolders = {
             sub
             for sub in subfolders
@@ -320,44 +319,6 @@ class OkfMigrationManager:
             frontmatter_preserved=preserved,
             created=tuple(created),
         )
-
-    @staticmethod
-    def _entries(
-        prefix: str, notes: list[ListedNote]
-    ) -> tuple[list[tuple[str, str, str | None]], set[str]]:
-        """The listing entries for the folder at *prefix*, and its subfolders.
-
-        Only bundle members are listed or descended into (OKF 0.3 §3.2 rule
-        4, #2451), and reserved files are not listed.
-
-        Args:
-            prefix: The folder's path with a trailing ``/``, ``""`` at the root.
-            notes: The served notes under the folder.
-
-        Returns:
-            ``(title, link, description)`` per immediate note, and the names
-            of the immediate subfolders holding a note.
-        """
-        note_entries: list[tuple[str, str, str | None]] = []
-        subfolders: set[str] = set()
-        for note in notes:
-            rel = note.path[len(prefix) :]
-            if not is_bundle_member_path(rel):
-                continue
-            if "/" in rel:
-                # A deeper note: record its immediate subfolder, don't list it.
-                subfolders.add(rel.split("/", 1)[0])
-                continue
-            if is_okf_reserved_file(rel):
-                continue
-            raw_desc = note.frontmatter.get("description")
-            description = (
-                raw_desc.strip()
-                if isinstance(raw_desc, str) and raw_desc.strip()
-                else None
-            )
-            note_entries.append((note.title, f"/{note.path}", description))
-        return note_entries, subfolders
 
     def _case_collision(self, path: str) -> str | None:
         """The existing path that *path* would differ from only by case."""
