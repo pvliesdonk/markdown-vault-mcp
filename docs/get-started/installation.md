@@ -113,9 +113,11 @@ To install them all:
 uv tool install "markdown-vault-mcp[all]"
 ```
 
+The Docker image, the `.mcpb` bundle, the Claude Code plugin and the `.deb`/`.rpm` packages install `[all]`. The `mcp` extra stays for older install commands; the plain package already includes the server. [Embeddings](../use/embeddings.md) explains choosing a provider.
+
 ### Python 3.15 and FastEmbed
 
-On Python 3.15 and later, `[all]` omits FastEmbed until `onnxruntime` supports Python 3.15; use `uv tool install --python 3.14 "markdown-vault-mcp[all]"` to include it. Docker pins Python 3.14; the `.deb`, `.rpm`, `.mcpb` bundle and Claude Code plugin also install `[all]` with the machine's Python, and development environments should use `uv sync --python 3.14 --all-extras --all-groups` when FastEmbed is needed. The `mcp` extra stays for older install commands; the plain package already includes the server. [Embeddings](../use/embeddings.md) explains choosing a provider.
+On Python 3.15 and later, `[all]` omits FastEmbed until `onnxruntime` ships a Python 3.15 build; use `uv tool install --python 3.14 "markdown-vault-mcp[all]"` to include it. Docker pins Python 3.14; the `.deb`, `.rpm`, `.mcpb` bundle and Claude Code plugin use the machine's Python. Development sync needs Python 3.14 today: `uv sync --python 3.14 --all-extras --all-groups`.
 
 ### Goose Desktop: local vault
 

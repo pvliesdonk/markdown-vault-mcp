@@ -592,12 +592,14 @@ class TestFastEmbedProvider:
 
         with (
             patch("builtins.__import__", side_effect=fake_import),
-            pytest.raises(
-                ImportError, match=r"not yet available on Python 3\.15"
-            ) as error,
+            pytest.raises(ImportError, match="FastEmbedProvider requires") as error,
         ):
             FastEmbedProvider()
         assert "pip install 'markdown-vault-mcp[embeddings]'" in str(error.value)
+        assert (
+            "FastEmbed has no Python 3.15 build yet; on Python 3.15, use a Python 3.14 environment."
+            in str(error.value)
+        )
 
     def test_dimension_raises_on_empty_embeddings(self) -> None:
         model_instance = MagicMock()
@@ -752,7 +754,10 @@ class TestGetEmbeddingProvider:
             get_embedding_provider(cfg)
         message = str(error.value)
         assert "embeddings-api" in message and "Ollama, OpenAI or Voyage" in message
-        assert "FastEmbed is not yet available on Python 3.15" in message
+        assert (
+            "FastEmbed has no Python 3.15 build yet; on Python 3.15, use a Python 3.14 environment."
+            in message
+        )
         assert "pip install 'markdown-vault-mcp[embeddings]'" in message
 
 
