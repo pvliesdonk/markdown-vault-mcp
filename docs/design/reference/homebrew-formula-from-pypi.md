@@ -54,9 +54,8 @@ sources:
 How Homebrew finds, trusts, installs and upgrades a formula kept in a
 project's own tap, and how PyPI serves the source archive that formula
 points at. The formula is installed from `pvliesdonk/homebrew-tap`, rendered
-from `packaging/homebrew/markdown-vault-mcp.rb.in` by
-`scripts/render_homebrew_formula.py` in the Release workflow's
-`publish-homebrew` job.
+from `packaging/homebrew/markdown-vault-mcp.rb.in` by an `envsubst` step in
+the Release workflow's `publish-homebrew` job.
 
 ## Scope
 
@@ -68,8 +67,7 @@ from `packaging/homebrew/markdown-vault-mcp.rb.in` by
 - Does not cover: submitting to homebrew-core, bottles (prebuilt binaries),
   casks, or Linuxbrew.
 - Depended on by: `packaging/homebrew/markdown-vault-mcp.rb.in`,
-  `scripts/render_homebrew_formula.py`, `.github/workflows/release.yml`
-  (`publish-homebrew`), and the release section of
+  `.github/workflows/release.yml` (`publish-homebrew`), and the release section of
   [the design document](../design.md).
 
 ## Claims
@@ -149,7 +147,7 @@ from `packaging/homebrew/markdown-vault-mcp.rb.in` by
   `https://files.pythonhosted.org/packages/source/{name[0]}/{name}/{filename}`,
   a redirect to the file's canonical hashed path, offered where querying the
   JSON API is impractical. [source: pypi-urls]
-  [pins: tests/test_render_homebrew_formula.py::test_render_stable_formula]
+  [pins: tests/test_release_flow_contract.py::test_homebrew_publish_gates_and_target]
 - For 7.1.0,
   `packages/source/m/markdown-vault-mcp/markdown_vault_mcp-7.1.0.tar.gz`
   answers 302 to the hashed path named in #2660, which answers 200, and the
@@ -160,4 +158,4 @@ from `packaging/homebrew/markdown-vault-mcp.rb.in` by
   as for wheels: runs of `-`, `_` and `.` become `_`, lowercase. So the
   project `markdown-vault-mcp` ships `markdown_vault_mcp-X.Y.Z.tar.gz`.
   [source: sdist-format] [source: wheel-format]
-  [pins: tests/test_render_homebrew_formula.py::test_reject_invalid_release]
+  [pins: tests/test_release_flow_contract.py::test_homebrew_publish_gates_and_target]

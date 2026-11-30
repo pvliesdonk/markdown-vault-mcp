@@ -8186,7 +8186,7 @@ entry pointing at a missing path is uninstallable — validates the bumped
 for concurrent sibling releases), the Homebrew formula
 `Formula/markdown-vault-mcp.rb` in `pvliesdonk/homebrew-tap` is rewritten
 by a direct commit (`publish-homebrew`, after `publish-pypi` so its URL
-resolves: `scripts/render_homebrew_formula.py` fills
+resolves: `envsubst` fills
 `packaging/homebrew/markdown-vault-mcp.rb.in` with the sdist's PyPI
 `packages/source` URL and its SHA-256, the job skips with a notice while the
 tap is absent and fails on any other error reaching it, and pushes with the

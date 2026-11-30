@@ -35,7 +35,7 @@ On macOS, the command also installs from the project's Homebrew tap, once the ma
 brew install pvliesdonk/tap/markdown-vault-mcp
 ```
 
-The formula installs the newest stable release with every extra (`[all]`) into its own environment on Homebrew's `python@3.14`; for 7.1.0 the install took 328 MB. The formula pins the release, not its dependencies: pip resolves those when you install. `brew upgrade markdown-vault-mcp` follows later stable releases; release candidates never reach the tap. Installing by the full name trusts this one formula in the tap, as Homebrew's [Tap Trust](https://docs.brew.sh/Tap-Trust) page describes.
+The formula installs the newest stable release with every extra (`[all]`) into its own environment on Homebrew's `python@3.14`, which takes several hundred MB. The formula pins the release, not its dependencies: pip resolves those when you install. `brew upgrade markdown-vault-mcp` follows later stable releases; release candidates never reach the tap. Installing by the full name trusts this one formula in the tap, as Homebrew's [Tap Trust](https://docs.brew.sh/Tap-Trust) page describes.
 
 ## Claude Desktop
 

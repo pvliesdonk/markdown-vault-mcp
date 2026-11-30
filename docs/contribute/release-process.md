@@ -62,7 +62,7 @@ explains it.
 | Channel | Version identity | What it promises |
 |---|---|---|
 | `edge` | None; the commit is the identity | The newest merged code. Every merge to `main` rebuilds the rolling Docker tag plus an `.mcpb` bundle and a Claude Code plugin `.zip` as workflow artifacts, and the rolling `unstable` docs version deploys from the same trigger. It leaves no git tag, GitHub release, or PyPI entry behind. |
-| Pre-release | `vX.Y.Z-rc.N`, computed and reviewed in its release pull request | A stabilisation step toward exactly that version, normally cut from a `release/X.Y` branch. Publishes a GitHub release with wheels, `sdist`, `.deb`/`.rpm` packages, `.mcpb` bundle, plugin `.zip`, and SBOM attached, plus the wheel on PyPI and a Docker image under its immutable version tag and the rolling `rc` tag. Skips the marketplace and registry entries and the docs deploy. |
+| Pre-release | `vX.Y.Z-rc.N`, computed and reviewed in its release pull request | A stabilisation step toward exactly that version, normally cut from a `release/X.Y` branch. Publishes a GitHub release with wheels, `sdist`, `.deb`/`.rpm` packages, `.mcpb` bundle, plugin `.zip`, and SBOM attached, plus the wheel on PyPI and a Docker image under its immutable version tag and the rolling `rc` tag. Skips the marketplace and registry entries, the Homebrew formula, and the docs deploy. |
 | Stable | `vX.Y.Z` | The full artifact set: PyPI, Docker, Linux packages, GitHub release assets (wheels, `sdist`, `.mcpb` bundle, SBOM), marketplace and registry entries, the Homebrew formula, versioned docs. |
 
 Pre-releases do reach PyPI, and that does not put them in front of
@@ -130,9 +130,9 @@ a candidate is something you load per session rather than install.
 `publish-homebrew` writes `Formula/markdown-vault-mcp.rb` in
 `pvliesdonk/homebrew-tap`, the repository behind
 `brew install pvliesdonk/tap/markdown-vault-mcp`. It renders
-`packaging/homebrew/markdown-vault-mcp.rb.in` with
-`scripts/render_homebrew_formula.py`, which takes the version and the
-release's sdist and fills in the sdist's PyPI URL and SHA-256. It runs after
+`packaging/homebrew/markdown-vault-mcp.rb.in` with `envsubst`, filling in
+`${URL}` and `${SHA256}` with the release sdist's PyPI URL and SHA-256, as
+`packaging/mcpb/build.sh` renders the bundle manifest. It runs after
 `publish-pypi`, which puts that URL in place, and pushes with the same
 rebase-retry loop as the marketplace bump. A formula already at that version
 is left alone, which makes a re-run safe. Until the tap exists the job skips with a notice; any
@@ -151,17 +151,22 @@ To set the channel up once:
 2. Add `pvliesdonk/homebrew-tap` to the `RELEASE_TOKEN` token's repository
    access at <https://github.com/settings/personal-access-tokens>, with
    `contents: write` (see [GitHub secrets](index.md#github-secrets)).
-3. Seed the formula from the newest stable release's sdist on PyPI, running
-   the renderer from a checkout of this repository's default branch (a stable
-   tag older than the renderer does not contain it):
+3. Seed the formula from the newest stable release's sdist on PyPI,
+   rendering the template the same way from a checkout of this repository's
+   default branch (a stable tag older than the template does not contain it).
+   On a Mac, `envsubst` comes from Homebrew's `gettext` formula:
 
     ```bash
     git switch main && git pull
     VERSION=X.Y.Z  # the newest stable release
     curl -fLO "https://files.pythonhosted.org/packages/source/m/markdown-vault-mcp/markdown_vault_mcp-${VERSION}.tar.gz"
     gh repo clone pvliesdonk/homebrew-tap ../homebrew-tap
-    python3 scripts/render_homebrew_formula.py "$VERSION" \
-      "markdown_vault_mcp-${VERSION}.tar.gz" ../homebrew-tap/Formula/markdown-vault-mcp.rb
+    SHA256=$(shasum -a 256 "markdown_vault_mcp-${VERSION}.tar.gz" | cut -d ' ' -f 1)
+    URL="https://files.pythonhosted.org/packages/source/m/markdown-vault-mcp/markdown_vault_mcp-${VERSION}.tar.gz"
+    mkdir -p ../homebrew-tap/Formula
+    URL="$URL" SHA256="$SHA256" envsubst '${URL} ${SHA256}' \
+      < packaging/homebrew/markdown-vault-mcp.rb.in \
+      > ../homebrew-tap/Formula/markdown-vault-mcp.rb
     git -C ../homebrew-tap add Formula/markdown-vault-mcp.rb
     git -C ../homebrew-tap commit -m "chore: add markdown-vault-mcp ${VERSION}"
     git -C ../homebrew-tap push
