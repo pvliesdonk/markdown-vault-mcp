@@ -821,7 +821,12 @@ class Vault:
             doc_mgr=self._doc_mgr,
             git_query_mgr=self._git_query_mgr,
             require_built=self._require_built,
-            citation_mgr=CitationManager(self._fts, lambda: self._okf.state().active),
+            citation_mgr=CitationManager(
+                self._fts,
+                lambda: self._okf.state().active,
+                content=self._content,
+                unindexed_notes=self._search_mgr.list_unindexed_notes,
+            ),
             okf_audit=self._okf_audit,
             okf_write_state=lambda: self.okf_write_state(active=True),
             path_policy=self._path_policy,

@@ -2201,7 +2201,20 @@ ones).
 ### Reverse citation lookup (#1446)
 
 `find_citing_notes(resource)` reads persisted citation edges derived from one
-normalized note snapshot. Exact resource matches return indexed notes and label
+normalized note snapshot. Since #1442 it covers every served note, not what
+search admits (OKF north star: "Citation lookup runs over the bundle's
+inventory, not over what search admits"): `CitationManager` answers indexed
+notes from the stored rows, and a served note the index holds no live row for
+(`SearchManager.list_unindexed_notes`: index-excluded, not indexed yet) is read
+whole from the content store when its bounded read declares the resource, its
+rows derived by `citation_edges`, the index's own rule, so it reports what it
+will once indexed. No row is stored for it, so no `INDEX_SEMANTICS_VERSION`
+bump. The store bounds both: an index row for a path the store does not serve
+(the templates folder) is dropped, and under OKF a reserved file or a dot path
+is no bundle member. A note missing a `REQUIRED_FIELDS` key is left out, as
+`list_documents` leaves it out. `complete` is false when the walk could not
+read every folder, or a declaring note could not be read; the indexed answer
+is still returned. Exact resource matches return notes and label
 counts; unmatched, ambiguous and invalid-resource labels are diagnostics under
 each distinct resource declared by that note. The result is unbounded. Reserved
 files are excluded only while OKF is active. Navigation links do not create edges.

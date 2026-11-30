@@ -263,7 +263,7 @@ class ReaderFacet:
         return self._doc_mgr.read(path, section=section)
 
     def find_citing_notes(self, resource: str) -> dict[str, Any]:
-        """Find indexed notes citing an exact resource.
+        """Find the served notes citing an exact resource (#1442).
 
         Args:
             resource: Exact source resource string.
