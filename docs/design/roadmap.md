@@ -818,13 +818,13 @@ is one higher, so that OKF v0.3 conformance takes `025` (§ Revisions).
   [#2090][2090], and the bug [#1938][1938] (§ Revisions, 28 November 2026).
 - **[027 okf-capabilities-inventory](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/27)**
   (major): what exclusion means ([#1610][1610]) and the fixes it settles
-  ([#1606][1606], [#2607][2607], [#2608][2608]); clients kept out of dot paths
-  ([#2602][2602], after [#2605][2605]) and from protected paths
-  ([#1411][1411]); the audit freed from local exclusion ([#2488][2488]) and
-  the bundle inventory built on it ([#1442][1442], [#1421][1421]); capability
-  grants that the declaration cannot switch off ([#2487][2487],
-  [#2380][2380], [#1419][1419], [#1432][1432]), shipped together; and
-  [#2604][2604] (§ Revisions, 29 November 2026).
+  ([#1606][1606], [#2607][2607], [#2608][2608]); what the server serves
+  ([#2602][2602], after [#2605][2605]); the audit freed from local exclusion
+  ([#2488][2488]) and the bundle inventory from the store, with its consumers
+  ([#1442][1442], [#1421][1421]); capability grants that the declaration
+  cannot switch off ([#2487][2487], [#2380][2380], [#1419][1419],
+  [#1432][1432]), shipped together; and index robustness ([#2604][2604],
+  [#2616][2616], [#2617][2617]) (§ Revisions, 29 and 30 November 2026).
 - **[028 git-contracts](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/28)**
   (patch; refactor and tests may need `override_version`): [#1308][1308],
   [#1310][1310], [#1569][1569], [#2224][2224].
@@ -1823,6 +1823,54 @@ same pull request, which closes [#2538][2538]. This replaces the 28 November
 order, which put release first. Release ([#2547][2547]) follows, and the order
 of the library ([#2540][2540]) and documentation ([#2557][2557]) is still open.
 
+### 30 November 2026 — finish `027`'s decisions
+
+`stated` — After the 29 November decisions above, the owner settled the rest
+of `027` in session. Each answer is recorded verbatim on its issue:
+- [#2602][2602]: closing every dot path was "intended to be safe default.
+  Overriding was in my mind still possible"; then, on the conflict between OKF
+  and non-OKF rules this kept producing, "we are now building rules for every
+  exception, which seems counter productive", which led to the layered model
+  now in the [storage north star](storage-north-star.md): one operator setting
+  decides what the server serves, and every layer above can only narrow it.
+  Templates are vault metadata too: "we will *eventually* get there, not that
+  we are immediately changing everything to be in line with that".
+- [#1411][1411]: "Move 1411." Conventions files are metadata, reached through
+  their own channel, so protecting them is storage direction, not a list of
+  protected paths.
+- [#2608][2608]: "small fix now. Review after north star".
+- [#2617][2617] joins `027`: "Yes"; [#2616][2616]'s stale marker stays in
+  memory: "Yes".
+- [#1442][1442] and [#1421][1421]: the full inventory in `027`, consumers
+  rewired: "C"; `list_documents` reads the inventory, then applies the index
+  exclusion, and conventions files and the templates folder are left out of it:
+  "1a 2a"; the audit also reports nested bundle roots and, apart from
+  conformance, the files the index excludes: "b".
+- `REQUIRED_FIELDS` ([#1606][1606]): "I think "required fields" may be
+  considered a form of technical debt. It tries to do things at multiple layers
+  at once." Its corpus-membership use is dropped ("Let's discard this as a use
+  case"); the authoring standard "probably doesn't live at the storage layer";
+  index admission is "A fair case. But the meaning now is at the very least
+  confusing." The write refusal agreed on 29 November is withdrawn before
+  release in favour of reporting the missing fields: "3".
+
+`derived` — A note missing a required field is an ordinary vault and bundle
+member: listed with a `not_admitted` state, included in generated listings,
+citation lookup, export and the audit, and kept out of search only.
+[#2654][2654] carries the decomposition of `REQUIRED_FIELDS`. [#1411][1411]
+leaves the package without a milestone, and [#2568][2568] is answered by the
+model (metadata is never listed), pending its review in `038`. The inventory
+comes from the content store, as the storage north star's road sets; listing
+latency is about three times `main`'s for a whole vault and close to it for one
+folder, without caching.
+
+`derived` — Follow-ups filed while building `027`, none of them packaged:
+several bundles in one vault ([#2603][2603]); link upkeep inside files the index
+leaves out ([#2606][2606]); walks that enter folders the server does not serve
+([#2638][2638]); an unused walker parameter ([#2642][2642]); citations of a
+source listed without a marker ([#2651][2651]); per-folder completeness of the
+content listing ([#2652][2652]).
+
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
 [1198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1198
@@ -2088,3 +2136,10 @@ of the library ([#2540][2540]) and documentation ([#2557][2557]) is still open.
 [2606]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2606
 [2607]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2607
 [2608]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2608
+[2616]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2616
+[2617]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2617
+[2638]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2638
+[2642]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2642
+[2651]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2651
+[2652]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2652
+[2654]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2654
