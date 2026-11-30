@@ -101,18 +101,7 @@ def _profile() -> dict[str, object]:
     return remote
 
 
-def apply_local_profile(source_dir: str | None = None) -> None:
-    """Fill unset environment settings from the profile for the selected vault.
-
-    Args:
-        source_dir: Optional command-line vault override.
-
-    Raises:
-        ClientError: The local profile is invalid.
-    """
-    local = _load_profile().get("local")
-    if local is None:
-        return
+def _validated_local_values(local: object) -> dict[str, str]:
     if not isinstance(local, dict):
         raise ClientError("Client TOML [local] must be a table.")
     values: dict[str, str] = {}
@@ -133,12 +122,31 @@ def apply_local_profile(source_dir: str | None = None) -> None:
         values[key] = value
     if "source_dir" not in values:
         raise ClientError("Client TOML [local] requires source_dir.")
+    return values
+
+
+def _local_vault_selected(source_dir: str | None, profile_source: str) -> bool:
     selected = source_dir or env(_PREFIX, "SOURCE_DIR")
-    if (
-        selected
-        and Path(selected).expanduser().resolve()
-        != Path(values["source_dir"]).resolve()
-    ):
+    return (
+        not selected
+        or Path(selected).expanduser().resolve() == Path(profile_source).resolve()
+    )
+
+
+def apply_local_profile(source_dir: str | None = None) -> None:
+    """Fill unset environment settings from the profile for the selected vault.
+
+    Args:
+        source_dir: Optional command-line vault override.
+
+    Raises:
+        ClientError: The local profile is invalid.
+    """
+    local = _load_profile().get("local")
+    if local is None:
+        return
+    values = _validated_local_values(local)
+    if not _local_vault_selected(source_dir, values["source_dir"]):
         return
     for key, value in values.items():
         suffix = key.upper()
