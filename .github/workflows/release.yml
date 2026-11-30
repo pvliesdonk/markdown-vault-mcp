@@ -1018,6 +1018,102 @@ jobs:
           echo "::error::could not push marketplace bump after 5 attempts"
           exit 1
 
+  publish-homebrew:
+    needs: [release, publish-pypi]
+    if: needs.release.outputs.released == 'true' && needs.release.outputs.is_prerelease == 'false' && needs.release.outputs.is_latest == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-rolling-homebrew
+      cancel-in-progress: false
+    steps:
+      - name: Recheck Homebrew ordering at publish time
+        id: recheck
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          still_latest=true
+          stable=$(gh api --paginate "repos/${REPO}/tags" --jq '.[].name' 2>/dev/null \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
+          if [ -n "$stable" ]; then
+            newest=$(printf '%s\n' "$stable" | sort -V | tail -1)
+            if [ "$newest" != "$TAG" ]; then
+              still_latest=false
+              echo "::notice::${TAG} is no longer the newest stable (${newest} exists) — skipping the Homebrew formula"
+            fi
+          fi
+          echo "still_latest=${still_latest}" >> "$GITHUB_OUTPUT"
+      - name: Check tap exists
+        if: steps.recheck.outputs.still_latest == 'true'
+        id: tap_check
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          if response=$(gh api --silent repos/pvliesdonk/homebrew-tap 2>&1); then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$response" == *"(HTTP 404)"* ]]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::pvliesdonk/homebrew-tap not found — skipping Homebrew publish"
+          else
+            echo "::error::Could not check Homebrew tap: ${response}"
+            exit 1
+          fi
+      - name: Checkout release source
+        if: steps.tap_check.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+          path: source
+      - name: Download build artifacts
+        if: steps.tap_check.outputs.present == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: dist
+          path: dist
+      - name: Checkout tap
+        if: steps.tap_check.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          repository: pvliesdonk/homebrew-tap
+          token: ${{ secrets.RELEASE_TOKEN }}
+          path: tap
+      - name: Render formula
+        if: steps.tap_check.outputs.present == 'true'
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          python3 source/scripts/render_homebrew_formula.py "$VERSION" \
+            "dist/markdown_vault_mcp-${VERSION}.tar.gz" tap/Formula/markdown-vault-mcp.rb
+      - name: Commit and push formula
+        if: steps.tap_check.outputs.present == 'true'
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+          FORMULA: Formula/markdown-vault-mcp.rb
+        run: |
+          cd tap
+          if [ -z "$(git status --porcelain -- "$FORMULA")" ]; then
+            echo "${FORMULA} already current for v${VERSION}; nothing to publish"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          BRANCH=$(git rev-parse --abbrev-ref HEAD)
+          git add "$FORMULA"
+          git commit -m "chore: bump markdown-vault-mcp to v${VERSION}"
+          for attempt in 1 2 3 4 5; do
+            if git push origin "HEAD:${BRANCH}"; then
+              exit 0
+            fi
+            if ! git pull --rebase origin "${BRANCH}"; then
+              git rebase --abort || true
+              echo "::error::concurrent tap change conflicts with this bump; re-run this job"
+              exit 1
+            fi
+          done
+          echo "::error::could not push Homebrew formula after 5 attempts"
+          exit 1
+
   publish-registry:
     needs: [release, publish-pypi, publish-docker]
     # `is_latest` for the same reason as the marketplace: the registry entry

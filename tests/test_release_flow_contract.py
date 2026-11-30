@@ -736,7 +736,8 @@ def _release_job_block(name: str, next_name: str | None) -> str:
     ("job", "next_job", "group"),
     [
         ("publish-docker", "publish-linux-packages", "release-rolling-docker"),
-        ("publish-claude-plugin", "publish-registry", "release-rolling-marketplace"),
+        ("publish-claude-plugin", "publish-homebrew", "release-rolling-marketplace"),
+        ("publish-homebrew", "publish-registry", "release-rolling-homebrew"),
         ("publish-registry", "port-bookkeeping", "release-rolling-registry"),
     ],
 )
@@ -851,7 +852,7 @@ def test_marketplace_bump_targets_the_only_loadable_manifest_path() -> None:
     job did until template#383.  The failure is silent by construction, so
     the path is asserted rather than trusted.
     """
-    block = _release_job_block("publish-claude-plugin", "publish-registry")
+    block = _release_job_block("publish-claude-plugin", "publish-homebrew")
     assert "MANIFEST: .claude-plugin/marketplace.json" in block, (
         "publish-claude-plugin must bump .claude-plugin/marketplace.json"
     )
@@ -881,7 +882,7 @@ def test_marketplace_bump_feeds_the_catalog_readme() -> None:
     because nothing there fails).  Neither produces an error, so both are
     asserted here.
     """
-    block = _release_job_block("publish-claude-plugin", "publish-registry")
+    block = _release_job_block("publish-claude-plugin", "publish-homebrew")
     assert ".description = $desc" in block, (
         "the upsert must refresh the entry's description, not only its pin — "
         "the catalog README is generated from it"
@@ -2555,3 +2556,25 @@ def test_server_json_description_fits_the_registry_cap() -> None:
         f"last job of a release — would fail with 422 (#481). Shorten it here, "
         f"in pyproject.toml, plugin.json and release.yml's PLUGIN_DESC."
     )
+
+
+def test_homebrew_publish_gates_and_target() -> None:
+    """The formula follows published stable releases and writes only its tap path."""
+    block = _release_job_block("publish-homebrew", "publish-registry")
+    assert "needs: [release, publish-pypi]" in block
+    for gate in (
+        "released == 'true'",
+        "is_prerelease == 'false'",
+        "is_latest == 'true'",
+    ):
+        assert f"needs.release.outputs.{gate}" in block
+    assert "if: steps.recheck.outputs.still_latest == 'true'" in block
+    assert 'elif [[ "$response" == *"(HTTP 404)"* ]]' in block
+    assert "::notice::pvliesdonk/homebrew-tap not found" in block
+    assert "::error::Could not check Homebrew tap" in block
+    assert "FORMULA: Formula/markdown-vault-mcp.rb" in block
+    assert 'git add "$FORMULA"' in block
+    assert block.count("git add ") == 1
+    assert "tap/Formula/markdown-vault-mcp.rb" in block
+    assert "ref: ${{ needs.release.outputs.tag }}" in block
+    assert "name: dist" in block
