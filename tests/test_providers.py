@@ -592,9 +592,12 @@ class TestFastEmbedProvider:
 
         with (
             patch("builtins.__import__", side_effect=fake_import),
-            pytest.raises(ImportError, match="fastembed"),
+            pytest.raises(ImportError, match=r"Python 3\.14 or older") as error,
         ):
             FastEmbedProvider()
+        assert "uv tool install --python 3.14 'markdown-vault-mcp[embeddings]'" in str(
+            error.value
+        )
 
     def test_dimension_raises_on_empty_embeddings(self) -> None:
         model_instance = MagicMock()
@@ -744,9 +747,15 @@ class TestGetEmbeddingProvider:
         with (
             patch("httpx.Client", return_value=probe_client),
             patch("builtins.__import__", side_effect=fake_import),
-            pytest.raises(RuntimeError, match="No embedding provider"),
+            pytest.raises(RuntimeError, match="No embedding provider") as error,
         ):
             get_embedding_provider(cfg)
+        message = str(error.value)
+        assert "embeddings-api" in message and "Ollama, OpenAI or Voyage" in message
+        assert "Python 3.15" in message and "Python 3.14 or older" in message
+        assert (
+            "uv tool install --python 3.14 'markdown-vault-mcp[embeddings]'" in message
+        )
 
 
 def test_embedding_provider_requires_context_length():

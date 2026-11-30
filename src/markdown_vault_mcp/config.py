@@ -739,7 +739,7 @@ class ProjectConfig:
         metadata={
             "help": (
                 "Embedding provider: openai, voyage, ollama, or fastembed; "
-                "setting it turns on search by meaning. Unset auto-detects "
+                "fastembed needs Python 3.14 or older. Setting a provider turns on search by meaning. Unset auto-detects "
                 "from the environment (never voyage), but only when "
                 "EMBEDDINGS_PATH is set or EMBEDDING_STORE=postgres. Any "
                 "OpenAI-compatible endpoint works with openai plus "

@@ -2,7 +2,7 @@
 type: Reference
 title: Python packaging boundaries — extras, default extras, entry points, typing markers
 description: What extras, the draft default-extras proposal, console-script entry points, PEP 561 markers and installed-file records allow when one project is split into library, server and client installs.
-subject_version: "Core metadata 2.6 (May 2026); PEP 771 Draft; PEP 561 Final; hatchling as pinned in pyproject.toml; uv 0.12.24; fastmcp 4.1.6"
+subject_version: "Core metadata 2.6 (May 2026); PEP 771 Draft; PEP 561 Final; hatchling as pinned in pyproject.toml; uv 0.12.24 and 0.13.10; fastmcp 4.1.6"
 valid_for: "Core metadata 2.x; re-check if PEP 771 changes status or Metadata-Version 2.7 is approved"
 generated:
   by: process:researching-references

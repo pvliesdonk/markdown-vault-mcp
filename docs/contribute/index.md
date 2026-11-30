@@ -9,10 +9,10 @@ These pages are for whoever changes the project, including the agent working on 
 
 ## Local development
 
-The pull-request gate, the same commands CI runs:
+The all-extras environment needs Python 3.14 or older because the `embeddings` extra requires FastEmbed. The pull-request gate uses the same commands CI runs:
 
 ```bash
-uv sync --all-extras --all-groups                    # dev and docs tooling
+uv sync --python 3.14 --all-extras --all-groups                    # dev and docs tooling
 uv run pre-commit install                            # hooks, once per clone
 uv run pytest -x -q                                  # tests
 uv run ruff check --fix . && uv run ruff format .    # lint and format
@@ -27,7 +27,7 @@ CI runs the tests on Python 3.11 through 3.14, and the weekly `Python next` work
 
 ```bash
 rm -rf .venv
-uv sync --all-extras --all-groups
+uv sync --python 3.14 --all-extras --all-groups
 ```
 
 ## GitHub secrets

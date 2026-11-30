@@ -81,9 +81,11 @@ An upgrade restarts a running service. [Deploy](../deploy/index.md) covers the e
 ```bash
 git clone https://github.com/pvliesdonk/markdown-vault-mcp
 cd markdown-vault-mcp
-uv sync --all-extras --all-groups
+uv sync --python 3.14 --all-extras --all-groups
 uv run markdown-vault-mcp serve
 ```
+
+The all-extras environment needs Python 3.14 or older because the `embeddings` extra requires FastEmbed.
 
 This is the setup for changing the project; [Contribute](../contribute/index.md) continues from here.
 
@@ -115,7 +117,7 @@ uv tool install "markdown-vault-mcp[all]"
 
 On Python 3.15 and later, `[all]` leaves out FastEmbed until `onnxruntime` supports Python 3.15. To include it, use `uv tool install --python 3.14 "markdown-vault-mcp[all]"`.
 
-The Docker image, the `.mcpb` bundle and the Claude Code plugin install `[all]`. The `mcp` extra stays for older install commands; the plain package already includes the server. [Embeddings](../use/embeddings.md) explains choosing a provider.
+The Docker image, the `.mcpb` bundle, the Claude Code plugin and the `.deb`/`.rpm` packages install `[all]`. Docker pins Python 3.14; the other installs use the machine's Python and omit FastEmbed on Python 3.15 and later. The `mcp` extra stays for older install commands; the plain package already includes the server. [Embeddings](../use/embeddings.md) explains choosing a provider.
 
 ### Goose Desktop: local vault
 

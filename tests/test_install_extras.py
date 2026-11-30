@@ -1,17 +1,12 @@
 """Installation extra requirements across supported Python versions."""
 
-import tomllib
-from pathlib import Path
-
 from packaging.requirements import Requirement
 
-_PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
+from tests.fixtures.extras import extras
 
 
 def _fastembed_requirements(extra: str) -> list[Requirement]:
-    with _PYPROJECT.open("rb") as fh:
-        extras = tomllib.load(fh)["project"]["optional-dependencies"]
-    requirements = [Requirement(item) for item in extras[extra]]
+    requirements = [Requirement(item) for item in extras()[extra]]
     return [
         requirement for requirement in requirements if requirement.name == "fastembed"
     ]
