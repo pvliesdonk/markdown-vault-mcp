@@ -279,10 +279,14 @@ def _write_payload(
     (*link_report*, #1725), and then kept even as null: there, null says the
     check could not run, which an absent key would hide.  Every other
     response stays exactly as it was before the report existed.
+
+    ``missing_required_fields`` is advice that is present only when the write
+    left a required field missing (#1606); absent says there is none.
     """
     data = asdict(result)
-    if data.get("previous_revision") is None:
-        data.pop("previous_revision", None)
+    for optional in ("previous_revision", "missing_required_fields"):
+        if data.get(optional) is None:
+            data.pop(optional, None)
     if not link_report:
         data.pop("unresolved_links", None)
     return data
@@ -387,6 +391,12 @@ def register(mcp: FastMCP) -> None:
               get_broken_links reports; links the note already held are left
               out. An empty list means every new link resolves; null means
               the index could not be checked this time.
+            - missing_required_fields (list[str], optional): present only for
+              a .md path when the server runs with
+              `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS`, and this write created the
+              note without some of those frontmatter fields or removed some it
+              had. The write landed; the index leaves the note out until the
+              fields are added, so add them with a follow-up 'edit' or 'write'.
             - remote (dict, optional): present only while the vault's git clone
               cannot reach its remote, with state, reason, since and detail; the
               change is committed locally only.
@@ -402,9 +412,6 @@ def register(mcp: FastMCP) -> None:
                 and path already exists while no if_match is supplied
                 (DocumentExistsError); use 'edit' or 'append' instead, or
                 read the file first and pass its etag as if_match.
-            MissingRequiredFieldsError: If `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS`
-                names a field the new note lacks or the change removes; nothing
-                is written.
         """
         if not is_note(path):
             if not content_base64:
@@ -507,6 +514,11 @@ def register(mcp: FastMCP) -> None:
               reports; links the note already held are left out. An empty list
               means every new link resolves; null means the index could not be
               checked this time.
+            - **missing_required_fields** (list[str], optional): present only when
+              the server runs with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` and this
+              edit removed some of those frontmatter fields from the note. The edit
+              landed; the index leaves the note out until the fields are added, so
+              add them with a follow-up 'edit'.
             - **remote** (dict, optional): present only while the vault's git clone
               cannot reach its remote, with state, reason, since and detail; the
               change is committed locally only.
@@ -520,9 +532,6 @@ def register(mcp: FastMCP) -> None:
             DocumentNotFoundError: If no file exists at the given path.
             `MCPError`: If if_match is provided and the file has been modified
                 (ConcurrentModificationError).
-            MissingRequiredFieldsError: On a vault with
-                `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` set, if the edit would
-                remove a required field the note has; nothing is written.
         """
         report = vault.report_unresolved_links
         try:
@@ -601,6 +610,11 @@ def register(mcp: FastMCP) -> None:
               get_broken_links reports; links the note already held are left
               out. An empty list means every new link resolves; null means the
               index could not be checked this time.
+            - **missing_required_fields** (list[str], optional): present only when
+              the server runs with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` and this
+              append created the note without some of those frontmatter fields. The
+              append landed; the index leaves the note out until the fields are
+              added, so add them with a follow-up 'edit'.
             - **remote** (dict, optional): present only while the vault's git clone
               cannot reach its remote, with state, reason, since and detail; the
               change is committed locally only.
@@ -611,10 +625,6 @@ def register(mcp: FastMCP) -> None:
                 create_if_missing is false.
             `MCPError`: If if_match is provided and the file has been modified
                 (ConcurrentModificationError).
-            MissingRequiredFieldsError: On a vault with
-                `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` set, if create_if_missing
-                would create a note without a required field; nothing is
-                written, and the message points to write with frontmatter.
         """
         report = vault.report_unresolved_links
         with write_identity_scope():
@@ -978,6 +988,8 @@ def register(mcp: FastMCP) -> None:
               conventions for the target folder (root-first list of
               {folder, path, content}). When present, verify the saved note
               complies and issue a follow-up 'edit' if it does not.
+            - missing_required_fields (list[str], optional; .md only): as on
+              'write'.
             - remote (dict, optional): present only while the vault's git clone
               cannot reach its remote, with state, reason, since and detail; the
               change is committed locally only.
@@ -996,9 +1008,6 @@ def register(mcp: FastMCP) -> None:
                 resolved, checked on the supplied URL and on every redirect hop,
                 the download exceeds the size limit, or the response cannot be
                 decoded.
-            MissingRequiredFieldsError: If `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS`
-                names a field the new note lacks or the change removes; nothing
-                is written.
             ToolError: If the remote site answers a non-2xx status (retry
                 later for a 5xx, check the URL otherwise; the message never
                 names the URL) or redirects more times than the client allows.

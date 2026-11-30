@@ -61,6 +61,12 @@ does not. To check conventions *before* writing, call
   `get_broken_links` reports; links the note already held are left
   out. An empty list means every new link resolves; null means
   the index could not be checked this time.
+- `missing_required_fields` (list[str], optional): present only for
+  a .md path when the server runs with
+  `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS`, and this write created the
+  note without some of those frontmatter fields or removed some it
+  had. The write landed; the index leaves the note out until the
+  fields are added, so add them with a follow-up 'edit' or 'write'.
 - remote (dict, optional): present only while the vault's git clone
   cannot reach its remote, with state, reason, since and detail; the
   change is committed locally only.
@@ -69,7 +75,6 @@ does not. To check conventions *before* writing, call
 
 - ValueError: If `content_base64` is missing/invalid for attachments, or the content exceeds `MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB`.
 - `MCPError`: If `if_match` is provided and the file has been modified, or `if_match` is supplied for a file that does not yet exist (ConcurrentModificationError). Also when the server runs with `MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING=true` (default) and path already exists while no `if_match` is supplied (DocumentExistsError); use 'edit' or 'append' instead, or read the file first and pass its etag as `if_match`.
-- MissingRequiredFieldsError: If `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` names a field the new note lacks or the change removes; nothing is written.
 
 <!-- DOMAIN-EXAMPLE-write-START -->
 <!-- A worked example for this tool; kept across regeneration. -->
@@ -113,6 +118,11 @@ whitespace is used and reported as `match_type` `"normalized"`.
   reports; links the note already held are left out. An empty list
   means every new link resolves; null means the index could not be
   checked this time.
+- **`missing_required_fields`** (list[str], optional): present only when
+  the server runs with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` and this
+  edit removed some of those frontmatter fields from the note. The edit
+  landed; the index leaves the note out until the fields are added, so
+  add them with a follow-up 'edit'.
 - **remote** (dict, optional): present only while the vault's git clone
   cannot reach its remote, with state, reason, since and detail; the
   change is committed locally only.
@@ -123,7 +133,6 @@ whitespace is used and reported as `match_type` `"normalized"`.
 - EditConflictError: If `old_text` is not found or appears more than once; a not-found error may name the closest line and the first differing character.
 - DocumentNotFoundError: If no file exists at the given path.
 - `MCPError`: If `if_match` is provided and the file has been modified (ConcurrentModificationError).
-- MissingRequiredFieldsError: On a vault with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` set, if the edit would remove a required field the note has; nothing is written.
 
 <!-- DOMAIN-EXAMPLE-edit-START -->
 <!-- A worked example for this tool; kept across regeneration. -->
@@ -164,6 +173,11 @@ a paragraph or section.
   `get_broken_links` reports; links the note already held are left
   out. An empty list means every new link resolves; null means the
   index could not be checked this time.
+- **`missing_required_fields`** (list[str], optional): present only when
+  the server runs with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` and this
+  append created the note without some of those frontmatter fields. The
+  append landed; the index leaves the note out until the fields are
+  added, so add them with a follow-up 'edit'.
 - **remote** (dict, optional): present only while the vault's git clone
   cannot reach its remote, with state, reason, since and detail; the
   change is committed locally only.
@@ -173,7 +187,6 @@ a paragraph or section.
 - ValueError: If content is empty.
 - DocumentNotFoundError: If no file exists at the given path and `create_if_missing` is false.
 - `MCPError`: If `if_match` is provided and the file has been modified (ConcurrentModificationError).
-- MissingRequiredFieldsError: On a vault with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` set, if `create_if_missing` would create a note without a required field; nothing is written, and the message points to write with frontmatter.
 
 <!-- DOMAIN-EXAMPLE-append-START -->
 <!-- A worked example for this tool; kept across regeneration. -->
@@ -397,6 +410,8 @@ Dict with:
   conventions for the target folder (root-first list of
   {folder, path, content}). When present, verify the saved note
   complies and issue a follow-up 'edit' if it does not.
+- `missing_required_fields` (list[str], optional; .md only): as on
+  'write'.
 - remote (dict, optional): present only while the vault's git clone
   cannot reach its remote, with state, reason, since and detail; the
   change is committed locally only.
@@ -405,7 +420,6 @@ Dict with:
 
 - DocumentExistsError: If the server runs with `MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING=true` (default) and *path* already exists while no *`if_match`* is supplied. The save routes through the same guarded `write` / `write_attachment` path as the write tools, so read the existing note first and pass its etag as *`if_match`* to replace it deliberately, or fetch to a fresh path.
 - InvalidRequestError: If the URL scheme is not http/https, the host is not publicly routable (private, loopback, link-local, carrier-grade NAT and reserved ranges are refused) or cannot be resolved, checked on the supplied URL and on every redirect hop, the download exceeds the size limit, or the response cannot be decoded.
-- MissingRequiredFieldsError: If `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` names a field the new note lacks or the change removes; nothing is written.
 - ToolError: If the remote site answers a non-2xx status (retry later for a 5xx, check the URL otherwise; the message never names the URL) or redirects more times than the client allows.
 - `httpx.HTTPStatusError`: On a 429; `tool_boundary` turns it into a `"retry later"` answer.
 - `httpx.TransportError`: On a timeout or a failed connection; it propagates to `tool_boundary`.

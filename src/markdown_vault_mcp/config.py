@@ -353,8 +353,8 @@ class ProjectConfig:
             "help": (
                 "Comma-separated frontmatter fields required on every "
                 "document; documents missing any are excluded from the index. "
-                "A write may not create a document without them, nor drop one "
-                "a document has."
+                "A write that creates a document without them, or drops one, "
+                "still lands and names the missing fields in its result."
             ),
             "tags": ("indexing",),
             "wizard": {"group": "Indexing"},

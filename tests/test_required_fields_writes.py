@@ -1,9 +1,10 @@
-"""A write may not leave a note without its required frontmatter fields (#1606).
+"""A write reports the required frontmatter fields it leaves missing (#1606).
 
 With ``required_frontmatter`` configured the index admits only notes carrying
-every listed key. A write that would create a note missing one, or remove one
-from a note that has it, is refused before anything lands; a change to a note
-that already lacks one goes through, so it can be repaired in steps.
+every listed key. A write that creates a note missing one, or removes one from
+a note that has it, still lands; its result names the fields as advice. A
+change to a note that already lacks one reports nothing new, so a note can be
+repaired in steps.
 """
 
 from __future__ import annotations
@@ -12,14 +13,15 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from fastmcp import Client
 
 from markdown_vault_mcp._required_fields import RequiredFieldsGuard
-from markdown_vault_mcp.exceptions import (
-    InvalidRequestError,
-    MissingRequiredFieldsError,
-)
+from markdown_vault_mcp._tools.writer import _write_payload
 from markdown_vault_mcp.okf import OkfState
+from markdown_vault_mcp.types import EditResult, WriteResult
 from markdown_vault_mcp.vault import Vault, VaultSettings
+from tests.conftest import wait_for_mcp_writer_drain
+from tests.server_factory import make_server
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -49,65 +51,57 @@ def _root(vault: Vault) -> Path:
 
 
 class TestCreate:
-    def test_write_without_title_is_refused_and_leaves_nothing(
-        self, vault: Vault
-    ) -> None:
-        with pytest.raises(MissingRequiredFieldsError) as info:
-            vault.writer.write("new/folder/note.md", "Body.\n")
-        assert info.value.missing == ("title",)
-        assert "'title'" in str(info.value)
-        assert "frontmatter" in str(info.value)
-        assert not (_root(vault) / "new").exists()
+    def test_write_without_title_lands_and_reports_it(self, vault: Vault) -> None:
+        result = vault.writer.write("new/folder/note.md", "Body.\n")
+        assert result.created is True
+        assert result.missing_required_fields == ["title"]
+        assert (_root(vault) / "new" / "folder" / "note.md").read_text() == "Body.\n"
 
-    def test_the_refusal_is_a_request_to_change(self, vault: Vault) -> None:
-        with pytest.raises(InvalidRequestError):
-            vault.writer.write("note.md", "Body.\n")
-
-    def test_write_with_title_creates(self, vault: Vault) -> None:
+    def test_write_with_title_reports_nothing(self, vault: Vault) -> None:
         result = vault.writer.write("note.md", "Body.\n", frontmatter={"title": "T"})
         assert result.created is True
+        assert result.missing_required_fields is None
 
     def test_a_null_value_counts_as_present(self, vault: Vault) -> None:
         result = vault.writer.write("note.md", "Body.\n", frontmatter={"title": None})
-        assert result.created is True
+        assert result.missing_required_fields is None
 
-    def test_text_carrying_its_own_block_creates(self, vault: Vault) -> None:
+    def test_text_carrying_its_own_block_reports_nothing(self, vault: Vault) -> None:
         result = vault.writer.write("note.md", "---\ntitle: T\n---\nBody.\n")
+        assert result.missing_required_fields is None
+
+    def test_append_create_if_missing_lands_and_reports_it(self, vault: Vault) -> None:
+        result = vault.writer.append(
+            "inbox/new.md", "See [[x]].\n", create_if_missing=True
+        )
         assert result.created is True
+        assert result.missing_required_fields == ["title"]
+        assert (_root(vault) / "inbox" / "new.md").read_text() == "See [[x]].\n"
 
-    def test_append_create_if_missing_is_refused_with_a_write_hint(
-        self, vault: Vault
-    ) -> None:
-        with pytest.raises(MissingRequiredFieldsError) as info:
-            vault.writer.append("inbox/new.md", "See [[x]].\n", create_if_missing=True)
-        message = str(info.value)
-        assert "write" in message
-        assert "frontmatter" in message
-        assert not (_root(vault) / "inbox").exists()
-
-    def test_append_create_whose_text_carries_the_block_creates(
+    def test_append_create_whose_text_carries_the_block_reports_nothing(
         self, vault: Vault
     ) -> None:
         result = vault.writer.append(
             "new.md", "---\ntitle: New\n---\nBody.\n", create_if_missing=True
         )
         assert result.created is True
+        assert result.missing_required_fields is None
 
-    def test_unparseable_block_is_written_as_given(self, vault: Vault) -> None:
+    def test_unparseable_block_reports_nothing(self, vault: Vault) -> None:
         # A block that does not parse is a different admission failure.
         result = vault.writer.write("broken.md", "---\ntitle: [unclosed\n---\nB\n")
         assert result.created is True
+        assert result.missing_required_fields is None
 
-    def test_refusal_is_logged_at_info_with_the_setting(
+    def test_report_is_logged_at_info_with_the_setting(
         self, vault: Vault, caplog: pytest.LogCaptureFixture
     ) -> None:
-        with (
-            caplog.at_level(logging.INFO, logger="markdown_vault_mcp"),
-            pytest.raises(MissingRequiredFieldsError),
-        ):
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
             vault.writer.write("note.md", "Body.\n")
         records = [
-            r for r in caplog.records if "write_refused_required_fields" in r.message
+            r
+            for r in caplog.records
+            if str(r.msg).startswith("write_missing_required_fields")
         ]
         assert len(records) == 1
         assert records[0].levelno == logging.INFO
@@ -115,42 +109,46 @@ class TestCreate:
 
 
 class TestChange:
-    def test_overwrite_dropping_title_is_refused(self, vault: Vault) -> None:
-        with pytest.raises(MissingRequiredFieldsError) as info:
-            vault.writer.write("titled.md", "No title now.\n")
-        assert info.value.missing == ("title",)
-        assert "title: Titled" in (_root(vault) / "titled.md").read_text()
+    def test_overwrite_dropping_title_lands_and_reports_it(self, vault: Vault) -> None:
+        result = vault.writer.write("titled.md", "No title now.\n")
+        assert result.missing_required_fields == ["title"]
+        assert (_root(vault) / "titled.md").read_text() == "No title now.\n"
 
-    def test_edit_removing_title_is_refused(self, vault: Vault) -> None:
-        with pytest.raises(MissingRequiredFieldsError):
-            vault.writer.edit("titled.md", old_text="title: Titled\n", new_text="")
-        assert "title: Titled" in (_root(vault) / "titled.md").read_text()
+    def test_edit_removing_title_lands_and_reports_it(self, vault: Vault) -> None:
+        result = vault.writer.edit("titled.md", old_text="title: Titled\n", new_text="")
+        assert result.missing_required_fields == ["title"]
+        assert "title: Titled" not in (_root(vault) / "titled.md").read_text()
 
-    def test_edit_keeping_title_goes_through(self, vault: Vault) -> None:
-        vault.writer.edit("titled.md", old_text="Body.", new_text="New body.")
-        assert "New body." in (_root(vault) / "titled.md").read_text()
+    def test_edit_keeping_title_reports_nothing(self, vault: Vault) -> None:
+        result = vault.writer.edit("titled.md", old_text="Body.", new_text="New.")
+        assert result.missing_required_fields is None
 
-    def test_append_to_an_untitled_note_goes_through(self, vault: Vault) -> None:
+    def test_append_to_an_untitled_note_reports_nothing(self, vault: Vault) -> None:
         result = vault.writer.append("untitled.md", "More.\n")
         assert result.created is False
-        assert (_root(vault) / "untitled.md").read_text().endswith("More.\n")
+        assert result.missing_required_fields is None
 
-    def test_edit_of_an_untitled_note_goes_through(self, vault: Vault) -> None:
-        vault.writer.edit("untitled.md", old_text="Body", new_text="Text")
+    def test_edit_of_an_untitled_note_reports_nothing(self, vault: Vault) -> None:
+        result = vault.writer.edit("untitled.md", old_text="Body", new_text="Text")
+        assert result.missing_required_fields is None
 
-    def test_overwrite_of_an_untitled_note_goes_through(self, vault: Vault) -> None:
+    def test_overwrite_of_an_untitled_note_reports_nothing(self, vault: Vault) -> None:
         result = vault.writer.write("untitled.md", "Still no title.\n")
         assert result.created is False
+        assert result.missing_required_fields is None
 
-    def test_repair_by_adding_the_field_goes_through(self, vault: Vault) -> None:
-        vault.writer.write("untitled.md", "Body.\n", frontmatter={"title": "Fixed"})
-        assert "title: Fixed" in (_root(vault) / "untitled.md").read_text()
+    def test_repair_by_adding_the_field_reports_nothing(self, vault: Vault) -> None:
+        result = vault.writer.write(
+            "untitled.md", "Body.\n", frontmatter={"title": "Fixed"}
+        )
+        assert result.missing_required_fields is None
 
     def test_unparseable_stored_block_counts_as_no_fields(self, tmp_path: Path) -> None:
         (tmp_path / "bad.md").write_text("---\ntitle: [unclosed\n---\nBody.\n")
         v = _open(tmp_path)
         try:
-            v.writer.write("bad.md", "Rewritten without a block.\n")
+            result = v.writer.write("bad.md", "Rewritten without a block.\n")
+            assert result.missing_required_fields is None
         finally:
             v.close()
 
@@ -160,38 +158,41 @@ class TestChange:
         (tmp_path / "latin1.md").write_bytes(b"---\ntitle: caf\xe9\n---\nBody.\n")
         v = _open(tmp_path)
         try:
-            assert v.writer.write("latin1.md", "Rewritten.\n").created is False
+            result = v.writer.write("latin1.md", "Rewritten.\n")
+            assert result.created is False
+            assert result.missing_required_fields is None
         finally:
             v.close()
 
     def test_removal_is_judged_per_field(self, tmp_path: Path) -> None:
         # The note already lacks title, but it has tags: dropping tags is
-        # still a removal.
+        # still a removal, and only tags is reported.
         (tmp_path / "n.md").write_text("---\ntags: [a]\n---\nBody.\n")
         v = _open(tmp_path, required_frontmatter=["title", "tags"])
         try:
-            with pytest.raises(MissingRequiredFieldsError) as info:
-                v.writer.edit("n.md", old_text="tags: [a]\n", new_text="")
-            assert info.value.missing == ("tags",)
-            v.writer.edit("n.md", old_text="Body.", new_text="Text.")
+            dropped = v.writer.edit("n.md", old_text="tags: [a]\n", new_text="")
+            assert dropped.missing_required_fields == ["tags"]
         finally:
             v.close()
 
 
 class TestScope:
-    def test_no_required_fields_refuses_nothing(self, tmp_path: Path) -> None:
+    def test_no_required_fields_reports_nothing(self, tmp_path: Path) -> None:
         v = _open(tmp_path, required_frontmatter=None)
         try:
-            assert v.writer.write("note.md", "Body.\n").created is True
+            result = v.writer.write("note.md", "Body.\n")
+            assert result.created is True
+            assert result.missing_required_fields is None
         finally:
             v.close()
 
-    def test_an_excluded_path_is_never_admitted_so_never_refused(
+    def test_an_excluded_path_is_never_admitted_so_never_reported(
         self, tmp_path: Path
     ) -> None:
         v = _open(tmp_path, exclude_patterns=["_templates/**"])
         try:
-            assert v.writer.write("_templates/t.md", "Body.\n").created is True
+            result = v.writer.write("_templates/t.md", "Body.\n")
+            assert result.missing_required_fields is None
         finally:
             v.close()
 
@@ -204,10 +205,11 @@ class TestScope:
         )
         try:
             # A concept is stamped, so it lands with `generated`.
-            v.writer.write("c.md", "Body.\n", frontmatter={"type": "Concept"})
+            concept = v.writer.write("c.md", "Body.\n", frontmatter={"type": "Concept"})
+            assert concept.missing_required_fields is None
             # A non-concept is written as given, without one.
-            with pytest.raises(MissingRequiredFieldsError):
-                v.writer.write("plain.md", "Body.\n")
+            plain = v.writer.write("plain.md", "Body.\n")
+            assert plain.missing_required_fields == ["generated"]
         finally:
             v.close()
 
@@ -219,7 +221,9 @@ class TestReservedFiles:
     ) -> None:
         v = _open(tmp_path, okf_mode="on")
         try:
-            assert v.writer.write(path, "# Guides\n").created is True
+            result = v.writer.write(path, "# Guides\n")
+            assert result.created is True
+            assert result.missing_required_fields is None
         finally:
             v.close()
 
@@ -229,7 +233,8 @@ class TestReservedFiles:
         )
         v = _open(tmp_path, okf_mode="auto")
         try:
-            assert v.writer.write("a/index.md", "# A\n").created is True
+            result = v.writer.write("a/index.md", "# A\n")
+            assert result.missing_required_fields is None
         finally:
             v.close()
 
@@ -239,7 +244,8 @@ class TestReservedFiles:
         # The role is read from the written content (OKF north star).
         v = _open(tmp_path, okf_mode="auto")
         try:
-            assert v.writer.write("index.md", "---\nokf_version: '0.3'\n---\n").created
+            result = v.writer.write("index.md", "---\nokf_version: '0.3'\n---\n")
+            assert result.missing_required_fields is None
         finally:
             v.close()
 
@@ -249,49 +255,30 @@ class TestReservedFiles:
             result = v.writer.write(
                 "index.md", "# R\n", frontmatter={"okf_version": 0.3}
             )
-            assert result.created is True
+            assert result.missing_required_fields is None
         finally:
             v.close()
 
-    def test_a_blank_declaration_does_not_count(self, tmp_path: Path) -> None:
-        v = _open(tmp_path, okf_mode="auto")
-        try:
-            with pytest.raises(MissingRequiredFieldsError):
-                v.writer.write("index.md", "---\nokf_version: ' '\n---\n")
-        finally:
-            v.close()
-
-    def test_a_root_index_without_a_declaration_is_a_note(self, tmp_path: Path) -> None:
-        v = _open(tmp_path, okf_mode="auto")
-        try:
-            with pytest.raises(MissingRequiredFieldsError):
-                v.writer.write("index.md", "# Root\n")
-        finally:
-            v.close()
-
-    def test_a_declaration_does_not_count_where_okf_is_off(
-        self, tmp_path: Path
+    @pytest.mark.parametrize(
+        ("mode", "path", "text"),
+        [
+            pytest.param(
+                "auto", "index.md", "---\nokf_version: ' '\n---\n", id="blank"
+            ),
+            pytest.param("auto", "index.md", "# Root\n", id="undeclared-root"),
+            pytest.param("off", "index.md", "---\nokf_version: '0.3'\n---\n", id="off"),
+            pytest.param(
+                "auto", "sub/index.md", "---\nokf_version: '0.3'\n---\n", id="sub"
+            ),
+            pytest.param("auto", "guides/index.md", "# Guides\n", id="no-okf"),
+        ],
+    )
+    def test_a_reserved_name_outside_a_bundle_is_a_note(
+        self, tmp_path: Path, mode: str, path: str, text: str
     ) -> None:
-        v = _open(tmp_path, okf_mode="off")
+        v = _open(tmp_path, okf_mode=mode)
         try:
-            with pytest.raises(MissingRequiredFieldsError):
-                v.writer.write("index.md", "---\nokf_version: '0.3'\n---\n")
-        finally:
-            v.close()
-
-    def test_only_the_vault_root_index_declares(self, tmp_path: Path) -> None:
-        v = _open(tmp_path, okf_mode="auto")
-        try:
-            with pytest.raises(MissingRequiredFieldsError):
-                v.writer.write("sub/index.md", "---\nokf_version: '0.3'\n---\n")
-        finally:
-            v.close()
-
-    def test_index_md_without_okf_is_a_note(self, tmp_path: Path) -> None:
-        v = _open(tmp_path, okf_mode="auto")
-        try:
-            with pytest.raises(MissingRequiredFieldsError):
-                v.writer.write("guides/index.md", "# Guides\n")
+            assert v.writer.write(path, text).missing_required_fields == ["title"]
         finally:
             v.close()
 
@@ -300,18 +287,56 @@ class TestReservedFiles:
     ) -> None:
         v = _open(tmp_path, okf_mode="auto", okf_write=True)
         try:
-            with pytest.raises(MissingRequiredFieldsError):
-                v.writer.write("guides/log.md", "# Log\n")
+            result = v.writer.write("guides/log.md", "# Log\n")
+            assert result.missing_required_fields == ["title"]
         finally:
             v.close()
 
     def test_a_dot_path_index_md_is_not_a_bundle_member(self) -> None:
-        # On the guard itself: the client boundary may refuse dot paths first.
+        # On the guard itself: the client boundary refuses dot paths first.
         guard = RequiredFieldsGuard(
             required=("title",),
             is_excluded=lambda _: False,
             okf_state=lambda: OkfState(mode="on", declared_version=None, active=True),
         )
-        guard.check("guides/index.md", "# Guides\n", stored=None)
-        with pytest.raises(MissingRequiredFieldsError):
-            guard.check(".hidden/index.md", "# Hidden\n", stored=None)
+        assert guard.check("guides/index.md", "# Guides\n", stored=None) == ()
+        assert guard.check(".hidden/index.md", "# Hidden\n", stored=None) == ("title",)
+
+
+class TestTools:
+    async def test_each_write_tool_reports_the_fields(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (tmp_path / "titled.md").write_text("---\ntitle: T\n---\nBody.\n")
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "false")
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_REQUIRED_FIELDS", "title")
+        monkeypatch.delenv("MARKDOWN_VAULT_MCP_INDEX_PATH", raising=False)
+        calls = {
+            "write": {"path": "w.md", "content": "Body.\n"},
+            "edit": {"path": "titled.md", "old_text": "title: T\n", "new_text": ""},
+            "append": {"path": "a.md", "content": "x\n", "create_if_missing": True},
+        }
+        async with Client(make_server()) as client:
+            await wait_for_mcp_writer_drain(client)
+            results = {
+                name: (await client.call_tool(name, args)).structured_content
+                for name, args in calls.items()
+            }
+            kept = (
+                await client.call_tool(
+                    "write",
+                    {"path": "k.md", "content": "B\n", "frontmatter": {"title": "K"}},
+                )
+            ).structured_content
+        for name in calls:
+            assert results[name]["missing_required_fields"] == ["title"], name
+        assert "missing_required_fields" not in kept
+
+    def test_the_key_is_absent_when_nothing_is_missing(self) -> None:
+        assert "missing_required_fields" not in _write_payload(
+            WriteResult(path="n.md", created=True)
+        )
+        assert _write_payload(
+            EditResult(path="n.md", replacements=1, missing_required_fields=["title"])
+        )["missing_required_fields"] == ["title"]

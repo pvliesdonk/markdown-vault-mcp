@@ -124,54 +124,6 @@ class SubmodulePathError(InvalidRequestError):
         )
 
 
-def _quoted(fields: tuple[str, ...]) -> str:
-    return ", ".join(repr(field) for field in fields)
-
-
-class MissingRequiredFieldsError(InvalidRequestError):
-    """Raised for a write that would leave a note without a required field (#1606).
-
-    The vault indexes only notes carrying every configured required
-    frontmatter key, so such a note would land on disk and drop out of
-    search and listings. The caller can add the fields, so it is an
-    :class:`InvalidRequestError`. The constructors give a create and a
-    removal their own next step.
-
-    Attributes:
-        path: The vault-relative path of the note.
-        missing: The required keys the written note would lack.
-    """
-
-    def __init__(self, message: str, *, path: str, missing: tuple[str, ...]) -> None:
-        super().__init__(message)
-        self.path = path
-        self.missing = missing
-
-    @classmethod
-    def created(cls, path: str, missing: tuple[str, ...]) -> MissingRequiredFieldsError:
-        """A new note that would lack *missing*."""
-        return cls(
-            f"{path!r} would be created without the frontmatter field(s) "
-            f"{_quoted(missing)} this vault requires of every note, so nothing "
-            "was written. Create it with write, giving each of those fields "
-            "in its frontmatter parameter (fetch takes the same parameter).",
-            path=path,
-            missing=missing,
-        )
-
-    @classmethod
-    def removed(cls, path: str, missing: tuple[str, ...]) -> MissingRequiredFieldsError:
-        """A change that would drop *missing* from a note that has them."""
-        return cls(
-            f"This change would remove the frontmatter field(s) "
-            f"{_quoted(missing)} from {path!r}, and this vault requires them "
-            "of every note, so nothing was written. Send the change again "
-            "with those fields kept.",
-            path=path,
-            missing=missing,
-        )
-
-
 def _article(word: str) -> str:
     return "an" if word[:1] in "aeiou" else "a"
 

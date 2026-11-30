@@ -226,9 +226,9 @@ class DocumentManager:
             ``read()`` titles would diverge from search titles.
         submodule_guard: Refuses a write into a git submodule or nested
             repository, which would never be committed (#1564, #1949). ``None`` refuses nothing.
-        required_fields: Refuses a content write that would leave a note
-            without a required frontmatter field (#1606). ``None``, the
-            default when no fields are required, refuses nothing.
+        required_fields: Names the required frontmatter fields a content
+            write leaves missing, for its result (#1606). ``None``, the
+            default when no fields are required, reports nothing.
     """
 
     def __init__(
@@ -1038,8 +1038,6 @@ class DocumentManager:
             DocumentExistsError: If ``write_protect_existing`` is enabled and
                 *path* already exists while no *if_match* is supplied.
             InvalidRequestError: If *path* escapes the source directory.
-            MissingRequiredFieldsError: If the note would be created without
-                a required frontmatter field, or lose one it has (#1606).
         """
         self._check_writable()
         with self._file_write_lock:
@@ -1057,10 +1055,12 @@ class DocumentManager:
                 file_content = content
 
             stored = None if created else self._stored_for_enrich(abs_path, path)
-            self._finalize_content_write(
+            missing = self._finalize_content_write(
                 abs_path, path, file_content, "write", stored=stored
             )
-            result = WriteResult(path=path, created=created)
+            result = WriteResult(
+                path=path, created=created, missing_required_fields=missing
+            )
 
         return result
 
@@ -1095,15 +1095,14 @@ class DocumentManager:
         operation: WriteOperation,
         *,
         stored: str | None,
-    ) -> None:
+    ) -> list[str] | None:
         """Run the shared tail of every content write.
 
         Enriches *content* through the OKF enforced-write hook (when wired),
-        refuses it when it would leave the note without a required field,
-        creates the parent folders, writes it atomically, marks the path
-        dirty for the index writer, and fires the write callback.  Nothing
-        lands before the refusal.  Must be called with ``_file_write_lock``
-        held.
+        notes the required fields it would leave missing, creates the parent
+        folders, writes it atomically, marks the path dirty for the index
+        writer, and fires the write callback.  Must be called with
+        ``_file_write_lock`` held.
 
         Args:
             abs_path: Absolute path of the target file.
@@ -1115,9 +1114,9 @@ class DocumentManager:
                 lock, or ``None`` for a new file. The enricher keeps its
                 ``verified`` (design §6).
 
-        Raises:
-            MissingRequiredFieldsError: If the stored text would lack a
-                required field the note must carry (#1606).
+        Returns:
+            The required frontmatter fields the write left missing, as advice
+            for the write result (#1606), or ``None`` when there are none.
         """
         if self._okf_write_enrich is not None:
             # A block that does not parse makes no concept, so the layer
@@ -1125,9 +1124,10 @@ class DocumentManager:
             content = self._okf_write_enrich(
                 content, operation, path=path, stored=stored
             )
+        missing: tuple[str, ...] = ()
         if self._required_fields is not None:
-            # After the stamp: the check reads the text that would be stored.
-            self._required_fields.check(
+            # After the stamp: the check reads the text that will be stored.
+            missing = self._required_fields.check(
                 path, content, stored=self._prior_text(abs_path, stored)
             )
         abs_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1135,6 +1135,7 @@ class DocumentManager:
         if self._mark_paths_dirty is not None:
             self._mark_paths_dirty([path])
         self._notifier.fire(abs_path, content, operation)
+        return list(missing) or None
 
     @staticmethod
     def _prior_text(abs_path: Path, stored: str | None) -> str | None:
@@ -1197,8 +1198,6 @@ class DocumentManager:
                 not match the current file hash (or the file is missing).
             InvalidRequestError: If *content* is empty or *path* escapes the
                 source directory.
-            MissingRequiredFieldsError: If *create_if_missing* would create
-                a note without a required frontmatter field (#1606).
         """
         self._check_writable()
         if not content:
@@ -1221,14 +1220,16 @@ class DocumentManager:
 
             # An append is a content edit for the enforced-write layer and
             # the git commit callback alike.
-            self._finalize_content_write(
+            missing = self._finalize_content_write(
                 abs_path,
                 path,
                 new_content,
                 "edit",
                 stored=file_content if existed else None,
             )
-            result = WriteResult(path=path, created=not existed)
+            result = WriteResult(
+                path=path, created=not existed, missing_required_fields=missing
+            )
 
         return result
 
@@ -1322,8 +1323,6 @@ class DocumentManager:
                 more than once.
             InvalidRequestError: If parameter combination is invalid, or line
                 numbers are out of range.
-            MissingRequiredFieldsError: If the edit would remove a required
-                frontmatter field the note has (#1606).
         """
         self._check_writable()
 
@@ -1373,11 +1372,16 @@ class DocumentManager:
                     file_content, old_text, new_text, path
                 )
 
-            self._finalize_content_write(
+            missing = self._finalize_content_write(
                 abs_path, path, new_content, "edit", stored=file_content
             )
 
-        return EditResult(path=path, replacements=1, match_type=match_type)
+        return EditResult(
+            path=path,
+            replacements=1,
+            match_type=match_type,
+            missing_required_fields=missing,
+        )
 
     def rewrite(self, path: str, content: str, *, if_match: str) -> None:
         """Replace an existing note's whole text as an edit (#2031).
@@ -1400,8 +1404,6 @@ class DocumentManager:
             ConcurrentModificationError: If the file no longer matches
                 *if_match*.
             InvalidRequestError: If *path* escapes the source directory.
-            MissingRequiredFieldsError: If *content* would remove a required
-                frontmatter field the note has (#1606).
         """
         self._check_writable()
         with self._file_write_lock:

@@ -506,11 +506,8 @@ def titled_vault(tmp_path: Path) -> Iterator[Vault]:
 
 
 def test_admission_runs_before_the_required_fields_guard(titled_vault: Vault) -> None:
-    from markdown_vault_mcp.exceptions import MissingRequiredFieldsError
-
     with pytest.raises(InvalidRequestError, match=_CLOSED):
         titled_vault.writer.write(".obsidian/x.md", "No title.\n")
-    with pytest.raises(MissingRequiredFieldsError):
-        titled_vault.writer.write("./new//note.md", "No title.\n")
-    titled_vault.writer.write("./new//note.md", "---\ntitle: T\n---\nBody.\n")
+    result = titled_vault.writer.write("./new//note.md", "No title.\n")
+    assert result.missing_required_fields == ["title"]
     assert (titled_vault.source_dir / "new" / "note.md").is_file()

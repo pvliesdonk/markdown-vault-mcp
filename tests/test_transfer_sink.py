@@ -478,10 +478,10 @@ async def test_extension_refusal_logs_the_setting(
     )
 
 
-async def test_upload_of_a_note_without_a_required_field_is_422(
+async def test_upload_of_a_note_without_a_required_field_reports_it(
     config: ProjectConfig, source_dir: Path
 ) -> None:
-    """A required-field refusal reaches the uploader as its own fault (#1606)."""
+    """A note upload missing a required field lands and names it (#1606)."""
     config = replace(config, required_fields=("title",))
     vault = Vault(
         source_dir=config.source_dir,
@@ -490,13 +490,11 @@ async def test_upload_of_a_note_without_a_required_field_is_422(
     try:
         sink = VaultTransferSink(config, vault_provider=lambda: vault)
         handle = await sink.validate("inbox/new.md", "upload")
-        with pytest.raises(TransferSinkError) as exc:
-            await sink.write(handle, b"No title.\n")
-        assert exc.value.status_code == 422
-        assert "'title'" in str(exc.value)
-        assert not (source_dir / "inbox").exists()
-        handle = await sink.validate("inbox/new.md", "upload")
-        await sink.write(handle, b"---\ntitle: New\n---\nBody.\n")
+        payload = await sink.write(handle, b"No title.\n")
+        assert payload["missing_required_fields"] == ["title"]
         assert (source_dir / "inbox" / "new.md").exists()
+        handle = await sink.validate("inbox/titled.md", "upload")
+        payload = await sink.write(handle, b"---\ntitle: New\n---\nBody.\n")
+        assert "missing_required_fields" not in payload
     finally:
         vault.close()

@@ -101,7 +101,7 @@ src/markdown_vault_mcp/
   query_types.py       -- validated note/path requests and typed population/discovery results
   _path_search.py      -- exact/prefix/substring path tiers and bounded ASCII edit matching over indexed metadata
   _path_policy.py      -- PathPolicy: admits every client-supplied vault path at the facets and returns its canonical spelling; refuses `..` segments (#2605); closes the paths the server does not serve (by default every dot path, always `.git`) to clients, by spelling and by real location (#2602)
-  _required_fields.py  -- RequiredFieldsGuard: refuses a content write that would create a note without a required frontmatter field or remove one it has; excluded paths and, in an active OKF bundle, reserved files exempt (#1606)
+  _required_fields.py  -- RequiredFieldsGuard: names the required frontmatter fields a content write leaves out of a note it creates or removes from one, as advice for the write result; excluded paths and, in an active OKF bundle, reserved files exempt (#1606)
   _fts_connection.py   -- per-thread sqlite connection registry + SQLITE_LOCKED retry (#760)
   embed_text.py        -- EmbedTextBuilder: single shared builder for (context-enriched) embedding input text
   providers.py         -- embedding provider ABC + implementations

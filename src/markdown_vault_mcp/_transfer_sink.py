@@ -476,7 +476,10 @@ class VaultTransferSink:
             body: The uploaded bytes (already size-capped by the route).
 
         Returns:
-            A payload dict with the written ``path`` and ``bytes``.
+            A payload dict with the written ``path`` and ``bytes``, plus
+            ``missing_required_fields`` when a note upload left out, or
+            removed, a required frontmatter field (#1606): advice, since the
+            note was written all the same.
 
         Raises:
             TransferUnavailableError: The vault is being torn down (retryable 503).
@@ -487,10 +490,12 @@ class VaultTransferSink:
                 the uploader's own fault (422 Unprocessable Content). Each leaves the link usable.
         """
         vault = self._resolve_vault()
+        missing: list[str] | None = None
         try:
             if is_note(handle):
                 text = decode_utf8(body)  # strips a leading BOM (#681)
-                await asyncio.to_thread(vault.writer.write, handle, text)
+                result = await asyncio.to_thread(vault.writer.write, handle, text)
+                missing = result.missing_required_fields
             else:
                 await asyncio.to_thread(vault.writer.write_attachment, handle, body)
         except DocumentExistsError as exc:
@@ -511,4 +516,7 @@ class VaultTransferSink:
             )
             raise TransferSinkError(422, str(exc)) from exc
         logger.info("transfer_upload_committed path=%s bytes=%d", handle, len(body))
-        return {"path": handle, "bytes": len(body)}
+        payload: dict[str, Any] = {"path": handle, "bytes": len(body)}
+        if missing:
+            payload["missing_required_fields"] = missing
+        return payload
