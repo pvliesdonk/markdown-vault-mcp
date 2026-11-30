@@ -117,7 +117,7 @@ The Docker image, the `.mcpb` bundle, the Claude Code plugin and the `.deb`/`.rp
 
 ### Python 3.15 and FastEmbed
 
-On Python 3.15 and later, `[all]` omits FastEmbed until `onnxruntime` ships a Python 3.15 build. On a Python 3.15 machine, the `.deb`, `.rpm`, `.mcpb` bundle and Claude Code plugin run without FastEmbed. Use an `embeddings-api` provider (Ollama, OpenAI or Voyage), or the Docker image, which pins Python 3.14. For the `uv tool install` route, use `uv tool install --python 3.14 "markdown-vault-mcp[all]"` to include FastEmbed.
+On Python 3.15 and later, `[all]` omits FastEmbed until `onnxruntime` ships a Python 3.15 build and a release of this project removes the restriction. On a Python 3.15 machine, the `.deb`, `.rpm`, `.mcpb` bundle and Claude Code plugin run without FastEmbed. Use an `embeddings-api` provider (Ollama, OpenAI or Voyage), or the Docker image, which pins Python 3.14. For the `uv tool install` route, use `uv tool install --python 3.14 "markdown-vault-mcp[all]"` to include FastEmbed.
 
 On a Python 3.15 machine, sync the development environment on Python 3.14: `uv sync --python 3.14 --all-extras --all-groups`.
 

@@ -9,7 +9,7 @@ These pages are for whoever changes the project, including the agent working on 
 
 ## Local development
 
-See [the installation note](../get-started/installation.md#python-315-and-fastembed) for the Python-version requirement.
+On a Python 3.15 machine, sync on Python 3.14 with `uv sync --python 3.14 --all-extras --all-groups`; see [the installation note](../get-started/installation.md#python-315-and-fastembed) for the reason.
 
 The pull-request gate, the same commands CI runs:
 
