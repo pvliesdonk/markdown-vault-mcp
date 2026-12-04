@@ -20,8 +20,6 @@ import frontmatter
 
 from markdown_vault_mcp._yaml12 import YAML12_HANDLER
 from markdown_vault_mcp.git._run import (
-    literal_pathspec,
-    redact,
     run_git,
     run_git_capturing,
 )
