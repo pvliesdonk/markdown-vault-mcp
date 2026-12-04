@@ -6,6 +6,44 @@
   documentation and the closing event for a child squash commit.
   See [GitHub integration branches](github-integration-branches.md).
 
+## 2026-11-28
+
+- New: [Bounding a regular expression with a child process](regex-replacement-worker.md),
+  for #2031. Read the published Python 3 documentation of `re`, `subprocess`
+  and the command line, and observed the template check on CPython 3.14.8
+  and 3.15.2. No refute pass yet, so the page stays `draft`. Next review:
+  2027-05-28.
+- New: [Windows CRT byte-range locks](windows-byte-locking.md), for #1923.
+  Read the Python 3.15 `msvcrt` docs, CPython 3.14's `PC/msvcrtmodule.c`
+  and `os.open`, and Microsoft's `_locking`, text-and-binary-mode,
+  `LockFile` and `LockFileEx` pages. Builds on the page drafted in #2170,
+  without its path-identity claims, which the code no longer relies on; adds
+  the delayed release after a crash and binary mode. Three claims stay
+  `[unverified]`, and nothing was run on Windows. Next review: 2027-05-28.
+- [Open Knowledge Format v0.3](okf-v0.3.md) now lists the served `okf-spec`
+  skill among its dependants, and [Claude as an MCP client](claude-mcp-client.md)
+  pins the skill size limits to a test (#2090). No claim changed.
+- [Open Knowledge Format v0.3](okf-v0.3.md): every rule the refute pass had
+  left unchecked now has a verdict (#2402). Three are departures with bugs
+  (#2452, #2454, #2455); #2453 was filed too, then closed by the account
+  holder as not a departure; one departure is #1443 (032); the rest conform
+  or are not applicable.
+  Rows 24 to 29 record the 025 fixes. No spec claim changed.
+- New: [UTF-8 byte order mark before a frontmatter block](bom-before-frontmatter.md),
+  for #2452. Read OKF 0.3 SPEC.md and the OKF repository's parser, validator
+  and scanner at 527e81aff5, the Unicode Standard 18.0.0, RFC 3629, YAML
+  1.2.2, CommonMark 0.31.2 and its spec master, and the docs or source of
+  python-frontmatter, Jekyll, Hugo, gray-matter and Obsidian. The OKF tooling
+  claims were re-checked against the source; no refute pass yet, so the page
+  stays `draft`. Next review: 2027-05-28.
+## 2026-11-27
+
+- New: [Claude as an MCP client](claude-mcp-client.md), for #2529. Read the
+  Claude Code MCP page, the Claude connector files page, the 24 November 2026
+  announcement and the MCP tasks, skills and files extension pages; a refute
+  pass re-checked all 23 claims against them and narrowed four. Next review:
+  2027-05-27.
+
 ## 2026-11-21
 
 - The bundle now declares `okf_version: "0.3"` (#2439), and
