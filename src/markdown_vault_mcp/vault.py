@@ -55,6 +55,7 @@ from markdown_vault_mcp.okf import (
     ReservedFrontmatterPolicy,
     audit_bundle,
 )
+from markdown_vault_mcp.okf_capabilities import OkfCapabilities
 from markdown_vault_mcp.scanner import (
     ChunkStrategy,
     HeadingChunker,
@@ -853,28 +854,39 @@ class Vault:
         # only under its grant; failures degrade to a WARNING.
         self._okf_convention = None
         capabilities = settings.okf_capabilities
-        upkeep_configured = (
-            settings.okf_maintain_index
-            or settings.okf_maintain_log
-            or (
-                capabilities is not None
-                and (capabilities.index or capabilities.log != "off")
-            )
+        maintain_index = settings.okf_maintain_index or bool(
+            capabilities and capabilities.index
         )
-        if upkeep_configured:
+        maintain_log = settings.okf_maintain_log or bool(
+            capabilities and capabilities.log == "writes"
+        )
+        generated_indexes = tuple(
+            settings.okf_generated_indexes
+            or (capabilities.folders if capabilities is not None else ())
+        )
+        effective_capabilities = capabilities or OkfCapabilities(
+            author=False,
+            verify=settings.okf_verify,
+            index=maintain_index,
+            log="writes" if maintain_log else "off",
+            folders=generated_indexes,
+            legacy_stamping=settings.okf_write,
+        )
+        upkeep_configured = maintain_index or maintain_log
+        if upkeep_configured and not self._read_only:
             from markdown_vault_mcp._okf_convention import ConventionMaintainer
 
             self._okf_convention = ConventionMaintainer(
                 doc_mgr=self._doc_mgr,
                 okf_migrate=self._okf_migrate,
                 detector=self._okf,
-                maintain_index=settings.okf_maintain_index,
-                maintain_log=settings.okf_maintain_log,
-                generated_indexes=tuple(settings.okf_generated_indexes or ()),
+                maintain_index=maintain_index,
+                maintain_log=maintain_log,
+                generated_indexes=generated_indexes,
                 write_lock=self._file_write_lock,
                 reserved_frontmatter=reserved_frontmatter,
                 source_dir=self._source_dir,
-                capabilities=settings.okf_capabilities,
+                capabilities=effective_capabilities,
             )
         if (
             self._okf_convention is not None

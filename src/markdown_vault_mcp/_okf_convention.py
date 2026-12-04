@@ -364,16 +364,14 @@ class ConventionMaintainer:
         if not self._designated(folder):
             return
         with okf_write_suppressed(), auxiliary_commit_writes():
-            if self._maintain_log:
+            if self._maintain_log and self._may_log(folder):
                 self._append_log(folder, path, operation)
             if self._maintain_index_enabled:
                 # A note in a folder without an index is listed from the
                 # nearest indexed level, which indexes every missing
                 # designated level below (#1647); an undesignated anchor's
                 # listing is left as it is (#2380).
-                anchor = self.indexed_anchor(folder)
-                if self.is_designated(anchor):
-                    self._refresh_index(anchor)
+                self._maintain_index(folder)
 
     def refresh_indexes(
         self,
@@ -496,6 +494,24 @@ class ConventionMaintainer:
         """
         if not (self._maintain_index_enabled and self._generated_indexes):
             return None
+        if Path(path).name != "index.md":
+            return None
+        return self.generated_listing_target_folder(path)
+
+    def generated_listing_target_folder(self, path: str) -> str | None:
+        """Return the generated-listing folder reached by *path*.
+
+        This variant follows a symlink whose client spelling is an authored
+        name.  Writer admission uses it after a rename so moving an alias to a
+        generated ``index.md`` does not trigger a refresh of the listing that
+        was moved away.
+
+        Args:
+            path: Vault-relative path to resolve.
+
+        Returns:
+            The resolved generated-listing folder, or ``None``.
+        """
         canonical = self._canonical_folder(path)
         if canonical is None or Path(canonical).name != "index.md":
             return None

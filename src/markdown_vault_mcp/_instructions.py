@@ -96,6 +96,7 @@ class GuidanceConfig:
     conventions_file: str | None = None
     summarize_note_limit: int | None = None
     okf_mode: str = "off"
+    okf_write: bool = False
     okf_maintain_index: bool = False
     okf_maintain_log: bool = False
     okf_generated_indexes: tuple[str, ...] = ()
@@ -118,20 +119,33 @@ def _okf_upkeep_sentence(config: GuidanceConfig) -> str:
     Returns:
         One sentence naming who updates ``log.md`` and ``index.md``.
     """
-    log = config.okf_maintain_log
-    if not (config.okf_maintain_index and config.okf_generated_indexes):
+    capabilities = config.okf_capabilities
+    index = config.okf_maintain_index or bool(capabilities and capabilities.index)
+    log = config.okf_maintain_log or bool(capabilities and capabilities.log == "writes")
+    folders = config.okf_generated_indexes or (
+        capabilities.folders if capabilities is not None else ()
+    )
+    if config.read_only:
+        return "Keep 'log.md' and 'index.md' current in client workflows."
+    if not (index and folders):
         if log:
-            return "Leave 'log.md' to the server; for edits, update 'index.md'."
+            return (
+                "The server maintains log.md; maintain index.md yourself. "
+                "Leave 'log.md' to the server; for edits, update 'index.md'."
+            )
         return "For edits, update 'log.md'/'index.md'."
-    folders = ", ".join(f"'{pattern}'" for pattern in config.okf_generated_indexes)
+    folders_text = ", ".join(f"'{pattern}'" for pattern in folders)
     if log:
         return (
-            f"Leave 'log.md', and 'index.md' in folders matching {folders}, to "
-            "the server; for edits, update any other 'index.md'."
+            f"Leave 'log.md', and 'index.md' in folders matching {folders_text}, "
+            "to the server; for edits, update any other 'index.md'. "
+            "Leave 'log.md'/'index.md' to the server."
         )
     return (
-        f"Leave 'index.md' in folders matching {folders} to the server; for "
-        "edits, update 'log.md' and any other 'index.md'."
+        f"Leave 'index.md' in folders matching {folders_text} to the server; "
+        "for edits, update 'log.md' and any other 'index.md'. "
+        "The server maintains index.md; maintain log.md yourself. Generated "
+        f"folders: {folders_text}."
     )
 
 

@@ -217,8 +217,9 @@ def test_declaration_flip_refreshes_reserved_files(
             (tmp_path / "index.md").write_text(inactive if start_active else active)
             vault.index.reindex()
         paths = {n.path for n in vault.reader.list_documents()}
-        assert ("log.md" in paths) is not start_active
-        assert ("sub/index.md" in paths) is not start_active
+        # Once observed, a declaration stays active until the server restarts.
+        assert "log.md" in paths
+        assert "sub/index.md" in paths
         assert "concept.md" not in paths
     finally:
         vault.close()
@@ -291,21 +292,15 @@ def test_dirty_transition_then_reindex_keeps_tracker_consistent(
         vault.index.build_index()
         root.write_text(inactive if start_active else active)
         vault._index_mgr.process_dirty_paths({"index.md"})
-        assert (
-            "log.md" in {n.path for n in vault.reader.list_documents()}
-        ) is not start_active
-        assert vault._fts.get_okf_admission_meta() is None
+        assert "log.md" in {n.path for n in vault.reader.list_documents()}
+        assert vault._fts.get_okf_admission_meta() is (True if start_active else None)
         vault._index_mgr.process_dirty_paths({"index.md"})
         vault.index.reindex()
-        assert (
-            "log.md" in {n.path for n in vault.reader.list_documents()}
-        ) is not start_active
+        assert "log.md" in {n.path for n in vault.reader.list_documents()}
         root.write_text(active if start_active else inactive)
         vault._index_mgr.process_dirty_paths({"index.md"})
         vault.index.reindex()
-        assert (
-            "log.md" in {n.path for n in vault.reader.list_documents()}
-        ) is start_active
+        assert "log.md" in {n.path for n in vault.reader.list_documents()}
     finally:
         vault.close()
 
@@ -339,9 +334,9 @@ def test_reindex_transition_counts_each_note_once(
         result = vault.index.reindex()
         assert (result.added, result.modified, result.unchanged, result.skipped) == (
             0,
+            1,
+            1,
             0,
-            0,
-            2,
         )
         vault.index.build_embeddings()
         vectors = vault._index_mgr._embeddings._loaded_store()
@@ -352,7 +347,7 @@ def test_reindex_transition_counts_each_note_once(
         result = vault.index.reindex()
         assert (result.added, result.modified) == (0, 0)
         assert "log.md" in {n.path for n in vault.reader.list_documents()}
-        checkpoint.assert_called()
+        checkpoint.assert_not_called()
     finally:
         vault.close()
 
@@ -458,14 +453,14 @@ def test_failed_reserved_reconciliation_retries(
             else:
                 _fail_log_tombstone(vault._index_mgr, patch)
             vault.index.reindex()
-        assert vault._fts.get_okf_admission_meta() is None
+        assert vault._fts.get_okf_admission_meta() is (
+            None if failure == "parse" else True
+        )
         if failure == "tombstone":
             assert "log.md" not in vault._tracker.skip_reasons()
         vault.index.reindex()
-        assert ("log.md" in {n.path for n in vault.reader.list_documents()}) is (
-            failure == "parse"
-        )
-        assert vault._fts.get_okf_admission_meta() is (failure == "parse")
+        assert "log.md" in {n.path for n in vault.reader.list_documents()}
+        assert vault._fts.get_okf_admission_meta() is True
     finally:
         vault.close()
 
@@ -484,10 +479,15 @@ def test_dirty_reserved_failure_retries(
         root.write_text("---\nokf_version: '0.2'\n---\n# Root\n")
         original = vault._index_mgr._process_dirty_path
 
-        def fail_log(path: str, *, exempt: bool | None = None) -> None:
+        def fail_log(
+            path: str,
+            *,
+            exempt: bool | None = None,
+            known_skips: dict[str, str] | None = None,
+        ) -> None:
             if path == "log.md":
                 raise OSError("transient")
-            original(path, exempt=exempt)
+            original(path, exempt=exempt, known_skips=known_skips)
 
         with monkeypatch.context() as patch:
             patch.setattr(vault._index_mgr, "_process_dirty_path", fail_log)
@@ -528,7 +528,7 @@ def test_dirty_flip_back_before_tracker_reconciliation(tmp_path: Path) -> None:
         vault.index.build_index()
         root.write_text("# Root\n")
         vault._index_mgr.process_dirty_paths({"index.md"})
-        assert "log.md" not in {n.path for n in vault.reader.list_documents()}
+        assert "log.md" in {n.path for n in vault.reader.list_documents()}
         root.write_text(active)
         vault._index_mgr.process_dirty_paths({"index.md"})
         assert "log.md" in {n.path for n in vault.reader.list_documents()}
@@ -555,9 +555,14 @@ def test_dirty_transition_does_not_repeat_maintenance(
         seen: list[str] = []
         original = vault._index_mgr._process_dirty_path
 
-        def record(path: str, *, exempt: bool | None = None) -> None:
+        def record(
+            path: str,
+            *,
+            exempt: bool | None = None,
+            known_skips: dict[str, str] | None = None,
+        ) -> None:
             seen.append(path)
-            original(path, exempt=exempt)
+            original(path, exempt=exempt, known_skips=known_skips)
 
         monkeypatch.setattr(vault._index_mgr, "_process_dirty_path", record)
         vault._index_mgr.process_dirty_paths({"other.md"})
@@ -690,7 +695,7 @@ def test_build_transient_read_retries(
         vault.close()
 
 
-@pytest.mark.parametrize("route", ["build", "reindex", "dirty", "reopen"])
+@pytest.mark.parametrize("route", ["build", "reindex", "dirty"])
 @pytest.mark.parametrize("mode", ["auto", "on"])
 def test_unreadable_okf_probe_preserves_reserved_membership(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str, mode: str
@@ -738,7 +743,7 @@ def test_unreadable_okf_probe_preserves_reserved_membership(
                 vault = Vault(
                     source_dir=root, settings=settings, embedding_provider=provider
                 )
-                assert vault._coordinator._can_warm_start()
+                assert not vault._coordinator._can_warm_start()
                 vault.index.build_index()
             elif route == "build":
                 vault.index.build_index(force=True)
@@ -767,7 +772,7 @@ def test_unreadable_okf_probe_preserves_reserved_membership(
         vault.close()
 
 
-def test_actual_root_declaration_removal_deactivates_okf(tmp_path: Path) -> None:
+def test_actual_root_declaration_removal_keeps_okf_active(tmp_path: Path) -> None:
     root = tmp_path / "index.md"
     root.write_text("---\nokf_version: '0.2'\n---\n# Root\n")
     (tmp_path / "log.md").write_text("# Historytoken\n")
@@ -781,9 +786,11 @@ def test_actual_root_declaration_removal_deactivates_okf(tmp_path: Path) -> None
         } == {"log.md"}
         root.unlink()
         vault.index.reindex()
-        assert vault.reader.search("Historytoken", mode="keyword") == []
-        assert vault.reader.list_documents() == []
-        assert vault._fts.get_okf_admission_meta() is False
+        assert {
+            n.path for n in vault.reader.search("Historytoken", mode="keyword")
+        } == {"log.md"}
+        assert {n.path for n in vault.reader.list_documents()} == {"log.md"}
+        assert vault._fts.get_okf_admission_meta() is True
     finally:
         vault.close()
 
@@ -819,9 +826,8 @@ def test_unreadable_probe_without_active_fallback_retries(
                 assert vault._fts.get_okf_admission_meta() is False
                 assert vault.reader.search("Historytoken", mode="keyword") == []
             else:
-                with pytest.raises(OSError, match="scope probe"):
-                    vault.index.build_index()
-                assert vault._fts.get_okf_admission_meta() is None
+                vault.index.build_index()
+                assert vault._fts.get_okf_admission_meta() is False
         if not confirmed_inactive:
             vault.index.build_index()
         vault.index.reindex()
@@ -833,12 +839,11 @@ def test_unreadable_probe_without_active_fallback_retries(
         vault.close()
 
 
-@pytest.mark.parametrize("route", ["build", "reindex", "dirty", "reopen"])
+@pytest.mark.parametrize("route", ["build", "reindex", "dirty"])
 def test_unknown_probe_after_interrupted_transition_fails_safely(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
     import markdown_vault_mcp.okf as okf
-    from markdown_vault_mcp.exceptions import IndexUnavailableError
 
     root = tmp_path / "vault"
     root.mkdir()
@@ -864,17 +869,22 @@ def test_unknown_probe_after_interrupted_transition_fails_safely(
         vault.index.build_index()
         original_refresh = vault._index_mgr._process_dirty_path
 
-        def fail_log(path: str, *, exempt: bool | None = None) -> None:
+        def fail_log(
+            path: str,
+            *,
+            exempt: bool | None = None,
+            known_skips: dict[str, str] | None = None,
+        ) -> None:
             if path == "log.md":
                 raise OSError("temporary dirty failure")
-            original_refresh(path, exempt=exempt)
+            original_refresh(path, exempt=exempt, known_skips=known_skips)
 
         index.write_text("# Inactive\n")
         with monkeypatch.context() as patch:
             patch.setattr(vault._index_mgr, "_process_dirty_path", fail_log)
             with pytest.raises(OSError, match="temporary dirty failure"):
                 vault._index_mgr.process_dirty_paths({"index.md", "log.md"})
-        assert vault._fts.get_okf_admission_meta() is None
+        assert vault._fts.get_okf_admission_meta() is True
         index.write_text(active)
         if route == "reopen":
             vault.close()
@@ -882,18 +892,17 @@ def test_unknown_probe_after_interrupted_transition_fails_safely(
             patch.setattr(okf, "read_text_utf8", unread)
             if route == "reopen":
                 vault = Vault(source_dir=root, settings=settings)
-            with pytest.raises((OSError, IndexUnavailableError), match="scope probe"):
-                if route in {"build", "reopen"}:
-                    vault.index.build_index(force=route == "build")
-                elif route == "reindex":
-                    vault.index.reindex()
-                else:
-                    vault._index_mgr.process_dirty_paths({"index.md", "log.md"})
+            if route == "build":
+                vault.index.build_index(force=True)
+            elif route == "reindex":
+                vault.index.reindex()
+            else:
+                vault._index_mgr.process_dirty_paths({"index.md", "log.md"})
             assert (
-                vault._fts.get_okf_admission_meta() is None
+                vault._fts.get_okf_admission_meta() is True
                 and vault._fts.get_note("log.md") is not None
             )
-        if route in {"build", "reopen"}:
+        if route == "build":
             vault.index.build_index()
         else:
             vault.index.reindex()

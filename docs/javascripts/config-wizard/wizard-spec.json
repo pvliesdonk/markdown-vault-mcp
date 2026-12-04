@@ -736,6 +736,38 @@
       "advancedGroup": "Content"
     },
     {
+      "id": "okf_author",
+      "label": "Okf Author",
+      "type": "bool",
+      "var": "MARKDOWN_VAULT_MCP_OKF_AUTHOR",
+      "help": "Prepare explicit OKF authoring authority; defaults to false. Runtime gates do not yet use this setting.",
+      "advancedGroup": "Content"
+    },
+    {
+      "id": "okf_index",
+      "label": "Okf Index",
+      "type": "bool",
+      "var": "MARKDOWN_VAULT_MCP_OKF_INDEX",
+      "help": "Enable automatic index maintenance in designated folders; defaults to false.",
+      "advancedGroup": "Content"
+    },
+    {
+      "id": "okf_log",
+      "label": "Okf Log",
+      "type": "text",
+      "var": "MARKDOWN_VAULT_MCP_OKF_LOG",
+      "help": "OKF log authority: off (default), events, or writes. Writes appends an entry on each server write.",
+      "advancedGroup": "Content"
+    },
+    {
+      "id": "okf_folders",
+      "label": "Okf Folders",
+      "type": "text",
+      "var": "MARKDOWN_VAULT_MCP_OKF_FOLDERS",
+      "help": "Comma-separated designated OKF folder globs; defaults to root (.). * matches one folder level; ** spans levels. Leading ./ or / and trailing / are ignored.",
+      "advancedGroup": "Content"
+    },
+    {
       "id": "service_subjects",
       "label": "Service Subjects",
       "type": "text",

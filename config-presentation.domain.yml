@@ -112,6 +112,12 @@ vars:
     wizard: {control: none, group: Client, secret: true}
 
 # Extra wizard questions specific to this project.
+wizard_hints:
+  "{PREFIX}_OKF_AUTHOR": {group: Content}
+  "{PREFIX}_OKF_INDEX": {group: Content}
+  "{PREFIX}_OKF_LOG": {group: Content}
+  "{PREFIX}_OKF_FOLDERS": {group: Content}
+
 wizard_routing: []
 
 # Extra wizard guards specific to this project.

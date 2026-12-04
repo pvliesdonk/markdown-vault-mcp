@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
 from markdown_vault_mcp._okf_convention import listing_move_refusal, listing_refusal
@@ -606,7 +607,9 @@ class WriterFacet:
                 segment, is closed to clients, escapes the source directory
                 or names an ``index.md`` the server generates (#1419).
         """
-        old_path = self._admit(old_path, "old_path")
+        old_path = self._paths.admit_write(old_path, argument="old_path")
+        if Path(old_path).name == "index.md":
+            self.refuse_generated_listing(old_path, "old_path")
         new_path = self._admit(new_path, "new_path")
         result = self._doc_mgr.rename(
             old_path,
@@ -620,6 +623,7 @@ class WriterFacet:
             and is_note(new_path)
             and not is_okf_reserved_file(old_path)
             and not is_okf_reserved_file(new_path)
+            and Path(old_path).name == "index.md"
         ):
             # The old folder still lists the note; the new one does not yet
             # (#1609). Regenerating the nearest indexed level at or above the

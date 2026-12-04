@@ -1624,6 +1624,18 @@ class ProjectConfig:
             okf_verify=(env(_ENV_PREFIX, "OKF_VERIFY", "elicit") or "elicit")
             .strip()
             .lower(),
+            okf_author=(
+                None
+                if (okf_author_raw := env(_ENV_PREFIX, "OKF_AUTHOR")) is None
+                else to_bool(okf_author_raw, default=False)
+            ),
+            okf_index=(
+                None
+                if (okf_index_raw := env(_ENV_PREFIX, "OKF_INDEX")) is None
+                else to_bool(okf_index_raw, default=False)
+            ),
+            okf_log=(env(_ENV_PREFIX, "OKF_LOG") or "").strip().lower() or None,
+            okf_folders=opt_list(env(_ENV_PREFIX, "OKF_FOLDERS")),
             service_subjects=opt_list(env(_ENV_PREFIX, "SERVICE_SUBJECTS")),
             attachment_extensions=resolve_attachment_extensions(
                 env(_ENV_PREFIX, "ATTACHMENT_EXTENSIONS")
