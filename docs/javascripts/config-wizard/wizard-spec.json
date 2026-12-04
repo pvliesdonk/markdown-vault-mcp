@@ -461,14 +461,6 @@
       "advancedGroup": "Logging"
     },
     {
-      "id": "okf_verify",
-      "label": "Okf Verify",
-      "type": "text",
-      "var": "MARKDOWN_VAULT_MCP_OKF_VERIFY",
-      "help": "Review authority: off, elicit or trust-auth. Unset resolves to off, or elicit with OKF_WRITE enabled. Independent review requires an active OKF vault and a writable server; the alias also permits review of an undeclared vault in auto mode. Elicit asks a human to confirm; trust-auth requires human credentials and a human-driven interface. Explicit elicit or trust-auth with OKF_MODE=off is a configuration error.",
-      "advancedGroup": "Content"
-    },
-    {
       "id": "ollama_host",
       "label": "Ollama Host",
       "type": "text",
@@ -700,7 +692,7 @@
       "label": "Okf Mode",
       "type": "text",
       "var": "MARKDOWN_VAULT_MCP_OKF_MODE",
-      "help": "OKF (Open Knowledge Format) read semantics. With auto (the default), read annotations switch on when the vault declares an OKF version in its root index.md and stay on until the server restarts. Use off to disable OKF semantics entirely, or on to force them for an undeclared vault. Annotations are read-only; write behavior is never affected.",
+      "help": "OKF (Open Knowledge Format) read semantics. With auto (the default), read annotations switch on when the vault declares an OKF version in its root index.md and stay on until the server restarts. Use off to disable OKF semantics entirely, or on to force them for an undeclared vault. OKF maintenance and independent review require active semantics; the OKF_WRITE alias also permits review of an undeclared vault in auto mode.",
       "advancedGroup": "Content"
     },
     {
@@ -736,24 +728,8 @@
       "advancedGroup": "Content"
     },
     {
-      "id": "okf_author",
-      "label": "Okf Author",
-      "type": "bool",
-      "var": "MARKDOWN_VAULT_MCP_OKF_AUTHOR",
-      "help": "Prepare explicit OKF authoring authority; defaults to false. Runtime gates do not yet use this setting.",
-      "advancedGroup": "Content"
-    },
-    {
-      "id": "okf_index",
-      "label": "Okf Index",
-      "type": "bool",
-      "var": "MARKDOWN_VAULT_MCP_OKF_INDEX",
-      "help": "Enable automatic index maintenance in designated folders; defaults to false.",
-      "advancedGroup": "Content"
-    },
-    {
-      "id": "okf_log",
-      "label": "Okf Log",
+      "id": "okf_verify",
+      "label": "Okf Verify",
       "type": "text",
       "var": "MARKDOWN_VAULT_MCP_OKF_VERIFY",
       "help": "How the okf_verify tool attributes a human review. The tool is listed on a writable vault whenever OKF_MODE is not off. With elicit (the default), okf_verify asks the human to confirm the review through an MCP elicitation, then records the attestation only on an affirmative reply. It fails closed when the client cannot elicit or the human declines, so a model holding the human's token cannot self-attest. Set trust-auth instead to attribute to a token's sub claim with no confirmation; it rejects static bearer credentials, other client-ID-only identities, and OAuth tokens the issuer marks as an application's. This is safe only when the sole caller is a human-driven UI. Set off to hide the tool, leaving attestation to external tooling. With OKF_MODE=off the tool is hidden and this setting is ignored.",
