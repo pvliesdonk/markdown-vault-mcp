@@ -131,7 +131,13 @@ def test_maintained_write_preserves_log_examples(
     vault = Vault(
         source_dir=root,
         settings=VaultSettings(
-            read_only=False, okf_mode="on", okf_write=True, write_protect_existing=False
+            read_only=False,
+            okf_mode="on",
+            okf_write=True,
+            okf_maintain_index=True,
+            okf_generated_indexes=(".",),
+            okf_maintain_log=True,
+            write_protect_existing=False,
         ),
     )
     try:
