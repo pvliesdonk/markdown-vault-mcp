@@ -221,8 +221,11 @@ def test_multiple_replayed_commits_keep_concept_sibling_and_regenerate_index(
         assert result.reason == "conflicts_resolved_with_siblings"
         assert len(result.conflict_files) == 1
         assert result.conflict_files[0].startswith("concept.conflict-mcp-")
-        assert "conflict_with" in concept.read_text()
-        assert "conflict_with" in (root / result.conflict_files[0]).read_text()
+        assert "x-markdown-vault-mcp-conflict-with" in concept.read_text()
+        assert (
+            "x-markdown-vault-mcp-conflict-with"
+            in (root / result.conflict_files[0]).read_text()
+        )
         if abort:
             assert "# Local concept 1" in (root / result.conflict_files[0]).read_text()
             assert index.read_text() == local_index

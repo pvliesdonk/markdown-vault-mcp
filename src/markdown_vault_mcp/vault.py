@@ -574,8 +574,6 @@ class Vault:
         if not self._required_frontmatter:
             return None
         state = self._okf.state()
-        if state.probe_error:
-            raise OSError("OKF scope probe failed")
         return state.active
 
     def _build_managers(self, settings: VaultSettings) -> None:
@@ -854,7 +852,16 @@ class Vault:
         # folder's log.md and refreshes its index.md as secondary writes, each
         # only under its grant; failures degrade to a WARNING.
         self._okf_convention = None
-        if settings.okf_maintain_index or settings.okf_maintain_log:
+        capabilities = settings.okf_capabilities
+        upkeep_configured = (
+            settings.okf_maintain_index
+            or settings.okf_maintain_log
+            or (
+                capabilities is not None
+                and (capabilities.index or capabilities.log != "off")
+            )
+        )
+        if upkeep_configured:
             from markdown_vault_mcp._okf_convention import ConventionMaintainer
 
             self._okf_convention = ConventionMaintainer(
@@ -867,10 +874,12 @@ class Vault:
                 write_lock=self._file_write_lock,
                 reserved_frontmatter=reserved_frontmatter,
                 source_dir=self._source_dir,
-                capabilities=capabilities,
+                capabilities=settings.okf_capabilities,
             )
-        if self._okf_convention is not None and isinstance(
-            self._git_strategy, GitWriteStrategy
+        if (
+            self._okf_convention is not None
+            and not self._read_only
+            and isinstance(self._git_strategy, GitWriteStrategy)
         ):
             self._git_strategy.set_generated_index_policy(
                 self._okf_convention.generated_index

@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING
 
 from markdown_vault_mcp._instructions_builder import InstructionRole, instructions_for
 from markdown_vault_mcp._write_tools import gated_tool
-from markdown_vault_mcp.config_sections.content import ContentConfig
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from fastmcp import FastMCP

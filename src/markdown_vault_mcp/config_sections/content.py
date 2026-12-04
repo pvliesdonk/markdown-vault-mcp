@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from markdown_vault_mcp.config_sections.vault_settings import DEFAULT_CONVENTIONS_FILE
 from markdown_vault_mcp.exceptions import ConfigurationError
 from markdown_vault_mcp.okf_capabilities import (
-    DEFAULT_VERIFY,
     DefaultVerify,
     OkfCapabilities,
 )

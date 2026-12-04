@@ -55,6 +55,6 @@ def test_force_pull_recovers_a_conflict_in_a_subdirectory_vault(
     saved = frontmatter.loads(sibling.read_text())
     assert original.content == "remote version"
     assert saved.content == "local version"
-    assert saved.metadata["conflict_with"] == "vault/note.md"
+    assert saved.metadata["x-markdown-vault-mcp-conflict-with"] == "vault/note.md"
     assert not (vault / "vault").exists()
     assert _run_git(root, "status", "--porcelain") == ""

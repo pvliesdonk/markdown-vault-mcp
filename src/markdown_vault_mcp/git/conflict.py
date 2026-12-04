@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 import frontmatter
 
 from markdown_vault_mcp._yaml12 import YAML12_HANDLER
-from markdown_vault_mcp.git._run import literal_pathspec, run_git_capturing
+from markdown_vault_mcp.git._run import run_git, run_git_capturing
 from markdown_vault_mcp.git.health import log_git_stderr
 from markdown_vault_mcp.git.types import (
     PULL_REASON_CONFLICT_RESOLUTION_FAILED,

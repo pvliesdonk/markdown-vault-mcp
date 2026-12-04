@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
     from markdown_vault_mcp.config import ProjectConfig
     from markdown_vault_mcp.embed_text import EmbedInput
+    from markdown_vault_mcp.okf_capabilities import OkfCapabilities
 
 #: Where the state file defaulted to before #1693, under the vault root.
 #: Nothing writes there now; ``Vault`` copies a leftover file into the new
@@ -390,6 +391,7 @@ class VaultSettings:
             okf_maintain_log=config.content.okf_maintain_log,
             okf_generated_indexes=config.content.okf_generated_indexes,
             okf_verify=config.content.okf_verify,
+            okf_capabilities=config.content.okf_capabilities,
         )
 
     def effective_indexed_fields(self) -> list[str]:

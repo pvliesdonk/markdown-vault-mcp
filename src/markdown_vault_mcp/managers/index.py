@@ -910,8 +910,10 @@ class IndexManager:
             # reusing the hash just computed so both records cover the same
             # bytes. A transient (unrecorded) hash tombstones nothing —
             # tracker and tombstone stay in lockstep.
-            if recorded:
-                self._tombstone_skip(
+            if (
+                recorded
+                and rel_str in skip_files
+                and not self._tombstone_skip(
                     skip_files[rel_str],
                     abs_path,
                     content_hash=skipped_state[rel_str],
@@ -1532,7 +1534,9 @@ class IndexManager:
             first_error: Exception | None = None
             for path in [*paths, *sorted(stale - paths)]:
                 try:
-                    self._process_dirty_path(path, known_skips=known_skips)
+                    self._process_dirty_path(
+                        path, known_skips=known_skips, exempt=exempt
+                    )
                     if on_refreshed is not None:
                         on_refreshed(path)
                 except (OSError, UnicodeDecodeError, ValueError) as exc:
@@ -1616,7 +1620,13 @@ class IndexManager:
             )
             self._mark_skip_status_stale()
 
-    def _process_dirty_path(self, path: str, *, known_skips: set[str] | None) -> None:
+    def _process_dirty_path(
+        self,
+        path: str,
+        *,
+        known_skips: set[str] | None,
+        exempt: bool | None = None,
+    ) -> None:
         """Refresh one row, propagating any failure that leaves it stale."""
         abs_path = self._source_dir / path
         try:

@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING
 
 from markdown_vault_mcp._commit_scope import auxiliary_commit_writes
 from markdown_vault_mcp._okf_write import current_okf_intent, okf_write_suppressed
+from markdown_vault_mcp.config_sections.content import ContentConfig
 from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.okf import (
     OKF_LOG_TITLE,
@@ -219,7 +220,7 @@ class ConventionMaintainer:
         self._doc_mgr = doc_mgr
         self._okf_migrate = okf_migrate
         self._detector = detector
-        self._maintain_index = maintain_index
+        self._maintain_index_enabled = maintain_index
         self._maintain_log = maintain_log
         self._generated_indexes = generated_indexes
         self._sync_index = sync_index
@@ -365,7 +366,7 @@ class ConventionMaintainer:
         with okf_write_suppressed(), auxiliary_commit_writes():
             if self._maintain_log:
                 self._append_log(folder, path, operation)
-            if self._maintain_index:
+            if self._maintain_index_enabled:
                 # A note in a folder without an index is listed from the
                 # nearest indexed level, which indexes every missing
                 # designated level below (#1647); an undesignated anchor's
@@ -402,7 +403,7 @@ class ConventionMaintainer:
             create: Folders a note arrived in, refreshed even without an
                 ``index.md`` yet when designated.
         """
-        if not self._maintain_index or not self._maintains_after(trigger_paths):
+        if not self._maintain_index_enabled or not self._maintains_after(trigger_paths):
             return
         wanted = [f for f in folders if self.is_designated(f) and self._has_index(f)]
         made = [f for f in create if self.is_designated(f)]
@@ -493,7 +494,7 @@ class ConventionMaintainer:
             The listing's resolved folder (``""`` for the vault root), or
             ``None`` when *path* is not a listing the server keeps.
         """
-        if not (self._maintain_index and self._generated_indexes):
+        if not (self._maintain_index_enabled and self._generated_indexes):
             return None
         canonical = self._canonical_folder(path)
         if canonical is None or Path(canonical).name != "index.md":
@@ -523,7 +524,7 @@ class ConventionMaintainer:
         Returns:
             ``(source, landing)`` for the first such ``index.md``, or ``None``.
         """
-        if not (self._maintain_index and self._generated_indexes):
+        if not (self._maintain_index_enabled and self._generated_indexes):
             return None
         old_root, new_root = old_dir.strip("/"), new_dir.strip("/")
         for folder in self.subtree_folders(old_root):

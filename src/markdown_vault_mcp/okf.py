@@ -290,7 +290,7 @@ class OkfDetector:
             ",".join(KNOWN_OKF_VERSIONS),
         )
 
-    def _probe(self) -> tuple[str | None, bool]:
+    def _probe_declared_version(self) -> str | None:
         """Read ``okf_version`` from the root ``index.md`` frontmatter.
 
         Returns:
@@ -303,23 +303,23 @@ class OkfDetector:
         try:
             raw = read_text_utf8(file_path, limit=_MAX_READ_CHARS)
         except FileNotFoundError:
-            return None, False
-        except (OSError, UnicodeDecodeError) as exc:
+            return None
+        except (OSError, UnicodeDecodeError):
             logger.debug("okf_probe_read_failed path=%s", _ROOT_INDEX, exc_info=True)
-            return None, isinstance(exc, OSError)
+            return None
         try:
             metadata = parse_frontmatter(raw).metadata
         except yaml.YAMLError:
             logger.debug(
                 "okf_probe_frontmatter_invalid path=%s", _ROOT_INDEX, exc_info=True
             )
-            return None, False
+            return None
         value = metadata.get("okf_version")
         if isinstance(value, str):
-            return value.strip() or None, False
+            return value.strip() or None
         if isinstance(value, (int, float)):
-            return str(value), False
-        return None, False
+            return str(value)
+        return None
 
 
 def _is_absent(value: Any) -> bool:

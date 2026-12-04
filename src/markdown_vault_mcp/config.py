@@ -48,7 +48,6 @@ from markdown_vault_mcp.config_sections import (
 from markdown_vault_mcp.config_sections._assembly import (
     DEFAULT_SOURCE_DIR,
     normalize_templates_folder,
-    read_okf_verify,
     resolve_attachment_extensions,
     resolve_conventions_file,
     resolve_git_repo_url,
@@ -77,6 +76,7 @@ from markdown_vault_mcp.config_sections.indexing import (
     store_default_search,
 )
 from markdown_vault_mcp.config_sections.server import ServerConfig
+from markdown_vault_mcp.okf_capabilities import DEFAULT_VERIFY
 
 _ENV_PREFIX = "MARKDOWN_VAULT_MCP"
 

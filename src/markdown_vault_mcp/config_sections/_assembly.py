@@ -20,6 +20,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+from markdown_vault_mcp._env import env
 from markdown_vault_mcp._env import parse_bool as _parse_bool
 from markdown_vault_mcp._identity import (
     configure_identity_claims,
