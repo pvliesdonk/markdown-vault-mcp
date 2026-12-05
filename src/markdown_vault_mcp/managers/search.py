@@ -15,7 +15,6 @@ import json
 import logging
 import mimetypes
 import sqlite3
-from dataclasses import fields
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
@@ -1547,7 +1546,9 @@ class SearchManager:
         """
         folder = normalize_folder(folder)
         plain_filters, okf_filters = self._split_okf_filters(filters)
-        listing = self._content.list_content()
+        # The store walks only the folder's subtree; "" (the top level) keeps
+        # the whole walk, filtered below.
+        listing = self._content.list_content(folder=folder or None)
         entries = [
             entry
             for entry in listing.entries
@@ -2105,11 +2106,7 @@ class SearchManager:
 
 def _listed(row: dict[str, Any], state: NoteState) -> ListedNote:
     """The listing row for a note the index holds a row for."""
-    info = fts_row_to_note_info(row)
-    return ListedNote(
-        **{field.name: getattr(info, field.name) for field in fields(NoteInfo)},
-        state=state,
-    )
+    return ListedNote(**vars(fts_row_to_note_info(row)), state=state)
 
 
 def _parent_folder(path: str) -> str:

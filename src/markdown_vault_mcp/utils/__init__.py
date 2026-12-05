@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import fnmatch
+import functools
+import os
+import re
 from typing import TYPE_CHECKING
 
 from markdown_vault_mcp.exceptions import InvalidRequestError
@@ -18,7 +21,7 @@ from markdown_vault_mcp.utils.content_kind import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 from markdown_vault_mcp.utils.fts import fts_row_to_note_info
 from markdown_vault_mcp.utils.links import (
@@ -51,7 +54,31 @@ def is_path_excluded(path: str, exclude_patterns: Sequence[str] | None) -> bool:
     """
     if not exclude_patterns:
         return False
-    return any(fnmatch.fnmatch(path, pat) for pat in exclude_patterns)
+    return glob_matcher(tuple(exclude_patterns))(path)
+
+
+@functools.lru_cache(maxsize=64)
+def glob_matcher(patterns: tuple[str, ...]) -> Callable[[str], bool]:
+    """Whether :func:`fnmatch.fnmatch` matches a name against any of *patterns*.
+
+    The same answer as ``any(fnmatch.fnmatch(name, p) for p in patterns)``,
+    from one compiled alternation, so a walk that checks every path against
+    the same patterns pays for one regular-expression match per path, not
+    one per pattern. Built once per pattern tuple.
+
+    Args:
+        patterns: ``fnmatch`` patterns.
+
+    Returns:
+        A predicate on a name, normalized as ``fnmatch.fnmatch`` normalizes
+        it; it matches nothing without patterns.
+    """
+    if not patterns:
+        return lambda _name: False
+    match = re.compile(
+        "|".join(fnmatch.translate(os.path.normcase(p)) for p in patterns)
+    ).match
+    return lambda name: match(os.path.normcase(name)) is not None
 
 
 def normalize_folder(folder: str | None) -> str | None:
@@ -257,6 +284,7 @@ __all__ = [
     "effective_attachment_extensions",
     "find_closest_match",
     "fts_row_to_note_info",
+    "glob_matcher",
     "has_md_suffix",
     "is_allowed_artifact",
     "is_allowed_artifact_suffix",

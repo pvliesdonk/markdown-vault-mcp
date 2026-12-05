@@ -5123,7 +5123,17 @@ live under `stores/`.
   picks a store by: `list_content`, `read_head`, and `serves(path)`, whether
   a path would be listed content, which answers for a path an incomplete
   walk could not reach. Each entry carries the store's `modified_at` beside
-  its size, a display fact left out of equality.
+  its size, a display fact left out of equality. The walk is one
+  `os.scandir` per folder and one stat per file, and it resolves a real
+  location only for a link: a name under a folder whose real location is
+  known lies there plus its own name, which `PathPolicy.closes_resolved`
+  takes instead of resolving again. `list_content(folder=...)` walks only
+  that subtree, judging each folder on the way as the whole walk judges it
+  on entering (a folder under that exact name, a link only where the walk
+  follows links, served, not the templates), so it lists exactly the whole
+  walk's entries under the folder. The served-set and exclude patterns are
+  matched as one compiled alternation each (`utils.glob_matcher`, the same
+  answer as `fnmatch.fnmatch` per pattern).
 - **Inventory classification (#1442)**: `inventory.classify_listing`
   classifies the listing, never the index, for what exists. Each entry
   gets a role by OKF's rules alone (attachment; `index.md` navigation and
@@ -5192,7 +5202,8 @@ live under `stores/`.
     `SearchManager.list_indexed`, and the export takes only the listed notes
     whose state comes from an index row (`searchable`, `unavailable`).
   Only notes the index holds no live row for are read (their head); indexed
-  notes cost only the walk.
+  notes cost only the walk, and `folder=` walks only that folder (`""`, the
+  top level, keeps the whole walk).
 
 Why: #1497, #1504 and #1474 each need the same answers about opening,
 failing, owning and identifying a store, and #1508 showed the embedding
