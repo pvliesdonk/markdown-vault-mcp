@@ -1,0 +1,20 @@
+class MarkdownVaultMcp < Formula
+  desc "MCP server and CLI for a Markdown vault, with hybrid search"
+  homepage "https://github.com/pvliesdonk/markdown-vault-mcp"
+  url "${URL}"
+  sha256 "${SHA256}"
+  license "MIT"
+
+  # Python 3.15 awaits dependency support: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2661
+  depends_on "python@3.14"
+
+  def install
+    system "python3.14", "-m", "venv", libexec
+    system libexec/"bin/pip", "install", "--no-cache-dir", "#{buildpath}[all]"
+    bin.install_symlink libexec/"bin/markdown-vault-mcp"
+  end
+
+  test do
+    assert_match "hybrid search", shell_output("#{bin}/markdown-vault-mcp --help")
+  end
+end

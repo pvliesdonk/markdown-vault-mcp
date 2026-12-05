@@ -27,6 +27,16 @@ uvx --from "markdown-vault-mcp" markdown-vault-mcp serve
 
 Quote the package name whenever it carries an extra, `"markdown-vault-mcp[extra]"`: without the quotes, zsh, the default shell on macOS, reads the brackets as a pattern and the command fails. The extras this server defines are under [Notes for this server](#notes-for-this-server).
 
+## Homebrew
+
+On macOS, the command also installs from the project's Homebrew tap, once the maintainer has published `pvliesdonk/homebrew-tap`:
+
+```bash
+brew install pvliesdonk/tap/markdown-vault-mcp
+```
+
+The formula installs the newest stable release with every extra (`[all]`) into its own environment on Homebrew's `python@3.14`, which takes several hundred MB. The formula pins the release, not its dependencies: pip resolves those when you install. `brew upgrade markdown-vault-mcp` follows later stable releases; release candidates never reach the tap. Installing by the full name trusts this one formula in the tap, as Homebrew's [Tap Trust](https://docs.brew.sh/Tap-Trust) page describes.
+
 ## Claude Desktop
 
 Each release ships a `.mcpb` bundle on the [releases page](https://github.com/pvliesdonk/markdown-vault-mcp/releases). Open it with Claude Desktop, or choose **Settings** › **Extensions** › **Advanced settings** › **Install Extension…**; Claude Desktop asks for the settings this server declares and configures itself. The bundle carries no code: it pins the released package at its own version and fetches it from PyPI with `uvx` on first launch, so the machine needs network access then. A release candidate's bundle installs the same way. The [Claude Desktop](claude-desktop.md) tutorial takes it from there.
@@ -113,7 +123,7 @@ To install them all:
 uv tool install "markdown-vault-mcp[all]"
 ```
 
-The Docker image, the `.mcpb` bundle and the Claude Code plugin install `[all]`. The `mcp` extra stays for older install commands; the plain package already includes the server. [Embeddings](../use/embeddings.md) explains choosing a provider.
+The Docker image, the `.mcpb` bundle, the Claude Code plugin and the Homebrew formula install `[all]`. The `mcp` extra stays for older install commands; the plain package already includes the server. [Embeddings](../use/embeddings.md) explains choosing a provider.
 
 ### Goose Desktop: local vault
 

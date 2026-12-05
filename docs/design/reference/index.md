@@ -203,6 +203,11 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   `userConfig` defaults and saved values reach the server, and the data
   directory's lifecycle. Read before `.claude-plugin/plugin/.mcp.json` or
   `plugin.json`.
+- [Homebrew formula from a PyPI sdist in a project tap](homebrew-formula-from-pypi.md) —
+  tap naming and the `Formula/` folder, installing by the fully qualified
+  name, tap trust, upgrades, PyPI's predictable sdist URL, and where the
+  pip-in-a-venv formula departs from homebrew-core's Python rules. Read before
+  `packaging/homebrew/` or the `publish-homebrew` release job.
 
 See the [research log](log.md) for completed research passes. Add project
 references here as they are written.

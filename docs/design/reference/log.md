@@ -1,5 +1,17 @@
 # Reference research log
 
+## 2026-11-30
+
+- New: [Homebrew formula from a PyPI sdist in a project tap](homebrew-formula-from-pypi.md),
+  for #2660. Read Homebrew's tap, Tap Trust and Python formula pages,
+  `formula_installer.rb` on `main`, the formulae.brew.sh API, PyPI's
+  predictable URLs and the sdist and wheel file name specifications; checked
+  the 7.1.0 sdist URL and SHA-256 with `curl` and the PyPI JSON API. The
+  cause of the "formula built, but you may encounter issues" message and
+  whether `brew upgrade` needs more trust stay `[unverified]`. No refute pass
+  yet, so the page stays `draft`; nothing was run with `brew`. Next review:
+  2027-05-30.
+
 ## 2026-11-28
 
 - New: [Bounding a regular expression with a child process](regex-replacement-worker.md),
