@@ -112,7 +112,7 @@ async def test_tool_reports_separate_history_without_server_fault(
         with caplog.at_level(logging.DEBUG):
             result = await client.call_tool_mcp(tool, arguments)
         assert result.is_error
-        assert "repository 'sub'" in result.content[0].text  # type: ignore[union-attr]
+        assert "rooted at 'sub'" in result.content[0].text  # type: ignore[union-attr]
         assert not [
             record for record in caplog.records if record.levelno >= logging.ERROR
         ]
