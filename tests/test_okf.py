@@ -1343,8 +1343,8 @@ class TestOkfAudit:
         (tmp_path / "excluded" / "index.md").write_text(
             "---\ntitle: Excluded\n---\n# Excluded\n", encoding="utf-8"
         )
-        paths = ("excluded/broken.md", "single.md", "_conventions.md")
-        for path in paths:
+        paths = ("excluded/broken.md", "single.md")
+        for path in (*paths, "_conventions.md"):
             (tmp_path / path).write_text("---\n: [broken\n---\n", encoding="utf-8")
         for path in (".obsidian/broken.md", ".hidden.md"):
             (tmp_path / path).write_text("---\n: [broken\n---\n", encoding="utf-8")
@@ -1365,7 +1365,8 @@ class TestOkfAudit:
             ] == ["visible.md"]
             assert vault.reader.stats().document_count == 1
             report = vault.reader.okf_validate()
-            assert report.total_notes == 5
+            # `_conventions.md` is vault metadata, never a member (#1442).
+            assert report.total_notes == 4
             assert report.conformant_notes == 2
             assert report.unparseable_frontmatter.examples == tuple(sorted(paths))
             assert report.index_frontmatter.examples == ("excluded/index.md",)

@@ -59,6 +59,7 @@ from markdown_vault_mcp.scanner import (
     HeadingChunker,
     WholeDocumentChunker,
 )
+from markdown_vault_mcp.source_probe import FileContentEnumerator
 from markdown_vault_mcp.stores.registry import get_backend
 from markdown_vault_mcp.tracker import ChangeTracker
 from markdown_vault_mcp.utils.fs import ClosedPattern
@@ -801,6 +802,15 @@ class Vault:
         self._path_policy = PathPolicy(
             self._source_dir, no_access=settings.no_access_patterns
         )
+        # What the store serves as content, within the same bound and without
+        # the vault metadata (#1442): the OKF audit enumerates through it.
+        self._content = FileContentEnumerator(
+            self._source_dir,
+            policy=self._path_policy,
+            conventions_file=settings.conventions_file,
+            templates_folder=settings.templates_folder,
+            attachment_extensions=settings.attachment_extensions,
+        )
         # Facets (#604): thin views over the shared managers/coordinator, exposed via the reader/writer/graph/index accessors.
         self._reader_facet = ReaderFacet(
             search_mgr=self._search_mgr,
@@ -1020,14 +1030,14 @@ class Vault:
         """Run the OKF conformance audit over this vault (#962).
 
         Bound into :class:`ReaderFacet` with the live detection state. OKF
-        works on what the server serves (#2602): a file the path policy
-        closes is not audited.
+        works on the content the store serves (#2602, #1442): a file the path
+        policy closes, a conventions file and the templates folder are not
+        audited.
         """
-        policy = self._path_policy
         return audit_bundle(
             self._source_dir,
             detector=self._okf,
-            served=lambda path: not policy.closes(path),
+            content=self._content.list_content,
         )
 
     @property
