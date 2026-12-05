@@ -57,10 +57,12 @@ def config(source_dir: Path) -> ProjectConfig:
 
 
 @pytest.fixture
-def vault(source_dir: Path) -> Iterator[Vault]:
+def vault(config: ProjectConfig) -> Iterator[Vault]:
+    # The server builds its vault from the same config: the templates folder
+    # is metadata the vault's store does not list.
     col = Vault(
-        source_dir=source_dir,
-        settings=VaultSettings(read_only=False, attachment_extensions=["png"]),
+        source_dir=config.source_dir,
+        settings=VaultSettings.from_project_config(config),
     )
     try:
         col.index.build_index()
@@ -129,17 +131,6 @@ def test_bundle_is_byte_reproducible(vault: Vault, config: ProjectConfig):
     first = build_okf_bundle(vault, config, folder="").data
     second = build_okf_bundle(vault, config, folder="").data
     assert first == second
-
-
-def test_is_excluded_matches_convention_and_template_files():
-    from markdown_vault_mcp.okf_bundle import _is_excluded
-
-    assert _is_excluded("_conventions.md", "_conventions.md", "_templates")
-    assert _is_excluded("sub/_conventions.md", "_conventions.md", "_templates")
-    assert _is_excluded("_templates", "_conventions.md", "_templates")
-    assert _is_excluded("_templates/t.md", "_conventions.md", "_templates")
-    assert not _is_excluded("a.md", "_conventions.md", "_templates")
-    assert not _is_excluded("index.md", "_conventions.md", "_templates")
 
 
 def test_safe_abs_rejects_escape(tmp_path: Path):

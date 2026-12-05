@@ -2496,8 +2496,10 @@ the spec itself says, dated and sourced, in
   ships as an overloaded download ref rather than a bespoke tool: the domain
   ``VaultTransferSink`` recognises an ``okf-bundle`` / ``okf-bundle:<folder>``
   ref on ``create_download_link`` and generates the archive at
-  fetch time via ``okf_bundle.build_okf_bundle`` (wikilinks rewritten,
-  convention/template files excluded, reserved ``index.md`` / ``log.md`` kept,
+  fetch time via ``okf_bundle.build_okf_bundle`` (members from the content
+  store, not the index, #1442; wikilinks rewritten in indexed notes, other
+  members byte for byte; dot paths excluded, vault metadata never listed,
+  reserved ``index.md`` / ``log.md`` kept,
   non-conformant notes as-is, reproducible bytes, never mutating the vault;
   gated out when ``OKF_MODE=off``). Residual gaps stay with ``okf_validate``.
 - **Reserved-file classification**: `okf.is_okf_reserved_file` owns the
@@ -2657,9 +2659,8 @@ direction.
   `FileContentEnumerator`, built on its `PathPolicy`, so a file the server
   does not serve, a link into a closed folder, a conventions file and the
   templates folder are not audited. The
-  generated listings and `list_documents` enumerate the same content
-  listing, and the
-  export takes the notes of it the index holds (#1442). A link to such a
+  generated listings, `list_documents` and the export enumerate the same
+  content listing (#1442). A link to such a
   file is a broken link. A dot
   path the operator serves is still no bundle member (OKF 0.3 §3.2 rule 4,
   `okf.is_bundle_member_path`). This applies the OKF north star, as amended
@@ -5219,9 +5220,8 @@ live under `stores/`.
     attachments are not listed either. Notes come first, then attachments,
     each in path order. The contract has no paging, as before.
   - `okf_convert_links` keeps the index's population
-    (`SearchManager.list_indexed`), and the export takes only the listed notes
-    whose state comes from an index row (`searchable`, `unavailable`). The
-    generated listings read the content listing (next bullet).
+    (`SearchManager.list_indexed`). The generated listings and the export
+    read the content listing (next bullets).
   Only notes the index holds no live row for are read (their head); indexed
   notes cost only the walk, and `folder=` walks only that folder (`""`, the
   top level, keeps the whole walk).
@@ -5262,6 +5262,31 @@ live under `stores/`.
     well it is a new vault, and gets an empty listing.
   The call still drains queued writes and needs a built index, for the
   metadata. No `INDEX_SEMANTICS_VERSION` bump: no stored row changes.
+- **Export from the inventory (#1442)**: `okf_bundle.build_okf_bundle`
+  takes its members from `ReaderFacet.list_served_content` (backed by
+  `SearchManager.list_served_content`, which `list_served_notes` shares):
+  every note and attachment the store lists in scope, before any retrieval
+  policy. The OKF north star: "An export is of the presented bundle", and
+  export follows "OKF's own rules only". So:
+  - `INDEX_EXCLUDE` and `REQUIRED_FIELDS` narrow nothing, and a `malformed`
+    or `unreadable` note is exported too. The dot prefix
+    (`is_bundle_member_path`) is the only filter the export applies, and
+    `excluded` counts what it drops; the store does not list vault metadata,
+    so no configured name is judged (#2568).
+  - A note the index holds a row for has its resolvable wikilinks rewritten
+    from the resolved outlink graph (`graph.get_outlinks`); every other
+    member is written byte for byte as stored, a byte order mark, line
+    endings and non-UTF-8 bytes included. Nothing is fixed or invented to
+    make a member conform ("Neither mode should invent types, sources,
+    authorship, or verification"); `okf_validate` reports the gaps over the
+    same listing.
+  - A walk that is not `complete`, or a listed member whose read fails for
+    any reason but its absence, raises `VaultUnavailableError`, which the
+    download maps to a retryable 503 (`TransferUnavailableError`). The
+    archive goes back to no one, so a report of the missing file would be
+    lost and leaving it out would be a silent omission. A member deleted
+    since the walk is absent and is skipped. An empty vault with an empty
+    index exports an empty archive, as `list_served_notes` decides.
 
 Why: #1497, #1504 and #1474 each need the same answers about opening,
 failing, owning and identifying a store, and #1508 showed the embedding
