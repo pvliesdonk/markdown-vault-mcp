@@ -642,7 +642,7 @@ A git submodule or plain Git repository nested inside the vault is read-only. It
 
 `get_history`, `get_diff` and `read` with `revision` name the separate repository when the requested path is inside a submodule or nested repository. They do not query that repository's history. This also applies to an empty, uninitialised submodule. Inspect its history in its own repository instead.
 
-Whole-vault history, a containing folder's history and history of the submodule directory itself still describe the vault repository, including changes to its submodule pointers. A vault rooted in the submodule itself reads that repository's history normally. Ordinary reads of the files on disk are unchanged.
+Whole-vault history, a containing folder's history and history of a registered submodule directory itself still describe the vault repository, including changes to its submodule pointers. A plain nested repository directory names its separate history like the files inside it. A vault rooted in the submodule itself reads that repository's history normally. Ordinary reads of the files on disk are unchanged.
 
 In no-git mode nothing is committed, so nothing is refused.
 
