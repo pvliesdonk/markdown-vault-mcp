@@ -361,8 +361,6 @@ class ConventionMaintainer:
         if not self._detector.state().server_actions_active:
             return
         folder = folder_of(path := self._canonical(path))
-        if not self._designated(folder):
-            return
         with okf_write_suppressed(), auxiliary_commit_writes():
             if self._maintain_log and self._may_log(folder):
                 self._append_log(folder, path, operation)

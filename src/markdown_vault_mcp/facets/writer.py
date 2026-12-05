@@ -623,7 +623,6 @@ class WriterFacet:
             and is_note(new_path)
             and not is_okf_reserved_file(old_path)
             and not is_okf_reserved_file(new_path)
-            and Path(old_path).name == "index.md"
         ):
             # The old folder still lists the note; the new one does not yet
             # (#1609). Regenerating the nearest indexed level at or above the
@@ -633,7 +632,7 @@ class WriterFacet:
             # reserved-file change never triggers itself (#1414).
             maintainer = self._convention_maintainer
             maintainer.refresh_indexes(
-                [folder_of(old_path)],
+                [folder_of(old_path), folder_of(new_path)],
                 trigger_paths=[old_path, new_path],
                 create=[maintainer.indexed_anchor(folder_of(new_path))],
             )
