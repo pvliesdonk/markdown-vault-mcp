@@ -5000,6 +5000,25 @@ class TestStageAndCommitAuthorSplit:
             check=True,
         ).stdout.strip()
 
+    def test_commit_engine_records_supplied_subject(self, git_repo: Path) -> None:
+        """The recording helper persists the subject selected by its caller."""
+        from markdown_vault_mcp.git.strategy import _commit_staged, _CommitIdentity
+
+        note = git_repo / "note.md"
+        note.write_text("# hi\n")
+        subprocess.run(
+            ["git", "-C", str(git_repo), "add", "--", "note.md"],
+            check=True,
+        )
+        _commit_staged(
+            str(git_repo),
+            subject="[AI summary] Supplied subject",
+            identity=_CommitIdentity("bot", "bot@srv.com"),
+            pathspec=["note.md"],
+        )
+
+        assert self._get_log(git_repo, "%s") == "[AI summary] Supplied subject"
+
     def test_both_author_fields_differ_from_committer(self, git_repo: Path) -> None:
         """When author_name/email differ, git records separate author and committer."""
         from markdown_vault_mcp.git import _stage_and_commit

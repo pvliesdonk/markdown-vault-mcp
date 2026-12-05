@@ -13,8 +13,8 @@ from markdown_vault_mcp.config_sections._assembly import (
     _resolve_subject_writer,
     to_vault_instances,
 )
+from markdown_vault_mcp.config_sections.commit_subject import SubjectWriter, _clean
 from markdown_vault_mcp.git import GitWriteStrategy
-from markdown_vault_mcp.git._subject import SubjectWriter, _clean
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.fixtures.git import _run_git as git
 from tests.test_summarize import FakeSummarizer, _install_fake_openai
@@ -109,7 +109,9 @@ def test_partial_commit_does_not_include_unrelated_staged_work(repo: Path) -> No
 def test_timeout_is_bounded_and_single_flight(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("markdown_vault_mcp.git._subject._DEADLINE", 0.05)
+    monkeypatch.setattr(
+        "markdown_vault_mcp.config_sections.commit_subject._DEADLINE", 0.05
+    )
     entered, release = threading.Event(), threading.Event()
 
     class Blocked(FakeSummarizer):

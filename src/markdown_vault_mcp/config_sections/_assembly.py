@@ -383,7 +383,7 @@ def _resolve_subject_writer(
             "MARKDOWN_VAULT_MCP_SUMMARIZE_OPENAI_BASE_URL",
         )
         return None
-    from markdown_vault_mcp.git._subject import build_subject_writer
+    from markdown_vault_mcp.config_sections.commit_subject import build_subject_writer
 
     return build_subject_writer(config.summarize)
 

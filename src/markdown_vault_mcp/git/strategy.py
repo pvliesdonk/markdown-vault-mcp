@@ -2479,12 +2479,14 @@ def _stage_and_commit(
         logger.debug("git_nothing_staged path=%s operation=%s", rel_path, operation)
         return
 
+    subject = _write_subject(git_root, path, operation, old_path)
+    if describe is not None:
+        subject = describe(root, subject, scope)
     _commit_staged(
         root,
-        _write_subject(git_root, path, operation, old_path),
-        _CommitIdentity(commit_name, commit_email, author_name, author_email),
-        scope,
-        describe,
+        subject=subject,
+        identity=_CommitIdentity(commit_name, commit_email, author_name, author_email),
+        pathspec=scope,
     )
 
     logger.info("git_committed path=%s operation=%s", rel_path, operation)
@@ -2638,16 +2640,22 @@ def _stage_and_commit_batch(
     elif primary_paths is not None and len(primary_paths) == len(primary) == 1:
         path, operation, old_path = primary[0]
         subject = _write_subject(git_root, path, operation, old_path)
-    _commit_staged(root, subject, identity, commit_scope, describe)
+    if describe is not None:
+        subject = describe(root, subject, commit_scope)
+    _commit_staged(
+        root,
+        subject=subject,
+        identity=identity,
+        pathspec=commit_scope,
+    )
     logger.info("git_batch_committed tool=%s files=%s", tool_name, staged)
 
 
 def _commit_staged(
     root: str,
-    commit_msg: str,
+    subject: str,
     identity: _CommitIdentity,
     pathspec: Sequence[str],
-    describe: Callable[[str, str, Sequence[str]], str] | None = None,
 ) -> None:
     """Commit the operation's own paths, under the resolved identity.
 
@@ -2678,7 +2686,7 @@ def _commit_staged(
 
     Args:
         root: Git repository root, as a string for ``git -C``.
-        commit_msg: The commit subject.
+        subject: The commit subject selected by the policy layer.
         identity: Committer and author identity for the commit.
         pathspec: The pathspecs this operation staged, literal-form as the
             staging helpers return them. **Empty commits the whole
@@ -2686,8 +2694,6 @@ def _commit_staged(
             the unscoped legacy rename branch produces it, and it has no
             narrower truth to offer.
     """
-    if describe is not None:
-        commit_msg = describe(root, commit_msg, pathspec)
     commit_name = identity.commit_name
     commit_email = identity.commit_email
     author_name = identity.author_name
@@ -2736,7 +2742,7 @@ def _commit_staged(
             f"user.email={commit_email}",
             "commit",
             "-m",
-            commit_msg,
+            subject,
             *author_args,
             *scope_args,
         ],

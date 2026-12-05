@@ -1,4 +1,4 @@
-"""Optional, bounded descriptions of staged automatic commits."""
+"""Policy for optional, bounded descriptions of automatic commits."""
 
 from __future__ import annotations
 
