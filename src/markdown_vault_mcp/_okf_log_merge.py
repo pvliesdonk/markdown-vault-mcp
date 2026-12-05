@@ -115,6 +115,9 @@ def _parse(text: str) -> tuple[_Log | None, str]:
         return None, "invalid_utf8"
     body = strip_frontmatter_block(text)
     prefix = text[: len(text) - len(body)]
+    if body.startswith("\ufeff"):
+        prefix += "\ufeff"
+        body = body.removeprefix("\ufeff")
     lines = _lines(body)
     env: dict[str, Any] = {}
     tokens = MarkdownIt("commonmark").parse(body, env)

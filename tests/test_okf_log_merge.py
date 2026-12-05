@@ -88,6 +88,19 @@ def test_union_output(upstream: str, local: str, expected: str) -> None:
     assert merge_log_texts(upstream, local).text == expected
 
 
+def test_frontmatter_free_bom_is_parsed_and_preserved() -> None:
+    """A leading BOM does not hide a log heading or disappear on merge."""
+    bom = "\ufeff"
+    upstream = bom + "## 2026-11-18\n\n- upstream\n"
+    local = bom + "## 2026-11-18\n\n- local\n"
+
+    result = merge_log_texts(upstream, local)
+
+    assert result.text == bom + "## 2026-11-18\n\n- upstream\n- local\n"
+    assert result.added == 1
+    assert result.reason == ""
+
+
 @pytest.mark.parametrize(
     ("upstream", "local", "reason"),
     [
