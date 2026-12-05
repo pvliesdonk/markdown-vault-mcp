@@ -305,6 +305,26 @@ class TestList:
         assert "image.png" in attachment_paths
 
 
+class TestListIndexed:
+    def test_lists_the_index_rows_in_path_order(
+        self, search_mgr: SearchManager, search_vault: Path
+    ) -> None:
+        (search_vault / "beta.md").unlink()  # the index still holds its row
+        assert [n.path for n in search_mgr.list_indexed()] == [
+            "alpha.md",
+            "beta.md",
+            "notes/delta.md",
+            "notes/gamma.md",
+        ]
+
+    def test_a_folder_scopes_the_rows(self, search_mgr: SearchManager) -> None:
+        notes = search_mgr.list_indexed(folder="notes")
+        assert [(n.path, n.title) for n in notes] == [
+            ("notes/delta.md", "Delta"),
+            ("notes/gamma.md", "Gamma"),
+        ]
+
+
 # ---------------------------------------------------------------------------
 # list_folders
 # ---------------------------------------------------------------------------
