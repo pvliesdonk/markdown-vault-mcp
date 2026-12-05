@@ -173,8 +173,8 @@ def test_settings_contract() -> None:
         "commit_email",
         "git_lfs",
         "repo_path",
-        "subject_writer",
         "settings",
+        "subject_writer",
     ]
     assert [p.kind for p in params] == [inspect.Parameter.POSITIONAL_OR_KEYWORD] * 9 + [
         inspect.Parameter.KEYWORD_ONLY
