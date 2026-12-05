@@ -124,6 +124,20 @@ class SubmodulePathError(InvalidRequestError):
         )
 
 
+class SeparateHistoryError(InvalidRequestError):
+    """Raised when a history request names a separate nested repository."""
+
+    @classmethod
+    def for_repository(cls, path: str, repository: str) -> SeparateHistoryError:
+        """Build the actionable diagnostic for a nested repository path."""
+        return cls(
+            f"path {path!r} belongs to the separate repository rooted at "
+            f"{repository!r}; this server does not follow nested repository "
+            "history yet. Inspect that repository directly, or pass a path "
+            "outside it."
+        )
+
+
 def _article(word: str) -> str:
     return "an" if word[:1] in "aeiou" else "a"
 
