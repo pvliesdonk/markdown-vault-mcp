@@ -90,7 +90,9 @@ def test_a_lost_reindex_after_a_pull_is_retried(
         vault.index, "reindex", side_effect=RuntimeError("simulated loss")
     ):
         assert vault.reconcile_index_with_head(source="test") == "failed"
-    assert "gone.md" in _paths(vault)
+    # The index still holds the deleted note; the listing follows the store.
+    assert "gone.md" in {row["path"] for row in vault._fts.list_notes()}
+    assert "gone.md" not in _paths(vault)
 
     again = vault.force_pull()
     assert again is not None and again.from_sha == again.to_sha

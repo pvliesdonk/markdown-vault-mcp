@@ -30,6 +30,7 @@ from markdown_vault_mcp.types import (
     AttachmentInfo,
     DeleteResult,
     EditResult,
+    ListedNote,
     NoteContent,
     NoteInfo,
     RenameResult,
@@ -466,13 +467,18 @@ class TestLazyInitialisation:
 
         assert results == []
 
-    def test_list_without_build_index_returns_empty(self, vault_path: Path) -> None:
-        """list() on an unbuilt index returns [] (bucket 2 — no implicit build)."""
+    def test_list_without_build_index_lists_the_store(self, vault_path: Path) -> None:
+        """list() on an unbuilt index lists the store, nothing indexed (#1442)."""
         col = _make_vault(vault_path)
 
         notes = col.reader.list_documents()
 
-        assert notes == []
+        assert notes
+        assert {n.state for n in notes if isinstance(n, ListedNote)} <= {
+            "not_indexed",
+            "malformed",
+            "unreadable",
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -679,11 +685,15 @@ class TestRead:
 
 class TestList:
     def test_list_all(self, vault: Vault) -> None:
-        """list() returns all indexed documents."""
+        """list() returns every note the store serves, indexed or not."""
         notes = vault.reader.list_documents()
 
-        assert len(notes) == 9
         assert all(isinstance(n, NoteInfo) for n in notes)
+        states = {n.path: n.state for n in notes if isinstance(n, ListedNote)}
+        assert len(states) == 10
+        assert [p for p, state in states.items() if state != "searchable"] == [
+            "malformed_yaml.md"
+        ]
 
     def test_list_with_folder(self, vault: Vault) -> None:
         """list(folder=...) returns only documents in that folder."""
@@ -2492,9 +2502,8 @@ class TestListWithAttachments:
         col.index.build_index()
         results = col.reader.list_documents(include_attachments=True)
 
-        kinds = {type(r).__name__ for r in results}
-        assert "NoteInfo" in kinds
-        assert "AttachmentInfo" in kinds
+        assert any(isinstance(r, NoteInfo) for r in results)
+        assert any(isinstance(r, AttachmentInfo) for r in results)
 
     def test_list_attachment_info_fields(self, vault_with_attachment: Path) -> None:
         """AttachmentInfo entries have the correct fields."""

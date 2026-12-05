@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from markdown_vault_mcp.okf import convert_wikilinks_to_markdown, is_bundle_member_path
-from markdown_vault_mcp.types import NoteInfo
+from markdown_vault_mcp.types import ListedNote, NoteInfo
 from markdown_vault_mcp.utils.text import read_text_utf8
 
 if TYPE_CHECKING:
@@ -122,8 +122,17 @@ def build_okf_bundle(
     templates_root = templates_folder.rstrip("/") if templates_folder else ""
     source_dir = config.source_dir
 
+    # The export keeps the notes the index holds: a note the listing shows
+    # with another state (#1442) is not exported.
     items = sorted(
-        vault.reader.list_documents(folder=folder or None, include_attachments=True),
+        (
+            item
+            for item in vault.reader.list_documents(
+                folder=folder or None, include_attachments=True
+            )
+            if not isinstance(item, ListedNote)
+            or item.state in ("searchable", "unavailable")
+        ),
         key=lambda item: item.path,
     )
 
