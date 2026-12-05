@@ -5109,6 +5109,25 @@ live under `stores/`.
   north star, "Content and metadata"). The OKF audit is its first consumer;
   listings, export and citations follow (#1442). A consumer types against
   the listing, so no protocol is added until one needs to pick a store.
+- **Inventory classification (#1442)**: `inventory.classify_listing`
+  classifies the listing, never the index, for what exists. Each entry
+  gets a role by OKF's rules alone (attachment; `index.md` navigation and
+  `log.md` history; a concept when its frontmatter has a non-empty `type`,
+  untyped otherwise, with a null, `""` or `[]` absent per OKF 0.3 §11.2;
+  none when the note could not be read), membership of the bundle in scope
+  by the dot prefix relative to its root (§3.2 rule 4), a frontmatter state
+  (`ok`, `malformed`, `unreadable`) and a retrieval state read from the
+  index as a fact (`searchable`; `not_admitted` for a `missing_frontmatter`
+  tombstone; `tombstoned` for another skip; `index_excluded`;
+  `not_indexed_yet`). The frontmatter comes from the store's bounded read
+  (`FileContentEnumerator.read_head`, 64 Ki characters, as the conventions
+  resolver reads): a block that closes within it is read whole whatever
+  the note's length, and one still open there is `unreadable`. A folder
+  `index.md` carrying frontmatter inside the bundle is reported as
+  `nested_bundle_root`, a bundle root inside a bundle (OKF north star:
+  "reported as a structural problem and never resolved one way
+  silently"). A link is the note it names: it has its own path and no
+  separate row. The layer is pure and has no MCP or CLI surface yet.
 
 Why: #1497, #1504 and #1474 each need the same answers about opening,
 failing, owning and identifying a store, and #1508 showed the embedding
