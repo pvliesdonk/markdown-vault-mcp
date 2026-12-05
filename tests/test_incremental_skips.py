@@ -392,7 +392,7 @@ def test_unreadable_tracker_still_refreshes_batch(
     assert refreshed == ["note.md"]
     assert fts.get_tombstone("note.md") is not None
     assert update.call_count == 0
-    assert [r.msg for r in caplog.records] == [
+    assert [r.msg for r in caplog.records if r.name == index_module.__name__] == [
         "skip_status_read_failed err=%s outcome=status_not_updated"
     ]
     assert _is_utc_timestamp(mgr.skip_status_stale_since)
@@ -427,7 +427,9 @@ def test_failed_skip_status_save_does_not_hold_refresh(
     assert refreshed == ["note.md"]
     assert fts.get_tombstone("note.md") is not None
     assert mgr.skipped_files() == []
-    assert [(r.msg, r.args[0]) for r in caplog.records] == [
+    assert [
+        (r.msg, r.args[0]) for r in caplog.records if r.name == index_module.__name__
+    ] == [
         (
             "skip_status_update_failed path=%s err=%s outcome=status_not_updated",
             "note.md",
