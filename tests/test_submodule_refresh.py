@@ -297,6 +297,24 @@ def test_an_untracked_submodule_file_is_left_alone(
     assert f"notes:{SUBMODULE_REASON_DIRTY}" in caplog.text
 
 
+def test_an_untracked_file_is_dirty_when_git_hides_untracked_files(
+    remotes: Remotes, make_strategy: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    strategy, vault = make_strategy(str(remotes.sub_remote))
+    strategy.sync_once(vault)
+    _git(vault / "notes", "config", "status.showUntrackedFiles", "no")
+    extra = vault / "notes" / "local.txt"
+    extra.write_text("local file\n")
+    remotes.bump("# v2\n")
+
+    with caplog.at_level(logging.WARNING):
+        assert strategy.sync_once(vault) is True
+
+    assert extra.read_text() == "local file\n"
+    assert (vault / "notes" / "note.md").read_text() == "# v1\n"
+    assert f"notes:{SUBMODULE_REASON_DIRTY}" in caplog.text
+
+
 def test_an_unreachable_allowed_remote_is_reported(
     remotes: Remotes, make_strategy: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
