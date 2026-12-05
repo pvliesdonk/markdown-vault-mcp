@@ -118,3 +118,11 @@ async def test_tool_reports_separate_history_without_server_fault(
         ]
         current = await client.call_tool("read", {"path": "sub/note.md"})
         assert current.structured_content is not None
+
+
+def test_plain_nested_repository_root_history_names_boundary(tmp_path: Path) -> None:
+    """A plain nested repository root has separate history from its holder."""
+    source = make_nested_repository(tmp_path)
+    manager = GitQueryManager(GitWriteStrategy(), source)
+    with pytest.raises(InvalidRequestError, match=r"path 'sub'.*repository 'sub'"):
+        manager.get_history("sub")

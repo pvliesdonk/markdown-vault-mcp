@@ -1935,12 +1935,13 @@ class GitWriteStrategy:
         """Explain a nested repository boundary instead of reporting no history."""
         if path is None:
             return
-        boundary = SubmoduleGuard(repo_path).submodule_of(path, holding=False)
+        guard = SubmoduleGuard(repo_path)
+        boundary = guard.submodule_of(path, holding=False)
         if boundary is None:
             return
         repository, _inside = boundary
         relative_path = path.resolve().relative_to(repo_path.resolve()).as_posix()
-        if directory_history and relative_path == repository:
+        if directory_history and relative_path == repository and guard.is_gitlink(path):
             return  # The directory entry itself has superproject gitlink history.
         raise InvalidRequestError(
             f"path {relative_path!r} belongs to the git submodule or nested "

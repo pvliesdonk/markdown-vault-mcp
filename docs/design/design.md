@@ -7507,9 +7507,10 @@ path in a submodule or plain nested repository raises `InvalidRequestError`
 naming the separate repository; it does not imply the note has no history.
 This covers indexed gitlinks even when their working tree is empty. The MCP
 library-outcome boundary reports it at INFO. Whole-vault and containing-folder
-queries, including the submodule directory entry itself, still describe
-superproject history, and a vault rooted in a submodule
-uses that repository normally. No recursive history access is added.
+queries, including a registered submodule directory entry itself, still
+describe superproject history; a plain nested repository directory entry
+raises the same separate-history error as a path inside it. A vault rooted in
+a submodule uses that repository normally. No recursive history access is added.
 
 Three git modes:
 

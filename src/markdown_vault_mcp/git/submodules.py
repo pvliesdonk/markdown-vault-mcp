@@ -107,6 +107,18 @@ class SubmoduleGuard:
         nested = self._held_repository(target)
         return (self._name(nested), False) if nested is not None else None
 
+    def is_gitlink(self, abs_path: Path) -> bool:
+        """Return whether *abs_path* itself is a registered gitlink.
+
+        Args:
+            abs_path: An absolute path inside the vault.
+
+        Returns:
+            ``True`` when Git's index records the path with gitlink mode
+            ``160000``; otherwise ``False``.
+        """
+        return abs_path.resolve() in self._current_gitlinks()
+
     def _containing_repository(self, target: Path) -> Path | None:
         """Find a real repository on the target's ancestry below the vault."""
         candidate = target
