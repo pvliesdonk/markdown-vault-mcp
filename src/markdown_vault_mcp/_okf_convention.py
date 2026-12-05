@@ -257,6 +257,18 @@ class ConventionMaintainer:
             self._canonical(path)
         )
 
+    def is_reserved_path(self, path: str) -> bool:
+        """Whether *path* names a reserved file, following an existing alias.
+
+        Args:
+            path: Vault-relative path to classify before a mutation moves it.
+
+        Returns:
+            Whether the path's spelling or resolved target is ``index.md`` or
+            ``log.md``.
+        """
+        return self._is_reserved(path)
+
     def _destination_ok(self, folder: str, name: str) -> bool:
         """Whether *folder*'s generated reserved file *name* lands where it says.
 
@@ -360,7 +372,15 @@ class ConventionMaintainer:
             return
         if not self._detector.state().server_actions_active:
             return
-        folder = folder_of(path := self._canonical(path))
+        spelled = Path(path).as_posix()
+        path = self._canonical(path)
+        folder = folder_of(path)
+        # A symlink alias may resolve into an undesignated folder. The log
+        # grant is independent of index designation for ordinary paths, but
+        # following an alias must not let a designated spelling write the
+        # target folder's reserved files (#2221).
+        if spelled != path and not self._designated(folder):
+            return
         with okf_write_suppressed(), auxiliary_commit_writes():
             if self._maintain_log and self._may_log(folder):
                 self._append_log(folder, path, operation)
@@ -601,8 +621,7 @@ class ConventionMaintainer:
         if intent is not None and intent.suppress:
             return False
         if all(
-            is_okf_reserved_file(Path(p).as_posix())
-            or not is_bundle_member_path(Path(p).as_posix())
+            self._is_reserved(p) or not is_bundle_member_path(Path(p).as_posix())
             for p in trigger_paths
         ):
             return False
