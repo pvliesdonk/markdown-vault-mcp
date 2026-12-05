@@ -12,6 +12,7 @@ The matcher table is ported from PR #2210 by salmonumbrella.
 from __future__ import annotations
 
 import logging
+import os
 from typing import TYPE_CHECKING
 
 import pytest
@@ -257,6 +258,47 @@ class TestDesignationFollowsTheResolvedFolder:
             assert maintainer.is_designated("escape") is False
             assert maintainer.is_designated("guides") is True
         finally:
+            vault.close()
+
+
+class TestIncompleteWalkKeepsTheListing:
+    """A folder the store could not read in full is never regenerated (#1442).
+
+    Storage north star: "An unreadable or unmounted store is unavailable,
+    never empty."
+    """
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any folder")
+    def test_an_unreadable_folder_drops_no_entry(
+        self, root: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        vault = _vault(root, ".")
+        locked = root / "guides"
+        try:
+            vault.writer.write("root-note.md", "# Root note\n")
+            vault.writer.write("guides/note.md", "# Note\n")
+            vault.writer.okf_generate_index()
+            wait_for_writer_drain(vault)
+            before = _text(root, "index.md")
+            assert "/guides/index.md" in before
+            locked.chmod(0)
+            caplog.set_level(logging.INFO, logger="markdown_vault_mcp._okf_convention")
+            vault.writer.write("second.md", "# Second\n")
+            wait_for_writer_drain(vault)
+            assert _text(root, "index.md") == before
+            skipped = [
+                r
+                for r in caplog.records
+                if r.msg == "okf_convention_skipped path=%s reason=store_unavailable"
+            ]
+            assert [r.args for r in skipped] == [("index.md",)]
+            assert skipped[0].levelno == logging.WARNING
+            assert skipped[0].exc_info is None
+            assert not any(
+                r.msg.startswith("okf_convention_index_failed") for r in caplog.records
+            )
+        finally:
+            locked.chmod(0o755)
             vault.close()
 
 

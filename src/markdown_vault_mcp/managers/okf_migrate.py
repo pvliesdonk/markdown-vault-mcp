@@ -9,8 +9,8 @@ dirtying, and the git-commit callback all come for free):
   bundle-root-absolute markdown links, reusing the *already-resolved*
   outlink targets so the link graph is preserved edge-for-edge.
 - :meth:`generate_index` (re)writes a reserved ``index.md`` progressive-
-  disclosure listing from the table of contents, preserving any existing
-  frontmatter (notably the root ``okf_version`` declaration).
+  disclosure listing from the notes the content store serves, preserving any
+  existing frontmatter (notably the root ``okf_version`` declaration).
 - :meth:`seed_log` seeds a reserved ``log.md`` change history from git.
 
 Both generators write through the vault's
@@ -38,7 +38,11 @@ import logging
 from typing import TYPE_CHECKING
 
 from markdown_vault_mcp._okf_write import okf_write_suppressed
-from markdown_vault_mcp.exceptions import DocumentUnreadableError, InvalidRequestError
+from markdown_vault_mcp.exceptions import (
+    DocumentUnreadableError,
+    InvalidRequestError,
+    VaultUnavailableError,
+)
 from markdown_vault_mcp.okf import (
     OKF_LOG_TITLE,
     OKF_ROOT_INDEX_TITLE,
@@ -62,6 +66,7 @@ if TYPE_CHECKING:
     from markdown_vault_mcp.managers.git_query import GitQueryManager
     from markdown_vault_mcp.managers.link import LinkManager
     from markdown_vault_mcp.managers.search import SearchManager
+    from markdown_vault_mcp.types import ListedNote
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +91,8 @@ class OkfMigrationManager:
                 writes (the shared write path); supplies the read-only gate
                 and git-commit callback.
             link_mgr: Resolved outlinks for the link converter.
-            search_mgr: Note listing and per-note metadata (descriptions).
+            search_mgr: The served notes a listing is built from, with their
+                metadata, and the index's notes for the link converter.
             git_query_mgr: Vault-wide history for the log seeder.
             require_built: Index-readiness gate; the link/TOC-dependent
                 transforms call it first.
@@ -172,7 +178,15 @@ class OkfMigrationManager:
     def generate_index(
         self, *, folder: str = "", designated: Callable[[str], bool] | None = None
     ) -> OkfIndexResult:
-        """Generate a reserved ``index.md`` listing for *folder* from the TOC.
+        """Generate a reserved ``index.md`` listing for *folder*.
+
+        The listing is built from the notes the content store serves, one
+        walk of *folder*'s subtree, not from what the index admits (#1442):
+        the exclude patterns narrow nothing here, a note the index holds no
+        row for is listed with the title and description its own frontmatter
+        gives, including a note missing a required field, which the index
+        does not admit. A subtree the walk could not read in full is not
+        regenerated at all.
 
         Progressive disclosure (OKF spec): the listing carries only the
         folder's *immediate* notes plus a pointer to each immediate
@@ -214,6 +228,9 @@ class OkfMigrationManager:
                 subfolder in that state gets no index and no pointer.
             DocumentUnreadableError: If the folder's ``index.md`` exists but
                 cannot be read; it is left untouched (#1608).
+            VaultUnavailableError: If the store could not read all of
+                *folder*'s subtree; nothing is written (storage north star:
+                "unavailable, never empty").
             IndexUnavailableError: If the index is not built.
             TimeoutError: If the queued index refresh exceeds its wait budget.
         """
@@ -223,29 +240,37 @@ class OkfMigrationManager:
         folder = normalize_folder(folder) or ""
         self._doc_mgr.refuse_folder_in_submodule(folder, "folder")
         self._refuse_case_collision(f"{folder}/index.md" if folder else "index.md")
-        prefix = f"{folder}/" if folder else ""
-        note_entries: list[tuple[str, str, str | None]] = []
-        subfolders: set[str] = set()
-        for note in self._search_mgr.list_indexed(folder=folder or None):
-            rel = note.path[len(prefix) :]
-            if not is_bundle_member_path(rel):
-                # OKF 0.3 §3.2 rule 4: a dot path is not part of the bundle,
-                # so the listing neither links it nor descends into it (#2451).
-                continue
-            if "/" in rel:
-                # A deeper note: record its immediate subfolder, don't list it.
-                subfolders.add(rel.split("/", 1)[0])
-                continue
-            if is_okf_reserved_file(rel):
-                continue
-            raw_desc = note.frontmatter.get("description")
-            description = (
-                raw_desc.strip()
-                if isinstance(raw_desc, str) and raw_desc.strip()
-                else None
+        # One walk for the whole subtree, before anything is written: every
+        # subfolder index made below is listed from it (#1442).
+        notes = self._search_mgr.list_served_notes(folder=folder)
+        if notes is None:
+            where = f"folder {folder!r}" if folder else "the vault root"
+            raise VaultUnavailableError(
+                f"Part of {where} could not be read, so its index.md was left as "
+                "it is. The request was fine; retry later, and tell the user if "
+                "it keeps failing."
             )
-            note_entries.append((note.title, f"/{note.path}", description))
+        return self._generate(folder, notes, designated)
 
+    def _generate(
+        self,
+        folder: str,
+        notes: list[ListedNote],
+        designated: Callable[[str], bool] | None,
+    ) -> OkfIndexResult:
+        """Write *folder*'s listing from *notes*, its subtree's served notes.
+
+        Args:
+            folder: The normalized folder (``""`` for the bundle root).
+            notes: The notes the store serves under *folder*, in path order.
+            designated: As :meth:`generate_index` takes it.
+
+        Returns:
+            The result for *folder*, its created subfolder indexes included.
+        """
+        prefix = f"{folder}/" if folder else ""
+        in_folder = [note for note in notes if note.path.startswith(prefix)]
+        note_entries, subfolders = self._entries(prefix, in_folder)
         subfolders = {
             sub
             for sub in subfolders
@@ -271,7 +296,7 @@ class OkfMigrationManager:
                 # No index can be made there, so no pointer may lead to one.
                 entries.remove((f"{sub}/", f"/{prefix}{sub}/index.md", None))
                 continue
-            child = self.generate_index(folder=f"{prefix}{sub}", designated=designated)
+            child = self._generate(f"{prefix}{sub}", in_folder, designated)
             created += [child.path, *child.created]
 
         index_path = f"{folder}/index.md" if folder else "index.md"
@@ -295,6 +320,44 @@ class OkfMigrationManager:
             frontmatter_preserved=preserved,
             created=tuple(created),
         )
+
+    @staticmethod
+    def _entries(
+        prefix: str, notes: list[ListedNote]
+    ) -> tuple[list[tuple[str, str, str | None]], set[str]]:
+        """The listing entries for the folder at *prefix*, and its subfolders.
+
+        Only bundle members are listed or descended into (OKF 0.3 §3.2 rule
+        4, #2451), and reserved files are not listed.
+
+        Args:
+            prefix: The folder's path with a trailing ``/``, ``""`` at the root.
+            notes: The served notes under the folder.
+
+        Returns:
+            ``(title, link, description)`` per immediate note, and the names
+            of the immediate subfolders holding a note.
+        """
+        note_entries: list[tuple[str, str, str | None]] = []
+        subfolders: set[str] = set()
+        for note in notes:
+            rel = note.path[len(prefix) :]
+            if not is_bundle_member_path(rel):
+                continue
+            if "/" in rel:
+                # A deeper note: record its immediate subfolder, don't list it.
+                subfolders.add(rel.split("/", 1)[0])
+                continue
+            if is_okf_reserved_file(rel):
+                continue
+            raw_desc = note.frontmatter.get("description")
+            description = (
+                raw_desc.strip()
+                if isinstance(raw_desc, str) and raw_desc.strip()
+                else None
+            )
+            note_entries.append((note.title, f"/{note.path}", description))
+        return note_entries, subfolders
 
     def _case_collision(self, path: str) -> str | None:
         """The existing path that *path* would differ from only by case."""

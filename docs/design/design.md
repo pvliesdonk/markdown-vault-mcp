@@ -1496,6 +1496,7 @@ Two-layer model:
 | `ConcurrentModificationError` | Refresh, then retry |
 | `DocumentUnreadableError` | The server failed |
 | `IndexUnavailableError` | The server failed |
+| `VaultUnavailableError` | The server failed |
 | `StoreCorruptError`, `StoreIncompatibleError` | The server failed |
 
 For `read_attachment()`, `read_attachment_bytes()` and `attachment_size()`, an attachment whose `stat` or
@@ -1517,7 +1518,10 @@ The table is applied in one place. Every tool is `@mcp.tool` over
 boundary itself. `library_outcomes` raises each "change the request" and
 "refresh, then retry" signal as a `ToolError` at INFO, and an
 `IndexUnavailableError` whose reason heals itself (`busy`, `timeout`) as a
-"retry shortly" `ToolError` at WARNING. Everything else reaches the boundary,
+"retry shortly" `ToolError` at WARNING, as it does a `VaultUnavailableError`
+(an empty vault folder while the index holds notes, #1791, or a folder the
+store could not read in full under a generated listing, #1442), whose
+message tells the model to retry later or tell the user. Everything else reaches the boundary,
 which logs it once as `tool_failed` at ERROR with the traceback and tells the
 model the request was fine. A tool that refuses on its own raises a library
 signal (`read`'s missing note is `DocumentNotFoundError`) or an INFO
@@ -2637,8 +2641,8 @@ direction.
   `FileContentEnumerator`, built on its `PathPolicy`, so a file the server
   does not serve, a link into a closed folder, a conventions file and the
   templates folder are not audited. The
-  generated listings enumerate through the index, which already leaves such
-  files out; `list_documents` enumerates the same content listing, and the
+  generated listings and `list_documents` enumerate the same content
+  listing, and the
   export takes the notes of it the index holds (#1442). A link to such a
   file is a broken link. A dot
   path the operator serves is still no bundle member (OKF 0.3 §3.2 rule 4,
@@ -2647,9 +2651,8 @@ direction.
   rules applied to what the server sees." Its table puts "Does this file
   exist in the selected scope? | Inventory and access-policy question" below
   OKF, and "Local exclusion is not OKF" keeps `INDEX_EXCLUDE` out of it. This needs no `INDEX_SEMANTICS_VERSION`
-  bump either: the audit and `list_documents` walk the disk on each call and
-  store no row, and the generated listings read the index the bullet above
-  narrows.
+  bump either: the audit, `list_documents` and the generated listings walk
+  the disk on each call and store no row.
 
 Folder arguments that only filter a listing or search (`list_documents`,
 `search`, `get_recent`, `get_similar`, `get_broken_links`) are compared
@@ -5181,7 +5184,9 @@ live under `stores/`.
     cannot read it as UTF-8 text within the bound), or `not_indexed`
     (readable, but the index holds no row for it, as for a note written
     since the last scan or one the index skipped for another reason). Such a
-    note is titled by its file stem, carries `content_chars` 0, takes
+    note is titled as the index would title it (`TITLE_FIELD`, then `title`,
+    then the first H1 the bounded read holds, then the file stem), or by its
+    stem when `malformed` or `unreadable`, carries `content_chars` 0, takes
     `modified_at` from the store and, when `not_indexed`, the frontmatter of
     the bounded read. An indexed note is `searchable`.
   - A walk that was not `complete` leaves the notes the index holds and the
@@ -5197,13 +5202,50 @@ live under `stores/`.
   - Attachments come from the same listing, so the templates folder's
     attachments are not listed either. Notes come first, then attachments,
     each in path order. The contract has no paging, as before.
-  - The server's own upkeep keeps the index's population:
-    `okf_convert_links` and `okf_generate_index` read
-    `SearchManager.list_indexed`, and the export takes only the listed notes
-    whose state comes from an index row (`searchable`, `unavailable`).
+  - `okf_convert_links` keeps the index's population
+    (`SearchManager.list_indexed`), and the export takes only the listed notes
+    whose state comes from an index row (`searchable`, `unavailable`). The
+    generated listings read the content listing (next bullet).
   Only notes the index holds no live row for are read (their head); indexed
   notes cost only the walk, and `folder=` walks only that folder (`""`, the
   top level, keeps the whole walk).
+- **Generated listings from the inventory (#1442)**: `okf_generate_index`
+  and the listing upkeep (`OKF_MAINTAIN_INDEX` with `OKF_GENERATED_INDEXES`)
+  build a folder's `index.md` from `SearchManager.list_served_notes`, one
+  walk of the folder's subtree through the content store, not from the
+  keyword index. The OKF north star: generated listings "follow OKF's own
+  rules only: the bundle root, the dot prefix (§3.2 rule 4), and the concept
+  rule", and "Local exclusion is not OKF". So:
+  - `INDEX_EXCLUDE` narrows nothing: an excluded note is listed, and an
+    excluded folder gets a pointer and, where designated or on an explicit
+    call, a generated `index.md` of its own.
+  - Every served non-reserved note of the folder is listed, concept or
+    untyped, `malformed` and `unreadable` ones included (titled by their
+    stem, without a description), as the listing always linked every note
+    in the folder. Attachments are not listed, as before.
+  - A note missing a `REQUIRED_FIELDS` key is listed like any member: the
+    setting decides index admission only (account holder, #1610, 30
+    November 2026: "Let's discard this as a use case"), and `list_documents`
+    lists such a note as `not_admitted`.
+  - Metadata (the conventions files, the templates folder) and dot paths are
+    never listed or descended into: the store does not list the first, and
+    `is_bundle_member_path` drops the second.
+  - The index supplies a note's title and description where it holds a live
+    row; any other note takes them from the store's bounded read, titled as
+    the index would title it, so a listing does not change when a note is
+    indexed.
+  - A walk that is not `complete` regenerates nothing in that subtree:
+    `okf_generate_index` raises `VaultUnavailableError` before its first
+    write (a WARNING tool outcome: the request was fine, retry later), and
+    the upkeep logs `okf_convention_skipped reason=store_unavailable` at
+    WARNING and leaves the listing as it is (storage north star: "An
+    unreadable or unmounted store is unavailable, never empty"). Completeness
+    is one flag per walk, so an unreadable folder anywhere in a subtree holds
+    back every listing above it until it can be read again. An empty vault
+    folder reads as an incomplete walk too (#1791); with an empty index as
+    well it is a new vault, and gets an empty listing.
+  The call still drains queued writes and needs a built index, for the
+  metadata. No `INDEX_SEMANTICS_VERSION` bump: no stored row changes.
 
 Why: #1497, #1504 and #1474 each need the same answers about opening,
 failing, owning and identifying a store, and #1508 showed the embedding

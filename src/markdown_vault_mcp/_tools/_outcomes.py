@@ -86,8 +86,9 @@ def outcome_error(exc: Exception) -> ToolError | None:
     if isinstance(exc, _CHANGE_THE_REQUEST):
         return ToolError(str(exc), log_level=logging.INFO)
     if isinstance(exc, VaultUnavailableError):
-        # The volume may come back by itself; the message tells the model to
-        # tell the user (#1791).
+        # The volume, or an unreadable folder, may come back by itself; the
+        # message tells the model to retry later or tell the user (#1791,
+        # #1442).
         return ToolError(str(exc), log_level=logging.WARNING)
     if isinstance(exc, EmbeddingsNotPublishedError):
         return ToolError(

@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING
 
 from markdown_vault_mcp._commit_scope import auxiliary_commit_writes
 from markdown_vault_mcp._okf_write import current_okf_intent, okf_write_suppressed
-from markdown_vault_mcp.exceptions import InvalidRequestError
+from markdown_vault_mcp.exceptions import InvalidRequestError, VaultUnavailableError
 from markdown_vault_mcp.okf import (
     OKF_LOG_TITLE,
     ReservedFrontmatterPolicy,
@@ -572,7 +572,9 @@ class ConventionMaintainer:
         """Regenerate the folder's ``index.md`` from the (drained) listing.
 
         Skipped, with an INFO line, when the folder holds a name differing
-        from ``index.md`` only by case (OKF 0.3 §6, #2454).
+        from ``index.md`` only by case (OKF 0.3 §6, #2454), and with a
+        WARNING line when the store could not read the folder's subtree in
+        full (#1442).
         """
         index_path = f"{folder}/index.md" if folder else "index.md"
         if self._skips_case_collision(index_path):
@@ -582,6 +584,12 @@ class ConventionMaintainer:
                 self._sync_index()
             self._okf_migrate.generate_index(
                 folder=folder, designated=self.is_designated
+            )
+        except VaultUnavailableError:
+            # Part of the subtree could not be read: the listing stays as it
+            # is rather than lose what the walk missed (#1442).
+            logger.warning(
+                "okf_convention_skipped path=%s reason=store_unavailable", index_path
             )
         except Exception:
             logger.warning(

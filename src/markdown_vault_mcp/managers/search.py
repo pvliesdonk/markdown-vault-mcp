@@ -15,7 +15,7 @@ import json
 import logging
 import mimetypes
 import sqlite3
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 from markdown_vault_mcp._path_search import search_paths
@@ -71,7 +71,7 @@ from markdown_vault_mcp.okf import (
     okf_downweight_factor,
     parse_stale_filter,
 )
-from markdown_vault_mcp.scanner import parse_frontmatter
+from markdown_vault_mcp.scanner import _resolve_title, parse_frontmatter
 from markdown_vault_mcp.types import (
     DEFAULT_SEARCH_MODES,
     AttachmentInfo,
@@ -97,7 +97,6 @@ from markdown_vault_mcp.utils import (
 if TYPE_CHECKING:
     import builtins
     from collections.abc import Callable, Mapping, Sequence
-    from pathlib import Path
 
     from markdown_vault_mcp.interfaces import (
         ContentEnumerator,
@@ -251,6 +250,7 @@ class SearchManager:
         vector_slot: VectorStoreSlot | None = None,
         content: ContentEnumerator | None = None,
         required_frontmatter: Sequence[str] | None = None,
+        title_field: str = "title",
     ) -> None:
         self._fts = fts
         self._source_dir = source_dir
@@ -299,6 +299,7 @@ class SearchManager:
             )
         self._content = content
         self._required_frontmatter = tuple(required_frontmatter or ())
+        self._title_field = title_field
 
     # ------------------------------------------------------------------
     # Vector index property (shared with IndexManager's EmbeddingsManager)
@@ -1589,6 +1590,39 @@ class SearchManager:
             fts_row_to_note_info(row) for row in self._fts.list_notes(folder=folder)
         ]
 
+    def list_served_notes(
+        self, *, folder: str | None = None
+    ) -> builtins.list[ListedNote] | None:
+        """List the notes the content store serves under *folder*, from one walk.
+
+        The population generated navigation is built from (#1442): what the
+        store serves, not what search admits, so the exclude patterns narrow
+        nothing here, and a note missing a required field is listed, as
+        :meth:`list` lists it. The index supplies a note's metadata where
+        it holds a live row; any other note is read as :meth:`list` reads it.
+
+        Args:
+            folder: A folder already folded through :func:`normalize_folder`;
+                ``None`` or ``""`` for the whole vault. The listing covers the
+                folder's whole subtree.
+
+        Returns:
+            The notes in path order, or ``None`` when the store's walk was
+            incomplete: part of the subtree is unavailable, never empty. A
+            vault whose walk found nothing while the index holds nothing
+            either is empty, and gives an empty list.
+        """
+        listing = self._content.list_content(folder=folder or None)
+        if not listing.complete:
+            # An empty vault reads as an incomplete walk (#1791); with nothing
+            # listed and nothing indexed there is nothing a listing could lose.
+            if folder or listing.entries or self._fts.has_documents():
+                return None
+            return []
+        return self._listed_notes(
+            [*listing.entries], folder or None, None, complete=True
+        )
+
     def _is_listed(self, path: str, folder: str | None, pattern: str | None) -> bool:
         """Whether *path* falls in the listing's scope and is not excluded."""
         if self._is_path_excluded(path):
@@ -1651,11 +1685,13 @@ class SearchManager:
     def _unindexed_note(self, entry: ContentEntry, scope: InventoryScope) -> ListedNote:
         """A listed note the index holds no row for.
 
-        Its frontmatter comes from the store's bounded read, as the inventory
-        reads it. A note whose frontmatter lacks a required field is
-        ``not_admitted``: an ordinary member the index does not admit
-        (account holder, #1610, 30 November 2026), judged from the note as it
-        is now, whether the index recorded the skip or has not read it yet.
+        Its frontmatter, and its title as the index would resolve it, come
+        from the store's bounded read, as the inventory reads it; a note whose
+        frontmatter could not be read is titled by its file stem. A note whose
+        frontmatter lacks a required field is ``not_admitted``: an ordinary
+        member the index does not admit (account holder, #1610, 30 November
+        2026), judged from the note as it is now, whether the index recorded
+        the skip or has not read it yet.
         """
         head = self._content.read_head(entry.path, HEAD_READ_CHARS + 1)
         classified = classify_entry(entry, head, scope)
@@ -1664,18 +1700,27 @@ class SearchManager:
             if classified.frontmatter == "ok"
             else cast("NoteState", classified.frontmatter)
         )
-        frontmatter = (
-            dict(parse_frontmatter(head[:HEAD_READ_CHARS]).metadata)
+        post = (
+            parse_frontmatter(head[:HEAD_READ_CHARS])
             if head is not None and state == "not_indexed"
-            else {}
+            else None
         )
+        frontmatter = dict(post.metadata) if post is not None else {}
         if state == "not_indexed" and any(
             field not in frontmatter for field in self._required_frontmatter
         ):
             state = "not_admitted"
         return ListedNote(
             path=entry.path,
-            title=PurePosixPath(entry.path).stem,
+            # Titled as the index would title it, from what the bounded read
+            # holds, so a note keeps its title once it is indexed.
+            title=(
+                _resolve_title(
+                    frontmatter, post.content, Path(entry.path), self._title_field
+                )
+                if post is not None
+                else PurePosixPath(entry.path).stem
+            ),
             folder=_parent_folder(entry.path),
             frontmatter=frontmatter,
             modified_at=entry.modified_at or 0.0,
