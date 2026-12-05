@@ -80,13 +80,13 @@ docker run --rm -p 8000:8000 --env-file .env ghcr.io/pvliesdonk/markdown-vault-m
 A `compose.yml` ships at the repository root and runs as-is: copy `.env.example` to `.env`, then `docker compose up -d`. [Deploy](docs/deploy/index.md) covers authentication, OIDC, a reverse proxy and system packages (`.deb`/`.rpm` on the releases page). The server answers `/health` and `/health/ready` outside the MCP mount, and its `get_server_info` tool reports the running version.
 
 <!-- DOMAIN-README-EXTRAS-START -->
-The plain package covers keyword search, the write tools and git. Search by meaning, the file watcher, the `summarize` tool and keeping embeddings in PostgreSQL need extras; `[all]` installs every one:
+The plain package covers keyword search, the write tools and git. Search by meaning, the file watcher, the `summarize` tool and keeping embeddings in PostgreSQL need extras; `[all]` installs them:
 
 ```bash
 uv tool install "markdown-vault-mcp[all]"
 ```
 
-The Docker image, the `.mcpb` bundle and the Claude Code plugin already include them. [Installation](docs/get-started/installation.md#notes-for-this-server) lists each extra.
+The Docker image, the `.mcpb` bundle, the Claude Code plugin and the `.deb`/`.rpm` packages install `[all]`. On Python 3.15, `[all]` skips FastEmbed; [the installation note](docs/get-started/installation.md#python-315-and-fastembed) explains how to include it.
 
 For VS Code or Goose Desktop, use the
 [remote vault connection examples](docs/get-started/http-client.md#vs-code-connect-to-this-vault)

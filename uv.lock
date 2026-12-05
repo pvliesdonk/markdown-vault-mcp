@@ -1809,7 +1809,7 @@ dependencies = [
 
 [package.optional-dependencies]
 all = [
-    { name = "fastembed" },
+    { name = "fastembed", marker = "python_full_version < '3.15'" },
     { name = "fastmcp" },
     { name = "httpx" },
     { name = "numpy" },
@@ -1859,6 +1859,7 @@ dev = [
     { name = "jsonschema" },
     { name = "mypy" },
     { name = "opentelemetry-sdk" },
+    { name = "packaging" },
     { name = "pip-audit" },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -1882,7 +1883,7 @@ docs = ">=3.11.5"
 [package.metadata]
 requires-dist = [
     { name = "debugpy", marker = "extra == 'debug'", specifier = ">=1.8" },
-    { name = "fastembed", marker = "extra == 'all'", specifier = ">=0.3" },
+    { name = "fastembed", marker = "python_full_version < '3.15' and extra == 'all'", specifier = ">=0.3" },
     { name = "fastembed", marker = "extra == 'embeddings'", specifier = ">=0.3" },
     { name = "fastmcp", marker = "extra == 'all'", specifier = ">=4,<5" },
     { name = "fastmcp", marker = "extra == 'mcp'", specifier = ">=4,<5" },
@@ -1923,6 +1924,7 @@ dev = [
     { name = "jsonschema", specifier = ">=4.18" },
     { name = "mypy", specifier = ">=1.11" },
     { name = "opentelemetry-sdk" },
+    { name = "packaging" },
     { name = "pip-audit", specifier = ">=2.7" },
     { name = "pre-commit", specifier = ">=3" },
     { name = "pytest", specifier = ">=8" },

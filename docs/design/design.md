@@ -7381,7 +7381,7 @@ dependencies = [
 mcp = ["fastmcp>=4,<5"]
 embeddings-api = ["httpx>=0.25", "numpy"]
 embeddings = ["fastembed>=0.3", "numpy"]
-all = ["fastmcp>=4,<5", "httpx>=0.25", "fastembed>=0.3", "numpy"]
+all = ["fastmcp>=4,<5", "httpx>=0.25", "fastembed>=0.3; python_version < '3.15'", "numpy"]
 dev = ["pytest>=7.0", "pytest-cov>=4.0", "ruff>=0.1", "mypy>=1.0"]
 
 [tool.uv]
@@ -7398,6 +7398,8 @@ markdown-vault-mcp = "markdown_vault_mcp.cli:main"
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 ```
+
+The `all` extra omits FastEmbed on Python 3.15 and later so the other extras can install while onnxruntime lacks a compatible wheel; see the [packaging boundary reference](reference/python-packaging-boundaries.md#extras).
 
 Note: `pyyaml` is not listed as a direct dependency; it is a transitive
 dependency of `python-frontmatter`.
