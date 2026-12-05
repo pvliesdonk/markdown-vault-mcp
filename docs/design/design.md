@@ -1486,7 +1486,7 @@ Two-layer model:
 
 | Library signal | Outcome |
 |-|-|
-| `InvalidRequestError`, and its subclasses `DocumentNotFoundError`, `EmbeddingsNotConfiguredError`, `NoteTooLargeError`, `SubmodulePathError` and `SummarizeTimeoutError` | Change the request |
+| `InvalidRequestError`, and its subclasses `DocumentNotFoundError`, `EmbeddingsNotConfiguredError`, `NoteTooLargeError`, `SeparateHistoryError`, `SubmodulePathError` and `SummarizeTimeoutError` | Change the request |
 | `EditConflictError` | Change the request |
 | `DocumentExistsError` | Change the request |
 | `ReadOnlyError` | Change the request |
@@ -1542,6 +1542,7 @@ operator learns why the note was left out.
 | `InvalidRequestError` | The path helpers; `read()`, `get_toc()`, `edit()`, `append()`, `write()` and `move_folder()` arguments; search's `chunks_per_file`; the OKF `stale` filter; `get_diff()`'s ref; revision reads; attachment paths (a `.md` path, an extension off the allowlist); `summarize()` arguments, and paths that hold no note that exists within the read limit | The caller's request cannot be served as sent: an argument out of range or missing, a path outside the vault or of the wrong type, a heading that does not exist. A `ValueError` subclass, so `except ValueError` still catches it (#1608) |
 | `DocumentNotFoundError` | `edit()`, `append()`, `delete()`, `rename()`, `move_folder()`, attachment `delete()`/`rename()`/`read_attachment()`/`read_attachment_bytes()`/`attachment_size()`, section `read()`, `get_toc()`, the graph and context lookups | The document or folder is not on disk or, for lookups that read the index, not in the index. A subclass of `InvalidRequestError` |
 | `SubmodulePathError` | `write()`, `append()`, `edit()`, `delete()`, `rename()`, `move_folder()`, `write_attachment()`, `okf_convert_links()`, `okf_generate_index()`, `okf_seed_log()` | The path lies in a git submodule or plain nested repository, or the folder holds one, so git would never commit the change (#1564, #1949). A subclass of `InvalidRequestError` |
+| `SeparateHistoryError` | `get_history()`, `get_diff()`, revision `read()` | The requested path belongs to a separate nested repository whose history this server does not follow yet. Names the nested repository root and points the caller to inspect it directly. A subclass of `InvalidRequestError` |
 | `ReadOnlyError` | `write()`, `edit()`, `delete()`, `rename()`; `build_embeddings(force=True)` | `read_only=True`; for a forced rebuild, a vault built with `owns_index_files=False`, which never creates or replaces the embedding store's files (#1778) |
 | `EditConflictError` | `edit()` | `old_text` not found or appears more than once. Includes optional diagnostic fields: `closest_match_line`, `first_diff_char`, `expected_snippet`, `found_snippet` |
 | `DocumentExistsError` | `rename()` | `new_path` already exists |
@@ -7503,14 +7504,15 @@ read-only behaviour is epic #1561 and writes are epic #1562.
 
 History, diff and revision-read queries through `GitWriteStrategy` check the
 requested path with `SubmoduleGuard.submodule_of(holding=False)` (#1566). A
-path in a submodule or plain nested repository raises `InvalidRequestError`
-naming the separate repository; it does not imply the note has no history.
+path in a submodule or plain nested repository raises `SeparateHistoryError`
+naming the separate repository root; it does not imply the note has no history.
 This covers indexed gitlinks even when their working tree is empty. The MCP
 library-outcome boundary reports it at INFO. Whole-vault and containing-folder
 queries, including a registered submodule directory entry itself, still
 describe superproject history; a plain nested repository directory entry
 raises the same separate-history error as a path inside it. A vault rooted in
-a submodule uses that repository normally. No recursive history access is added.
+a submodule uses that repository normally. Nested history is not followed yet;
+follow-up work is tracked in [#2513](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2513).
 
 Three git modes:
 

@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     )
 
 from markdown_vault_mcp._commit_scope import current_folder_move
-from markdown_vault_mcp.exceptions import InvalidRequestError
+from markdown_vault_mcp.exceptions import SeparateHistoryError
 from markdown_vault_mcp.git import conflict, query
 from markdown_vault_mcp.git._run import (
     cleanup_git_env,
@@ -1943,12 +1943,7 @@ class GitWriteStrategy:
         relative_path = path.resolve().relative_to(repo_path.resolve()).as_posix()
         if directory_history and relative_path == repository and guard.is_gitlink(path):
             return  # The directory entry itself has superproject gitlink history.
-        raise InvalidRequestError(
-            f"path {relative_path!r} belongs to the git submodule or nested "
-            f"repository {repository!r}; its history is separate from this "
-            "vault repository. Ask the user to inspect that repository, or "
-            "pass a path outside it to get_history or get_diff."
-        )
+        raise SeparateHistoryError.for_repository(relative_path, repository)
 
     def get_file_history(
         self,

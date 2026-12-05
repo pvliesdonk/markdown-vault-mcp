@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import InvalidRequestError
+from markdown_vault_mcp.exceptions import SeparateHistoryError
 from markdown_vault_mcp.git.strategy import GitWriteStrategy
 from markdown_vault_mcp.managers.git_query import GitQueryManager
 from tests.fixtures.git import make_nested_repository, make_superproject
@@ -47,7 +47,7 @@ def test_nested_history_names_boundary(
         )
     manager = GitQueryManager(GitWriteStrategy(), source)
     with pytest.raises(
-        InvalidRequestError, match=r"path 'sub/note\.md'.*repository 'sub'"
+        SeparateHistoryError, match=r"path 'sub/note\.md'.*rooted at 'sub'"
     ):
         if operation == "history":
             manager.get_history("sub/note.md")
@@ -124,5 +124,5 @@ def test_plain_nested_repository_root_history_names_boundary(tmp_path: Path) -> 
     """A plain nested repository root has separate history from its holder."""
     source = make_nested_repository(tmp_path)
     manager = GitQueryManager(GitWriteStrategy(), source)
-    with pytest.raises(InvalidRequestError, match=r"path 'sub'.*repository 'sub'"):
+    with pytest.raises(SeparateHistoryError, match=r"path 'sub'.*rooted at 'sub'"):
         manager.get_history("sub")
