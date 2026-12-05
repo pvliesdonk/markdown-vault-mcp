@@ -993,8 +993,23 @@ wheels = [
 ]
 
 [package.optional-dependencies]
+events = [
+    { name = "fastmcp-events" },
+]
 tasks = [
     { name = "fastmcp-tasks" },
+]
+
+[[package]]
+name = "fastmcp-events"
+version = "4.2.6"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "fastmcp-slim", extra = ["mcp"] },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/31/f8/7829d7075cc09934fb4832af974008d2dfb8dd4aacff9f989a1c00302e60/fastmcp_events-4.2.6.tar.gz", hash = "sha256:e322a2ee3c8452ffb8f898167405090e8b13151d36d695cb7b9407822e909013", size = 25660, upload-time = "2026-11-25T02:55:00.93Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/83/f5/84ce489648afdabf19f49a370b972ffa02da1acd956d8d35ea9d24e98de7/fastmcp_events-4.2.6-py3-none-any.whl", hash = "sha256:db140fd52818c40484e6e6cc31261eca7262fe0356bb8963f76690065addd159", size = 31483, upload-time = "2026-11-25T02:55:00.248Z" },
 ]
 
 [[package]]
@@ -1023,6 +1038,13 @@ client = [
     { name = "mcp" },
     { name = "opentelemetry-api" },
     { name = "py-key-value-aio", extra = ["filetree", "memory"] },
+    { name = "starlette" },
+]
+mcp = [
+    { name = "exceptiongroup" },
+    { name = "httpx2" },
+    { name = "mcp" },
+    { name = "opentelemetry-api" },
     { name = "starlette" },
 ]
 server = [
@@ -1796,7 +1818,7 @@ name = "markdown-vault-mcp"
 version = "7.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "fastmcp", extra = ["tasks"] },
+    { name = "fastmcp", extra = ["events", "tasks"] },
     { name = "httpx" },
     { name = "httpx2" },
     { name = "markdown-it-py" },
@@ -1886,7 +1908,7 @@ requires-dist = [
     { name = "fastembed", marker = "extra == 'embeddings'", specifier = ">=0.3" },
     { name = "fastmcp", marker = "extra == 'all'", specifier = ">=4,<5" },
     { name = "fastmcp", marker = "extra == 'mcp'", specifier = ">=4,<5" },
-    { name = "fastmcp", extras = ["tasks"], specifier = ">=4.2.6" },
+    { name = "fastmcp", extras = ["events", "tasks"], specifier = ">=4.2.6" },
     { name = "httpx", specifier = ">=0.25" },
     { name = "httpx", marker = "extra == 'all'", specifier = ">=0.25" },
     { name = "httpx", marker = "extra == 'embeddings-api'", specifier = ">=0.25" },

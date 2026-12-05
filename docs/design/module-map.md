@@ -23,7 +23,7 @@ src/markdown_vault_mcp/
     links.py           -- link target computation and replacement; decode_link_target/decode_markdown_destination read a destination, build_plain_destination/encode_uri_path/encode_plain_destination/escape_link_text write one (#1494, #1513, #2417); find_bracket_span/iter_bracket_links/iter_inline_links live here, not in scanner.py, so the index and the rewrite agree on which links exist and where each destination starts (#1521, #1526); iter_bracket_links holds CommonMark's delimiter stack for both link families, each passing only its own test for what must follow a closed span (#1528) — the reference family's is a closure over the definition table, because its ladder resolves against it (#1531); inline_link_follows is that ladder's rung zero, asking whether an inline link *closed* on a span rather than whether it yielded a target, since §6.3 gives the inline form precedence and the shortcut rung resolves on text alone
     serialization.py   -- toc_payload: TocEntry/SubtreeToc → JSON-able dicts
     content_kind.py    -- is_note/has_md_suffix/artifact_suffix/is_allowed_artifact(_suffix): single owner of the note-vs-artifact boundary + the registry of the three '.md' axes (#1235); names_attachment/canonical_attachment_extensions: whether a link *target* names an attachment, and the allowlist's provenance rendering (#1333)
-    fs.py              -- filesystem traversal helpers: symlink-aware iteration, directory pruning (#508, #835)
+    fs.py              -- filesystem traversal helpers: symlink-aware iteration, directory pruning, stored_path spelling recovery (#508, #835, #2590)
     fts.py             -- fts_row_to_note_info: FTS row → NoteInfo conversion shared across managers
   managers/
     citations.py       -- reverse citation attribution and scoped diagnostics (#1446)
@@ -172,7 +172,7 @@ src/markdown_vault_mcp/
   _server_apps.py      -- template-owned MCP Apps scaffold; its sentinels keep the template's text and call into _vault_apps / _vault_app_tools (#905)
   _vault_apps.py       -- domain helpers backing _server_apps sentinels: the app-shell AppConfig (Claude sandbox domain + CDN CSP) + GraphView→SPA wire serializer (#905)
   _vault_app_tools.py  -- the vault's MCP Apps tools (browse_vault, show_context, the SPA's app-only tools), registered from DOMAIN-APP-TOOLS
-  _server_wiring.py    -- wire_domain(): the vault's make_server wiring (middleware, prompts, transfer, jobs, visibility), called from server.py's DOMAIN-WIRING
+  _server_wiring.py    -- wire_domain(): the vault's make_server wiring (middleware, prompts, transfer, jobs, note events, visibility), called from server.py's DOMAIN-WIRING
   _server_deps.py      -- server_lifespan + LifespanState: Service lifecycle and vault DI for request handlers
   tools.py             -- register_tools: the template's seeded registrar, delegating to the per-facet groups (#578)
   _tools/
@@ -197,6 +197,7 @@ src/markdown_vault_mcp/
   _transfer_links.py   -- register_transfer_routes / build_transfer_links / TransferLinks / add_transfer_workflow: the /transfer route mount, the create_*_link tools and the transfer workflow snippet (#2318)
   _transfer_sink.py    -- VaultTransferSink: domain sink + validator hooks for the transfer routes in _transfer_routes / _transfer_links (#979)
   _file_watcher.py     -- watchdog external-change watcher with debounce; used when git pull is off and no webhook can deliver on this transport (#558, #1263)
+  _events.py           -- NoteSaved / NoteDeleted / NoteRenamed / register_note_events / tool interceptor: the vault.note.saved, vault.note.deleted and vault.note.renamed MCP events (SEP-3415, fastmcp-events) on Streamable HTTP, with the strict directory filter (#2589, #2590)
   _webhooks.py         -- GitHub + GitLab push-webhook routes and their mounting: per-host verify → force_pull + reindex (#530, #1178)
   _health.py           -- register_health_routes / HealthCheck: unauthenticated /health liveness and /health/ready readiness (KV write probe + domain checks, HEALTH_DETAIL) (#2334)
   _http_path.py        -- normalise_http_path: HTTP mount-path normalisation for serve and the health prefix (#2334)
