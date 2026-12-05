@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 import frontmatter
 
+from markdown_vault_mcp._okf_log_merge import merge_log_texts
 from markdown_vault_mcp._yaml12 import YAML12_HANDLER
 from markdown_vault_mcp.git._run import run_git, run_git_capturing
 from markdown_vault_mcp.git.health import log_git_stderr
@@ -81,6 +82,8 @@ def resolve_rebase_conflicts(
     """
     root = str(git_root)
     saved: dict[str, str] = {}
+    merged: set[str] = set()
+    fallback: set[str] = set()
     max_iterations = 50  # safety limit
 
     for _ in range(max_iterations):
@@ -133,7 +136,11 @@ def resolve_rebase_conflicts(
             env={**(env or {}), "GIT_EDITOR": "true"},
         )
         if cont.returncode == 0:
-            # Rebase completed successfully.
+            # Retain provisional resolutions until the rebase has completed.
+            for path in merged - fallback:
+                saved.pop(path, None)
+                if conflicted is not None:
+                    conflicted.discard(path)
             return list(saved.items())
         # returncode != 0 means the next commit also has conflicts —
         # loop around and resolve again.
