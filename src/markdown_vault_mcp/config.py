@@ -419,7 +419,9 @@ class ProjectConfig:
         metadata={
             "help": (
                 "Relative folder where note templates live (used by the "
-                "create_from_template prompt)."
+                "create_from_template prompt). Templates are vault metadata, "
+                "not content: the folder is kept out of the OKF audit and of "
+                "`list_documents`."
             ),
             "tags": ("content",),
             "wizard": {"group": "Content"},
