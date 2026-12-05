@@ -64,7 +64,8 @@ from markdown_vault_mcp.utils.text import read_text_utf8
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from markdown_vault_mcp.types import ContentListing
+    from markdown_vault_mcp.inventory import InventoryScope
+    from markdown_vault_mcp.types import ContentEntry, ContentListing
 
 logger = logging.getLogger(__name__)
 
@@ -995,6 +996,21 @@ class OkfFinding:
 
 
 @dataclass(frozen=True)
+class OkfRetrievalPolicy:
+    """What the server's own retrieval policy does to the audited bundle (#1442).
+
+    Kept apart from conformance: the exclude settings are retrieval policy,
+    which no OKF consumer sees, so they never change a conformance count.
+
+    Attributes:
+        index_excluded: Audited notes the exclude settings keep out of the
+            index and search. They are still bundle members and audited.
+    """
+
+    index_excluded: OkfFinding = OkfFinding(count=0, examples=())
+
+
+@dataclass(frozen=True)
 class OkfAuditReport:
     """Bundle-conformance audit result (design §4; #962).
 
@@ -1065,6 +1081,13 @@ class OkfAuditReport:
         log_frontmatter: ``log.md`` files carrying a frontmatter block,
             parseable or not; §9 says ``log.md`` has none (conformance,
             §11.1 rule 2). Appended and defaulted like the fields above.
+        nested_bundle_roots: Folder ``index.md`` files carrying frontmatter,
+            read as a bundle root inside the bundle (OKF 0.3 §2): a
+            structural problem, reported and never resolved one way (#1442).
+            The same files are ``index_frontmatter`` findings; this one
+            changes no count.
+        retrieval_policy: The audited notes the server's retrieval policy
+            touches, kept apart from conformance (#1442).
     """
 
     mode: str
@@ -1087,6 +1110,8 @@ class OkfAuditReport:
     malformed_review: OkfFinding = OkfFinding(count=0, examples=())
     evidence_unavailable: OkfFinding = OkfFinding(count=0, examples=())
     log_frontmatter: OkfFinding = OkfFinding(count=0, examples=())
+    nested_bundle_roots: OkfFinding = OkfFinding(count=0, examples=())
+    retrieval_policy: OkfRetrievalPolicy = OkfRetrievalPolicy()
 
 
 class _FindingAccumulator:
@@ -1124,6 +1149,8 @@ class _AuditCounters:
         self.malformed_freshness = _FindingAccumulator(cap)
         self.malformed_review = _FindingAccumulator(cap)
         self.evidence_unavailable = _FindingAccumulator(cap)
+        self.nested_bundle_roots = _FindingAccumulator(cap)
+        self.index_excluded = _FindingAccumulator(cap)
         self.total = 0
         self.conformant = 0
         self.root_index_seen = False
@@ -1293,6 +1320,7 @@ def audit_bundle(
     detector: OkfDetector | None = None,
     example_cap: int = 20,
     content: Callable[[], ContentListing] | None = None,
+    is_index_excluded: Callable[[str], bool] | None = None,
 ) -> OkfAuditReport:
     """Audit the vault's OKF conformance from disk (design §4; #962).
 
@@ -1312,6 +1340,12 @@ def audit_bundle(
     leads, and vault metadata, the conventions files and the templates
     folder, is never content, so neither is audited.
 
+    Each audited note is also classified by the inventory
+    (:func:`~markdown_vault_mcp.inventory.classify_entry`) from the same
+    read: a bundle root inside the bundle is reported as
+    ``nested_bundle_roots``, and a note *is_index_excluded* covers is
+    counted under ``retrieval_policy``, apart from conformance.
+
     Args:
         source_dir: Root directory of the markdown vault.
         detector: Optional detection probe for reporting mode/version
@@ -1321,6 +1355,8 @@ def audit_bundle(
             :meth:`~markdown_vault_mcp.source_probe.FileContentEnumerator.list_content`
             does; ``None`` lists *source_dir* with the default served set and
             conventions filenames, and no templates folder.
+        is_index_excluded: Whether the server's exclude settings keep a path
+            out of the index and search; ``None`` excludes nothing.
 
     Returns:
         The audit report. Empty or missing vault directories yield an
@@ -1329,6 +1365,7 @@ def audit_bundle(
     Raises:
         OSError: If the vault directory cannot be statted (#1625).
     """
+    from markdown_vault_mcp.inventory import IndexFacts, InventoryScope
     from markdown_vault_mcp.source_probe import FileContentEnumerator
 
     state = (
@@ -1338,18 +1375,20 @@ def audit_bundle(
     )
     acc = _AuditCounters(example_cap)
     if not is_directory(source_dir):
-        paths: list[str] = []
+        notes: list[ContentEntry] = []
     else:
         listing = (content or FileContentEnumerator(source_dir).list_content)()
-        paths = [entry.path for entry in listing.entries if entry.kind == "note"]
-    for rel in paths:
-        if not is_bundle_member_path(rel):
-            continue
-        raw = _read_capped(source_dir / rel, rel)
-        if raw is not None:
-            _audit_file(rel, raw, acc)
-        elif rel.rsplit("/", 1)[-1] not in OKF_RESERVED_FILENAMES:
-            acc.evidence_unavailable.add(rel)
+        notes = [entry for entry in listing.entries if entry.kind == "note"]
+    # The audit stays index-independent: exclusion is the setting's own
+    # predicate, not what the index happens to hold.
+    scope = InventoryScope(
+        index=IndexFacts(live=frozenset(), tombstones={}),
+        is_index_excluded=is_index_excluded or (lambda _path: False),
+        bundle_root="",
+    )
+    for entry in notes:
+        if is_bundle_member_path(entry.path):
+            _audit_entry(source_dir, entry, scope, acc)
 
     return OkfAuditReport(
         mode=state.mode,
@@ -1372,7 +1411,30 @@ def audit_bundle(
         malformed_review=acc.malformed_review.finding(),
         evidence_unavailable=acc.evidence_unavailable.finding(),
         log_frontmatter=acc.log_frontmatter.finding(),
+        nested_bundle_roots=acc.nested_bundle_roots.finding(),
+        retrieval_policy=OkfRetrievalPolicy(
+            index_excluded=acc.index_excluded.finding()
+        ),
     )
+
+
+def _audit_entry(
+    source_dir: Path, entry: ContentEntry, scope: InventoryScope, acc: _AuditCounters
+) -> None:
+    """Audit one member note and classify it from the same read."""
+    from markdown_vault_mcp.inventory import classify_entry
+
+    rel = entry.path
+    raw = _read_capped(source_dir / rel, rel)
+    if raw is not None:
+        _audit_file(rel, raw, acc)
+    elif rel.rsplit("/", 1)[-1] not in OKF_RESERVED_FILENAMES:
+        acc.evidence_unavailable.add(rel)
+    classified = classify_entry(entry, raw, scope)
+    if "nested_bundle_root" in classified.problems:
+        acc.nested_bundle_roots.add(rel)
+    if classified.retrieval == "index_excluded":
+        acc.index_excluded.add(rel)
 
 
 # --- Phase 4 migration transforms (#963): pure content builders -------------

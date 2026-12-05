@@ -200,6 +200,10 @@ The evidence findings report missing expiry, malformed expiry, review, source or
 
 The report also lists folder `index.md` files and `log.md` files that carry frontmatter, which the format does not allow there; the root `index.md` may carry the bundle's `okf_version`, `title`, `description`, `license` and your own keys. That includes reserved files the server generated: with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` set, the server writes the required fields into them so they stay indexed. Leave those fields in place, because an index without them drops out of search; `list_documents` still lists it, with the state `not_admitted`.
 
+A folder `index.md` with frontmatter is also how OKF marks the root of a bundle, so the report lists each one under `nested_bundle_roots` as well: a bundle root inside your bundle, which bundles do not allow. The server reports it and does not decide which bundle the folder belongs to. Remove the frontmatter if the folder is part of the outer bundle, or move the folder out of it if it is a bundle of its own. This entry changes no count.
+
+The audit also counts, under `retrieval_policy.index_excluded`, the notes your exclude patterns keep out of search, with example paths. They are still part of the bundle and audited like every other note; the count only tells you which ones search, `list_documents` and the similarity tools will not return. It sits apart from conformance and never changes the conformance ratio, because another OKF consumer never sees your exclude patterns.
+
 The evidence findings `malformed_sources` and `malformed_generated` count notes whose `attribution` reports a malformed entry or whose `generation` is `malformed`, using the same rules as the read annotation. Like the other evidence findings, they are withheld for a note counted under `evidence_unavailable`. They leave the conformant count unchanged, and affected notes remain readable and searchable. Reading and auditing preserve your files; they never repair these fields.
 
 ### 2. Declare
