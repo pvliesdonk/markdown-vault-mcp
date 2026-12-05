@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING
 
 from markdown_vault_mcp._commit_scope import auxiliary_commit_writes
 from markdown_vault_mcp._okf_write import current_okf_intent, okf_write_suppressed
+from markdown_vault_mcp.config_sections.content import ContentConfig
 from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.okf import (
     OKF_LOG_TITLE,
@@ -56,6 +57,7 @@ if TYPE_CHECKING:
     from markdown_vault_mcp.managers.document import DocumentManager
     from markdown_vault_mcp.managers.okf_migrate import OkfMigrationManager
     from markdown_vault_mcp.okf import OkfDetector
+    from markdown_vault_mcp.okf_capabilities import OkfCapabilities
     from markdown_vault_mcp.types import WriteOperation
 
 logger = logging.getLogger(__name__)
@@ -175,6 +177,7 @@ class ConventionMaintainer:
         today: Callable[[], date] = date.today,
         reserved_frontmatter: ReservedFrontmatterPolicy | None = None,
         source_dir: Path | None = None,
+        capabilities: OkfCapabilities | None = None,
     ) -> None:
         """Hold the collaborators the secondary writes delegate to.
 
@@ -211,11 +214,13 @@ class ConventionMaintainer:
             source_dir: The vault root, used after a delete, rename or folder
                 move to find which folders already carry an ``index.md``
                 (#1609). ``None`` (tests) treats every folder as having one.
+            capabilities: Resolved maintenance authority and folder scope.
+                ``None`` preserves the legacy all-folders behavior.
         """
         self._doc_mgr = doc_mgr
         self._okf_migrate = okf_migrate
         self._detector = detector
-        self._maintain_index = maintain_index
+        self._maintain_index_enabled = maintain_index
         self._maintain_log = maintain_log
         self._generated_indexes = generated_indexes
         self._sync_index = sync_index
@@ -225,6 +230,111 @@ class ConventionMaintainer:
         self._today = today
         self._reserved_frontmatter = reserved_frontmatter or ReservedFrontmatterPolicy()
         self._source_dir = source_dir
+        self._capabilities = (
+            capabilities or ContentConfig(okf_write=True).okf_capabilities
+        )
+
+    def _canonical(self, path: str) -> str:
+        """Return the vault-relative identity of *path* after validation's resolution.
+
+        Reuses the shared traversal guard, so ``.``/``..`` segments and symlink
+        aliases fold to the same note or folder every write already targets.
+        Designation, anchor choice and generated writes decide on this identity,
+        never on the caller's spelling. The vault root is ``""``.
+        """
+        rel = Path(path)
+        if self._source_dir is not None:
+            rel = resolve_inside(path, self._source_dir)
+            rel = rel.relative_to(self._source_dir.resolve())
+        return "" if rel == Path() else rel.as_posix()
+
+    def _designated(self, folder: str) -> bool:
+        return folder_is_designated(self._canonical(folder), self._capabilities.folders)
+
+    def _is_reserved(self, path: str) -> bool:
+        """Whether *path* is a reserved file by its own spelling or its target's."""
+        return is_okf_reserved_file(Path(path).as_posix()) or is_okf_reserved_file(
+            self._canonical(path)
+        )
+
+    def is_reserved_path(self, path: str) -> bool:
+        """Whether *path* names a reserved file, following an existing alias.
+
+        Args:
+            path: Vault-relative path to classify before a mutation moves it.
+
+        Returns:
+            Whether the path's spelling or resolved target is ``index.md`` or
+            ``log.md``.
+        """
+        return self._is_reserved(path)
+
+    def _destination_ok(self, folder: str, name: str) -> bool:
+        """Whether *folder*'s generated reserved file *name* lands where it says.
+
+        The resolved destination must be *name* in the folder's own canonical
+        identity, so a leaf alias to a concept, another reserved file or
+        another folder's file is never written through, existing or not.
+        A folder reached through a directory alias still resolves to itself.
+        """
+        home = self._canonical(folder)
+        try:
+            return self._canonical(f"{folder}/{name}" if folder else name) == (
+                f"{home}/{name}" if home else name
+            )
+        except InvalidRequestError:
+            return False
+
+    def _may_index(self, folder: str) -> bool:
+        """Whether *folder*'s ``index.md`` may be generated automatically."""
+        return self._designated(folder) and self._destination_ok(folder, "index.md")
+
+    def generated_index(self, path: Path) -> bool:
+        """Return whether this vault may regenerate the given index path.
+
+        Args:
+            path: Absolute candidate path.
+
+        Returns:
+            Whether this active vault designates the index for generation.
+        """
+        if (
+            self._source_dir is None
+            or path.name != "index.md"
+            or not self._capabilities.index
+        ):
+            return False
+        try:
+            folder = self._canonical(str(path.parent))
+            return self._detector.state().active and self._may_index(folder)
+        except (ValueError, InvalidRequestError):
+            return False
+
+    def refresh_generated(self, paths: list[Path]) -> None:
+        """Regenerate still-designated, existing pending index paths.
+
+        Args:
+            paths: Absolute paths awaiting regeneration.
+        """
+        with okf_write_suppressed(), auxiliary_commit_writes():
+            for path in paths:
+                if not self.generated_index(path):
+                    continue
+                folder = self._canonical(str(path.parent))
+                if self._has_index(folder):
+                    self._refresh_index(folder)
+
+    def _may_log(self, folder: str) -> bool:
+        """Whether a write into *folder* may append to its ``log.md``."""
+        return self._capabilities.log == "writes" and self._destination_ok(
+            folder, "log.md"
+        )
+
+    def _maintain_index(self, folder: str) -> None:
+        """Refresh the nearest indexed level at or above *folder* if allowed."""
+        anchor = self.indexed_anchor(folder)
+        if self._may_index(anchor):
+            self._refresh_index(anchor)
 
     def maintain(self, path: str, operation: WriteOperation) -> None:
         """Refresh the written note's folder ``log.md`` and its listing.
@@ -254,7 +364,7 @@ class ConventionMaintainer:
             # A suppressed write (okf_verify's attestation, a mechanical
             # transform) gets neither provenance stamping nor maintenance.
             return
-        if is_okf_reserved_file(Path(path).as_posix()):
+        if self._is_reserved(path):
             return
         if not is_bundle_member_path(Path(path).as_posix()):
             # Not part of the bundle (OKF 0.3 §3.2 rule 4): the server keeps
@@ -262,18 +372,24 @@ class ConventionMaintainer:
             return
         if not self._detector.state().server_actions_active:
             return
+        spelled = Path(path).as_posix()
+        path = self._canonical(path)
         folder = folder_of(path)
+        # A symlink alias may resolve into an undesignated folder. The log
+        # grant is independent of index designation for ordinary paths, but
+        # following an alias must not let a designated spelling write the
+        # target folder's reserved files (#2221).
+        if spelled != path and not self._designated(folder):
+            return
         with okf_write_suppressed(), auxiliary_commit_writes():
-            if self._maintain_log:
+            if self._maintain_log and self._may_log(folder):
                 self._append_log(folder, path, operation)
-            if self._maintain_index:
+            if self._maintain_index_enabled:
                 # A note in a folder without an index is listed from the
                 # nearest indexed level, which indexes every missing
                 # designated level below (#1647); an undesignated anchor's
                 # listing is left as it is (#2380).
-                anchor = self.indexed_anchor(folder)
-                if self.is_designated(anchor):
-                    self._refresh_index(anchor)
+                self._maintain_index(folder)
 
     def refresh_indexes(
         self,
@@ -284,7 +400,7 @@ class ConventionMaintainer:
     ) -> None:
         """Refresh folder ``index.md`` files after a delete, rename or move.
 
-        A folder in *folders* is refreshed only if it already has an
+        A designated folder in *folders* is refreshed only if it already has an
         ``index.md``: the change can only have made that listing stale. A
         folder in *create* is refreshed regardless, as a folder a note was
         written into is (#1609). Only designated folders are refreshed, and
@@ -303,7 +419,7 @@ class ConventionMaintainer:
             create: Folders a note arrived in, refreshed even without an
                 ``index.md`` yet when designated.
         """
-        if not self._maintain_index or not self._maintains_after(trigger_paths):
+        if not self._maintain_index_enabled or not self._maintains_after(trigger_paths):
             return
         wanted = [f for f in folders if self.is_designated(f) and self._has_index(f)]
         made = [f for f in create if self.is_designated(f)]
@@ -394,8 +510,26 @@ class ConventionMaintainer:
             The listing's resolved folder (``""`` for the vault root), or
             ``None`` when *path* is not a listing the server keeps.
         """
-        if not (self._maintain_index and self._generated_indexes):
+        if not (self._maintain_index_enabled and self._generated_indexes):
             return None
+        if Path(path).name != "index.md":
+            return None
+        return self.generated_listing_target_folder(path)
+
+    def generated_listing_target_folder(self, path: str) -> str | None:
+        """Return the generated-listing folder reached by *path*.
+
+        This variant follows a symlink whose client spelling is an authored
+        name.  Writer admission uses it after a rename so moving an alias to a
+        generated ``index.md`` does not trigger a refresh of the listing that
+        was moved away.
+
+        Args:
+            path: Vault-relative path to resolve.
+
+        Returns:
+            The resolved generated-listing folder, or ``None``.
+        """
         canonical = self._canonical_folder(path)
         if canonical is None or Path(canonical).name != "index.md":
             return None
@@ -424,7 +558,7 @@ class ConventionMaintainer:
         Returns:
             ``(source, landing)`` for the first such ``index.md``, or ``None``.
         """
-        if not (self._maintain_index and self._generated_indexes):
+        if not (self._maintain_index_enabled and self._generated_indexes):
             return None
         old_root, new_root = old_dir.strip("/"), new_dir.strip("/")
         for folder in self.subtree_folders(old_root):
@@ -471,7 +605,7 @@ class ConventionMaintainer:
             The anchor folder, or ``""`` when every level up to the root has
             no index and is designated.
         """
-        current = folder
+        current = self._canonical(folder)
         while current != "" and not self._has_index(current):
             parent = folder_of(current)
             if not self.is_designated(parent):
@@ -487,8 +621,7 @@ class ConventionMaintainer:
         if intent is not None and intent.suppress:
             return False
         if all(
-            is_okf_reserved_file(Path(p).as_posix())
-            or not is_bundle_member_path(Path(p).as_posix())
+            self._is_reserved(p) or not is_bundle_member_path(Path(p).as_posix())
             for p in trigger_paths
         ):
             return False

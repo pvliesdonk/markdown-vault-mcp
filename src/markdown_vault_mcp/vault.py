@@ -44,6 +44,7 @@ from markdown_vault_mcp.facets import (
     SummarizeFacet,
     WriterFacet,
 )
+from markdown_vault_mcp.git import GitWriteStrategy
 from markdown_vault_mcp.indexing import IndexWriteCoordinator
 from markdown_vault_mcp.indexing.head_reconciler import IndexHeadReconciler
 from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
@@ -54,6 +55,7 @@ from markdown_vault_mcp.okf import (
     ReservedFrontmatterPolicy,
     audit_bundle,
 )
+from markdown_vault_mcp.okf_capabilities import OkfCapabilities
 from markdown_vault_mcp.scanner import (
     ChunkStrategy,
     HeadingChunker,
@@ -563,6 +565,18 @@ class Vault:
             store=self._injected_vector_store,
         )
 
+    def _reserved_exempt(self) -> bool | None:
+        """Return whether reserved files skip the field gate, or ``None`` if no gate.
+
+        Raises:
+            OSError: When the OKF scope could not be read, so the caller keeps
+                its last confirmed admission instead of treating it as inactive.
+        """
+        if not self._required_frontmatter:
+            return None
+        state = self._okf.state()
+        return state.active
+
     def _build_managers(self, settings: VaultSettings) -> None:
         """Construct the index/tracker sub-modules and the manager layer.
 
@@ -617,6 +631,7 @@ class Vault:
         #    see one store.  No write_lock — the IndexWriter thread is the
         #    sole mutator of indices (#559).
         self._vector_slot = self._build_vector_slot(settings)
+
         self._index_mgr = IndexManager(
             fts=self._fts,
             tracker=self._tracker,
@@ -626,6 +641,7 @@ class Vault:
             chunk_strategy=self._chunk_strategy,
             exclude_patterns=self._index_excludes,
             required_frontmatter=self._required_frontmatter,
+            okf_admission_active=self._reserved_exempt,
             indexed_frontmatter_fields=self._indexed_frontmatter_fields,
             vector_slot=self._vector_slot,
             embed_model_name=self._embed_model_name,
@@ -711,7 +727,11 @@ class Vault:
         # OKF_WRITE is on; when on, it stamps `generated` provenance
         # for write/edit of a concept. OKF_WRITE grants nothing else (#2380).
         self._okf_write_enrich = build_okf_write_enrich(
-            okf_write=settings.okf_write,
+            okf_write=(
+                settings.okf_capabilities.legacy_stamping
+                if settings.okf_capabilities is not None
+                else settings.okf_write
+            ),
             detector=self._okf,
             version=package_version(),
         )
@@ -833,19 +853,48 @@ class Vault:
         # folder's log.md and refreshes its index.md as secondary writes, each
         # only under its grant; failures degrade to a WARNING.
         self._okf_convention = None
-        if settings.okf_maintain_index or settings.okf_maintain_log:
+        capabilities = settings.okf_capabilities
+        maintain_index = settings.okf_maintain_index or bool(
+            capabilities and capabilities.index
+        )
+        maintain_log = settings.okf_maintain_log or bool(
+            capabilities and capabilities.log == "writes"
+        )
+        generated_indexes = tuple(
+            settings.okf_generated_indexes
+            or (capabilities.folders if capabilities is not None else ())
+        )
+        effective_capabilities = capabilities or OkfCapabilities(
+            author=False,
+            verify=settings.okf_verify,
+            index=maintain_index,
+            log="writes" if maintain_log else "off",
+            folders=generated_indexes,
+            legacy_stamping=settings.okf_write,
+        )
+        upkeep_configured = maintain_index or maintain_log
+        if upkeep_configured and not self._read_only:
             from markdown_vault_mcp._okf_convention import ConventionMaintainer
 
             self._okf_convention = ConventionMaintainer(
                 doc_mgr=self._doc_mgr,
                 okf_migrate=self._okf_migrate,
                 detector=self._okf,
-                maintain_index=settings.okf_maintain_index,
-                maintain_log=settings.okf_maintain_log,
-                generated_indexes=tuple(settings.okf_generated_indexes or ()),
+                maintain_index=maintain_index,
+                maintain_log=maintain_log,
+                generated_indexes=generated_indexes,
                 write_lock=self._file_write_lock,
                 reserved_frontmatter=reserved_frontmatter,
                 source_dir=self._source_dir,
+                capabilities=effective_capabilities,
+            )
+        if (
+            self._okf_convention is not None
+            and not self._read_only
+            and isinstance(self._git_strategy, GitWriteStrategy)
+        ):
+            self._git_strategy.set_generated_index_policy(
+                self._okf_convention.generated_index
             )
         self._writer_facet = WriterFacet(
             self._doc_mgr,
@@ -1151,7 +1200,24 @@ class Vault:
         """
         if self._head_reconciler is None:
             return "current"
-        return self._head_reconciler.reconcile(source=source)
+        outcome = self._head_reconciler.reconcile(source=source)
+        if outcome in ("current", "reindexed"):
+            self._regenerate_recovered_indexes()
+        return outcome
+
+    def _regenerate_recovered_indexes(self) -> None:
+        if self._okf_convention is None or not isinstance(
+            self._git_strategy, GitWriteStrategy
+        ):
+            return
+        pending = self._git_strategy.take_generated_indexes()
+        if not pending:
+            return
+        try:
+            self._okf_convention.refresh_generated(pending)
+        except Exception:
+            logger.warning("git_pending_index_regeneration_failed", exc_info=True)
+        self._write_callback.drain()
 
     def adopt_boot_reindex(self, pending: Future[Any], head: str | None) -> None:
         """Count the submitted boot reindex as the reconcile of *head*.
