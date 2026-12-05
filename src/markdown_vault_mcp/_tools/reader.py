@@ -1122,3 +1122,48 @@ def register(mcp: FastMCP) -> None:
         """
         report = await asyncio.to_thread(vault.reader.okf_validate)
         return asdict(report)
+
+    @mcp.tool(
+        icons=_TOOL_ICONS["okf_navigation"],
+        tags={"okf"},
+        annotations={
+            "title": "Read Folder Navigation",
+            "read_only_hint": True,
+            "destructive_hint": False,
+            "idempotent_hint": True,
+        },
+    )
+    @tool_boundary
+    @library_outcomes
+    async def okf_navigation(
+        folder: str = "",
+        vault: Vault = Depends(get_vault),
+    ) -> dict[str, Any]:
+        """Return a folder's navigation: its index.md as written, or, when it has none, a listing of its notes and subfolders.
+
+        Use it to browse the vault one folder at a time; read opens a note.
+
+        Args:
+            folder: Folder path, such as `"guides"`; `""` for the top level.
+                A folder entry's path goes one level down.
+
+        Returns:
+            dict with folder, source, content and entries. source is
+            "authored" when the folder has an index.md: content is that file
+            as written, frontmatter included, and entries is empty. source is
+            "synthesized" when it has none: content is a markdown listing the
+            server built from the notes it serves there, as a generated
+            index.md lists them, and never wrote to disk; entries lists the
+            same notes, then the subfolders holding notes, each a dict with
+            path, kind ("note" or "folder"), title and description.
+
+        Raises:
+            ValueError: If the folder holds no note the server serves and has
+                no index.md, or the path has a `..` segment.
+            DocumentUnreadableError: If the folder's index.md exists but
+                cannot be read; no listing replaces it.
+            VaultUnavailableError: If a listing is needed and part of the
+                folder could not be read.
+        """
+        nav = await asyncio.to_thread(vault.reader.okf_navigation, folder)
+        return asdict(nav)
