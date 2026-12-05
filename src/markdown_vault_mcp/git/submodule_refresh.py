@@ -165,7 +165,7 @@ def _registered_names(git_root: Path) -> dict[str, str]:
 
 def _is_dirty(sub: Path) -> bool:
     """A status git cannot produce counts as dirty: never update blind."""
-    result = _git(sub, "status", "--porcelain=v1", "--untracked-files=no")
+    result = _git(sub, "status", "--porcelain=v1")
     return result.returncode != 0 or bool(result.stdout.strip())
 
 
