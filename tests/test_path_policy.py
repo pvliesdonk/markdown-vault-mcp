@@ -159,6 +159,41 @@ def test_without_a_vault_root_a_leading_slash_is_judged_by_its_spelling() -> Non
     assert _closed_read(PathPolicy(), "/.obsidian/w.md")
 
 
+# --- the vault's own absolute spelling (#2697) ----------------------------------
+
+
+def test_the_vault_spelling_strips_the_root_as_configured_and_as_resolved(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "real").mkdir()
+    real = (tmp_path / "real").resolve()
+    (tmp_path / "link").symlink_to(real, target_is_directory=True)
+    policy = PathPolicy(tmp_path / "link")
+    assert policy.vault_spelling(f"{tmp_path}/link/sub/x.md") == "sub/x.md"
+    assert policy.vault_spelling(f"{real}/sub/") == "sub/"
+    assert policy.vault_spelling(f"{real}") == ""
+    assert policy.vault_spelling(f"{tmp_path}/realm/x.md") == f"{tmp_path}/realm/x.md"
+    assert policy.vault_spelling("/elsewhere/x.md") == "/elsewhere/x.md"
+    assert policy.vault_spelling("sub/x.md") == "sub/x.md"
+    assert PathPolicy().vault_spelling(f"{real}/x.md") == f"{real}/x.md"
+
+
+def test_a_write_refuses_the_vaults_absolute_spelling_of_a_closed_path(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "vault"
+    root.mkdir()
+    policy = PathPolicy(root, no_access=["secret/**"])
+    for path in ("secret/y.md", f"{root}/secret/y.md", f"{root}/secret"):
+        with pytest.raises(InvalidRequestError, match="is closed to clients"):
+            policy.admit_write(path)
+    assert policy.admit_write(f"{root}/open/y.md") == f"{root}/open/y.md"
+    # Outside the vault it is judged by its spelling, as before.
+    assert policy.admit_write("/elsewhere/y.md") == "/elsewhere/y.md"
+    with pytest.raises(InvalidRequestError, match="is closed to clients"):
+        policy.admit_write("/secret/y.md")
+
+
 # --- the vault routes --------------------------------------------------------
 
 
