@@ -1622,6 +1622,40 @@ class SearchManager:
             [*listing.entries], folder or None, None, complete=True
         )
 
+    def list_unindexed_notes(self) -> tuple[builtins.list[ListedNote], bool]:
+        """List the served notes the index holds no live row for, from one walk.
+
+        For a lookup that answers from the index's rows and reads only what
+        the index left out (#1442): an index-excluded note, one not indexed
+        yet, a malformed or unreadable one, or one missing a required field.
+        Each note is read as :meth:`list` reads it.
+
+        Returns:
+            The notes in path order, and whether the store's walk was
+            complete: when it was not, notes in the folders it could not
+            read are missing. A walk that found nothing while the index holds
+            nothing either is an empty vault, and complete.
+        """
+        from markdown_vault_mcp.interfaces import ListsNoteStates
+
+        listing = self._content.list_content()
+        # The live paths alone: a note's state needs no tombstone (#2645).
+        rows = (
+            self._fts.list_note_states()
+            if isinstance(self._fts, ListsNoteStates)
+            else self._fts.list_notes()
+        )
+        live = frozenset(row["path"] for row in rows)
+        notes = [
+            self._unindexed_note(entry)
+            for entry in listing.entries
+            if entry.kind == "note" and entry.path not in live
+        ]
+        # An empty vault reads as an incomplete walk (#1791); with nothing
+        # listed and nothing indexed, nothing can be missing.
+        empty = not listing.entries and not self._fts.has_documents()
+        return notes, listing.complete or empty
+
     def _is_listed(self, path: str, folder: str | None, pattern: str | None) -> bool:
         """Whether *path* falls in the listing's scope and is not excluded."""
         if self._is_path_excluded(path):

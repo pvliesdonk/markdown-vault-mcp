@@ -134,12 +134,17 @@ does not assess whether a source supports a claim or whether the claim is true.
 
 ### Find notes citing a source
 
-Call `find_citing_notes(resource="https://example.org/source")` to find indexed
+Call `find_citing_notes(resource="https://example.org/source")` to find the
 notes with literal footnote labels matching a source record for that
-exact resource. The result includes label occurrence counts and unresolved or
+exact resource. It covers every note the server serves, including notes your
+exclude patterns keep out of search and notes not indexed yet, which it reads
+from disk. The templates folder is vault metadata and is never searched. The result includes label occurrence counts and unresolved or
 ambiguous labels, plus labels whose matched source has no valid resource, in notes
 declaring the resource. Results are unbounded. When OKF is active, reserved
 `index.md` and `log.md` files are excluded. Body links alone do not count.
+A `complete` of false means the server could not read a folder, or a note
+outside the index whose frontmatter declares the resource, so a citing note may
+be absent.
 On the first writer startup after upgrading from index semantics version 12, the
 index rebuilds. `unconverted_notes` counts indexed notes whose citation rows were
 not derived with the current rules, such as a note that could not be re-read
