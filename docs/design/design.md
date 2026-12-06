@@ -8387,7 +8387,11 @@ flag**: the prepare `channel` input (`auto`/`rc`/`stable`, rc being the
 publish gate derives from that plus tag ordering. An `override_version`
 input covers ranges knope counts nothing in (only `feat`, `fix`, and
 `!`/`BREAKING CHANGE` drive the computation) and post-collision
-recovery.
+recovery. The project marks a breaking change with `!` in the title only:
+a squash commit carries the pull-request body as its message, and knope
+reads a body line opening with `BREAKING CHANGE:` as a footer, taking it
+and every line after it into the changelog. The `PR Title` CI job therefore
+also runs `scripts/check_pr_body.py`, which refuses such a line (#2685).
 
 Three channels, with distinct identities and promises:
 
