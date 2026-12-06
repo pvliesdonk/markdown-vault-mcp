@@ -1636,15 +1636,20 @@ class SearchManager:
             read are missing. A walk that found nothing while the index holds
             nothing either is an empty vault, and complete.
         """
+        from markdown_vault_mcp.interfaces import ListsNoteStates
+
         listing = self._content.list_content()
-        facts = IndexFacts.read(self._fts)
-        scope = InventoryScope(index=facts, is_index_excluded=self._is_path_excluded)
+        # The live paths alone: a note's state needs no tombstone (#2645).
+        rows = (
+            self._fts.list_note_states()
+            if isinstance(self._fts, ListsNoteStates)
+            else self._fts.list_notes()
+        )
+        live = frozenset(row["path"] for row in rows)
         notes = [
-            note
+            self._unindexed_note(entry)
             for entry in listing.entries
-            if entry.kind == "note" and entry.path not in facts.live
-            for note in (self._unindexed_note(entry, scope),)
-            if note is not None
+            if entry.kind == "note" and entry.path not in live
         ]
         # An empty vault reads as an incomplete walk (#1791); with nothing
         # listed and nothing indexed, nothing can be missing.
