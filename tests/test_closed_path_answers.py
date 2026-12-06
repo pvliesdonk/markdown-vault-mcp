@@ -13,7 +13,6 @@ from markdown_vault_mcp._cli_read import read_payload
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
-from markdown_vault_mcp.exceptions import DocumentNotFoundError
 from markdown_vault_mcp.git import RevisionReader
 from markdown_vault_mcp.git.interfaces import UnrecordedPathAnswers
 from markdown_vault_mcp.git.strategy import GitWriteStrategy
@@ -31,7 +30,16 @@ _MISSING = "nope"
 _CLOSED = (".git", ".obsidian", ".GIT")
 # Path shapes after the folder: no extension, an allowed and a refused
 # extension, a note, and a folder.
-_SHAPES = ("config", "a.json", "a.exe", "w.md", "sub/", "n\0ul.json", "n\0ul.md")
+_SHAPES = (
+    "config",
+    "a.json",
+    "a.exe",
+    "w.md",
+    "log.md",
+    "sub/",
+    "n\0ul.json",
+    "n\0ul.md",
+)
 # A revision no commit has.
 _NO_COMMIT = "abcd1234"
 
@@ -53,6 +61,7 @@ def _seed(root: Path) -> str:
     for name in ("config", "a.json", "a.exe"):
         (root / ".obsidian" / name).write_text("x", encoding="utf-8")
     (root / ".obsidian" / "w.md").write_text("# W\n\nbody\n", encoding="utf-8")
+    (root / ".obsidian" / "log.md").write_text("# Log\n", encoding="utf-8")
     _git(root, "init", "-q")
     _git(root, "add", "-A")
     _git(root, "commit", "-qm", "seed")
@@ -73,6 +82,7 @@ def vault(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[Vault]:
         ),
         git_strategy=strategy,
         on_write=strategy,
+        summarizer=FakeSummarizer(),
     )
     v.index.build_index()
     try:
@@ -113,7 +123,24 @@ def _routes(v: Vault) -> dict[str, Callable[[str], Any]]:
         "get_outlinks": v.graph.get_outlinks,
         "connection source": lambda p: v.graph.get_connection_path(p, "note.md"),
         "connection target": lambda p: v.graph.get_connection_path("note.md", p),
+        "neighborhood": v.graph.get_neighborhood,
+        "neighborhood depth 0": lambda p: v.graph.get_neighborhood(p, depth=0),
+        "neighborhood no nodes": lambda p: v.graph.get_neighborhood(p, max_nodes=0),
+        "neighborhood one node": lambda p: v.graph.get_neighborhood(
+            p, include_semantic=True, max_nodes=1
+        ),
+        "summarize": lambda p: _summary(v, ["note.md", p]),
+        "summarize alone": lambda p: _summary(v, [p]),
+        "summarize first of one": lambda p: _summary(
+            v, [p, "note.md"], mode="per_note", max_notes=1
+        ),
+        "okf_preview_log_repair": v.writer.okf_preview_log_repair,
     }
+
+
+def _summary(v: Vault, paths: list[str], **kwargs: Any) -> Any:
+    assert v.summarizer is not None
+    return v.summarizer.summarize(paths, **kwargs)
 
 
 def _answer(call: Callable[[str], Any], path: str, closed_folder: str) -> str:
@@ -155,6 +182,14 @@ _ROUTE_NAMES = (
     "get_outlinks",
     "connection source",
     "connection target",
+    "neighborhood",
+    "neighborhood depth 0",
+    "neighborhood no nodes",
+    "neighborhood one node",
+    "summarize",
+    "summarize alone",
+    "summarize first of one",
+    "okf_preview_log_repair",
 )
 
 
@@ -314,26 +349,19 @@ def test_a_revision_read_below_the_git_root_answers_as_for_a_missing_note(
     assert got.replace(".obsidian/", "nope/") == missing
 
 
-@pytest.mark.parametrize(
-    ("path", "answer"),
-    [
-        (".obsidian/w.md", "Document not found: '.obsidian/w.md'"),
-        (".obsidian/sub", "Folder not found: '.obsidian/sub'"),
-    ],
-)
-def test_summarize_refuses_a_closed_path_without_reading_it(
-    tmp_path: Path, path: str, answer: str
+def test_a_closed_centre_is_not_looked_up(
+    vault: Vault, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    root = tmp_path / "summarized"
-    _seed(root)
-    v = Vault(source_dir=root, summarizer=FakeSummarizer())
-    try:
-        v.index.build_index()
-        with pytest.raises(DocumentNotFoundError) as exc:
-            v.summarizer.summarize([path])
-    finally:
-        v.close()
-    assert str(exc.value).startswith(answer)
+    asked: list[str] = []
+    search = vault.graph._search_mgr
+
+    def lookup(path: str, **_kwargs: Any) -> None:
+        asked.append(path)
+
+    monkeypatch.setattr(search, "get_metadata", lookup)
+    monkeypatch.setattr(search, "get_similar", lookup)
+    vault.graph.get_neighborhood(".obsidian/w.md", include_semantic=True)
+    assert asked == []
 
 
 @pytest.mark.parametrize(
@@ -384,12 +412,6 @@ def test_a_store_without_unrecorded_answers_is_not_asked(tmp_path: Path) -> None
     assert manager.diff_of_missing(".obsidian/w.md", since_sha=_NO_COMMIT) == ""
     answer = manager.missing_at_revision(".obsidian/w.md", _NO_COMMIT)
     assert str(answer).startswith("Document not found: '.obsidian/w.md'")
-
-
-def test_a_log_repair_preview_answers_a_closed_log_as_missing(vault: Vault) -> None:
-    with pytest.raises(DocumentNotFoundError) as exc:
-        vault.writer.okf_preview_log_repair(".obsidian/log.md")
-    assert str(exc.value).startswith("Document not found: '.obsidian/log.md'")
 
 
 async def test_a_bundle_scope_with_okf_off_answers_as_a_missing_one(

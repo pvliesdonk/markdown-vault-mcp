@@ -83,6 +83,7 @@ from markdown_vault_mcp.types import (
     WriteResult,
 )
 from markdown_vault_mcp.utils import (
+    check_note_path,
     is_note,
     is_path_excluded,
     reject_nul,
@@ -503,17 +504,10 @@ class DocumentManager:
 
     def _log_repair_snapshot(self, path: str) -> tuple[Path, bytes]:
         """Read a bounded raw snapshot of exactly one vault-relative log.md."""
-        if Path(path).is_absolute():
-            raise InvalidRequestError(
-                f"path {path!r} must be vault-relative. Name the affected log.md "
-                "relative to the vault root."
-            )
-        abs_path = self._validate_path(path)
-        if Path(path).name != "log.md" or abs_path.name != "log.md":
-            raise InvalidRequestError(
-                f"path {path!r} must name log.md. Name the vault-relative path "
-                "of the affected log."
-            )
+        check_log_repair_path(path)
+        abs_path = resolve_inside(path, self._source_dir)
+        if abs_path.name != "log.md":
+            raise _not_a_log(path)
         try:
             if not stat.S_ISREG(abs_path.stat().st_mode):
                 raise DocumentNotFoundError.note(path)
@@ -2367,3 +2361,31 @@ class DocumentManager:
             updated_links=len(pending_callbacks),
             failed_links=failed_links,
         )
+
+
+def check_log_repair_path(path: str) -> None:
+    """Refuse what a log repair refuses from *path*'s spelling alone (#2686).
+
+    Args:
+        path: The path the operator named.
+
+    Raises:
+        InvalidRequestError: If *path* is absolute, holds a NUL byte, does not
+            end with ``.md``, or does not name ``log.md``.
+    """
+    if Path(path).is_absolute():
+        raise InvalidRequestError(
+            f"path {path!r} must be vault-relative. Name the affected log.md "
+            "relative to the vault root."
+        )
+    check_note_path(path)
+    if Path(path).name != "log.md":
+        raise _not_a_log(path)
+
+
+def _not_a_log(path: str) -> InvalidRequestError:
+    """The refusal for a log repair of a path that is not ``log.md``."""
+    return InvalidRequestError(
+        f"path {path!r} must name log.md. Name the vault-relative path "
+        "of the affected log."
+    )

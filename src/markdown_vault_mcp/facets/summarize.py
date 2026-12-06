@@ -10,9 +10,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from markdown_vault_mcp._path_policy import PathPolicy
+from markdown_vault_mcp._path_policy import PathPolicy, canonical_vault_path
 from markdown_vault_mcp.exceptions import DocumentNotFoundError
-from markdown_vault_mcp.utils import is_note
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -64,7 +63,9 @@ class SummarizeFacet:
                 configured cap (#925). ``None`` uses the server cap.
 
         Returns:
-            A :class:`~markdown_vault_mcp.types.SummaryResult`.
+            A :class:`~markdown_vault_mcp.types.SummaryResult`. A closed path
+            (#2602) is answered as a path with nothing there: a note is
+            skipped as not found, a folder holds no notes (#2686).
 
         Raises:
             InvalidRequestError: On invalid input (a path with a ``..``
@@ -73,18 +74,22 @@ class SummarizeFacet:
             ValueError: When every note found exists but cannot be read.
             RuntimeError: If the summarization backend call fails.
         """
-        paths = [
-            self._paths.admit_read(path, missing=_missing_summary_path)
-            for path in paths
-        ]
+        admitted: list[str] = []
+        closed: set[str] = set()
+        for path in paths:
+            try:
+                admitted.append(
+                    self._paths.admit_read(path, missing=DocumentNotFoundError.note)
+                )
+            except DocumentNotFoundError:
+                canonical = canonical_vault_path(path)
+                admitted.append(canonical)
+                closed.add(canonical)
         self._require_built()
         return self._summarize_mgr.summarize(
-            paths, focus=focus, mode=mode, max_notes=max_notes
+            admitted,
+            focus=focus,
+            mode=mode,
+            max_notes=max_notes,
+            closed=frozenset(closed),
         )
-
-
-def _missing_summary_path(path: str) -> DocumentNotFoundError:
-    """The not-found answer for a summarize path: a note, or a folder prefix."""
-    if is_note(path):
-        return DocumentNotFoundError.note(path)
-    return DocumentNotFoundError.folder(path)

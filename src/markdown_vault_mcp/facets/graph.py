@@ -14,7 +14,7 @@ import logging
 from collections import deque
 from typing import TYPE_CHECKING
 
-from markdown_vault_mcp._path_policy import PathPolicy
+from markdown_vault_mcp._path_policy import PathPolicy, canonical_vault_path
 from markdown_vault_mcp.exceptions import DocumentNotFoundError, StoreOpenError
 from markdown_vault_mcp.types import GraphEdge, GraphNode, GraphView
 from markdown_vault_mcp.utils import check_note_path
@@ -217,7 +217,7 @@ class GraphFacet:
         extra — the metadata row is already in hand.
         """
         meta = self._search_mgr.get_metadata(path)
-        label = meta.title if meta else path.rsplit("/", 1)[-1].replace(".md", "")
+        label = meta.title if meta else _label_from_name(path)
         folder = meta.folder if meta else ""
         note_type: str | None = None
         if include_type and meta is not None:
@@ -374,11 +374,23 @@ class GraphFacet:
         Returns:
             A :class:`~markdown_vault_mcp.types.GraphView`.
 
+            A closed path (#2602) gets what a path the index does not hold
+            gets, without the index being asked about it (#2686).
+
         Raises:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not
                 been called.
         """
-        path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
+        try:
+            path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
+        except DocumentNotFoundError:
+            self._require_built()
+            return _neighborhood_of_missing(
+                canonical_vault_path(path),
+                depth=depth,
+                include_semantic=include_semantic,
+                max_nodes=max_nodes,
+            )
         # Gate up front: with depth=0 the traversal never reaches the gated
         # get_backlinks/get_outlinks calls, and the semantic pass swallows
         # exceptions by design — without this, the documented
@@ -504,3 +516,42 @@ class GraphFacet:
                     )
 
         return GraphView(nodes=list(nodes.values()), edges=edges)
+
+
+def _label_from_name(path: str) -> str:
+    """A node's label for a path the index holds no title for: its file name."""
+    return path.rsplit("/", 1)[-1].replace(".md", "")
+
+
+def _neighborhood_of_missing(
+    path: str, *, depth: int, include_semantic: bool, max_nodes: int
+) -> GraphView:
+    """What :meth:`GraphFacet.get_neighborhood` answers for a path the index lacks.
+
+    The traversal finds no metadata, links or similar notes for such a path,
+    so it ends with the centre alone: labelled from its file name, an orphan
+    when it is expanded (``depth`` of 1 or more), and cut by the node cap as
+    the traversal and the semantic pass cut it.
+
+    Args:
+        path: The centre, in canonical spelling.
+        depth: As :meth:`GraphFacet.get_neighborhood` takes it.
+        include_semantic: As :meth:`GraphFacet.get_neighborhood` takes it.
+        max_nodes: As :meth:`GraphFacet.get_neighborhood` takes it.
+
+    Returns:
+        The one-node view, or an empty truncated one when *max_nodes* allows
+        no node.
+    """
+    if max_nodes <= 0:
+        return GraphView(nodes=[], edges=[], truncated=True)
+    node = GraphNode(
+        id=path,
+        label=_label_from_name(path),
+        group="orphan" if depth > 0 else "note",
+        folder="",
+        backlink_count=0,
+    )
+    return GraphView(
+        nodes=[node], edges=[], truncated=include_semantic and max_nodes <= 1
+    )
