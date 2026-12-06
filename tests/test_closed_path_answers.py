@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 from typing import TYPE_CHECKING, Any
 
@@ -13,6 +14,7 @@ from markdown_vault_mcp._cli_read import read_payload
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
+from markdown_vault_mcp.exceptions import DocumentNotFoundError
 from markdown_vault_mcp.git import RevisionReader
 from markdown_vault_mcp.git.interfaces import UnrecordedPathAnswers
 from markdown_vault_mcp.git.strategy import GitWriteStrategy
@@ -42,6 +44,9 @@ _SHAPES = (
 )
 # A revision no commit has.
 _NO_COMMIT = "abcd1234"
+# How the path starts: vault-relative, or with a leading '/' (#2696).
+_LEADS = ("", "/")
+_LEAD_IDS = ("relative", "absolute")
 
 
 def _git(root: Path, *args: str) -> str:
@@ -151,8 +156,9 @@ def _answer(call: Callable[[str], Any], path: str, closed_folder: str) -> str:
         text = f"{type(exc).__name__}: {exc}"
     else:
         text = f"returned {result!r}"
-    return text.replace(f"{path.split('/')[0]}/", f"{closed_folder}/").replace(
-        f"'{path.split('/')[0]}'", f"'{closed_folder}'"
+    folder = path.lstrip("/").split("/")[0]
+    return text.replace(f"{folder}/", f"{closed_folder}/").replace(
+        f"'{folder}'", f"'{closed_folder}'"
     )
 
 
@@ -200,12 +206,63 @@ def test_every_route_is_checked(vault: Vault) -> None:
 @pytest.mark.parametrize("route", _ROUTE_NAMES)
 @pytest.mark.parametrize("shape", _SHAPES)
 @pytest.mark.parametrize("closed", _CLOSED)
+@pytest.mark.parametrize("lead", _LEADS, ids=_LEAD_IDS)
 def test_a_closed_path_answers_as_a_missing_one(
-    vault: Vault, closed: str, shape: str, route: str
+    vault: Vault, lead: str, closed: str, shape: str, route: str
 ) -> None:
     call = _routes(vault)[route]
-    missing = _answer(call, f"{_MISSING}/{shape}", closed)
-    assert _answer(call, f"{closed}/{shape}", closed) == missing
+    missing = _answer(call, f"{lead}{_MISSING}/{shape}", closed)
+    assert _answer(call, f"{lead}{closed}/{shape}", closed) == missing
+
+
+def test_a_leading_slash_still_names_a_vault_folder_where_the_route_folds_it(
+    vault: Vault,
+) -> None:
+    assert vault.reader.okf_navigation("/sub").folder == "sub"
+    listed = vault.reader.list_served_content(folder="/sub")
+    assert listed is not None
+    assert [entry.path for entry in listed] == ["sub/a.md"]
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        lambda v: v.reader.okf_navigation("/.obsidian/sub"),
+        lambda v: v.reader.list_served_content(folder="/.obsidian/sub"),
+    ],
+    ids=["okf_navigation", "list_served_content"],
+)
+def test_a_closed_folder_with_a_leading_slash_is_not_listed(
+    vault: Vault, monkeypatch: pytest.MonkeyPatch, route: Callable[[Vault], Any]
+) -> None:
+    asked: list[str] = []
+    search = vault.reader._search_mgr
+
+    def listing(**kwargs: Any) -> None:
+        asked.append(str(kwargs))
+
+    monkeypatch.setattr(search, "list_served_content", listing)
+    monkeypatch.setattr(search, "list_served_notes", listing)
+    with contextlib.suppress(DocumentNotFoundError):
+        route(vault)
+    assert asked == []
+
+
+def test_the_vaults_absolute_spelling_of_a_closed_note_reads_as_missing(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "vault"
+    (root / "secret").mkdir(parents=True)
+    (root / "secret" / "x.md").write_text("# X\n\nsecret\n", encoding="utf-8")
+    (root / "note.md").write_text("# Note\n", encoding="utf-8")
+    v = Vault(source_dir=root, settings=VaultSettings(no_access_patterns=["secret/**"]))
+    try:
+        assert v.reader.read(f"{root}/secret/x.md") is None
+        note = v.reader.read(f"{root}/note.md")
+    finally:
+        v.close()
+    assert note is not None
+    assert note.content == "# Note\n"
 
 
 def test_a_closed_extensionless_read_is_not_a_folder(vault: Vault) -> None:
@@ -254,14 +311,15 @@ async def _tool_answer(client: Client, tool: str, args: dict[str, Any]) -> str:
 @pytest.mark.parametrize(
     "closed", [".git/config", ".obsidian/never", ".git/a.json", ".obsidian/w.md"]
 )
+@pytest.mark.parametrize("lead", _LEADS, ids=_LEAD_IDS)
 async def test_a_tool_answers_a_closed_path_as_a_missing_one(
-    tool: str, extra: dict[str, Any], closed: str
+    tool: str, extra: dict[str, Any], closed: str, lead: str
 ) -> None:
     folder, rest = closed.split("/", 1)
-    missing = f"{_MISSING}/{rest}"
+    missing = f"{lead}{_MISSING}/{rest}"
     async with Client(make_server()) as client:
         gone = await _tool_answer(client, tool, {"path": missing, **extra})
-        got = await _tool_answer(client, tool, {"path": closed, **extra})
+        got = await _tool_answer(client, tool, {"path": lead + closed, **extra})
     assert got == gone.replace(f"{_MISSING}/", f"{folder}/")
 
 
@@ -302,21 +360,23 @@ async def _link_answer(sink: VaultTransferSink, ref: str) -> str:
 
 @pytest.mark.parametrize("shape", _SHAPES)
 @pytest.mark.parametrize("closed", _CLOSED)
+@pytest.mark.parametrize("lead", _LEADS, ids=_LEAD_IDS)
 async def test_a_download_link_answers_as_for_a_missing_path(
-    sink: VaultTransferSink, closed: str, shape: str
+    sink: VaultTransferSink, lead: str, closed: str, shape: str
 ) -> None:
-    missing = await _link_answer(sink, f"{_MISSING}/{shape}")
-    got = await _link_answer(sink, f"{closed}/{shape}")
+    missing = await _link_answer(sink, f"{lead}{_MISSING}/{shape}")
+    got = await _link_answer(sink, f"{lead}{closed}/{shape}")
     assert got == missing.replace(f"{_MISSING}/", f"{closed}/")
 
 
 @pytest.mark.parametrize("scope", ["sub", "n\0ul"])
 @pytest.mark.parametrize("closed", _CLOSED)
+@pytest.mark.parametrize("lead", _LEADS, ids=_LEAD_IDS)
 async def test_a_bundle_scope_answers_as_for_a_missing_folder(
-    sink: VaultTransferSink, closed: str, scope: str
+    sink: VaultTransferSink, lead: str, closed: str, scope: str
 ) -> None:
-    missing = await _link_answer(sink, f"okf-bundle:{_MISSING}/{scope}")
-    got = await _link_answer(sink, f"okf-bundle:{closed}/{scope}")
+    missing = await _link_answer(sink, f"okf-bundle:{lead}{_MISSING}/{scope}")
+    got = await _link_answer(sink, f"okf-bundle:{lead}{closed}/{scope}")
     assert got == missing.replace(f"{_MISSING}/", f"{closed}/")
 
 

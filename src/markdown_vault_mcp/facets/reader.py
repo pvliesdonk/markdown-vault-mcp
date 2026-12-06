@@ -448,7 +448,7 @@ class ReaderFacet:
         if folder:
             try:
                 folder = self._paths.admit_read(
-                    folder, missing=DocumentNotFoundError.folder
+                    folder, missing=DocumentNotFoundError.folder, folded=True
                 )
             except DocumentNotFoundError:
                 return ()
@@ -492,6 +492,7 @@ class ReaderFacet:
                 missing=lambda p: DocumentNotFoundError.folder(
                     normalize_folder(p) or ""
                 ),
+                folded=True,
             )
         folder = normalize_folder(folder) or ""
         authored = self.read(f"{folder}/index.md" if folder else "index.md")

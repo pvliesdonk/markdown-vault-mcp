@@ -115,6 +115,50 @@ def test_an_open_read_runs_neither_answer() -> None:
     )
 
 
+# --- a leading '/' is judged where the route resolves it (#2696) -------------
+
+
+def _closed_read(policy: PathPolicy, path: str, *, folded: bool = False) -> bool:
+    try:
+        policy.admit_read(path, missing=DocumentNotFoundError.note, folded=folded)
+    except DocumentNotFoundError:
+        return True
+    return False
+
+
+def test_a_leading_slash_outside_the_vault_is_left_to_the_route(
+    tmp_path: Path,
+) -> None:
+    policy = PathPolicy(tmp_path)
+    assert policy.admit_read("/.obsidian/w.md", missing=DocumentNotFoundError.note) == (
+        "/.obsidian/w.md"
+    )
+    assert not _closed_read(policy, "/.git/config")
+
+
+def test_a_folded_route_judges_a_leading_slash_as_a_vault_folder(
+    tmp_path: Path,
+) -> None:
+    policy = PathPolicy(tmp_path)
+    assert _closed_read(policy, "/.obsidian/sub", folded=True)
+    assert not _closed_read(policy, "/sub", folded=True)
+
+
+def test_the_vaults_own_absolute_spelling_is_judged_by_its_real_location(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "vault"
+    (root / "secret").mkdir(parents=True)
+    policy = PathPolicy(root, no_access=["secret/**"])
+    assert _closed_read(policy, f"{root}/secret/x.md")
+    assert _closed_read(policy, f"{root}/.git/config")
+    assert not _closed_read(policy, f"{root}/note.md")
+
+
+def test_without_a_vault_root_a_leading_slash_is_judged_by_its_spelling() -> None:
+    assert _closed_read(PathPolicy(), "/.obsidian/w.md")
+
+
 # --- the vault routes --------------------------------------------------------
 
 
