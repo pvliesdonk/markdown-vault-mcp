@@ -20,7 +20,8 @@ A path the server does not serve is closed to clients (#2602): one whose
 canonical spelling, or real location relative to the vault, matches one of
 :func:`closed_patterns`, by default every dot path and always ``.git``, so a
 plain-named symbolic link into ``.obsidian/`` is closed too.
-:meth:`PathPolicy.admit_read` answers such a path as missing and
+:meth:`PathPolicy.admit_read` answers such a path as its read route answers
+a missing one (#2684) and
 :meth:`PathPolicy.admit_write` refuses it. Server upkeep does not pass
 through the policy, so the conventions resolver still reads
 ``.conventions.md`` and git works in ``.git/``: in 027 both are read as
@@ -31,15 +32,15 @@ from __future__ import annotations
 
 import logging
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
-from markdown_vault_mcp.utils import glob_matcher, is_note
+from markdown_vault_mcp.exceptions import InvalidRequestError
+from markdown_vault_mcp.utils import glob_matcher
 from markdown_vault_mcp.utils.fs import is_directory, walk_files_strict
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 logger = logging.getLogger(__name__)
 
@@ -172,19 +173,6 @@ def real_vault_path(source_dir: Path, path: str) -> str | None:
     return "" if relative == os.curdir else Path(relative).as_posix()
 
 
-def _absent(path: str) -> DocumentNotFoundError:
-    """The not-found answer for *path*, chosen from its spelling alone.
-
-    The spelling decides, never the disk, so the answer says nothing about
-    what is there.
-    """
-    if is_note(path):
-        return DocumentNotFoundError.note(path)
-    if not PurePosixPath(path.rstrip("/")).suffix:
-        return DocumentNotFoundError.folder(path)
-    return DocumentNotFoundError.attachment(path)
-
-
 def _closed(argument: str, path: str) -> InvalidRequestError:
     """The refusal a client write gets for a path the server does not serve.
 
@@ -283,25 +271,43 @@ class PathPolicy:
         """
         return self.closes(canonical) or self.closes(canonical.replace("\\", "/"))
 
-    def admit_read(self, path: str) -> str:
+    def admit_read(
+        self,
+        path: str,
+        *,
+        missing: Callable[[str], Exception],
+        check: Callable[[str], object] | None = None,
+    ) -> str:
         """Admit *path* for a read and return its canonical spelling.
+
+        A closed path gets the answer the read route gives a missing path of
+        the same spelling (#2684), so the route states that answer: *check*
+        raises what the route refuses from the spelling alone, before it looks
+        for the file, and *missing* builds what it raises when nothing is
+        there. Neither looks at the disk, so the answer is the same whether or
+        not a file is there.
 
         Args:
             path: Vault path as the client sent it.
+            missing: Builds, from the canonical spelling, the error the route
+                raises for a path with nothing there.
+            check: Raises, for the canonical spelling, what the route refuses
+                before it looks for the file; ``None`` when it refuses nothing.
 
         Returns:
             The canonical spelling the read route uses from here on.
 
         Raises:
             InvalidRequestError: If *path* has a ``..`` segment.
-            DocumentNotFoundError: If *path* is closed to clients: the
-                not-found answer for a note, an attachment or a folder,
-                chosen from the spelling, whether or not anything is there.
+            Exception: If *path* is closed to clients: what *check* raises,
+                else what *missing* builds.
         """
         canonical = canonical_vault_path(path)
         if self._admission_closes(canonical):
             logger.info("client_path_closed path=%s access=%s", canonical, "read")
-            raise _absent(canonical)
+            if check is not None:
+                check(canonical)
+            raise missing(canonical)
         return canonical
 
     def admit_write(self, path: str, *, argument: str = "Path") -> str:

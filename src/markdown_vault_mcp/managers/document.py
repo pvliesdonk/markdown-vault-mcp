@@ -600,6 +600,38 @@ class DocumentManager:
     # Read operations
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def check_read(path: str, section: str | None) -> None:
+        """Refuse what :meth:`read` refuses before it looks for the file.
+
+        Args:
+            path: Relative document path.
+            section: The section asked for, or ``None`` for the whole file.
+
+        Raises:
+            InvalidRequestError: When *path* holds a NUL byte (#1636), or
+                *section* is empty or whitespace.
+        """
+        reject_nul(path)
+        if section is not None and not section.strip():
+            raise InvalidRequestError("section must be a non-empty heading or None")
+
+    @staticmethod
+    def missing_section(path: str, heading: str) -> DocumentNotFoundError:
+        """What a section :meth:`read` raises when no note is at *path*.
+
+        Args:
+            path: Relative document path.
+            heading: The section heading asked for, stripped.
+
+        Returns:
+            The error to raise.
+        """
+        return DocumentNotFoundError(
+            f"Section '{heading}' not found in document {path}: "
+            f"document is not indexed or does not exist. {FIND_NOTE}"
+        )
+
     def read(self, path: str, *, section: str | None = None) -> NoteContent | None:
         """Read a document or a single section from disk.
 
@@ -630,10 +662,8 @@ class DocumentManager:
             DocumentNotFoundError: In section mode, when there is no such
                 document ("no document" implies "no section").
         """
-        reject_nul(path)
+        self.check_read(path, section)
         if section is not None:
-            if not section.strip():
-                raise InvalidRequestError("section must be a non-empty heading or None")
             return self._read_section(path, section.strip())
 
         abs_path = (self._source_dir / path).resolve()
@@ -742,10 +772,7 @@ class DocumentManager:
         """
         doc_row = self._fts.get_note(path)
         if doc_row is None:
-            raise DocumentNotFoundError(
-                f"Section '{heading}' not found in document {path}: "
-                f"document is not indexed or does not exist. {FIND_NOTE}"
-            )
+            raise self.missing_section(path, heading)
 
         abs_path = self._validate_path(path)
         # The file decoded and parsed cleanly when it was indexed, but it may
@@ -819,17 +846,57 @@ class DocumentManager:
             DocumentUnreadableError: If the file system refuses the stat or
                 the read.
         """
+        missing = self.missing_file(path)
         if is_note(path):
             reject_nul(path)
             abs_path = (self._source_dir / path).resolve()
-            missing = DocumentNotFoundError.note(path)
             # Confined as read() confines it: outside the vault is absent.
             if not abs_path.is_relative_to(self._source_dir.resolve()):
                 raise missing
         else:
             abs_path = self._artifacts.validate_path(path)
-            missing = DocumentNotFoundError.attachment(path)
         return _hash_regular_file(path, abs_path, missing)
+
+    def check_file_path(self, path: str) -> None:
+        """Refuse what :meth:`read_etag` refuses from *path*'s spelling alone.
+
+        Args:
+            path: Relative note or attachment path.
+
+        Raises:
+            InvalidRequestError: If *path* holds a NUL byte, or is an
+                attachment path whose extension is not in the allowlist.
+        """
+        if is_note(path):
+            reject_nul(path)
+        else:
+            self._artifacts.check_path(path)
+
+    def check_attachment_path(self, path: str) -> None:
+        """Refuse what the attachment reads refuse from *path*'s spelling alone.
+
+        Args:
+            path: Relative attachment path.
+
+        Raises:
+            InvalidRequestError: If *path* ends with ``.md`` or its extension
+                is not in the allowlist.
+        """
+        self._artifacts.check_path(path)
+
+    @staticmethod
+    def missing_file(path: str) -> DocumentNotFoundError:
+        """What :meth:`read_etag` raises when no file is at *path*.
+
+        Args:
+            path: Relative note or attachment path.
+
+        Returns:
+            The note form for a ``.md`` path, else the attachment form.
+        """
+        if is_note(path):
+            return DocumentNotFoundError.note(path)
+        return DocumentNotFoundError.attachment(path)
 
     def attachment_size(self, path: str) -> int:
         """Return the on-disk byte size of an attachment without reading it.

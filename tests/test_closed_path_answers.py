@@ -1,0 +1,317 @@
+"""A closed path gets the answer a missing path of the same shape gets (#2684)."""
+
+from __future__ import annotations
+
+import subprocess
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from fastmcp import Client
+from fastmcp.exceptions import ToolError
+
+from markdown_vault_mcp._cli_read import read_payload
+from markdown_vault_mcp._transfer_sink import VaultTransferSink
+from markdown_vault_mcp.config import ProjectConfig
+from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
+from markdown_vault_mcp.exceptions import DocumentNotFoundError
+from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.vault import Vault
+from tests.server_factory import make_server
+from tests.test_summarize import FakeSummarizer
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from pathlib import Path
+
+_MISSING = "nope"
+# Closed folders: one where the files exist, one where nothing is there.
+_CLOSED = (".git", ".obsidian", ".GIT")
+# Path shapes after the folder: no extension, an allowed and a refused
+# extension, a note, and a folder.
+_SHAPES = ("config", "a.json", "a.exe", "w.md", "sub/", "n\0ul.json")
+
+
+def _git(root: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def _seed(root: Path) -> str:
+    (root / "sub").mkdir(parents=True)
+    (root / ".obsidian" / "sub").mkdir(parents=True)
+    (root / "note.md").write_text("# Note\n\nsee [[sub/a]]\n", encoding="utf-8")
+    (root / "sub" / "a.md").write_text("# A\n", encoding="utf-8")
+    for name in ("config", "a.json", "a.exe"):
+        (root / ".obsidian" / name).write_text("x", encoding="utf-8")
+    (root / ".obsidian" / "w.md").write_text("# W\n\nbody\n", encoding="utf-8")
+    _git(root, "init", "-q")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-qm", "seed")
+    return _git(root, "rev-parse", "HEAD")
+
+
+@pytest.fixture(params=[None, ["*"]], ids=["default-extensions", "all-extensions"])
+def vault(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[Vault]:
+    root = tmp_path / "vault"
+    _seed(root)
+    strategy = GitWriteStrategy(push_delay_s=0)
+    v = Vault(
+        source_dir=root,
+        settings=VaultSettings(
+            read_only=False,
+            write_protect_existing=False,
+            attachment_extensions=request.param,
+        ),
+        git_strategy=strategy,
+        on_write=strategy,
+    )
+    v.index.build_index()
+    try:
+        yield v
+    finally:
+        v.close()
+
+
+def _routes(v: Vault) -> dict[str, Callable[[str], Any]]:
+    sha = _git(v.source_dir, "rev-parse", "HEAD")
+    return {
+        "read": lambda p: read_payload(v, p),
+        "read section": lambda p: read_payload(v, p, section="W"),
+        "read etag": lambda p: read_payload(v, p, include_content=False),
+        "read revision": lambda p: read_payload(v, p, revision=sha),
+        "read_attachment": v.reader.read_attachment,
+        "read_attachment_bytes": v.reader.read_attachment_bytes,
+        "attachment_size": v.reader.attachment_size,
+        "facet read": v.reader.read,
+        "get_metadata": v.reader.get_metadata,
+        "get_toc": v.reader.get_toc,
+        "get_context": v.reader.get_context,
+        "inspect_citations": v.reader.inspect_citations,
+        "get_history": v.reader.get_history,
+        "get_diff": lambda p: v.reader.get_diff(p, since_sha=sha),
+        "get_diff per commit": lambda p: v.reader.get_diff(
+            p, since_sha=sha, per_commit=True
+        ),
+        "okf_navigation": v.reader.okf_navigation,
+        "list_served_content": lambda p: v.reader.list_served_content(folder=p),
+        "get_backlinks": v.graph.get_backlinks,
+        "get_outlinks": v.graph.get_outlinks,
+        "connection source": lambda p: v.graph.get_connection_path(p, "note.md"),
+        "connection target": lambda p: v.graph.get_connection_path("note.md", p),
+    }
+
+
+# Routes whose missing answer for a note is decided in git, not by the path.
+_GIT_DECIDED = {("read revision", "w.md")}
+# Routes that still refuse or answer a closed path before their own refusals
+# run; the next pull request of the #2684 stack moves them.
+_ADMITTED_EARLY = {
+    "read revision",
+    "get_context",
+    "inspect_citations",
+    "get_history",
+    "get_diff",
+    "get_diff per commit",
+    "get_backlinks",
+    "get_outlinks",
+    "connection source",
+    "connection target",
+}
+
+
+def _answer(call: Callable[[str], Any], path: str, closed_folder: str) -> str:
+    """What *call* answers for *path*, with the folder spelled as *closed_folder*."""
+    try:
+        result = call(path)
+    except Exception as exc:  # the answer is what is compared, whatever it is
+        text = f"{type(exc).__name__}: {exc}"
+    else:
+        text = f"returned {result!r}"
+    return text.replace(f"{path.split('/')[0]}/", f"{closed_folder}/").replace(
+        f"'{path.split('/')[0]}'", f"'{closed_folder}'"
+    )
+
+
+_ROUTE_NAMES = (
+    "read",
+    "read section",
+    "read etag",
+    "read revision",
+    "read_attachment",
+    "read_attachment_bytes",
+    "attachment_size",
+    "facet read",
+    "get_metadata",
+    "get_toc",
+    "get_context",
+    "inspect_citations",
+    "get_history",
+    "get_diff",
+    "get_diff per commit",
+    "okf_navigation",
+    "list_served_content",
+    "get_backlinks",
+    "get_outlinks",
+    "connection source",
+    "connection target",
+)
+
+
+def test_every_route_is_checked(vault: Vault) -> None:
+    assert set(_routes(vault)) == set(_ROUTE_NAMES)
+
+
+@pytest.mark.parametrize("route", _ROUTE_NAMES)
+@pytest.mark.parametrize("shape", _SHAPES)
+@pytest.mark.parametrize("closed", _CLOSED)
+def test_a_closed_path_answers_as_a_missing_one(
+    vault: Vault, closed: str, shape: str, route: str
+) -> None:
+    if (route, shape) in _GIT_DECIDED:
+        pytest.skip("the missing answer comes from git (#2686)")
+    if route in _ADMITTED_EARLY and shape != "w.md":
+        pytest.xfail("refused before the route's own spelling refusals (#2684)")
+    call = _routes(vault)[route]
+    missing = _answer(call, f"{_MISSING}/{shape}", closed)
+    assert _answer(call, f"{closed}/{shape}", closed) == missing
+
+
+def test_a_closed_extensionless_read_is_not_a_folder(vault: Vault) -> None:
+    for path in (".git/config", ".obsidian/config", ".obsidian/never"):
+        with pytest.raises(Exception) as exc:
+            read_payload(vault, path)
+        assert "Folder not found" not in str(exc.value)
+
+
+# --- the MCP tools ---------------------------------------------------------------
+
+
+@pytest.fixture
+def _server_env(
+    _clear_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "served"
+    _seed(root)
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(root))
+
+
+async def _tool_answer(client: Client, tool: str, args: dict[str, Any]) -> str:
+    try:
+        result = await client.call_tool(tool, args)
+    except ToolError as exc:
+        return f"error: {exc}"
+    return f"result: {result.data!r}"
+
+
+@pytest.mark.usefixtures("_server_env")
+@pytest.mark.parametrize(
+    ("tool", "extra"),
+    [
+        ("read", {}),
+        ("read", {"section": "W"}),
+        ("read", {"include_content": False}),
+        ("get_toc", {}),
+    ],
+)
+@pytest.mark.parametrize(
+    "closed", [".git/config", ".obsidian/never", ".git/a.json", ".obsidian/w.md"]
+)
+async def test_a_tool_answers_a_closed_path_as_a_missing_one(
+    tool: str, extra: dict[str, Any], closed: str
+) -> None:
+    folder, rest = closed.split("/", 1)
+    missing = f"{_MISSING}/{rest}"
+    async with Client(make_server()) as client:
+        gone = await _tool_answer(client, tool, {"path": missing, **extra})
+        got = await _tool_answer(client, tool, {"path": closed, **extra})
+    assert got == gone.replace(f"{_MISSING}/", f"{folder}/")
+
+
+@pytest.mark.usefixtures("_server_env")
+async def test_reading_a_closed_extensionless_path_answers_as_an_attachment() -> None:
+    async with Client(make_server()) as client:
+        got = await _tool_answer(client, "read", {"path": ".git/config"})
+    assert "Folder not found" not in got
+    assert "list_folders" not in got
+
+
+# --- transfer links ---------------------------------------------------------------
+
+
+@pytest.fixture(params=[None, ["*"]], ids=["default-extensions", "all-extensions"])
+def sink(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[VaultTransferSink]:
+    root = tmp_path / "linked"
+    _seed(root)
+    v = Vault(source_dir=root, settings=VaultSettings(read_only=False))
+    config = ProjectConfig(
+        source_dir=root,
+        read_only=False,
+        okf_mode="on",
+        attachment_extensions=request.param,
+    )
+    try:
+        yield VaultTransferSink(config, vault_provider=lambda: v)
+    finally:
+        v.close()
+
+
+async def _link_answer(sink: VaultTransferSink, ref: str) -> str:
+    try:
+        return f"handle {await sink.validate(ref, 'download')}"
+    except ToolError as exc:
+        return f"{exc.log_level}: {exc}"
+
+
+@pytest.mark.parametrize("shape", _SHAPES)
+@pytest.mark.parametrize("closed", _CLOSED)
+async def test_a_download_link_answers_as_for_a_missing_path(
+    sink: VaultTransferSink, closed: str, shape: str
+) -> None:
+    missing = await _link_answer(sink, f"{_MISSING}/{shape}")
+    got = await _link_answer(sink, f"{closed}/{shape}")
+    assert got == missing.replace(f"{_MISSING}/", f"{closed}/")
+
+
+@pytest.mark.parametrize("scope", ["sub", "n\0ul"])
+@pytest.mark.parametrize("closed", _CLOSED)
+async def test_a_bundle_scope_answers_as_for_a_missing_folder(
+    sink: VaultTransferSink, closed: str, scope: str
+) -> None:
+    missing = await _link_answer(sink, f"okf-bundle:{_MISSING}/{scope}")
+    got = await _link_answer(sink, f"okf-bundle:{closed}/{scope}")
+    assert got == missing.replace(f"{_MISSING}/", f"{closed}/")
+
+
+# --- routes whose missing answer is not decided by the path (#2686) ---------------
+
+
+@pytest.mark.parametrize(
+    ("path", "answer"),
+    [
+        (".obsidian/w.md", "Document not found: '.obsidian/w.md'"),
+        (".obsidian/sub", "Folder not found: '.obsidian/sub'"),
+    ],
+)
+def test_summarize_refuses_a_closed_path_without_reading_it(
+    tmp_path: Path, path: str, answer: str
+) -> None:
+    root = tmp_path / "summarized"
+    _seed(root)
+    v = Vault(source_dir=root, summarizer=FakeSummarizer())
+    try:
+        v.index.build_index()
+        with pytest.raises(DocumentNotFoundError) as exc:
+            v.summarizer.summarize([path])
+    finally:
+        v.close()
+    assert str(exc.value).startswith(answer)
+
+
+def test_a_log_repair_preview_answers_a_closed_log_as_missing(vault: Vault) -> None:
+    with pytest.raises(DocumentNotFoundError) as exc:
+        vault.writer.okf_preview_log_repair(".obsidian/log.md")
+    assert str(exc.value).startswith("Document not found: '.obsidian/log.md'")

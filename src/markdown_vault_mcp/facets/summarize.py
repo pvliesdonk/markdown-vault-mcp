@@ -11,6 +11,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from markdown_vault_mcp._path_policy import PathPolicy
+from markdown_vault_mcp.exceptions import DocumentNotFoundError
+from markdown_vault_mcp.utils import is_note
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -71,8 +73,18 @@ class SummarizeFacet:
             ValueError: When every note found exists but cannot be read.
             RuntimeError: If the summarization backend call fails.
         """
-        paths = [self._paths.admit_read(path) for path in paths]
+        paths = [
+            self._paths.admit_read(path, missing=_missing_summary_path)
+            for path in paths
+        ]
         self._require_built()
         return self._summarize_mgr.summarize(
             paths, focus=focus, mode=mode, max_notes=max_notes
         )
+
+
+def _missing_summary_path(path: str) -> DocumentNotFoundError:
+    """The not-found answer for a summarize path: a note, or a folder prefix."""
+    if is_note(path):
+        return DocumentNotFoundError.note(path)
+    return DocumentNotFoundError.folder(path)

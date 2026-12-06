@@ -30,7 +30,7 @@ from markdown_vault_mcp.exceptions import (
 )
 from markdown_vault_mcp.okf_navigation import synthesize_navigation
 from markdown_vault_mcp.types import FolderNavigation, SubtreeToc
-from markdown_vault_mcp.utils import normalize_folder
+from markdown_vault_mcp.utils import normalize_folder, reject_nul
 from markdown_vault_mcp.utils.content_kind import is_note
 
 if TYPE_CHECKING:
@@ -76,10 +76,11 @@ class ReaderFacet:
     first (#2605): one with a ``..`` segment raises
     :exc:`InvalidRequestError`, and the canonical spelling the policy returns
     is the path used from then on. A path the server does not serve
-    (#2602), by default a dot path, gets the answer a missing path of its
-    kind gets: ``None`` from :meth:`read` and :meth:`get_metadata`, an empty
-    history, diff or folder outline, and :exc:`DocumentNotFoundError`
-    everywhere else.
+    (#2602), by default a dot path, gets the answer the route gives a missing
+    path of the same spelling (#2684): the route's own refusals of that
+    spelling, then its own not-found answer, such as ``None`` from
+    :meth:`read` and :meth:`get_metadata`, an empty history, diff or folder
+    outline, or :exc:`DocumentNotFoundError`.
     """
 
     def __init__(
@@ -258,8 +259,13 @@ class ReaderFacet:
             InvalidRequestError: If *path* holds a NUL byte (#1636) or a
                 ``..`` segment, or *section* is empty or names no heading.
         """
+        heading = (section or "").strip()
         try:
-            path = self._paths.admit_read(path)
+            path = self._paths.admit_read(
+                path,
+                check=lambda p: self._doc_mgr.check_read(p, section),
+                missing=lambda p: self._doc_mgr.missing_section(p, heading),
+            )
         except DocumentNotFoundError:
             if section is None:
                 return None  # closed to clients, so answered as missing
@@ -296,7 +302,7 @@ class ReaderFacet:
             DocumentNotFoundError: If the existing reader finds no note.
             DocumentUnreadableError: If the existing reader cannot read it.
         """
-        path = self._paths.admit_read(path)
+        path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
         if not is_note(path):
             raise InvalidRequestError(
                 f"path {path!r} is not a .md note. Call inspect_citations with "
@@ -348,7 +354,7 @@ class ReaderFacet:
                 or is a Git LFS pointer.
             ValueError: If git itself fails.
         """
-        path = self._paths.admit_read(path)
+        path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
         return self._git_query_mgr.read_at_revision(path, revision, section=section)
 
     def get_metadata(self, path: str) -> DocumentMeta | None:
@@ -366,7 +372,7 @@ class ReaderFacet:
             document is not indexed or is closed to clients (#2602).
         """
         try:
-            path = self._paths.admit_read(path)
+            path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
         except DocumentNotFoundError:
             return None  # closed to clients, so answered as missing
         return self._search_mgr.get_metadata(path)
@@ -439,7 +445,9 @@ class ReaderFacet:
         """
         if folder:
             try:
-                folder = self._paths.admit_read(folder)
+                folder = self._paths.admit_read(
+                    folder, missing=DocumentNotFoundError.folder
+                )
             except DocumentNotFoundError:
                 return ()
         return self._search_mgr.list_served_content(folder=normalize_folder(folder))
@@ -473,10 +481,16 @@ class ReaderFacet:
                 not read all of the folder.
         """
         if folder:
-            try:
-                folder = self._paths.admit_read(folder)
-            except DocumentNotFoundError:
-                raise DocumentNotFoundError.folder(folder) from None
+            folder = self._paths.admit_read(
+                folder,
+                # A missing folder's first refusal is its index.md read's.
+                check=lambda p: self._doc_mgr.check_read(
+                    f"{normalize_folder(p)}/index.md", None
+                ),
+                missing=lambda p: DocumentNotFoundError.folder(
+                    normalize_folder(p) or ""
+                ),
+            )
         folder = normalize_folder(folder) or ""
         authored = self.read(f"{folder}/index.md" if folder else "index.md")
         if authored is not None:
@@ -543,13 +557,15 @@ class ReaderFacet:
 
         Raises:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
-            DocumentNotFoundError: Note path with no document, or a dot note
-                path (#2602). A dot folder gets the empty outline a missing
+            DocumentNotFoundError: Note path with no document, or a closed
+                note path (#2602). A closed folder gets the empty outline a missing
                 folder gets.
             InvalidRequestError: Invalid folder path or argument.
         """
         try:
-            path = self._paths.admit_read(path)
+            path = self._paths.admit_read(
+                path, check=reject_nul, missing=DocumentNotFoundError.note
+            )
         except DocumentNotFoundError:
             if is_note(path):
                 raise
@@ -607,7 +623,7 @@ class ReaderFacet:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
             EmbeddingsNotConfiguredError: If the vault has no embeddings.
         """
-        path = self._paths.admit_read(path)
+        path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
         self._require_built()
         return self._search_mgr.get_similar(
             path,
@@ -646,7 +662,7 @@ class ReaderFacet:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
             DocumentNotFoundError: If no document exists at the given path.
         """
-        path = self._paths.admit_read(path)
+        path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
         self._require_built()
         return self._search_mgr.get_context(
             path, similar_limit=similar_limit, link_limit=link_limit
@@ -695,7 +711,7 @@ class ReaderFacet:
             since the path is already determined by the query arguments —
             callers know which file the commit touched without needing it
             echoed back. A closed path (#2602) is never listed in
-            ``paths_changed``, and a dot *path* argument has no history.
+            ``paths_changed``, and a closed *path* argument has no history.
 
         Raises:
             InvalidRequestError: If *path* is provided but fails path validation
@@ -704,7 +720,7 @@ class ReaderFacet:
         """
         if path is not None:
             try:
-                path = self._paths.admit_read(path)
+                path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
             except DocumentNotFoundError:
                 return []  # a closed path (#2602) has no history to a client
         entries = self._git_query_mgr.get_history(
@@ -779,7 +795,7 @@ class ReaderFacet:
             ValueError: If a git subprocess fails for any other reason.
         """
         try:
-            path = self._paths.admit_read(path)
+            path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
         except DocumentNotFoundError:
             # A closed path (#2602) gets a missing file's answer: no changes.
             return [] if per_commit else ""
@@ -833,15 +849,27 @@ class ReaderFacet:
         Returns:
             A :class:`~markdown_vault_mcp.types.FileEtag`.
         """
-        path = self._paths.admit_read(path)
+        path = self._paths.admit_read(
+            path,
+            check=self._doc_mgr.check_file_path,
+            missing=self._doc_mgr.missing_file,
+        )
         return self._doc_mgr.read_etag(path)
+
+    def _admit_attachment(self, path: str) -> str:
+        """Admit an attachment path as the attachment reads answer it (#2684)."""
+        return self._paths.admit_read(
+            path,
+            check=self._doc_mgr.check_attachment_path,
+            missing=DocumentNotFoundError.attachment,
+        )
 
     def attachment_size(self, path: str) -> int:
         """Return an attachment's on-disk byte size without reading it.
 
         Delegates to :meth:`DocumentManager.attachment_size`.
         """
-        path = self._paths.admit_read(path)
+        path = self._admit_attachment(path)
         return self._doc_mgr.attachment_size(path)
 
     def read_attachment(self, path: str) -> AttachmentContent:
@@ -849,7 +877,7 @@ class ReaderFacet:
 
         Delegates to :meth:`DocumentManager.read_attachment`.
         """
-        path = self._paths.admit_read(path)
+        path = self._admit_attachment(path)
         return self._doc_mgr.read_attachment(path)
 
     def read_attachment_bytes(self, path: str) -> bytes:
@@ -870,5 +898,5 @@ class ReaderFacet:
             DocumentNotFoundError: If no regular file is at the path.
             ValueError: If the file system refuses the stat or read.
         """
-        path = self._paths.admit_read(path)
+        path = self._admit_attachment(path)
         return self._doc_mgr.read_attachment_bytes(path)
