@@ -17,7 +17,7 @@ from fastmcp import Client
 
 from markdown_vault_mcp._required_fields import RequiredFieldsGuard
 from markdown_vault_mcp._tools.writer import _write_payload
-from markdown_vault_mcp.okf import OkfState
+from markdown_vault_mcp.okf import BundleMembership, OkfState
 from markdown_vault_mcp.types import EditResult, WriteResult
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_mcp_writer_drain
@@ -298,6 +298,7 @@ class TestReservedFiles:
             required=("title",),
             is_excluded=lambda _: False,
             okf_state=lambda: OkfState(mode="on", declared_version=None, active=True),
+            membership=BundleMembership(lambda path: path),
         )
         assert guard.check("guides/index.md", "# Guides\n", stored=None) == ()
         assert guard.check(".hidden/index.md", "# Hidden\n", stored=None) == ("title",)

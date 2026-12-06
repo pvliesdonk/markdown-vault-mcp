@@ -24,6 +24,7 @@ from markdown_vault_mcp.inventory import (
     classify_listing,
     read_frontmatter,
 )
+from markdown_vault_mcp.okf import BundleMembership
 from markdown_vault_mcp.source_probe import FileContentEnumerator
 from markdown_vault_mcp.types import ContentEntry
 from markdown_vault_mcp.utils import is_path_excluded
@@ -33,7 +34,11 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _NOTHING_INDEXED = IndexFacts(live=frozenset(), tombstones={})
-_BUNDLE = InventoryScope(_NOTHING_INDEXED, lambda _path: False, bundle_root="")
+#: A store that reaches every path by its own name, as one without links does.
+_UNLINKED = BundleMembership(lambda path: path)
+_BUNDLE = InventoryScope(
+    _NOTHING_INDEXED, lambda _path: False, _UNLINKED, bundle_root=""
+)
 
 
 def _note(path: str = "n.md") -> ContentEntry:
@@ -139,7 +144,9 @@ def test_a_bundle_root_inside_the_bundle_is_a_structural_problem() -> None:
 
 
 def test_without_a_bundle_nothing_is_a_member_or_nested() -> None:
-    scope = InventoryScope(_NOTHING_INDEXED, lambda _path: False, bundle_root=None)
+    scope = InventoryScope(
+        _NOTHING_INDEXED, lambda _path: False, _UNLINKED, bundle_root=None
+    )
 
     entry = classify_entry(_note("inner/index.md"), "---\nt: 1\n---\n", scope)
 
@@ -203,7 +210,7 @@ def test_an_incomplete_walk_stays_incomplete(tmp_path: Path) -> None:
 def test_retrieval_state_is_read_from_the_index_as_a_fact(
     facts: IndexFacts, excluded: bool, state: str
 ) -> None:
-    scope = InventoryScope(facts, lambda _path: excluded, bundle_root="")
+    scope = InventoryScope(facts, lambda _path: excluded, _UNLINKED, bundle_root="")
 
     assert classify_entry(_note(), "# N\n", scope).retrieval == state
 
@@ -227,6 +234,7 @@ def test_the_inventory_reports_what_search_leaves_out(tmp_path: Path) -> None:
         scope = InventoryScope(
             IndexFacts.read(vault._fts),
             lambda path: is_path_excluded(path, excludes),
+            BundleMembership(FileContentEnumerator(tmp_path).locate),
             bundle_root="",
         )
         enumerator = FileContentEnumerator(tmp_path)
@@ -260,7 +268,9 @@ def test_a_note_the_store_cannot_decode_is_unreadable(tmp_path: Path) -> None:
 
 
 def test_membership_and_nesting_are_relative_to_the_bundle_root() -> None:
-    scope = InventoryScope(_NOTHING_INDEXED, lambda _path: False, bundle_root="ref")
+    scope = InventoryScope(
+        _NOTHING_INDEXED, lambda _path: False, _UNLINKED, bundle_root="ref"
+    )
     block = "---\ntitle: T\n---\n"
 
     def judged(path: str) -> tuple[bool, tuple[str, ...]]:

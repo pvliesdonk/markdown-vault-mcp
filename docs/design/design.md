@@ -2662,8 +2662,11 @@ direction.
   generated listings, `list_documents` and the export enumerate the same
   content listing (#1442). A link to such a
   file is a broken link. A dot
-  path the operator serves is still no bundle member (OKF 0.3 §3.2 rule 4,
-  `okf.is_bundle_member_path`). This applies the OKF north star, as amended
+  path the operator serves is still no bundle member (OKF 0.3 §3.2 rule 4),
+  nor is a plain-named link into one: `okf.BundleMembership` judges a path
+  by its spelling and by where the content store says it really lies
+  (`ContentEnumerator.locate`), as the served set does (#2683). A link that
+  leaves the vault is judged by its spelling, as before (#2450). This applies the OKF north star, as amended
   with the storage north star: "The bundle the server presents is OKF's
   rules applied to what the server sees." Its table puts "Does this file
   exist in the selected scope? | Inventory and access-policy question" below
@@ -5140,9 +5143,11 @@ live under `stores/`.
   north star, "Content and metadata"). The OKF audit is its first consumer
   and `list_documents` the second; generated listings, export and citations
   follow (#1442). `interfaces.ContentEnumerator` is the contract a consumer
-  picks a store by: `list_content`, `read_head`, and `serves(path)`, whether
+  picks a store by: `list_content`, `read_head`, `serves(path)`, whether
   a path would be listed content, which answers for a path an incomplete
-  walk could not reach. Each entry carries the store's `modified_at` beside
+  walk could not reach, and `locate(path)`, where a path really lies, which
+  OKF bundle membership reads so a link into a dot folder is no member
+  (#2683; a store without links answers the path itself). Each entry carries the store's `modified_at` beside
   its size, a display fact left out of equality. The walk is one
   `os.scandir` per folder and one stat per file, and it resolves a real
   location only for a link: a name under a folder whose real location is
@@ -5250,7 +5255,7 @@ live under `stores/`.
     lists such a note as `not_admitted`.
   - Metadata (the conventions files, the templates folder) and dot paths are
     never listed or descended into: the store does not list the first, and
-    `is_bundle_member_path` drops the second.
+    `BundleMembership` drops the second, and a link into one (#2683).
   - The index supplies a note's title and description where it holds a live
     row; any other note takes them from the store's bounded read, titled as
     the index would title it, so a listing does not change when a note is
@@ -5275,7 +5280,8 @@ live under `stores/`.
   export follows "OKF's own rules only". So:
   - `INDEX_EXCLUDE` and `REQUIRED_FIELDS` narrow nothing, and a `malformed`
     or `unreadable` note is exported too. The dot prefix
-    (`is_bundle_member_path`) is the only filter the export applies, and
+    (`BundleMembership`, on a path's spelling and its real location) is the
+    only filter the export applies, and
     `excluded` counts what it drops; the store does not list vault metadata,
     so no configured name is judged (#2568).
   - A note the index holds a row for has its resolvable wikilinks rewritten

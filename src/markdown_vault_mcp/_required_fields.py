@@ -35,13 +35,13 @@ from typing import TYPE_CHECKING
 
 import yaml
 
-from markdown_vault_mcp.okf import is_bundle_member_path, is_okf_reserved_file
+from markdown_vault_mcp.okf import is_okf_reserved_file
 from markdown_vault_mcp.scanner import parse_frontmatter
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from markdown_vault_mcp.okf import OkfState
+    from markdown_vault_mcp.okf import BundleMembership, OkfState
 
 logger = logging.getLogger(__name__)
 
@@ -79,11 +79,14 @@ class RequiredFieldsGuard:
         is_excluded: Whether the index leaves a vault-relative path out.
         okf_state: The vault's OKF state now; called only for a reserved
             path that lacks a field, since it probes disk.
+        membership: Judges whether a reserved path is part of the bundle,
+            so only bundle navigation is exempt (#2451, #2683).
     """
 
     required: tuple[str, ...]
     is_excluded: Callable[[str], bool]
     okf_state: Callable[[], OkfState]
+    membership: BundleMembership
 
     def check(self, path: str, content: str, *, stored: str | None) -> tuple[str, ...]:
         """Return the required keys a write of *content* at *path* leaves missing.
@@ -121,7 +124,7 @@ class RequiredFieldsGuard:
         """
         if self.is_excluded(path):
             return True
-        if not (is_okf_reserved_file(path) and is_bundle_member_path(path)):
+        if not (is_okf_reserved_file(path) and self.membership.contains(path)):
             return False
         state = self.okf_state()
         if state.active:

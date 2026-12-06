@@ -40,9 +40,9 @@ from markdown_vault_mcp._okf_write import current_okf_intent, okf_write_suppress
 from markdown_vault_mcp.exceptions import InvalidRequestError, VaultUnavailableError
 from markdown_vault_mcp.okf import (
     OKF_LOG_TITLE,
+    BundleMembership,
     ReservedFrontmatterPolicy,
     append_okf_log_entry,
-    is_bundle_member_path,
     is_okf_reserved_file,
 )
 from markdown_vault_mcp.scanner import strip_frontmatter_block
@@ -175,6 +175,7 @@ class ConventionMaintainer:
         today: Callable[[], date] = date.today,
         reserved_frontmatter: ReservedFrontmatterPolicy | None = None,
         source_dir: Path | None = None,
+        membership: BundleMembership | None = None,
     ) -> None:
         """Hold the collaborators the secondary writes delegate to.
 
@@ -211,6 +212,11 @@ class ConventionMaintainer:
             source_dir: The vault root, used after a delete, rename or folder
                 move to find which folders already carry an ``index.md``
                 (#1609). ``None`` (tests) treats every folder as having one.
+            membership: Judges which paths are bundle members, so a write
+                through a link into a dot folder gets no log or listing
+                (#2683). ``None`` locates paths in the file store at
+                *source_dir*, or, without one, takes each path as it is
+                spelled.
         """
         self._doc_mgr = doc_mgr
         self._okf_migrate = okf_migrate
@@ -225,6 +231,11 @@ class ConventionMaintainer:
         self._today = today
         self._reserved_frontmatter = reserved_frontmatter or ReservedFrontmatterPolicy()
         self._source_dir = source_dir
+        self._membership = membership or (
+            BundleMembership.of_files(source_dir)
+            if source_dir is not None
+            else BundleMembership(lambda path: path)
+        )
 
     def maintain(self, path: str, operation: WriteOperation) -> None:
         """Refresh the written note's folder ``log.md`` and its listing.
@@ -256,7 +267,7 @@ class ConventionMaintainer:
             return
         if is_okf_reserved_file(Path(path).as_posix()):
             return
-        if not is_bundle_member_path(Path(path).as_posix()):
+        if not self._membership.contains(Path(path).as_posix()):
             # Not part of the bundle (OKF 0.3 §3.2 rule 4): the server keeps
             # no log or listing for it on its own (#2451).
             return
@@ -310,7 +321,7 @@ class ConventionMaintainer:
         with okf_write_suppressed(), auxiliary_commit_writes():
             for folder in dict.fromkeys([*wanted, *made]):
                 # A folder outside the bundle keeps no server listing (#2451).
-                if is_bundle_member_path(folder):
+                if self._membership.contains(folder):
                     self._refresh_index(folder)
 
     def subtree_folders(self, root: str) -> list[str]:
@@ -400,7 +411,7 @@ class ConventionMaintainer:
         if canonical is None or Path(canonical).name != "index.md":
             return None
         folder = folder_of(canonical)
-        if not is_bundle_member_path(canonical) or not self.is_designated(folder):
+        if not self._membership.contains(canonical) or not self.is_designated(folder):
             return None
         if not self._detector.state().server_actions_active:
             return None
@@ -488,7 +499,7 @@ class ConventionMaintainer:
             return False
         if all(
             is_okf_reserved_file(Path(p).as_posix())
-            or not is_bundle_member_path(Path(p).as_posix())
+            or not self._membership.contains(Path(p).as_posix())
             for p in trigger_paths
         ):
             return False

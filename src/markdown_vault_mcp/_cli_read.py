@@ -203,13 +203,15 @@ def _path_payload(vault: Vault, arguments: dict[str, Any]) -> dict[str, Any]:
         raise ReadPayloadError(str(exc)) from exc
     data = asdict(vault.reader.search_paths(request))
     annotate_hits(
-        data["items"], derive_annotation if vault.okf.state().active else None
+        data["items"],
+        derive_annotation if vault.okf.state().active else None,
+        vault.okf_membership,
     )
     return data
 
 
 def _context_annotations(vault: Vault, data: dict[str, Any], path: str) -> None:
-    from markdown_vault_mcp.okf import derive_annotation, is_bundle_member_path
+    from markdown_vault_mcp.okf import derive_annotation
 
     try:
         conventions = [asdict(entry) for entry in vault.conventions.for_path(path)]
@@ -218,7 +220,7 @@ def _context_annotations(vault: Vault, data: dict[str, Any], path: str) -> None:
         conventions = []
     if conventions:
         data["conventions"] = conventions
-    if vault.okf.state().active and is_bundle_member_path(path):
+    if vault.okf.state().active and vault.okf_membership.contains(path):
         data["okf"] = derive_annotation(data["frontmatter"], path=path)
 
 
@@ -253,7 +255,7 @@ def read_payload(
     from dataclasses import asdict
 
     from markdown_vault_mcp.exceptions import DocumentNotFoundError
-    from markdown_vault_mcp.okf import derive_annotation, is_bundle_member_path
+    from markdown_vault_mcp.okf import derive_annotation
     from markdown_vault_mcp.utils import is_note
 
     if not include_content:
@@ -266,7 +268,11 @@ def read_payload(
     if note is None:
         raise DocumentNotFoundError.note(path)
     data = asdict(note)
-    if section is None and vault.okf.state().active and is_bundle_member_path(path):
+    if (
+        section is None
+        and vault.okf.state().active
+        and vault.okf_membership.contains(path)
+    ):
         data["okf"] = derive_annotation(
             note.frontmatter, path=path, include_sources=True
         )
@@ -329,6 +335,8 @@ def _query_payload(
         return asdict(vault.reader.aggregate_documents(query, grouping))
     data = asdict(vault.reader.query_documents(query))
     annotate_hits(
-        data["items"], derive_annotation if vault.okf.state().active else None
+        data["items"],
+        derive_annotation if vault.okf.state().active else None,
+        vault.okf_membership,
     )
     return data

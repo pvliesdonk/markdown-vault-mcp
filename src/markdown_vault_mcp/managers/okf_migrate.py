@@ -269,7 +269,9 @@ class OkfMigrationManager:
         """
         prefix = f"{folder}/" if folder else ""
         in_folder = [note for note in notes if note.path.startswith(prefix)]
-        note_entries, subfolders = listing_entries(prefix, in_folder)
+        note_entries, subfolders = listing_entries(
+            prefix, in_folder, self._search_mgr.okf_membership
+        )
         subfolders = {
             sub
             for sub in subfolders

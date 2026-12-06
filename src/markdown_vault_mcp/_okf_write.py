@@ -47,7 +47,7 @@ from markdown_vault_mcp.okf import apply_okf_write_stamp, is_written_concept
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from markdown_vault_mcp.okf import OkfDetector
+    from markdown_vault_mcp.okf import BundleMembership, OkfDetector
     from markdown_vault_mcp.types import WriteOperation
 
 logger = logging.getLogger(__name__)
@@ -181,7 +181,11 @@ def resolve_verify_subject() -> str:
 
 
 def build_okf_write_enrich(
-    *, okf_write: bool, detector: OkfDetector, version: str
+    *,
+    okf_write: bool,
+    detector: OkfDetector,
+    version: str,
+    membership: BundleMembership,
 ) -> OkfWriteEnrich | None:
     """Build the ``DocumentManager`` write-enrichment hook, or ``None`` when off.
 
@@ -200,6 +204,8 @@ def build_okf_write_enrich(
         okf_write: The ``OKF_WRITE`` operator flag.
         detector: The vault's OKF detector (server-actions probe).
         version: The package version for the tool actor default.
+        membership: Judges whether a written path is part of the bundle, so
+            a write through a link into a dot folder is not stamped (#2683).
 
     Returns:
         The enrichment callable, or ``None``.
@@ -222,7 +228,7 @@ def build_okf_write_enrich(
             return text
         if not detector.state().server_actions_active:
             return text
-        if not is_written_concept(path, text):
+        if not is_written_concept(path, text, membership):
             # The stamp is for concepts (OKF north star, #2486): any other
             # file, reserved ones included, is written as given.
             return text

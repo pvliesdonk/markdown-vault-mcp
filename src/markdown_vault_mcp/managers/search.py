@@ -62,8 +62,8 @@ from markdown_vault_mcp.managers._ranking import (
 )
 from markdown_vault_mcp.okf import (
     OKF_FILTER_KEYS,
+    BundleMembership,
     derive_annotation,
-    is_bundle_member_path,
     is_okf_reserved_file,
     matches_okf_filters,
     okf_downweight_factor,
@@ -221,6 +221,9 @@ class SearchManager:
         content: What the content store serves, which :meth:`list` lists
             (#1442); ``None`` lists *source_dir* with the default served set
             and conventions filenames, and no templates folder.
+        okf_membership: Judges which served paths are OKF bundle members,
+            for the OKF filters, counts, ranking and listings; ``None``
+            judges them where *content* locates them (#2683).
         required_frontmatter: The frontmatter keys a note must carry for the
             index to admit it; :meth:`list` lists a note missing one as
             ``not_admitted``.
@@ -247,6 +250,7 @@ class SearchManager:
         embed_text_format: str = "v1",
         vector_slot: VectorStoreSlot | None = None,
         content: ContentEnumerator | None = None,
+        okf_membership: BundleMembership | None = None,
         required_frontmatter: Sequence[str] | None = None,
         title_field: str = "title",
     ) -> None:
@@ -296,8 +300,14 @@ class SearchManager:
                 source_dir, attachment_extensions=attachment_extensions
             )
         self._content = content
+        self._okf_membership = okf_membership or BundleMembership(content.locate)
         self._required_frontmatter = tuple(required_frontmatter or ())
         self._title_field = title_field
+
+    @property
+    def okf_membership(self) -> BundleMembership:
+        """Which served paths are OKF bundle members, as listings judge them (#2683)."""
+        return self._okf_membership
 
     # ------------------------------------------------------------------
     # Vector index property (shared with IndexManager's EmbeddingsManager)
@@ -686,7 +696,9 @@ class SearchManager:
         if note_row is None:
             return False
         metadata = self._parse_frontmatter_json(note_row.get("frontmatter_json"), path)
-        return matches_okf_filters(metadata, okf_filters, path=path)
+        return matches_okf_filters(
+            metadata, okf_filters, path=path, membership=self._okf_membership
+        )
 
     def _filter_rows_okf(
         self, rows: builtins.list[FTSResult], okf_filters: dict[str, str | None]
@@ -744,7 +756,7 @@ class SearchManager:
                     okf_downweight_factor(
                         derive_annotation(self._get_frontmatter(path)), path
                     )
-                    if is_bundle_member_path(path)
+                    if self._okf_membership.contains(path)
                     else 1.0
                 )
                 factors[path] = cached
@@ -1782,7 +1794,10 @@ class SearchManager:
         ):
             return False
         return not okf_filters or matches_okf_filters(
-            note.frontmatter, okf_filters, path=note.path
+            note.frontmatter,
+            okf_filters,
+            path=note.path,
+            membership=self._okf_membership,
         )
 
     def list_folders(self) -> builtins.list[str]:
@@ -1881,8 +1896,8 @@ class SearchManager:
         stale = 0
         reserved = 0
         for row in self._fts.list_notes():
-            if not is_bundle_member_path(row["path"]):
-                # Not part of the bundle (OKF 0.3 §3.2 rule 4, #2451).
+            if not self._okf_membership.contains(row["path"]):
+                # Not part of the bundle (OKF 0.3 §3.2 rule 4, #2451, #2683).
                 continue
             if is_okf_reserved_file(row["path"]):
                 reserved += 1
