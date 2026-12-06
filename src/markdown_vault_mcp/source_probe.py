@@ -232,19 +232,44 @@ class FileContentEnumerator:
         without facts.
         """
         kind = self._kind(rel)
-        if kind is None or self._policy.closes(rel) or self._is_metadata(rel):
+        if kind is None or not self._serves_file(rel):
             return None
         path = self._source_dir / rel
         try:
             if not is_regular_file(path):
                 return None
-            size = path.stat().st_size
+            stat = path.stat()
         except OSError as exc:
             logger.debug("content_entry_stat_refused path=%s err=%s", rel, exc)
             return ContentEntry(rel, kind, None)
         return ContentEntry(
-            rel, kind, size, self._version(path, rel) if versions else None
+            rel,
+            kind,
+            stat.st_size,
+            self._version(path, rel) if versions else None,
+            modified_at=stat.st_mtime,
         )
+
+    def serves(self, path: str) -> bool:
+        """Whether *path* names content this store would list, present or not.
+
+        Judged as the walk judges a file: its kind, the served set and the
+        metadata names, by spelling and by where a link leads. It lists no
+        directory, so it answers for a path the walk could not reach, though
+        it may resolve the links on the path to see where they lead.
+
+        Args:
+            path: A vault-relative path.
+
+        Returns:
+            ``True`` for a note or attachment path within the served set
+            that is not vault metadata.
+        """
+        return self._kind(path) is not None and self._serves_file(path)
+
+    def _serves_file(self, rel: str) -> bool:
+        """Whether file *rel* lies in the served set and is not metadata."""
+        return not self._policy.closes(rel) and not self._is_metadata(rel)
 
     def read_head(self, path: str, limit: int) -> str | None:
         """Read the start of a listed entry's text, as far as *limit* characters.

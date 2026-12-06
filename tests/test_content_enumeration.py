@@ -248,3 +248,32 @@ def test_a_link_to_vault_metadata_is_not_content(tmp_path: Path) -> None:
     enumerator = FileContentEnumerator(tmp_path, templates_folder="_templates")
 
     assert _paths(enumerator) == ["notes/real.md"]
+
+
+def test_an_entry_carries_its_modification_time(tmp_path: Path) -> None:
+    note = _write(tmp_path, "a.md")
+    os.utime(note, (1_700_000_000, 1_700_000_000))
+
+    (entry,) = FileContentEnumerator(tmp_path).list_content().entries
+
+    assert entry.modified_at == 1_700_000_000
+    assert entry == ContentEntry("a.md", "note", entry.size)
+
+
+def test_serves_answers_for_a_path_without_listing_it(tmp_path: Path) -> None:
+    _write(tmp_path, "_templates/daily.md")
+    (tmp_path / "notes").mkdir()
+    (tmp_path / "notes" / "tpl").symlink_to(tmp_path / "_templates", True)
+    policy = PathPolicy(tmp_path, no_access=["private/**"])
+    enumerator = FileContentEnumerator(
+        tmp_path, policy=policy, templates_folder="_templates"
+    )
+
+    assert enumerator.serves("gone/note.md")
+    assert enumerator.serves("img.png")
+    assert not enumerator.serves("Makefile")
+    assert not enumerator.serves("private/secret.md")
+    assert not enumerator.serves(".git/notes.md")
+    assert not enumerator.serves("_templates/daily.md")
+    assert not enumerator.serves("notes/tpl/daily.md")
+    assert not enumerator.serves("sub/.conventions.md")
