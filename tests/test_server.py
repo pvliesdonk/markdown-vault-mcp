@@ -3249,7 +3249,9 @@ class TestPrompts:
         async with Client(server) as client:
             result = await client.get_prompt("create_from_template", {})
         text = result.messages[0].content.text
-        assert "list_documents" in text
+        # No templates folder to list: the model asks for the name (#1442).
+        assert "ask the user for the name of the template" in text
+        assert "list_documents" not in text
         assert "discover -> read -> fill -> write" in text
 
     @pytest.mark.usefixtures("_mcp_env_writable")

@@ -557,8 +557,8 @@ def _discovery_step(templates: list[str] | None, templates_folder: str | None) -
     """
     if templates is None:
         return (
-            "1. If `template_name` is missing, call `list_documents(folder=<templates folder>)`, "
-            "show available templates, and ask the user to pick one.\n"
+            "1. If `template_name` is missing, ask the user for the name of the "
+            "template to use.\n"
         )
     if not templates:
         return (
@@ -612,8 +612,9 @@ def _register_create_from_template(
     normalized (``..`` segments are popped) so the displayed example path
     cannot escape the templates folder. Without a ``template_name``, the prompt
     lists the templates under *source_dir* at render time (#2608); with no
-    *source_dir*, or a folder it cannot list, it points the model at
-    ``list_documents`` instead.
+    *source_dir*, or a folder it cannot list, it has the model ask the user
+    for the template's name, since templates are vault metadata that no
+    listing tool returns (#1442).
     """
 
     @mcp.prompt(tags={"write"}, icons=_TOOL_ICONS["write"])
@@ -640,7 +641,6 @@ def _register_create_from_template(
             and templates_folder is not None
             else None
         )
-        vault_tools = "`read`" if templates is not None else "`list_documents`, `read`"
         return (
             "## Role\n"
             "You are a note assistant that creates new notes from vault templates.\n\n"
@@ -667,7 +667,7 @@ def _register_create_from_template(
             "`write(path=..., content=..., frontmatter=..., if_match=<destination read etag>)`. "
             "Use the destination's etag, never the template's.\n\n"
             "## Constraints\n"
-            f"- Use only vault tools ({vault_tools}, `get_conventions`, `write`) for this flow.\n"
+            "- Use only vault tools (`read`, `get_conventions`, `write`) for this flow.\n"
             "- Never overwrite an existing file without explicit user confirmation.\n"
             "- If a write conflicts, report it; do not retry without if_match.\n"
             "- If the selected template does not exist, return a clear error and ask for another template.\n"
@@ -751,7 +751,7 @@ def register_domain_prompts(
             ``${route_note}`` slot (#1035).
         source_dir: The vault root, from which ``create_from_template`` lists
             the templates folder when rendered (#2608). ``None`` keeps the
-            prompt pointing the model at ``list_documents`` instead.
+            prompt asking the user for the template's name instead.
     """
     user_prompt_defs = _load_user_prompt_defs(prompts_folder)
     if user_prompt_defs:
