@@ -1028,7 +1028,9 @@ def matches_okf_filters(
             this check nor the membership check can run.
         membership: Judges whether *path* is part of the bundle; a path
             that is not matches no OKF filter: the bundle the server
-            presents does not hold it (#2451, #2683). Pass it with *path*.
+            presents does not hold it (#2451, #2683). Pass it with *path*;
+            ``None`` judges the spelling alone, which misses a link into a
+            dot folder.
         now: The current instant for staleness, timezone-aware; defaults to
             the server's local now.
 
@@ -1038,7 +1040,11 @@ def matches_okf_filters(
     Raises:
         InvalidRequestError: If a ``stale`` value is not a true/false spelling.
     """
-    if path is not None and membership is not None and not membership.contains(path):
+    if path is not None and not (
+        membership.contains(path)
+        if membership is not None
+        else is_bundle_member_path(path)
+    ):
         return False
     annotation = derive_annotation(metadata, now=now)
     for key, value in okf_filters.items():

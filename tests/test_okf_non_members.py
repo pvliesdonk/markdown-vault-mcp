@@ -54,6 +54,8 @@ def test_a_non_member_matches_no_okf_filter() -> None:
     assert not matches_okf_filters(
         meta, {"status": "stable"}, path=".d/a.md", membership=unlinked
     )
+    # Without a membership the spelling alone still decides.
+    assert not matches_okf_filters(meta, {"status": "stable"}, path=".d/a.md")
     assert matches_okf_filters(meta, {"status": "stable"})
 
 
