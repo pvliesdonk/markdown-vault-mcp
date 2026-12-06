@@ -494,7 +494,10 @@ during migration it is a progress meter:
 
 - Only bundle members are audited. A path with a component starting with
   `.` is not part of the bundle (OKF 0.3 §3.2 rule 4), so it is skipped
-  before any rule; the same predicate (`okf.is_bundle_member_path`) keeps
+  before any rule. The predicate judges the presented path, never where a
+  link leads on disk, so a plain-named link into a dot folder presents a
+  member (#2683; storage north star: "Search, OKF and the tools work on
+  what the server presents"). The same predicate (`okf.is_bundle_member_path`) keeps
   it out of export, generated listings, listing and log upkeep, and the
   write stamp (#2451). On the interface the server presents the same
   bundle: a non-member's read or search result carries no `okf` annotation,
