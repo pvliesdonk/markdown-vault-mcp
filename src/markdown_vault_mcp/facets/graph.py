@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from markdown_vault_mcp._path_policy import PathPolicy
 from markdown_vault_mcp.exceptions import DocumentNotFoundError, StoreOpenError
 from markdown_vault_mcp.types import GraphEdge, GraphNode, GraphView
+from markdown_vault_mcp.utils import check_note_path
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -79,6 +80,12 @@ class GraphFacet:
         """Whether OKF read semantics are active (one disk probe)."""
         return self._okf is not None and self._okf.state().active
 
+    def _admit_note(self, path: str) -> str:
+        """Admit a note path as the link routes answer a missing note (#2684)."""
+        return self._paths.admit_read(
+            path, check=check_note_path, missing=DocumentNotFoundError.note
+        )
+
     def get_backlinks(
         self, path: str, *, limit: int | None = None
     ) -> list[BacklinkInfo]:
@@ -98,7 +105,7 @@ class GraphFacet:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
             DocumentNotFoundError: If no document exists at the given path.
         """
-        path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
+        path = self._admit_note(path)
         self._require_built()
         return self._link_mgr.get_backlinks(path, limit=limit)
 
@@ -122,7 +129,7 @@ class GraphFacet:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
             DocumentNotFoundError: If no document exists at the given path.
         """
-        path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
+        path = self._admit_note(path)
         self._require_built()
         return self._link_mgr.get_outlinks(path, limit=limit)
 
@@ -185,8 +192,8 @@ class GraphFacet:
             DocumentNotFoundError: If *source* or *target* is not found in the
                 index.
         """
-        source = self._paths.admit_read(source, missing=DocumentNotFoundError.note)
-        target = self._paths.admit_read(target, missing=DocumentNotFoundError.note)
+        source = self._admit_note(source)
+        target = self._admit_note(target)
         self._require_built()
         return self._link_mgr.get_connection_path(source, target, max_depth=max_depth)
 

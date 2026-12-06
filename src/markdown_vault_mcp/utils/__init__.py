@@ -203,10 +203,23 @@ def validate_path(path: str, source_dir: Path) -> Path:
         InvalidRequestError: If the path escapes the source directory or
             does not end with ``.md``.
     """
+    check_note_path(path)
+    return resolve_inside(path, source_dir)
+
+
+def check_note_path(path: str) -> None:
+    """Refuse what :func:`validate_path` refuses from *path*'s spelling alone.
+
+    Args:
+        path: Relative document path.
+
+    Raises:
+        InvalidRequestError: If *path* holds a NUL byte or does not end with
+            ``.md``.
+    """
     reject_nul(path)
     if not is_note(path):
         raise InvalidRequestError(f"Path must end with '.md': {path}")
-    return resolve_inside(path, source_dir)
 
 
 def validate_history_path(
@@ -235,12 +248,27 @@ def validate_history_path(
         InvalidRequestError: *path* is neither ``.md`` nor an allowed attachment
             extension, or it escapes *source_dir*.
     """
+    check_history_path(path, attachment_extensions)
+    return resolve_inside(path, source_dir)
+
+
+def check_history_path(path: str, attachment_extensions: frozenset[str]) -> None:
+    """Refuse what :func:`validate_history_path` refuses from the spelling alone.
+
+    Args:
+        path: Vault-relative path (note or attachment).
+        attachment_extensions: Allowed attachment extensions, as
+            :func:`validate_history_path` takes them.
+
+    Raises:
+        InvalidRequestError: *path* holds a NUL byte, or is neither ``.md``
+            nor an allowed attachment extension.
+    """
     reject_nul(path)
     if not (is_note(path) or is_allowed_artifact(path, attachment_extensions)):
         raise InvalidRequestError(
             f"Path must be a .md note or a configured attachment type: {path}"
         )
-    return resolve_inside(path, source_dir)
 
 
 def validate_history_dir(path: str, source_dir: Path) -> Path:
@@ -278,6 +306,8 @@ __all__ = [
     "artifact_suffix",
     "build_position_map",
     "canonical_attachment_extensions",
+    "check_history_path",
+    "check_note_path",
     "compute_new_raw_target",
     "decode_link_target",
     "decode_markdown_destination",
