@@ -4713,10 +4713,11 @@ continues to support computed OKF filters.</p>
 first (#2605): one with a <code>..</code> segment raises
 :exc:<code>InvalidRequestError</code>, and the canonical spelling the policy returns
 is the path used from then on. A path the server does not serve
-(#2602), by default a dot path, gets the answer a missing path of its
-kind gets: <code>None</code> from :meth:<code>read</code> and :meth:<code>get_metadata</code>, an empty
-history, diff or folder outline, and :exc:<code>DocumentNotFoundError</code>
-everywhere else.</p>
+(#2602), by default a dot path, gets the answer the route gives a missing
+path of the same spelling (#2684): the route's own refusals of that
+spelling, then its own not-found answer, such as <code>None</code> from
+:meth:<code>read</code> and :meth:<code>get_metadata</code>, an empty history, diff or folder
+outline, or :exc:<code>DocumentNotFoundError</code>.</p>
 
         <p>Hold the managers the read methods delegate to.</p>
 
@@ -6906,8 +6907,8 @@ first (bucket 3).</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Note path with no document, or a dot note
-path (#2602). A dot folder gets the empty outline a missing
+                <p>Note path with no document, or a closed
+note path (#2602). A closed folder gets the empty outline a missing
 folder gets.</p>
               </div>
             </td>
@@ -7671,7 +7672,7 @@ in the result.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>paths_changed</code>, and a dot <em>path</em> argument has no history.</p>
+                <p><code>paths_changed</code>, and a closed <em>path</em> argument has no history.</p>
               </div>
             </td>
           </tr>
@@ -8801,7 +8802,7 @@ whose notes it covers.</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code>DocumentNotFoundError</code>
+                  <code><a class="autorefs autorefs-internal" title="DocumentNotFoundError (markdown_vault_mcp.exceptions.DocumentNotFoundError)" href="../exceptions/#markdown_vault_mcp.exceptions.DocumentNotFoundError">DocumentNotFoundError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -8946,7 +8947,7 @@ since the preview, or the preview did not list it) or refused (#2592).</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code>DocumentNotFoundError</code>
+                  <code><a class="autorefs autorefs-internal" title="DocumentNotFoundError (markdown_vault_mcp.exceptions.DocumentNotFoundError)" href="../exceptions/#markdown_vault_mcp.exceptions.DocumentNotFoundError">DocumentNotFoundError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -9882,7 +9883,7 @@ not match.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code>DocumentNotFoundError</code>
+                  <code><a class="autorefs autorefs-internal" title="DocumentNotFoundError (markdown_vault_mcp.exceptions.DocumentNotFoundError)" href="../exceptions/#markdown_vault_mcp.exceptions.DocumentNotFoundError">DocumentNotFoundError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -10084,7 +10085,7 @@ nested repository (#1564, #1949).</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code>DocumentNotFoundError</code>
+                  <code><a class="autorefs autorefs-internal" title="DocumentNotFoundError (markdown_vault_mcp.exceptions.DocumentNotFoundError)" href="../exceptions/#markdown_vault_mcp.exceptions.DocumentNotFoundError">DocumentNotFoundError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -10258,7 +10259,7 @@ not match.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code>DocumentNotFoundError</code>
+                  <code><a class="autorefs autorefs-internal" title="DocumentNotFoundError (markdown_vault_mcp.exceptions.DocumentNotFoundError)" href="../exceptions/#markdown_vault_mcp.exceptions.DocumentNotFoundError">DocumentNotFoundError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -10476,7 +10477,7 @@ not match, and <em>tolerate_link_rewrites</em> does not accept it.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code>DocumentNotFoundError</code>
+                  <code><a class="autorefs autorefs-internal" title="DocumentNotFoundError (markdown_vault_mcp.exceptions.DocumentNotFoundError)" href="../exceptions/#markdown_vault_mcp.exceptions.DocumentNotFoundError">DocumentNotFoundError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -10637,7 +10638,7 @@ or a moved file would land inside one (#1564).</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code>DocumentNotFoundError</code>
+                  <code><a class="autorefs autorefs-internal" title="DocumentNotFoundError (markdown_vault_mcp.exceptions.DocumentNotFoundError)" href="../exceptions/#markdown_vault_mcp.exceptions.DocumentNotFoundError">DocumentNotFoundError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -11832,7 +11833,7 @@ means unlimited.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code>DocumentNotFoundError</code>
+                  <code><a class="autorefs autorefs-internal" title="DocumentNotFoundError (markdown_vault_mcp.exceptions.DocumentNotFoundError)" href="../exceptions/#markdown_vault_mcp.exceptions.DocumentNotFoundError">DocumentNotFoundError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -11975,7 +11976,7 @@ means unlimited.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code>DocumentNotFoundError</code>
+                  <code><a class="autorefs autorefs-internal" title="DocumentNotFoundError (markdown_vault_mcp.exceptions.DocumentNotFoundError)" href="../exceptions/#markdown_vault_mcp.exceptions.DocumentNotFoundError">DocumentNotFoundError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -12353,7 +12354,7 @@ Defaults to <code>10</code>.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code>DocumentNotFoundError</code>
+                  <code><a class="autorefs autorefs-internal" title="DocumentNotFoundError (markdown_vault_mcp.exceptions.DocumentNotFoundError)" href="../exceptions/#markdown_vault_mcp.exceptions.DocumentNotFoundError">DocumentNotFoundError</a></code>
             </td>
             <td>
               <div class="doc-md-description">

@@ -58,7 +58,7 @@ Invalid indexed fields raise `InvalidRequestError`. Existing ranked search conti
 
 Read-only queries over the shared managers.
 
-Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on. A path the server does not serve (#2602), by default a dot path, gets the answer a missing path of its kind gets: `None` from :meth:`read` and :meth:`get_metadata`, an empty history, diff or folder outline, and :exc:`DocumentNotFoundError` everywhere else.
+Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on. A path the server does not serve (#2602), by default a dot path, gets the answer the route gives a missing path of the same spelling (#2684): the route's own refusals of that spelling, then its own not-found answer, such as `None` from :meth:`read` and :meth:`get_metadata`, an empty history, diff or folder outline, or :exc:`DocumentNotFoundError`.
 
 Hold the managers the read methods delegate to.
 
@@ -439,11 +439,11 @@ Returns:
 
 Raises:
 
-| Type                    | Description                                                                                                        |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `IndexUnavailableError` | If :meth:IndexFacet.build_index has not been called.                                                               |
-| `DocumentNotFoundError` | Note path with no document, or a dot note path (#2602). A dot folder gets the empty outline a missing folder gets. |
-| `InvalidRequestError`   | Invalid folder path or argument.                                                                                   |
+| Type                    | Description                                                                                                              |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `IndexUnavailableError` | If :meth:IndexFacet.build_index has not been called.                                                                     |
+| `DocumentNotFoundError` | Note path with no document, or a closed note path (#2602). A closed folder gets the empty outline a missing folder gets. |
+| `InvalidRequestError`   | Invalid folder path or argument.                                                                                         |
 
 ### `get_recent(*, limit=20, folder=None)`
 
@@ -551,7 +551,7 @@ Returns:
 | `list[HistoryEntry]` | since the path is already determined by the query arguments —    |
 | `list[HistoryEntry]` | callers know which file the commit touched without needing it    |
 | `list[HistoryEntry]` | echoed back. A closed path (#2602) is never listed in            |
-| `list[HistoryEntry]` | paths_changed, and a dot path argument has no history.           |
+| `list[HistoryEntry]` | paths_changed, and a closed path argument has no history.        |
 
 Raises:
 

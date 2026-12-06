@@ -3437,7 +3437,7 @@ okf_version: "0.3"
 
 This declaration travels with the vault, so the same bundle behaves the same way here and in other OKF tools. The server reads every bundle by the rules of OKF 0.3, whatever version it declares, so a bundle that still declares `0.2` is read as 0.3. For a version it does not know, such as a later release, the server logs an `okf_unknown_version` warning and reads the bundle anyway. The `MARKDOWN_VAULT_MCP_OKF_MODE` environment variable controls how the server responds to it:
 
-Files and folders whose names start with `.`, such as `.drafts/` or `.notes.md`, are not part of the bundle, as OKF 0.3 says. By default the server does not serve them at all; an operator who serves some of them through `MARKDOWN_VAULT_MCP_NO_ACCESS`, such as `.claude/`, makes them vault files that search can find. The server never treats them as bundle content, though: their results carry no `okf` annotation and match no OKF filter, and the `stats` tool leaves them out of its `okf` counts. `okf_validate` and the export pass over them. Generated `index.md` listings never link or create them, and the write layer neither stamps them nor keeps a `log.md` or `index.md` for them. To keep a file out of a bundle, give it, or a folder that contains it, a name starting with `.`.
+Files and folders whose names start with `.`, such as `.drafts/` or `.notes.md`, are not part of the bundle, as OKF 0.3 says. By default the server does not serve them at all; an operator who serves some of them through `MARKDOWN_VAULT_MCP_NO_ACCESS`, such as `.claude/`, makes them vault files that search can find. The server never treats them as bundle content, though: their results carry no `okf` annotation and match no OKF filter, and the `stats` tool leaves them out of its `okf` counts. `okf_validate` and the export pass over them. Generated `index.md` listings never link or create them, and the write layer neither stamps them nor keeps a `log.md` or `index.md` for them. A symbolic link with a plain name that leads into such a folder counts as the file it leads to, so it is not bundle content either. To keep a file out of a bundle, give it, or a folder that contains it, a name starting with `.`.
 
 | Value            | Behaviour                                                                                                                                      |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -8794,6 +8794,10 @@ Folder-conventions resolver (disk-read, index-independent).
 
 OKF detection probe (disk-read, index-independent).
 
+### `okf_membership`
+
+Which served paths are OKF bundle members (OKF 0.3 §3.2 rule 4, #2683).
+
 ### `exclude_patterns`
 
 The effective exclusion patterns, including derived ones.
@@ -9035,7 +9039,7 @@ Invalid indexed fields raise `InvalidRequestError`. Existing ranked search conti
 
 Read-only queries over the shared managers.
 
-Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on. A path the server does not serve (#2602), by default a dot path, gets the answer a missing path of its kind gets: `None` from :meth:`read` and :meth:`get_metadata`, an empty history, diff or folder outline, and :exc:`DocumentNotFoundError` everywhere else.
+Every path argument is admitted through the vault's `PathPolicy` first (#2605): one with a `..` segment raises :exc:`InvalidRequestError`, and the canonical spelling the policy returns is the path used from then on. A path the server does not serve (#2602), by default a dot path, gets the answer the route gives a missing path of the same spelling (#2684): the route's own refusals of that spelling, then its own not-found answer, such as `None` from :meth:`read` and :meth:`get_metadata`, an empty history, diff or folder outline, or :exc:`DocumentNotFoundError`.
 
 Hold the managers the read methods delegate to.
 
@@ -9416,11 +9420,11 @@ Returns:
 
 Raises:
 
-| Type                    | Description                                                                                                        |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `IndexUnavailableError` | If :meth:IndexFacet.build_index has not been called.                                                               |
-| `DocumentNotFoundError` | Note path with no document, or a dot note path (#2602). A dot folder gets the empty outline a missing folder gets. |
-| `InvalidRequestError`   | Invalid folder path or argument.                                                                                   |
+| Type                    | Description                                                                                                              |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `IndexUnavailableError` | If :meth:IndexFacet.build_index has not been called.                                                                     |
+| `DocumentNotFoundError` | Note path with no document, or a closed note path (#2602). A closed folder gets the empty outline a missing folder gets. |
+| `InvalidRequestError`   | Invalid folder path or argument.                                                                                         |
 
 ### `get_recent(*, limit=20, folder=None)`
 
@@ -9528,7 +9532,7 @@ Returns:
 | `list[HistoryEntry]` | since the path is already determined by the query arguments —    |
 | `list[HistoryEntry]` | callers know which file the commit touched without needing it    |
 | `list[HistoryEntry]` | echoed back. A closed path (#2602) is never listed in            |
-| `list[HistoryEntry]` | paths_changed, and a dot path argument has no history.           |
+| `list[HistoryEntry]` | paths_changed, and a closed path argument has no history.        |
 
 Raises:
 
@@ -11116,6 +11120,10 @@ List the notes and attachments served (under *folder*), and whether the walk rea
 ### `serves(path)`
 
 Whether *path* names content the store would list, present or not.
+
+### `locate(path)`
+
+Where *path* really lies, vault-relative: *path* unless the store reaches it by another name; `None` outside the vault.
 
 ### `read_head(path, limit)`
 

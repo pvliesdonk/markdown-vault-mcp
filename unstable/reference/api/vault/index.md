@@ -292,6 +292,10 @@ Folder-conventions resolver (disk-read, index-independent).
 
 OKF detection probe (disk-read, index-independent).
 
+### `okf_membership`
+
+Which served paths are OKF bundle members (OKF 0.3 §3.2 rule 4, #2683).
+
 ### `exclude_patterns`
 
 The effective exclusion patterns, including derived ones.
