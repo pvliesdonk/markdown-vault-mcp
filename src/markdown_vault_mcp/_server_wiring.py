@@ -133,9 +133,14 @@ def _contribute_identity(mcp: FastMCP, config: ProjectConfig) -> None:
                 config.summarize.max_notes if config.summarize.has_provider() else None
             ),
             okf_mode=config.content.okf_mode,
+            okf_write=config.content.okf_write,
             okf_maintain_index=config.content.okf_maintain_index,
             okf_maintain_log=config.content.okf_maintain_log,
-            okf_generated_indexes=tuple(config.content.okf_generated_indexes or ()),
+            okf_generated_indexes=tuple(
+                config.content.okf_generated_indexes
+                or config.content.okf_capabilities.folders
+            ),
+            okf_capabilities=config.content.okf_capabilities,
             boot_reindex=config.boot_reindex,
         ),
     )

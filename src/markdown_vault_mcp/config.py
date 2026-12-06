@@ -76,6 +76,7 @@ from markdown_vault_mcp.config_sections.indexing import (
     store_default_search,
 )
 from markdown_vault_mcp.config_sections.server import ServerConfig
+from markdown_vault_mcp.okf_capabilities import DEFAULT_VERIFY
 
 _ENV_PREFIX = "MARKDOWN_VAULT_MCP"
 
@@ -460,8 +461,9 @@ class ProjectConfig:
                 "declares an OKF version in its root index.md and stay on "
                 "until the server restarts. Use off to "
                 "disable OKF semantics entirely, or on to force them for an "
-                "undeclared vault. Annotations are read-only; write "
-                "behavior is never affected."
+                "undeclared vault. OKF maintenance and independent review require "
+                "active semantics; the OKF_WRITE alias also permits review of an "
+                "undeclared vault in auto mode."
             ),
             "tags": ("content",),
             "wizard": {"group": "Content"},
@@ -540,7 +542,7 @@ class ProjectConfig:
         },
     )
     okf_verify: str = field(
-        default="elicit",
+        default=DEFAULT_VERIFY,
         metadata={
             "help": (
                 "How the okf_verify tool attributes a human review. The tool "
@@ -1340,6 +1342,10 @@ class ProjectConfig:
             okf_maintain_log=self.okf_maintain_log,
             okf_generated_indexes=self.okf_generated_indexes,
             okf_verify=self.okf_verify,
+            okf_author=self.okf_author,
+            okf_index=self.okf_index,
+            okf_log=self.okf_log,
+            okf_folders=self.okf_folders,
             service_subjects=self.service_subjects,
         )
 
@@ -1430,6 +1436,42 @@ class ProjectConfig:
                 f"between 0 and 2147483.647 (about 24.8 days); got {timeout}."
             )
 
+    okf_author: bool | None = field(
+        default=None,
+        metadata={
+            "help": "Prepare explicit OKF authoring authority; defaults to false. Runtime gates do not yet use this setting.",
+            "tags": ("content",),
+            "wizard": {"group": "Content"},
+        },
+    )
+    okf_index: bool | None = field(
+        default=None,
+        metadata={
+            "help": "Enable automatic index maintenance in designated folders; defaults to false.",
+            "tags": ("content",),
+            "wizard": {"group": "Content"},
+        },
+    )
+    okf_log: str | None = field(
+        default=None,
+        metadata={
+            "help": "OKF log authority: off (default), events, or writes. Writes appends an entry on each server write.",
+            "tags": ("content",),
+            "wizard": {"group": "Content"},
+        },
+    )
+    okf_folders: Sequence[str] | None = field(
+        default=None,
+        metadata={
+            "help": (
+                "Comma-separated designated OKF folder globs; defaults to root (.). "
+                "* matches one folder level; ** spans levels. Leading ./ or / "
+                "and trailing / are ignored."
+            ),
+            "tags": ("content",),
+            "wizard": {"group": "Content"},
+        },
+    )
     # CONFIG-FIELDS-END
 
     def __post_init__(self) -> None:
@@ -1472,6 +1514,7 @@ class ProjectConfig:
             "no_access",
             "searchable_fields",
             "attachment_extensions",
+            "okf_folders",
         )
         for name in sequence_fields:
             value = getattr(self, name)
@@ -1581,6 +1624,18 @@ class ProjectConfig:
             okf_verify=(env(_ENV_PREFIX, "OKF_VERIFY", "elicit") or "elicit")
             .strip()
             .lower(),
+            okf_author=(
+                None
+                if (okf_author_raw := env(_ENV_PREFIX, "OKF_AUTHOR")) is None
+                else to_bool(okf_author_raw, default=False)
+            ),
+            okf_index=(
+                None
+                if (okf_index_raw := env(_ENV_PREFIX, "OKF_INDEX")) is None
+                else to_bool(okf_index_raw, default=False)
+            ),
+            okf_log=(env(_ENV_PREFIX, "OKF_LOG") or "").strip().lower() or None,
+            okf_folders=opt_list(env(_ENV_PREFIX, "OKF_FOLDERS")),
             service_subjects=opt_list(env(_ENV_PREFIX, "SERVICE_SUBJECTS")),
             attachment_extensions=resolve_attachment_extensions(
                 env(_ENV_PREFIX, "ATTACHMENT_EXTENSIONS")

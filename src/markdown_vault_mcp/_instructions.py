@@ -27,6 +27,8 @@ from markdown_vault_mcp._write_tools import gated_tool
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from fastmcp import FastMCP
 
+    from markdown_vault_mcp.okf_capabilities import OkfCapabilities
+
 #: Tools the write-guidance fragment tells the model to call. Resolved
 #: through :func:`~markdown_vault_mcp._write_tools.gated_tool` at import
 #: time so a rename that updates ``WRITE_TOOL_NAMES`` fails loudly here
@@ -86,16 +88,20 @@ class GuidanceConfig:
             regenerates none.
         boot_reindex: Whether startup reconciles changes made while no
             server ran; when it does not, the agent is told to reindex.
+        okf_capabilities: Resolved maintenance authority and folder scope;
+            ``None`` uses the legacy ``okf_write`` behavior.
     """
 
     read_only: bool
     conventions_file: str | None = None
     summarize_note_limit: int | None = None
     okf_mode: str = "off"
+    okf_write: bool = False
     okf_maintain_index: bool = False
     okf_maintain_log: bool = False
     okf_generated_indexes: tuple[str, ...] = ()
     boot_reindex: bool = True
+    okf_capabilities: OkfCapabilities | None = None
 
 
 def _okf_upkeep_sentence(config: GuidanceConfig) -> str:
@@ -113,20 +119,33 @@ def _okf_upkeep_sentence(config: GuidanceConfig) -> str:
     Returns:
         One sentence naming who updates ``log.md`` and ``index.md``.
     """
-    log = config.okf_maintain_log
-    if not (config.okf_maintain_index and config.okf_generated_indexes):
+    capabilities = config.okf_capabilities
+    index = config.okf_maintain_index or bool(capabilities and capabilities.index)
+    log = config.okf_maintain_log or bool(capabilities and capabilities.log == "writes")
+    folders = config.okf_generated_indexes or (
+        capabilities.folders if capabilities is not None else ()
+    )
+    if config.read_only:
+        return "Keep 'log.md' and 'index.md' current in client workflows."
+    if not (index and folders):
         if log:
-            return "Leave 'log.md' to the server; for edits, update 'index.md'."
+            return (
+                "The server maintains log.md; maintain index.md yourself. "
+                "Leave 'log.md' to the server; for edits, update 'index.md'."
+            )
         return "For edits, update 'log.md'/'index.md'."
-    folders = ", ".join(f"'{pattern}'" for pattern in config.okf_generated_indexes)
+    folders_text = ", ".join(f"'{pattern}'" for pattern in folders)
     if log:
         return (
-            f"Leave 'log.md', and 'index.md' in folders matching {folders}, to "
-            "the server; for edits, update any other 'index.md'."
+            f"Leave 'log.md', and 'index.md' in folders matching {folders_text}, "
+            "to the server; for edits, update any other 'index.md'. "
+            "Leave 'log.md'/'index.md' to the server."
         )
     return (
-        f"Leave 'index.md' in folders matching {folders} to the server; for "
-        "edits, update 'log.md' and any other 'index.md'."
+        f"Leave 'index.md' in folders matching {folders_text} to the server; "
+        "for edits, update 'log.md' and any other 'index.md'. "
+        "The server maintains index.md; maintain log.md yourself. Generated "
+        f"folders: {folders_text}."
     )
 
 
@@ -226,11 +245,12 @@ def _domain_snippets(config: GuidanceConfig) -> list[Snippet]:
             Snippet(
                 "When 'stats' reports an OKF bundle, weigh notes by trust tier: "
                 "deprecated, stale and unverified ones count for less. "
+                "A human-reviewed tier records a dated review that may predate the current text. "
                 # Terse on purpose: the generated instructions stay under
                 # the builder's 1,536-unit generated target, and an
                 # agent-authored literal space is exactly the defect #1494
                 # fixed on the server's own output.
-                f"{upkeep} Use root-relative Markdown links, "
+                f"{upkeep}Use root-relative Markdown links, "
                 "%20 for spaces.",
                 InstructionRole.INSTANCE,
             )

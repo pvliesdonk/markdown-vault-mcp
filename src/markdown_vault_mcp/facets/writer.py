@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
 from markdown_vault_mcp._okf_convention import listing_move_refusal, listing_refusal
@@ -606,8 +607,14 @@ class WriterFacet:
                 segment, is closed to clients, escapes the source directory
                 or names an ``index.md`` the server generates (#1419).
         """
-        old_path = self._admit(old_path, "old_path")
+        old_path = self._paths.admit_write(old_path, argument="old_path")
+        if Path(old_path).name == "index.md":
+            self.refuse_generated_listing(old_path, "old_path")
         new_path = self._admit(new_path, "new_path")
+        maintainer = self._convention_maintainer
+        old_is_reserved = maintainer is not None and maintainer.is_reserved_path(
+            old_path
+        )
         result = self._doc_mgr.rename(
             old_path,
             new_path,
@@ -616,10 +623,11 @@ class WriterFacet:
             tolerate_link_rewrites=tolerate_link_rewrites,
         )
         if (
-            self._convention_maintainer is not None
+            maintainer is not None
             and is_note(new_path)
             and not is_okf_reserved_file(old_path)
             and not is_okf_reserved_file(new_path)
+            and not old_is_reserved
         ):
             # The old folder still lists the note; the new one does not yet
             # (#1609). Regenerating the nearest indexed level at or above the
@@ -627,9 +635,8 @@ class WriterFacet:
             # (#1647). A rename to or from a reserved name triggers nothing:
             # regenerating would overwrite the file just placed, and a
             # reserved-file change never triggers itself (#1414).
-            maintainer = self._convention_maintainer
             maintainer.refresh_indexes(
-                [folder_of(old_path)],
+                [folder_of(old_path), folder_of(new_path)],
                 trigger_paths=[old_path, new_path],
                 create=[maintainer.indexed_anchor(folder_of(new_path))],
             )

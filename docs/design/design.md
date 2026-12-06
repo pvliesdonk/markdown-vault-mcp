@@ -234,7 +234,8 @@ Vault(
 - `None` (default): all `.md` files are indexed regardless of frontmatter.
 - `["title", "cluster"]`: documents missing any listed field are excluded from
   the index entirely and will not be searchable. At scan completion, the
-  number of skipped documents is logged at `INFO` level.
+  number of skipped documents is logged at `INFO` level. In an active OKF
+  vault, reserved `index.md` and `log.md` files bypass this field gate.
 
 **Writes report the required fields they leave missing (#1606, #1610).** A
 required field is an authoring standard, and the OKF north star settles how
@@ -1135,6 +1136,11 @@ Two methods manage the index:
   `reindex(force=True)` is the manual counterpart, surfacing the
   already-existing `build_index(force=True)` for an index an operator has
   reason to distrust.
+
+  Version 13 (#1438) rebuilds indexes written with version 12, which shipped
+  in v6.1.2, so reserved OKF files can be admitted without required concept
+  fields. See [Generated reserved files and the index gate](okf.md#generated-reserved-files-and-the-index-gate).
+
 - **`reindex()`**: incremental update. Uses `ChangeTracker` to detect
   adds/modifies/deletes since the last scan and applies only the delta.
   Applies `exclude_patterns` filtering and purges stale excluded documents.
@@ -4713,9 +4719,14 @@ sibling's uncommitted edit into the note's own commit, which is the
 per-operation staging guarantee below failing through the note's name rather
 than through a missing pathspec. Every command in `git/` that takes a pathspec
 therefore builds it with `literal_pathspec` (`git/_run.py`), which prefixes
-git's `:(literal)` magic. `check-ignore` is the one exception and not an
-oversight: it takes pathnames, matches them literally already, and rejects
-pathspec magic outright.
+git's `:(literal)` magic. The shared runner constructs literal pathspecs for
+staging, conflict recovery, and queries, and refuses embedded paths after a
+raw `--`; a trailing bare `--` is permitted without pathspecs. It pins
+`core.quotePath=false` for `diff` and `show`. It refuses unscoped `add`, `commit`, and
+`diff --cached` or `diff --staged` unless the caller explicitly selects the
+whole repository. `check-ignore` is the one exception and not an oversight:
+it takes pathnames, matches them literally already, and rejects pathspec magic
+outright.
 
 **Per-operation staging guarantee (#894).** (What `add` and `check-ignore`
 accept: [`reference/git-staging-and-commits.md`](reference/git-staging-and-commits.md) § Staging.) One MCP write operation produces
@@ -7873,7 +7884,30 @@ points over one implementation, `GitWriteStrategy._pull_pipeline` (quiesce +
 lock → `git fetch origin` → resolve tracking ref → classify divergence →
 ff-only merge → rebase →
 Syncthing-style sibling conflict resolution → LFS pull). `force_pull` returns
-the pipeline's structured `PullResult` directly; `sync_once` adapts it to its
+the pipeline's structured `PullResult` directly. It resolves the enclosing
+Git working-tree root first, so repository-relative conflict paths work when
+the vault is a subdirectory. Returned `conflict_files` and `conflict_with`
+metadata use repository-relative paths; vault tools take vault-relative paths.
+Reserved index and log conflicts never receive conflict metadata: authored
+indexes and logs keep a verbatim local sibling. When upstream deletes an
+authored index or log, the original stays deleted and the local bytes remain in
+its sibling. An unsaved non-generated conflict reports failure even when other
+paths are regenerated or saved as siblings. Designated generated indexes take
+upstream when present during a completed rebase and regenerate after the
+next search index reconcile. A generated-only conflict, including deletion on either side,
+returns `rebased` without siblings. When upstream deleted the index, the local
+copy supplies its root `okf_version` until regeneration. Regeneration failures
+are logged; the next write into the folder or `okf_generate_index` heals the listing, as
+does a restart followed by those actions. An aborted rebase (more than 50
+conflicting replays, or a stop that is not a conflict) keeps the local index;
+the next pull attempts the rebase again and the same history can abort it again.
+After regeneration, the write callback drain flushes open scopes before a
+following push in the same `git_sync`, within a bounded timeout. A callback
+timeout or commit failure follows the ordinary write path; inclusion in that
+push is not guaranteed, and the drain does not confirm commit success. Reserved
+siblings stay indexed concepts until reconciled by hand. When upstream has a
+root index, its `okf_version` wins; a local-only change is not carried forward.
+If discovery fails, Git reports the original configured path error. `sync_once` adapts the result to its
 historical bool (`applied and to_sha != from_sha`), pre-checks the tracking ref
 so a remoteless checkout skips quietly at INFO level, and maps
 `FileNotFoundError` / `CalledProcessError` to the loop's log-and-return-False
