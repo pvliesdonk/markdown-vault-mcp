@@ -148,15 +148,21 @@ def _summary(v: Vault, paths: list[str], **kwargs: Any) -> Any:
     return v.summarizer.summarize(paths, **kwargs)
 
 
-def _answer(call: Callable[[str], Any], path: str, closed_folder: str) -> str:
-    """What *call* answers for *path*, with the folder spelled as *closed_folder*."""
+def _answer(
+    call: Callable[[str], Any], path: str, closed_folder: str, lead: str = ""
+) -> str:
+    """What *call* answers for *path*, with the folder spelled as *closed_folder*.
+
+    *lead* is the prefix *path* starts with before the folder, when longer
+    than a single ``/``.
+    """
     try:
         result = call(path)
     except Exception as exc:  # the answer is what is compared, whatever it is
         text = f"{type(exc).__name__}: {exc}"
     else:
         text = f"returned {result!r}"
-    folder = path.lstrip("/").split("/")[0]
+    folder = path.removeprefix(lead).lstrip("/").split("/")[0]
     return text.replace(f"{folder}/", f"{closed_folder}/").replace(
         f"'{folder}'", f"'{closed_folder}'"
     )
@@ -213,6 +219,17 @@ def test_a_closed_path_answers_as_a_missing_one(
     call = _routes(vault)[route]
     missing = _answer(call, f"{lead}{_MISSING}/{shape}", closed)
     assert _answer(call, f"{lead}{closed}/{shape}", closed) == missing
+
+
+@pytest.mark.parametrize("route", _ROUTE_NAMES)
+@pytest.mark.parametrize("shape", ["w.md", "a.json", "config", "sub/"])
+def test_the_vaults_absolute_spelling_answers_as_a_missing_one(
+    vault: Vault, shape: str, route: str
+) -> None:
+    call = _routes(vault)[route]
+    lead = f"{vault.source_dir}/"
+    missing = _answer(call, f"{lead}{_MISSING}/{shape}", ".obsidian", lead)
+    assert _answer(call, f"{lead}.obsidian/{shape}", ".obsidian", lead) == missing
 
 
 def test_a_leading_slash_still_names_a_vault_folder_where_the_route_folds_it(
@@ -383,9 +400,10 @@ async def test_a_bundle_scope_answers_as_for_a_missing_folder(
 # --- routes whose missing answer is not decided by the path (#2686) ---------------
 
 
+@pytest.mark.parametrize("spelling", ["relative", "absolute"])
 @pytest.mark.parametrize("revision", ["head", _NO_COMMIT])
 def test_a_revision_read_below_the_git_root_answers_as_for_a_missing_note(
-    tmp_path: Path, revision: str
+    tmp_path: Path, revision: str, spelling: str
 ) -> None:
     repo = tmp_path / "repo"
     (repo / "vault" / ".obsidian").mkdir(parents=True)
@@ -397,10 +415,16 @@ def test_a_revision_read_below_the_git_root_answers_as_for_a_missing_note(
     sha = _git(repo, "rev-parse", "HEAD") if revision == "head" else revision
     strategy = GitWriteStrategy(push_delay_s=0)
     v = Vault(source_dir=repo / "vault", git_strategy=strategy, on_write=strategy)
+    lead = f"{repo / 'vault'}/" if spelling == "absolute" else ""
     try:
-        missing = _answer(lambda p: v.reader.read_revision(p, sha), "nope/w.md", "nope")
+        missing = _answer(
+            lambda p: v.reader.read_revision(p, sha), f"{lead}nope/w.md", "nope", lead
+        )
         got = _answer(
-            lambda p: v.reader.read_revision(p, sha), ".obsidian/w.md", "nope"
+            lambda p: v.reader.read_revision(p, sha),
+            f"{lead}.obsidian/w.md",
+            "nope",
+            lead,
         )
     finally:
         v.close()

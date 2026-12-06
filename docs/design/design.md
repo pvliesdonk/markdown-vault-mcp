@@ -2614,7 +2614,10 @@ direction.
   they raise before asking git, then, for `get_diff`, git's refusal of a
   `since_sha` that names no commit, else no history or no diff. A revision
   read gets git's refusals of the revision, then "not present at revision",
-  naming the path as git names it (`missing_at_revision`). The store answers
+  naming the path as git names it (`missing_at_revision`); the vault's own
+  absolute spelling is named by the part below the root
+  (`PathPolicy.vault_spelling`), as the read names a missing note (#2698).
+  The store answers
   the revision part through `UnrecordedPathAnswers`, a protocol of its own
   beside `HistorySource` and `RevisionReader` (#2686). A download link is refused with
   the missing-file text, a bundle scope with the missing-folder text (with

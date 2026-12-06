@@ -355,7 +355,11 @@ class ReaderFacet:
         path = self._paths.admit_read(
             path,
             check=lambda p: self._git_query_mgr.check_revision_read(p, revision),
-            missing=lambda p: self._git_query_mgr.missing_at_revision(p, revision),
+            # Named as the read names a missing note: the vault's absolute
+            # spelling by the part below the root (#2698).
+            missing=lambda p: self._git_query_mgr.missing_at_revision(
+                self._paths.vault_spelling(p), revision
+            ),
         )
         return self._git_query_mgr.read_at_revision(path, revision, section=section)
 
