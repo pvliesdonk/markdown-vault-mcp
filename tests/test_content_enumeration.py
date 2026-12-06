@@ -15,6 +15,7 @@ import pytest
 
 from markdown_vault_mcp._path_policy import PathPolicy
 from markdown_vault_mcp.hashing import compute_file_hash
+from markdown_vault_mcp.interfaces import ContentEnumerator
 from markdown_vault_mcp.source_probe import FileContentEnumerator
 from markdown_vault_mcp.types import ContentEntry
 
@@ -277,3 +278,7 @@ def test_serves_answers_for_a_path_without_listing_it(tmp_path: Path) -> None:
     assert not enumerator.serves("_templates/daily.md")
     assert not enumerator.serves("notes/tpl/daily.md")
     assert not enumerator.serves("sub/.conventions.md")
+
+
+def test_the_file_store_meets_the_content_contract(tmp_path: Path) -> None:
+    assert isinstance(FileContentEnumerator(tmp_path), ContentEnumerator)

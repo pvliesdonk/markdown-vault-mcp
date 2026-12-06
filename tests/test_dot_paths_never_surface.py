@@ -66,6 +66,10 @@ def _listed(vault: Vault) -> list[str]:
     return sorted(doc.path for doc in vault.reader.list_documents())
 
 
+def _indexed(vault: Vault) -> list[str]:
+    return sorted(row["path"] for row in vault._fts.list_notes())
+
+
 def test_listing_holds_no_dot_path(vault: Vault) -> None:
     assert _listed(vault) == _OPEN_NOTES
 
@@ -108,15 +112,15 @@ def test_rows_an_earlier_release_indexed_are_dropped_on_reindex(
         old_release.setattr("markdown_vault_mcp.vault.closed_patterns", lambda *_a: ())
         before = Vault(source_dir=root, settings=settings)
         before.index.build_index()
-        assert ".obsidian/workspace.md" in _listed(before)
-        assert set(_listed(before)) >= _LINKED
+        assert ".obsidian/workspace.md" in _indexed(before)
+        assert set(_indexed(before)) >= _LINKED
         before.close()
     after = Vault(source_dir=root, settings=settings)
     try:
         after.index.use_existing_index()
         with caplog.at_level(logging.INFO):
             after.index.reindex()
-        assert _listed(after) == _OPEN_NOTES
+        assert _indexed(after) == _listed(after) == _OPEN_NOTES
         assert {h.path for h in after.reader.search(_SECRET, mode="keyword")} == {
             "sub/a.md"
         }

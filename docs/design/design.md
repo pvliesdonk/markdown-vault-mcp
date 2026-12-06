@@ -1175,7 +1175,9 @@ operations (`read`, `write`, `edit`, `delete`, `rename`,
 `stats`, `list_folders`, `list_tags`, `get_recent`,
 `get_orphan_notes`, `get_most_linked`, `get_broken_links`) work on an
 unbuilt index: bucket-1 hits disk directly; bucket-2 queries
-whatever is currently in the index (empty on cold start). Local CLI read
+whatever is currently in the index (empty on cold start), except `list`,
+which lists the content store and marks each note `not_indexed` until the
+index holds it (#1442). Local CLI read
 dispatch suppresses logs through INFO for the duration of the local adapter,
 preserving any stricter existing global disable threshold. Effective root DEBUG
 keeps diagnostics enabled. The exact previous threshold is restored after success,
@@ -2635,16 +2637,19 @@ direction.
   `FileContentEnumerator`, built on its `PathPolicy`, so a file the server
   does not serve, a link into a closed folder, a conventions file and the
   templates folder are not audited. The
-  generated listings and the export enumerate through the index, which
-  already leaves such files out, and a link to one is a broken link. A dot
+  generated listings enumerate through the index, which already leaves such
+  files out; `list_documents` enumerates the same content listing, and the
+  export takes the notes of it the index holds (#1442). A link to such a
+  file is a broken link. A dot
   path the operator serves is still no bundle member (OKF 0.3 §3.2 rule 4,
   `okf.is_bundle_member_path`). This applies the OKF north star, as amended
   with the storage north star: "The bundle the server presents is OKF's
   rules applied to what the server sees." Its table puts "Does this file
   exist in the selected scope? | Inventory and access-policy question" below
   OKF, and "Local exclusion is not OKF" keeps `INDEX_EXCLUDE` out of it. This needs no `INDEX_SEMANTICS_VERSION`
-  bump either: the audit walks the disk on each call and stores no row, and
-  the listings and the export read the index the bullet above narrows.
+  bump either: the audit and `list_documents` walk the disk on each call and
+  store no row, and the generated listings read the index the bullet above
+  narrows.
 
 Folder arguments that only filter a listing or search (`list_documents`,
 `search`, `get_recent`, `get_similar`, `get_broken_links`) are compared
@@ -3052,6 +3057,12 @@ class NoteInfo:
     frontmatter: dict[str, Any]
     modified_at: float
     kind: str = "note"                # always "note" for markdown documents
+    content_chars: int = 0            # body length; 0 without an index row (#1039)
+
+@dataclass
+class ListedNote(NoteInfo):
+    """A note as list_documents() lists it, from the content store (#1442)."""
+    state: NoteState = "searchable"   # or malformed / unreadable / not_indexed / not_admitted / unavailable
 
 @dataclass
 class WriteResult:
@@ -5106,13 +5117,13 @@ live under `stores/`.
   `_conventions.md` included) and nothing in `TEMPLATES_FOLDER`, judged by
   spelling and by where a link leads, as the served set is. On the
   file store those are metadata kept in files of reserved names (storage
-  north star, "Content and metadata"). The OKF audit is its first consumer;
-  listings, export and citations follow (#1442). A consumer types against
-  the listing, so no protocol is added until one needs to pick a store.
-  `FileContentEnumerator.serves(path)` says whether a path would be listed
-  content, judged as the walk judges a file, so it answers for a path an
-  incomplete walk could not reach. Each entry carries the store's
-  `modified_at` beside its size, a display fact left out of equality.
+  north star, "Content and metadata"). The OKF audit is its first consumer
+  and `list_documents` the second; generated listings, export and citations
+  follow (#1442). `interfaces.ContentEnumerator` is the contract a consumer
+  picks a store by: `list_content`, `read_head`, and `serves(path)`, whether
+  a path would be listed content, which answers for a path an incomplete
+  walk could not reach. Each entry carries the store's `modified_at` beside
+  its size, a display fact left out of equality.
 - **Inventory classification (#1442)**: `inventory.classify_listing`
   classifies the listing, never the index, for what exists. Each entry
   gets a role by OKF's rules alone (attachment; `index.md` navigation and
@@ -5134,7 +5145,59 @@ live under `stores/`.
   `nested_bundle_root`, a bundle root inside a bundle (OKF north star:
   "reported as a structural problem and never resolved one way
   silently"). A link is the note it names: it has its own path and no
-  separate row. The layer is pure and has no MCP or CLI surface yet.
+  separate row. The layer is pure; `list_documents` is its first surface.
+- **Listing documents from the inventory (#1442, #1421)**: `SearchManager.list`
+  (`ReaderFacet.list_documents`, the `list_documents` tool, the CLI `list`)
+  enumerates the content listing, not the keyword index. The account holder
+  chose "1a" on #1442 (29 November 2026), the option put as: `list_documents`
+  reads from the inventory, then applies `INDEX_EXCLUDE` as retrieval
+  policy. Each note is a `ListedNote`, a `NoteInfo` with a `state`, so the
+  other surfaces that return `NoteInfo` (`get_recent`, `get_orphan_notes`)
+  keep their shape. Existence comes from the store; the index supplies a
+  note's title, folder, frontmatter, `modified_at` and `content_chars` where
+  it holds a live row. Then:
+  - `INDEX_EXCLUDE` (with the conventions-file patterns the vault derives)
+    drops every path it matches, as a path predicate: the listing never
+    relies on the index having left the path out.
+  - A note whose bounded read's frontmatter lacks a `REQUIRED_FIELDS` key
+    is listed as `not_admitted`, with that frontmatter, so filters apply to
+    it: `REQUIRED_FIELDS` decides index admission only, and such a note is
+    an ordinary vault and bundle member. The account holder discarded corpus
+    membership as a use of the setting (#1610, 30 November 2026: "Let's
+    discard this as a use case"). The state is judged from the note as it
+    is now, whether the index tombstoned it as `missing_frontmatter` or has
+    not read it yet.
+  - Any other note the index holds no live row for is listed, its
+    frontmatter read once from the store's bounded read by
+    `inventory.read_frontmatter`, the classifier's own reader (no tombstone
+    is read: the listing needs no retrieval state). Its
+    `state` says why search cannot return it: `malformed` (the
+    frontmatter block does not parse as a mapping), `unreadable` (the store
+    cannot read it as UTF-8 text within the bound), or `not_indexed`
+    (readable, but the index holds no row for it, as for a note written
+    since the last scan or one the index skipped for another reason). Such a
+    note is titled by its file stem, carries `content_chars` 0, takes
+    `modified_at` from the store and, when `not_indexed`, the frontmatter of
+    the bounded read. An indexed note is `searchable`.
+  - A walk that was not `complete` leaves the notes the index holds and the
+    walk did not reach `unavailable`, listed from their index rows when the
+    store `serves` the path, instead of dropping them as absent (storage
+    north star: "An unreadable or unmounted store is unavailable, never
+    empty"). A complete walk drops an index row whose file is gone.
+  - Filters run over the frontmatter each entry carries, the OKF dimensions
+    and `{"type": null}` included, so the untyped selector reaches notes
+    the index has not admitted yet (#1421). A `malformed` or `unreadable`
+    note matches no filter, as an attachment matches none: its frontmatter
+    is unknown, and empty frontmatter would match `{"type": null}`.
+  - Attachments come from the same listing, so the templates folder's
+    attachments are not listed either. Notes come first, then attachments,
+    each in path order. The contract has no paging, as before.
+  - The server's own upkeep keeps the index's population:
+    `okf_convert_links` and `okf_generate_index` read
+    `SearchManager.list_indexed`, and the export takes only the listed notes
+    whose state comes from an index row (`searchable`, `unavailable`).
+  Only notes the index holds no live row for are read (their head); indexed
+  notes cost only the walk.
 
 Why: #1497, #1504 and #1474 each need the same answers about opening,
 failing, owning and identifying a store, and #1508 showed the embedding
