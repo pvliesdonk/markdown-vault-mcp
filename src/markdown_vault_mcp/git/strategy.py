@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
 
     from markdown_vault_mcp._identity import Principal
+    from markdown_vault_mcp.exceptions import InvalidRequestError
     from markdown_vault_mcp.git.types import RevisionQuery
     from markdown_vault_mcp.types import (
         CommitDiff,
@@ -2067,6 +2068,53 @@ class GitWriteStrategy:
         return query.get_file_at_ref(
             self._ensure_git_root(query_.repo_path),
             query_,
+            token=self._token,
+            username=self._username,
+        )
+
+    def absent_at_ref(
+        self, repo_path: Path, path: str, ref: str
+    ) -> InvalidRequestError:
+        """Return the refusal :meth:`get_file_at_ref` gives a path git never recorded.
+
+        Git is asked about *ref* only, never about *path* (#2686).
+
+        Args:
+            repo_path: The vault root.
+            path: Vault-relative path, never resolved.
+            ref: The revision asked for.
+
+        Returns:
+            The "not present at revision" refusal for *path*.
+
+        Raises:
+            InvalidRequestError: If the vault is not git-backed, or *ref* is
+                not a commit or not an ancestor of HEAD.
+            ValueError: If git itself fails.
+        """
+        return query.absent_at_ref(
+            self._ensure_git_root(repo_path),
+            repo_path,
+            path,
+            ref,
+            token=self._token,
+            username=self._username,
+        )
+
+    def require_diff_base(self, repo_path: Path, ref: str) -> None:
+        """Refuse a diff base as :meth:`get_file_diff` does, naming no path (#2686).
+
+        Args:
+            repo_path: Path inside the git repository.
+            ref: The caller's diff base.
+
+        Raises:
+            InvalidRequestError: If *ref* names no commit in this repository.
+            ValueError: If git fails for another reason.
+        """
+        query.require_diff_base(
+            self._ensure_git_root(repo_path),
+            ref,
             token=self._token,
             username=self._username,
         )

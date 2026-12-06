@@ -19,13 +19,15 @@ from typing import TYPE_CHECKING
 
 import yaml
 
-from markdown_vault_mcp.exceptions import InvalidRequestError
+from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
 from markdown_vault_mcp.git import RevisionQuery, RevisionReader
+from markdown_vault_mcp.git.interfaces import UnrecordedPathAnswers
 from markdown_vault_mcp.scanner import extract_section, list_section_headings
 from markdown_vault_mcp.utils import (
     check_history_path,
     effective_attachment_extensions,
     is_note,
+    reject_nul,
     resolve_inside,
     validate_history_dir,
     validate_history_path,
@@ -411,8 +413,10 @@ class GitQueryManager:
     ) -> str | list[CommitDiff]:
         """What :meth:`get_diff` answers for *path* with nothing there.
 
-        Git is not asked: the refusals :meth:`get_diff` gives before it asks
-        git are raised, and otherwise there is no change (#2684).
+        Git is never asked about *path*: the refusals :meth:`get_diff` gives
+        before it asks git are raised, then the store refuses a *since_sha*
+        that names no revision, as it does for any path (#2686), and
+        otherwise there is no change (#2684).
 
         Args:
             path: Vault-relative path, in canonical spelling.
@@ -425,11 +429,40 @@ class GitQueryManager:
 
         Raises:
             InvalidRequestError: As :meth:`get_diff` raises it for the
-                arguments and *path*'s spelling.
+                arguments and *path*'s spelling, or for a *since_sha* that
+                names no revision.
         """
         if self._git_strategy is not None:
             self._check_diff_request(path, since_sha, since_timestamp)
+            if since_sha is not None and isinstance(
+                self._git_strategy, UnrecordedPathAnswers
+            ):
+                self._git_strategy.require_diff_base(self._source_dir, since_sha)
         return [] if per_commit else ""
+
+    def missing_at_revision(self, path: str, revision: str) -> InvalidRequestError:
+        """What :meth:`read_at_revision` refuses for *path* with nothing recorded.
+
+        For a path the server does not serve, which version control never
+        recorded (#2686). The store is asked about *revision* only, never
+        about *path*; a store that cannot answer that gets the note
+        not-found refusal.
+
+        Args:
+            path: Vault-relative path of the note, in canonical spelling,
+                already through :meth:`check_revision_read`.
+            revision: The revision asked for.
+
+        Returns:
+            The refusal to raise.
+
+        Raises:
+            InvalidRequestError: If *revision* is one a read refuses: not a
+                commit, or not on the current history.
+        """
+        if isinstance(self._git_strategy, UnrecordedPathAnswers):
+            return self._git_strategy.absent_at_ref(self._source_dir, path, revision)
+        return DocumentNotFoundError.note(path)
 
     def check_revision_read(self, path: str, revision: str) -> None:
         """Refuse what :meth:`read_at_revision` refuses before it asks git.
@@ -440,7 +473,8 @@ class GitQueryManager:
 
         Raises:
             InvalidRequestError: If the vault is not git-backed, *path* is not
-                a ``.md`` note, or *revision* is not 4-64 lowercase hex digits.
+                a ``.md`` note, *revision* is not 4-64 lowercase hex digits,
+                or *path* holds a NUL byte.
         """
         self._revision_reader()
         if not is_note(path):
@@ -455,6 +489,7 @@ class GitQueryManager:
                 "digits. Pass a SHA from 'get_history' or from a write "
                 "result's 'previous_revision'."
             )
+        reject_nul(path)
 
     def _revision_reader(self) -> RevisionReader:
         """Return the store's revision-read facet, or explain its absence.

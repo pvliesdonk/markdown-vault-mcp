@@ -14,7 +14,10 @@ from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
 from markdown_vault_mcp.exceptions import DocumentNotFoundError
+from markdown_vault_mcp.git import RevisionReader
+from markdown_vault_mcp.git.interfaces import UnrecordedPathAnswers
 from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.managers.git_query import GitQueryManager
 from markdown_vault_mcp.vault import Vault
 from tests.server_factory import make_server
 from tests.test_summarize import FakeSummarizer
@@ -28,7 +31,9 @@ _MISSING = "nope"
 _CLOSED = (".git", ".obsidian", ".GIT")
 # Path shapes after the folder: no extension, an allowed and a refused
 # extension, a note, and a folder.
-_SHAPES = ("config", "a.json", "a.exe", "w.md", "sub/", "n\0ul.json")
+_SHAPES = ("config", "a.json", "a.exe", "w.md", "sub/", "n\0ul.json", "n\0ul.md")
+# A revision no commit has.
+_NO_COMMIT = "abcd1234"
 
 
 def _git(root: Path, *args: str) -> str:
@@ -83,6 +88,7 @@ def _routes(v: Vault) -> dict[str, Callable[[str], Any]]:
         "read section": lambda p: read_payload(v, p, section="W"),
         "read etag": lambda p: read_payload(v, p, include_content=False),
         "read revision": lambda p: read_payload(v, p, revision=sha),
+        "read unknown revision": lambda p: read_payload(v, p, revision=_NO_COMMIT),
         "read_attachment": v.reader.read_attachment,
         "read_attachment_bytes": v.reader.read_attachment_bytes,
         "attachment_size": v.reader.attachment_size,
@@ -97,6 +103,10 @@ def _routes(v: Vault) -> dict[str, Callable[[str], Any]]:
         "get_diff per commit": lambda p: v.reader.get_diff(
             p, since_sha=sha, per_commit=True
         ),
+        "get_diff unknown sha": lambda p: v.reader.get_diff(p, since_sha=_NO_COMMIT),
+        "get_diff unknown sha per commit": lambda p: v.reader.get_diff(
+            p, since_sha=_NO_COMMIT, per_commit=True
+        ),
         "okf_navigation": v.reader.okf_navigation,
         "list_served_content": lambda p: v.reader.list_served_content(folder=p),
         "get_backlinks": v.graph.get_backlinks,
@@ -104,10 +114,6 @@ def _routes(v: Vault) -> dict[str, Callable[[str], Any]]:
         "connection source": lambda p: v.graph.get_connection_path(p, "note.md"),
         "connection target": lambda p: v.graph.get_connection_path("note.md", p),
     }
-
-
-# Routes whose missing answer for a note is decided in git, not by the path.
-_GIT_DECIDED = {("read revision", "w.md")}
 
 
 def _answer(call: Callable[[str], Any], path: str, closed_folder: str) -> str:
@@ -128,6 +134,7 @@ _ROUTE_NAMES = (
     "read section",
     "read etag",
     "read revision",
+    "read unknown revision",
     "read_attachment",
     "read_attachment_bytes",
     "attachment_size",
@@ -140,6 +147,8 @@ _ROUTE_NAMES = (
     "get_history",
     "get_diff",
     "get_diff per commit",
+    "get_diff unknown sha",
+    "get_diff unknown sha per commit",
     "okf_navigation",
     "list_served_content",
     "get_backlinks",
@@ -159,8 +168,6 @@ def test_every_route_is_checked(vault: Vault) -> None:
 def test_a_closed_path_answers_as_a_missing_one(
     vault: Vault, closed: str, shape: str, route: str
 ) -> None:
-    if (route, shape) in _GIT_DECIDED:
-        pytest.skip("the missing answer comes from git (#2686)")
     call = _routes(vault)[route]
     missing = _answer(call, f"{_MISSING}/{shape}", closed)
     assert _answer(call, f"{closed}/{shape}", closed) == missing
@@ -205,6 +212,8 @@ async def _tool_answer(client: Client, tool: str, args: dict[str, Any]) -> str:
         ("inspect_citations", {}),
         ("get_history", {}),
         ("get_backlinks", {}),
+        ("read", {"revision": _NO_COMMIT}),
+        ("get_diff", {"since_sha": _NO_COMMIT}),
     ],
 )
 @pytest.mark.parametrize(
@@ -279,6 +288,32 @@ async def test_a_bundle_scope_answers_as_for_a_missing_folder(
 # --- routes whose missing answer is not decided by the path (#2686) ---------------
 
 
+@pytest.mark.parametrize("revision", ["head", _NO_COMMIT])
+def test_a_revision_read_below_the_git_root_answers_as_for_a_missing_note(
+    tmp_path: Path, revision: str
+) -> None:
+    repo = tmp_path / "repo"
+    (repo / "vault" / ".obsidian").mkdir(parents=True)
+    (repo / "vault" / "note.md").write_text("# Note\n", encoding="utf-8")
+    (repo / "vault" / ".obsidian" / "w.md").write_text("# W\n", encoding="utf-8")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "outer")
+    sha = _git(repo, "rev-parse", "HEAD") if revision == "head" else revision
+    strategy = GitWriteStrategy(push_delay_s=0)
+    v = Vault(source_dir=repo / "vault", git_strategy=strategy, on_write=strategy)
+    try:
+        missing = _answer(lambda p: v.reader.read_revision(p, sha), "nope/w.md", "nope")
+        got = _answer(
+            lambda p: v.reader.read_revision(p, sha), ".obsidian/w.md", "nope"
+        )
+    finally:
+        v.close()
+    if revision == "head":
+        assert "'vault/nope/w.md' is not present at revision" in missing
+    assert got.replace(".obsidian/", "nope/") == missing
+
+
 @pytest.mark.parametrize(
     ("path", "answer"),
     [
@@ -299,6 +334,56 @@ def test_summarize_refuses_a_closed_path_without_reading_it(
     finally:
         v.close()
     assert str(exc.value).startswith(answer)
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        lambda v, p: v.reader.read_revision(p, _NO_COMMIT),
+        lambda v, p: v.reader.get_diff(p, since_sha=_NO_COMMIT),
+    ],
+    ids=["read revision", "get_diff"],
+)
+def test_a_store_outside_any_repository_answers_as_for_a_missing_path(
+    tmp_path: Path, route: Callable[[Vault, str], Any]
+) -> None:
+    root = tmp_path / "plain"
+    (root / ".obsidian").mkdir(parents=True)
+    (root / ".obsidian" / "w.md").write_text("# W\n", encoding="utf-8")
+    strategy = GitWriteStrategy(push_delay_s=0)
+    v = Vault(source_dir=root, git_strategy=strategy, on_write=strategy)
+    try:
+        missing = _answer(lambda p: route(v, p), "nope/w.md", "nope")
+        got = _answer(lambda p: route(v, p), ".obsidian/w.md", "nope")
+    finally:
+        v.close()
+    assert got.replace(".obsidian/", "nope/") == missing
+
+
+class _RevisionOnlyStore:
+    """A store that reads revisions but cannot answer for an unrecorded path."""
+
+    def get_file_history(self, *_args: Any, **_kwargs: Any) -> list[Any]:
+        raise AssertionError("asked about a closed path")
+
+    def get_file_diff(self, *_args: Any, **_kwargs: Any) -> str:
+        raise AssertionError("asked about a closed path")
+
+    def get_file_at_ref(self, *_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("asked about a closed path")
+
+    def committed_revision(self, *_args: Any, **_kwargs: Any) -> str | None:
+        raise AssertionError("asked about a closed path")
+
+
+def test_a_store_without_unrecorded_answers_is_not_asked(tmp_path: Path) -> None:
+    store = _RevisionOnlyStore()
+    assert isinstance(store, RevisionReader)
+    assert not isinstance(store, UnrecordedPathAnswers)
+    manager = GitQueryManager(store, tmp_path)
+    assert manager.diff_of_missing(".obsidian/w.md", since_sha=_NO_COMMIT) == ""
+    answer = manager.missing_at_revision(".obsidian/w.md", _NO_COMMIT)
+    assert str(answer).startswith("Document not found: '.obsidian/w.md'")
 
 
 def test_a_log_repair_preview_answers_a_closed_log_as_missing(vault: Vault) -> None:

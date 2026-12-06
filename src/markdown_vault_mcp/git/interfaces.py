@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from markdown_vault_mcp._identity import Principal
+    from markdown_vault_mcp.exceptions import InvalidRequestError
     from markdown_vault_mcp.git.health import SyncHealth
     from markdown_vault_mcp.git.types import PullResult, PushResult, RevisionQuery
     from markdown_vault_mcp.types import (
@@ -44,6 +45,7 @@ __all__ = [
     "RevisionReader",
     "SyncHealthReporter",
     "Syncer",
+    "UnrecordedPathAnswers",
     "VersionedStore",
     "Versioner",
 ]
@@ -160,6 +162,51 @@ class RevisionReader(Protocol):
         Returns:
             The revision identifier, or ``None`` when the note has none or the
             working copy has moved on from it.
+        """
+        ...
+
+
+@runtime_checkable
+class UnrecordedPathAnswers(Protocol):
+    """What the store answers for a path it never recorded, asked only about a revision.
+
+    A path the server does not serve is one version control never recorded
+    (#2686), so the history tools answer it as such without the store being
+    asked about the path itself. The store supplies the part of that answer
+    that depends on the revision. Separate from :class:`HistorySource` and
+    :class:`RevisionReader` so neither widens: a store without it gets the
+    answer the server can give without it.
+    """
+
+    def absent_at_ref(
+        self, repo_path: Path, path: str, ref: str
+    ) -> InvalidRequestError:
+        """Return the refusal a revision read of *path* gets when nothing is recorded.
+
+        Args:
+            repo_path: The vault root.
+            path: Vault-relative path, never resolved or looked up.
+            ref: The revision asked for.
+
+        Returns:
+            The refusal, naming *path* as a read at *ref* names it.
+
+        Raises:
+            InvalidRequestError: When *ref* is a revision a read refuses.
+            ValueError: When the store itself fails.
+        """
+        ...
+
+    def require_diff_base(self, repo_path: Path, ref: str) -> None:
+        """Refuse *ref* as a diff base, as a diff of any path refuses it.
+
+        Args:
+            repo_path: The vault root.
+            ref: The caller's diff base.
+
+        Raises:
+            InvalidRequestError: When *ref* names no revision.
+            ValueError: When the store itself fails.
         """
         ...
 
