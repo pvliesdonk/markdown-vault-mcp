@@ -15,7 +15,11 @@ from markdown_vault_mcp._cli_read import read_payload
 from markdown_vault_mcp._read_payloads import annotate_hits
 from markdown_vault_mcp._tools._common import attach_okf
 from markdown_vault_mcp.exceptions import DocumentNotFoundError
-from markdown_vault_mcp.okf import derive_annotation, matches_okf_filters
+from markdown_vault_mcp.okf import (
+    BundleMembership,
+    derive_annotation,
+    matches_okf_filters,
+)
 from markdown_vault_mcp.vault import Vault, VaultSettings
 
 if TYPE_CHECKING:
@@ -43,7 +47,14 @@ def bundle(tmp_path: Path) -> Iterator[Vault]:
 
 def test_a_non_member_matches_no_okf_filter() -> None:
     meta = {"type": "Note"}
-    assert matches_okf_filters(meta, {"status": "stable"}, path="a.md")
+    unlinked = BundleMembership(lambda path: path)
+    assert matches_okf_filters(
+        meta, {"status": "stable"}, path="a.md", membership=unlinked
+    )
+    assert not matches_okf_filters(
+        meta, {"status": "stable"}, path=".d/a.md", membership=unlinked
+    )
+    # Without a membership the spelling alone still decides.
     assert not matches_okf_filters(meta, {"status": "stable"}, path=".d/a.md")
     assert matches_okf_filters(meta, {"status": "stable"})
 
@@ -53,7 +64,7 @@ def test_hits_outside_the_bundle_get_no_annotation() -> None:
         {"path": "a.md", "frontmatter": {"type": "Note"}},
         {"path": ".d/a.md", "frontmatter": {"type": "Note"}},
     ]
-    annotate_hits(hits, derive_annotation)
+    annotate_hits(hits, derive_annotation, BundleMembership(lambda path: path))
     assert "okf" in hits[0]
     assert "okf" not in hits[1]
 

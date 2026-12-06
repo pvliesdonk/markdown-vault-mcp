@@ -534,6 +534,7 @@ def _local_search(
         return annotate_hits(
             [asdict(r) for r in results],
             derive_annotation if built.vault.okf.state().active else None,
+            built.vault.okf_membership,
         )
     finally:
         built.close()

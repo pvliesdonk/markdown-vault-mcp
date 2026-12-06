@@ -281,6 +281,9 @@ class _PartialStore:
     def read_head(self, path: str, limit: int) -> str | None:
         return self._inner.read_head(path, limit)
 
+    def locate(self, path: str) -> str | None:
+        return self._inner.locate(path)
+
 
 def _indexed_manager(root: Path, **kwargs: Any) -> SearchManager:
     fts = FTSIndex(db_path=":memory:")

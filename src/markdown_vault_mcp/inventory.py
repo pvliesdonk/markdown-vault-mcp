@@ -11,7 +11,9 @@ a bounded read of its frontmatter) and from facts the index holds about it:
   §11.2: a null, an empty string and an empty list are absent). A
   non-reserved note whose frontmatter could not be read has no role.
 - **Membership** of the bundle rooted at ``bundle_root``: the dot prefix
-  (§3.2 rule 4) relative to that root. A folder ``index.md`` carrying
+  (§3.2 rule 4) relative to that root, on the path's spelling and on where
+  the store says it really lies (:class:`~markdown_vault_mcp.okf.BundleMembership`,
+  #2683). A folder ``index.md`` carrying
   frontmatter inside it is a bundle root inside a bundle, reported as a
   structural problem and never resolved one way.
 - **Frontmatter state**: ``ok`` (no block, or a block that parses as a
@@ -37,7 +39,6 @@ from markdown_vault_mcp.interfaces import ListsNoteStates
 from markdown_vault_mcp.okf import (
     _block_is_mapping,
     _is_concept,
-    is_bundle_member_path,
     is_okf_reserved_file,
 )
 from markdown_vault_mcp.scanner import (
@@ -50,6 +51,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from markdown_vault_mcp.interfaces import KeywordIndex
+    from markdown_vault_mcp.okf import BundleMembership
     from markdown_vault_mcp.types import ContentEntry, ContentKind, ContentListing
 
 logger = logging.getLogger(__name__)
@@ -115,6 +117,8 @@ class InventoryScope:
     Attributes:
         index: The index's facts about retrieval.
         is_index_excluded: Whether the index-exclude setting covers a path.
+        membership: Judges a served path's bundle membership, by its spelling
+            and by where the store says it really lies.
         bundle_root: The vault-relative root of the bundle membership is
             judged against (``""`` for the vault root), or ``None`` when no
             bundle is in scope.
@@ -122,6 +126,7 @@ class InventoryScope:
 
     index: IndexFacts
     is_index_excluded: Callable[[str], bool]
+    membership: BundleMembership
     bundle_root: str | None = None
 
 
@@ -231,7 +236,9 @@ def classify_entry(
     Returns:
         The classified entry.
     """
-    member = _is_member(entry.path, scope.bundle_root)
+    member = scope.bundle_root is not None and scope.membership.contains(
+        entry.path, scope.bundle_root
+    )
     if entry.kind == "attachment":
         return InventoryEntry(
             entry.path, entry.kind, entry.size, "attachment", member, None, None
@@ -253,16 +260,6 @@ def classify_entry(
         retrieval=_retrieval(entry.path, scope),
         problems=("nested_bundle_root",) if nested else (),
     )
-
-
-def _is_member(path: str, bundle_root: str | None) -> bool:
-    """Whether *path* belongs to the bundle rooted at *bundle_root* (§3.2 rule 4)."""
-    if bundle_root is None:
-        return False
-    if not bundle_root:
-        return is_bundle_member_path(path)
-    prefix = f"{bundle_root}/"
-    return path.startswith(prefix) and is_bundle_member_path(path[len(prefix) :])
 
 
 def _root_index(bundle_root: str | None) -> str:

@@ -169,8 +169,9 @@ class Deny(MetaPathFinder):
             raise AssertionError(fullname)
 sys.meta_path.insert(0, Deny())
 from markdown_vault_mcp._read_payloads import parse_filters, annotate_hits
+from markdown_vault_mcp.okf import BundleMembership
 assert parse_filters(['tag=文=a']) == {'tag':'文=a'}
-assert annotate_hits([{'frontmatter':{}}], lambda _, path: {'status':'stable'}) == [{'frontmatter':{},'okf':{'status':'stable'}}]
+assert annotate_hits([{'frontmatter':{}}], lambda _, path: {'status':'stable'}, BundleMembership(lambda p: p)) == [{'frontmatter':{},'okf':{'status':'stable'}}]
 """
     result = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, timeout=30

@@ -109,7 +109,9 @@ def is_bundle_member_path(path: str) -> bool:
     the server's workspace, as ``.git/`` does in a git-distributed bundle,
     but it is never a member of the bundle the server presents (#2451): no
     audit, export, generated listing or stamp treats it as one. This
-    lexical check reads the path only; whether a member is a concept is
+    lexical check reads one spelling only, so it is half of membership:
+    :class:`BundleMembership` applies it to a served path's spelling and to
+    where the path really lies (#2683). Whether a member is a concept is
     :func:`is_written_concept`'s question.
 
     Args:
@@ -119,6 +121,70 @@ def is_bundle_member_path(path: str) -> bool:
         Whether no component of *path* starts with ``.``.
     """
     return not any(part.startswith(".") for part in PurePosixPath(path).parts)
+
+
+class BundleMembership:
+    """Which served paths are members of the bundle (OKF 0.3 §3.2 rule 4).
+
+    A path is a member when no name on it starts with ``.``, judged on its
+    spelling and on where the content store says it really lies, as the
+    served set judges a path (#2602, #2683): a plain-named link into a dot
+    folder the operator re-serves names a file behind a dot name, so it is
+    no member. The store answers where a path lies
+    (:meth:`~markdown_vault_mcp.interfaces.ContentEnumerator.locate`); OKF
+    never asks how. A path whose real location is outside the vault, or
+    outside a non-empty bundle root, is judged by its spelling, as before.
+    """
+
+    def __init__(self, locate: Callable[[str], str | None]) -> None:
+        """Remember how the store locates a path.
+
+        Args:
+            locate: The store's answer to where a vault-relative path really
+                lies, vault-relative; ``None`` when outside the vault.
+        """
+        self._locate = locate
+
+    @classmethod
+    def of_files(cls, source_dir: Path) -> BundleMembership:
+        """Membership over the file store rooted at *source_dir*.
+
+        Args:
+            source_dir: The vault root.
+
+        Returns:
+            Membership that locates paths as the file store does.
+        """
+        from markdown_vault_mcp.source_probe import FileContentEnumerator
+
+        return cls(FileContentEnumerator(source_dir).locate)
+
+    def contains(self, path: str, root: str = "") -> bool:
+        """Whether served *path* is a member of the bundle rooted at *root*.
+
+        Args:
+            path: A vault-relative POSIX path the store serves.
+            root: The bundle root, vault-relative; ``""`` for the vault root.
+
+        Returns:
+            Whether *path* lies under *root* with no dot name below it, by
+            its spelling and by its real location where that lies under
+            *root* too.
+        """
+        spelled = _below_root(path, root)
+        if spelled is None or not is_bundle_member_path(spelled):
+            return False
+        real = self._locate(path)
+        located = None if real is None or real == path else _below_root(real, root)
+        return located is None or is_bundle_member_path(located)
+
+
+def _below_root(path: str, root: str) -> str | None:
+    """*path* relative to bundle *root*, or ``None`` when it is not under it."""
+    if not root:
+        return path
+    prefix = f"{root}/"
+    return path[len(prefix) :] if path.startswith(prefix) else None
 
 
 def is_okf_reserved_file(path: str) -> bool:
@@ -937,6 +1003,7 @@ def matches_okf_filters(
     okf_filters: Mapping[str, str | None],
     *,
     path: str | None = None,
+    membership: BundleMembership | None = None,
     now: _dt.datetime | None = None,
 ) -> bool:
     """Evaluate the OKF filter dimensions against one note's frontmatter.
@@ -956,11 +1023,14 @@ def matches_okf_filters(
         okf_filters: The OKF-dimension subset of a ``filters`` dict —
             keys from :data:`OKF_FILTER_KEYS`, or ``type`` with a ``None``
             value.
-        path: The note's vault-relative path. A path that is not part of
-            the bundle (:func:`is_bundle_member_path`) matches no OKF
-            filter: the bundle the server presents does not hold it (#2451).
-            A reserved path never matches a null ``type``. Pass it whenever
-            it is known; without it neither check can run.
+        path: The note's vault-relative path. A reserved path never matches
+            a null ``type``. Pass it whenever it is known; without it neither
+            this check nor the membership check can run.
+        membership: Judges whether *path* is part of the bundle; a path
+            that is not matches no OKF filter: the bundle the server
+            presents does not hold it (#2451, #2683). Pass it with *path*;
+            ``None`` judges the spelling alone, which misses a link into a
+            dot folder.
         now: The current instant for staleness, timezone-aware; defaults to
             the server's local now.
 
@@ -970,7 +1040,11 @@ def matches_okf_filters(
     Raises:
         InvalidRequestError: If a ``stale`` value is not a true/false spelling.
     """
-    if path is not None and not is_bundle_member_path(path):
+    if path is not None and not (
+        membership.contains(path)
+        if membership is not None
+        else is_bundle_member_path(path)
+    ):
         return False
     annotation = derive_annotation(metadata, now=now)
     for key, value in okf_filters.items():
@@ -1195,12 +1269,14 @@ def _is_concept(metadata: dict[str, Any]) -> bool:
     return isinstance(note_type, str) and bool(note_type.strip())
 
 
-def is_written_concept(path: str, text: str) -> bool:
+def is_written_concept(path: str, text: str, membership: BundleMembership) -> bool:
     """Whether a file written at *path* with *text* is an OKF concept (§3.2).
 
     The rule every consumer applies to find concepts: a non-reserved
     ``.md`` file "that has frontmatter with a non-empty ``type``", at a path
-    that is part of the bundle (:func:`is_bundle_member_path`). The role
+    that is part of the bundle (:class:`BundleMembership`), by its spelling
+    and by where it really lies, so a write through a link into a dot folder
+    writes no concept (#2683). The role
     is read from the written content and the reserved names only, never
     from a folder or another file name. A block that does not parse carries
     no ``type``, so its file is not a concept.
@@ -1208,6 +1284,7 @@ def is_written_concept(path: str, text: str) -> bool:
     Args:
         path: The vault-relative POSIX path the text is written to.
         text: The full file text as it would land.
+        membership: Judges whether *path* is part of the bundle.
 
     Returns:
         Whether the written file is a concept.
@@ -1215,7 +1292,7 @@ def is_written_concept(path: str, text: str) -> bool:
     if (
         not path.endswith(".md")
         or is_okf_reserved_file(path)
-        or not is_bundle_member_path(path)
+        or not membership.contains(path)
     ):
         return False
     try:
@@ -1326,6 +1403,7 @@ def audit_bundle(
     example_cap: int = 20,
     content: Callable[[], ContentListing] | None = None,
     is_index_excluded: Callable[[str], bool] | None = None,
+    membership: BundleMembership | None = None,
 ) -> OkfAuditReport:
     """Audit the vault's OKF conformance from disk (design §4; #962).
 
@@ -1339,7 +1417,8 @@ def audit_bundle(
     These observations cover discovered bundle concepts, not a complete
     inventory or an editorial-policy assessment. A path with a component
     starting with ``.`` is not a bundle member and is never audited (OKF 0.3
-    §3.2 rule 4, #2451). Retrieval exclusions do not affect the audit. The
+    §3.2 rule 4, #2451), nor is a path whose real location has one: a link
+    into a dot folder the operator serves (#2683). Retrieval exclusions do not affect the audit. The
     notes come from the content store (#1442): a file the server does not
     serve does not exist for OKF (#2602), by its spelling or by where a link
     leads, and vault metadata, the conventions files and the templates
@@ -1362,6 +1441,8 @@ def audit_bundle(
             conventions filenames, and no templates folder.
         is_index_excluded: Whether the server's exclude settings keep a path
             out of the index and search; ``None`` excludes nothing.
+        membership: Judges which listed notes are bundle members; ``None``
+            locates paths in the file store at *source_dir*.
 
     Returns:
         The audit report. Empty or missing vault directories yield an
@@ -1389,13 +1470,15 @@ def audit_bundle(
         complete = listing.complete
     # The audit stays index-independent: exclusion is the setting's own
     # predicate, not what the index happens to hold.
+    members = membership or BundleMembership.of_files(source_dir)
     scope = InventoryScope(
         index=IndexFacts(live=frozenset(), tombstones={}),
         is_index_excluded=is_index_excluded or (lambda _path: False),
+        membership=members,
         bundle_root="",
     )
     for entry in notes:
-        if is_bundle_member_path(entry.path):
+        if members.contains(entry.path):
             _audit_entry(source_dir, entry, scope, acc)
 
     return OkfAuditReport(

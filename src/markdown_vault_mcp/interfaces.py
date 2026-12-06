@@ -516,6 +516,10 @@ class ContentEnumerator(Protocol):
         """Whether *path* names content the store would list, present or not."""
         ...
 
+    def locate(self, path: str) -> str | None:
+        """Where *path* really lies, vault-relative: *path* unless the store reaches it by another name; ``None`` outside the vault."""
+        ...
+
     def read_head(self, path: str, limit: int) -> str | None:
         """Read the start of a listed entry's text, ``None`` when unreadable."""
         ...

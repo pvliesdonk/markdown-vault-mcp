@@ -9,7 +9,7 @@ from typing import Annotated, Any, TypeVar
 from fastmcp.tools import ToolResult
 
 from markdown_vault_mcp.git import SyncHealthReporter
-from markdown_vault_mcp.okf import derive_annotation, is_bundle_member_path
+from markdown_vault_mcp.okf import derive_annotation
 from markdown_vault_mcp.vault import Vault
 
 logger = logging.getLogger(__name__)
@@ -154,7 +154,7 @@ async def attach_okf(
         *data*, with the ``okf`` key added when active.
     """
     path = str(data.get("path", ""))
-    if await okf_active(vault) and is_bundle_member_path(path):
+    if await okf_active(vault) and vault.okf_membership.contains(path):
         data["okf"] = derive_annotation(
             metadata or {}, path=path, include_sources=include_sources
         )
@@ -182,7 +182,9 @@ async def attach_okf_to_results(
     from markdown_vault_mcp._read_payloads import annotate_hits
 
     return annotate_hits(
-        results, derive_annotation if await okf_active(vault) else None
+        results,
+        derive_annotation if await okf_active(vault) else None,
+        vault.okf_membership,
     )
 
 
