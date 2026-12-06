@@ -15,7 +15,7 @@ from collections import deque
 from typing import TYPE_CHECKING
 
 from markdown_vault_mcp._path_policy import PathPolicy
-from markdown_vault_mcp.exceptions import StoreOpenError
+from markdown_vault_mcp.exceptions import DocumentNotFoundError, StoreOpenError
 from markdown_vault_mcp.types import GraphEdge, GraphNode, GraphView
 
 if TYPE_CHECKING:
@@ -98,7 +98,7 @@ class GraphFacet:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
             DocumentNotFoundError: If no document exists at the given path.
         """
-        path = self._paths.admit_read(path)
+        path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
         self._require_built()
         return self._link_mgr.get_backlinks(path, limit=limit)
 
@@ -122,7 +122,7 @@ class GraphFacet:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
             DocumentNotFoundError: If no document exists at the given path.
         """
-        path = self._paths.admit_read(path)
+        path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
         self._require_built()
         return self._link_mgr.get_outlinks(path, limit=limit)
 
@@ -185,8 +185,8 @@ class GraphFacet:
             DocumentNotFoundError: If *source* or *target* is not found in the
                 index.
         """
-        source = self._paths.admit_read(source)
-        target = self._paths.admit_read(target)
+        source = self._paths.admit_read(source, missing=DocumentNotFoundError.note)
+        target = self._paths.admit_read(target, missing=DocumentNotFoundError.note)
         self._require_built()
         return self._link_mgr.get_connection_path(source, target, max_depth=max_depth)
 
@@ -371,7 +371,7 @@ class GraphFacet:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not
                 been called.
         """
-        path = self._paths.admit_read(path)
+        path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
         # Gate up front: with depth=0 the traversal never reaches the gated
         # get_backlinks/get_outlinks calls, and the semantic pass swallows
         # exceptions by design — without this, the documented

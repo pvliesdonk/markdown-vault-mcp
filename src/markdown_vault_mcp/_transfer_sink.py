@@ -31,7 +31,6 @@ from typing import TYPE_CHECKING, Any
 
 from fastmcp.exceptions import ToolError
 
-from markdown_vault_mcp._path_policy import canonical_vault_path
 from markdown_vault_mcp._transfer_contract import (
     TransferReadResult,
     TransferResourceGoneError,
@@ -51,6 +50,7 @@ from markdown_vault_mcp.utils import (
     effective_attachment_extensions,
     is_allowed_artifact_suffix,
     is_note,
+    reject_nul,
     resolve_inside,
     validate_path,
 )
@@ -123,22 +123,37 @@ def _admit_ref(vault: Vault, ref: str, kind: TransferKind) -> str:
             for a missing file or folder, an upload as a closed path.
     """
     policy = vault.path_policy
-    admit = policy.admit_read if kind == "download" else policy.admit_write
     scope = _bundle_scope(ref) if kind == "download" else None
     if scope is None:
         try:
-            return admit(ref)
-        except DocumentNotFoundError:
-            raise _source_missing(canonical_vault_path(ref)) from None
+            if kind == "upload":
+                return policy.admit_write(ref)
+            return policy.admit_read(
+                ref, check=_refuse_nul(_VAULT_PATH_HINT), missing=_source_missing
+            )
         except InvalidRequestError as exc:
             raise _reject(f"{exc}.") from None
     try:
-        scope = admit(scope).strip("/")
-    except DocumentNotFoundError:
-        raise _bundle_folder_missing(canonical_vault_path(scope).strip("/")) from None
+        scope = policy.admit_read(
+            scope,
+            check=_refuse_nul(_BUNDLE_FOLDER_HINT),
+            missing=lambda p: _bundle_folder_missing(p.strip("/")),
+        ).strip("/")
     except InvalidRequestError as exc:
         raise _reject(f"{exc}. {_BUNDLE_FOLDER_HINT}") from None
     return f"{_OKF_BUNDLE_REF}:{scope}" if scope else _OKF_BUNDLE_REF
+
+
+def _refuse_nul(hint: str) -> Callable[[str], None]:
+    """The NUL refusal :func:`_inside` gives a ref, before anything is looked up."""
+
+    def check(path: str) -> None:
+        try:
+            reject_nul(path)
+        except InvalidRequestError as exc:
+            raise _reject(f"{exc}. {hint}") from None
+
+    return check
 
 
 def _source_missing(path: str) -> ToolError:

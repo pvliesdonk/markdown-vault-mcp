@@ -2515,7 +2515,7 @@ the spec itself says, dated and sourced, in
 Every vault path a client supplies is admitted once, at the client boundary,
 before any route uses it (#2605). `_path_policy.PathPolicy` is built once by
 the `Vault` and handed to the reader, writer, graph and summarize facets,
-which call `admit_read(path)` or `admit_write(path)` first on every path
+which call `admit_read(path, missing=...)` or `admit_write(path)` first on every path
 argument: note and attachment paths, both ends of `rename` and `move_folder`,
 the `get_toc` and `get_history` folder forms, `replace_text`'s paths and
 folders, and the folder of the OKF index, log and link-conversion tools.
@@ -2592,17 +2592,26 @@ conventions resolver and the git engine keep reading their dot-path files
 server-side, and moving them to metadata channels is later north-star
 direction.
 
-- **Reads answer as for a missing path.** `admit_read` raises
-  `DocumentNotFoundError`: the note, attachment or folder form, picked from
-  the spelling and never from the disk, so the answer is the same whether or
-  not a file is there. A route whose contract answers a missing path with an
-  empty value gives that value instead: `read` (whole note) and
-  `get_metadata` return `None`, `get_history` returns `[]`, `get_diff`
-  returns no diff, and a folder `get_toc` returns an empty outline. A download
-  link is refused with the missing-file text, a bundle scope with the
-  missing-folder text, and a link redeemed after its path became closed is
-  gone (410). Each denial logs `client_path_closed path=%s access=%s` at
-  INFO.
+- **Reads answer as for a missing path.** A closed path takes the branch its
+  read route takes for a missing path of the same spelling (#2684), so the
+  answer reveals neither that the path is closed nor whether a file is there.
+  The policy does not pick the answer: each route hands `admit_read` its own
+  not-found answer (`missing`) and, where it refuses a spelling before it
+  looks for the file, that refusal (`check`), such as the attachment
+  allowlist of `read`, `read_etag` and the attachment reads, an empty
+  `section`, or a NUL byte. Neither looks at the disk. A route whose contract answers a
+  missing path with an empty value gives that value instead: `read` (whole
+  note) and `get_metadata` return `None`, `get_history` returns `[]`,
+  `get_diff` returns no diff, and a folder `get_toc` returns an empty
+  outline. A download link is refused with the missing-file text, a bundle
+  scope with the missing-folder text, and a link redeemed after its path
+  became closed is gone (410). Each denial logs `client_path_closed path=%s
+  access=%s` at INFO. The `.md`-only routes (`get_context`, `get_similar`,
+  `inspect_citations`, the link routes), `read_revision`, `get_history` and
+  `get_diff` still answer before their own spelling refusals run. Where the
+  missing answer comes from git or a traversal (a revision read of a closed
+  note, a `get_diff` whose `since_sha` names no commit, `get_neighborhood`,
+  `summarize`), a closed path is answered differently (#2686).
 - **History never names a closed path.** `get_history` drops closed paths
   from every entry's `paths_changed`. The commit itself still appears, with
   its message, even when it touched only closed paths: a commit message is

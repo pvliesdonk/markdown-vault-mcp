@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
@@ -18,7 +19,7 @@ from markdown_vault_mcp._path_policy import (
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
-from markdown_vault_mcp.exceptions import InvalidRequestError
+from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
 from markdown_vault_mcp.facets.summarize import SummarizeFacet
 from markdown_vault_mcp.managers.text_replace import ReplaceRequest
 from markdown_vault_mcp.vault import Vault
@@ -69,12 +70,49 @@ def test_parent_segment_is_refused(raw: str) -> None:
 
 def test_policy_admits_the_canonical_spelling() -> None:
     policy = PathPolicy()
-    assert policy.admit_read("./a//b.md") == "a/b.md"
+    missing = DocumentNotFoundError.note
+    assert policy.admit_read("./a//b.md", missing=missing) == "a/b.md"
     assert policy.admit_write("./a//b.md") == "a/b.md"
     with pytest.raises(InvalidRequestError):
-        policy.admit_read("sub/../z.md")
+        policy.admit_read("sub/../z.md", missing=missing)
     with pytest.raises(InvalidRequestError):
         policy.admit_write("sub/../z.md")
+
+
+def test_a_closed_read_gets_the_routes_own_answers() -> None:
+    policy = PathPolicy()
+    seen: list[str] = []
+
+    def check(path: str) -> None:
+        seen.append(path)
+
+    with pytest.raises(
+        DocumentNotFoundError, match=re.escape("Attachment not found: '.git/x'")
+    ):
+        policy.admit_read(
+            "./.git//x", check=check, missing=DocumentNotFoundError.attachment
+        )
+    assert seen == [".git/x"]
+
+
+def test_a_route_refusal_comes_before_the_not_found_answer() -> None:
+    def refuse(path: str) -> None:
+        raise InvalidRequestError(f"refused {path}")
+
+    with pytest.raises(InvalidRequestError, match=re.escape("refused .obsidian/x")):
+        PathPolicy().admit_read(
+            ".obsidian/x", check=refuse, missing=DocumentNotFoundError.note
+        )
+
+
+def test_an_open_read_runs_neither_answer() -> None:
+    def refuse(path: str) -> None:
+        raise AssertionError(path)
+
+    assert (
+        PathPolicy().admit_read("a/x", check=refuse, missing=DocumentNotFoundError.note)
+        == "a/x"
+    )
 
 
 # --- the vault routes --------------------------------------------------------

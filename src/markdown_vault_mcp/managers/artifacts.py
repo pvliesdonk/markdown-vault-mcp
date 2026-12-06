@@ -49,6 +49,7 @@ from markdown_vault_mcp.utils import (
     effective_attachment_extensions,
     is_allowed_artifact_suffix,
     is_note,
+    reject_nul,
     resolve_inside,
 )
 from markdown_vault_mcp.utils.fs import is_regular_file
@@ -191,6 +192,19 @@ class ArtifactStore:
             InvalidRequestError: If the path escapes the source directory, ends
                 with ``.md``, or has an extension not in the allowlist.
         """
+        self.check_path(path)
+        return resolve_inside(path, self._source_dir)
+
+    def check_path(self, path: str) -> None:
+        """Refuse what :meth:`validate_path` refuses from *path*'s spelling alone.
+
+        Args:
+            path: Relative artifact path.
+
+        Raises:
+            InvalidRequestError: If the path ends with ``.md``, has an
+                extension not in the allowlist, or holds a NUL byte.
+        """
         if is_note(path):
             raise InvalidRequestError(
                 f"Path ends with '.md' — use the note read/write methods "
@@ -210,7 +224,7 @@ class ArtifactStore:
                 f"Extension '.{suffix}' is not in the attachment allowlist, so "
                 f"this server does not serve it. Allowed: {allowed_str}."
             )
-        return resolve_inside(path, self._source_dir)
+        reject_nul(path)  # refused by validate_path's traversal guard (#1636)
 
     def size(self, path: str) -> int:
         """Return the on-disk byte size of an artifact without reading it.

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, TypeVar
 
 from markdown_vault_mcp._okf_convention import listing_move_refusal, listing_refusal
 from markdown_vault_mcp._path_policy import PathPolicy
-from markdown_vault_mcp.exceptions import ReadOnlyError
+from markdown_vault_mcp.exceptions import DocumentNotFoundError, ReadOnlyError
 from markdown_vault_mcp.managers.text_replace import TextReplacer
 from markdown_vault_mcp.okf import is_okf_reserved_file
 from markdown_vault_mcp.utils import folder_of, is_note
@@ -270,7 +270,7 @@ class WriterFacet:
             The exact candidate removal and the snapshot ``etag`` that applying
             it requires, or an explanation that there is no candidate.
         """
-        path = self._paths.admit_read(path)
+        path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
         return self._doc_mgr.okf_preview_log_repair(path)
 
     def okf_apply_log_repair(self, path: str, *, etag: str) -> LogRepairResult:
