@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -203,21 +203,21 @@ def test_an_unreadable_folder_makes_the_walk_incomplete(
     assert any(r.msg.startswith("content_walk_dir_unreadable") for r in caplog.records)
 
 
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root stats anything"
+)
 def test_a_file_seen_but_unreadable_is_listed_without_size_or_version(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
-    import markdown_vault_mcp.source_probe as source_probe
+    _write(tmp_path, "locked/a.md")
+    locked = tmp_path / "locked"
+    locked.chmod(0o444)  # names are listed, every stat inside is refused
+    try:
+        listing = FileContentEnumerator(tmp_path).list_content(versions=True)
+    finally:
+        locked.chmod(0o755)
 
-    _write(tmp_path, "a.md")
-
-    def refuse(path: Path) -> bool:
-        raise PermissionError(13, "Permission denied", str(path))
-
-    monkeypatch.setattr(source_probe, "is_regular_file", refuse)
-
-    listing = FileContentEnumerator(tmp_path).list_content(versions=True)
-
-    assert listing.entries == (ContentEntry("a.md", "note", None, None),)
+    assert listing.entries == (ContentEntry("locked/a.md", "note", None, None),)
     assert listing.complete
 
 
@@ -282,3 +282,148 @@ def test_serves_answers_for_a_path_without_listing_it(tmp_path: Path) -> None:
 
 def test_the_file_store_meets_the_content_contract(tmp_path: Path) -> None:
     assert isinstance(FileContentEnumerator(tmp_path), ContentEnumerator)
+
+
+def _tree(root: Path) -> None:
+    """A vault with links, closed paths and metadata at several depths."""
+    for rel in (
+        "a/one.md",
+        "a/b/two.md",
+        "a/b/pic.png",
+        "a/.hidden/x.md",
+        "private/secret.md",
+        "_templates/daily.md",
+        "c/three.md",
+    ):
+        _write(root, rel)
+    (root / "a" / "b" / "_conventions.md").write_text("rules\n", encoding="utf-8")
+    (root / "linked").symlink_to(root / "a", True)
+    (root / "c" / "tpl").symlink_to(root / "_templates", True)
+    (root / "c" / "out").symlink_to(root / "private", True)
+    (root / "c" / "two.md").symlink_to(root / "a" / "b" / "two.md")
+
+
+def _enumerator(root: Path) -> FileContentEnumerator:
+    return FileContentEnumerator(
+        root,
+        policy=PathPolicy(root, no_access=[".*", "private/**"]),
+        templates_folder="_templates",
+    )
+
+
+@pytest.mark.parametrize(
+    "folder",
+    [
+        "a",
+        "a/b",
+        "c",
+        "linked",
+        "linked/b",
+        "a/.hidden",
+        "private",
+        "_templates",
+        "c/tpl",
+        "c/out",
+        "missing",
+        "a/one.md",
+        "A",
+    ],
+)
+def test_a_folder_walk_lists_what_the_whole_walk_lists_there(
+    tmp_path: Path, folder: str
+) -> None:
+    _tree(tmp_path)
+    enumerator = _enumerator(tmp_path)
+    whole = enumerator.list_content()
+
+    scoped = enumerator.list_content(folder=folder)
+
+    assert scoped.entries == tuple(
+        e for e in whole.entries if e.path.startswith(f"{folder}/")
+    )
+    assert scoped.complete
+
+
+def test_a_folder_walk_takes_any_spelling_of_the_folder(tmp_path: Path) -> None:
+    _tree(tmp_path)
+    enumerator = _enumerator(tmp_path)
+
+    assert enumerator.list_content(folder="/a/b/") == enumerator.list_content(
+        folder="a/b"
+    )
+    assert enumerator.list_content(folder="") == enumerator.list_content()
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root reads anything"
+)
+def test_a_folder_walk_through_an_unreadable_folder_is_incomplete(
+    tmp_path: Path,
+) -> None:
+    _write(tmp_path, "top.md")
+    _write(tmp_path, "locked/inner/a.md")
+    (tmp_path / "locked").chmod(0o311)  # enterable, not listable
+    try:
+        listing = FileContentEnumerator(tmp_path).list_content(folder="locked/inner")
+    finally:
+        (tmp_path / "locked").chmod(0o755)
+
+    assert listing.entries == ()
+    assert not listing.complete
+
+
+def test_only_links_are_resolved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import markdown_vault_mcp.source_probe as source_probe
+
+    _tree(tmp_path)
+    resolved: list[str] = []
+    real = source_probe.real_vault_path
+
+    def counting(source_dir: Path, path: str) -> str | None:
+        resolved.append(path)
+        return real(source_dir, path)
+
+    monkeypatch.setattr(source_probe, "real_vault_path", counting)
+    _enumerator(tmp_path).list_content()
+
+    assert sorted(resolved) == ["c/out", "c/tpl", "c/two.md", "linked"]
+
+
+@pytest.mark.skipif(
+    sys.version_info < (3, 13), reason="the walk follows folder links from 3.13"
+)
+def test_a_folder_link_out_of_the_vault_is_judged_by_its_spelling(
+    tmp_path: Path,
+) -> None:
+    vault = tmp_path / "vault"
+    _write(vault, "in.md")
+    _write(tmp_path / "outside", "note.md")
+    _write(tmp_path / "outside", ".hidden.md")
+    (vault / "ext").symlink_to(tmp_path / "outside", True)
+    enumerator = FileContentEnumerator(vault)
+
+    whole = [e.path for e in enumerator.list_content().entries]
+
+    assert whole == ["ext/note.md", "in.md"]
+    assert [e.path for e in enumerator.list_content(folder="ext").entries] == [
+        "ext/note.md"
+    ]
+
+
+def test_a_refused_entry_check_is_treated_as_a_link_and_a_file() -> None:
+    from markdown_vault_mcp.source_probe import _is_folder, _is_link
+
+    class _Refusing:
+        name = "x"
+
+        def is_symlink(self) -> bool:
+            raise PermissionError(13, "Permission denied")
+
+        def is_dir(self) -> bool:
+            raise PermissionError(13, "Permission denied")
+
+    entry = cast("os.DirEntry[str]", _Refusing())
+    assert _is_link(entry) is True
+    assert _is_folder(entry) is False

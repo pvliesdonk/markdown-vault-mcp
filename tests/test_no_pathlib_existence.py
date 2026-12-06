@@ -24,6 +24,10 @@ _ALLOWED = {
         "git/_run.py",
         "_find_git_root",
     ): "falls back to the parent; git reports its own error",
+    (
+        "source_probe.py",
+        "_is_folder",
+    ): "os.walk's own rule for a DirEntry, which the content walk replaced",
 }
 
 
