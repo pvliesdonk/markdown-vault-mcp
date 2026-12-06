@@ -859,7 +859,12 @@ Tool tags following switches: #1412.
   creates an `index.md` in every subfolder it points at that lacks one, down
   to the deepest level, so a generated listing never points at a missing
   file and every level is navigable (#1647). A subfolder that already has
-  an `index.md` is pointed at and not regenerated. A `delete`,
+  an `index.md` is pointed at and not regenerated. The listing is built
+  from one walk of the content store over the folder's subtree, not from
+  the index (#1442; `design.md`, "Generated listings from the inventory"),
+  so the exclude settings narrow nothing, and a subtree the walk could not
+  read in full is not regenerated: the upkeep logs `okf_convention_skipped`
+  with `reason=store_unavailable` at WARNING. A `delete`,
   `rename` or `move_folder` refreshes the listings it made stale, through
   `ConventionMaintainer.refresh_indexes` with the same guards (#1609): the
   deleted note's folder; a renamed note's old folder; after a folder move,
@@ -893,7 +898,8 @@ the `index.md` refresh is a full idempotent regeneration, safe without extra
 locking.
 
 Cost note: `generate_index` now waits for a successful queued FTS refresh
-before deriving its listing (#1464), just like explicit link conversion.
+before deriving its listing (#1464), just like explicit link conversion; the
+index still supplies each indexed note's title and description.
 The refresh queues behind an in-flight initial build before the generator checks
 readiness, covering convention maintenance during cold startup as well.
 The wait requires a successful build outcome, including marker and readiness

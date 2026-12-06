@@ -302,13 +302,17 @@ class WriterFacet:
         return self._migrate().convert_links(folder=folder)
 
     def okf_generate_index(self, *, folder: str = "") -> OkfIndexResult:
-        """Generate a reserved ``index.md`` listing from the TOC (#963).
+        """Generate a reserved ``index.md`` listing from the served notes (#963, #1442).
 
         Args:
             folder: Vault-relative folder (``""`` for the bundle root).
 
         Returns:
             An :class:`~markdown_vault_mcp.okf.OkfIndexResult`.
+
+        Raises:
+            VaultUnavailableError: If the store could not read all of the
+                folder's subtree; nothing is written.
         """
         folder = self._paths.admit_write(folder)
         return self._migrate().generate_index(folder=folder)

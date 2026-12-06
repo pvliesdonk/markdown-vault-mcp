@@ -378,8 +378,9 @@ class ListedNote(NoteInfo):
     """A note as :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.list_documents` lists it (#1442).
 
     The listing comes from the content store, so it also holds notes the
-    index holds no row for. Such a note is titled by its file stem and,
-    unless its frontmatter was read, carries none.
+    index holds no row for. Such a note whose frontmatter was read carries
+    it and the title the index would give it; one whose frontmatter could
+    not be read is titled by its file stem and carries none.
 
     Attributes:
         state: Whether search can return the note: ``"searchable"`` when the

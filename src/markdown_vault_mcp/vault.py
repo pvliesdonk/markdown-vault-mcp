@@ -685,6 +685,7 @@ class Vault:
             attachment_extensions=self._attachment_extensions,
             content=self._content,
             required_frontmatter=self._required_frontmatter,
+            title_field=self._title_field,
             link_manager=self._link_mgr,
             # rebuild_embeddings is invoked from SearchManager._load_vectors when an
             # owned store is corrupt or of another identity (a model change),
