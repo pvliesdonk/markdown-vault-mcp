@@ -32,9 +32,7 @@ from markdown_vault_mcp.exceptions import (
 )
 from markdown_vault_mcp.inventory import (
     HEAD_READ_CHARS,
-    IndexFacts,
-    InventoryScope,
-    classify_entry,
+    read_frontmatter,
 )
 from markdown_vault_mcp.managers._ranking import (
     ChannelRow as _ChannelRow,
@@ -72,7 +70,6 @@ from markdown_vault_mcp.okf import (
     okf_downweight_factor,
     parse_stale_filter,
 )
-from markdown_vault_mcp.scanner import parse_frontmatter
 from markdown_vault_mcp.types import (
     DEFAULT_SEARCH_MODES,
     AttachmentInfo,
@@ -1616,16 +1613,6 @@ class SearchManager:
             The listed notes in path order.
         """
         rows = {row["path"]: row for row in self._fts.list_notes(folder=folder)}
-        scope = InventoryScope(
-            index=IndexFacts(
-                live=frozenset(rows),
-                tombstones={
-                    row["path"]: row["skip_category"]
-                    for row in self._fts.list_tombstones()
-                },
-            ),
-            is_index_excluded=self._is_path_excluded,
-        )
         notes: builtins.list[ListedNote] = []
         for entry in entries:
             if entry.kind != "note":
@@ -1634,7 +1621,7 @@ class SearchManager:
             notes.append(
                 _listed(row, "searchable")
                 if row is not None
-                else self._unindexed_note(entry, scope)
+                else self._unindexed_note(entry)
             )
         if complete:
             return notes
@@ -1648,27 +1635,23 @@ class SearchManager:
         notes.sort(key=lambda note: note.path)
         return notes
 
-    def _unindexed_note(self, entry: ContentEntry, scope: InventoryScope) -> ListedNote:
+    def _unindexed_note(self, entry: ContentEntry) -> ListedNote:
         """A listed note the index holds no row for.
 
-        Its frontmatter comes from the store's bounded read, as the inventory
-        reads it. A note whose frontmatter lacks a required field is
+        Its frontmatter comes from the store's bounded read, parsed once as
+        the inventory reads it (:func:`~markdown_vault_mcp.inventory.read_frontmatter`).
+        A note whose frontmatter lacks a required field is
         ``not_admitted``: an ordinary member the index does not admit
         (account holder, #1610, 30 November 2026), judged from the note as it
         is now, whether the index recorded the skip or has not read it yet.
         """
-        head = self._content.read_head(entry.path, HEAD_READ_CHARS + 1)
-        classified = classify_entry(entry, head, scope)
+        read = read_frontmatter(
+            self._content.read_head(entry.path, HEAD_READ_CHARS + 1)
+        )
         state: NoteState = (
-            "not_indexed"
-            if classified.frontmatter == "ok"
-            else cast("NoteState", classified.frontmatter)
+            "not_indexed" if read.state == "ok" else cast("NoteState", read.state)
         )
-        frontmatter = (
-            dict(parse_frontmatter(head[:HEAD_READ_CHARS]).metadata)
-            if head is not None and state == "not_indexed"
-            else {}
-        )
+        frontmatter = dict(read.metadata)
         if state == "not_indexed" and any(
             field not in frontmatter for field in self._required_frontmatter
         ):

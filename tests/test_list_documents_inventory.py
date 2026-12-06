@@ -180,6 +180,37 @@ def test_a_note_missing_a_required_field_is_listed_as_not_admitted(
         col.close()
 
 
+def test_the_listing_reads_no_tombstone_and_parses_each_head_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A note the index holds no row for needs only its frontmatter, read once.
+    import markdown_vault_mcp.inventory as inventory
+
+    root = tmp_path / "vault"
+    _write(root, {"titled.md": "---\ntitle: T\n---\n", "plain.md": "---\nx: 1\n---\n"})
+    col = _vault(root, required_frontmatter=["title"])
+    parses: list[str] = []
+    real_parse = inventory.parse_frontmatter
+
+    def counted(text: str) -> Any:
+        parses.append(text)
+        return real_parse(text)
+
+    def no_tombstones() -> list[Any]:
+        raise AssertionError("the listing read the tombstones")
+
+    try:
+        monkeypatch.setattr(col._fts, "list_tombstones", no_tombstones)
+        monkeypatch.setattr(inventory, "parse_frontmatter", counted)
+        assert _states(col.reader.list_documents()) == {
+            "plain.md": "not_admitted",
+            "titled.md": "searchable",
+        }
+        assert len(parses) == 1
+    finally:
+        col.close()
+
+
 def test_a_note_written_since_indexing_is_listed_as_not_indexed(vault: Vault) -> None:
     root = vault.source_dir
     (root / "fresh.md").write_text("---\ntype: Idea\n---\n# Fresh\n", encoding="utf-8")

@@ -5167,8 +5167,10 @@ live under `stores/`.
     discard this as a use case"). The state is judged from the note as it
     is now, whether the index tombstoned it as `missing_frontmatter` or has
     not read it yet.
-  - Any other note the index holds no live row for is listed, classified by
-    `inventory.classify_entry` from the store's bounded read. Its
+  - Any other note the index holds no live row for is listed, its
+    frontmatter read once from the store's bounded read by
+    `inventory.read_frontmatter`, the classifier's own reader (no tombstone
+    is read: the listing needs no retrieval state). Its
     `state` says why search cannot return it: `malformed` (the
     frontmatter block does not parse as a mapping), `unreadable` (the store
     cannot read it as UTF-8 text within the bound), or `not_indexed`
