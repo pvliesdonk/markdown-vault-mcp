@@ -254,8 +254,9 @@ class FileContentEnumerator:
         """Whether *path* names content this store would list, present or not.
 
         Judged as the walk judges a file: its kind, the served set and the
-        metadata names, by spelling and by where a link leads. It reads no
-        listing, so it answers for a path the walk could not reach.
+        metadata names, by spelling and by where a link leads. It lists no
+        directory, so it answers for a path the walk could not reach, though
+        it may resolve the links on the path to see where they lead.
 
         Args:
             path: A vault-relative path.
