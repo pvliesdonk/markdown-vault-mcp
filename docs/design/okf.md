@@ -1098,19 +1098,28 @@ time via `okf_bundle.build_okf_bundle`. This is a domain use of the transfer
 primitives expressed without a new tool: a
 generated-bytes download the generic `create_download_link` serves unchanged.
 
-The bundle is a best-effort *copy*, not yet the publication contract the north
-star asks for (scope, snapshot, explicit root, conformance report; #1448): wikilinks rewritten to root-absolute links
-(reusing `convert_wikilinks_to_markdown` and the resolved outlink graph),
-convention files (by the configured name, a local exclusion tracked as #2568), the template folder and every path
-with a component starting with `.` excluded (OKF 0.3 §3.2 rule 4, #2451; a
+The bundle is a faithful *copy* of the presented bundle, not yet the
+publication contract the north star asks for (scope, snapshot, explicit root,
+conformance report; #1448). Its members come from the content store's listing
+of the scope (`ReaderFacet.list_served_content`, #1442), never from the index:
+a note the exclude patterns keep out of search, one missing a required field
+and one whose frontmatter does not parse are exported. Vault metadata (the
+conventions files, the templates folder) is not content, so the store does not
+list it; the export no longer drops anything by a configured name (#2568). Every path
+with a component starting with `.` is excluded (OKF 0.3 §3.2 rule 4, #2451; a
 selected dot folder, which exported an empty zip as #2525 proposed, is now
 refused as a missing folder because no client reaches a dot path, #2602), the
-reserved `index.md` / `log.md` kept, non-conformant notes included as-is
-(permissive consumers tolerate them), and a fixed zip-entry timestamp so an
-unchanged vault re-exports to identical bytes. Notes are read raw from disk
-(uncapped), so a large note exports in full. Export never mutates the vault.
-Residual conformance gaps are reported separately by `okf_validate`, not embedded
-in the archive.
+reserved `index.md` / `log.md` are kept, and non-conformant notes are included
+as-is (permissive consumers tolerate them). Wikilinks are rewritten to
+root-absolute links (reusing `convert_wikilinks_to_markdown` and the resolved
+outlink graph) in the notes the index holds; every other member is written
+byte for byte as stored. A fixed zip-entry timestamp makes an unchanged vault
+re-export to identical bytes. Members are read raw from disk (uncapped), so a
+large note exports in full. A walk that could not read every folder in scope,
+or a member that cannot be read, refuses the export (`VaultUnavailableError`,
+a retryable 503 on the download) rather than leaving files out. Export never
+mutates the vault. Residual conformance gaps are reported separately by
+`okf_validate`, not embedded in the archive.
 
 ---
 

@@ -347,13 +347,13 @@ def _writable(tmp_path: Path) -> Vault:
     return col
 
 
-def test_the_export_keeps_the_notes_the_index_holds(tmp_path: Path) -> None:
+def test_the_export_holds_every_served_note(tmp_path: Path) -> None:
     col = _writable(tmp_path)
     try:
         config = ProjectConfig(source_dir=col.source_dir, read_only=False)
         result = build_okf_bundle(col, config, folder="")
         members = set(zipfile.ZipFile(io.BytesIO(result.data)).namelist())
-        assert members == {"index.md", "a.md", "b.md"}
+        assert members == {"index.md", "a.md", "b.md", "bad.md", "binary.md"}
     finally:
         col.close()
 
