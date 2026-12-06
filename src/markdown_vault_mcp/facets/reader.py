@@ -355,7 +355,7 @@ class ReaderFacet:
         path = self._paths.admit_read(
             path,
             check=lambda p: self._git_query_mgr.check_revision_read(p, revision),
-            missing=DocumentNotFoundError.note,
+            missing=lambda p: self._git_query_mgr.missing_at_revision(p, revision),
         )
         return self._git_query_mgr.read_at_revision(path, revision, section=section)
 
@@ -924,3 +924,4 @@ def _check_citation_path(path: str) -> None:
             f"path {path!r} is not a .md note. Call inspect_citations with "
             "a .md path from search or list_documents."
         )
+    reject_nul(path)

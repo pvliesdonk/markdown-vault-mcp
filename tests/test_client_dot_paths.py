@@ -187,11 +187,10 @@ _MISSING_NOTE = "Document not found: {path!r}"
 _MISSING_ATTACHMENT = "Attachment not found: {path!r}"
 
 
-def _read_routes(sha: str) -> dict[str, tuple[Callable[[Vault, str], Any], str]]:
+def _read_routes() -> dict[str, tuple[Callable[[Vault, str], Any], str]]:
     """Read routes and the not-found text a missing path of that kind gets."""
     return {
         "read section": (lambda v, p: v.reader.read(p, section="W"), "not found"),
-        "read_revision": (lambda v, p: v.reader.read_revision(p, sha), _MISSING_NOTE),
         "toc": (lambda v, p: v.reader.get_toc(p), _MISSING_NOTE),
         "context": (lambda v, p: v.reader.get_context(p), _MISSING_NOTE),
         "read_etag": (lambda v, p: v.reader.read_etag(p), _MISSING_NOTE),
@@ -207,12 +206,20 @@ def _read_routes(sha: str) -> dict[str, tuple[Callable[[Vault, str], Any], str]]
 
 
 @pytest.mark.parametrize("path", [".obsidian/workspace.md", "alias/workspace.md"])
-@pytest.mark.parametrize("route", list(_read_routes("x")), ids=list(_read_routes("x")))
+@pytest.mark.parametrize("route", list(_read_routes()), ids=list(_read_routes()))
 def test_a_note_read_answers_not_found(vault: Vault, path: str, route: str) -> None:
-    call, text = _read_routes(_head(vault))[route]
+    call, text = _read_routes()[route]
     with pytest.raises(DocumentNotFoundError) as exc:
         call(vault, path)
     assert text.format(path=path) in str(exc.value)
+
+
+@pytest.mark.parametrize("path", [".obsidian/workspace.md", "alias/workspace.md"])
+def test_a_revision_read_answers_as_unrecorded(vault: Vault, path: str) -> None:
+    sha = _head(vault)
+    with pytest.raises(InvalidRequestError) as exc:
+        vault.reader.read_revision(path, sha)
+    assert str(exc.value) == f"{path!r} is not present at revision {sha!r}."
 
 
 @pytest.mark.parametrize(

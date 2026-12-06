@@ -2601,19 +2601,27 @@ direction.
   `read`, `read_etag` and the attachment reads, the "must end with '.md'" of
   `get_context`, `get_similar`, `inspect_citations` and the link routes, the
   attachment and revision-spelling refusals of `read_revision`, an empty
-  `section`, or a NUL byte. Neither looks at the disk. A route whose contract
+  `section`, or a NUL byte. Neither looks at the closed path on disk or asks
+  git about it. A route whose contract
   answers a missing path with an empty value gives that value instead:
   `read` (whole note) and `get_metadata` return `None`, and a folder
-  `get_toc` returns an empty outline. `get_history` and `get_diff` give what
-  they give a path with nothing there (`GitQueryManager.history_of_missing`,
-  `diff_of_missing`): the refusals they raise before asking git, else no
-  history or no diff; git is never asked. A download link is refused with
+  `get_toc` returns an empty outline. The history tools answer a closed
+  path as one version control never recorded, since the vault version
+  control records is the vault the server serves; git is asked about the
+  revision the caller passed, never about the path. `get_history` and
+  `get_diff` give what they give a path with nothing there
+  (`GitQueryManager.history_of_missing`, `diff_of_missing`): the refusals
+  they raise before asking git, then, for `get_diff`, git's refusal of a
+  `since_sha` that names no commit, else no history or no diff. A revision
+  read gets git's refusals of the revision, then "not present at revision",
+  naming the path as git names it (`missing_at_revision`). The store answers
+  the revision part through `UnrecordedPathAnswers`, a protocol of its own
+  beside `HistorySource` and `RevisionReader` (#2686). A download link is refused with
   the missing-file text, a bundle scope with the missing-folder text (with
   OKF off, the export-disabled refusal comes first, as for a missing scope),
   and a link redeemed after its path became closed is gone (410). Each
   denial logs `client_path_closed path=%s access=%s` at INFO. Where the
-  missing answer comes from git or a traversal (a revision read of a closed
-  note, a `get_diff` whose `since_sha` names no commit, `get_neighborhood`,
+  missing answer comes from a traversal or a skip list (`get_neighborhood`,
   `summarize`), a closed path is answered differently (#2686).
 - **History never names a closed path.** `get_history` drops closed paths
   from every entry's `paths_changed`. The commit itself still appears, with
@@ -8059,6 +8067,14 @@ rather than on the concrete class:
   make the narrower capability inexpressible. `GitQueryManager` holds a
   `HistorySource` and gates the revision surface on an `isinstance` check
   against this protocol.
+- `UnrecordedPathAnswers` (#2686) — `absent_at_ref` / `require_diff_base`:
+  the part of a history tool's answer for a path never recorded that depends
+  on the revision alone, so a path the server does not serve is answered
+  without the store being asked about it. Kept out of `HistorySource` and
+  `RevisionReader`, which are exported and `runtime_checkable`: widening
+  them would turn a store that implements them today into one without
+  history. A store without it gets `diff_of_missing`'s empty diff and the
+  note not-found refusal.
 - `Syncer` — pull/push (`force_pull`, `force_push`, `sync_once`), the loop
   lifecycle (`start`/`stop`/`flush`/`close`/`set_write_quiescer`), and the
   repository reads the `git_sync` tool needs (`is_managed`,

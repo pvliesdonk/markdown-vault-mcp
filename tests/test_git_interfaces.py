@@ -24,6 +24,7 @@ from markdown_vault_mcp.git import (
     VersionedStore,
     Versioner,
 )
+from markdown_vault_mcp.git.interfaces import UnrecordedPathAnswers
 
 if TYPE_CHECKING:
     from tests.fixtures.git import GitRepoPair
@@ -34,8 +35,8 @@ class TestProtocolConformance:
 
     @pytest.mark.parametrize(
         "protocol",
-        [HistorySource, Syncer, Versioner, VersionedStore],
-        ids=["history", "syncer", "versioner", "store"],
+        [HistorySource, Syncer, Versioner, VersionedStore, UnrecordedPathAnswers],
+        ids=["history", "syncer", "versioner", "store", "unrecorded"],
     )
     def test_strategy_satisfies_facet(self, protocol: type) -> None:
         """The one implementation satisfies each narrow interface.

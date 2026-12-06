@@ -1998,7 +1998,7 @@ def _tree_entry(
         )
     entry = result.stdout.split("\0")[0].strip()
     if not entry:
-        raise InvalidRequestError(f"{repo_rel!r} is not present at revision {shown!r}.")
+        raise _not_present(repo_rel, shown)
     # ``<mode> SP <type> SP <sha> SP* <size> TAB <path>`` — the path may hold
     # anything, so split off the metadata by the single tab and no further.
     meta = entry.split("\t", 1)[0].split()
@@ -2016,6 +2016,19 @@ def _tree_entry(
             f"{kind}), so it has no content to return."
         )
     return sha, int(size)
+
+
+def _not_present(repo_rel: str, shown: str) -> InvalidRequestError:
+    """The refusal for a path with nothing recorded at revision *shown*."""
+    return InvalidRequestError(f"{repo_rel!r} is not present at revision {shown!r}.")
+
+
+def _not_git_backed() -> InvalidRequestError:
+    """The refusal for a revision read in a vault outside any git repository."""
+    return InvalidRequestError(
+        "Reading a note at a revision requires a git-backed vault; this "
+        "vault's source directory is not inside a git repository."
+    )
 
 
 def _blob_bytes(
@@ -2119,10 +2132,7 @@ def get_file_at_ref(
         ValueError: When git itself fails.
     """
     if git_root is None:
-        raise InvalidRequestError(
-            "Reading a note at a revision requires a git-backed vault; this "
-            "vault's source directory is not inside a git repository."
-        )
+        raise _not_git_backed()
     cur_rel = _repo_relative(git_root, query.path)
     prefix = _vault_prefix(git_root, query.repo_path)
     env = git_env(token, username)
@@ -2151,6 +2161,72 @@ def get_file_at_ref(
         revision=query.ref,
         content=content,
     )
+
+
+def absent_at_ref(
+    git_root: Path | None,
+    repo_path: Path,
+    path: str,
+    ref: str,
+    *,
+    token: str | None,
+    username: str,
+) -> InvalidRequestError:
+    """The refusal :func:`get_file_at_ref` gives a path git never recorded.
+
+    Git is asked about *ref* only, never about *path*: the revision is
+    checked as :func:`get_file_at_ref` checks it, and the refusal then names
+    *path* as git would, relative to the repository root.
+
+    Args:
+        git_root: Pre-resolved git repository root, or ``None``.
+        repo_path: The vault root.
+        path: Vault-relative path, ``/``-separated, never resolved.
+        ref: The revision asked for.
+        token: Git credential token, forwarded to the subprocess environment.
+        username: Git username for credential forwarding.
+
+    Returns:
+        The "not present at revision" refusal for *path*.
+
+    Raises:
+        InvalidRequestError: When the vault is not git-backed, or *ref* names
+            no commit, or one the current history does not hold.
+        ValueError: When git itself fails.
+    """
+    if git_root is None:
+        raise _not_git_backed()
+    env = git_env(token, username)
+    try:
+        _require_ancestor(git_root, ref, env)
+    finally:
+        cleanup_git_env(env)
+    return _not_present(_vault_prefix(git_root, repo_path) + path, ref)
+
+
+def require_diff_base(
+    git_root: Path | None, ref: str, *, token: str | None, username: str
+) -> None:
+    """Refuse a diff base as :func:`get_file_diff` does, naming no path.
+
+    Args:
+        git_root: Pre-resolved git repository root, or ``None``, for which
+            :func:`get_file_diff` refuses nothing.
+        ref: The caller's diff base.
+        token: Git credential token, forwarded to the subprocess environment.
+        username: Git username for credential forwarding.
+
+    Raises:
+        InvalidRequestError: If *ref* names no commit in this repository.
+        ValueError: If ``git rev-parse`` fails for another reason.
+    """
+    if git_root is None:
+        return
+    env = git_env(token, username)
+    try:
+        _require_commit(git_root, ref, env)
+    finally:
+        cleanup_git_env(env)
 
 
 def committed_revision(

@@ -22,7 +22,9 @@ is added whatever it holds. A read method answers for a closed path as for a
 missing path of the same spelling: the same refusal where the method refuses
 that spelling, such as a non-note path for `get_backlinks`, and otherwise the
 same not-found answer: `None` from `read` and `get_metadata`, an empty history
-or diff, and `DocumentNotFoundError` elsewhere. A write method raises
+or diff, the "not present at revision" refusal from `read_revision`, and
+`DocumentNotFoundError` elsewhere. `read_revision` and `get_diff` still refuse
+a revision that names no commit, as they do for any path. A write method raises
 `InvalidRequestError`. A migration script that needs a closed path opens the
 file itself.
 
