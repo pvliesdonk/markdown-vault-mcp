@@ -14,11 +14,7 @@ import pytest
 
 from markdown_vault_mcp._cli_read import read_payload
 from markdown_vault_mcp._read_payloads import annotate_hits
-from markdown_vault_mcp.okf import (
-    BundleMembership,
-    derive_annotation,
-    resolve_path_field,
-)
+from markdown_vault_mcp.okf import derive_annotation, resolve_path_field
 from markdown_vault_mcp.vault import Vault, VaultSettings
 
 if TYPE_CHECKING:
@@ -73,7 +69,7 @@ def test_hits_carry_the_resolved_replacement() -> None:
             "frontmatter": {"status": "deprecated", "superseded_by": "new.md"},
         }
     ]
-    annotate_hits(hits, derive_annotation, BundleMembership(lambda path: path))
+    annotate_hits(hits, derive_annotation)
     assert hits[0]["okf"]["superseded_by"] == "metrics/new.md"
 
 

@@ -330,22 +330,6 @@ class FileContentEnumerator:
             return False
         return self._serves_file(_Place(path, real_vault_path(self._source_dir, path)))
 
-    def locate(self, path: str) -> str | None:
-        """Where *path* really lies in the vault, through any link on it.
-
-        The file store's answer to a question every store answers: a link
-        is how this store reaches one file by a second name (#2683).
-
-        Args:
-            path: A vault-relative path.
-
-        Returns:
-            The real location relative to the vault root, as
-            :func:`~markdown_vault_mcp._path_policy.real_vault_path` gives
-            it; ``None`` when it lies outside the vault.
-        """
-        return real_vault_path(self._source_dir, path)
-
     def _serves_file(self, place: _Place) -> bool:
         """Whether the file at *place* lies in the served set and is not metadata."""
         return not self._policy.closes_resolved(

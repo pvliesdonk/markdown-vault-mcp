@@ -48,7 +48,6 @@ from markdown_vault_mcp.indexing import IndexWriteCoordinator
 from markdown_vault_mcp.indexing.head_reconciler import IndexHeadReconciler
 from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
 from markdown_vault_mcp.okf import (
-    BundleMembership,
     OkfAuditReport,
     OkfDetector,
     OkfState,
@@ -675,9 +674,6 @@ class Vault:
             templates_folder=settings.templates_folder,
             attachment_extensions=settings.attachment_extensions,
         )
-        # Which served paths the OKF bundle holds, judged where the store
-        # says each really lies, so a link into a dot folder is none (#2683).
-        self._okf_membership = BundleMembership(self._content.locate)
         # 3. SearchManager (receives IndexManager callbacks via constructor)
         self._search_mgr = SearchManager(
             fts=self._fts,
@@ -689,7 +685,6 @@ class Vault:
             exclude_patterns=self._index_excludes,
             attachment_extensions=self._attachment_extensions,
             content=self._content,
-            okf_membership=self._okf_membership,
             required_frontmatter=self._required_frontmatter,
             title_field=self._title_field,
             link_manager=self._link_mgr,
@@ -741,7 +736,6 @@ class Vault:
             okf_write=settings.okf_write,
             detector=self._okf,
             version=package_version(),
-            membership=self._okf_membership,
         )
         self._doc_mgr = DocumentManager(
             fts=self._fts,
@@ -779,7 +773,6 @@ class Vault:
             required=tuple(self._required_frontmatter),
             is_excluded=lambda path: is_path_excluded(path, self._exclude_patterns),
             okf_state=self._okf.state,
-            membership=self._okf_membership,
         )
 
     def _build_submodule_guard(self) -> SubmoduleGuard | None:
@@ -834,7 +827,6 @@ class Vault:
                 lambda: self._okf.state().active,
                 content=self._content,
                 unindexed_notes=self._search_mgr.list_unindexed_notes,
-                membership=self._okf_membership,
             ),
             okf_audit=self._okf_audit,
             okf_write_state=lambda: self.okf_write_state(active=True),
@@ -868,7 +860,6 @@ class Vault:
                 doc_mgr=self._doc_mgr,
                 okf_migrate=self._okf_migrate,
                 detector=self._okf,
-                membership=self._okf_membership,
                 maintain_index=settings.okf_maintain_index,
                 maintain_log=settings.okf_maintain_log,
                 generated_indexes=tuple(settings.okf_generated_indexes or ()),
@@ -984,11 +975,6 @@ class Vault:
         """OKF detection probe (disk-read, index-independent)."""
         return self._okf
 
-    @property
-    def okf_membership(self) -> BundleMembership:
-        """Which served paths are OKF bundle members (OKF 0.3 §3.2 rule 4, #2683)."""
-        return self._okf_membership
-
     def okf_write_state(self, *, active: bool) -> tuple[bool, bool]:
         """Return configured and effective OKF provenance-stamping state.
 
@@ -1068,7 +1054,6 @@ class Vault:
             is_index_excluded=lambda path: is_path_excluded(
                 path, self._exclude_patterns
             ),
-            membership=self._okf_membership,
         )
 
     def _audit_listing(self) -> ContentListing:

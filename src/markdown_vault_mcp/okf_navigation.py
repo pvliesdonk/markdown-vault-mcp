@@ -10,9 +10,7 @@ shared by the ``index.md`` the server writes
 (:meth:`~markdown_vault_mcp.managers.okf_migrate.OkfMigrationManager.generate_index`)
 and the listing it synthesizes without writing (:func:`synthesize_navigation`):
 the folder's non-reserved member notes, then a pointer per subfolder holding
-a member note. Membership is OKF's dot-prefix rule (§3.2 rule 4), on each
-note's spelling and on where the store says it really lies
-(:class:`~markdown_vault_mcp.okf.BundleMembership`, #2683); no exclude
+a member note. Membership is OKF's dot-prefix rule (§3.2 rule 4); no exclude
 setting plays a part.
 """
 
@@ -23,28 +21,26 @@ from typing import TYPE_CHECKING
 from markdown_vault_mcp.okf import (
     OKF_ROOT_INDEX_TITLE,
     build_index_markdown,
+    is_bundle_member_path,
     is_okf_reserved_file,
 )
 from markdown_vault_mcp.types import FolderNavigation, NavigationEntry
 
 if TYPE_CHECKING:
-    from markdown_vault_mcp.okf import BundleMembership
     from markdown_vault_mcp.types import ListedNote
 
 
 def listing_entries(
-    prefix: str, notes: list[ListedNote], membership: BundleMembership
+    prefix: str, notes: list[ListedNote]
 ) -> tuple[list[tuple[str, str, str | None]], set[str]]:
     """The listing entries for the folder at *prefix*, and its subfolders.
 
     Only bundle members are listed or descended into (OKF 0.3 §3.2 rule
-    4, #2451), and reserved files are not listed. A note is judged by its
-    whole path, so a link into a dot folder is no member (#2683).
+    4, #2451), and reserved files are not listed.
 
     Args:
         prefix: The folder's path with a trailing ``/``, ``""`` at the root.
         notes: The served notes under the folder.
-        membership: Judges which served notes are bundle members.
 
     Returns:
         ``(title, link, description)`` per immediate note, and the names
@@ -54,7 +50,7 @@ def listing_entries(
     subfolders: set[str] = set()
     for note in notes:
         rel = note.path[len(prefix) :]
-        if not membership.contains(note.path):
+        if not is_bundle_member_path(rel):
             continue
         if "/" in rel:
             # A deeper note: record its immediate subfolder, don't list it.
@@ -70,9 +66,7 @@ def listing_entries(
     return note_entries, subfolders
 
 
-def synthesize_navigation(
-    folder: str, notes: list[ListedNote], membership: BundleMembership
-) -> FolderNavigation:
+def synthesize_navigation(folder: str, notes: list[ListedNote]) -> FolderNavigation:
     """Build *folder*'s navigation listing from its served notes, without writing it.
 
     The listing names what :func:`listing_entries` names. A subfolder links
@@ -82,13 +76,12 @@ def synthesize_navigation(
     Args:
         folder: The normalized folder, ``""`` for the vault root.
         notes: The notes the store serves under *folder*, in path order.
-        membership: Judges which served notes are bundle members.
 
     Returns:
         A ``synthesized`` :class:`~markdown_vault_mcp.types.FolderNavigation`.
     """
     prefix = f"{folder}/" if folder else ""
-    note_entries, subfolders = listing_entries(prefix, notes, membership)
+    note_entries, subfolders = listing_entries(prefix, notes)
     served = {note.path for note in notes}
     listing = list(note_entries)
     entries = [

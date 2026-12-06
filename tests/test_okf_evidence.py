@@ -18,7 +18,6 @@ from markdown_vault_mcp._okf_write import (
 )
 from markdown_vault_mcp.okf import (
     _MAX_READ_CHARS,
-    BundleMembership,
     OkfAuditReport,
     OkfDetector,
     OkfFinding,
@@ -502,7 +501,6 @@ def test_server_generated_stamp_reads_back_recorded(
         okf_write=True,
         detector=OkfDetector(tmp_path, mode="on"),
         version=package_version(),
-        membership=BundleMembership.of_files(tmp_path),
     )
     assert enrich is not None
     note = "---\ntype: Concept\nsources: [{id: a, resource: https://a}]\n---\nBody\n"

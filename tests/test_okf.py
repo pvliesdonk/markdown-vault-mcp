@@ -899,13 +899,9 @@ def test_matches_okf_filters(
     ],
 )
 def test_null_type_matches_untyped_members_only(path: str, expected: bool) -> None:
-    from markdown_vault_mcp.okf import BundleMembership, matches_okf_filters
+    from markdown_vault_mcp.okf import matches_okf_filters
 
-    unlinked = BundleMembership(lambda p: p)
-    assert (
-        matches_okf_filters({}, {"type": None}, path=path, membership=unlinked, now=NOW)
-        is expected
-    )
+    assert matches_okf_filters({}, {"type": None}, path=path, now=NOW) is expected
 
 
 PLAYBOOK_NOTE = """---
