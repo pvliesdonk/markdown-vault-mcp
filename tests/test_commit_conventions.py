@@ -29,8 +29,7 @@ CHECKER = REPO_ROOT / "scripts" / "check_pr_title.py"
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 CLAUDE_MD = REPO_ROOT / "AGENTS.md"
 
-# The subset knope actually counts, plus the `!` marker (or a
-# `BREAKING CHANGE:` footer) for a major. Fixed by the tool, not configured:
+# The subset knope actually counts, plus the `!` marker for a major. Fixed by the tool, not configured:
 # knope has no allowed-tags list to read, so this constant is the assertion
 # surface the old PSR-config leg used to provide.
 KNOPE_COUNTED_TYPES = ("feat", "fix")

@@ -2,7 +2,7 @@
 
 A change that removes or renames a name importable from the package root is a
 breaking change to the public library interface, and must be marked as such
-(`feat!:` / `fix!:`, or a `BREAKING CHANGE:` footer) so the release pipeline
+(`feat!:` / `fix!:`) so the release pipeline
 cuts a major.  Historically this class of break shipped unmarked: the author
 sees an internal refactor, downstream consumers see `ImportError`.  These tests
 make the surface mechanical — the project-owned snapshot
@@ -45,7 +45,7 @@ _HEADER = """\
 #
 # Removing a name from this file is a breaking change to the public library
 # interface: the commit that does it must be marked breaking (`feat!:` /
-# `fix!:`, or a `BREAKING CHANGE:` footer) per the versioning policy
+# `fix!:`) per the versioning policy
 # (pvliesdonk/fastmcp-server-template#342).
 """
 
@@ -134,8 +134,7 @@ def test_public_import_surface_matches_snapshot() -> None:
             "public library interface.\n"
             "  Either restore the names, or — if the removal is intentional —\n"
             f"    1. regenerate the snapshot:  {UPDATE_COMMAND}\n"
-            "    2. mark the commit/PR breaking (`feat!:` / `fix!:`, or a "
-            "`BREAKING CHANGE:` footer)\n"
+            "    2. mark the commit/PR breaking (`feat!:` / `fix!:`)\n"
             "       per the versioning policy's public-library-interface tier "
             "(pvliesdonk/fastmcp-server-template#342)."
         )

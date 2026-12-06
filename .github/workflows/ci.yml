@@ -532,6 +532,20 @@ jobs:
           TITLE="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq .title)"
           python3 scripts/check_pr_title.py "$TITLE"
 
+      - name: Check pull-request body
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        # The squash commit takes the body as its message, and knope reads a
+        # line opening with `BREAKING CHANGE:` as a footer wherever it sits,
+        # pulling the lines after it into the changelog (#2685). Read the
+        # current body from the API for the same re-run reason as the title.
+        run: |
+          set -euo pipefail
+          gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.body // ""' \
+            | python3 scripts/check_pr_body.py
+
   ci-success:
     name: CI Success
     # Single aggregate gate for branch protection / Renovate auto-merge to

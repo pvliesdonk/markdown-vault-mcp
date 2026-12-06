@@ -8,5 +8,5 @@
 #
 # Removing a name from this file is a breaking change to the public library
 # interface: the commit that does it must be marked breaking (`feat!:` /
-# `fix!:`, or a `BREAKING CHANGE:` footer) per the versioning policy
+# `fix!:`) per the versioning policy
 # (pvliesdonk/fastmcp-server-template#342).
