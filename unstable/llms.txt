@@ -90,6 +90,7 @@
 - [6.1](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/releases/6.1/index.md): Release notes for the 6.1 series, with the steps to upgrade to it.
 - [7.0](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/releases/7.0/index.md): Release notes for the 7.0 series, with the steps to upgrade to it.
 - [7.1](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/releases/7.1/index.md): Release notes for the 7.1 series, with the steps to upgrade to it.
+- [8.0](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/releases/8.0/index.md): Release notes for the 8.0 series, with the steps to upgrade to it.
 
 ## Contribute
 
