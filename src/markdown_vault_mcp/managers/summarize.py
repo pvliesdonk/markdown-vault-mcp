@@ -34,7 +34,7 @@ from markdown_vault_mcp.types import (
     SummarySkip,
     SummarySource,
 )
-from markdown_vault_mcp.utils import is_note
+from markdown_vault_mcp.utils import is_note, reject_nul
 
 if TYPE_CHECKING:
     from markdown_vault_mcp.managers.document import DocumentManager
@@ -146,6 +146,7 @@ class SummarizeManager:
         focus: str | None = None,
         mode: str = "synthesis",
         max_notes: int | None = None,
+        closed: frozenset[str] = frozenset(),
     ) -> SummaryResult:
         """Summarize one or more notes and/or folder subtrees.
 
@@ -159,6 +160,10 @@ class SummarizeManager:
             max_notes: Optional per-call note limit. Clamped to the server's
                 configured cap, which stays the operator's per-call cost and
                 latency ceiling (#925). ``None`` uses the server cap.
+            closed: The members of *paths* the server does not serve
+                (#2602). Each is answered as a path with nothing there, a
+                note skipped as not found or a folder holding no notes,
+                without being read or listed (#2686).
 
         Returns:
             A :class:`~markdown_vault_mcp.types.SummaryResult`.
@@ -186,14 +191,14 @@ class SummarizeManager:
             if max_notes is not None
             else self._max_notes
         )
-        resolved, matched = self._resolve_paths(paths, limit)
+        resolved, matched = self._resolve_paths(paths, limit, closed)
         if not resolved:
             raise InvalidRequestError(
                 "No notes found for the given paths. Check them with "
                 "list_folders or list_documents."
             )
 
-        notes, note_clipped, skipped = self._gather_notes(resolved)
+        notes, note_clipped, skipped = self._gather_notes(resolved, closed)
         if not notes:
             unreadable = sum(1 for s in skipped if s.reason == "unreadable")
             raise self._nothing_readable(len(resolved), unreadable)
@@ -216,16 +221,22 @@ class SummarizeManager:
             skipped=skipped,
         )
 
-    def _resolve_paths(self, paths: list[str], limit: int) -> tuple[list[str], int]:
+    def _resolve_paths(
+        self, paths: list[str], limit: int, closed: frozenset[str]
+    ) -> tuple[list[str], int]:
         """Expand folders to notes and dedupe; cap at *limit*.
 
         Returns the ordered, de-duplicated note paths (capped at *limit*)
         and the total number of matched notes before the cap, so callers can
-        report how many were omitted (#922).
+        report how many were omitted (#922). A *closed* folder expands as a
+        missing one does, to no notes, without being listed.
         """
         resolved: list[str] = []
         seen: set[str] = set()
         for path in paths:
+            if path in closed and not is_note(path):
+                reject_nul(path)  # what the listing of a missing folder refuses
+                continue
             for candidate in self._expand_path(path):
                 if candidate not in seen:
                     seen.add(candidate)
@@ -266,19 +277,20 @@ class SummarizeManager:
         )
 
     def _gather_notes(
-        self, resolved: list[str]
+        self, resolved: list[str], closed: frozenset[str]
     ) -> tuple[list[tuple[str, str, str]], bool, list[SummarySkip]]:
         """Read note bodies, clipping any single body to one request budget.
 
         Returns ``(path, title, body)`` triples in order, whether any body
         was cut, and the notes skipped with their reasons (#1637). There is
         no aggregate cap here: oversize totals are handled by batching (#922).
+        A *closed* note is skipped as a missing one is, without being read.
         """
         notes: list[tuple[str, str, str]] = []
         clipped = False
         skipped: list[SummarySkip] = []
         for path in resolved:
-            note = self._read_note(path)
+            note = self._skip_unread(path) if path in closed else self._read_note(path)
             if isinstance(note, SummarySkip):
                 skipped.append(note)
                 continue
@@ -317,6 +329,15 @@ class SummarizeManager:
         if note is None:
             return SummarySkip(path=path, reason="not_found")
         return note
+
+    def _skip_unread(self, path: str) -> SummarySkip:
+        """The skip :meth:`_read_note` gives *path* with nothing there, unread."""
+        try:
+            self._doc_mgr.check_read(path, None)
+        except InvalidRequestError as exc:
+            logger.debug("summarize_skip_note path=%s reason=%s", path, exc)
+            return SummarySkip(path=path, reason="invalid_path")
+        return SummarySkip(path=path, reason="not_found")
 
     @staticmethod
     def _format_block(path: str, title: str, body: str) -> str:

@@ -201,7 +201,6 @@ def _read_routes() -> dict[str, tuple[Callable[[Vault, str], Any], str]]:
             lambda v, p: v.graph.get_connection_path(p, "note.md"),
             _MISSING_NOTE,
         ),
-        "neighborhood": (lambda v, p: v.graph.get_neighborhood(p), _MISSING_NOTE),
     }
 
 
@@ -212,6 +211,17 @@ def test_a_note_read_answers_not_found(vault: Vault, path: str, route: str) -> N
     with pytest.raises(DocumentNotFoundError) as exc:
         call(vault, path)
     assert text.format(path=path) in str(exc.value)
+
+
+@pytest.mark.parametrize("path", [".obsidian/workspace.md", "alias/workspace.md"])
+def test_a_neighborhood_is_the_lone_centre_of_an_unindexed_path(
+    vault: Vault, path: str
+) -> None:
+    view = vault.graph.get_neighborhood(path)
+    assert view.edges == []
+    assert [(n.id, n.label, n.group) for n in view.nodes] == [
+        (path, "workspace", "orphan")
+    ]
 
 
 @pytest.mark.parametrize("path", [".obsidian/workspace.md", "alias/workspace.md"])

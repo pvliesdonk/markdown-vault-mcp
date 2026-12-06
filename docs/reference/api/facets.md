@@ -24,7 +24,10 @@ that spelling, such as a non-note path for `get_backlinks`, and otherwise the
 same not-found answer: `None` from `read` and `get_metadata`, an empty history
 or diff, the "not present at revision" refusal from `read_revision`, and
 `DocumentNotFoundError` elsewhere. `read_revision` and `get_diff` still refuse
-a revision that names no commit, as they do for any path. A write method raises
+a revision that names no commit, as they do for any path. `get_neighborhood`
+returns the lone centre node a path the index does not hold gets, and
+`summarize` skips a closed note as `not_found` and expands a closed folder to
+no notes. A write method raises
 `InvalidRequestError`. A migration script that needs a closed path opens the
 file itself.
 

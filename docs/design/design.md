@@ -2621,8 +2621,17 @@ direction.
   OKF off, the export-disabled refusal comes first, as for a missing scope),
   and a link redeemed after its path became closed is gone (410). Each
   denial logs `client_path_closed path=%s access=%s` at INFO. Where the
-  missing answer comes from a traversal or a skip list (`get_neighborhood`,
-  `summarize`), a closed path is answered differently (#2686).
+  missing answer comes from a traversal or a skip list, the route builds it
+  without looking the closed path up (#2686). `get_neighborhood` returns the
+  view the traversal gives a path the index does not hold: the centre alone,
+  labelled from its file name, an orphan when it is expanded, cut by
+  `max_nodes` as the traversal cuts it. `summarize` hands the closed members
+  of `paths` to the manager, which skips a closed note as `not_found` (or
+  `invalid_path` for a spelling `read` refuses) without reading it, and
+  expands a closed folder to no notes without listing it, so the cap, the
+  skip list and the "No notes found" refusal fall out as for a missing path.
+  `okf_preview_log_repair` passes its spelling refusals (absolute, not a
+  note, not `log.md`) as `check`.
 - **History never names a closed path.** `get_history` drops closed paths
   from every entry's `paths_changed`. The commit itself still appears, with
   its message, even when it touched only closed paths: a commit message is

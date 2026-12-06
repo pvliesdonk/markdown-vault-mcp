@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, TypeVar
 from markdown_vault_mcp._okf_convention import listing_move_refusal, listing_refusal
 from markdown_vault_mcp._path_policy import PathPolicy
 from markdown_vault_mcp.exceptions import DocumentNotFoundError, ReadOnlyError
+from markdown_vault_mcp.managers.document import check_log_repair_path
 from markdown_vault_mcp.managers.text_replace import TextReplacer
 from markdown_vault_mcp.okf import is_okf_reserved_file
 from markdown_vault_mcp.utils import folder_of, is_note
@@ -268,9 +269,12 @@ class WriterFacet:
 
         Returns:
             The exact candidate removal and the snapshot ``etag`` that applying
-            it requires, or an explanation that there is no candidate.
+            it requires, or an explanation that there is no candidate. A
+            closed path gets what a missing log of that spelling gets (#2686).
         """
-        path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
+        path = self._paths.admit_read(
+            path, check=check_log_repair_path, missing=DocumentNotFoundError.note
+        )
         return self._doc_mgr.okf_preview_log_repair(path)
 
     def okf_apply_log_repair(self, path: str, *, etag: str) -> LogRepairResult:
