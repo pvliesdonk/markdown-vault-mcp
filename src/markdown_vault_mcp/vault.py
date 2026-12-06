@@ -62,6 +62,7 @@ from markdown_vault_mcp.scanner import (
 from markdown_vault_mcp.source_probe import FileContentEnumerator
 from markdown_vault_mcp.stores.registry import get_backend
 from markdown_vault_mcp.tracker import ChangeTracker
+from markdown_vault_mcp.types import ContentListing
 from markdown_vault_mcp.utils.fs import ClosedPattern
 from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
 
@@ -1041,13 +1042,31 @@ class Vault:
         Bound into :class:`ReaderFacet` with the live detection state. OKF
         works on the content the store serves (#2602, #1442): a file the path
         policy closes, a conventions file and the templates folder are not
-        audited.
+        audited. The exclude settings change no conformance count; the notes
+        they keep out of search are counted apart (#1442).
         """
+        from markdown_vault_mcp.utils import is_path_excluded
+
         return audit_bundle(
             self._source_dir,
             detector=self._okf,
-            content=self._content.list_content,
+            content=self._audit_listing,
+            is_index_excluded=lambda path: is_path_excluded(
+                path, self._exclude_patterns
+            ),
         )
+
+    def _audit_listing(self) -> ContentListing:
+        """The content listing the audit reads, its completeness as the stack judges it.
+
+        An empty vault folder reads as an incomplete walk (#1791). With an
+        empty index as well it is a new vault, where nothing can be missing,
+        so the audit reports it complete, as the generated listings do.
+        """
+        listing = self._content.list_content()
+        if listing.complete or listing.entries or self._fts.has_documents():
+            return listing
+        return ContentListing((), complete=True)
 
     @property
     def exclude_patterns(self) -> list[str] | None:

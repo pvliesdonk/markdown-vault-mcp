@@ -548,6 +548,29 @@ during migration it is a progress meter:
   library construction keeps working.
 - Summary ratio ("N of M notes conformant"); retrieval exclusions do not
   affect the audit (#2459, #2488).
+- Structural problems (#1442, account holder's "b", 30 November 2026):
+  `nested_bundle_roots` lists folder `index.md` files carrying frontmatter,
+  which OKF 0.3 §2 reads as a bundle root, inside the audited bundle. The
+  north star: "a bundle root found inside another bundle is reported as a
+  structural problem and never resolved one way silently". The same files
+  stay `index_frontmatter` findings; this entry changes no count. The
+  classification is the inventory's (`inventory.classify_entry`), from the
+  audit's own read of each note.
+- Retrieval policy, kept apart from conformance (same decision):
+  `retrieval_policy.index_excluded` counts the audited notes the exclude
+  settings keep out of the index and search, with capped examples. The
+  north star: "Local exclusion is not OKF … nothing about the bundle may
+  rest on them", so the section never changes a conformance count; an
+  excluded note is audited like any other. The audit stays
+  index-independent: the vault passes the exclude predicate, and the
+  inventory's retrieval state is read against it, not against the index's
+  rows.
+- Completeness (#1442): `complete` is the content store's own flag for the
+  walk the audit read. When a folder could not be read, every count above
+  is partial, and the report says so rather than reporting a clean
+  partial bundle (storage north star: "unavailable, never empty"). A new
+  vault, an empty folder with an empty index, is complete; a missing vault
+  folder is not.
 - The audited notes are the content store's listing (#1442): what the
   server serves, without vault metadata. The conventions files, whatever
   their name (`_conventions.md` included), and the templates folder are
