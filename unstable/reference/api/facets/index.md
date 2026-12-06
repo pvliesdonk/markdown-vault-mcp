@@ -4,7 +4,7 @@ The read / write / graph / index operations live on four cohesive facets, reache
 
 Every path a facet method takes is vault-relative. A path with a `..` segment raises `InvalidRequestError`, even one that stays inside the vault; pass the plain path instead. A `.` segment or a repeated slash is dropped, so `./Journal//note.md` names `Journal/note.md`, and results carry that spelling.
 
-A path the vault does not serve is closed to the facets: by default every dot path, one with a segment starting with `.` (`.obsidian/workspace.md`, `.conventions.md`), always `.git`, and a symbolic link into one of them. `VaultSettings(no_access_patterns=[...])` replaces the default list; `.git` is added whatever it holds. A read method answers for a closed path as for a missing one: `None` from `read` and `get_metadata`, an empty history or diff, and `DocumentNotFoundError` elsewhere. A write method raises `InvalidRequestError`. A migration script that needs a closed path opens the file itself.
+A path the vault does not serve is closed to the facets: by default every dot path, one with a segment starting with `.` (`.obsidian/workspace.md`, `.conventions.md`), always `.git`, and a symbolic link into one of them. `VaultSettings(no_access_patterns=[...])` replaces the default list; `.git` is added whatever it holds. A read method answers for a closed path as for a missing path of the same spelling: the same refusal where the method refuses that spelling, such as a non-note path for `get_backlinks`, and otherwise the same not-found answer: `None` from `read` and `get_metadata`, an empty history or diff, the "not present at revision" refusal from `read_revision`, and `DocumentNotFoundError` elsewhere. `read_revision` and `get_diff` still refuse a revision that names no commit, as they do for any path. `get_neighborhood` returns the lone centre node a path the index does not hold gets, and `summarize` skips a closed note as `not_found` and expands a closed folder to no notes. A write method raises `InvalidRequestError`. A migration script that needs a closed path opens the file itself.
 
 ```
 from pathlib import Path
@@ -551,7 +551,8 @@ Returns:
 | `list[HistoryEntry]` | since the path is already determined by the query arguments —    |
 | `list[HistoryEntry]` | callers know which file the commit touched without needing it    |
 | `list[HistoryEntry]` | echoed back. A closed path (#2602) is never listed in            |
-| `list[HistoryEntry]` | paths_changed, and a closed path argument has no history.        |
+| `list[HistoryEntry]` | paths_changed, and a closed path argument gets what a            |
+| `list[HistoryEntry]` | missing one gets: its spelling refusals, else no history.        |
 
 Raises:
 
@@ -790,10 +791,11 @@ Parameters:
 
 Returns:
 
-| Type               | Description                                                     |
-| ------------------ | --------------------------------------------------------------- |
-| `LogRepairPreview` | The exact candidate removal and the snapshot etag that applying |
-| `LogRepairPreview` | it requires, or an explanation that there is no candidate.      |
+| Type               | Description                                                        |
+| ------------------ | ------------------------------------------------------------------ |
+| `LogRepairPreview` | The exact candidate removal and the snapshot etag that applying    |
+| `LogRepairPreview` | it requires, or an explanation that there is no candidate. A       |
+| `LogRepairPreview` | closed path gets what a missing log of that spelling gets (#2686). |
 
 ### `okf_apply_log_repair(path, *, etag)`
 
@@ -1363,9 +1365,11 @@ Parameters:
 
 Returns:
 
-| Name | Type        | Description                                |
-| ---- | ----------- | ------------------------------------------ |
-| `A`  | `GraphView` | class:~markdown_vault_mcp.types.GraphView. |
+| Name | Type        | Description                                                    |
+| ---- | ----------- | -------------------------------------------------------------- |
+| `A`  | `GraphView` | class:~markdown_vault_mcp.types.GraphView.                     |
+|      | `GraphView` | A closed path (#2602) gets what a path the index does not hold |
+|      | `GraphView` | gets, without the index being asked about it (#2686).          |
 
 Raises:
 

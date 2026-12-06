@@ -2518,6 +2518,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.git.GitWriteStrategy.absent_at_ref" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        absent_at_ref
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.git.GitWriteStrategy.require_diff_base" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        require_diff_base
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#markdown_vault_mcp.git.GitWriteStrategy.committed_revision" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3305,6 +3327,28 @@
     <span class="md-ellipsis">
       
         get_file_at_ref
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.git.GitWriteStrategy.absent_at_ref" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        absent_at_ref
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.git.GitWriteStrategy.require_diff_base" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        require_diff_base
       
     </span>
   </a>
@@ -5491,7 +5535,7 @@ walked to the <em>limit</em> most recent ones (clamped to
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code>InvalidRequestError</code>
+                  <code><a class="autorefs autorefs-internal" title="InvalidRequestError (markdown_vault_mcp.exceptions.InvalidRequestError)" href="../exceptions/#markdown_vault_mcp.exceptions.InvalidRequestError">InvalidRequestError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -5604,7 +5648,7 @@ raises rather than returning another note's content.</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code>InvalidRequestError</code>
+                  <code><a class="autorefs autorefs-internal" title="InvalidRequestError (markdown_vault_mcp.exceptions.InvalidRequestError)" href="../exceptions/#markdown_vault_mcp.exceptions.InvalidRequestError">InvalidRequestError</a></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -5632,6 +5676,243 @@ or is a Git LFS pointer.</p>
             <td>
               <div class="doc-md-description">
                 <p>If git itself fails.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="markdown_vault_mcp.git.GitWriteStrategy.absent_at_ref" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">absent_at_ref</span><span class="p">(</span><span class="n">repo_path</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">ref</span><span class="p">)</span></code>
+
+<a href="#markdown_vault_mcp.git.GitWriteStrategy.absent_at_ref" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return the refusal :meth:<code>get_file_at_ref</code> gives a path git never recorded.</p>
+<p>Git is asked about <em>ref</em> only, never about <em>path</em> (#2686).</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>repo_path</code>
+            </td>
+            <td>
+                  <code><span title="pathlib.Path">Path</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The vault root.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>path</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Vault-relative path, never resolved.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>ref</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The revision asked for.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="InvalidRequestError (markdown_vault_mcp.exceptions.InvalidRequestError)" href="../exceptions/#markdown_vault_mcp.exceptions.InvalidRequestError">InvalidRequestError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The "not present at revision" refusal for <em>path</em>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="InvalidRequestError (markdown_vault_mcp.exceptions.InvalidRequestError)" href="../exceptions/#markdown_vault_mcp.exceptions.InvalidRequestError">InvalidRequestError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the vault is not git-backed, or <em>ref</em> is
+not a commit or not an ancestor of HEAD.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If git itself fails.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="markdown_vault_mcp.git.GitWriteStrategy.require_diff_base" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">require_diff_base</span><span class="p">(</span><span class="n">repo_path</span><span class="p">,</span> <span class="n">ref</span><span class="p">)</span></code>
+
+<a href="#markdown_vault_mcp.git.GitWriteStrategy.require_diff_base" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Refuse a diff base as :meth:<code>get_file_diff</code> does, naming no path (#2686).</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>repo_path</code>
+            </td>
+            <td>
+                  <code><span title="pathlib.Path">Path</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Path inside the git repository.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>ref</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The caller's diff base.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="InvalidRequestError (markdown_vault_mcp.exceptions.InvalidRequestError)" href="../exceptions/#markdown_vault_mcp.exceptions.InvalidRequestError">InvalidRequestError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <em>ref</em> names no commit in this repository.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If git fails for another reason.</p>
               </div>
             </td>
           </tr>

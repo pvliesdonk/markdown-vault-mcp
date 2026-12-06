@@ -4639,8 +4639,15 @@ path, one with a segment starting with <code>.</code> (<code>.obsidian/workspace
 <code>.conventions.md</code>), always <code>.git</code>, and a symbolic link into one of them.
 <code>VaultSettings(no_access_patterns=[...])</code> replaces the default list; <code>.git</code>
 is added whatever it holds. A read method answers for a closed path as for a
-missing one: <code>None</code> from <code>read</code> and <code>get_metadata</code>, an empty history or diff,
-and <code>DocumentNotFoundError</code> elsewhere. A write method raises
+missing path of the same spelling: the same refusal where the method refuses
+that spelling, such as a non-note path for <code>get_backlinks</code>, and otherwise the
+same not-found answer: <code>None</code> from <code>read</code> and <code>get_metadata</code>, an empty history
+or diff, the "not present at revision" refusal from <code>read_revision</code>, and
+<code>DocumentNotFoundError</code> elsewhere. <code>read_revision</code> and <code>get_diff</code> still refuse
+a revision that names no commit, as they do for any path. <code>get_neighborhood</code>
+returns the lone centre node a path the index does not hold gets, and
+<code>summarize</code> skips a closed note as <code>not_found</code> and expands a closed folder to
+no notes. A write method raises
 <code>InvalidRequestError</code>. A migration script that needs a closed path opens the
 file itself.</p>
 <div class="run highlight" data-expect="results"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
@@ -7672,7 +7679,21 @@ in the result.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>paths_changed</code>, and a closed <em>path</em> argument has no history.</p>
+                <p><code>paths_changed</code>, and a closed <em>path</em> argument gets what a</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(sha, short_sha, timestamp, author, message, paths_changed)
+
+  
+      dataclass
+   (markdown_vault_mcp.types.HistoryEntry)" href="../types/#markdown_vault_mcp.types.HistoryEntry">HistoryEntry</a>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>missing one gets: its spelling refusals, else no history.</p>
               </div>
             </td>
           </tr>
@@ -9056,7 +9077,17 @@ returned; preview again.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>it requires, or an explanation that there is no candidate.</p>
+                <p>it requires, or an explanation that there is no candidate. A</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="markdown_vault_mcp._okf_log_repair.LogRepairPreview">LogRepairPreview</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>closed path gets what a missing log of that spelling gets (#2686).</p>
               </div>
             </td>
           </tr>
@@ -12489,6 +12520,26 @@ traversals.</p>
             <td>
               <div class="doc-md-description">
                 <p>class:<code>~markdown_vault_mcp.types.GraphView</code>.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+<td></td>            <td>
+                  <code><span title="markdown_vault_mcp.types.GraphView">GraphView</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>A closed path (#2602) gets what a path the index does not hold</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+<td></td>            <td>
+                  <code><span title="markdown_vault_mcp.types.GraphView">GraphView</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>gets, without the index being asked about it (#2686).</p>
               </div>
             </td>
           </tr>

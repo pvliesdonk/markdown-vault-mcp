@@ -459,6 +459,51 @@ Raises:
 | `DocumentUnreadableError` | If the content there is not valid UTF-8, or is a Git LFS pointer.                                                                                                         |
 | `ValueError`              | If git itself fails.                                                                                                                                                      |
 
+### `absent_at_ref(repo_path, path, ref)`
+
+Return the refusal :meth:`get_file_at_ref` gives a path git never recorded.
+
+Git is asked about *ref* only, never about *path* (#2686).
+
+Parameters:
+
+| Name        | Type   | Description                          | Default    |
+| ----------- | ------ | ------------------------------------ | ---------- |
+| `repo_path` | `Path` | The vault root.                      | *required* |
+| `path`      | `str`  | Vault-relative path, never resolved. | *required* |
+| `ref`       | `str`  | The revision asked for.              | *required* |
+
+Returns:
+
+| Type                  | Description                                     |
+| --------------------- | ----------------------------------------------- |
+| `InvalidRequestError` | The "not present at revision" refusal for path. |
+
+Raises:
+
+| Type                  | Description                                                                        |
+| --------------------- | ---------------------------------------------------------------------------------- |
+| `InvalidRequestError` | If the vault is not git-backed, or ref is not a commit or not an ancestor of HEAD. |
+| `ValueError`          | If git itself fails.                                                               |
+
+### `require_diff_base(repo_path, ref)`
+
+Refuse a diff base as :meth:`get_file_diff` does, naming no path (#2686).
+
+Parameters:
+
+| Name        | Type   | Description                     | Default    |
+| ----------- | ------ | ------------------------------- | ---------- |
+| `repo_path` | `Path` | Path inside the git repository. | *required* |
+| `ref`       | `str`  | The caller's diff base.         | *required* |
+
+Raises:
+
+| Type                  | Description                                |
+| --------------------- | ------------------------------------------ |
+| `InvalidRequestError` | If ref names no commit in this repository. |
+| `ValueError`          | If git fails for another reason.           |
+
 ### `committed_revision(repo_path, path)`
 
 Return the commit whose stored content for *path* is what is on disk.
