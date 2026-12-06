@@ -229,7 +229,10 @@ class WriterFacet:
         return dataclasses.replace(
             request,
             paths=tuple(self._paths.admit_write(path) for path in request.paths),
-            folders=tuple(self._paths.admit_write(f) for f in request.folders),
+            folders=tuple(
+                self._paths.admit_write(self._paths.fold_folder(f))
+                for f in request.folders
+            ),
         )
 
     def _with_link_report(
@@ -302,7 +305,7 @@ class WriterFacet:
             An :class:`~markdown_vault_mcp.okf.OkfConvertResult`.
         """
         if folder is not None:
-            folder = self._paths.admit_write(folder)
+            folder = self._paths.admit_write(self._paths.fold_folder(folder))
         return self._migrate().convert_links(folder=folder)
 
     def okf_generate_index(self, *, folder: str = "") -> OkfIndexResult:
@@ -318,7 +321,7 @@ class WriterFacet:
             VaultUnavailableError: If the store could not read all of the
                 folder's subtree; nothing is written.
         """
-        folder = self._paths.admit_write(folder)
+        folder = self._paths.admit_write(self._paths.fold_folder(folder))
         return self._migrate().generate_index(folder=folder)
 
     def okf_seed_log(self, *, folder: str = "") -> OkfLogResult:
@@ -330,7 +333,7 @@ class WriterFacet:
         Returns:
             An :class:`~markdown_vault_mcp.okf.OkfLogResult`.
         """
-        folder = self._paths.admit_write(folder)
+        folder = self._paths.admit_write(self._paths.fold_folder(folder))
         return self._migrate().seed_log(folder=folder)
 
     def write(

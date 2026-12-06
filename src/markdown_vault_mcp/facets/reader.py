@@ -452,7 +452,9 @@ class ReaderFacet:
         if folder:
             try:
                 folder = self._paths.admit_read(
-                    folder, missing=DocumentNotFoundError.folder, folded=True
+                    self._paths.fold_folder(folder),
+                    missing=DocumentNotFoundError.folder,
+                    folded=True,
                 )
             except DocumentNotFoundError:
                 return ()
@@ -488,7 +490,7 @@ class ReaderFacet:
         """
         if folder:
             folder = self._paths.admit_read(
-                folder,
+                self._paths.fold_folder(folder),
                 # A missing folder's first refusal is its index.md read's.
                 check=lambda p: self._doc_mgr.check_read(
                     f"{normalize_folder(p)}/index.md", None

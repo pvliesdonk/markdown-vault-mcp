@@ -2673,7 +2673,13 @@ direction.
   after admission, since refusing more is the safe error for a write. A
   folder move walks each end where it lands. The same judgement closes a
   read of the vault's absolute spelling whose remainder is closed by
-  spelling, such as a closed name that is a link to an open folder.
+  spelling, such as a closed name that is a link to an open folder. A route
+  that takes a folder (the OKF folder tools, `replace_text` folders,
+  `okf_navigation`, `list_served_content`) strips the surrounding slashes,
+  so it first folds the vault's absolute path to the folder below the root
+  (`PathPolicy.fold_folder`, #2700). `<root>/open` then names `open` and
+  never a folder tree spelling the vault's location, and admission judges
+  the relative spelling.
 - **Server upkeep is not a client route.** The conventions resolver behind
   `get_conventions` and the write results, the OKF detector reading the root
   `index.md`, and the git engine read and write as before; the conventions
