@@ -88,6 +88,12 @@ uv tool install "markdown-vault-mcp[all]"
 
 The Docker image, the `.mcpb` bundle and the Claude Code plugin already include them. [Installation](docs/get-started/installation.md#notes-for-this-server) lists each extra.
 
+On macOS, once the maintainer has published the project's tap, Homebrew installs the command with `[all]` on its `python@3.14`, and `brew upgrade` follows stable releases ([Homebrew](docs/get-started/installation.md#homebrew)):
+
+```bash
+brew install pvliesdonk/tap/markdown-vault-mcp
+```
+
 For VS Code or Goose Desktop, use the
 [remote vault connection examples](docs/get-started/http-client.md#vs-code-connect-to-this-vault)
 or the [local Goose configuration](docs/get-started/installation.md#goose-desktop-local-vault).

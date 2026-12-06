@@ -27,8 +27,8 @@ Artifacts ship on three channels. Each row lists what that channel publishes.
 | Channel | Version identity | Artifacts |
 |---|---|---|
 | `edge` (rolling) | None; the commit is the identity | Docker image `:edge`, rebuilt on every merge to `main`; the `.mcpb` bundle and the Claude Code plugin `.zip` as workflow artifacts; the rolling `unstable` docs version. No git tag, GitHub release or PyPI entry. |
-| Pre-release | `vX.Y.Z-rc.N`, computed and reviewed in its release pull request | PyPI (as `X.Y.ZrcN`); a GitHub release with wheels, `sdist`, `.deb`/`.rpm` packages, the `.mcpb` bundle, the plugin `.zip` and the SBOM; the Docker image under `vX.Y.Z-rc.N` plus the rolling `rc` tag. Not the plugin marketplace, the MCP registry or the docs deploy. |
-| Stable | `vX.Y.Z` | Everything: PyPI, Docker (the version tag plus `latest`, `vX` and `vX.Y`), `.deb`/`.rpm`, the GitHub release assets, the plugin marketplace and MCP registry entries when the release is the newest stable, and versioned docs with the `latest` alias. |
+| Pre-release | `vX.Y.Z-rc.N`, computed and reviewed in its release pull request | PyPI (as `X.Y.ZrcN`); a GitHub release with wheels, `sdist`, `.deb`/`.rpm` packages, the `.mcpb` bundle, the plugin `.zip` and the SBOM; the Docker image under `vX.Y.Z-rc.N` plus the rolling `rc` tag. Not the plugin marketplace, the MCP registry, the Homebrew tap or the docs deploy. |
+| Stable | `vX.Y.Z` | Everything: PyPI, Docker (the version tag plus `latest`, `vX` and `vX.Y`), `.deb`/`.rpm`, the GitHub release assets, the plugin marketplace and MCP registry entries and the Homebrew formula when the release is the newest stable, and versioned docs with the `latest` alias. |
 
 A PEP 440 resolver skips pre-releases unless the requirement pins one or you pass `--pre`; ask for a candidate by name with `pip install "markdown-vault-mcp==X.Y.ZrcN"`. The rolling tags are ordering-aware: a patch cut from an older series never moves `latest` back, and a candidate for an already-released version never moves `rc`. The [release process](../contribute/release-process.md) describes the model as maintainers see it.
 
