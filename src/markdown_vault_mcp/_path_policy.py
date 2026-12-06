@@ -301,6 +301,30 @@ class PathPolicy:
                 return canonical[len(prefix) :]
         return canonical
 
+    def fold_folder(self, folder: str) -> str:
+        """Return a folder argument with the vault's own absolute path folded away.
+
+        The note routes join ``<root>/open/x.md`` onto the vault root, so it
+        names ``open/x.md``. A route that takes a folder strips the
+        surrounding slashes instead, which would turn ``<root>/open`` into a
+        folder tree spelling the vault's location (#2700). Folding first
+        makes such a route name ``open``, and admission then judges the
+        relative spelling, so a closed folder is refused or answered as
+        missing exactly as its relative spelling is.
+
+        Args:
+            folder: A folder as the client sent it.
+
+        Returns:
+            The vault-relative spelling when *folder* spells the vault's
+            absolute path (``""`` for the root itself); otherwise *folder*
+            unchanged, for admission to judge.
+        """
+        if not folder.startswith("/") or ".." in folder.replace("\\", "/").split("/"):
+            return folder
+        relative = self.vault_spelling(canonical_vault_path(folder))
+        return folder if relative.startswith("/") else relative
+
     def _lands_closed(self, canonical: str) -> bool:
         """Whether a spelling with a leading ``/`` lands in a closed vault path.
 

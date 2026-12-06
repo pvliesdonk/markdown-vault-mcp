@@ -178,6 +178,21 @@ def test_the_vault_spelling_strips_the_root_as_configured_and_as_resolved(
     assert PathPolicy().vault_spelling(f"{real}/x.md") == f"{real}/x.md"
 
 
+def test_a_folder_spelled_as_the_vaults_absolute_path_is_folded(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "vault"
+    root.mkdir()
+    policy = PathPolicy(root)
+    assert policy.fold_folder(f"{root}/open") == "open"
+    assert policy.fold_folder(f"{root}//open/./") == "open/"
+    assert policy.fold_folder(f"{root}") == ""
+    assert policy.fold_folder("/elsewhere/open") == "/elsewhere/open"
+    assert policy.fold_folder(f"{root}/../open") == f"{root}/../open"
+    assert policy.fold_folder("open") == "open"
+    assert PathPolicy().fold_folder(f"{root}/open") == f"{root}/open"
+
+
 def test_a_write_refuses_the_vaults_absolute_spelling_of_a_closed_path(
     tmp_path: Path,
 ) -> None:
