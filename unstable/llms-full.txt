@@ -3492,7 +3492,7 @@ On a recognised bundle, the server reads a few OKF frontmatter families and surf
 
 The CLI labels recorded review metadata and unknown applicability in human-readable search output. For whole-note text reads, it sends that notice to `stderr`, leaving the note content on `stdout` unchanged. In both, a note without a review, where `review_applicability` reports `none` (no `verified` field or an empty one), gets no notice; a malformed or recorded `verified` field keeps it. The app's note and context views follow the same rule on an OKF bundle: a malformed or recorded `verified` field gets the notice, while an absent or empty one does not. On a vault without OKF they show no notice. The original metadata stays visible in all cases. These notices change only the human-readable presentation. JSON and agent output retain their existing payloads.
 
-You can filter on these dimensions. `search` and `list_documents` accept `status`, `stale`, `trust_tier`, and `type` filters, so `{"stale": "true"}` or `{"status": "deprecated"}` builds a triage listing. On an active OKF bundle, use `{"type": null}` with `search` or `list_documents` to find the searchable untyped notes, the ones `stats` counts in `untyped_count`: their `type` is absent, null, empty or an empty list. Reserved `index.md` and `log.md` files and files under a dot-prefixed path are never matched. Non-string values such as `type: 42` count as missing a usable type, while the existing string equality filter `{"type": "42"}` still matches that value. The filter judges indexed metadata: an unquoted date such as `type: 2026-11-17` is indexed as the string `"2026-11-17"` and does not match null. The null selector is available only to `search` and `list_documents`; CLI and exact query filters accept strings. See [`list_documents`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#list_documents) for the full filter set.
+You can filter on these dimensions. `search` and `list_documents` accept `status`, `stale`, `trust_tier`, and `type` filters, so `{"stale": "true"}` or `{"status": "deprecated"}` builds a triage listing. On an active OKF bundle, use `{"type": null}` to find untyped notes: their `type` is absent, null, empty or an empty list. With `search` it finds the searchable ones, the ones `stats` counts in `untyped_count`. With `list_documents` it also finds an untyped note the index has not taken in yet, one whose `state` is `not_indexed`; a note whose frontmatter cannot be read (`state` `malformed` or `unreadable`) matches no filter. Reserved `index.md` and `log.md` files and files under a dot-prefixed path are never matched. Non-string values such as `type: 42` count as missing a usable type, while the existing string equality filter `{"type": "42"}` still matches that value. The filter judges the metadata the index holds where it holds the note: an unquoted date such as `type: 2026-11-17` is indexed as the string `"2026-11-17"` and does not match null. The null selector is available only to `search` and `list_documents`; CLI and exact query filters accept strings. See [`list_documents`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#list_documents) for the full filter set.
 
 ## Frontmatter fields
 
@@ -3529,13 +3529,19 @@ The report also lists duplicate IDs whether cited or not, entries without IDs, a
 
 ### Find notes citing a source
 
-Call `find_citing_notes(resource="https://example.org/source")` to find indexed notes with literal footnote labels matching a source record for that exact resource. The result includes label occurrence counts and unresolved or ambiguous labels, plus labels whose matched source has no valid resource, in notes declaring the resource. Results are unbounded. When OKF is active, reserved `index.md` and `log.md` files are excluded. Body links alone do not count. On the first writer startup after upgrading from index semantics version 12, the index rebuilds. `unconverted_notes` counts indexed notes whose citation rows were not derived with the current rules, such as a note that could not be re-read during that rebuild; they are left out of the result. An ordinary reindex skips unchanged notes, so if the count stays above zero, call the MCP tool `reindex(force=True)` or the library method `build_index(force=True)` for a full rebuild. The lookup does not fetch resources or assess whether they support a claim.
+Call `find_citing_notes(resource="https://example.org/source")` to find the notes with literal footnote labels matching a source record for that exact resource. It covers every note the server serves, including notes your exclude patterns keep out of search and notes not indexed yet, which it reads from disk. The templates folder is vault metadata and is never searched. The result includes label occurrence counts and unresolved or ambiguous labels, plus labels whose matched source has no valid resource, in notes declaring the resource. Results are unbounded. When OKF is active, reserved `index.md` and `log.md` files are excluded. Body links alone do not count. A `complete` of false means the server could not read a folder, or a note outside the index whose frontmatter declares the resource, so a citing note may be absent. On the first writer startup after upgrading from index semantics version 12, the index rebuilds. `unconverted_notes` counts indexed notes whose citation rows were not derived with the current rules, such as a note that could not be re-read during that rebuild; they are left out of the result. An ordinary reindex skips unchanged notes, so if the count stays above zero, call the MCP tool `reindex(force=True)` or the library method `build_index(force=True)` for a full rebuild. The lookup does not fetch resources or assess whether they support a claim.
 
 ### Syntax coverage
 
 The reader uses CommonMark block and inline parsing with a small literal marker extension. It recognizes single-line labels with no whitespace, brackets or backslashes. It skips code spans and fences, escaped markers, HTML blocks and attributes, navigation links, images, wikilinks, and footnote definition blocks. A citation right after inline code, an inline link or a wikilink is still recognized. A marker right after other bracketed text, such as the reference-style link in `[text][ref][^a]`, is read as part of that link and skipped. Footnote definition prose never supplies the source join. Other Markdown dialect extensions are not interpreted; an empty result is not an exhaustive citation audit. The response's `syntax` and `scope` fields retain these limits.
 
 The existing whole-note read limits apply. The source list and body are parsed from one returned content string. `returned_text_sha256` hashes that complete string after line endings are normalized to LF and it is encoded as UTF-8. It is not the file's raw-byte etag or a portable file identity, and cannot be used as `if_match`. No index refresh, traversal, metadata write or permission change is part of this call. See the [tool reference](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#inspect_citations).
+
+## Browsing a folder's navigation
+
+In OKF, the `index.md` in each folder is the way into a bundle, and an assistant can follow the same path with the `okf_navigation` tool. Give it a folder, or nothing for the top level. Where the folder has an `index.md`, the tool returns that file exactly as you wrote it, with your grouping, ordering and descriptions. Where it has none, the server builds a listing of the folder's notes and subfolders the way `okf_generate_index` would, and returns it marked as synthesized. Each entry gives its path, so the assistant can open a note with `read` or pass a subfolder back to `okf_navigation` to go one level down.
+
+A synthesized listing is never written to your vault, so browsing leaves the vault as it was, on a read-only server too. The listing names every note the server serves in that folder, including notes your exclude patterns keep out of search, and leaves out `index.md`, `log.md`, attachments, files and folders whose names start with `.`, and the templates folder. If the server cannot read part of the folder, the tool reports that the request should be retried later rather than returning a short listing. An `index.md` that exists but cannot be read is reported as unreadable, never replaced by a listing. The tool disappears with the other OKF tools when `MARKDOWN_VAULT_MCP_OKF_MODE` is `off`. See the [tool reference](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#okf_navigation).
 
 ## Reading the specification
 
@@ -3551,11 +3557,17 @@ Adoption is incremental. A note is either conformant or not, and the server tole
 
 Run the `okf_validate` tool to see where the vault stands. It reports conformance as a degree rather than a pass or fail. The report gives the count of concepts (notes with a non-empty `type`) out of the total, alongside a per-rule breakdown with example paths (frontmatter that does not parse, unknown `status` values, and the like). A note without a `type` is not a concept: it does not count against conformance, and the report lists it under `missing_type` so you can decide whether it should become one. The audit reads from disk, so it works before you declare anything. Use it to decide whether to start.
 
-The audit covers the whole bundle, including files your exclude patterns keep out of search and document listings. Exclude patterns decide what the server retrieves, not what the bundle contains, because another OKF consumer never sees them. To keep a file out of the bundle, and so out of the audit, move it outside the bundle root or give it, or a folder that contains it, a name starting with `.` (see [How the server recognises a bundle](#how-the-server-recognises-a-bundle)). This includes a conventions file whose name has no leading dot, such as the older `_conventions.md` or a custom name: the audit reads it like any other file. The default `.conventions.md` stays out. The audit, the generated listings and the export also see only what the server serves: a file `MARKDOWN_VAULT_MCP_NO_ACCESS` keeps from everything does not exist for OKF either, and a link to it is a broken link ([security model](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/security-model/index.md)).
+The audit covers the whole bundle, including files your exclude patterns keep out of search and document listings. Exclude patterns decide what the server retrieves, not what the bundle contains, because another OKF consumer never sees them. To keep a file out of the bundle, and so out of the audit, move it outside the bundle root or give it, or a folder that contains it, a name starting with `.` (see [How the server recognises a bundle](#how-the-server-recognises-a-bundle)). The conventions files and the templates folder are vault metadata, not bundle content, so the audit never reads them: `.conventions.md`, the older `_conventions.md`, a name set with `MARKDOWN_VAULT_MCP_CONVENTIONS_FILE`, and every file in the `MARKDOWN_VAULT_MCP_TEMPLATES_FOLDER` folder. The audit, the generated listings and the export also see only what the server serves: a file `MARKDOWN_VAULT_MCP_NO_ACCESS` keeps from everything does not exist for OKF either, and a link to it is a broken link ([security model](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/security-model/index.md)).
 
 The evidence findings report missing expiry, malformed expiry, review, source or `generated` records, and unavailable assessments. An assessment is unavailable when a discovered concept cannot be read or parsed, or exceeds the read cap. Missing expiry is informational; malformed fields are format observations, not failures of a team's editorial policy. These findings leave the existing conformance ratio unchanged. The report covers discovered paths regardless of retrieval exclusions and does not certify complete traversal or current-review applicability.
 
-The report also lists folder `index.md` files and `log.md` files that carry frontmatter, which the format does not allow there; the root `index.md` may carry the bundle's `okf_version`, `title`, `description`, `license` and your own keys. That includes reserved files the server generated: with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` set, the server writes the required fields into them so they stay indexed. Leave those fields in place, because an index without them drops out of search and document listings.
+The report also lists folder `index.md` files and `log.md` files that carry frontmatter, which the format does not allow there; the root `index.md` may carry the bundle's `okf_version`, `title`, `description`, `license` and your own keys. That includes reserved files the server generated: with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` set, the server writes the required fields into them so they stay indexed. Leave those fields in place, because an index without them drops out of search; `list_documents` still lists it, with the state `not_admitted`.
+
+A folder `index.md` with frontmatter is also how OKF marks the root of a bundle, so the report lists each one under `nested_bundle_roots` as well: a bundle root inside your bundle, which bundles do not allow. The server reports it and does not decide which bundle the folder belongs to. Remove the frontmatter if the folder is part of the outer bundle, or move the folder out of it if it is a bundle of its own. This entry changes no count.
+
+The audit also counts, under `retrieval_policy.index_excluded`, the notes your exclude patterns keep out of search, with example paths. They are still part of the bundle and audited like every other note; the count only tells you which ones search, `list_documents` and the similarity tools will not return. It sits apart from conformance and never changes the conformance ratio, because another OKF consumer never sees your exclude patterns.
+
+If the server cannot read a folder of the vault, the report's `complete` is false: the notes in that folder are missing from every count, so a clean-looking report covers only part of the bundle. Fix the folder's permissions or storage and run the audit again.
 
 The evidence findings `malformed_sources` and `malformed_generated` count notes whose `attribution` reports a malformed entry or whose `generation` is `malformed`, using the same rules as the read annotation. Like the other evidence findings, they are withheld for a note counted under `evidence_unavailable`. They leave the conformant count unchanged, and affected notes remain readable and searchable. Reading and auditing preserve your files; they never repair these fields.
 
@@ -3574,16 +3586,16 @@ When using `write` to update an existing note or root index, read its current co
 Three tools handle the changes you should not make by hand. They are write tools, so they are hidden in read-only mode and when `OKF_MODE` is `off`, and on a git-backed vault each change is committed.
 
 - **`okf_convert_links`** rewrites `[[wikilinks]]` as the root-absolute markdown links OKF recommends, such as `[text](/guides/note.md)`. Spaces in a note or folder name are percent-encoded, as Obsidian does when it writes a link, so `Project Notes/note.md` becomes `[text](/Project%20Notes/note.md)` and stays a link everywhere. Every destination is written as the URI reference OKF requires, so a `%`, `#`, `?`, bracket or accented letter in a name is percent-encoded too (`50% done.md` becomes `50%25%20done.md`), and an unbalanced parenthesis is encoded as well. A bracket in the link text is backslash-escaped. Only links whose target exists are converted, so your link graph is preserved exactly. Unresolvable wikilinks are left alone and reported. You can write in either link style day to day; run this before sharing the bundle.
-- **`okf_generate_index`** writes a folder's `index.md` as a listing of the notes directly in that folder, plus a pointer into each subfolder's own `index.md`. A subfolder without an `index.md` gets one, at every level below, so no pointer leads to a missing file; a subfolder that already has one is left as it is. It draws the description from each note's frontmatter and lists one level at a time, so a nested bundle stays navigable rather than flattening into one long page. It preserves existing frontmatter byte for byte, comments and quoting included, so regenerating the root `index.md` keeps your `okf_version` declaration exactly as you wrote it. It never creates an `index.md` beside a file whose name differs from it only by case, such as your own `Index.md`: OKF says two such paths should not exist, and on macOS or Windows the new file would overwrite yours. It refuses that folder, and in a parent listing it leaves that subfolder out. Automatic upkeep and `okf_seed_log` treat `log.md` the same way.
+- **`okf_generate_index`** writes a folder's `index.md` as a listing of the notes directly in that folder, plus a pointer into each subfolder's own `index.md`. It lists every note the server serves there, including notes your exclude patterns or `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` keep out of search. The templates folder is vault metadata, so no listing names it or its notes. If the server cannot read part of the folder, it changes no listing there and reports that the request should be retried later. A subfolder without an `index.md` gets one, at every level below, so no pointer leads to a missing file; a subfolder that already has one is left as it is. It draws the description from each note's frontmatter and lists one level at a time, so a nested bundle stays navigable rather than flattening into one long page. It preserves existing frontmatter byte for byte, comments and quoting included, so regenerating the root `index.md` keeps your `okf_version` declaration exactly as you wrote it. It never creates an `index.md` beside a file whose name differs from it only by case, such as your own `Index.md`: OKF says two such paths should not exist, and on macOS or Windows the new file would overwrite yours. It refuses that folder, and in a parent listing it leaves that subfolder out. Automatic upkeep and `okf_seed_log` treat `log.md` the same way.
 - **`okf_seed_log`** creates a `log.md` change history from the vault's git commits, newest first. The `folder` argument both places the log and scopes its content: seeding a folder includes only the commits that touched that subtree, while seeding the bundle root includes the whole vault's history. It refuses to overwrite an existing `log.md`, so a hand-maintained history is safe.
 
 ### Reserved files on a vault with required fields
 
-If you set `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS`, documents missing any listed field are excluded from the index. The generated `index.md` and `log.md` are ordinary documents to the indexer, so the generators give them the fields your vault requires. Your title field is filled in from the file's heading; any other required field is written as `null`, for you to fill in. Without this the bundle's own listing and change history would be absent from `search` and `list_documents` while still opening through `read`.
+If you set `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS`, documents missing any listed field are excluded from the index. The generated `index.md` and `log.md` are ordinary documents to the indexer, so the generators give them the fields your vault requires. Your title field is filled in from the file's heading; any other required field is written as `null`, for you to fill in. Without this the bundle's own listing and change history would be missing from `search`; `list_documents` would show them as `not_admitted`.
 
 Anything already in the file wins, so a title you wrote yourself and the root `index.md`'s `okf_version` declaration are left alone. On a vault that sets no required fields nothing changes: the reserved files carry no frontmatter, exactly as before.
 
-Client writes are not refused for missing fields. A write that leaves a new note without them, or drops one from a note that has it, still lands, and its result names the missing fields under `missing_required_fields` as advice; the index leaves the note out until they are added. In an active bundle that report leaves `index.md` and `log.md` alone, because they are navigation and history rather than concepts, so a client can write a body-only folder `index.md` or `log.md` as the format asks. Under `OKF_MODE=auto` the root `index.md` that declares `okf_version` counts as the bundle root from the write that declares it, so declaring a bundle reports no missing fields either. For now the index still leaves such a file out of `search` and `list_documents`, as it does any file without the fields; [#1438](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1438) tracks admitting it.
+Client writes are not refused for missing fields. A write that leaves a new note without them, or drops one from a note that has it, still lands, and its result names the missing fields under `missing_required_fields` as advice; the index leaves the note out until they are added. In an active bundle that report leaves `index.md` and `log.md` alone, because they are navigation and history rather than concepts, so a client can write a body-only folder `index.md` or `log.md` as the format asks. Under `OKF_MODE=auto` the root `index.md` that declares `okf_version` counts as the bundle root from the write that declares it, so declaring a bundle reports no missing fields either. For now the index still leaves such a file out of `search`, as it does any file without the fields (`list_documents` lists it as `not_admitted`); [#1438](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1438) tracks admitting it.
 
 ## The server's own OKF actions
 
@@ -3601,7 +3613,7 @@ A setting is your grant, so the action runs whatever the root `index.md` says. U
 
 Granting any of them on a read-only deployment is valid, so a writable server and a read-only mirror can share an environment file. Stamping and reserved-file upkeep are inactive there; OKF read semantics remain available. Startup logs `okf_grants_inert` at INFO with each grant's value, and each granted capability reports `read_only` as its reason ([Checking what is in effect](#checking-what-is-in-effect)).
 
-**Upgrading from 7.1 or earlier:** `OKF_WRITE=true` used to stamp, keep `log.md` and `index.md` current and expose `okf_verify` at once. It now stamps only. To keep the upkeep as it was, add `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_LOG=true`, `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX=true` and `MARKDOWN_VAULT_MCP_OKF_GENERATED_INDEXES=**`, which designates every folder's `index.md`, the root's included. Without a designation the index grant regenerates nothing, and startup logs `okf_generated_indexes_empty` at WARNING. A designated listing no longer accepts client writes, which 7.1 accepted and then overwrote at the next regeneration ([Keeping `log.md` and `index.md` current](#keeping-logmd-and-indexmd-current)). Startup logs `okf_write_stamping_only` at WARNING when `OKF_WRITE` is on without either of them. It is a reminder only, and the server does not grant the upkeep for you. `okf_verify` no longer needs `OKF_WRITE`, so a writable server now lists it whenever `OKF_MODE` is not `off`; set `MARKDOWN_VAULT_MCP_OKF_VERIFY=off` to keep it hidden.
+**Upgrading from 7.1 or earlier:** `OKF_WRITE=true` used to stamp, keep `log.md` and `index.md` current and expose `okf_verify` at once. It now stamps only. To keep the upkeep as it was, add `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_LOG=true`, `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX=true` and `MARKDOWN_VAULT_MCP_OKF_GENERATED_INDEXES=**`, which designates every folder's `index.md`, the root's included. Without a designation the index grant regenerates nothing, and startup logs `okf_generated_indexes_empty` at WARNING. A designated listing no longer accepts client writes, which 7.1 accepted and then overwrote at the next regeneration ([Keeping `log.md` and `index.md` current](#keeping-logmd-and-indexmd-current)). Startup logs `okf_write_stamping_only` at WARNING when `OKF_WRITE` is on without either of them. It is a reminder only, and the server does not grant the upkeep for you. `okf_verify` no longer needs `OKF_WRITE`, so a writable server now lists it whenever `OKF_MODE` is not `off`; set `MARKDOWN_VAULT_MCP_OKF_VERIFY=off` to keep it hidden. Generated listings no longer follow your exclude patterns either. A regenerated `index.md` now lists excluded notes and folders, and the templates folder drops out of it. To keep a file out of the listings, move it outside the bundle root or behind a name starting with `.`. The bundle export changes the same way: it now holds the notes your exclude patterns keep out of search, notes missing a required field and notes whose frontmatter does not parse, and the same move keeps a file out of it.
 
 With stamping on, every `write` and `edit` of a concept, and each note a `replace_text` writes, stamps the note that lands and keeps its review history. A concept is a `.md` file other than `index.md` and `log.md` whose frontmatter, as written, has a non-empty `type`. Every other file is written exactly as you send it, with no `generated` added and no frontmatter created: `index.md` and `log.md`, which OKF says carry no frontmatter of their own, and files such as `README.md` or `SKILL.md` that have no `type`. A write that gives a file a `type` makes it a concept, so it is stamped.
 
@@ -3642,7 +3654,7 @@ A few boundaries keep this predictable, and they are also its limits. Maintenanc
 
 **The server refuses client changes to a listing it generates.** While `OKF_MAINTAIN_INDEX` is on and you designate a folder, a `write`, `edit`, `append`, `delete` or `rename` of that folder's `index.md` is refused, and so is creating it, renaming a note onto it, a `replace_text` that matches it, and an upload link to it. The refusal tells the agent that the server generates the listing and that it changes by writing the notes, which the listing then follows. The server decides on the real location, so a symbolic link to a designated folder or listing is refused too. A designated root `index.md` is refused as a whole, frontmatter included. Edit its frontmatter, the `okf_version` declaration among it, on disk outside the server; regeneration keeps it. A `move_folder` may carry a generated listing anywhere. It is refused only when an `index.md` the server does not generate would land on a designated listing, since regeneration would replace that file; give such an `index.md` another name before the move. Authored listings in folders you have not designated, and every `log.md`, stay writable. The server's own upkeep and the `okf_generate_index` tool still write designated listings. Edits that bypass the server are not refused: a change to a generated `index.md` made in Obsidian or arriving through a git pull survives only until the next regeneration of that folder's listing. Put anything you want to keep in a note, or leave that folder out of the designation. `log.md` is appended to rather than regenerated, so hand-written entries there are not overwritten, but a conflicting edit from another editor can still collide with the server's append.
 
-One cost comes with this upkeep. Each `write` or `edit` waits for the search index to catch up before it regenerates `index.md`, so that a just-created note is listed; on a busy vault or with a slow embedding backend this adds latency to the write, bounded at 60 seconds. A `replace_text` that writes many notes waits once for each of them, so its upkeep takes longer the more notes it changes. A refresh failure keeps the existing listing and logs a warning; the note write is not rolled back. Embedding jobs already in the queue can delay the refresh, but it does not wait for embeddings queued after it. On a git-backed vault the reserved-file updates are not extra commits: every write a tool call makes is committed together, so saving a note produces one commit naming the note, its `log.md` and its `index.md`.
+One cost comes with this upkeep. Each `write` or `edit` waits for the search index to catch up before it regenerates `index.md`, so that a just-created note is listed; on a busy vault or with a slow embedding backend this adds latency to the write, bounded at 60 seconds. A `replace_text` that writes many notes waits once for each of them, so its upkeep takes longer the more notes it changes. A refresh failure keeps the existing listing and logs a warning; the note write is not rolled back. A folder the server cannot read in full is treated the same way. Every listing above that folder stays unchanged until the folder is readable again. Embedding jobs already in the queue can delay the refresh, but it does not wait for embeddings queued after it. On a git-backed vault the reserved-file updates are not extra commits: every write a tool call makes is committed together, so saving a note produces one commit naming the note, its `log.md` and its `index.md`.
 
 To stop the upkeep, set `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX` and `MARKDOWN_VAULT_MCP_OKF_MAINTAIN_LOG` to `false` and maintain the reserved files yourself. Turning a grant off stops further upkeep without repairing anything already written. Stamps the server added under `OKF_WRITE` stay in their notes, and a `log.md` that collected repeated frontmatter blocks from a version before 4.2 keeps them. Ordinary writes leave those blocks alone. The deliberate repair below requires review because the server cannot distinguish a block it stacked from one the log quotes on purpose.
 
@@ -3701,9 +3713,13 @@ When you want a copy to share or hand to other OKF tooling, download one through
 - `create_download_link` with `ref="okf-bundle"` returns a one-time URL for a zip of the whole vault.
 - `create_download_link` with `ref="okf-bundle:guides"` scopes the zip to a folder subtree.
 
-The export reads from the live vault and never changes it. Wikilinks become the root-absolute markdown links OKF recommends. Convention files, the template folder and every path that is not part of the bundle (a file or folder whose name starts with `.`, which includes the default `.conventions.md`) are left out, while the reserved `index.md` and `log.md` stay in. Selecting a dot folder, such as `ref="okf-bundle:.drafts"`, is refused as a folder that does not exist, because by default the server does not serve dot paths to clients ([security model](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/security-model/index.md)). Non-conformant notes appear as they are.
+The export reads from the live vault and never changes it. It holds every note and attachment the server serves in scope, whatever search does with them: notes your exclude patterns keep out of search, notes missing a `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` field, and notes whose frontmatter does not parse are all in it. The reserved `index.md` and `log.md` stay in. Every path that is not part of the bundle is left out: a file or folder whose name starts with `.`, which includes the default `.conventions.md`. The conventions files and the templates folder are vault metadata, not bundle content, so they are never exported either. Selecting a dot folder, such as `ref="okf-bundle:.drafts"`, is refused as a folder that does not exist, because by default the server does not serve dot paths to clients ([security model](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/security-model/index.md)).
 
-It is best-effort packaging rather than a certified publication, in three specific ways. It packages what the **index** currently holds. A note the index left out, whether excluded by pattern, missing a configured required field, or carrying frontmatter that does not parse, is absent from the archive without being reported. It reads the vault as it goes rather than from a point-in-time snapshot, so a write that lands mid-export can leave the archive internally inconsistent; quiesce writes if that matters. And nothing validates the result: the archive carries no conformance report, and building one does not run `okf_validate`. Run `okf_validate` yourself before you publish, and read `get_index_status.skipped_files` to see what the index is leaving out.
+Wikilinks in the notes search returns become the root-absolute markdown links OKF recommends. Every other note goes into the archive byte for byte as it is stored, links included, because the server resolves links only for the notes it has indexed. Nothing is fixed to make a note conform: a non-conformant note appears as it is.
+
+If the server cannot read part of the folder, or one of the files in it, the download fails with a temporary error rather than leaving files out. Retry once the vault is readable again.
+
+It is a faithful package rather than a certified publication, in two specific ways. It reads the vault as it goes rather than from a point-in-time snapshot, so a write that lands mid-export can leave the archive internally inconsistent; quiesce writes if that matters. And nothing validates the result: the archive carries no conformance report, and building one does not run `okf_validate`. Run `okf_validate` yourself before you publish; it reads the same files.
 
 Bundle export needs an HTTP or SSE transport with `MARKDOWN_VAULT_MCP_BASE_URL` set, the same requirement as any transfer link, and it is unavailable when `OKF_MODE` is `off`. A git-backed vault also remains a shareable bundle on its own: the repository is an interchange format.
 
@@ -5530,7 +5546,7 @@ The tables from here on list every domain variable with its default and descript
 
 | Variable                                    | Default           | Required | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ------------------------------------------- | ----------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MARKDOWN_VAULT_MCP_TEMPLATES_FOLDER`       | `_templates`      | No       | Relative folder where note templates live (used by the create_from_template prompt).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `MARKDOWN_VAULT_MCP_TEMPLATES_FOLDER`       | `_templates`      | No       | Relative folder where note templates live (used by the create_from_template prompt). Templates are vault metadata, not content: the folder is kept out of the OKF audit and of `list_documents`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `MARKDOWN_VAULT_MCP_PROMPTS_FOLDER`         | (none)            | No       | Directory of .md prompt files that extend or override built-in prompts; a relative path is resolved against SOURCE_DIR.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `MARKDOWN_VAULT_MCP_CONVENTIONS_FILE`       | `.conventions.md` | No       | Filename of the per-folder conventions files surfaced to clients at write time (bare .md filename without glob characters). A folder without the default .conventions.md falls back to the deprecated \_conventions.md and logs a warning. Set to none to disable folder conventions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `MARKDOWN_VAULT_MCP_OKF_MODE`               | `auto`            | No       | OKF (Open Knowledge Format) read semantics. With auto (the default), read annotations switch on when the vault declares an OKF version in its root index.md and stay on until the server restarts. Use off to disable OKF semantics entirely, or on to force them for an undeclared vault. Annotations are read-only; write behavior is never affected.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -5637,7 +5653,7 @@ Every tool runs with the server's own privileges; the [security model](https://p
 | Reader          | [`search`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#search)                                              | Search Vault              | Search notes by keyword and meaning; returns notes ranked by score, each with its best-matching sections as snippets.                                                                                                                     |
 | Reader          | [`read`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#read)                                                  | Read Note                 | Return a note's text, frontmatter and etag, or an attachment's bytes as base64.                                                                                                                                                           |
 | Reader          | [`inspect_citations`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#inspect_citations)                        | Inspect Note Citations    | Join a note's literal footnote labels to its source records.                                                                                                                                                                              |
-| Reader          | [`find_citing_notes`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#find_citing_notes)                        | Find Citing Notes         | Find indexed notes whose footnote labels cite an exact source resource.                                                                                                                                                                   |
+| Reader          | [`find_citing_notes`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#find_citing_notes)                        | Find Citing Notes         | Find the notes whose footnote labels cite an exact source resource.                                                                                                                                                                       |
 | Reader          | [`list_documents`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#list_documents)                              | List Documents            | List notes, and optionally attachments, with path, title and frontmatter but no body text.                                                                                                                                                |
 | Reader          | [`list_folders`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#list_folders)                                  | List Folders              | List every folder that holds notes; `""` stands for the top level.                                                                                                                                                                        |
 | Reader          | [`list_tags`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#list_tags)                                        | List Tags                 | List the distinct values one indexed frontmatter field takes across the vault.                                                                                                                                                            |
@@ -5648,6 +5664,7 @@ Every tool runs with the server's own privileges; the [security model](https://p
 | Reader          | [`get_context`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#get_context)                                    | Note Context              | Return a note's metadata, backlinks, outlinks, similar notes, folder neighbours, indexed tags and applicable conventions in one call.                                                                                                     |
 | Reader          | [`get_conventions`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#get_conventions)                            | Folder Conventions        | Return the vault owner's authoring conventions for a note or folder, vault root first and the most specific last.                                                                                                                         |
 | Reader          | [`okf_validate`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#okf_validate)                                  | Validate OKF Bundle       | Audit how far the vault conforms to the Open Knowledge Format, with example paths per rule; works on a vault not yet declared as a bundle.                                                                                                |
+| Reader          | [`okf_navigation`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#okf_navigation)                              | Read Folder Navigation    | Return a folder's navigation: its index.md as written, or, when it has none, a listing of its notes and subfolders.                                                                                                                       |
 | Reader          | [`query_documents`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#query_documents)                            | Query Notes               | Page through all matching indexed notes with an exact total.                                                                                                                                                                              |
 | Reader          | [`count_documents`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#count_documents)                            | Count Notes               | Count every matching indexed note without fetching content.                                                                                                                                                                               |
 | Reader          | [`aggregate_documents`](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/reader/#aggregate_documents)                    | Aggregate Notes           | Group every matching indexed note into bounded frequency buckets.                                                                                                                                                                         |
@@ -5840,7 +5857,7 @@ Inspect one known note: `inspect_citations(path="research/note.md")`. For `Claim
 
 **Find Citing Notes.** Read-only. Idempotent.
 
-Find indexed notes whose footnote labels cite an exact source resource.
+Find the notes whose footnote labels cite an exact source resource.
 
 Use `inspect_citations` for the sources one known note cites. The resource matches exactly, with no URL normalization; plain body links do not count.
 
@@ -5853,7 +5870,7 @@ Use `inspect_citations` for the sources one known note cites. The resource match
 
 **Returns**
 
-Citing notes with their titles, labels and occurrence counts; diagnostics for unmatched, ambiguous and invalid-resource labels in notes that declare the resource; `unconverted_notes`, the count of indexed notes not yet re-read under the current citation rules and so left out until a forced reindex; and the syntax and scope fields describing coverage. A matched label is attribution, not evidence that the source supports a claim.
+Citing notes with their titles, labels and occurrence counts; diagnostics for unmatched, ambiguous and invalid-resource labels in notes that declare the resource; `unconverted_notes`, the count of indexed notes not yet re-read under the current citation rules and so left out until a forced reindex; complete, false when a folder, or a note outside the index that declares the resource, was unreadable; and the syntax and scope fields describing coverage. A matched label is attribution, not evidence that the source supports a claim.
 
 ## `list_documents`
 
@@ -5875,7 +5892,7 @@ Use search to find notes by what they say.
 
 **Returns**
 
-List of info dicts. Every entry has a 'kind' field. Notes: path, title, folder, frontmatter, `modified_at`, kind=`"note"`, and `content_chars` (int): body length in characters, frontmatter excluded; 0 for a note indexed before the field existed. Attachments (when `include_attachments`=True): path, folder, `mime_type`, `size_bytes`, `modified_at`, kind=`"attachment"`. Body content is not included in either case.
+List of info dicts. Every entry has a 'kind' field. Notes: path, title, folder, frontmatter, `modified_at`, kind=`"note"`, `content_chars` (int): body length in characters, frontmatter excluded; 0 for a note indexed before the field existed or not indexed at all, and state: `"searchable"` when search can return the note, otherwise why not: `"malformed"` (its frontmatter does not parse), `"unreadable"` (not readable as text), `"not_indexed"` (not taken into the index yet), `"not_admitted"` (missing a frontmatter field the vault requires for search) or `"unavailable"` (the vault's storage could not be read where the note was). A `"searchable"` note carries the title and frontmatter the index holds, and an `"unavailable"` one those it last held. A `"not_indexed"` or `"not_admitted"` note carries the frontmatter read from its file and the title search will give it, and filters match it like any note. A `"malformed"` or `"unreadable"` note is titled by its file name, has empty frontmatter and matches no filter. Attachments (when `include_attachments`=True): path, folder, `mime_type`, `size_bytes`, `modified_at`, kind=`"attachment"`. Body content is not included in either case.
 
 Index freshness rides in the response's `_meta.index_stale` field: True when the IndexWriter was non-idle, a write completed inside the read window, or `wait_for_pending_writes` timed out; False otherwise.
 
@@ -6222,6 +6239,39 @@ Evidence observations leave `conformant_notes` unchanged:
 - `evidence_unavailable`: discovered notes not assessed for evidence because reading/parsing failed or the read cap was exceeded.
 
 Evidence findings cover discovered concepts, not complete traversal, truth, or editorial-policy compliance.
+
+Structural problems, which change no count above:
+
+- `nested_bundle_roots`: folder index.md files carrying frontmatter, which marks a bundle root inside the bundle. The same files are `index_frontmatter` findings.
+
+Retrieval policy, kept apart from conformance:
+
+- `retrieval_policy`.`index_excluded`: audited notes the server's exclude settings keep out of search. They stay bundle members and are audited like any other note.
+- complete (bool): false when the server could not read every folder of the vault; the notes there are missing from every count above, so the report covers only part of the bundle.
+
+## `okf_navigation`
+
+**Read Folder Navigation.** Read-only. Idempotent. Tags: `okf`.
+
+Return a folder's navigation: its index.md as written, or, when it has none, a listing of its notes and subfolders.
+
+Use it to browse the vault one folder at a time; read opens a note.
+
+**Parameters**
+
+| Name     | Type     | Default | Description                                                                                         |
+| -------- | -------- | ------- | --------------------------------------------------------------------------------------------------- |
+| `folder` | `string` | `""`    | Folder path, such as `"guides"`; `""` for the top level. A folder entry's path goes one level down. |
+
+**Returns**
+
+dict with folder, source, content and entries. source is "authored" when the folder has an index.md: content is that file as written, frontmatter included, and entries is empty. source is "synthesized" when it has none: content is a markdown listing the server built from the notes it serves there, as a generated index.md lists them, and never wrote to disk; entries lists the same notes, then the subfolders holding notes, each a dict with path, kind ("note" or "folder"), title and description.
+
+**Outcomes and errors**
+
+- ValueError: If the folder holds no note the server serves and has no index.md, or the path has a `..` segment. An index.md over the size limit this server returns in one read (`MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES`) is refused too; read it by `section` with read. No listing replaces it.
+- DocumentUnreadableError: If the folder's index.md exists but cannot be read or its frontmatter does not parse; no listing replaces it.
+- VaultUnavailableError: If a listing is needed and part of the folder could not be read.
 
 ## `query_documents`
 
@@ -7057,6 +7107,7 @@ Dict with:
 - TimeoutError: If writes queued before the call have not reached the index within 60 seconds; nothing is changed.
 - IndexUnavailableError: If the index build failed; nothing is changed.
 - DocumentUnreadableError: If the folder's index.md exists but cannot be read; it is left untouched.
+- VaultUnavailableError: If part of the folder could not be read; nothing is changed.
 
 `okf_generate_index(folder="guides")` writes `guides/index.md`:
 
@@ -8524,7 +8575,7 @@ Link conversion, index generation, rename with `update_links=True`, and folder m
 
 ## API Reference
 
-## `VaultSettings(index_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_bytes=1 << 20, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, read_only=True, write_protect_existing=False, report_unresolved_links=False, state_path=None, indexed_frontmatter_fields=None, required_frontmatter=None, git_pull_interval_s=0, exclude_patterns=None, no_access_patterns=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, default_search_mode='auto', max_chunk_words=400, max_chunk_chars=None, max_chunk_chars_override=None, chunk_overlap_words=0, summarize_max_notes=50, summarize_max_input_chars=200000, title_field='title', searchable_frontmatter_fields=None, embed_context=False, embed_input=None, embedding_batch_size=4, folder_weights=None, fts_weights=None, conventions_file=DEFAULT_CONVENTIONS_FILE, okf_mode='auto', okf_write=False, okf_maintain_index=False, okf_maintain_log=False, okf_generated_indexes=None, okf_verify='elicit', owns_index_files=True)`
+## `VaultSettings(index_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_bytes=1 << 20, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, read_only=True, write_protect_existing=False, report_unresolved_links=False, state_path=None, indexed_frontmatter_fields=None, required_frontmatter=None, git_pull_interval_s=0, exclude_patterns=None, no_access_patterns=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, default_search_mode='auto', max_chunk_words=400, max_chunk_chars=None, max_chunk_chars_override=None, chunk_overlap_words=0, summarize_max_notes=50, summarize_max_input_chars=200000, title_field='title', searchable_frontmatter_fields=None, embed_context=False, embed_input=None, embedding_batch_size=4, folder_weights=None, fts_weights=None, conventions_file=DEFAULT_CONVENTIONS_FILE, templates_folder=None, okf_mode='auto', okf_write=False, okf_maintain_index=False, okf_maintain_log=False, okf_generated_indexes=None, okf_verify='elicit', owns_index_files=True)`
 
 Config-derived construction settings for a :class:`~markdown_vault_mcp.vault.Vault`.
 
@@ -8574,6 +8625,7 @@ Attributes:
 | `folder_weights`                         | \`dict[str, float] | None\`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `fts_weights`                            | \`dict[str, float] | None\`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `conventions_file`                       | \`str              | None\`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `templates_folder`                       | \`str              | None\`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `okf_mode`                               | `str`              | OKF (Open Knowledge Format) read-semantics mode — "auto" (default; follow the vault's okf_version declaration in the root index.md), "off", or "on". When read semantics are active at construction time, the OKF scalar keys (type / status / stale_after) extend the effective indexed_frontmatter_fields set. See :attr:~markdown_vault_mcp.vault.Vault.okf.                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `okf_write`                              | `bool`             | Grant OKF provenance stamping on writes of a concept. It stamps only (#2380).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `okf_maintain_index`                     | `bool`             | Grant the server's upkeep of folder index.md listings after writes, deletes, renames and folder moves.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -9141,7 +9193,7 @@ Raises:
 
 ### `find_citing_notes(resource)`
 
-Find indexed notes citing an exact resource.
+Find the served notes citing an exact resource (#1442).
 
 Parameters:
 
@@ -9234,9 +9286,9 @@ Returns:
 
 ### `list_documents(*, folder=None, pattern=None, include_attachments=False, filters=None)`
 
-List documents (and optionally attachments) in the vault.
+List the documents (and optionally attachments) the vault serves.
 
-Delegates to :meth:`SearchManager.list`.
+Delegates to :meth:`SearchManager.list`, which lists the content store, not the index (#1442): each note carries a `state` saying whether search can return it.
 
 Parameters:
 
@@ -9254,6 +9306,60 @@ Returns:
 |              | \`list\[NoteInfo | AttachmentInfo\]\` |
 | `optionally` | \`list\[NoteInfo | AttachmentInfo\]\` |
 |              | \`list\[NoteInfo | AttachmentInfo\]\` |
+
+### `list_served_content(*, folder=None)`
+
+List the notes and attachments the content store serves, from one walk.
+
+What exists, before any retrieval policy (#1442): unlike :meth:`list_documents`, the exclude patterns narrow nothing, and an entry whose facts the store could not read is kept. Delegates to :meth:`SearchManager.list_served_content`.
+
+Parameters:
+
+| Name     | Type  | Description | Default                                                                                                                                                                  |
+| -------- | ----- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `folder` | \`str | None\`      | A vault-relative folder, folded through :func:~markdown_vault_mcp.utils.normalize_folder; None or "" for the whole vault. The listing covers the folder's whole subtree. |
+
+Returns:
+
+| Type                       | Description |
+| -------------------------- | ----------- |
+| \`tuple[ContentEntry, ...] | None\`      |
+| \`tuple[ContentEntry, ...] | None\`      |
+| \`tuple[ContentEntry, ...] | None\`      |
+
+Raises:
+
+| Type                  | Description                 |
+| --------------------- | --------------------------- |
+| `InvalidRequestError` | If folder has a .. segment. |
+
+### `okf_navigation(folder='')`
+
+Return a folder's navigation: its `index.md` as written, or a listing.
+
+An existing `index.md` is served as authored, frontmatter included. Where the folder has none, a listing is synthesized from the notes the content store serves under it, as a generated `index.md` lists them (:func:`~markdown_vault_mcp.okf_navigation.synthesize_navigation`), and nothing is written (#1442).
+
+Parameters:
+
+| Name     | Type  | Description                                     | Default |
+| -------- | ----- | ----------------------------------------------- | ------- |
+| `folder` | `str` | A vault-relative folder; "" for the vault root. | `''`    |
+
+Returns:
+
+| Name  | Type               | Description                                       |
+| ----- | ------------------ | ------------------------------------------------- |
+| `The` | `FolderNavigation` | class:~markdown_vault_mcp.types.FolderNavigation. |
+
+Raises:
+
+| Type                      | Description                                                                                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `InvalidRequestError`     | If folder has a .. segment.                                                                                                                                  |
+| `DocumentNotFoundError`   | If no served note lies under folder, or it is closed to clients, and it has no index.md.                                                                     |
+| `NoteTooLargeError`       | If the folder's index.md is over the whole-note read limit, which :meth:read refuses too; read it by section. It is never replaced by a synthesized listing. |
+| `DocumentUnreadableError` | If the folder's index.md exists but cannot be read or its frontmatter does not parse; it is never replaced by a synthesized listing.                         |
+| `VaultUnavailableError`   | If a listing is needed and the store could not read all of the folder.                                                                                       |
 
 ### `list_folders()`
 
@@ -9701,7 +9807,7 @@ Returns:
 
 ### `okf_generate_index(*, folder='')`
 
-Generate a reserved `index.md` listing from the TOC (#963).
+Generate a reserved `index.md` listing from the served notes (#963, #1442).
 
 Parameters:
 
@@ -9714,6 +9820,12 @@ Returns:
 | Name | Type             | Description                                   |
 | ---- | ---------------- | --------------------------------------------- |
 | `An` | `OkfIndexResult` | class:~markdown_vault_mcp.okf.OkfIndexResult. |
+
+Raises:
+
+| Type                    | Description                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------- |
+| `VaultUnavailableError` | If the store could not read all of the folder's subtree; nothing is written. |
 
 ### `okf_seed_log(*, folder='')`
 
@@ -10985,6 +11097,55 @@ Raises:
 | ------------ | ------------------------------------------------------------------- |
 | `ValueError` | If present comes without a token, or another status comes with one. |
 
+## Served content
+
+A content store also says which content it serves: every note and attachment, and whether its walk read every folder.
+
+## `ContentEnumerator`
+
+Bases: `Protocol`
+
+What a content store serves, as the presenting side asks it (#1442).
+
+The file store's implementation is :class:`~markdown_vault_mcp.source_probe.FileContentEnumerator`; a database store would answer the same questions.
+
+### `list_content(*, versions=False, folder=None)`
+
+List the notes and attachments served (under *folder*), and whether the walk read all.
+
+### `serves(path)`
+
+Whether *path* names content the store would list, present or not.
+
+### `read_head(path, limit)`
+
+Read the start of a listed entry's text, `None` when unreadable.
+
+## `ContentListing(entries, complete)`
+
+What a store serves, as one walk found it (#1442).
+
+Attributes:
+
+| Name       | Type                       | Description                                                                                                                                                                                                                                                                                          |
+| ---------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entries`  | `tuple[ContentEntry, ...]` | Every content entry the walk found, sorted by path.                                                                                                                                                                                                                                                  |
+| `complete` | `bool`                     | Whether the walk read every folder it should have. An unreadable folder, or a root that holds nothing (as an unmounted volume looks, #1791), makes it False: the store is then unavailable in part, never empty, and a consumer that would remove or regenerate something from the listing must not. |
+
+## `ContentEntry(path, kind, size, version=None, modified_at=None)`
+
+One piece of content a store serves, with the facts the store knows (#1442).
+
+Attributes:
+
+| Name          | Type            | Description                                             |
+| ------------- | --------------- | ------------------------------------------------------- |
+| `path`        | `str`           | Vault-relative path, /-separated: the entry's identity. |
+| `kind`        | `ContentKind`   | "note" for a Markdown note, "attachment" otherwise.     |
+| `size`        | \`int           | None\`                                                  |
+| `version`     | \`RevisionToken | None\`                                                  |
+| `modified_at` | \`float         | None\`                                                  |
+
 ## Exact keyword queries
 
 An open `FTSIndex` can query the entire matching note population without semantic retrieval or a top-k approximation. Its page size bounds output; counts and aggregates always describe the full filtered population.
@@ -12219,15 +12380,15 @@ Summary info for a document, returned by :meth:`~markdown_vault_mcp.facets.reade
 
 Attributes:
 
-| Name            | Type             | Description                                                                                                                                                                                                                          |
-| --------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `path`          | `str`            | Relative path from the vault root.                                                                                                                                                                                                   |
-| `title`         | `str`            | Document title.                                                                                                                                                                                                                      |
-| `folder`        | `str`            | Parent folder path.                                                                                                                                                                                                                  |
-| `frontmatter`   | `dict[str, Any]` | Parsed YAML frontmatter.                                                                                                                                                                                                             |
-| `modified_at`   | `float`          | Last-modified time as a Unix timestamp float.                                                                                                                                                                                        |
-| `kind`          | `str`            | Always "note" for markdown documents; distinguishes from :class:AttachmentInfo.                                                                                                                                                      |
-| `content_chars` | `int`            | Character count of the note body, frontmatter excluded, so a caller can budget batches without reading the note (#1039). 0 for a row indexed before this field existed, and for rows from queries that select a narrower column set. |
+| Name            | Type             | Description                                                                                                                                                                                                                                                                              |
+| --------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`          | `str`            | Relative path from the vault root.                                                                                                                                                                                                                                                       |
+| `title`         | `str`            | Document title.                                                                                                                                                                                                                                                                          |
+| `folder`        | `str`            | Parent folder path.                                                                                                                                                                                                                                                                      |
+| `frontmatter`   | `dict[str, Any]` | Parsed YAML frontmatter.                                                                                                                                                                                                                                                                 |
+| `modified_at`   | `float`          | Last-modified time as a Unix timestamp float.                                                                                                                                                                                                                                            |
+| `kind`          | `str`            | Always "note" for markdown documents; distinguishes from :class:AttachmentInfo.                                                                                                                                                                                                          |
+| `content_chars` | `int`            | Character count of the note body, frontmatter excluded, so a caller can budget batches without reading the note (#1039). 0 for a row indexed before this field existed, for rows from queries that select a narrower column set, and for a :class:ListedNote the index holds no row for. |
 
 ## `ParsedNote(path, frontmatter, title, chunks, content_hash, modified_at, links=list(), content_chars=0, headings=list(), citations=list())`
 

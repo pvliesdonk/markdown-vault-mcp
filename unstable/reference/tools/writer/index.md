@@ -366,6 +366,7 @@ Dict with:
 - TimeoutError: If writes queued before the call have not reached the index within 60 seconds; nothing is changed.
 - IndexUnavailableError: If the index build failed; nothing is changed.
 - DocumentUnreadableError: If the folder's index.md exists but cannot be read; it is left untouched.
+- VaultUnavailableError: If part of the folder could not be read; nothing is changed.
 
 `okf_generate_index(folder="guides")` writes `guides/index.md`:
 

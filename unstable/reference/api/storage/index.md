@@ -541,6 +541,55 @@ Raises:
 | ------------ | ------------------------------------------------------------------- |
 | `ValueError` | If present comes without a token, or another status comes with one. |
 
+## Served content
+
+A content store also says which content it serves: every note and attachment, and whether its walk read every folder.
+
+## `ContentEnumerator`
+
+Bases: `Protocol`
+
+What a content store serves, as the presenting side asks it (#1442).
+
+The file store's implementation is :class:`~markdown_vault_mcp.source_probe.FileContentEnumerator`; a database store would answer the same questions.
+
+### `list_content(*, versions=False, folder=None)`
+
+List the notes and attachments served (under *folder*), and whether the walk read all.
+
+### `serves(path)`
+
+Whether *path* names content the store would list, present or not.
+
+### `read_head(path, limit)`
+
+Read the start of a listed entry's text, `None` when unreadable.
+
+## `ContentListing(entries, complete)`
+
+What a store serves, as one walk found it (#1442).
+
+Attributes:
+
+| Name       | Type                       | Description                                                                                                                                                                                                                                                                                          |
+| ---------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entries`  | `tuple[ContentEntry, ...]` | Every content entry the walk found, sorted by path.                                                                                                                                                                                                                                                  |
+| `complete` | `bool`                     | Whether the walk read every folder it should have. An unreadable folder, or a root that holds nothing (as an unmounted volume looks, #1791), makes it False: the store is then unavailable in part, never empty, and a consumer that would remove or regenerate something from the listing must not. |
+
+## `ContentEntry(path, kind, size, version=None, modified_at=None)`
+
+One piece of content a store serves, with the facts the store knows (#1442).
+
+Attributes:
+
+| Name          | Type            | Description                                             |
+| ------------- | --------------- | ------------------------------------------------------- |
+| `path`        | `str`           | Vault-relative path, /-separated: the entry's identity. |
+| `kind`        | `ContentKind`   | "note" for a Markdown note, "attachment" otherwise.     |
+| `size`        | \`int           | None\`                                                  |
+| `version`     | \`RevisionToken | None\`                                                  |
+| `modified_at` | \`float         | None\`                                                  |
+
 ## Exact keyword queries
 
 An open `FTSIndex` can query the entire matching note population without semantic retrieval or a top-k approximation. Its page size bounds output; counts and aggregates always describe the full filtered population.

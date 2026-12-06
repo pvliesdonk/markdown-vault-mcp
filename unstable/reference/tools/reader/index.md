@@ -147,7 +147,7 @@ Inspect one known note: `inspect_citations(path="research/note.md")`. For `Claim
 
 **Find Citing Notes.** Read-only. Idempotent.
 
-Find indexed notes whose footnote labels cite an exact source resource.
+Find the notes whose footnote labels cite an exact source resource.
 
 Use `inspect_citations` for the sources one known note cites. The resource matches exactly, with no URL normalization; plain body links do not count.
 
@@ -160,7 +160,7 @@ Use `inspect_citations` for the sources one known note cites. The resource match
 
 **Returns**
 
-Citing notes with their titles, labels and occurrence counts; diagnostics for unmatched, ambiguous and invalid-resource labels in notes that declare the resource; `unconverted_notes`, the count of indexed notes not yet re-read under the current citation rules and so left out until a forced reindex; and the syntax and scope fields describing coverage. A matched label is attribution, not evidence that the source supports a claim.
+Citing notes with their titles, labels and occurrence counts; diagnostics for unmatched, ambiguous and invalid-resource labels in notes that declare the resource; `unconverted_notes`, the count of indexed notes not yet re-read under the current citation rules and so left out until a forced reindex; complete, false when a folder, or a note outside the index that declares the resource, was unreadable; and the syntax and scope fields describing coverage. A matched label is attribution, not evidence that the source supports a claim.
 
 ## `list_documents`
 
@@ -182,7 +182,7 @@ Use search to find notes by what they say.
 
 **Returns**
 
-List of info dicts. Every entry has a 'kind' field. Notes: path, title, folder, frontmatter, `modified_at`, kind=`"note"`, and `content_chars` (int): body length in characters, frontmatter excluded; 0 for a note indexed before the field existed. Attachments (when `include_attachments`=True): path, folder, `mime_type`, `size_bytes`, `modified_at`, kind=`"attachment"`. Body content is not included in either case.
+List of info dicts. Every entry has a 'kind' field. Notes: path, title, folder, frontmatter, `modified_at`, kind=`"note"`, `content_chars` (int): body length in characters, frontmatter excluded; 0 for a note indexed before the field existed or not indexed at all, and state: `"searchable"` when search can return the note, otherwise why not: `"malformed"` (its frontmatter does not parse), `"unreadable"` (not readable as text), `"not_indexed"` (not taken into the index yet), `"not_admitted"` (missing a frontmatter field the vault requires for search) or `"unavailable"` (the vault's storage could not be read where the note was). A `"searchable"` note carries the title and frontmatter the index holds, and an `"unavailable"` one those it last held. A `"not_indexed"` or `"not_admitted"` note carries the frontmatter read from its file and the title search will give it, and filters match it like any note. A `"malformed"` or `"unreadable"` note is titled by its file name, has empty frontmatter and matches no filter. Attachments (when `include_attachments`=True): path, folder, `mime_type`, `size_bytes`, `modified_at`, kind=`"attachment"`. Body content is not included in either case.
 
 Index freshness rides in the response's `_meta.index_stale` field: True when the IndexWriter was non-idle, a write completed inside the read window, or `wait_for_pending_writes` timed out; False otherwise.
 
@@ -529,6 +529,39 @@ Evidence observations leave `conformant_notes` unchanged:
 - `evidence_unavailable`: discovered notes not assessed for evidence because reading/parsing failed or the read cap was exceeded.
 
 Evidence findings cover discovered concepts, not complete traversal, truth, or editorial-policy compliance.
+
+Structural problems, which change no count above:
+
+- `nested_bundle_roots`: folder index.md files carrying frontmatter, which marks a bundle root inside the bundle. The same files are `index_frontmatter` findings.
+
+Retrieval policy, kept apart from conformance:
+
+- `retrieval_policy`.`index_excluded`: audited notes the server's exclude settings keep out of search. They stay bundle members and are audited like any other note.
+- complete (bool): false when the server could not read every folder of the vault; the notes there are missing from every count above, so the report covers only part of the bundle.
+
+## `okf_navigation`
+
+**Read Folder Navigation.** Read-only. Idempotent. Tags: `okf`.
+
+Return a folder's navigation: its index.md as written, or, when it has none, a listing of its notes and subfolders.
+
+Use it to browse the vault one folder at a time; read opens a note.
+
+**Parameters**
+
+| Name     | Type     | Default | Description                                                                                         |
+| -------- | -------- | ------- | --------------------------------------------------------------------------------------------------- |
+| `folder` | `string` | `""`    | Folder path, such as `"guides"`; `""` for the top level. A folder entry's path goes one level down. |
+
+**Returns**
+
+dict with folder, source, content and entries. source is "authored" when the folder has an index.md: content is that file as written, frontmatter included, and entries is empty. source is "synthesized" when it has none: content is a markdown listing the server built from the notes it serves there, as a generated index.md lists them, and never wrote to disk; entries lists the same notes, then the subfolders holding notes, each a dict with path, kind ("note" or "folder"), title and description.
+
+**Outcomes and errors**
+
+- ValueError: If the folder holds no note the server serves and has no index.md, or the path has a `..` segment. An index.md over the size limit this server returns in one read (`MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES`) is refused too; read it by `section` with read. No listing replaces it.
+- DocumentUnreadableError: If the folder's index.md exists but cannot be read or its frontmatter does not parse; no listing replaces it.
+- VaultUnavailableError: If a listing is needed and part of the folder could not be read.
 
 ## `query_documents`
 

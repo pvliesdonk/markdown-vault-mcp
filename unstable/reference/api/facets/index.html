@@ -2330,6 +2330,28 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.facets.reader.ReaderFacet.list_served_content" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        list_served_content
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.facets.reader.ReaderFacet.okf_navigation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        okf_navigation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#markdown_vault_mcp.facets.reader.ReaderFacet.list_folders" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3785,6 +3807,28 @@
     <span class="md-ellipsis">
       
         list_documents
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.facets.reader.ReaderFacet.list_served_content" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        list_served_content
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.facets.reader.ReaderFacet.okf_navigation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        okf_navigation
       
     </span>
   </a>
@@ -5649,7 +5693,7 @@ note, or <em>path</em> is closed to clients.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Find indexed notes citing an exact resource.</p>
+        <p>Find the served notes citing an exact resource (#1442).</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -6138,8 +6182,10 @@ need a label rather than the document body (e.g. graph node rendering).</p>
 
     <div class="doc doc-contents ">
 
-        <p>List documents (and optionally attachments) in the vault.</p>
-<p>Delegates to :meth:<code>SearchManager.list</code>.</p>
+        <p>List the documents (and optionally attachments) the vault serves.</p>
+<p>Delegates to :meth:<code>SearchManager.list</code>, which lists the content
+store, not the index (#1442): each note carries a <code>state</code> saying
+whether search can return it.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -6219,7 +6265,8 @@ includes <code>kind="attachment"</code> and <code>mime_type</code>.</p>
 (AND semantics). On an active OKF bundle, <code>status</code> /
 <code>stale</code> / <code>trust_tier</code> carry OKF semantics, and
 <code>{"type": None}</code> selects untyped notes. Any filter
-excludes attachments (they carry no frontmatter).</p>
+excludes attachments (they carry no frontmatter) and notes
+whose frontmatter could not be read.</p>
               </div>
             </td>
             <td>
@@ -6253,7 +6300,7 @@ excludes attachments (they carry no frontmatter).</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>List of :class:<code>~markdown_vault_mcp.types.NoteInfo</code> (and</p>
+                <p>class:<code>~markdown_vault_mcp.types.ListedNote</code> objects (and</p>
               </div>
             </td>
           </tr>
@@ -6271,7 +6318,7 @@ excludes attachments (they carry no frontmatter).</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>class:<code>~markdown_vault_mcp.types.AttachmentInfo</code>)</p>
+                <p>class:<code>~markdown_vault_mcp.types.AttachmentInfo</code></p>
               </div>
             </td>
           </tr>
@@ -6289,7 +6336,287 @@ excludes attachments (they carry no frontmatter).</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>objects.</p>
+                <p>objects), each kind in path order.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="markdown_vault_mcp.facets.reader.ReaderFacet.list_served_content" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">list_served_content</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">folder</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+
+<a href="#markdown_vault_mcp.facets.reader.ReaderFacet.list_served_content" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>List the notes and attachments the content store serves, from one walk.</p>
+<p>What exists, before any retrieval policy (#1442): unlike
+:meth:<code>list_documents</code>, the exclude patterns narrow nothing, and an
+entry whose facts the store could not read is kept. Delegates to
+:meth:<code>SearchManager.list_served_content</code>.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>folder</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>A vault-relative folder, folded through
+:func:<code>~markdown_vault_mcp.utils.normalize_folder</code>;
+<code>None</code> or <code>""</code> for the whole vault. The listing covers the
+folder's whole subtree.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="tuple">tuple</span>[<a class="autorefs autorefs-internal" title="ContentEntry(path, kind, size, version=None, modified_at=None)
+
+  
+      dataclass
+   (markdown_vault_mcp.types.ContentEntry)" href="../storage/#markdown_vault_mcp.types.ContentEntry">ContentEntry</a>, ...] | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The store's entries in path order, or <code>None</code> when part of the</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="tuple">tuple</span>[<a class="autorefs autorefs-internal" title="ContentEntry(path, kind, size, version=None, modified_at=None)
+
+  
+      dataclass
+   (markdown_vault_mcp.types.ContentEntry)" href="../storage/#markdown_vault_mcp.types.ContentEntry">ContentEntry</a>, ...] | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>subtree could not be read: unavailable, never empty. A folder</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="tuple">tuple</span>[<a class="autorefs autorefs-internal" title="ContentEntry(path, kind, size, version=None, modified_at=None)
+
+  
+      dataclass
+   (markdown_vault_mcp.types.ContentEntry)" href="../storage/#markdown_vault_mcp.types.ContentEntry">ContentEntry</a>, ...] | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>closed to clients lists nothing, as a missing one does.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="InvalidRequestError (markdown_vault_mcp.exceptions.InvalidRequestError)" href="../exceptions/#markdown_vault_mcp.exceptions.InvalidRequestError">InvalidRequestError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <em>folder</em> has a <code>..</code> segment.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="markdown_vault_mcp.facets.reader.ReaderFacet.okf_navigation" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">okf_navigation</span><span class="p">(</span><span class="n">folder</span><span class="o">=</span><span class="s1">''</span><span class="p">)</span></code>
+
+<a href="#markdown_vault_mcp.facets.reader.ReaderFacet.okf_navigation" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return a folder's navigation: its <code>index.md</code> as written, or a listing.</p>
+<p>An existing <code>index.md</code> is served as authored, frontmatter included.
+Where the folder has none, a listing is synthesized from the notes the
+content store serves under it, as a generated <code>index.md</code> lists them
+(:func:<code>~markdown_vault_mcp.okf_navigation.synthesize_navigation</code>),
+and nothing is written (#1442).</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>folder</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>A vault-relative folder; <code>""</code> for the vault root.</p>
+              </div>
+            </td>
+            <td>
+                  <code>&#39;&#39;</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+<th>Name</th>          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+<td><code>The</code></td>            <td>
+                  <code><span title="markdown_vault_mcp.types.FolderNavigation">FolderNavigation</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>class:<code>~markdown_vault_mcp.types.FolderNavigation</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="InvalidRequestError (markdown_vault_mcp.exceptions.InvalidRequestError)" href="../exceptions/#markdown_vault_mcp.exceptions.InvalidRequestError">InvalidRequestError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <em>folder</em> has a <code>..</code> segment.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="DocumentNotFoundError (markdown_vault_mcp.exceptions.DocumentNotFoundError)" href="../exceptions/#markdown_vault_mcp.exceptions.DocumentNotFoundError">DocumentNotFoundError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If no served note lies under <em>folder</em>, or
+it is closed to clients, and it has no <code>index.md</code>.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code>NoteTooLargeError</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the folder's <code>index.md</code> is over the
+whole-note read limit, which :meth:<code>read</code> refuses too; read
+it by section. It is never replaced by a synthesized listing.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="DocumentUnreadableError(path, reason) (markdown_vault_mcp.exceptions.DocumentUnreadableError)" href="../exceptions/#markdown_vault_mcp.exceptions.DocumentUnreadableError">DocumentUnreadableError</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the folder's <code>index.md</code> exists but
+cannot be read or its frontmatter does not parse; it is never
+replaced by a synthesized listing.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="markdown_vault_mcp.exceptions.VaultUnavailableError">VaultUnavailableError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If a listing is needed and the store could
+not read all of the folder.</p>
               </div>
             </td>
           </tr>
@@ -8913,7 +9240,7 @@ whole vault.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Generate a reserved <code>index.md</code> listing from the TOC (#963).</p>
+        <p>Generate a reserved <code>index.md</code> listing from the served notes (#963, #1442).</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -8963,6 +9290,30 @@ whole vault.</p>
             <td>
               <div class="doc-md-description">
                 <p>class:<code>~markdown_vault_mcp.okf.OkfIndexResult</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code>VaultUnavailableError</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the store could not read all of the
+folder's subtree; nothing is written.</p>
               </div>
             </td>
           </tr>

@@ -216,7 +216,7 @@ Raises:
 
 ### `find_citing_notes(resource)`
 
-Find indexed notes citing an exact resource.
+Find the served notes citing an exact resource (#1442).
 
 Parameters:
 
@@ -309,9 +309,9 @@ Returns:
 
 ### `list_documents(*, folder=None, pattern=None, include_attachments=False, filters=None)`
 
-List documents (and optionally attachments) in the vault.
+List the documents (and optionally attachments) the vault serves.
 
-Delegates to :meth:`SearchManager.list`.
+Delegates to :meth:`SearchManager.list`, which lists the content store, not the index (#1442): each note carries a `state` saying whether search can return it.
 
 Parameters:
 
@@ -329,6 +329,60 @@ Returns:
 |              | \`list\[NoteInfo | AttachmentInfo\]\` |
 | `optionally` | \`list\[NoteInfo | AttachmentInfo\]\` |
 |              | \`list\[NoteInfo | AttachmentInfo\]\` |
+
+### `list_served_content(*, folder=None)`
+
+List the notes and attachments the content store serves, from one walk.
+
+What exists, before any retrieval policy (#1442): unlike :meth:`list_documents`, the exclude patterns narrow nothing, and an entry whose facts the store could not read is kept. Delegates to :meth:`SearchManager.list_served_content`.
+
+Parameters:
+
+| Name     | Type  | Description | Default                                                                                                                                                                  |
+| -------- | ----- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `folder` | \`str | None\`      | A vault-relative folder, folded through :func:~markdown_vault_mcp.utils.normalize_folder; None or "" for the whole vault. The listing covers the folder's whole subtree. |
+
+Returns:
+
+| Type                       | Description |
+| -------------------------- | ----------- |
+| \`tuple[ContentEntry, ...] | None\`      |
+| \`tuple[ContentEntry, ...] | None\`      |
+| \`tuple[ContentEntry, ...] | None\`      |
+
+Raises:
+
+| Type                  | Description                 |
+| --------------------- | --------------------------- |
+| `InvalidRequestError` | If folder has a .. segment. |
+
+### `okf_navigation(folder='')`
+
+Return a folder's navigation: its `index.md` as written, or a listing.
+
+An existing `index.md` is served as authored, frontmatter included. Where the folder has none, a listing is synthesized from the notes the content store serves under it, as a generated `index.md` lists them (:func:`~markdown_vault_mcp.okf_navigation.synthesize_navigation`), and nothing is written (#1442).
+
+Parameters:
+
+| Name     | Type  | Description                                     | Default |
+| -------- | ----- | ----------------------------------------------- | ------- |
+| `folder` | `str` | A vault-relative folder; "" for the vault root. | `''`    |
+
+Returns:
+
+| Name  | Type               | Description                                       |
+| ----- | ------------------ | ------------------------------------------------- |
+| `The` | `FolderNavigation` | class:~markdown_vault_mcp.types.FolderNavigation. |
+
+Raises:
+
+| Type                      | Description                                                                                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `InvalidRequestError`     | If folder has a .. segment.                                                                                                                                  |
+| `DocumentNotFoundError`   | If no served note lies under folder, or it is closed to clients, and it has no index.md.                                                                     |
+| `NoteTooLargeError`       | If the folder's index.md is over the whole-note read limit, which :meth:read refuses too; read it by section. It is never replaced by a synthesized listing. |
+| `DocumentUnreadableError` | If the folder's index.md exists but cannot be read or its frontmatter does not parse; it is never replaced by a synthesized listing.                         |
+| `VaultUnavailableError`   | If a listing is needed and the store could not read all of the folder.                                                                                       |
 
 ### `list_folders()`
 
@@ -776,7 +830,7 @@ Returns:
 
 ### `okf_generate_index(*, folder='')`
 
-Generate a reserved `index.md` listing from the TOC (#963).
+Generate a reserved `index.md` listing from the served notes (#963, #1442).
 
 Parameters:
 
@@ -789,6 +843,12 @@ Returns:
 | Name | Type             | Description                                   |
 | ---- | ---------------- | --------------------------------------------- |
 | `An` | `OkfIndexResult` | class:~markdown_vault_mcp.okf.OkfIndexResult. |
+
+Raises:
+
+| Type                    | Description                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------- |
+| `VaultUnavailableError` | If the store could not read all of the folder's subtree; nothing is written. |
 
 ### `okf_seed_log(*, folder='')`
 

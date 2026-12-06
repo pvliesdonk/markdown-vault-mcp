@@ -4265,8 +4265,9 @@ returns and <code>if_match</code> checks.</p>
               <div class="doc-md-description">
                 <p>Character count of the note body, frontmatter excluded,
 so a caller can budget batches without reading the note (#1039).
-<code>0</code> for a row indexed before this field existed, and for rows
-from queries that select a narrower column set.</p>
+<code>0</code> for a row indexed before this field existed, for rows
+from queries that select a narrower column set, and for a
+:class:<code>ListedNote</code> the index holds no row for.</p>
               </div>
             </td>
           </tr>

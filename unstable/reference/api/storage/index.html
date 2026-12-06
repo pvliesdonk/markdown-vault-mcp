@@ -2824,6 +2824,89 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#served-content" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Served content
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.interfaces.ContentEnumerator" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ContentEnumerator
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="ContentEnumerator">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.interfaces.ContentEnumerator.list_content" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        list_content
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.interfaces.ContentEnumerator.serves" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        serves
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.interfaces.ContentEnumerator.read_head" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        read_head
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.types.ContentListing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ContentListing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.types.ContentEntry" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ContentEntry
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#exact-keyword-queries" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4068,6 +4151,89 @@
     <span class="md-ellipsis">
       
         SourceState
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#served-content" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Served content
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.interfaces.ContentEnumerator" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ContentEnumerator
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="ContentEnumerator">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.interfaces.ContentEnumerator.list_content" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        list_content
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.interfaces.ContentEnumerator.serves" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        serves
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.interfaces.ContentEnumerator.read_head" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        read_head
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.types.ContentListing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ContentListing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.types.ContentEntry" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        ContentEntry
       
     </span>
   </a>
@@ -7163,6 +7329,334 @@ statuses.</p>
               <div class="doc-md-description">
                 <p>If <code>present</code> comes without a token, or another status
 comes with one.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div><!-- vale on -->
+
+<h2 id="served-content">Served content<a class="headerlink" href="#served-content" title="Permanent link">&para;</a></h2>
+<p>A content store also says which content it serves: every note and
+attachment, and whether its walk read every folder.</p>
+<!-- vale off -->
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="markdown_vault_mcp.interfaces.ContentEnumerator" class="doc doc-heading">
+            <code>ContentEnumerator</code>
+
+
+<a href="#markdown_vault_mcp.interfaces.ContentEnumerator" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+            <p class="doc doc-class-bases">
+              Bases: <code><span title="typing.Protocol">Protocol</span></code></p>
+
+
+
+        <p>What a content store serves, as the presenting side asks it (#1442).</p>
+<p>The file store's implementation is
+:class:<code>~markdown_vault_mcp.source_probe.FileContentEnumerator</code>; a
+database store would answer the same questions.</p>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="markdown_vault_mcp.interfaces.ContentEnumerator.list_content" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">list_content</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">versions</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">folder</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+
+<a href="#markdown_vault_mcp.interfaces.ContentEnumerator.list_content" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>List the notes and attachments served (under <em>folder</em>), and whether the walk read all.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="markdown_vault_mcp.interfaces.ContentEnumerator.serves" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">serves</span><span class="p">(</span><span class="n">path</span><span class="p">)</span></code>
+
+<a href="#markdown_vault_mcp.interfaces.ContentEnumerator.serves" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Whether <em>path</em> names content the store would list, present or not.</p>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="markdown_vault_mcp.interfaces.ContentEnumerator.read_head" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">read_head</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">limit</span><span class="p">)</span></code>
+
+<a href="#markdown_vault_mcp.interfaces.ContentEnumerator.read_head" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Read the start of a listed entry's text, <code>None</code> when unreadable.</p>
+
+
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="markdown_vault_mcp.types.ContentListing" class="doc doc-heading">
+              <code class="highlight language-python"><span class="n">ContentListing</span><span class="p">(</span><span class="n">entries</span><span class="p">,</span> <span class="n">complete</span><span class="p">)</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#markdown_vault_mcp.types.ContentListing" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>What a store serves, as one walk found it (#1442).</p>
+
+
+<p><span class="doc-section-title">Attributes:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.types.ContentListing.entries">entries</span></code></td>
+            <td>
+                  <code><span title="tuple">tuple</span>[<a class="autorefs autorefs-internal" title="ContentEntry(path, kind, size, version=None, modified_at=None)
+
+  
+      dataclass
+   (markdown_vault_mcp.types.ContentEntry)" href="#markdown_vault_mcp.types.ContentEntry">ContentEntry</a>, ...]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Every content entry the walk found, sorted by path.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.types.ContentListing.complete">complete</span></code></td>
+            <td>
+                  <code><span title="bool">bool</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Whether the walk read every folder it should have. An
+unreadable folder, or a root that holds nothing (as an unmounted
+volume looks, #1791), makes it <code>False</code>: the store is then
+unavailable in part, never empty, and a consumer that would
+remove or regenerate something from the listing must not.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="markdown_vault_mcp.types.ContentEntry" class="doc doc-heading">
+              <code class="highlight language-python"><span class="n">ContentEntry</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">kind</span><span class="p">,</span> <span class="n">size</span><span class="p">,</span> <span class="n">version</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">modified_at</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+<a href="#markdown_vault_mcp.types.ContentEntry" class="headerlink" title="Permanent link">&para;</a></h2>
+
+
+    <div class="doc doc-contents first">
+
+
+
+        <p>One piece of content a store serves, with the facts the store knows (#1442).</p>
+
+
+<p><span class="doc-section-title">Attributes:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.types.ContentEntry.path">path</span></code></td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Vault-relative path, <code>/</code>-separated: the entry's identity.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.types.ContentEntry.kind">kind</span></code></td>
+            <td>
+                  <code><span title="markdown_vault_mcp.types.ContentKind">ContentKind</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>"note"</code> for a Markdown note, <code>"attachment"</code> otherwise.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.types.ContentEntry.size">size</span></code></td>
+            <td>
+                  <code><span title="int">int</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Size in bytes; <code>None</code> when the store sees the entry but cannot
+read its facts (inaccessible, not absent).</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.types.ContentEntry.version">version</span></code></td>
+            <td>
+                  <code><span title="markdown_vault_mcp.types.RevisionToken">RevisionToken</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The entry's content version, the token
+:class:<code>~markdown_vault_mcp.interfaces.SourceProbe</code> reports for a
+present document; <code>None</code> when it was not asked for or the store
+could not read the content.</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.types.ContentEntry.modified_at">modified_at</span></code></td>
+            <td>
+                  <code><span title="float">float</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>When the content last changed, as a Unix timestamp;
+<code>None</code> when the store cannot read its facts. A display fact,
+left out of equality: the version identifies the content.</p>
               </div>
             </td>
           </tr>
