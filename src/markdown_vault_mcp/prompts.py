@@ -641,7 +641,6 @@ def _register_create_from_template(
             and templates_folder is not None
             else None
         )
-        vault_tools = "`read`"
         return (
             "## Role\n"
             "You are a note assistant that creates new notes from vault templates.\n\n"
@@ -668,7 +667,7 @@ def _register_create_from_template(
             "`write(path=..., content=..., frontmatter=..., if_match=<destination read etag>)`. "
             "Use the destination's etag, never the template's.\n\n"
             "## Constraints\n"
-            f"- Use only vault tools ({vault_tools}, `get_conventions`, `write`) for this flow.\n"
+            "- Use only vault tools (`read`, `get_conventions`, `write`) for this flow.\n"
             "- Never overwrite an existing file without explicit user confirmation.\n"
             "- If a write conflicts, report it; do not retry without if_match.\n"
             "- If the selected template does not exist, return a clear error and ask for another template.\n"

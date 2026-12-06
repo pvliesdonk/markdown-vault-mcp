@@ -7030,10 +7030,11 @@ admits and so returned nothing for an excluded templates folder.
 - **When it falls back.** With no vault root, a missing folder, a folder that
   resolves outside the vault, or a directory that cannot be listed, the prompt
   has the model ask the user for the template's name: templates are vault
-  metadata, so ``list_documents`` lists none (#1442). The last two are the operator's to fix
-  and recur on every render, so each logs ``template_listing_failed`` at
-  WARNING once per process per folder and reason (``reason=outside_vault`` or
-  ``reason=unreadable``), with no traceback.
+  metadata, so ``list_documents`` lists none (#1442). The last two are the
+  operator's to fix and recur on every render, so each logs
+  ``template_listing_failed`` at WARNING once per process per folder and
+  reason (``reason=outside_vault`` or ``reason=unreadable``), with no
+  traceback.
   A folder that exists but holds no templates is reported as empty.
 - **With a ``template_name``.** The prompt keeps its ``read`` instruction and
   embeds no template content: ``read`` already serves an excluded path, caps
