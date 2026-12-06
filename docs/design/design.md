@@ -2631,7 +2631,17 @@ direction.
   expands a closed folder to no notes without listing it, so the cap, the
   skip list and the "No notes found" refusal fall out as for a missing path.
   `okf_preview_log_repair` passes its spelling refusals (absolute, not a
-  note, not `log.md`) as `check`.
+  note, not `log.md`) as `check`. A read path with a leading `/` is judged
+  where its route resolves it (#2696). A route that keeps the slash joins the
+  path onto the vault root as an absolute path, so `/.obsidian/w.md` names no
+  vault path: when the spelling lies outside the vault, `admit_read` returns
+  it and the route's own guard answers it as it answers `/nope/w.md`, with
+  the traversal refusal or not-found. When it lies inside the vault (the
+  vault's own absolute path), its real location closes it as well as its
+  spelling. The routes that strip the slashes after admission (`okf_navigation`
+  and `list_served_content`) pass `folded=True`, and their `/.obsidian` is
+  judged as `.obsidian`; a download link's bundle scope is stripped before
+  admission.
 - **History never names a closed path.** `get_history` drops closed paths
   from every entry's `paths_changed`. The commit itself still appears, with
   its message, even when it touched only closed paths: a commit message is

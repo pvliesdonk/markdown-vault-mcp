@@ -14,7 +14,8 @@ Only ``/`` separates segments for the rewrite. The ``..`` refusal also treats a
 backslash as a separator, because folder routes fold ``\\`` to ``/`` after
 admission (``normalize_folder``), so ``sub\\..`` would otherwise come back as
 ``sub/..``. A leading ``/`` and a trailing ``/`` are kept, so the containment
-and suffix checks downstream still see them.
+and suffix checks downstream still see them; :meth:`PathPolicy.admit_read`
+judges a leading ``/`` where its route resolves it (#2696).
 
 A path the server does not serve is closed to clients (#2602): one whose
 canonical spelling, or real location relative to the vault, matches one of
@@ -271,12 +272,33 @@ class PathPolicy:
         """
         return self.closes(canonical) or self.closes(canonical.replace("\\", "/"))
 
+    def _read_closes(self, canonical: str, *, folded: bool) -> bool:
+        """Whether a read path is closed, judged where the read route resolves it.
+
+        A route that keeps a leading ``/`` joins the spelling onto the vault
+        root as an absolute path (#2696), so ``/.obsidian/w.md`` names no
+        vault path and the route's containment guard answers it as it answers
+        ``/nope/w.md``. Such a spelling is closed only when it lies inside the
+        vault, judged by its real location as well as by its spelling. A
+        *folded* route strips the slashes after admission, so its leading
+        ``/`` names a vault folder and keeps :meth:`_admission_closes`.
+        """
+        if folded or not canonical.startswith("/") or self._source_dir is None:
+            return self._admission_closes(canonical)
+        real = real_vault_path(self._source_dir, canonical)
+        if real is None:
+            # Outside the vault, or a NUL byte that names no file: the
+            # route's own guard answers it as for any such path.
+            return False
+        return self._admission_closes(canonical) or self._closes_spelling(real)
+
     def admit_read(
         self,
         path: str,
         *,
         missing: Callable[[str], Exception],
         check: Callable[[str], object] | None = None,
+        folded: bool = False,
     ) -> str:
         """Admit *path* for a read and return its canonical spelling.
 
@@ -287,12 +309,21 @@ class PathPolicy:
         there. Neither looks at the disk, so the answer is the same whether or
         not a file is there.
 
+        A spelling with a leading ``/`` is judged where the route resolves it
+        (#2696): outside the vault it is returned, for the route's own
+        containment guard to answer as it answers any path outside the vault;
+        inside the vault (the vault's own absolute path) its real location
+        decides as well as its spelling.
+
         Args:
             path: Vault path as the client sent it.
             missing: Builds, from the canonical spelling, the error the route
                 raises for a path with nothing there.
             check: Raises, for the canonical spelling, what the route refuses
                 before it looks for the file; ``None`` when it refuses nothing.
+            folded: The route strips the surrounding slashes after admission
+                (``normalize_folder``), so a leading ``/`` names a vault
+                folder and the stripped spelling is judged.
 
         Returns:
             The canonical spelling the read route uses from here on.
@@ -303,7 +334,7 @@ class PathPolicy:
                 else what *missing* builds.
         """
         canonical = canonical_vault_path(path)
-        if self._admission_closes(canonical):
+        if self._read_closes(canonical, folded=folded):
             logger.info("client_path_closed path=%s access=%s", canonical, "read")
             if check is not None:
                 check(canonical)
