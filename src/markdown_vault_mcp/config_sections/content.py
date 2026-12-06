@@ -10,6 +10,10 @@ from dataclasses import dataclass
 
 from markdown_vault_mcp.config_sections.vault_settings import DEFAULT_CONVENTIONS_FILE
 from markdown_vault_mcp.exceptions import ConfigurationError
+from markdown_vault_mcp.okf_capabilities import (
+    DefaultVerify,
+    OkfCapabilities,
+)
 
 
 @dataclass(frozen=True)
@@ -61,6 +65,28 @@ class ContentConfig:
     okf_generated_indexes: Sequence[str] | None = None
     okf_verify: str = "elicit"
     service_subjects: Sequence[str] | None = None
+    okf_author: bool | None = None
+    okf_index: bool | None = None
+    okf_log: str | None = None
+    okf_folders: Sequence[str] | None = None
+
+    @property
+    def okf_capabilities(self) -> OkfCapabilities:
+        """Resolve configured authority without applying runtime restrictions."""
+        return OkfCapabilities(
+            author=self.okf_author if self.okf_author is not None else False,
+            verify=("elicit" if self.okf_write else "off")
+            if isinstance(self.okf_verify, DefaultVerify)
+            else self.okf_verify,
+            index=self.okf_index if self.okf_index is not None else self.okf_write,
+            log=self.okf_log
+            if self.okf_log is not None
+            else ("writes" if self.okf_write else "off"),
+            folders=tuple(self.okf_folders)
+            if self.okf_folders is not None
+            else (("**",) if self.okf_write else (".",)),
+            legacy_stamping=self.okf_write,
+        )
 
     def __post_init__(self) -> None:
         """Validate size limits (#638) and freeze attachment_extensions (#639).

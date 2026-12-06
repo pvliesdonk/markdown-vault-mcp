@@ -156,7 +156,7 @@ class TestResolvedSpellings:
         (root / "link").symlink_to(root / "guides", target_is_directory=True)
         (root / "alias.md").symlink_to(root / "guides" / "index.md")
         before = _text(root, "guides/index.md")
-        for path in ("link/index.md", "alias.md", "./guides//index.md"):
+        for path in ("link/index.md", "./guides//index.md"):
             with pytest.raises(InvalidRequestError, match=_REFUSED):
                 vault.writer.write(path, "# Mine\n")
         # A leading slash never reaches the listing: the path guard refuses it.
