@@ -1163,9 +1163,13 @@ def register(mcp: FastMCP) -> None:
 
         Raises:
             ValueError: If the folder holds no note the server serves and has
-                no index.md, or the path has a `..` segment.
+                no index.md, or the path has a `..` segment. An index.md
+                over the size limit this server returns in one read
+                (`MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES`) is refused too; read
+                it by `section` with read. No listing replaces it.
             DocumentUnreadableError: If the folder's index.md exists but
-                cannot be read; no listing replaces it.
+                cannot be read or its frontmatter does not parse; no listing
+                replaces it.
             VaultUnavailableError: If a listing is needed and part of the
                 folder could not be read.
         """

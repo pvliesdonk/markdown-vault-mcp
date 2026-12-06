@@ -463,8 +463,12 @@ class ReaderFacet:
             InvalidRequestError: If *folder* has a ``..`` segment.
             DocumentNotFoundError: If no served note lies under *folder*, or
                 it is closed to clients, and it has no ``index.md``.
+            NoteTooLargeError: If the folder's ``index.md`` is over the
+                whole-note read limit, which :meth:`read` refuses too; read
+                it by section. It is never replaced by a synthesized listing.
             DocumentUnreadableError: If the folder's ``index.md`` exists but
-                cannot be read; it is never replaced by a synthesized listing.
+                cannot be read or its frontmatter does not parse; it is never
+                replaced by a synthesized listing.
             VaultUnavailableError: If a listing is needed and the store could
                 not read all of the folder.
         """
