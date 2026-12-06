@@ -17,7 +17,6 @@ from markdown_vault_mcp.exceptions import (
     ReadOnlyError,
     VaultUnavailableError,
 )
-from markdown_vault_mcp.okf import BundleMembership
 from markdown_vault_mcp.okf_navigation import listing_entries
 from markdown_vault_mcp.types import ListedNote
 from markdown_vault_mcp.vault import Vault, VaultSettings
@@ -583,11 +582,10 @@ class TestGenerateIndexFromTheInventory:
             )
             for path in (".wip.md", "a.md", ".hidden/b.md", "c/.d.md", "c/e.md")
         ]
-        unlinked = BundleMembership(lambda path: path)
-        entries, subfolders = listing_entries("", notes, unlinked)
+        entries, subfolders = listing_entries("", notes)
         assert [link for _, link, _ in entries] == ["/a.md"]
         assert subfolders == {"c"}
-        inner, _ = listing_entries("c/", notes[3:], unlinked)
+        inner, _ = listing_entries("c/", notes[3:])
         assert [link for _, link, _ in inner] == ["/c/e.md"]
 
     def test_walks_the_store_once_per_call(

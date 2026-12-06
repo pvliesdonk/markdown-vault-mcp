@@ -494,10 +494,8 @@ during migration it is a progress meter:
 
 - Only bundle members are audited. A path with a component starting with
   `.` is not part of the bundle (OKF 0.3 §3.2 rule 4), so it is skipped
-  before any rule. A plain-named link into a dot folder is no member either:
-  the predicate (`okf.BundleMembership`) judges a path's spelling and where
-  the content store says it really lies (#2683). It keeps such paths out of
-  export, generated listings, listing and log upkeep, and the
+  before any rule; the same predicate (`okf.is_bundle_member_path`) keeps
+  it out of export, generated listings, listing and log upkeep, and the
   write stamp (#2451). On the interface the server presents the same
   bundle: a non-member's read or search result carries no `okf` annotation,
   matches no OKF filter, takes no OKF downweight and is left out of

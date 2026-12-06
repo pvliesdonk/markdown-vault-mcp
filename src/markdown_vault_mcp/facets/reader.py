@@ -505,7 +505,7 @@ class ReaderFacet:
             )
         if folder and not notes:
             raise DocumentNotFoundError.folder(folder)
-        return synthesize_navigation(folder, notes, self._search_mgr.okf_membership)
+        return synthesize_navigation(folder, notes)
 
     def list_folders(self) -> list[str]:
         """Return all distinct folder values across the indexed vault.

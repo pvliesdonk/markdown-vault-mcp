@@ -37,7 +37,6 @@ from markdown_vault_mcp._okf_write import (
 )
 from markdown_vault_mcp.hashing import compute_etag
 from markdown_vault_mcp.okf import (
-    BundleMembership,
     OkfDetector,
     append_okf_verification,
     apply_okf_write_stamp,
@@ -374,20 +373,14 @@ class TestBuildOkfWriteEnrich:
     def test_returns_none_when_disabled(self, tmp_path: Path) -> None:
         assert (
             build_okf_write_enrich(
-                okf_write=False,
-                detector=_active_detector(tmp_path),
-                version="1",
-                membership=BundleMembership.of_files(tmp_path),
+                okf_write=False, detector=_active_detector(tmp_path), version="1"
             )
             is None
         )
 
     def test_stamps_on_active_write(self, tmp_path: Path) -> None:
         enrich = build_okf_write_enrich(
-            okf_write=True,
-            detector=_active_detector(tmp_path),
-            version="9.9",
-            membership=BundleMembership.of_files(tmp_path),
+            okf_write=True, detector=_active_detector(tmp_path), version="9.9"
         )
         assert enrich is not None
         meta = fm.loads(enrich(_CONCEPT, "write", path="n.md")).metadata
@@ -396,10 +389,7 @@ class TestBuildOkfWriteEnrich:
 
     def test_noop_on_delete_and_rename_ops(self, tmp_path: Path) -> None:
         enrich = build_okf_write_enrich(
-            okf_write=True,
-            detector=_active_detector(tmp_path),
-            version="1",
-            membership=BundleMembership.of_files(tmp_path),
+            okf_write=True, detector=_active_detector(tmp_path), version="1"
         )
         assert enrich is not None
         assert enrich(_CONCEPT, "delete", path="n.md") == _CONCEPT
@@ -407,31 +397,20 @@ class TestBuildOkfWriteEnrich:
 
     def test_noop_when_server_actions_off(self, tmp_path: Path) -> None:
         enrich = build_okf_write_enrich(
-            okf_write=True,
-            detector=_inactive_detector(tmp_path),
-            version="1",
-            membership=BundleMembership.of_files(tmp_path),
+            okf_write=True, detector=_inactive_detector(tmp_path), version="1"
         )
         assert enrich is not None
         assert enrich(_CONCEPT, "write", path="n.md") == _CONCEPT
 
     def test_granted_detector_stamps_without_declaration(self, tmp_path: Path) -> None:
         detector = OkfDetector(tmp_path, mode="auto", granted=True)
-        enrich = build_okf_write_enrich(
-            okf_write=True,
-            detector=detector,
-            version="1",
-            membership=BundleMembership.of_files(tmp_path),
-        )
+        enrich = build_okf_write_enrich(okf_write=True, detector=detector, version="1")
         assert enrich is not None
         assert "generated" in fm.loads(enrich(_CONCEPT, "write", path="n.md")).metadata
 
     def test_suppress_intent_makes_it_a_noop(self, tmp_path: Path) -> None:
         enrich = build_okf_write_enrich(
-            okf_write=True,
-            detector=_active_detector(tmp_path),
-            version="1",
-            membership=BundleMembership.of_files(tmp_path),
+            okf_write=True, detector=_active_detector(tmp_path), version="1"
         )
         assert enrich is not None
         with okf_write_suppressed():
@@ -439,10 +418,7 @@ class TestBuildOkfWriteEnrich:
 
     def test_bound_intent_actor_is_used(self, tmp_path: Path) -> None:
         enrich = build_okf_write_enrich(
-            okf_write=True,
-            detector=_active_detector(tmp_path),
-            version="1",
-            membership=BundleMembership.of_files(tmp_path),
+            okf_write=True, detector=_active_detector(tmp_path), version="1"
         )
         assert enrich is not None
         with okf_write_intent(OkfWriteIntent(actor="human:peter")):
@@ -472,10 +448,7 @@ class TestBuildOkfWriteEnrich:
         # The stamp is for concepts: a non-reserved .md file whose written
         # frontmatter has a non-empty type (OKF 0.3 §3.2, #2486).
         enrich = build_okf_write_enrich(
-            okf_write=True,
-            detector=_active_detector(tmp_path),
-            version="1",
-            membership=BundleMembership.of_files(tmp_path),
+            okf_write=True, detector=_active_detector(tmp_path), version="1"
         )
         assert enrich is not None
         assert enrich(text, "write", path=path) == text
@@ -483,10 +456,7 @@ class TestBuildOkfWriteEnrich:
 
     def test_a_write_that_gives_a_file_a_type_is_stamped(self, tmp_path: Path) -> None:
         enrich = build_okf_write_enrich(
-            okf_write=True,
-            detector=_active_detector(tmp_path),
-            version="1",
-            membership=BundleMembership.of_files(tmp_path),
+            okf_write=True, detector=_active_detector(tmp_path), version="1"
         )
         assert enrich is not None
         out = enrich(_CONCEPT, "edit", path="readme.md", stored="# Readme\n")

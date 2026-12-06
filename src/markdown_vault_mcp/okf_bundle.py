@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from markdown_vault_mcp.exceptions import DocumentNotFoundError, VaultUnavailableError
-from markdown_vault_mcp.okf import convert_wikilinks_to_markdown
+from markdown_vault_mcp.okf import convert_wikilinks_to_markdown, is_bundle_member_path
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -168,7 +168,7 @@ def build_okf_bundle(
     notes = attachments = excluded = 0
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for entry in entries:
-            if not vault.okf_membership.contains(entry.path):
+            if not is_bundle_member_path(entry.path):
                 excluded += 1
                 continue
             raw = _read_member(config.source_dir, entry.path)

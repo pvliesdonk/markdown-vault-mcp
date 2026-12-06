@@ -20,7 +20,7 @@ from markdown_vault_mcp.citations import (
 )
 from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.okf import (
-    BundleMembership,
+    is_bundle_member_path,
     is_okf_reserved_file,
     source_entries,
 )
@@ -58,7 +58,6 @@ class CitationManager:
         *,
         content: ContentEnumerator,
         unindexed_notes: Callable[[], tuple[list[ListedNote], bool]],
-        membership: BundleMembership | None = None,
     ) -> None:
         """Store the index, the content store and the notes outside the index.
 
@@ -69,14 +68,11 @@ class CitationManager:
             unindexed_notes: The served notes the index holds no live row
                 for, and whether the walk that found them was complete
                 (:meth:`~markdown_vault_mcp.managers.search.SearchManager.list_unindexed_notes`).
-            membership: Judges which notes are bundle members under OKF;
-                ``None`` judges them where *content* locates them (#2683).
         """
         self._fts = fts
         self._okf_active = okf_active
         self._content = content
         self._unindexed_notes = unindexed_notes
-        self._membership = membership or BundleMembership(content.locate)
 
     def find_citing(self, resource: str) -> dict[str, Any]:
         """Find attribution and unresolved labels for a resource.
@@ -161,7 +157,7 @@ class CitationManager:
                 okf_active
                 and (
                     is_okf_reserved_file(row.path)
-                    or not self._membership.contains(row.path)
+                    or not is_bundle_member_path(row.path)
                 )
             )
         ]
