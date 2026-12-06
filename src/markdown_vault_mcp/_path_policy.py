@@ -15,7 +15,9 @@ backslash as a separator, because folder routes fold ``\\`` to ``/`` after
 admission (``normalize_folder``), so ``sub\\..`` would otherwise come back as
 ``sub/..``. A leading ``/`` and a trailing ``/`` are kept, so the containment
 and suffix checks downstream still see them; :meth:`PathPolicy.admit_read`
-judges a leading ``/`` where its route resolves it (#2696).
+judges a leading ``/`` where its route resolves it (#2696), and
+:meth:`PathPolicy.admit_write` where it lands as well as by its spelling
+(#2697).
 
 A path the server does not serve is closed to clients (#2602): one whose
 canonical spelling, or real location relative to the vault, matches one of
@@ -272,6 +274,52 @@ class PathPolicy:
         """
         return self.closes(canonical) or self.closes(canonical.replace("\\", "/"))
 
+    def vault_spelling(self, canonical: str) -> str:
+        """The vault-relative spelling of a path spelled as the vault's absolute path.
+
+        A route that keeps a leading ``/`` joins the spelling onto the vault
+        root as an absolute path, so ``<root>/secret/x.md`` lands where
+        ``secret/x.md`` does (#2697). The root is matched as configured and
+        as resolved; nothing below it is resolved, so the result is the
+        spelling a client would send for the same place, and naming it looks
+        at no file there.
+
+        Args:
+            canonical: A canonical vault path, as :meth:`admit_read` returns it.
+
+        Returns:
+            The part of *canonical* below the vault root, keeping a trailing
+            ``/``, and ``""`` for the root itself. Any other spelling, and
+            every spelling without a vault root, is returned unchanged.
+        """
+        if not canonical.startswith("/") or self._source_dir is None:
+            return canonical
+        configured = self._source_dir.absolute().as_posix()
+        for root in (configured, os.path.realpath(self._source_dir)):
+            prefix = root.rstrip("/") + "/"
+            if canonical == root or canonical.startswith(prefix):
+                return canonical[len(prefix) :]
+        return canonical
+
+    def _lands_closed(self, canonical: str) -> bool:
+        """Whether a spelling with a leading ``/`` lands in a closed vault path.
+
+        For a route that keeps the slash, which joins the spelling onto the
+        vault root as an absolute path. Inside the vault such a spelling is
+        judged as the vault-relative spelling it lands as
+        (:meth:`vault_spelling`) and by its real location, so
+        ``<root>/secret/x.md`` is closed exactly when ``secret/x.md`` is
+        (#2697). A spelling that lands outside the vault is left to the
+        route's own containment guard.
+        """
+        if not canonical.startswith("/") or self._source_dir is None:
+            return False
+        relative = self.vault_spelling(canonical)
+        if relative != canonical and self._admission_closes(relative):
+            return True
+        real = real_vault_path(self._source_dir, canonical)
+        return real is not None and self._closes_spelling(real)
+
     def _read_closes(self, canonical: str, *, folded: bool) -> bool:
         """Whether a read path is closed, judged where the read route resolves it.
 
@@ -279,18 +327,18 @@ class PathPolicy:
         root as an absolute path (#2696), so ``/.obsidian/w.md`` names no
         vault path and the route's containment guard answers it as it answers
         ``/nope/w.md``. Such a spelling is closed only when it lies inside the
-        vault, judged by its real location as well as by its spelling. A
-        *folded* route strips the slashes after admission, so its leading
-        ``/`` names a vault folder and keeps :meth:`_admission_closes`.
+        vault, judged by its spelling and by where it lands
+        (:meth:`_lands_closed`). A *folded* route strips the slashes after
+        admission, so its leading ``/`` names a vault folder and keeps
+        :meth:`_admission_closes`.
         """
         if folded or not canonical.startswith("/") or self._source_dir is None:
             return self._admission_closes(canonical)
-        real = real_vault_path(self._source_dir, canonical)
-        if real is None:
+        if real_vault_path(self._source_dir, canonical) is None:
             # Outside the vault, or a NUL byte that names no file: the
             # route's own guard answers it as for any such path.
             return False
-        return self._admission_closes(canonical) or self._closes_spelling(real)
+        return self._admission_closes(canonical) or self._lands_closed(canonical)
 
     def admit_read(
         self,
@@ -344,6 +392,13 @@ class PathPolicy:
     def admit_write(self, path: str, *, argument: str = "Path") -> str:
         """Admit *path* for a write, delete or move and return its canonical spelling.
 
+        A path is refused when its spelling is closed, and when a leading
+        ``/`` lands it in a closed vault path (#2697): the note routes join
+        such a spelling onto the vault root, so the vault's own absolute
+        path, ``<root>/secret/x.md``, is refused as ``secret/x.md`` is.
+        Every write route is judged both ways, also one that strips the
+        slashes after admission: refusing more is the safe error for a write.
+
         Args:
             path: Vault path as the client sent it.
             argument: The parameter name the refusal names.
@@ -356,7 +411,7 @@ class PathPolicy:
                 to clients.
         """
         canonical = canonical_vault_path(path)
-        if self._admission_closes(canonical):
+        if self._admission_closes(canonical) or self._lands_closed(canonical):
             logger.info("client_path_closed path=%s access=%s", canonical, "write")
             raise _closed(argument, canonical)
         return canonical
@@ -399,9 +454,11 @@ class PathPolicy:
         folder, so only its landing path above that segment is judged: that
         is where a link below *new_dir* could lead into a closed folder. A
         source that is missing, not a folder, outside the vault or the vault
-        root itself is left to the move's own checks.
+        root itself is left to the move's own checks. An end spelled as the
+        vault's absolute path is walked where it lands (#2697).
         """
-        old_rel, new_rel = old.strip("/"), new.strip("/")
+        old_rel = self.vault_spelling(old).strip("/")
+        new_rel = self.vault_spelling(new).strip("/")
         if not real_vault_path(source_dir, old_rel):
             return
         old_root = source_dir / old_rel

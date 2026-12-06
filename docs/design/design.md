@@ -2659,7 +2659,18 @@ direction.
   that is where such a link could sit. A folder holding a nested git
   repository stays refused by the submodule guard (#1564), which only a
   git-backed writable vault has. The refusal does not name the file. `fetch`
-  is a write route here, since it saves into the vault.
+  is a write route here, since it saves into the vault. A write path with a
+  leading `/` is judged as sent and where it lands (#2697): the note routes
+  join it onto the vault root as an absolute path, so the vault's own
+  absolute path, `<root>/secret/y.md`, is refused exactly when
+  `secret/y.md` is. `PathPolicy.vault_spelling` strips the vault root, as
+  configured or as resolved, without resolving anything below it, and the
+  remainder is judged by its spelling and its real location. Every write
+  route is judged both ways, also an OKF folder tool that strips the slashes
+  after admission, since refusing more is the safe error for a write. A
+  folder move walks each end where it lands. The same judgement closes a
+  read of the vault's absolute spelling whose remainder is closed by
+  spelling, such as a closed name that is a link to an open folder.
 - **Server upkeep is not a client route.** The conventions resolver behind
   `get_conventions` and the write results, the OKF detector reading the root
   `index.md`, and the git engine read and write as before; the conventions
