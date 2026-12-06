@@ -30,7 +30,7 @@ from markdown_vault_mcp.exceptions import (
 )
 from markdown_vault_mcp.okf_navigation import synthesize_navigation
 from markdown_vault_mcp.types import FolderNavigation, SubtreeToc
-from markdown_vault_mcp.utils import normalize_folder, reject_nul
+from markdown_vault_mcp.utils import check_note_path, normalize_folder, reject_nul
 from markdown_vault_mcp.utils.content_kind import is_note
 
 if TYPE_CHECKING:
@@ -302,12 +302,10 @@ class ReaderFacet:
             DocumentNotFoundError: If the existing reader finds no note.
             DocumentUnreadableError: If the existing reader cannot read it.
         """
-        path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
-        if not is_note(path):
-            raise InvalidRequestError(
-                f"path {path!r} is not a .md note. Call inspect_citations with "
-                "a .md path from search or list_documents."
-            )
+        path = self._paths.admit_read(
+            path, check=_check_citation_path, missing=DocumentNotFoundError.note
+        )
+        _check_citation_path(path)
         note = self.read(path)
         if note is None:
             raise DocumentNotFoundError.note(path)
@@ -354,7 +352,11 @@ class ReaderFacet:
                 or is a Git LFS pointer.
             ValueError: If git itself fails.
         """
-        path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
+        path = self._paths.admit_read(
+            path,
+            check=lambda p: self._git_query_mgr.check_revision_read(p, revision),
+            missing=DocumentNotFoundError.note,
+        )
         return self._git_query_mgr.read_at_revision(path, revision, section=section)
 
     def get_metadata(self, path: str) -> DocumentMeta | None:
@@ -623,7 +625,9 @@ class ReaderFacet:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
             EmbeddingsNotConfiguredError: If the vault has no embeddings.
         """
-        path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
+        path = self._paths.admit_read(
+            path, check=check_note_path, missing=DocumentNotFoundError.note
+        )
         self._require_built()
         return self._search_mgr.get_similar(
             path,
@@ -662,7 +666,9 @@ class ReaderFacet:
             IndexUnavailableError: If :meth:`IndexFacet.build_index` has not been called.
             DocumentNotFoundError: If no document exists at the given path.
         """
-        path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
+        path = self._paths.admit_read(
+            path, check=check_note_path, missing=DocumentNotFoundError.note
+        )
         self._require_built()
         return self._search_mgr.get_context(
             path, similar_limit=similar_limit, link_limit=link_limit
@@ -711,7 +717,8 @@ class ReaderFacet:
             since the path is already determined by the query arguments —
             callers know which file the commit touched without needing it
             echoed back. A closed path (#2602) is never listed in
-            ``paths_changed``, and a closed *path* argument has no history.
+            ``paths_changed``, and a closed *path* argument gets what a
+            missing one gets: its spelling refusals, else no history.
 
         Raises:
             InvalidRequestError: If *path* is provided but fails path validation
@@ -722,7 +729,10 @@ class ReaderFacet:
             try:
                 path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
             except DocumentNotFoundError:
-                return []  # a closed path (#2602) has no history to a client
+                # A closed path (#2602) has the history of a missing one.
+                return self._git_query_mgr.history_of_missing(
+                    canonical_vault_path(path), since=since, until=until
+                )
         entries = self._git_query_mgr.get_history(
             path, since=since, until=until, limit=limit
         )
@@ -797,8 +807,13 @@ class ReaderFacet:
         try:
             path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
         except DocumentNotFoundError:
-            # A closed path (#2602) gets a missing file's answer: no changes.
-            return [] if per_commit else ""
+            # A closed path (#2602) gets a missing file's answer.
+            return self._git_query_mgr.diff_of_missing(
+                canonical_vault_path(path),
+                since_sha=since_sha,
+                since_timestamp=since_timestamp,
+                per_commit=per_commit,
+            )
         return self._git_query_mgr.get_diff(
             path,
             since_sha=since_sha,
@@ -900,3 +915,12 @@ class ReaderFacet:
         """
         path = self._admit_attachment(path)
         return self._doc_mgr.read_attachment_bytes(path)
+
+
+def _check_citation_path(path: str) -> None:
+    """Refuse what ``inspect_citations`` refuses from *path*'s spelling alone."""
+    if not is_note(path):
+        raise InvalidRequestError(
+            f"path {path!r} is not a .md note. Call inspect_citations with "
+            "a .md path from search or list_documents."
+        )

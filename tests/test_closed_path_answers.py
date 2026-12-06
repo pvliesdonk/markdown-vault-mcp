@@ -90,6 +90,7 @@ def _routes(v: Vault) -> dict[str, Callable[[str], Any]]:
         "get_metadata": v.reader.get_metadata,
         "get_toc": v.reader.get_toc,
         "get_context": v.reader.get_context,
+        "get_similar": v.reader.get_similar,
         "inspect_citations": v.reader.inspect_citations,
         "get_history": v.reader.get_history,
         "get_diff": lambda p: v.reader.get_diff(p, since_sha=sha),
@@ -107,20 +108,6 @@ def _routes(v: Vault) -> dict[str, Callable[[str], Any]]:
 
 # Routes whose missing answer for a note is decided in git, not by the path.
 _GIT_DECIDED = {("read revision", "w.md")}
-# Routes that still refuse or answer a closed path before their own refusals
-# run; the next pull request of the #2684 stack moves them.
-_ADMITTED_EARLY = {
-    "read revision",
-    "get_context",
-    "inspect_citations",
-    "get_history",
-    "get_diff",
-    "get_diff per commit",
-    "get_backlinks",
-    "get_outlinks",
-    "connection source",
-    "connection target",
-}
 
 
 def _answer(call: Callable[[str], Any], path: str, closed_folder: str) -> str:
@@ -148,6 +135,7 @@ _ROUTE_NAMES = (
     "get_metadata",
     "get_toc",
     "get_context",
+    "get_similar",
     "inspect_citations",
     "get_history",
     "get_diff",
@@ -173,8 +161,6 @@ def test_a_closed_path_answers_as_a_missing_one(
 ) -> None:
     if (route, shape) in _GIT_DECIDED:
         pytest.skip("the missing answer comes from git (#2686)")
-    if route in _ADMITTED_EARLY and shape != "w.md":
-        pytest.xfail("refused before the route's own spelling refusals (#2684)")
     call = _routes(vault)[route]
     missing = _answer(call, f"{_MISSING}/{shape}", closed)
     assert _answer(call, f"{closed}/{shape}", closed) == missing
@@ -215,6 +201,10 @@ async def _tool_answer(client: Client, tool: str, args: dict[str, Any]) -> str:
         ("read", {"section": "W"}),
         ("read", {"include_content": False}),
         ("get_toc", {}),
+        ("get_context", {}),
+        ("inspect_citations", {}),
+        ("get_history", {}),
+        ("get_backlinks", {}),
     ],
 )
 @pytest.mark.parametrize(
@@ -315,3 +305,19 @@ def test_a_log_repair_preview_answers_a_closed_log_as_missing(vault: Vault) -> N
     with pytest.raises(DocumentNotFoundError) as exc:
         vault.writer.okf_preview_log_repair(".obsidian/log.md")
     assert str(exc.value).startswith("Document not found: '.obsidian/log.md'")
+
+
+async def test_a_bundle_scope_with_okf_off_answers_as_a_missing_one(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "off"
+    _seed(root)
+    v = Vault(source_dir=root, settings=VaultSettings(read_only=False))
+    config = ProjectConfig(source_dir=root, read_only=False, okf_mode="off")
+    off = VaultTransferSink(config, vault_provider=lambda: v)
+    try:
+        missing = await _link_answer(off, f"okf-bundle:{_MISSING}/sub")
+        got = await _link_answer(off, "okf-bundle:.git/sub")
+    finally:
+        v.close()
+    assert got == missing

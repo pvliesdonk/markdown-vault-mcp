@@ -320,6 +320,9 @@ class VaultTransferSink:
                 minted that can only fail when followed.
         """
         vault = self._vault()  # refuse to mint against a vault that is not there
+        if kind == "download" and _bundle_scope(ref) is not None:
+            # Before admission, so a closed scope is refused as a missing one.
+            self._refuse_bundle_export_off()
         ref = _admit_ref(vault, ref, kind)
         source_dir = self._config.source_dir
         exts = self._config.content.attachment_extensions
@@ -354,15 +357,11 @@ class VaultTransferSink:
                 )
         return ref
 
-    def _validate_bundle_scope(self, scope: str) -> None:
-        """Validate an OKF-bundle download scope at link-creation time.
-
-        Args:
-            scope: ``""`` for the whole vault, else a folder subtree.
+    def _refuse_bundle_export_off(self) -> None:
+        """Refuse an OKF-bundle download when OKF is disabled (``OKF_MODE=off``).
 
         Raises:
-            ToolError: At INFO, if OKF is disabled (``OKF_MODE=off``), the
-                scope escapes the vault, or names a folder that does not exist.
+            ToolError: At INFO, if OKF is disabled.
         """
         if self._config.content.okf_mode == "off":
             logger.info(
@@ -373,6 +372,17 @@ class VaultTransferSink:
                 "OKF bundle export is not enabled on this server. Download "
                 "individual notes instead."
             )
+
+    def _validate_bundle_scope(self, scope: str) -> None:
+        """Validate an admitted OKF-bundle download scope at link-creation time.
+
+        Args:
+            scope: ``""`` for the whole vault, else a folder subtree.
+
+        Raises:
+            ToolError: At INFO, if the scope escapes the vault or names a
+                folder that does not exist.
+        """
         if not scope:
             return
         folder = _inside(

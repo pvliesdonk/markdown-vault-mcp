@@ -23,6 +23,7 @@ from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.git import RevisionQuery, RevisionReader
 from markdown_vault_mcp.scanner import extract_section, list_section_headings
 from markdown_vault_mcp.utils import (
+    check_history_path,
     effective_attachment_extensions,
     is_note,
     resolve_inside,
@@ -334,20 +335,10 @@ class GitQueryManager:
         if self._git_strategy is None:
             return [] if per_commit else ""
 
-        if (since_sha is None) == (since_timestamp is None):
-            raise InvalidRequestError(
-                "Exactly one of 'since_sha' or 'since_timestamp' must be provided"
-            )
-        since_timestamp = _validate_date("since_timestamp", since_timestamp)
-
+        since_timestamp = self._check_diff_request(path, since_sha, since_timestamp)
         abs_path = validate_history_path(
             path, self._source_dir, self._attachment_extensions
         )
-
-        if since_sha is not None and not re.fullmatch(_SHA_RE, since_sha):
-            raise InvalidRequestError(
-                f"Invalid SHA {since_sha!r}: must be 4-64 lowercase hex digits"
-            )
 
         return self._git_strategy.get_file_diff(
             self._source_dir,
@@ -359,6 +350,111 @@ class GitQueryManager:
             # True for any non-.md path; get_file_diff only emits --stat if git also reports it binary — text attachments fall through to a full diff.
             summarize_binary=not is_note(path),
         )
+
+    def _check_diff_request(
+        self, path: str, since_sha: str | None, since_timestamp: str | None
+    ) -> str | None:
+        """Refuse what :meth:`get_diff` refuses before it asks git.
+
+        Returns:
+            *since_timestamp*, validated.
+
+        Raises:
+            InvalidRequestError: As :meth:`get_diff` documents, for the
+                arguments and *path*'s spelling.
+        """
+        if (since_sha is None) == (since_timestamp is None):
+            raise InvalidRequestError(
+                "Exactly one of 'since_sha' or 'since_timestamp' must be provided"
+            )
+        since_timestamp = _validate_date("since_timestamp", since_timestamp)
+        check_history_path(path, self._attachment_extensions)
+        if since_sha is not None and not re.fullmatch(_SHA_RE, since_sha):
+            raise InvalidRequestError(
+                f"Invalid SHA {since_sha!r}: must be 4-64 lowercase hex digits"
+            )
+        return since_timestamp
+
+    def history_of_missing(
+        self, path: str, since: str | None = None, until: str | None = None
+    ) -> list[HistoryEntry]:
+        """What :meth:`get_history` answers for *path* with nothing there.
+
+        Git is not asked: the refusals :meth:`get_history` gives a path that
+        is neither a folder nor a file are raised, and otherwise there is no
+        history (#2684).
+
+        Args:
+            path: Vault-relative path, in canonical spelling.
+            since: As :meth:`get_history` takes it.
+            until: As :meth:`get_history` takes it.
+
+        Returns:
+            An empty list.
+
+        Raises:
+            InvalidRequestError: If a date is unsupported, or *path* holds a
+                NUL byte or is neither ``.md`` nor an allowed attachment.
+        """
+        if self._git_strategy is not None:
+            _validate_date("since", since)
+            _validate_date("until", until)
+            check_history_path(path, self._attachment_extensions)
+        return []
+
+    def diff_of_missing(
+        self,
+        path: str,
+        since_sha: str | None = None,
+        since_timestamp: str | None = None,
+        per_commit: bool = False,
+    ) -> str | list[CommitDiff]:
+        """What :meth:`get_diff` answers for *path* with nothing there.
+
+        Git is not asked: the refusals :meth:`get_diff` gives before it asks
+        git are raised, and otherwise there is no change (#2684).
+
+        Args:
+            path: Vault-relative path, in canonical spelling.
+            since_sha: As :meth:`get_diff` takes it.
+            since_timestamp: As :meth:`get_diff` takes it.
+            per_commit: As :meth:`get_diff` takes it.
+
+        Returns:
+            ``[]`` when *per_commit*, else ``""``.
+
+        Raises:
+            InvalidRequestError: As :meth:`get_diff` raises it for the
+                arguments and *path*'s spelling.
+        """
+        if self._git_strategy is not None:
+            self._check_diff_request(path, since_sha, since_timestamp)
+        return [] if per_commit else ""
+
+    def check_revision_read(self, path: str, revision: str) -> None:
+        """Refuse what :meth:`read_at_revision` refuses before it asks git.
+
+        Args:
+            path: Vault-relative path of the note.
+            revision: The revision asked for.
+
+        Raises:
+            InvalidRequestError: If the vault is not git-backed, *path* is not
+                a ``.md`` note, or *revision* is not 4-64 lowercase hex digits.
+        """
+        self._revision_reader()
+        if not is_note(path):
+            raise InvalidRequestError(
+                f"Revision reads are for markdown notes; {path!r} is an "
+                "attachment, whose content at a revision is binary. Use "
+                "'get_history' and 'get_diff' to inspect its history."
+            )
+        if not re.fullmatch(_SHA_RE, revision):
+            raise InvalidRequestError(
+                f"Invalid revision {revision!r}: must be 4-64 lowercase hex "
+                "digits. Pass a SHA from 'get_history' or from a write "
+                "result's 'previous_revision'."
+            )
 
     def _revision_reader(self) -> RevisionReader:
         """Return the store's revision-read facet, or explain its absence.
@@ -415,19 +511,8 @@ class GitQueryManager:
                 valid UTF-8, or is a Git LFS pointer.
             ValueError: If git itself fails.
         """
+        self.check_revision_read(path, revision)
         reader = self._revision_reader()
-        if not is_note(path):
-            raise InvalidRequestError(
-                f"Revision reads are for markdown notes; {path!r} is an "
-                "attachment, whose content at a revision is binary. Use "
-                "'get_history' and 'get_diff' to inspect its history."
-            )
-        if not re.fullmatch(_SHA_RE, revision):
-            raise InvalidRequestError(
-                f"Invalid revision {revision!r}: must be 4-64 lowercase hex "
-                "digits. Pass a SHA from 'get_history' or from a write "
-                "result's 'previous_revision'."
-            )
         abs_path = validate_history_path(
             path, self._source_dir, self._attachment_extensions
         )

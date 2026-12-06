@@ -242,12 +242,23 @@ def test_whole_note_reads_return_nothing(vault: Vault, path: str) -> None:
     assert vault.reader.get_metadata(path) is None
 
 
-def test_history_and_diff_of_a_dot_path_are_empty(vault: Vault) -> None:
+def test_history_and_diff_of_a_dot_note_are_empty(vault: Vault) -> None:
     sha = _head(vault)
     assert vault.reader.get_history(".obsidian/workspace.md") == []
-    assert vault.reader.get_history(".obsidian") == []
     assert vault.reader.get_diff(".obsidian/workspace.md", since_sha=sha) == ""
-    assert vault.reader.get_diff(".obsidian", since_sha=sha, per_commit=True) == []
+
+
+def test_history_of_a_dot_folder_answers_as_a_missing_folder(vault: Vault) -> None:
+    sha = _head(vault)
+    for call in (
+        lambda p: vault.reader.get_history(p),
+        lambda p: vault.reader.get_diff(p, since_sha=sha, per_commit=True),
+    ):
+        with pytest.raises(InvalidRequestError) as gone:
+            call("nowhere")
+        with pytest.raises(InvalidRequestError) as exc:
+            call(".obsidian")
+        assert str(exc.value) == str(gone.value).replace("nowhere", ".obsidian")
 
 
 def test_vault_history_never_names_a_dot_path(vault: Vault) -> None:
