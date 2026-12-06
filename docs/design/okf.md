@@ -565,6 +565,12 @@ during migration it is a progress meter:
   index-independent: the vault passes the exclude predicate, and the
   inventory's retrieval state is read against it, not against the index's
   rows.
+- Completeness (#1442): `complete` is the content store's own flag for the
+  walk the audit read. When a folder could not be read, every count above
+  is partial, and the report says so rather than reporting a clean
+  partial bundle (storage north star: "unavailable, never empty"). A new
+  vault, an empty folder with an empty index, is complete; a missing vault
+  folder is not.
 - The audited notes are the content store's listing (#1442): what the
   server serves, without vault metadata. The conventions files, whatever
   their name (`_conventions.md` included), and the templates folder are

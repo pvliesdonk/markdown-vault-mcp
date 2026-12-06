@@ -204,6 +204,8 @@ A folder `index.md` with frontmatter is also how OKF marks the root of a bundle,
 
 The audit also counts, under `retrieval_policy.index_excluded`, the notes your exclude patterns keep out of search, with example paths. They are still part of the bundle and audited like every other note; the count only tells you which ones search, `list_documents` and the similarity tools will not return. It sits apart from conformance and never changes the conformance ratio, because another OKF consumer never sees your exclude patterns.
 
+If the server cannot read a folder of the vault, the report's `complete` is false: the notes in that folder are missing from every count, so a clean-looking report covers only part of the bundle. Fix the folder's permissions or storage and run the audit again.
+
 The evidence findings `malformed_sources` and `malformed_generated` count notes whose `attribution` reports a malformed entry or whose `generation` is `malformed`, using the same rules as the read annotation. Like the other evidence findings, they are withheld for a note counted under `evidence_unavailable`. They leave the conformant count unchanged, and affected notes remain readable and searchable. Reading and auditing preserve your files; they never repair these fields.
 
 ### 2. Declare

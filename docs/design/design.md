@@ -5344,8 +5344,12 @@ live under `stores/`.
   exclude settings. `audit_bundle` takes the predicate as
   `is_index_excluded` (the vault passes its effective exclude patterns) and
   reads the classifier's retrieval state against empty index facts, so the
-  audit stays index-independent. Both fields are appended with defaults,
-  so positional construction keeps working.
+  audit stays index-independent. `OkfAuditReport.complete` carries the
+  walk's completeness (review on #2639): `False` when the store could not
+  read every folder, so a partial audit no longer reads as a whole one;
+  `Vault._audit_listing` reports a new vault (an empty folder with an empty
+  index) complete, the stack's rule for #1791. All three fields are
+  appended with defaults, so positional construction keeps working.
 
 Why: #1497, #1504 and #1474 each need the same answers about opening,
 failing, owning and identifying a store, and #1508 showed the embedding

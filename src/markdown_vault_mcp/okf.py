@@ -1088,6 +1088,10 @@ class OkfAuditReport:
             changes no count.
         retrieval_policy: The audited notes the server's retrieval policy
             touches, kept apart from conformance (#1442).
+        complete: Whether the content store's walk read every folder. When
+            it did not, the notes in the folders it could not read are
+            missing from every count above: part of the bundle is
+            unavailable, never clean (#1442).
     """
 
     mode: str
@@ -1112,6 +1116,7 @@ class OkfAuditReport:
     log_frontmatter: OkfFinding = OkfFinding(count=0, examples=())
     nested_bundle_roots: OkfFinding = OkfFinding(count=0, examples=())
     retrieval_policy: OkfRetrievalPolicy = OkfRetrievalPolicy()
+    complete: bool = True
 
 
 class _FindingAccumulator:
@@ -1360,7 +1365,8 @@ def audit_bundle(
 
     Returns:
         The audit report. Empty or missing vault directories yield an
-        all-zero report rather than an error.
+        all-zero report rather than an error, marked incomplete: the store
+        read nothing (#1791).
 
     Raises:
         OSError: If the vault directory cannot be statted (#1625).
@@ -1376,9 +1382,11 @@ def audit_bundle(
     acc = _AuditCounters(example_cap)
     if not is_directory(source_dir):
         notes: list[ContentEntry] = []
+        complete = False
     else:
         listing = (content or FileContentEnumerator(source_dir).list_content)()
         notes = [entry for entry in listing.entries if entry.kind == "note"]
+        complete = listing.complete
     # The audit stays index-independent: exclusion is the setting's own
     # predicate, not what the index happens to hold.
     scope = InventoryScope(
@@ -1415,6 +1423,7 @@ def audit_bundle(
         retrieval_policy=OkfRetrievalPolicy(
             index_excluded=acc.index_excluded.finding()
         ),
+        complete=complete,
     )
 
 

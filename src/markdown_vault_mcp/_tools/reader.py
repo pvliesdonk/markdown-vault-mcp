@@ -1135,6 +1135,10 @@ def register(mcp: FastMCP) -> None:
             - retrieval_policy.index_excluded: audited notes the server's
               exclude settings keep out of search. They stay bundle members
               and are audited like any other note.
+
+            - complete (bool): false when the server could not read every
+              folder of the vault; the notes there are missing from every
+              count above, so the report covers only part of the bundle.
         """
         report = await asyncio.to_thread(vault.reader.okf_validate)
         return asdict(report)

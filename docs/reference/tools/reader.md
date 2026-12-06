@@ -810,6 +810,10 @@ Retrieval policy, kept apart from conformance:
   exclude settings keep out of search. They stay bundle members
   and are audited like any other note.
 
+- complete (bool): false when the server could not read every
+  folder of the vault; the notes there are missing from every
+  count above, so the report covers only part of the bundle.
+
 <!-- DOMAIN-EXAMPLE-okf_validate-START -->
 <!-- A worked example for this tool; kept across regeneration. -->
 <!-- DOMAIN-EXAMPLE-okf_validate-END -->

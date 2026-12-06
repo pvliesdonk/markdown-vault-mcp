@@ -25,6 +25,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    from markdown_vault_mcp.types import ContentListing
+
 _FILES = {
     "index.md": '---\nokf_version: "0.3"\ntitle: Bundle\n---\n# Bundle\n',
     "a.md": "---\ntype: Note\n---\n# A\n",
@@ -156,3 +158,35 @@ async def test_the_tool_reports_both_sections(
             "examples": ["drafts/c.md", "drafts/d.md", "drafts/e.md"],
         }
     }
+
+
+def test_an_audit_over_a_partial_walk_says_it_is_incomplete(
+    vault: Vault, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # "Unavailable, never empty": a folder the walk could not read is not a
+    # clean bill of health for what it holds.
+    assert vault.reader.okf_validate().complete is True
+    real_list = vault._content.list_content
+
+    def incomplete(**kwargs: object) -> ContentListing:
+        return dataclasses.replace(real_list(**kwargs), complete=False)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(vault._content, "list_content", incomplete)
+    report = vault.reader.okf_validate()
+    assert report.complete is False
+    assert report.conformant_notes > 0
+
+
+def test_a_new_empty_vault_is_audited_completely(tmp_path: Path) -> None:
+    root = tmp_path / "vault"
+    root.mkdir()
+    col = Vault(source_dir=root, settings=VaultSettings(read_only=False))
+    try:
+        col.index.build_index()
+        assert col.reader.okf_validate().complete is True
+    finally:
+        col.close()
+
+
+def test_a_missing_vault_folder_is_not_audited_completely(tmp_path: Path) -> None:
+    assert audit_bundle(tmp_path / "absent").complete is False
