@@ -1546,8 +1546,9 @@ class SearchManager:
     def list_indexed(self, *, folder: str | None = None) -> builtins.list[NoteInfo]:
         """List the notes the keyword index holds, in path order.
 
-        The index's population, for the server's own upkeep that is defined
-        over it; a client listing is :meth:`list`.
+        This is the index's population, which the server's own upkeep that is
+        defined over the index reads; a client listing goes through
+        :meth:`list` instead.
 
         Args:
             folder: A folder already folded through :func:`normalize_folder`,
