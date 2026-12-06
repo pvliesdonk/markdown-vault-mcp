@@ -561,10 +561,6 @@ List the notes and attachments served (under *folder*), and whether the walk rea
 
 Whether *path* names content the store would list, present or not.
 
-### `locate(path)`
-
-Where *path* really lies, vault-relative: *path* unless the store reaches it by another name; `None` outside the vault.
-
 ### `read_head(path, limit)`
 
 Read the start of a listed entry's text, `None` when unreadable.
