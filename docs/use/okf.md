@@ -174,6 +174,12 @@ is not the file's raw-byte etag or a portable file identity, and cannot be used
 as `if_match`. No index refresh, traversal, metadata write or permission change
 is part of this call. See the [tool reference](../reference/tools/reader.md#inspect_citations).
 
+## Browsing a folder's navigation
+
+In OKF, the `index.md` in each folder is the way into a bundle, and an assistant can follow the same path with the `okf_navigation` tool. Give it a folder, or nothing for the top level. Where the folder has an `index.md`, the tool returns that file exactly as you wrote it, with your grouping, ordering and descriptions. Where it has none, the server builds a listing of the folder's notes and subfolders the way `okf_generate_index` would, and returns it marked as synthesized. Each entry gives its path, so the assistant can open a note with `read` or pass a subfolder back to `okf_navigation` to go one level down.
+
+A synthesized listing is never written to your vault, so browsing leaves the vault as it was, on a read-only server too. The listing names every note the server serves in that folder, including notes your exclude patterns keep out of search, and leaves out `index.md`, `log.md`, attachments, files and folders whose names start with `.`, and the templates folder. If the server cannot read part of the folder, the tool reports that the request should be retried later rather than returning a short listing. An `index.md` that exists but cannot be read is reported as unreadable, never replaced by a listing. The tool disappears with the other OKF tools when `MARKDOWN_VAULT_MCP_OKF_MODE` is `off`. See the [tool reference](../reference/tools/reader.md#okf_navigation).
+
 ## Reading the specification
 
 The server serves the text of the one OKF version it follows, 0.3, as the `okf-spec` skill, so an assistant that reaches your vault only through this server can read the format it is asked to write. The specification doesn't have to live in your vault as a note. A client that supports skills over MCP, such as Claude or Claude Code, lists the skill by name and description and loads it when the assistant needs it; to other clients its files are ordinary resources, such as `skill://okf-spec/SPEC.md`. The skill disappears with the OKF tools when `MARKDOWN_VAULT_MCP_OKF_MODE` is `off`.

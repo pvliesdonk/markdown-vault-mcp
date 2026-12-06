@@ -24,7 +24,7 @@ going and `design.md` says what is built today.
   specification says.
 - **Governs these modules** in `src/markdown_vault_mcp/`: `okf.py`,
   `_okf_write.py`, `_okf_convention.py`, `_okf_log_repair.py`, `okf_bundle.py`,
-  `managers/okf_migrate.py`, `citations.py`, `managers/citations.py`,
+  `managers/okf_migrate.py`, `okf_navigation.py`, `citations.py`, `managers/citations.py`,
   `_frontmatter_splice.py`, `_trivial_edit.py` and `_yaml12.py`.
 - **Governs OKF behaviour anywhere else:**
   - code that branches on OKF detection or the OKF settings (`OkfDetector`,

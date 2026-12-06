@@ -1,8 +1,8 @@
 """Reader facet: the read-only query surface (#604).
 
 A thin view exposing search, document reads, listing, table-of-contents,
-similarity, recent, context, stats, attachment reads, and git history, diff
-and revision reads.
+similarity, recent, context, stats, folder navigation, attachment reads, and
+git history, diff and revision reads.
 Queries delegate to :class:`SearchManager`, :class:`DocumentManager` or
 :class:`GitQueryManager`; citation inspection analyzes one returned note-text
 snapshot with the pure citation reader. OKF stats also include the vault's
@@ -26,8 +26,10 @@ from markdown_vault_mcp.exceptions import (
     DocumentNotFoundError,
     DocumentUnreadableError,
     InvalidRequestError,
+    VaultUnavailableError,
 )
-from markdown_vault_mcp.types import SubtreeToc
+from markdown_vault_mcp.okf_navigation import synthesize_navigation
+from markdown_vault_mcp.types import FolderNavigation, SubtreeToc
 from markdown_vault_mcp.utils import normalize_folder
 from markdown_vault_mcp.utils.content_kind import is_note
 
@@ -441,6 +443,55 @@ class ReaderFacet:
             except DocumentNotFoundError:
                 return ()
         return self._search_mgr.list_served_content(folder=normalize_folder(folder))
+
+    def okf_navigation(self, folder: str = "") -> FolderNavigation:
+        """Return a folder's navigation: its ``index.md`` as written, or a listing.
+
+        An existing ``index.md`` is served as authored, frontmatter included.
+        Where the folder has none, a listing is synthesized from the notes the
+        content store serves under it, as a generated ``index.md`` lists them
+        (:func:`~markdown_vault_mcp.okf_navigation.synthesize_navigation`),
+        and nothing is written (#1442).
+
+        Args:
+            folder: A vault-relative folder; ``""`` for the vault root.
+
+        Returns:
+            The :class:`~markdown_vault_mcp.types.FolderNavigation`.
+
+        Raises:
+            InvalidRequestError: If *folder* has a ``..`` segment.
+            DocumentNotFoundError: If no served note lies under *folder*, or
+                it is closed to clients, and it has no ``index.md``.
+            NoteTooLargeError: If the folder's ``index.md`` is over the
+                whole-note read limit, which :meth:`read` refuses too; read
+                it by section. It is never replaced by a synthesized listing.
+            DocumentUnreadableError: If the folder's ``index.md`` exists but
+                cannot be read or its frontmatter does not parse; it is never
+                replaced by a synthesized listing.
+            VaultUnavailableError: If a listing is needed and the store could
+                not read all of the folder.
+        """
+        if folder:
+            try:
+                folder = self._paths.admit_read(folder)
+            except DocumentNotFoundError:
+                raise DocumentNotFoundError.folder(folder) from None
+        folder = normalize_folder(folder) or ""
+        authored = self.read(f"{folder}/index.md" if folder else "index.md")
+        if authored is not None:
+            return FolderNavigation(folder, "authored", authored.content)
+        notes = self._search_mgr.list_served_notes(folder=folder)
+        if notes is None:
+            where = f"folder {folder!r}" if folder else "the vault root"
+            raise VaultUnavailableError(
+                f"Part of {where} could not be read, so no listing of it can be "
+                "built. The request was fine; retry later, and tell the user if "
+                "it keeps failing."
+            )
+        if folder and not notes:
+            raise DocumentNotFoundError.folder(folder)
+        return synthesize_navigation(folder, notes)
 
     def list_folders(self) -> list[str]:
         """Return all distinct folder values across the indexed vault.

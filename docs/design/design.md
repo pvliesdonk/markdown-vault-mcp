@@ -5292,6 +5292,44 @@ live under `stores/`.
     lost and leaving it out would be a silent omission. A member deleted
     since the walk is absent and is skipped. An empty vault with an empty
     index exports an empty archive, as `list_served_notes` decides.
+- **Folder navigation (#1442)**: the `okf_navigation` tool (tagged `okf`,
+  read-only) and `ReaderFacet.okf_navigation(folder)` return a
+  `FolderNavigation`. The OKF north star: "For navigation, the default should
+  be to serve an existing index as authored, and synthesize useful navigation
+  when necessary." So:
+  - A folder with an `index.md` gets it as written (`source="authored"`,
+    the whole file, frontmatter included, no `entries`), read through
+    `ReaderFacet.read`, so `read`'s refusals apply: an `index.md` that
+    exists but cannot be read or whose frontmatter does not parse raises
+    `DocumentUnreadableError`, and one over `MAX_NOTE_READ_BYTES` raises
+    `NoteTooLargeError`, whose text points at section reads. Neither is
+    ever replaced by a listing.
+  - A folder without one gets a listing synthesized from
+    `SearchManager.list_served_notes` (`source="synthesized"`), by
+    `okf_navigation.synthesize_navigation`. It names what a generated
+    listing names, through the one rule both share,
+    `okf_navigation.listing_entries` (moved there from
+    `OkfMigrationManager`): the folder's non-reserved member notes, then a
+    pointer per subfolder holding a member note. A subfolder links to its
+    `index.md` where the walk listed one and to the folder otherwise.
+    `entries` carries the same items structured (`path`, `kind`, `title`,
+    `description`), so a folder entry's `path` is the next call's
+    `folder`. Nothing is written, so the writer's refusals (submodules,
+    case collisions, designation) play no part. The population is the
+    generated listing's, but this read does not drain queued writes as
+    `generate_index` does: an indexed note's title and description come
+    from its index row, which can trail a write still in the queue.
+  - A folder holding no served note and no `index.md`, or closed to
+    clients, raises `DocumentNotFoundError.folder` (an INFO tool outcome
+    naming `list_folders`); a `..` segment raises `InvalidRequestError`.
+    An incomplete walk raises `VaultUnavailableError` (a WARNING tool
+    outcome), as the generated listings refuse it. An empty vault's root
+    gets an empty synthesized listing.
+  - The tool is a new read-only tool rather than an extension of `read`
+    (a missing `index.md` stays not found, keeping the read-then-edit
+    round trip) or of `get_toc` (a heading outline of a subtree's notes,
+    not a folder's navigation). Like the other read-side OKF tools it does
+    not depend on detection, only on `OKF_MODE` not being `off`.
 
 Why: #1497, #1504 and #1474 each need the same answers about opening,
 failing, owning and identifying a store, and #1508 showed the embedding

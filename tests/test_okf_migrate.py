@@ -17,7 +17,7 @@ from markdown_vault_mcp.exceptions import (
     ReadOnlyError,
     VaultUnavailableError,
 )
-from markdown_vault_mcp.managers.okf_migrate import OkfMigrationManager
+from markdown_vault_mcp.okf_navigation import listing_entries
 from markdown_vault_mcp.types import ListedNote
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
@@ -582,10 +582,10 @@ class TestGenerateIndexFromTheInventory:
             )
             for path in (".wip.md", "a.md", ".hidden/b.md", "c/.d.md", "c/e.md")
         ]
-        entries, subfolders = OkfMigrationManager._entries("", notes)
+        entries, subfolders = listing_entries("", notes)
         assert [link for _, link, _ in entries] == ["/a.md"]
         assert subfolders == {"c"}
-        inner, _ = OkfMigrationManager._entries("c/", notes[3:])
+        inner, _ = listing_entries("c/", notes[3:])
         assert [link for _, link, _ in inner] == ["/c/e.md"]
 
     def test_walks_the_store_once_per_call(

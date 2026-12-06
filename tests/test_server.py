@@ -804,6 +804,7 @@ class TestToolManifest:
             "move_folder",
             "okf_convert_links",
             "okf_generate_index",
+            "okf_navigation",
             "okf_seed_log",
             "okf_validate",
             "okf_verify",
@@ -845,6 +846,7 @@ class TestToolAnnotations:
             "get_similar",
             "get_recent",
             "get_toc",
+            "okf_navigation",
         ):
             ann = by_name[name].annotations
             assert ann is not None, f"{name} missing annotations"
