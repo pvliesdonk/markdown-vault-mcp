@@ -19,8 +19,10 @@ from markdown_vault_mcp.inventory import (
     IndexFacts,
     InventoryEntry,
     InventoryScope,
+    NoteFrontmatter,
     classify_entry,
     classify_listing,
+    read_frontmatter,
 )
 from markdown_vault_mcp.source_probe import FileContentEnumerator
 from markdown_vault_mcp.types import ContentEntry
@@ -270,3 +272,26 @@ def test_membership_and_nesting_are_relative_to_the_bundle_root() -> None:
     assert judged("other.md") == (False, ())
     assert judged("ref/index.md") == (True, ())
     assert judged("ref/sub/index.md") == (True, ("nested_bundle_root",))
+
+
+@pytest.mark.parametrize(
+    ("head", "expected"),
+    [
+        (
+            "---\ntitle: T\n---\n# Body\n",
+            NoteFrontmatter("ok", True, {"title": "T"}, "# Body"),
+        ),
+        ("# No block\n", NoteFrontmatter("ok", False, {}, "# No block\n")),
+        ("---\ntitle: [x\n---\n", NoteFrontmatter("malformed", True, {})),
+        ("---\n- a\n---\n", NoteFrontmatter("malformed", True, {})),
+        (None, NoteFrontmatter("unreadable", False, {})),
+        (
+            "---\n" + "k: v\n" * HEAD_READ_CHARS,
+            NoteFrontmatter("unreadable", False, {}),
+        ),
+    ],
+)
+def test_one_read_gives_the_state_keys_and_body(
+    head: str | None, expected: NoteFrontmatter
+) -> None:
+    assert read_frontmatter(head) == expected

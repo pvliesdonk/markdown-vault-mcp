@@ -166,12 +166,22 @@ class Inventory:
 
 
 @dataclass(frozen=True)
-class _Frontmatter:
-    """What a bounded read says about a note's frontmatter."""
+class NoteFrontmatter:
+    """What a bounded read of a note's text says about its frontmatter.
+
+    Attributes:
+        state: ``ok`` (no block, or a block that parses as a mapping),
+            ``malformed`` or ``unreadable``.
+        has_block: Whether the text opens a frontmatter block.
+        metadata: The parsed keys; empty unless *state* is ``ok``.
+        body: The text after the block (the whole text when there is
+            none), within the bound; empty unless *state* is ``ok``.
+    """
 
     state: FrontmatterState
     has_block: bool
     metadata: Mapping[str, Any]
+    body: str = ""
 
 
 def classify_listing(
@@ -226,7 +236,7 @@ def classify_entry(
         return InventoryEntry(
             entry.path, entry.kind, entry.size, "attachment", member, None, None
         )
-    frontmatter = _read_frontmatter(head)
+    frontmatter = read_frontmatter(head)
     nested = (
         member
         and frontmatter.has_block
@@ -260,32 +270,42 @@ def _root_index(bundle_root: str | None) -> str:
     return f"{bundle_root}/index.md" if bundle_root else "index.md"
 
 
-def _read_frontmatter(head: str | None) -> _Frontmatter:
+def read_frontmatter(head: str | None) -> NoteFrontmatter:
     """Read a note's frontmatter from the start of its text, as the audit does.
 
     A block opens on the first line only and an unclosed one is no block
     (``scanner.strip_frontmatter_block``). A block still open where the
     bounded read stopped cannot be told from an unclosed one, so it is
-    unreadable, as is a note the store could not read.
+    unreadable, as is a note the store could not read. The text is parsed
+    once; a caller that needs the keys or the body reads them here.
+
+    Args:
+        head: The start of the note's text as the store's bounded read
+            returned it, one character past :data:`HEAD_READ_CHARS` so a
+            block that outgrows the bound is seen; ``None`` when unreadable.
+
+    Returns:
+        The frontmatter's state, keys and the body after it.
     """
     if head is None:
-        return _Frontmatter("unreadable", False, {})
+        return NoteFrontmatter("unreadable", False, {})
     truncated = len(head) > HEAD_READ_CHARS
     text = head[:HEAD_READ_CHARS]
     has_block = strip_frontmatter_block(text) != text
     if not has_block:
-        still_open = truncated and frontmatter_handler(text) is not None
-        return _Frontmatter("unreadable" if still_open else "ok", False, {})
+        if truncated and frontmatter_handler(text) is not None:
+            return NoteFrontmatter("unreadable", False, {})
+        return NoteFrontmatter("ok", False, {}, text)
     try:
-        metadata = dict(parse_frontmatter(text).metadata)
+        post = parse_frontmatter(text)
     except yaml.YAMLError:
-        return _Frontmatter("malformed", True, {})
+        return NoteFrontmatter("malformed", True, {})
     if not _block_is_mapping(text):
-        return _Frontmatter("malformed", True, {})
-    return _Frontmatter("ok", True, metadata)
+        return NoteFrontmatter("malformed", True, {})
+    return NoteFrontmatter("ok", True, dict(post.metadata), post.content)
 
 
-def _role(path: str, frontmatter: _Frontmatter) -> Role | None:
+def _role(path: str, frontmatter: NoteFrontmatter) -> Role | None:
     """The note's role (§3.1, §3.2), or ``None`` when its text was unreadable."""
     if is_okf_reserved_file(path):
         return "navigation" if PurePosixPath(path).name == "index.md" else "history"

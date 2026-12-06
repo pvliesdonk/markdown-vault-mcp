@@ -5122,7 +5122,10 @@ live under `stores/`.
   `not_indexed_yet`). The frontmatter comes from the store's bounded read
   (`FileContentEnumerator.read_head`, 64 Ki characters, as the conventions
   resolver reads): a block that closes within it is read whole whatever
-  the note's length, and one still open there is `unreadable`. A folder
+  the note's length, and one still open there is `unreadable`.
+  `inventory.read_frontmatter` is that read, public so a consumer that
+  needs a note's keys or body parses the head once, as the classifier
+  does. A folder
   `index.md` carrying frontmatter inside the bundle is reported as
   `nested_bundle_root`, a bundle root inside a bundle (OKF north star:
   "reported as a structural problem and never resolved one way
