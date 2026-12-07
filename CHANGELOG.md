@@ -22,6 +22,56 @@ Narrative, rationale, and upgrade guidance live in
 
 <!-- version list -->
 
+## 8.0.0-rc.1 (2026-12-07)
+
+### Breaking Changes
+
+- audit retrieval-excluded files (#2555)
+- keep OKF on whatever the declaration says once granted or declared (#2614)
+- make OKF_WRITE grant stamping only (#2624)
+- maintain only designated generated indexes (#2627)
+- refuse writes that leave a note without its required fields (#2633)
+- keep clients out of the paths the server does not serve (#2618)
+- enumerate served content through the content store (#2639)
+- list documents from the inventory (#2645)
+- build generated listings from the inventory (#2649)
+- look up citations over the inventory (#2650)
+- export bundle membership from the inventory (#2656)
+
+### Features
+
+- filter searchable notes by missing type (#2199)
+- rename EXCLUDE to INDEX_EXCLUDE (#2610)
+- report each capability's configured and effective state with its reason (#2631)
+- let the operator decide what the server serves (#2634)
+- classify inventory entries by role, membership and state (#2640)
+- serve authored or synthesized folder navigation (#2657)
+- report nested bundle roots and index-excluded files in the audit (#2658)
+
+### Bug Fixes
+
+- keep incremental skipped-file status current (#2083)
+- refuse ..-segment paths and give each note one canonical path (#2611)
+- drop index rows stored under a non-canonical path on reindex (#2612)
+- retry a note whose read failed transiently during a full build (#2620)
+- never hold up indexing on skip-status bookkeeping, and report when it is stale (#2621)
+- refuse client writes to designated generated indexes while the server maintains them (#2630)
+- list templates whatever the index excludes (#2632)
+- let the index work on what the server serves (#2623)
+- watch only what the server serves (#2625)
+- audit only what the server serves (#2635)
+- keep a completed scan when the tracker state cannot be saved (#2629)
+- report missing required fields instead of refusing the write (#2655)
+- describe the templates folder as vault metadata (#2646)
+- answer a closed file read as a missing one of the same spelling (#2688)
+- refuse a closed path's spelling as each read route does (#2691)
+- answer a closed path's git-decided reads as for a path never recorded (#2693)
+- answer a closed path without looking it up where the route finds nothing (#2695)
+- judge a leading-slash read path where its route resolves it (#2699)
+- refuse a write spelled as the vault's absolute path to a closed path (#2701)
+- name a closed revision read spelled as the vault's absolute path as a missing one (#2702)
+- fold a folder spelled as the vault's absolute path to the folder below it (#2704)
+
 ## 8.0.0-rc.0 (2026-12-06)
 
 ### Breaking Changes
