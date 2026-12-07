@@ -426,9 +426,10 @@ class TestSegmentWalkEdges:
 
     def test_names_are_unknown_when_the_walk_cannot_run(self, tmp_path: Path) -> None:
         """No segments, so both readers keep the answer they already had."""
+        from markdown_vault_mcp.git._cli_engine import GitCliEngine
         from markdown_vault_mcp.git.query import _name_segments
 
-        assert _name_segments(tmp_path / "no-such-repo", "a.md", None) == []
+        assert _name_segments(GitCliEngine(tmp_path / "no-such-repo"), "a.md") == []
 
     def test_a_failed_segment_walk_contributes_nothing(self, tmp_path: Path) -> None:
         """One unreadable segment is skipped, not raised through."""
@@ -470,14 +471,16 @@ class TestSegmentWalkEdges:
         self, tmp_path: Path
     ) -> None:
         """No parents means no branch to walk, and no name recovered from one."""
+        from markdown_vault_mcp.git._cli_engine import GitCliEngine
         from markdown_vault_mcp.git.query import _parents
 
-        assert _parents(tmp_path / "no-such-repo", "deadbeef", None) == []
+        assert _parents(GitCliEngine(tmp_path / "no-such-repo"), "deadbeef") == []
 
     def test_a_segment_reaching_back_to_a_first_commit_has_no_lower_bound(
         self, tmp_path: Path
     ) -> None:
         """A parent-less commit leaves nothing older to exclude."""
+        from markdown_vault_mcp.git._cli_engine import GitCliEngine
         from markdown_vault_mcp.git.query import _first_parent
 
         repo = tmp_path / "vault"
@@ -487,8 +490,8 @@ class TestSegmentWalkEdges:
         (repo / "a.md").write_text(_SIDE)
         second = _commit(repo, "c2 edit a.md", _DAY2)
 
-        assert _first_parent(repo, root, None) is None
-        assert _first_parent(repo, second, None) == root
+        assert _first_parent(GitCliEngine(repo), root) is None
+        assert _first_parent(GitCliEngine(repo), second) == root
 
 
 class TestTheFollowWalkThatCrossesTheMergeItself:
@@ -502,35 +505,39 @@ class TestTheFollowWalkThatCrossesTheMergeItself:
 
     def test_the_one_other_name_git_reports_is_adopted(self) -> None:
         """A block naming only the earlier path moves the walk onto it."""
+        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
         from markdown_vault_mcp.git.query import _followed_name
 
-        assert _followed_name(["M", "old.md"], "renamed.md") == "old.md"
+        assert _followed_name(parse(["M", "old.md"]), "renamed.md") == "old.md"
         # The rename's destination is the name git follows at that commit.
-        assert _followed_name(["R096", "a.md", "old.md"], "renamed.md") == "old.md"
+        records = parse(["R096", "a.md", "old.md"])
+        assert _followed_name(records, "renamed.md") == "old.md"
 
     def test_a_block_naming_the_tracked_path_keeps_it(self) -> None:
         """Git's records already say where the note is; nothing to adopt."""
+        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
         from markdown_vault_mcp.git.query import _followed_name
 
-        assert _followed_name(["R096", "old.md", "renamed.md"], "renamed.md") == (
-            "renamed.md"
-        )
+        records = parse(["R096", "old.md", "renamed.md"])
+        assert _followed_name(records, "renamed.md") == "renamed.md"
 
     def test_an_ambiguous_or_empty_block_keeps_the_tracked_path(self) -> None:
         """No records, or records for two other paths, name no single note."""
+        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
         from markdown_vault_mcp.git.query import _followed_name
 
-        assert _followed_name([], "renamed.md") == "renamed.md"
-        assert _followed_name(["M", "a.md", "M", "b.md"], "renamed.md") == (
-            "renamed.md"
-        )
+        assert _followed_name(parse([]), "renamed.md") == "renamed.md"
+        records = parse(["M", "a.md", "M", "b.md"])
+        assert _followed_name(records, "renamed.md") == "renamed.md"
 
     def test_the_creation_under_the_earlier_name_is_the_boundary(self) -> None:
         """Adopting the reported name lets the walk stop at the note's birth."""
+        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
         from markdown_vault_mcp.git.query import _followed_name, _track_records
 
         tracked = "renamed.md"
-        for block, birth in ((["M", "old.md"], False), (["A", "old.md"], True)):
+        for tokens, birth in ((["M", "old.md"], False), (["A", "old.md"], True)):
+            block = parse(tokens)
             tracked = _followed_name(block, tracked)
             tracked, reached_birth = _track_records(block, tracked)
             assert reached_birth is birth

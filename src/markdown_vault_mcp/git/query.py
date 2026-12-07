@@ -33,7 +33,7 @@ from markdown_vault_mcp.git._cli_engine import (
     _RENAME_LIMIT,
     _RENAME_THRESHOLD,
     GitCliEngine,
-    _first_parent_records_args,
+    _split_z_block,
 )
 from markdown_vault_mcp.git._run import (
     cleanup_git_env,
@@ -45,7 +45,7 @@ from markdown_vault_mcp.types import CommitDiff, HistoryEntry, RevisionContent
 from markdown_vault_mcp.utils.fs import path_exists
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable
 
     from markdown_vault_mcp.git._engine import Change, ReadingPort
     from markdown_vault_mcp.git.types import RevisionQuery
@@ -67,45 +67,6 @@ _DIFF_MAX_BYTES = 50 * 1024  # 50 KB
 # handed to the caller as text), so the config override is the right tool
 # here where ``-z`` is the right tool there.
 _READABLE_PATHS = ("-c", "core.quotePath=false")
-
-
-def _split_z_block(block: str, field_count: int) -> tuple[list[str], list[str]] | None:
-    """Split one ``git log -z`` commit block into header fields and paths.
-
-    ``-z`` terminates the ``--format`` output with NUL instead of a newline,
-    then — when a file list follows — emits a single ``\\n`` before the first
-    path and terminates every path with NUL.  So a block reads
-    ``field1\\0...fieldN\\0`` optionally followed by ``\\npath1\\0path2\\0``.
-    Paths arrive as git recorded them rather than octal-escaped: ``-z``
-    suppresses the double-quoted rendering ``core.quotePath`` produces for
-    non-ASCII names, and unlike ``-c core.quotePath=false`` it also covers the
-    names git quotes unconditionally (a double quote, tab, or newline in the
-    path). Path streams are captured without universal-newline translation,
-    so CR and CRLF in names survive too (#1290).
-
-    Exactly one trailing empty token is dropped — the one git's final NUL
-    creates — rather than every trailing empty, because a commit with an empty
-    subject contributes a legitimately empty field.  Likewise exactly one
-    leading newline is removed from the first path token, since a filename may
-    legally begin with one.
-
-    Args:
-        block: One commit block, sentinel already stripped.
-        field_count: Number of ``--format`` fields the block's header carries.
-
-    Returns:
-        ``(header_fields, paths)``, or ``None`` when the block is empty or
-        carries fewer than *field_count* header fields.
-    """
-    tokens = block.split("\0")
-    if tokens and not tokens[-1]:
-        tokens.pop()
-    if len(tokens) < field_count:
-        return None
-    paths = tokens[field_count:]
-    if paths and paths[0].startswith("\n"):
-        paths[0] = paths[0][1:]
-    return tokens[:field_count], paths
 
 
 def _truncate_diff(diff: str) -> str:
@@ -257,28 +218,8 @@ class _Lineage(NamedTuple):
     birth_found: bool
 
 
-def _block_records(path_tokens: list[str]) -> Iterator[tuple[str, list[str]]]:
-    """Yield ``(status, paths)`` from one commit block's ``--name-status`` tokens.
-
-    A record is a status token followed by one path, or two for ``R``/``C``.
-    An empty padding token is skipped; a truncated record ends the scan.
-    """
-    i = 0
-    while i < len(path_tokens):
-        status = path_tokens[i]
-        if not status:
-            i += 1
-            continue
-        wanted = 2 if status[0] in ("R", "C") else 1
-        paths = path_tokens[i + 1 : i + 1 + wanted]
-        if len(paths) < wanted:
-            return
-        yield status, paths
-        i += 1 + wanted
-
-
-def _track_records(path_tokens: list[str], tracked: str) -> tuple[str, bool]:
-    """Advance one commit's ``--name-status`` records in a newest-first walk.
+def _track_records(changes: Iterable[Change], tracked: str) -> tuple[str, bool]:
+    """Advance one revision's change records in a newest-first walk.
 
     *tracked* is the path the note carries at the commit being examined.
     Records that do not name it are ignored: a windowed or range-bounded walk
@@ -293,7 +234,7 @@ def _track_records(path_tokens: list[str], tracked: str) -> tuple[str, bool]:
         the tracked path is the note's birth; ``D`` / ``M`` / ``T`` leave the
         identity intact.
     """
-    for status, paths in _block_records(path_tokens):
+    for status, paths in changes:
         if paths[-1] == tracked:
             if status[0] == "R":
                 return paths[0], False
@@ -302,7 +243,7 @@ def _track_records(path_tokens: list[str], tracked: str) -> tuple[str, bool]:
     return tracked, False
 
 
-def _followed_name(path_tokens: list[str], tracked: str) -> str:
+def _followed_name(changes: Iterable[Change], tracked: str) -> str:
     """Return the name a ``--follow`` walk is following at one commit (#1779).
 
     From git 2.56, ``--follow`` crosses a rename made while resolving a merge
@@ -318,19 +259,18 @@ def _followed_name(path_tokens: list[str], tracked: str) -> str:
         The path the block's records name when they name exactly one path and
         it is not *tracked*; *tracked* otherwise.
     """
-    named = {paths[-1] for _status, paths in _block_records(path_tokens)}
+    named = {paths[-1] for _status, paths in changes}
     if tracked in named or len(named) != 1:
         return tracked
     return named.pop()
 
 
 def _lineage(
-    git_root: Path,
+    engine: ReadingPort,
     path: Path,
     cur_rel: str,
-    env: dict[str, str] | None,
     *,
-    rev_range: str | None = None,
+    since: str | None = None,
 ) -> _Lineage:
     """Return the commits that belong to the note now at *cur_rel* (#1285).
 
@@ -348,47 +288,35 @@ def _lineage(
     creation would leave no birth record to stop at.
 
     Args:
-        git_root: Pre-resolved git repository root.
-        path: Absolute path of the note, used as the pathspec so the walk
-            matches exactly what the caller's own query matched.
-        cur_rel: That path repo-relative and posix — the form git's records
-            use, and where the walk starts tracking.
-        env: Git environment from :func:`git_env`.
-        rev_range: Restrict the walk to a range (``"<ref>..HEAD"``).  ``None``
-            walks back from ``HEAD`` without a bound, which is what a caller
-            filtering a date-windowed query needs.
+        engine: The engine holding the note's history.
+        path: Absolute path of the note.  The walk is asked for this path
+            rather than for *cur_rel*, so that it matches exactly what the
+            caller's own query matched: the one place the policy hands the
+            port a path that is not history-relative.
+        cur_rel: That path repo-relative and posix — the form the engine's
+            records use, and where the walk starts tracking.
+        since: Restrict the walk to the revisions after this one.  ``None``
+            walks back from the current state without a bound, which is what
+            a caller filtering a date-windowed query needs.
 
     Returns:
-        A :class:`_Lineage`.  A failed git invocation yields
+        A :class:`_Lineage`.  A failed engine yields
         ``_Lineage(None, False)`` — unknown, not empty — so a caller falls
         back to its previous behaviour instead of discarding every commit.
     """
-    cmd = [
-        "-c",
-        _RENAME_LIMIT,
-        "log",
-        "-z",
-        "--follow",
-        "--name-status",
-        _RENAME_THRESHOLD,
-        f"--format={_HISTORY_SENTINEL}%H",
-    ]
-    if rev_range is not None:
-        cmd.append(rev_range)
-    cmd += ["--", literal_pathspec(str(path))]
-    result = run_git_capturing(git_root, *cmd, env=env, preserve_newlines=True)
-    if result.returncode != 0:
+    try:
+        revisions = engine.revisions_changing(str(path), since=since)
+    except UnicodeDecodeError:
+        # Output that cannot be decoded is a fault, not an unknown lineage.
+        raise
+    except ValueError:
         return _Lineage(None, False)
     shas: set[str] = set()
     tracked = cur_rel
-    for block in result.stdout.split(_HISTORY_SENTINEL):
-        split = _split_z_block(block, 1)
-        if split is None:
-            continue
-        (sha,), path_tokens = split
+    for sha, changes in revisions:
         shas.add(sha)
-        tracked = _followed_name(path_tokens, tracked)
-        tracked, reached_birth = _track_records(path_tokens, tracked)
+        tracked = _followed_name(changes, tracked)
+        tracked, reached_birth = _track_records(changes, tracked)
         if reached_birth:
             return _Lineage(shas, True)
     return _Lineage(shas, False)
@@ -440,32 +368,26 @@ class _Frontier(NamedTuple):
 _MAX_NAME_WALKS = 16
 
 
-def _parents(git_root: Path, sha: str, env: dict[str, str] | None) -> list[str]:
-    """Return *sha*'s parents, first parent first; empty for a root commit."""
-    result = subprocess.run(
-        ["git", "-C", str(git_root), "rev-list", "--parents", "-n1", sha],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-    if result.returncode != 0:
+def _parents(engine: ReadingPort, sha: str) -> list[str]:
+    """Return *sha*'s parents, first parent first.
+
+    Empty for a root commit, and for a failed engine: no parents means no
+    branch to walk and no lower bound, never a name that is not the note's.
+    """
+    try:
+        return list(engine.parents(sha))
+    except ValueError:
         return []
-    return result.stdout.split()[1:]
 
 
-def _first_parent(git_root: Path, sha: str, env: dict[str, str] | None) -> str | None:
+def _first_parent(engine: ReadingPort, sha: str) -> str | None:
     """Return *sha*'s first parent, or ``None`` for a parent-less commit."""
-    parents = _parents(git_root, sha, env)
+    parents = _parents(engine, sha)
     return parents[0] if parents else None
 
 
 def _branch_frontiers(
-    git_root: Path,
-    sha: str,
-    name: str,
-    older: str,
-    env: dict[str, str] | None,
+    engine: ReadingPort, sha: str, name: str, older: str
 ) -> list[_Frontier]:
     """Return the names *sha*'s merged branches knew the note by.
 
@@ -478,15 +400,15 @@ def _branch_frontiers(
     already named opens a walk of its own.
     """
     frontiers: list[_Frontier] = []
-    for parent in _parents(git_root, sha, env)[1:]:
-        at_parent = resolve_path_at_ref(git_root, parent, name, env, to_ref=sha)
+    for parent in _parents(engine, sha)[1:]:
+        at_parent = _renamed_from(engine, parent, name, sha)
         if at_parent is not None and at_parent not in (name, older):
             frontiers.append(_Frontier(parent, at_parent, parent))
     return frontiers
 
 
 def _walk_one_name(
-    git_root: Path, frontier: _Frontier, env: dict[str, str] | None
+    engine: ReadingPort, frontier: _Frontier
 ) -> tuple[list[_NameSegment], list[_Frontier]]:
     """Walk one line of descent, newest first, for the note at *frontier*.
 
@@ -496,40 +418,35 @@ def _walk_one_name(
         its oldest name has no lower bound, and a name recovered without one
         can pick up whatever held it before this note existed.
     """
-    result = run_git_capturing(
-        git_root,
-        *_first_parent_records_args(frontier.name, frontier.rev),
-        preserve_newlines=True,
-        env=env,
-    )
-    if result.returncode != 0:
+    try:
+        revisions = engine.revisions_changing(
+            frontier.name, start=frontier.rev, first_parent=True
+        )
+    except UnicodeDecodeError:
+        # Output that cannot be decoded is a fault, not a line without names.
+        raise
+    except ValueError:
         return [], []
     tracked, through = frontier.name, frontier.through
     segments: list[_NameSegment] = []
     opened: list[_Frontier] = []
-    for block in result.stdout.split(_HISTORY_SENTINEL):
-        split = _split_z_block(block, 1)
-        if split is None:
-            continue
-        (sha,), path_tokens = split
-        older, reached_birth = _track_records(path_tokens, tracked)
+    for sha, changes in revisions:
+        older, reached_birth = _track_records(changes, tracked)
         if reached_birth:
             segments.append(
-                _NameSegment(tracked, sha, _first_parent(git_root, sha, env), through)
+                _NameSegment(tracked, sha, _first_parent(engine, sha), through)
             )
             return segments, opened
         if older != tracked:
-            opened += _branch_frontiers(git_root, sha, tracked, older, env)
+            opened += _branch_frontiers(engine, sha, tracked, older)
             segments.append(
-                _NameSegment(tracked, sha, _first_parent(git_root, sha, env), through)
+                _NameSegment(tracked, sha, _first_parent(engine, sha), through)
             )
             tracked, through = older, sha
     return [], []
 
 
-def _name_segments(
-    git_root: Path, cur_rel: str, env: dict[str, str] | None
-) -> list[_NameSegment]:
+def _name_segments(engine: ReadingPort, cur_rel: str) -> list[_NameSegment]:
     """Return the names the note at *cur_rel* carried, newest name first (#1306).
 
     A note's identity is resolved here the way :func:`get_file_at_ref` resolves
@@ -554,7 +471,7 @@ def _name_segments(
         a walk that did not reach the note's birth and so cannot say where the
         oldest name stops belonging to it.
     """
-    segments, pending = _walk_one_name(git_root, _Frontier("HEAD", cur_rel, None), env)
+    segments, pending = _walk_one_name(engine, _Frontier("HEAD", cur_rel, None))
     if not segments:
         return []
     walked = {("HEAD", cur_rel)}
@@ -563,7 +480,7 @@ def _name_segments(
         if (frontier.rev, frontier.name) in walked:
             continue
         walked.add((frontier.rev, frontier.name))
-        found, opened = _walk_one_name(git_root, frontier, env)
+        found, opened = _walk_one_name(engine, frontier)
         segments += found
         pending += opened
     return segments if len(segments) > 1 else []
@@ -893,7 +810,7 @@ def _with_earlier_names(
     declines to describe, since a supplement that failed must not cost the
     caller the commits it already had.
     """
-    segments = _name_segments(git_root, query.cur_rel, env)
+    segments = _name_segments(GitCliEngine(git_root, env), query.cur_rel)
     known = {entry.sha for entry in entries}
     extra = set(_segment_shas(git_root, segments, query.bounds, env)) - known
     if not extra:
@@ -1059,7 +976,7 @@ def get_file_history(
         lineage = (
             _Lineage(None, False)
             if cur_rel is None or path is None
-            else _lineage(git_root, path, cur_rel, env)
+            else _lineage(GitCliEngine(git_root, env), path, cur_rel)
         )
         entries = _parse_history_entries(
             raw, vault_prefix, lineage, collect_paths=collect_paths
@@ -1086,50 +1003,37 @@ def resolve_path_at_ref(
 ) -> str | None:
     """Return the path *cur_rel* had at *ref* via rename detection, else None.
 
-    Diffs ``ref..to_ref`` (``to_ref`` defaults to ``HEAD``).  Pass a specific
+    Compares *ref* with *to_ref* (``HEAD`` by default).  Pass a specific
     commit as *to_ref* to resolve a rename a single commit introduced.
     """
+    return _renamed_from(GitCliEngine(git_root, env), ref, cur_rel, to_ref)
+
+
+def _renamed_from(
+    engine: ReadingPort, ref: str, cur_rel: str, to_ref: str
+) -> str | None:
+    """Return the path the file at *cur_rel* in *to_ref* had at *ref*.
+
+    Only a rename record answers.  A copy is skipped, not resolved: a copy is
+    an add, not a rename.  The git engine's plain two-revision comparison
+    reports none, so that is not a claim about engines in general: the walk
+    behind :func:`get_file_at_ref` does see copies, and treats one as a birth
+    rather than a lineage.
+
+    Returns:
+        The earlier path, or ``None`` when no rename leads to *cur_rel* or
+        the engine fails.
+    """
     try:
-        result = run_git_capturing(
-            git_root,
-            "diff",
-            "--name-status",
-            _RENAME_THRESHOLD,
-            "-z",
-            ref,
-            to_ref,
-            preserve_newlines=True,
-            env=env,
-        )
-        result.check_returncode()
-    except subprocess.CalledProcessError:
+        changes = engine.changes_between(ref, to_ref)
+    except UnicodeDecodeError:
+        # Output that cannot be decoded is a fault, not "no rename".
+        raise
+    except ValueError:
         return None
-    # Stream: <status>\0<path>\0 — R*/C* records add a second path
-    # (\0<old>\0<new>\0).  Copies (C*) are skipped, not resolved (a copy is
-    # an add, not a rename); the branch keeps the parser in sync if git ever
-    # emits one.  This *particular* invocation — a plain ``git diff`` with
-    # neither ``--find-copies`` nor ``--follow`` — does not produce C* records,
-    # so the branch is defensive here.  It is not a claim about git in general:
-    # the ``--follow`` walk behind :func:`get_file_at_ref` does see them, and
-    # treats a copy as a birth rather than a lineage.
-    items = result.stdout.split("\0")[:-1]
-    i = 0
-    while i < len(items):
-        status = items[i]
-        if status.startswith("R"):
-            if i + 2 >= len(items):
-                break
-            if items[i + 2] == cur_rel:
-                return items[i + 1]
-            i += 3
-        elif status.startswith("C"):
-            if i + 2 >= len(items):
-                break
-            i += 3
-        else:
-            if i + 1 >= len(items):
-                break
-            i += 2
+    for status, paths in changes:
+        if status.startswith("R") and paths[1] == cur_rel:
+            return paths[0]
     return None
 
 
@@ -1245,7 +1149,7 @@ def _range_diff(
     cur_rel = _repo_rel(git_root, path)
     if (
         cur_rel is not None
-        and _lineage(git_root, path, cur_rel, env, rev_range=f"{ref}..HEAD").birth_found
+        and _lineage(GitCliEngine(git_root, env), path, cur_rel, since=ref).birth_found
     ):
         # The note now at this path was created within the range, so whatever
         # stood at that name at *ref* belongs to a different note.  Diff
@@ -1446,7 +1350,7 @@ def _rows_with_earlier_names(
     predates a rename.  Purely additive, and the rows are reordered only when
     something was added.
     """
-    segments = _name_segments(git_root, cur_rel, env)
+    segments = _name_segments(GitCliEngine(git_root, env), cur_rel)
     known = {row[0] for row in rows}
     extra: dict[str, set[str]] = {}
     for sha, name in _segment_shas(git_root, segments, bounds, env).items():
@@ -1527,7 +1431,7 @@ def _per_commit_rows(
     lineage = (
         _Lineage(None, False)
         if cur_rel is None
-        else _lineage(git_root, path, cur_rel, env, rev_range=f"{ref}..HEAD")
+        else _lineage(GitCliEngine(git_root, env), path, cur_rel, since=ref)
     )
     rows: list[tuple[str, ...]] = []
     for block in log_result.stdout.split(_HISTORY_SENTINEL):

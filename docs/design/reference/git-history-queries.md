@@ -91,12 +91,12 @@ repositories under `/tmp/gitref/`.
   credentials and remotes](/git-push-and-remotes.md); pathspecs, staging,
   committing, identity and rebase state are on [Git staging, commits and
   rebase state](/git-staging-and-commits.md).
-- Depended on by: `query.py`; `docs/design/design.md` § "Write + Git
+- Depended on by: `query.py`, `_cli_engine.py`; `docs/design/design.md` § "Write + Git
   Integration", the "Git history queries" paragraph.
 
 ## Claims
 
-### History queries (`query.py`)
+### History queries (`query.py`; the walks that work out a note's names run in `_cli_engine.py`: `GitCliEngine.revisions_changing`, `parents`, `changes_between`)
 
 - Python subprocess text mode translates CR and CRLF in stdout/stderr to LF even inside a NUL-framed path; binary capture performs no newline conversion. CPython's default text codec is UTF-8 in UTF-8 mode, otherwise the locale encoding; decoding captured bytes with that codec preserves newline characters, and stdin bytes bypass platform text newline conversion. Stderr can be separately normalized with CRLF→LF followed by CR→LF to retain text-mode behavior. [source: python-subprocess] (Frequently used arguments) [source: cpython-subprocess] (`_text_encoding`, `_translate_newlines`, `_save_input`) [observed: Python 3.12 and git 2.43.0, synthetic CR/CRLF filenames, `log -z --name-only` and `check-ignore -z --stdin`, 2026-11-14] [pins: tests/test_git_path_streams.py::test_capture_defaults_and_error_contract, tests/test_git_path_streams.py::test_capture_round_trips_git_path_stdin, tests/test_git.py::TestQuotedPathsInLogReaders::test_history_survives_a_quote_or_tab_in_the_name]
 - `log -z` separates commits with NUL; with `--name-status`/`--name-only` each block is `<format>\0`, then (when paths follow) one `\n` and `<status>\0<path>\0` records, `R<score>`/`C<score>` carrying `\0<old>\0<new>\0`; an empty subject is an empty field; the stream ends in the last NUL. The manual documents `-z` path framing only for `--raw`/`--numstat`. [source: git-log] (`-z`) [observed: git 2.43.0, `cat -A` of `log -z --name-status --format=$'\x1e%H%x00...'`] [pins: tests/test_git.py::TestZBlockFraming::test_a_leading_newline_in_a_filename_survives, tests/test_git.py::TestZBlockFraming::test_an_empty_subject_is_a_field_not_padding]
@@ -128,7 +128,7 @@ repositories under `/tmp/gitref/`.
 By function; the design anchor is `docs/design/design.md` § "Write + Git Integration" unless stated.
 
 - **`_history_log_args`, `get_file_history` (`query.py`)** — `--since`/`--until` documented as inclusive (right) without saying they compare committer dates; the directory-branch comment "git rejects `--follow` for anything but a single file" is partial (git rejects >1 pathspec, accepts a directory); `--find-renames=30` and `-c diff.renameLimit=2000` deliberately override `diff.renames`/`diff.renameLimit`. ("Git history queries", #1297.)
-- **`_split_z_block` (`query.py`)** — rests on the observed `-z --name-status` framing, which the manual does not document.
+- **`_split_z_block` (`_cli_engine.py`)** — rests on the observed `-z --name-status` framing, which the manual does not document.
 - **`GitCliEngine.entry_at` (`_cli_engine.py`)** — `ls-tree -l -z` with a literal pathspec rather than `<rev>:<path>`; the glob motivation does not apply to `cat-file <rev>:<path>` (a revision expression, exact on 2.43.0), though `ls-tree` still gives mode and size in one call.
 
 ## Not covered
