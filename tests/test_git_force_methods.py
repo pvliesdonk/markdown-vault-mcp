@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteStrategy, conflict
+from markdown_vault_mcp.git import GitWriteStrategy, _cli_engine, conflict
 from tests.fixtures.git import _run_git
 
 if TYPE_CHECKING:
@@ -263,7 +263,10 @@ class TestPullDivergenceClassification:
         ).read_text() == "uncommitted local\n"
 
     def test_an_unusable_ancestry_answer_does_not_promise_a_fast_forward(
-        self, git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture
+        self,
+        git_repo_pair: GitRepoPair,
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """``merge-base`` failing outright must not read as "fast-forward".
 
@@ -280,7 +283,7 @@ class TestPullDivergenceClassification:
         strategy = GitWriteStrategy(
             enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
         )
-        real_capturing = strategy._run_git_capturing
+        real_capturing = _cli_engine.run_git_capturing
 
         def _capturing(
             git_root: Path, *args: str, **kwargs: object
@@ -294,7 +297,7 @@ class TestPullDivergenceClassification:
                 )
             return real_capturing(git_root, *args, **kwargs)  # type: ignore[arg-type]
 
-        strategy._run_git_capturing = _capturing  # type: ignore[method-assign]
+        monkeypatch.setattr(_cli_engine, "run_git_capturing", _capturing)
 
         with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
             result = strategy.force_pull(dry_run=True)
@@ -417,19 +420,22 @@ class TestUnparseableCommitCount:
     """
 
     @staticmethod
-    def _garbled_counts(strategy: GitWriteStrategy) -> None:
+    def _garbled_counts(monkeypatch: pytest.MonkeyPatch) -> None:
         """Make every ``rev-list --count`` return text an int cannot hold."""
-        real_git = strategy._git
+        real_git = _cli_engine.run_git
 
         def _git(git_root: Path, *args: str, **kwargs: object) -> str:
             if args[:2] == ("rev-list", "--count"):
                 return "not-a-number\n"
             return real_git(git_root, *args, **kwargs)  # type: ignore[arg-type]
 
-        strategy._git = _git  # type: ignore[method-assign]
+        monkeypatch.setattr(_cli_engine, "run_git", _git)
 
     def test_a_pull_reports_zero_commits_and_says_so(
-        self, git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture
+        self,
+        git_repo_pair: GitRepoPair,
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The pull still applies; only the count is unusable."""
         _seed_remote_commit(
@@ -441,7 +447,7 @@ class TestUnparseableCommitCount:
         strategy = GitWriteStrategy(
             enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
         )
-        self._garbled_counts(strategy)
+        self._garbled_counts(monkeypatch)
 
         with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
             result = strategy.force_pull()
@@ -453,7 +459,10 @@ class TestUnparseableCommitCount:
         )
 
     def test_a_push_reports_zero_commits_and_says_so(
-        self, git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture
+        self,
+        git_repo_pair: GitRepoPair,
+        caplog: pytest.LogCaptureFixture,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The push still happens; only the count is unusable."""
         (git_repo_pair.local_path / "local.md").write_text("# local\n")
@@ -462,7 +471,7 @@ class TestUnparseableCommitCount:
         strategy = GitWriteStrategy(
             enable_pull=True, enable_push=True, repo_path=git_repo_pair.local_path
         )
-        self._garbled_counts(strategy)
+        self._garbled_counts(monkeypatch)
 
         with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
             result = strategy.force_push()

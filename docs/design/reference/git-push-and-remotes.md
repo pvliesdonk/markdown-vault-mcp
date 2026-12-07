@@ -103,7 +103,7 @@ is `_()`/`N_()`-wrapped in git's source and so follows `LANG`/`LC_ALL`.
   rebase state are on [Git staging, commits and rebase
   state](/git-staging-and-commits.md); `log`/`diff`/`ls-tree` framing is on
   [Git history and revision queries](/git-history-queries.md).
-- Depended on by: `health.py`, `push_scheduler.py`, `_run.py`, `bootstrap.py`,
+- Depended on by: `health.py`, `push_scheduler.py`, `_cli_engine.py`, `_run.py`, `bootstrap.py`,
   `conflict.py` (repository discovery); `docs/design/design.md` § "Write +
   Git Integration" and its "Tracking-independent remote ref" paragraph.
 
@@ -166,7 +166,7 @@ First stderr line(s) on git 2.43.0 pushing to a bare remote; `<url>` as git prin
 By function; the design anchor is `docs/design/design.md` § "Write + Git Integration" unless stated.
 
 - **`push_failure_reason` (`health.py`)** — narrower: only `non-fast-forward` / `fetch first` are matched; `needs force`, `stale info`, `already exists`, `remote ref updated since checkout` and `[remote rejected] (pre-receive hook declined)` (the protected-branch shape) all land in `push_failed`, `PushResult.hint` carrying the text. Not pinning `LC_ALL`/`LANG` is safe for the two matched strings (never localised); only surrounding lines change language. `--porcelain` would give the same reason on stdout and is unused. ("Sync health", #1287/#1330.)
-- **`_push` (`push_scheduler.py`), `_push_locked` (`strategy.py`)** — `git push origin` without a refspec: a detached managed clone or unpublished branch dies at 128 before transport and reads as `push_failed`. ("Tracking-independent remote ref".)
+- **`GitCliEngine.publish` (`_cli_engine.py`), which `_push` (`push_scheduler.py`) and `_push_locked` (`strategy.py`) call** — `git push origin` without a refspec: a detached managed clone or unpublished branch dies at 128 before transport and reads as `push_failed`. ("Tracking-independent remote ref".)
 - **`_is_ssh_remote` (`_run.py`)** — contrary to GIT URLS: only `git@`/`ssh://` count, so `alice@host:repo.git` or `host:repo.git` passes the token check, and `check_remote_protocol`'s HTTPS rewrite assumes `git@host:path`. ("HTTPS token auth".)
 - **`_normalize_remote` (`_run.py`)** — compares `remote get-url` (already `insteadOf`-rewritten) with `GIT_REPO_URL`; an `insteadOf` rule on the host fails a correct managed-mode configuration.
 - **`_build_askpass_env` (`_run.py`)** — `*sername*` matches git's un-localised prompt, but the same script answers any askpass call git spawns (an SSH passphrase would get the token).

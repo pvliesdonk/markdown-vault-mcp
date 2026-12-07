@@ -1,4 +1,4 @@
-"""The reading and recording ports a version-control engine implements.
+"""The reading, recording and exchange ports a version-control engine implements.
 
 The history policy decides *what* a revision read answers, which names a
 note has carried, what a history listing holds and what a comparison shows:
@@ -34,6 +34,15 @@ already recorded, and records them as one revision.  Unlike the reading
 operations, :meth:`RecordingPort.accept` takes absolute paths, as some
 reading operations do.
 
+Exchange has a port of its own too, :class:`ExchangePort`.  The sync policy
+decides *when* history is exchanged with the other copy, what the two copies'
+states mean for the vault (nothing to bring in, only ahead, behind, diverged),
+what a dry run predicts, what is reported and logged, and when publishing is
+retried.  An engine receives what the other copy recorded, says where each
+copy stands and how two revisions relate, moves the vault forward to a
+revision it has received, and publishes.  Integrating two lines that diverged
+is not on the port yet (#2737).
+
 The module imports nothing at runtime beyond ``typing``, like
 :mod:`markdown_vault_mcp.git.interfaces`.
 """
@@ -54,6 +63,7 @@ __all__ = [
     "EngineCommandError",
     "EngineError",
     "EngineRefusal",
+    "ExchangePort",
     "PendingChange",
     "ReadingPort",
     "RecordingPort",
@@ -86,7 +96,9 @@ class EngineCommandError(EngineError):
     """A command an engine ran to carry out an operation failed.
 
     It carries the engine's own account of the failure, for the operator's
-    log and nothing else: the policy never reads it to decide anything.  The
+    log.  The policy reads it to decide nothing, with one exception it
+    inherited: what a failed :meth:`ExchangePort.publish` wrote decides
+    which reason a push reports.  The
     attributes are named as :class:`subprocess.CalledProcessError` names
     them, so one handler logs either.
 
@@ -619,5 +631,115 @@ class RecordingPort(Protocol):
             EngineRefusal: When the store is in a state the engine does not
                 record into; nothing is recorded.
             EngineError: When the engine cannot record the revision.
+        """
+        ...
+
+
+class ExchangePort(Protocol):
+    """What exchanging history with the other copy of a vault needs.
+
+    The other copy's line of this vault's history is named by a *counterpart*:
+    the engine's own name for it, which the policy gets from
+    :meth:`counterpart`, hands back, and reads nothing in.
+    """
+
+    @property
+    def root(self) -> Path:
+        """The directory the history's paths are relative to."""
+        ...
+
+    def current_revision(self) -> str:
+        """Return the identifier of the revision the vault is at.
+
+        Raises:
+            EngineError: When the engine fails, or nothing is recorded yet.
+        """
+        ...
+
+    def receive(self) -> None:
+        """Bring in what the other copy has recorded, leaving the vault as it is.
+
+        Raises:
+            EngineError: When the other copy could not be reached or read.
+        """
+        ...
+
+    def counterpart(self) -> str | None:
+        """Return the engine's name for the other copy's line of this history.
+
+        It answers from what was last received, and contacts nobody.
+
+        Returns:
+            The name, or ``None`` when there is no line to exchange with.
+        """
+        ...
+
+    def received_revision(self, counterpart: str) -> str | None:
+        """Return the revision *counterpart* was at when last received.
+
+        Returns:
+            The identifier, or ``None`` when the engine cannot name one.
+        """
+        ...
+
+    def descends(self, revision: str, ancestor: str) -> bool:
+        """Return whether *revision* descends from *ancestor*.
+
+        A revision descends from itself.
+
+        Raises:
+            EngineError: When the engine cannot tell.
+        """
+        ...
+
+    def revisions_beyond(self, revision: str, base: str) -> int:
+        """Return how many revisions *revision* has that *base* lacks.
+
+        Raises:
+            EngineCommandError: When the engine fails.
+            EngineError: When the engine answered with something that is no
+                number; the error's text is that answer.
+        """
+        ...
+
+    def advance(self, revision: str) -> None:
+        """Move the vault forward to *revision*, which descends from where it is.
+
+        Raises:
+            EngineError: When the engine cannot, or will not because the move
+                would overwrite a change that is not recorded.
+        """
+        ...
+
+    def receive_content(self) -> str:
+        """Bring in the content the engine keeps apart from the history.
+
+        For the files the vault now holds whose content the other copy stores
+        separately.
+
+        Returns:
+            What the engine said while doing so, for the operator's log.
+
+        Raises:
+            EngineError: When the content could not be brought in.
+        """
+        ...
+
+    def has_unpublished(self, counterpart: str) -> bool:
+        """Return whether the vault holds revisions *counterpart* lacks.
+
+        It answers from what was last received, and contacts nobody.
+
+        Raises:
+            EngineError: When the engine fails.
+        """
+        ...
+
+    def publish(self) -> None:
+        """Send this copy's revisions to the other copy.
+
+        Raises:
+            EngineError: When the other copy could not be reached, or did not
+                take them.
         """
         ...
