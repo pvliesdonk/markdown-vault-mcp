@@ -385,20 +385,19 @@ def register(mcp: FastMCP) -> None:
               - applied (bool): true when the pull ran or there was nothing
                 to bring in.
               - fast_forward (bool): true for a clean fast-forward.
-              - commits_pulled (int): commits brought in. It is 0 when the
-                pull resolved conflicts with sibling files, even
-                though HEAD moved; compare from_sha and to_sha to see that.
+              - commits_pulled (int): commits brought in.
               - from_sha (str), to_sha (str): HEAD before and after the pull.
               - reason (str, optional): `"fetch_failed"`, `"no_remote"`,
-                `"non_fast_forward_with_conflicts"`, `"merged"` (both sides
-                had new commits and were combined without conflict),
-                `"rebased"`, `"conflicts_resolved_with_siblings"`
-                (conflict_files lists the sibling files),
-                `"conflict_resolution_failed"` (either HEAD did not move, or
-                HEAD moved but committing the sibling files failed), or, on a
-                dry run only, `"diverged"`.
+                `"merged"` (both sides had new commits and were combined
+                without conflict), `"conflicts_resolved_with_siblings"`
+                (both sides changed the same files: the remote's version
+                stands and conflict_files lists the local versions kept
+                beside them), `"conflict_resolution_failed"` (the two
+                sides could not be combined and HEAD did not move), or, on
+                a dry run only, `"diverged"`.
               - conflict_files (list[str], optional): the `.conflict-mcp-*`
-                sibling files written when the pull resolved conflicts.
+                files holding the local version of each file both sides
+                changed.
               - would_apply (bool, dry run only): true when a real pull
                 would change HEAD.
               - reindex_failed (bool, optional) and reindex_hint (str,

@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-07
+last_edited: 2026-12-08
 description: "Choose a git mode for the vault, configure commits, pushes and pulls, and read history back."
 kind: how-to
 ---
@@ -324,9 +324,8 @@ so a test delivery pulls exactly as a push does.
 - A delivery whose pull did not apply returns 503, so the host retries it
   instead of marking it delivered. A pull that keeps failing, such as an
   unresolved conflict, exhausts the retries and waits for the next
-  periodic tick. Divergent history is not a failure: it flows through the
-  Syncthing-style sibling resolution described under
-  [`git_sync`](#manual-sync-git_sync-tool) below.
+  periodic tick. Divergent history is not a failure: it is merged as
+  described under [`git_sync`](#manual-sync-git_sync-tool) below.
 - A delivery to a server with no managed remote returns 200, not 503. No
   remote exists to pull from and a retry cannot change that, so the delivery is
   recorded rather than retried. Each one logs a warning naming the
@@ -414,7 +413,8 @@ anything new on origin?") without risking an in-conversation conflict.
 The preview classifies the clone against the remote before predicting. A
 history that has moved on both locally and on the remote reports
 `fast_forward=false` with `reason="diverged"`, which is the signal that the
-real pull would merge, and may end in sibling resolution or fail outright.
+real pull would merge. That merge may keep local versions of conflicting
+files beside the remote's, or fail outright.
 A clone with nothing to pull (up to date, or carrying only unpushed local
 commits) reports `would_apply=false`. The push leg has no safe local
 "would this be accepted" probe, so a dry-run push always returns
@@ -424,11 +424,10 @@ commits) reports `would_apply=false`. The push leg has no safe local
 
 If the clone and the remote have both gained commits since the last pull, the
 server merges them. It works the merge out without touching the files it
-serves. When the two sides do not conflict:
+serves:
 
-- The pull records one merge commit with both sides as its parents and
-  reports `pull.reason="merged"`. `pull.commits_pulled` counts the commits
-  that came from the remote.
+- The pull records one merge commit with both sides as its parents.
+  `pull.commits_pulled` counts the commits that came from the remote.
 - Local commits keep their identifiers. A revision you got earlier from
   `get_history`, or from a write that replaced a note, still reads back.
   History is no longer a single line.
@@ -436,46 +435,66 @@ serves. When the two sides do not conflict:
   step then updates the files, the same step a fast-forward pull uses, so
   conflict markers and half-applied commits never appear there. Files that
   are not part of the merge are left alone.
-- No commit or rebase hooks run for this pull: the merge commit is made
-  without `pre-commit`, `commit-msg` or `pre-merge-commit`, and `pre-rebase`
-  is not involved. `post-merge` still runs, as it does on a fast-forward
-  pull. The merge commit is signed when `commit.gpgsign` is set.
+- No commit hooks run for this pull: the merge commit is made without
+  `pre-commit`, `commit-msg` or `pre-merge-commit`. The server never
+  rebases, so `pre-rebase` and the hooks of a rebase's commits do not run
+  either. `post-merge` still runs, as it does on a fast-forward pull. The
+  merge commit is signed when `commit.gpgsign` is set.
 
-The server refuses this pull, changing nothing, in three situations:
+When the two sides do not conflict, the pull reports `pull.reason="merged"`.
+
+### When both sides changed the same file
+
+A file that both sides changed in ways Git cannot combine is a conflict. The
+same merge commit settles it, following the Syncthing-style flow of
+[#232](https://github.com/pvliesdonk/markdown-vault-mcp/issues/232):
+
+- The pull succeeds: `pull.applied=true` and
+  `pull.reason="conflicts_resolved_with_siblings"`.
+- The remote's version stands at the file's path.
+- The local version is kept beside it as
+  `<name>.conflict-mcp-<timestamp><extension>`, and `pull.conflict_files`
+  lists those files by their vault-relative paths. Each pull makes one such
+  file per conflicting path, holding the local version as it was when the
+  pull ran, however many local commits changed it.
+- For a Markdown note, both files get two frontmatter keys:
+  `x-markdown-vault-mcp-conflict-with` names the other file of the pair, and
+  `x-markdown-vault-mcp-conflict-date` holds the time of the pull.
+- Any other file is kept byte for byte, with nothing added to either copy.
+  That covers images and other attachments, and a Markdown note that is not
+  valid UTF-8.
+- If a file already has the name the kept copy would get, the kept copy gets
+  `-2` after the timestamp, then `-3`, and nothing is overwritten.
+
+A conflict where one side deleted the file follows the remote too:
+
+- The remote deleted a file that was changed locally: the file is gone, and
+  the local version is kept under the `.conflict-mcp-` name.
+- The file was deleted locally and the remote changed it: the file is back
+  as the remote has it, and no copy is kept. The pull reports
+  `pull.reason="merged"` when this was its only conflict.
+
+The LLM (or a downstream agent) is expected to read each listed file,
+reconcile the local content against the remote, and `delete` the kept copy
+once merged.
+
+### When the pull changes nothing
+
+The server refuses the pull, changing nothing, in four situations:
 
 - A file the merge would change has uncommitted edits. Commit or discard
   them and pull again.
 - Another program's rebase or merge is unfinished in the working tree.
 - `HEAD` is detached. Check out a branch.
+- A conflict is not two versions of one file. Renames cause most of these,
+  when both sides renamed the same file or one side renamed a file the
+  other deleted. A file meeting a directory of the same name is another,
+  and so is a file on one side meeting a symbolic link on the other.
+  Resolve it in another clone of the repository by merging the two
+  branches by hand and pushing the result. The next pull then succeeds.
 
 Each refusal reports `pull.reason="conflict_resolution_failed"`, and the log
 names the cause.
-
-When the two sides do conflict, the pull still takes the older route: it
-rebases the local commits onto the remote in the vault folder and resolves
-the conflicts as described next. That route gives the local commits new
-identifiers. It will be replaced by the merge in a later release.
-
-!!! info "Conflict outcome: Syncthing-style sibling resolution"
-    When the pull would otherwise need an interactive merge, the server
-    follows the [#232](https://github.com/pvliesdonk/markdown-vault-mcp/issues/232)
-    Syncthing-style flow:
-
-    - The pull **succeeds** (`pull.applied=true`,
-      `pull.reason="conflicts_resolved_with_siblings"`).
-    - HEAD advances to the remote tip, so the canonical path now reflects
-      the remote (remote wins).
-    - The local versions that conflicted are preserved as
-      `<basename>.conflict-mcp-<timestamp>.md` siblings on the same
-      path; their vault-relative paths are listed in
-      `pull.conflict_files`.
-    - `pull.commits_pulled` is `0` on this path because the rebase
-      replays your local commits *on top of* the remote tip — the
-      counting model only reports linear-history catch-ups.
-
-    The LLM (or a downstream agent) is expected to read the listed
-    sibling(s), reconcile the local content against the remote, and
-    `delete` the sibling once merged.
 
 !!! note "Writes landing during a pull"
     A write whose deferred git commit has not yet run when a pull starts is
@@ -484,8 +503,8 @@ identifiers. It will be replaced by the merge in a later release.
     `dry_run` preview only fetches and never quiesces), so in the normal case the
     just-written file is committed first and the merge runs on a clean tree
     ([#571](https://github.com/pvliesdonk/markdown-vault-mcp/issues/571)). If
-    that write and the remote touched the same file, it flows through the
-    Syncthing-style sibling resolution above rather than failing. The drain is
+    that write and the remote touched the same file, the pull keeps both
+    versions instead of failing. The drain is
     best-effort and time-bounded: if it cannot finish in time, the pull logs a
     warning and proceeds anyway; the write is still safely on disk and is
     committed on the next opportunity, at worst reverting to the pre-#571
@@ -534,13 +553,12 @@ with Git's own merge machinery, and Git applies the repository's merge
 attributes as it does in any other merge. It reads them from the
 `.gitattributes` in the vault folder as it is on disk, not from the incoming
 commits. A conflict that Git resolves there never reaches the server's
-sibling resolver.
+conflict handling.
 
-If Git still reports paths with unresolved conflicts, the server's resolver
-does not call merge drivers again: it preserves the local versions as siblings
-and takes the upstream versions at the original paths, as described under
-[Manual sync](#manual-sync-git_sync-tool). An attribute is not a repair for
-existing siblings or a guarantee that every conflict will disappear.
+If Git still reports conflicting files, the server does not call merge
+drivers again. It keeps the local versions beside the remote's
+([Manual sync](#manual-sync-git_sync-tool) has the details). An attribute
+does not repair copies that were already kept.
 
 In commit-only mode the server never pulls; the client that performs the
 merge decides whether the attribute is used. Check every writer: a Git client
@@ -552,8 +570,8 @@ committing the attribute alone does not install a driver. The built-in
 ## When the clone stops reaching its remote
 
 A clone can end up unable to send its commits: another writer pushed first
-and the rejection stands, or the histories diverged in a way the conflict
-resolver gave up on. Writes keep working (the commit lands, `read` serves it
+and the rejection stands, or the histories diverged in a way the server
+could not merge. Writes keep working (the commit lands, `read` serves it
 back), but nothing reaches the remote.
 
 Three things make that visible.
@@ -561,8 +579,7 @@ Three things make that visible.
 **Every write tool says so.** While the clone is not reaching its remote,
 each write result carries a `remote` object with `state`, `reason`, `since`,
 and a `detail` sentence for the caller to act on. It appears once a push has
-failed or been rejected, or once a divergence has defeated the conflict
-resolver:
+failed or been rejected, or once a pull could not merge a divergence:
 
 ```json
 {"state": "unsynced", "reason": "non_fast_forward",
@@ -594,8 +611,8 @@ That sets three limits:
   changes shows again only once a new attempt runs into it, typically the
   next write or a `git_sync` call.
 - A failure to receive changes is reported only when the server cannot
-  integrate what the other copy holds (`conflict_resolution_failed`,
-  `non_fast_forward_with_conflicts`). A copy that cannot be reached to
+  integrate what the other copy holds (`conflict_resolution_failed`). A
+  copy that cannot be reached to
   receive from (`fetch_failed`) is not reported, so a vault that makes no
   writes can lose contact with the other copies while `stats` shows nothing.
 
@@ -628,20 +645,16 @@ attempt: a push that a write, a `git_sync` flush, or startup caused warns,
 so the line repeats once per burst of writes and is the evidence the
 retries are happening. The pull loop's own retry of a still-pending push
 fires on its timer, and that one stays at `DEBUG` (a warning per tick,
-indefinitely, is the line #1287 removed), as do the per-cycle details of a
-divergence the resolver is working through. A pull that `git_sync` caused is
-the exception on that side too: when its merge is refused or its rebase
-stops, git's words log at
-`WARNING`. Whichever entry point ran the pull, those words reach the
-transition line as its `cause=`, so a pull that stopped for something
+indefinitely, is the line #1287 removed), as does a pull-loop tick that
+finds a divergence it cannot merge. A pull that `git_sync` caused is
+the exception on that side too: when its merge is refused or fails, git's
+words log at `WARNING`. Whichever entry point ran the pull, those words reach
+the transition line as its `cause=`, so a pull that stopped for something
 other than a conflict is named once at `ERROR`. In
 [#1362](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1362) that
 something was a missing committer identity, and the only trace had been a
-line about a conflict-resolution loop. Two kinds of failure stay loud
-for their own reasons: an unexpected
-exception on the push or resolve path, and a failure that can leave the
-working tree inconsistent (a rebase that would not abort, an upstream file
-that would not restore).
+line about a conflict-resolution loop. An unexpected exception on the push
+path stays loud for its own reason.
 
 Alert on the transition lines rather than the per-attempt ones: a warning
 every sync cycle is easy to scroll past, which is how the incident behind

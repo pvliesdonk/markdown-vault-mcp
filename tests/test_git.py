@@ -1581,7 +1581,7 @@ class TestGitSyncOnce:
         tmp_path: Path,
         git_repo_with_remote: tuple[Path, Path],
     ) -> None:
-        """Non-conflicting local changes in the same commit survive the rebase."""
+        """Non-conflicting local changes in the same commit survive the pull."""
 
         work, bare = git_repo_with_remote
 
@@ -1637,7 +1637,7 @@ class TestGitSyncOnce:
         did_advance = strategy.sync_once(work)
         assert did_advance is True
 
-        # Non-conflicting file preserved by the rebase.
+        # Non-conflicting file preserved by the merge.
         assert (work / "safe-note.md").exists()
         assert "# Safe note" in (work / "safe-note.md").read_text()
 
@@ -1652,16 +1652,13 @@ class TestGitSyncOnce:
         monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """sync_once returns False when the _write_conflict_files commit fails.
+        """sync_once returns False when the merge revision cannot be recorded.
 
         Mirrors test_force_pull_conflict_commit_failure_surfaces_resolution_failed
-        on the force_pull side; covers the sync_once None-return path added in #462.
-        The rebase --continue succeeds (so HEAD moves) before the conflict-commit
-        fails, so we also assert HEAD actually advanced.
+        on the force_pull side (#462).  Nothing has moved by then, so HEAD
+        stays where it was.
         """
         import subprocess as _real_subprocess
-
-        from markdown_vault_mcp.git import subprocess as git_subprocess
 
         work, bare = git_repo_with_remote
 
@@ -1715,21 +1712,12 @@ class TestGitSyncOnce:
         real_run = _real_subprocess.run
 
         def _patched_run(args: list[str], **kwargs: object) -> object:
-            # Fail only the conflict-files commit; let everything else run.
-            if (
-                isinstance(args, list)
-                and "commit" in args
-                and any(isinstance(a, str) and a.startswith("conflict:") for a in args)
-            ):
-                return _real_subprocess.CompletedProcess(
-                    args=args,
-                    returncode=1,
-                    stdout="",
-                    stderr="error: pre-commit hook rejected the commit",
+            # Fail only the recording of the merge; let everything else run.
+            if isinstance(args, list) and "commit-tree" in args:
+                raise _real_subprocess.CalledProcessError(
+                    128, args, "", "fatal: the store refused the revision"
                 )
-            return real_run(args, **kwargs)
-
-        monkeypatch.setattr(git_subprocess, "run", _patched_run)
+            return real_run(args, **kwargs)  # type: ignore[call-overload]
 
         strategy = GitWriteStrategy(token=None, push_delay_s=0)
         head_before = subprocess.run(
@@ -1741,7 +1729,9 @@ class TestGitSyncOnce:
         # DEBUG since #1287: the per-cycle detail line moved down there;
         # the once-per-outage line comes from the sync-health tracker.
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
+            monkeypatch.setattr(_real_subprocess, "run", _patched_run)
             did_advance = strategy.sync_once(work)
+            monkeypatch.undo()
         head_after = subprocess.run(
             ["git", "-C", str(work), "rev-parse", "HEAD"],
             check=True,
@@ -1752,14 +1742,20 @@ class TestGitSyncOnce:
         # Commit failed → sync_once reports no advance to the caller.
         assert did_advance is False
         # The detail line still names what happened, for whoever is diagnosing.
-        assert any("git_conflict_commit_failed" in r.message for r in caplog.records)
+        assert any(
+            "git_integration_failed" in r.message
+            and "the store refused the revision" in r.getMessage()
+            for r in caplog.records
+        )
         # Operator visibility is the tracker's once-per-outage line (#1287).
         assert any(
             "git_remote_unsynced" in r.message and r.levelno == logging.ERROR
             for r in caplog.records
         )
-        # The rebase --continue ran before the failing commit, so HEAD did move.
-        assert head_after != head_before
+        # Nothing is moved before the merge revision exists.
+        assert head_after == head_before
+        assert (work / "README.md").read_text() == "# Local diverge\n"
+        assert not list(work.glob("*.conflict-mcp-*"))
 
     def test_resolve_rebase_conflicts_max_iterations_returns_saved(
         self,
