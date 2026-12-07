@@ -1,6 +1,6 @@
 # Version control in markdown-vault-mcp: a north star
 
-- **Status:** adopted north star. The account holder settled its open questions on 25 November 2026 and adopted it as a whole by merging [#2501](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2501). It follows spike [#2462](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2462).
+- **Status:** adopted north star. The account holder settled its open questions on 25 November 2026 and adopted it as a whole by merging [#2501](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2501). It follows spike [#2462](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2462). Amended on 7 December 2026: "Writers" now says where the other writers are, after research [#2728](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2728).
 - **Relates to:** the libgit2 backend (epic [#1313](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1313)); database-backed history ([#1474](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1474)); submodules ([#1561](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1561), [#1562](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1562)); the decoupling study on [#1152](https://github.com/pvliesdonk/markdown-vault-mcp/pull/1152); the [OKF north star](okf-north-star.md), whose multi-author rules this one must honour.
 
 **A vault's history is served by one generalized version-control model, and git through libgit2 is one implementation of it.** The account holder's words: "a generalized version control, with libgit2 as one implementation" (25 November 2026). Everything that uses history works in terms of the model: the tools, the library, OKF and the command line. Which engine records that history is chosen per vault. It is not something every consumer has to know.
@@ -66,6 +66,8 @@ Which category something belongs to, and which case an engine's omission is, are
 ## Writers
 
 The server is one writer among several: Obsidian with its git plugin, other clones of the vault, operators, and other jobs that commit. A local setting never establishes exclusive ownership; the [OKF north star](okf-north-star.md) says the same. The same vault content means the same thing whatever engine recorded it, or none. Where an engine has more evidence about how the content got there, it reports that evidence as evidence.
+
+Those writers work in other copies of the vault, and meet the server through exchange (account holder, 7 December 2026: "The idea behind the Northstar multiple writers was in different locations"). The copy the server serves is the server's own: what this north star promises holds where the server is the only process using version control in it. A copy shared with another process that also uses version control there keeps working, with no guarantee. The dangers are those of sharing one checkout between processes, which git itself does not support well, and the server builds no safeguards against them beyond refusing to record where it can see another process's unfinished operation ([#2728](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2728)). The account holder: "We would be building safeguards for a process that is not really supported upstream". The server does not use linked worktrees to separate itself from another writer; a clone does that.
 
 ## Integrating divergence
 
