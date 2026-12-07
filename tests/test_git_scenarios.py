@@ -304,18 +304,7 @@ def test_glob_name_does_not_commit_matching_sibling(
 
 @pytest.mark.parametrize(
     "entry",
-    [
-        "sync_once",
-        pytest.param(
-            "force_pull",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="#2224: force_pull resolves conflicts from the vault "
-                "directory, not the repository root",
-            ),
-        ),
-    ],
+    ["sync_once", "force_pull"],
 )
 def test_subdirectory_vault_conflict_keeps_both_sides(
     git_repo_pair: GitRepoPair, tmp_path: Path, entry: str
@@ -333,8 +322,10 @@ def test_subdirectory_vault_conflict_keeps_both_sides(
     strategy = GitWriteStrategy(enable_push=False, git_lfs=False, repo_path=vault)
     try:
         if entry == "force_pull":
-            reason = strategy.force_pull().reason
-            assert reason == PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS
+            result = strategy.force_pull()
+            assert result.reason == PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS
+            reported = [vault / name for name in result.conflict_files]
+            assert reported == list(vault.glob("note.conflict-mcp-*.md"))
         else:
             assert strategy.sync_once(vault)
     finally:
@@ -465,3 +456,29 @@ def test_write_commit_holds_the_note_when_the_next_call_lands_first(
     )
     assert added == "write: proj/a/second.md\n"
     assert _run_git(git_repo, "status", "--porcelain") == ""
+
+
+def test_forced_pull_leaves_out_a_conflict_sibling_outside_the_vault(
+    git_repo_pair: GitRepoPair, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A sibling written outside the vault is logged, not reported as a vault path."""
+    local = git_repo_pair.local_path
+    vault = local / "vault"
+    vault.mkdir()
+    _git_commit(local, "vault/note.md", "note\n", "seed vault")
+    _git_commit(local, "outside.md", "base\n", "seed")
+    _run_git(local, "push")
+    other = _git_clone(git_repo_pair, tmp_path)
+    _git_commit(local, "outside.md", "local\n", "local")
+    _git_commit(other, "outside.md", "remote\n", "remote")
+    _run_git(other, "push")
+    strategy = GitWriteStrategy(enable_push=False, git_lfs=False, repo_path=vault)
+    try:
+        with caplog.at_level("WARNING"):
+            result = strategy.force_pull()
+    finally:
+        strategy.close()
+    assert result.reason == PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS
+    assert result.conflict_files == ()
+    assert len(list(local.glob("outside.conflict-mcp-*.md"))) == 1
+    assert "git_conflict_siblings_outside_vault files=1" in caplog.text
