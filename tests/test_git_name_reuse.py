@@ -282,9 +282,10 @@ class TestBoundaryWalkHelpers:
         self, tmp_path: Path
     ) -> None:
         """A repository git cannot read yields the well-known SHA-1 constant."""
-        from markdown_vault_mcp.git.query import _EMPTY_TREE_SHA, _empty_tree
+        from markdown_vault_mcp.git._cli_engine import _EMPTY_TREE_SHA, GitCliEngine
 
-        assert _empty_tree(tmp_path / "no-such-repo", None) == _EMPTY_TREE_SHA
+        engine = GitCliEngine(tmp_path / "no-such-repo", None)
+        assert engine.empty_state() == _EMPTY_TREE_SHA
 
     def test_path_outside_the_repository_has_no_relative_form(
         self, tmp_path: Path

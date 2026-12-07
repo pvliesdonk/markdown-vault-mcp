@@ -3240,12 +3240,12 @@ class TestGetFileDiff:
 
     def test_parse_log_block_rejects_malformed_blocks(self) -> None:
         """Empty and header-short log blocks are skipped, not parsed."""
-        from markdown_vault_mcp.git.query import _parse_log_block
+        from markdown_vault_mcp.git._cli_engine import _outline
 
-        assert _parse_log_block("", "fallback.md") is None
-        assert _parse_log_block("   \n  ", "fallback.md") is None
+        assert _outline("") is None
+        assert _outline("   \n  ") is None
         # Header with fewer than 4 NUL-separated fields is malformed.
-        assert _parse_log_block("sha\x00short\x00ts", "fallback.md") is None
+        assert _outline("sha\x00short\x00ts") is None
 
     def test_no_git_root_returns_empty(self, tmp_path: Path) -> None:
         """get_file_diff returns empty when not in a git repo."""
@@ -4193,7 +4193,7 @@ class TestGetFileDiff:
         fallback now classifies against the dynamically-resolved empty tree instead of
         the hardcoded SHA-1 constant, so SHA-256 repos no longer fail ``git diff``.
         """
-        from markdown_vault_mcp.git.query import _EMPTY_TREE_SHA
+        from markdown_vault_mcp.git._cli_engine import _EMPTY_TREE_SHA
 
         sha1_repo = tmp_path / "sha1"
         sha1_repo.mkdir()
@@ -6747,7 +6747,7 @@ class TestZBlockFraming:
 
     def test_an_empty_subject_is_a_field_not_padding(self) -> None:
         """Only one trailing empty token is git's; the rest are real fields."""
-        from markdown_vault_mcp.git.query import _split_z_block
+        from markdown_vault_mcp.git._cli_engine import _split_z_block
 
         # `git log -z` on a commit with an empty message: the subject field is
         # empty, and git's own terminator adds one more empty token.
@@ -6759,7 +6759,7 @@ class TestZBlockFraming:
 
     def test_a_leading_newline_in_a_filename_survives(self) -> None:
         """Exactly one newline separates the header from the file list."""
-        from markdown_vault_mcp.git.query import _split_z_block
+        from markdown_vault_mcp.git._cli_engine import _split_z_block
 
         split = _split_z_block("sha\0short\0ts\0author\0subj\0\n\nlead.md\0", 5)
         assert split is not None
@@ -6769,7 +6769,7 @@ class TestZBlockFraming:
 
     def test_a_short_block_is_rejected(self) -> None:
         """Fewer header fields than the format promised is malformed."""
-        from markdown_vault_mcp.git.query import _split_z_block
+        from markdown_vault_mcp.git._cli_engine import _split_z_block
 
         assert _split_z_block("", 5) is None
         assert _split_z_block("sha\0short\0", 5) is None

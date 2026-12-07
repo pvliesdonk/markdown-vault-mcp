@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING
 from markdown_vault_mcp.git._engine import (
     RENAME_SIMILARITY_PERCENT,
     Change,
+    Comparison,
+    EngineError,
     RevisionChanges,
     RevisionInfo,
     StoredEntry,
@@ -56,6 +58,22 @@ _HISTORY_SENTINEL = "\x1e"
 _REVISION_INFO_FORMAT = (
     f"--format={_HISTORY_SENTINEL}%H%x00%h%x00%aI%x00%aN <%aE>%x00%s"
 )
+
+# The same listing without the author, for the walks a comparison is built on.
+_OUTLINE_FORMAT = f"--format={_HISTORY_SENTINEL}%H%x00%h%x00%aI%x00%s"
+
+# Git's well-known empty-tree SHA: a real object in every repository.
+# Used to diff a parent-less (root/orphan) commit against "nothing".
+_EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+# Patch and ``--stat`` payloads name files in their own body.  Under git's
+# default ``core.quotePath`` a non-ASCII name is rendered there octal-escaped
+# inside double quotes, so the diff a caller reads back names a file they
+# cannot then look up.  This is a rendering choice rather than the framing
+# problem the log readers have (nothing parses these payloads — they are
+# handed to the caller as text), so the config override is the right tool
+# here where ``-z`` is the right tool there.
+_READABLE_PATHS = ("-c", "core.quotePath=false")
 
 # Git's file mode for a symlink.  The blob behind one holds the link *target*
 # as text, not the linked note's content.
@@ -240,6 +258,52 @@ def _revision_info(block: str) -> RevisionInfo | None:
     return RevisionInfo(sha, short_sha, date, author, subject, paths)
 
 
+def _outline(block: str) -> RevisionInfo | None:
+    """Parse one :data:`_OUTLINE_FORMAT` block of a ``-z`` stream.
+
+    Returns:
+        The record, with no author, or ``None`` for an empty or malformed
+        block.  Its paths are the block's non-empty path tokens: the names git
+        recorded rather than its quoted rendering of them, so one can be
+        handed straight back as a pathspec (see :func:`_split_z_block`, #1290).
+    """
+    split = _split_z_block(block, 4)
+    if split is None:
+        return None
+    (sha, short_sha, date, subject), path_tokens = split
+    paths = tuple(token for token in path_tokens if token)
+    return RevisionInfo(sha, short_sha, date, "", subject, paths)
+
+
+def _outlines(raw: str) -> list[RevisionInfo]:
+    """Parse an :data:`_OUTLINE_FORMAT` stream, one record a commit."""
+    blocks = (_outline(block) for block in raw.split(_HISTORY_SENTINEL))
+    return [info for info in blocks if info is not None]
+
+
+def _revisions(earlier: str | None, later: str | None) -> tuple[str, str]:
+    """Spell a comparison's two revisions: ``HEAD`` for now, ``^`` for a parent."""
+    to_rev = "HEAD" if later is None else later
+    return (f"{to_rev}^" if earlier is None else earlier), to_rev
+
+
+def _comparison_args(comparison: Comparison) -> list[str]:
+    """Return the ref/path portion of a ``git diff`` for *comparison*.
+
+    One of three forms: two blob specs where the document changed name, so git
+    pairs the rename instead of reporting delete plus add; the empty tree and
+    a revision followed by a pathspec; or a range followed by a pathspec.  The
+    pathspec is literal, and may be an absolute path inside the worktree.
+    """
+    earlier, later = _revisions(comparison.earlier, comparison.later)
+    if comparison.earlier_path is not None:
+        return [f"{earlier}:{comparison.earlier_path}", f"{later}:{comparison.path}"]
+    pathspec = literal_pathspec(comparison.path)
+    if comparison.from_empty:
+        return [earlier, later, "--", pathspec]
+    return [f"{earlier}..{later}", "--", pathspec]
+
+
 def _revision_infos(raw: str) -> list[RevisionInfo]:
     """Parse a :data:`_REVISION_INFO_FORMAT` stream, one record a commit.
 
@@ -317,7 +381,7 @@ class GitCliEngine:
         kind of object. Any other exit is the repository's failure.
 
         Raises:
-            ValueError: If ``git rev-parse`` fails for another reason.
+            EngineError: If ``git rev-parse`` fails for another reason.
         """
         result = self._git(
             "rev-parse",
@@ -330,7 +394,7 @@ class GitCliEngine:
             return result.stdout.strip()
         if result.returncode == 1:
             return None
-        raise ValueError(f"git rev-parse failed for {ref!r}: {result.stderr.strip()}")
+        raise EngineError(f"git rev-parse failed for {ref!r}: {result.stderr.strip()}")
 
     def has_history(self) -> bool:
         """True once the repository has a commit; False while HEAD is unborn.
@@ -340,7 +404,7 @@ class GitCliEngine:
         ``symbolic-ref -q HEAD`` still names a branch.
 
         Raises:
-            ValueError: If HEAD cannot be read for any other reason.
+            EngineError: If HEAD cannot be read for any other reason.
         """
         head = self._git("rev-parse", "--verify", "--quiet", "HEAD")
         if head.returncode == 0:
@@ -350,7 +414,7 @@ class GitCliEngine:
             if branch.returncode == 0:
                 return False
             head = branch
-        raise ValueError(f"git could not read HEAD: {head.stderr.strip()}")
+        raise EngineError(f"git could not read HEAD: {head.stderr.strip()}")
 
     def is_ancestor(self, revision: str) -> bool:
         """Return whether HEAD descends from the commit *revision*.
@@ -359,13 +423,13 @@ class GitCliEngine:
         means "not an ancestor" and any other failure is the repository's.
 
         Raises:
-            ValueError: If ``git merge-base`` fails.
+            EngineError: If ``git merge-base`` fails.
         """
         result = self._git("merge-base", "--is-ancestor", revision, "HEAD")
         if result.returncode == 1:
             return False
         if result.returncode != 0:
-            raise ValueError(
+            raise EngineError(
                 f"git merge-base failed for {revision!r}: {result.stderr.strip()}"
             )
         return True
@@ -374,11 +438,11 @@ class GitCliEngine:
         """Return whether git tracks the file at *path*.
 
         Raises:
-            ValueError: If ``git ls-files`` fails.
+            EngineError: If ``git ls-files`` fails.
         """
         result = self._git("ls-files", "--", literal_pathspec(path))
         if result.returncode != 0:
-            raise ValueError(f"git ls-files failed: {result.stderr.strip()}")
+            raise EngineError(f"git ls-files failed: {result.stderr.strip()}")
         return bool(result.stdout.strip())
 
     def changes_since(self, revision: str, path: str) -> Iterator[Change]:
@@ -389,7 +453,7 @@ class GitCliEngine:
         a failure is raised by this call and not by the iteration.
 
         Raises:
-            ValueError: If ``git log`` fails.
+            EngineError: If ``git log`` fails.
         """
         result = run_git_capturing(
             self._root,
@@ -398,7 +462,7 @@ class GitCliEngine:
             env=self._env,
         )
         if result.returncode != 0:
-            raise ValueError(
+            raise EngineError(
                 f"Could not read history for revision {revision!r}: "
                 f"{(result.stderr or '').strip()}"
             )
@@ -424,7 +488,7 @@ class GitCliEngine:
         git reads as ``HEAD``: each argv is the one its caller always ran.
 
         Raises:
-            ValueError: If ``git log`` fails.
+            EngineError: If ``git log`` fails.
         """
         revs: str | None
         if since is not None:
@@ -438,7 +502,7 @@ class GitCliEngine:
             self._root, *build(path, revs), preserve_newlines=True, env=self._env
         )
         if result.returncode != 0:
-            raise ValueError(
+            raise EngineError(
                 f"Could not read the history of {path!r}: "
                 f"{(result.stderr or '').strip()}"
             )
@@ -453,7 +517,7 @@ class GitCliEngine:
         path would silently miss the commits before a rename.
 
         Raises:
-            ValueError: If ``git rev-list`` fails.  Git reads any date text
+            EngineError: If ``git rev-list`` fails.  Git reads any date text
                 without complaint, so that is the repository's failure and
                 never the date's.
         """
@@ -474,7 +538,7 @@ class GitCliEngine:
                 env=self._env,
             )
         except subprocess.CalledProcessError as exc:
-            raise ValueError(
+            raise EngineError(
                 f"git rev-list failed while resolving timestamp {when!r}: "
                 f"{(exc.stderr or '').strip()}"
             ) from exc
@@ -486,7 +550,7 @@ class GitCliEngine:
         Paths are captured without newline translation (#1290).
 
         Raises:
-            ValueError: If ``git log`` fails.
+            EngineError: If ``git log`` fails.
         """
         try:
             result = run_git_capturing(
@@ -494,7 +558,7 @@ class GitCliEngine:
             )
             result.check_returncode()
         except subprocess.CalledProcessError as exc:
-            raise ValueError(f"git log failed: {(exc.stderr or '').strip()}") from exc
+            raise EngineError(f"git log failed: {(exc.stderr or '').strip()}") from exc
         return _revision_infos(result.stdout)
 
     def revisions_under(
@@ -513,7 +577,7 @@ class GitCliEngine:
         inside the worktree.
 
         Raises:
-            ValueError: If ``git log`` fails.
+            EngineError: If ``git log`` fails.
         """
         return self._listing(
             "log",
@@ -540,7 +604,7 @@ class GitCliEngine:
         accepts as an absolute path inside the worktree.
 
         Raises:
-            ValueError: If ``git log`` fails.
+            EngineError: If ``git log`` fails.
         """
         return self._listing(
             "-c",
@@ -571,7 +635,7 @@ class GitCliEngine:
         *start*, or ``HEAD``, and *exclude* follows ``--not``.
 
         Raises:
-            ValueError: If ``git log`` fails.
+            EngineError: If ``git log`` fails.
         """
         revs = [start or "HEAD"]
         if exclude:
@@ -585,7 +649,7 @@ class GitCliEngine:
             literal_pathspec(path),
         )
         if result.returncode != 0:
-            raise ValueError(
+            raise EngineError(
                 f"Could not list the revisions of {path!r}: {result.stderr.strip()}"
             )
         return result.stdout.split()
@@ -599,13 +663,13 @@ class GitCliEngine:
         passed sorted, so the same set always makes the same command.
 
         Raises:
-            ValueError: If ``git log`` fails.
+            EngineError: If ``git log`` fails.
         """
         result = self._git(
             "log", "--no-walk", "-z", _REVISION_INFO_FORMAT, *sorted(revisions), "--"
         )
         if result.returncode != 0:
-            raise ValueError(
+            raise EngineError(
                 f"Could not describe the revisions: {result.stderr.strip()}"
             )
         return _revision_infos(result.stdout)
@@ -614,24 +678,29 @@ class GitCliEngine:
         """Return the parents of the commit *revision*, first parent first.
 
         Raises:
-            ValueError: If ``git rev-list`` fails.
+            EngineError: If ``git rev-list`` fails.
         """
         result = self._git("rev-list", "--parents", "-n1", revision)
         if result.returncode != 0:
-            raise ValueError(
+            raise EngineError(
                 f"git rev-list failed for {revision!r}: {result.stderr.strip()}"
             )
         return result.stdout.split()[1:]
 
-    def changes_between(self, earlier: str, later: str) -> tuple[Change, ...]:
+    def changes_between(
+        self, earlier: str | None, later: str | None
+    ) -> tuple[Change, ...]:
         """Return the records of ``git diff --name-status <earlier> <later>``.
+
+        ``None`` is spelled ``<later>^`` for *earlier* and ``HEAD`` for *later*.
 
         A plain ``git diff`` with neither ``--find-copies`` nor ``--follow``
         prints no ``C`` record, but one would be parsed like any other.
 
         Raises:
-            ValueError: If ``git diff`` fails.
+            EngineError: If ``git diff`` fails.
         """
+        earlier, later = _revisions(earlier, later)
         try:
             result = run_git_capturing(
                 self._root,
@@ -646,7 +715,7 @@ class GitCliEngine:
             )
             result.check_returncode()
         except subprocess.CalledProcessError as exc:
-            raise ValueError(
+            raise EngineError(
                 f"git diff failed for {earlier!r} and {later!r}: "
                 f"{(exc.stderr or '').strip()}"
             ) from exc
@@ -667,7 +736,7 @@ class GitCliEngine:
         size in one call, with the blob then fetched by its own hash.
 
         Raises:
-            ValueError: If ``git ls-tree`` fails or prints what cannot be
+            EngineError: If ``git ls-tree`` fails or prints what cannot be
                 parsed.
         """
         result = run_git_capturing(
@@ -682,7 +751,7 @@ class GitCliEngine:
             env=self._env,
         )
         if result.returncode != 0:
-            raise ValueError(
+            raise EngineError(
                 f"git ls-tree failed for {path!r} at {revision!r}: "
                 f"{result.stderr.strip()}"
             )
@@ -694,7 +763,7 @@ class GitCliEngine:
         # further.
         meta = entry.split("\t", 1)[0].split()
         if len(meta) != 4:
-            raise ValueError(f"Could not read {path!r} at revision {revision!r}.")
+            raise EngineError(f"Could not read {path!r} at revision {revision!r}.")
         mode, kind, sha, size = meta
         return StoredEntry(
             kind=kind,
@@ -707,7 +776,7 @@ class GitCliEngine:
         """Return the bytes of the blob *object_id*.
 
         Raises:
-            ValueError: If ``git cat-file`` fails.
+            EngineError: If ``git cat-file`` fails.
         """
         blob = subprocess.run(
             ["git", "-C", str(self._root), "cat-file", "blob", object_id],
@@ -716,7 +785,7 @@ class GitCliEngine:
             env=self._env,
         )
         if blob.returncode != 0:
-            raise ValueError(
+            raise EngineError(
                 f"Could not read object {object_id} from git history: "
                 f"{blob.stderr.decode(errors='replace').strip()}"
             )
@@ -752,3 +821,180 @@ class GitCliEngine:
             env=self._env,
         )
         return clean.returncode == 0
+
+    def revisions_since(
+        self, path: str, revision: str, limit: int | None
+    ) -> list[RevisionInfo]:
+        """Return the commits ``git log --follow`` lists in ``revision..HEAD``.
+
+        ``--name-only`` gives each commit the name the file had there, and
+        ``-z`` is what makes that name usable as a pathspec: without it a
+        non-ASCII name arrives octal-escaped inside double quotes.  The walk
+        pins :data:`_RENAME_THRESHOLD`, because at git's default it stopped at
+        a rename it scored under 50% (#1297).  *path* reaches git as a literal
+        pathspec, which git also accepts as an absolute path.
+
+        Raises:
+            EngineError: If ``git log`` fails.
+        """
+        cmd = [
+            "-c",
+            _RENAME_LIMIT,
+            "log",
+            "-z",
+            "--follow",
+            _RENAME_THRESHOLD,
+            _OUTLINE_FORMAT,
+            "--name-only",
+        ]
+        if limit is not None:
+            cmd.append(f"-n{limit}")
+        cmd += [f"{revision}..HEAD", "--", literal_pathspec(path)]
+        try:
+            result = run_git_capturing(
+                self._root, *cmd, preserve_newlines=True, env=self._env
+            )
+            result.check_returncode()
+        except subprocess.CalledProcessError as exc:
+            raise EngineError(
+                f"git log failed listing commits since {revision!r}: "
+                f"{(exc.stderr or '').strip()}"
+            ) from exc
+        return _outlines(result.stdout)
+
+    def outline_revisions(self, revisions: Iterable[str]) -> list[RevisionInfo]:
+        """Return ``git log --no-walk`` records, without author, for *revisions*.
+
+        Raises:
+            EngineError: If ``git log`` fails.
+        """
+        result = self._git(
+            "log", "--no-walk", "-z", _OUTLINE_FORMAT, *sorted(revisions), "--"
+        )
+        if result.returncode != 0:
+            raise EngineError(
+                f"Could not outline the revisions: {result.stderr.strip()}"
+            )
+        return _outlines(result.stdout)
+
+    def order_revisions(self, revisions: Iterable[str]) -> list[str]:
+        """Return *revisions* in ``git log --no-walk`` order, newest first.
+
+        Raises:
+            EngineError: If ``git log`` fails.
+        """
+        result = self._git("log", "--no-walk", "--format=%H", *sorted(revisions), "--")
+        if result.returncode != 0:
+            raise EngineError(f"Could not order the revisions: {result.stderr.strip()}")
+        return result.stdout.split()
+
+    def has_parent(self, revision: str) -> bool:
+        """Return whether ``<revision>^`` resolves; ``False`` when git fails."""
+        probe = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(self._root),
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                f"{revision}^",
+            ],
+            capture_output=True,
+            env=self._env,
+        )
+        return probe.returncode == 0
+
+    def empty_state(self) -> str:
+        """Return this repository's empty-tree object id.
+
+        Resolved rather than hardcoded because the well-known constant is a
+        SHA-1 id and is not a valid object in a SHA-256 repository (#1286).
+        Falls back to the constant when resolution fails, which keeps a SHA-1
+        repository — every repository that predates the option — working
+        unchanged.
+        """
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(self._root), "hash-object", "-t", "tree", "--stdin"],
+                input="",
+                capture_output=True,
+                text=True,
+                env=self._env,
+                check=True,
+            )
+        except subprocess.CalledProcessError:
+            return _EMPTY_TREE_SHA
+        return result.stdout.strip() or _EMPTY_TREE_SHA
+
+    def is_binary(self, comparison: Comparison) -> bool:
+        """True if git reports the diff target as binary.
+
+        ``git diff --numstat`` prints ``-\\t-\\t<path>`` for binary and real
+        counts for text; empty output (no change) is non-binary.  A non-zero
+        exit (a bad ref, say) yields empty stdout, so it is classified
+        non-binary and the error is surfaced by the checked ``git diff`` that
+        follows.  This is a detection probe, not the final word.
+        """
+        result = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(self._root),
+                "diff",
+                "--numstat",
+                *_comparison_args(comparison),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=self._env,
+        )
+        first = result.stdout.strip().split("\n", 1)[0]
+        return first.startswith("-\t-")
+
+    def _rendered(self, *args: str) -> str:
+        """Run a checked ``git`` whose output names paths readably.
+
+        Raises:
+            EngineError: If the command fails; the text is git's own.
+        """
+        try:
+            result = subprocess.run(
+                ["git", *_READABLE_PATHS, "-C", str(self._root), *args],
+                capture_output=True,
+                text=True,
+                check=True,
+                env=self._env,
+            )
+        except subprocess.CalledProcessError as exc:
+            raise EngineError((exc.stderr or "").strip()) from exc
+        return result.stdout
+
+    def render(self, comparison: Comparison, *, summary: bool = False) -> str:
+        """Return ``git diff``, or ``git diff --stat``, for *comparison*.
+
+        A commit against its parent is asked for with an explicit ``-p`` and
+        any other comparison relies on git's default: the same patch, by the
+        two commands this code has always run.
+
+        Raises:
+            EngineError: If ``git diff`` fails.
+        """
+        flags = ["--stat"] if summary else ["-p"] if comparison.earlier is None else []
+        return self._rendered("diff", *flags, *_comparison_args(comparison))
+
+    def render_first(self, revision: str, path: str, *, summary: bool = False) -> str:
+        """Return ``git show`` of *path* at the parent-less commit *revision*.
+
+        Raises:
+            EngineError: If ``git show`` fails.
+        """
+        return self._rendered(
+            "show",
+            "--format=",
+            "--stat" if summary else "-p",
+            revision,
+            "--",
+            literal_pathspec(path),
+        )
