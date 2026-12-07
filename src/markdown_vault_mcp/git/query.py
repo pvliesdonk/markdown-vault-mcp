@@ -5,10 +5,9 @@ the history policy: it runs no command itself, and asks everything of a
 :class:`~markdown_vault_mcp.git._engine.ReadingPort`.
 
 The ``git_root`` parameter is pre-resolved by the caller (typically via
-:meth:`GitWriteStrategy._ensure_git_root`, which memoises the result).  This
-keeps git-root discovery out of these functions so that tests can prime the
-cache on the strategy instance and then patch ``subprocess.run`` without the
-patch also interfering with the discovery call.
+:meth:`GitWriteStrategy._ensure_git_root`, which memoises the result), which
+keeps repository discovery out of these functions.  Each public entry point
+builds the engine it asks from that root.
 
 Each public entry point states what a ``None`` ``git_root`` means for it, and
 they deliberately differ: the history and diff queries return an empty result,
@@ -189,8 +188,9 @@ def _lineage(
         engine: The engine holding the note's history.
         path: Absolute path of the note.  The walk is asked for this path
             rather than for *cur_rel*, so that it matches exactly what the
-            caller's own query matched: the one place the policy hands the
-            port a path that is not history-relative.
+            caller's own query matched.  The listing and per-commit walks
+            do the same; elsewhere the policy hands the port
+            history-relative paths.
         cur_rel: That path repo-relative and posix — the form the engine's
             records use, and where the walk starts tracking.
         since: Restrict the walk to the revisions after this one.  ``None``
@@ -643,12 +643,12 @@ def get_file_history(
             the commits under the names that walk cannot reach (see
             :func:`_with_earlier_names`, #1306), and ``paths_changed`` stays
             empty.
-        since: Passed as ``--since`` to ``git log`` (ISO 8601 or git date
-            expression such as ``"1 week ago"``).  ``None`` disables the
-            filter.
+        since: Lower date bound, handed to the engine unread (ISO 8601, or
+            a date expression the engine accepts such as ``"1 week ago"``).
+            ``None`` disables the filter.
         limit: Maximum number of commits to return (capped at 100).
-        until: Passed as ``--until`` to ``git log`` (same format as
-            *since*).  ``None`` disables the filter.  When both *since*
+        until: Upper date bound, handed to the engine unread (same format
+            as *since*).  ``None`` disables the filter.  When both *since*
             and *until* are given the window is bounded on both sides,
             inclusive at both endpoints (git's ``--since`` / ``--until``
             semantics: a commit whose committer date equals either
