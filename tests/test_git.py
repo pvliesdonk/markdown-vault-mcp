@@ -1252,12 +1252,13 @@ class TestStageAndCommitPathHandling:
     ) -> None:
         """A truly outside file cannot be staged into this repository."""
         from markdown_vault_mcp.git import _stage_and_commit
+        from markdown_vault_mcp.git._engine import EngineCommandError
         from tests.fixtures.git import _git_head, _run_git
 
         outside = tmp_path / "outside.md"
         outside.write_bytes(b"outside\n")
         before = _git_head(git_repo)
-        with pytest.raises(subprocess.CalledProcessError):
+        with pytest.raises(EngineCommandError):
             _stage_and_commit(git_repo, outside, "write")
         assert _git_head(git_repo) == before
         assert _run_git(git_repo, "status", "--porcelain") == ""
@@ -5953,7 +5954,7 @@ class TestRenameStagingSkipsIgnoredPaths:
         bystander.write_text("unstaged\n")
 
         with patch(
-            "markdown_vault_mcp.git.strategy._ignored_paths",
+            "markdown_vault_mcp.git._cli_engine._ignored_paths",
             return_value={str(new_abs)},
         ) as probe:
             _stage_and_commit(git_repo, new_abs, "rename", old_path=old_abs)
@@ -6442,7 +6443,7 @@ class TestTheExcludeProbeItself:
         self, git_repo: Path, marker: str
     ) -> None:
         """A mixed batch comes back as the excluded subset, verbatim."""
-        from markdown_vault_mcp.git.strategy import _ignored_paths
+        from markdown_vault_mcp.git._cli_engine import _ignored_paths
 
         (git_repo / ".gitignore").write_text("cache/\n", encoding="utf-8")
         subprocess.run(
@@ -6462,7 +6463,7 @@ class TestTheExcludeProbeItself:
         The index-aware default would call this file "not ignored", and the
         staging that trusts the answer would then fail its whole invocation.
         """
-        from markdown_vault_mcp.git.strategy import _ignored_paths
+        from markdown_vault_mcp.git._cli_engine import _ignored_paths
 
         (git_repo / ".gitignore").write_text("cache/\n", encoding="utf-8")
         legacy = git_repo / "cache" / "legacy.md"
@@ -6480,9 +6481,11 @@ class TestTheExcludeProbeItself:
         """The empty batch is answered without a subprocess."""
         from unittest import mock
 
-        from markdown_vault_mcp.git.strategy import _ignored_paths
+        from markdown_vault_mcp.git._cli_engine import _ignored_paths
 
-        with mock.patch("markdown_vault_mcp.git.strategy.subprocess.run") as run_mock:
+        with mock.patch(
+            "markdown_vault_mcp.git._cli_engine.subprocess.run"
+        ) as run_mock:
             assert _ignored_paths(str(git_repo), ()) == set()
         run_mock.assert_not_called()
 
@@ -6497,7 +6500,7 @@ class TestTheExcludeProbeItself:
         excluded after all, that ``git add`` succeeds and the warning is the
         only record that the answer came from a failure.
         """
-        from markdown_vault_mcp.git.strategy import _ignored_paths
+        from markdown_vault_mcp.git._cli_engine import _ignored_paths
 
         not_a_repo = tmp_path / "plain"
         not_a_repo.mkdir()
@@ -6518,7 +6521,7 @@ class TestTheExcludeProbeItself:
         """
         from unittest import mock
 
-        from markdown_vault_mcp.git.strategy import _ignored_paths
+        from markdown_vault_mcp.git._cli_engine import _ignored_paths
 
         killed = subprocess.CompletedProcess(
             args=["git", "check-ignore"],
@@ -6528,7 +6531,7 @@ class TestTheExcludeProbeItself:
         )
         with (
             mock.patch(
-                "markdown_vault_mcp.git.strategy.subprocess.run", return_value=killed
+                "markdown_vault_mcp.git._cli_engine.subprocess.run", return_value=killed
             ),
             caplog.at_level(logging.WARNING),
         ):

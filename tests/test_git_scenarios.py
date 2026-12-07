@@ -423,8 +423,8 @@ def test_write_commit_holds_the_note_when_the_next_call_lands_first(
         hold = _Held(strategy.on_write_batch)
         monkeypatch.setattr(strategy, "on_write_batch", hold)
     else:
-        hold = _Held(strategy_module._commit_staged)
-        monkeypatch.setattr(strategy_module, "_commit_staged", hold)
+        hold = _Held(strategy_module._record_accepted)
+        monkeypatch.setattr(strategy_module, "_record_accepted", hold)
     vault = Vault(
         source_dir=git_repo,
         settings=VaultSettings(

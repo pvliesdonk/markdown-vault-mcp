@@ -1,4 +1,4 @@
-"""The reading port a version-control engine implements.
+"""The reading and recording ports a version-control engine implements.
 
 The history policy decides *what* a revision read answers, which names a
 note has carried, what a history listing holds and what a comparison shows:
@@ -25,13 +25,22 @@ handed to the engine unread: the engine decides how it is understood, and
 An engine detects renames at :data:`RENAME_SIMILARITY_PERCENT`, in every
 operation that reports one.
 
+Recording has a port of its own, :class:`RecordingPort`.  The recording
+policy decides *what* a tool call records: which changes form one revision,
+what a change that fails costs the others, when there is nothing to record,
+what the revision's message says and whom it is attributed to.  An engine
+takes the changes on one at a time, says whether they differ from what is
+already recorded, and records them as one revision.  Unlike the reading
+operations, :meth:`RecordingPort.accept` takes absolute paths, as some
+reading operations do.
+
 The module imports nothing at runtime beyond ``typing``, like
 :mod:`markdown_vault_mcp.git.interfaces`.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
@@ -39,12 +48,17 @@ if TYPE_CHECKING:
 
 __all__ = [
     "RENAME_SIMILARITY_PERCENT",
+    "Accepted",
     "Change",
     "Comparison",
+    "EngineCommandError",
     "EngineError",
+    "PendingChange",
     "ReadingPort",
+    "RecordingPort",
     "RevisionChanges",
     "RevisionInfo",
+    "Signatory",
     "StoredEntry",
     "Window",
 ]
@@ -65,6 +79,75 @@ class EngineError(ValueError):
     A :class:`ValueError`, which is what a caller of the policy is promised
     when the store itself fails.
     """
+
+
+class EngineCommandError(EngineError):
+    """A command an engine ran to carry out an operation failed.
+
+    It carries the engine's own account of the failure, for the operator's
+    log and nothing else: the policy never reads it to decide anything.  The
+    attributes are named as :class:`subprocess.CalledProcessError` names
+    them, so one handler logs either.
+
+    Attributes:
+        cmd: The command, as the engine ran it.
+        returncode: The command's exit status.
+        stderr: What the command wrote to standard error, unredacted.
+    """
+
+    def __init__(self, cmd: object, returncode: int, stderr: str | None) -> None:
+        super().__init__(f"Command {cmd!r} returned non-zero exit status {returncode}.")
+        self.cmd = cmd
+        self.returncode = returncode
+        self.stderr = stderr
+
+
+class PendingChange(NamedTuple):
+    """One change to the vault that is to be recorded.
+
+    Attributes:
+        kind: ``"put"`` for a file that now holds new content, ``"remove"``
+            for a file that is gone, ``"move"`` for a file that now has
+            another path.
+        path: The absolute path the change is about; for a move, the path the
+            file has now.
+        previous_path: For a move, the absolute path the file had before.
+            ``None`` on a move means the previous path is unknown: the engine
+            then takes on every change it can see to a file it is already
+            recording, together with the file at *path*.
+    """
+
+    kind: Literal["put", "remove", "move"]
+    path: Path
+    previous_path: Path | None = None
+
+
+class Accepted(NamedTuple):
+    """An engine's receipt for a change it has taken on.
+
+    The policy hands receipts back to the engine that issued them, in the
+    order it got them, and reads nothing in them.
+
+    Attributes:
+        handle: The engine's own names for what it took on.
+        everything: Whether the engine took on every change it could see,
+            which widens the revision to all of them.
+    """
+
+    handle: tuple[str, ...]
+    everything: bool = False
+
+
+class Signatory(NamedTuple):
+    """A name and an address a revision is attributed to.
+
+    Attributes:
+        name: The name.
+        email: The address.
+    """
+
+    name: str
+    email: str
 
 
 class Change(NamedTuple):
@@ -456,5 +539,57 @@ class ReadingPort(Protocol):
 
         Raises:
             EngineError: As for :meth:`render`.
+        """
+        ...
+
+
+class RecordingPort(Protocol):
+    """What recording a set of changes as one revision needs."""
+
+    @property
+    def root(self) -> Path:
+        """The directory the history's paths are relative to."""
+        ...
+
+    def accept(self, change: PendingChange) -> Accepted | None:
+        """Take on *change* for the next revision.
+
+        The engine reads the file as it is now.
+
+        Returns:
+            A receipt to hand to :meth:`differs` and :meth:`record`, or
+            ``None`` when the engine has nothing to record for the change.
+
+        Raises:
+            EngineError: When the engine cannot take the change on.  Changes
+                it accepted before stay accepted.
+        """
+        ...
+
+    def differs(self, accepted: Sequence[Accepted]) -> bool:
+        """Return whether *accepted* differs from what is already recorded.
+
+        ``True`` where the engine cannot say: recording is what reports a
+        failure.
+        """
+        ...
+
+    def record(
+        self,
+        accepted: Sequence[Accepted],
+        message: str,
+        committer: Signatory,
+        author: Signatory | None = None,
+    ) -> None:
+        """Record *accepted* as one revision.
+
+        Args:
+            accepted: The receipts of the changes the revision holds.
+            message: What the revision says about itself.
+            committer: Who records it.
+            author: Who made the change; ``None`` when that is the committer.
+
+        Raises:
+            EngineError: When the engine cannot record the revision.
         """
         ...
