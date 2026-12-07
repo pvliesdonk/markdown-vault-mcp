@@ -11,6 +11,9 @@ consumer:
 * ``git-staging-and-commits.md`` (pathspec magic, ``add``/``check-ignore``,
   ``commit --only`` and identity, ancestry, rebase state) is read by
   ``strategy``, ``conflict`` and the pathspec part of ``_run``;
+* ``git-recording-plumbing.md`` (``hash-object --path``, a private index,
+  ``update-index --index-info``, ``git commit`` against it, hooks) is read
+  by the recording operations of ``_cli_engine``;
 * ``git-history-queries.md`` (``log -z`` framing, ``--follow`` and renames,
   ``--since``/``--until``, ``ls-tree -l``, LFS pointers) is read by ``query``
   and ``_cli_engine``.

@@ -53,6 +53,7 @@ __all__ = [
     "Comparison",
     "EngineCommandError",
     "EngineError",
+    "EngineRefusal",
     "PendingChange",
     "ReadingPort",
     "RecordingPort",
@@ -100,6 +101,21 @@ class EngineCommandError(EngineError):
         self.cmd = cmd
         self.returncode = returncode
         self.stderr = stderr
+
+
+class EngineRefusal(EngineCommandError):
+    """An engine declined an operation, for the reason it gives.
+
+    Nothing was done: the store is as it was.  It is an
+    :class:`EngineCommandError` with no command and the reason as its
+    ``stderr``, so the handler that logs a failed command logs a refusal too.
+    """
+
+    def __init__(self, reason: str) -> None:
+        EngineError.__init__(self, reason)
+        self.cmd = ()
+        self.returncode = 1
+        self.stderr = reason
 
 
 class PendingChange(NamedTuple):
@@ -562,8 +578,9 @@ class RecordingPort(Protocol):
     def accept(self, change: PendingChange) -> Accepted | None:
         """Take on *change* for the next revision.
 
-        Where *change* has no ``content``, the engine reads the file as it
-        is now.
+        The engine records the ``content`` a change carries.  Where it
+        carries none and the change needs some, the engine reads the file as
+        it is now.
 
         Returns:
             A receipt to hand to :meth:`differs` and :meth:`record`, or
@@ -599,6 +616,8 @@ class RecordingPort(Protocol):
             author: Who made the change; ``None`` when that is the committer.
 
         Raises:
+            EngineRefusal: When the store is in a state the engine does not
+                record into; nothing is recorded.
             EngineError: When the engine cannot record the revision.
         """
         ...

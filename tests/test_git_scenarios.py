@@ -387,24 +387,7 @@ _FOLLOW_UPS: dict[str, Callable[[WriterFacet], object]] = {
 
 
 @pytest.mark.parametrize("held", ["staging", "commit"])
-@pytest.mark.parametrize(
-    "follow_up",
-    [
-        None,
-        *(
-            pytest.param(
-                name,
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    raises=AssertionError,
-                    reason=f"#2128: the write's commit reads the working tree "
-                    f"after the {name} that followed it",
-                ),
-            )
-            for name in _FOLLOW_UPS
-        ),
-    ],
-)
+@pytest.mark.parametrize("follow_up", [None, *_FOLLOW_UPS])
 def test_write_commit_holds_the_note_when_the_next_call_lands_first(
     git_repo: Path,
     tmp_path: Path,

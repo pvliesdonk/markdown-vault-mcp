@@ -1110,7 +1110,7 @@ ACCEPTS_PRINCIPAL_ATTR = "accepts_principal"
 #:
 #: Deliberately narrower than the dispatcher's queue tuple, which also carries
 #: the written ``content``. Nothing on the batch path reads that content —
-#: staging reads the file from disk — so buffering it for the length of a tool
+#: recording takes the stored bytes — so buffering it for the length of a tool
 #: call would retain every written file's text for no consumer. The bytes a
 #: write stored travel beside the items, to a callback that opted in through
 #: :data:`ACCEPTS_WRITTEN_BYTES_ATTR`.

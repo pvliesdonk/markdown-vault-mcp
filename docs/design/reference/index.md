@@ -120,6 +120,12 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   forms, `safe.directory`, `symbolic-ref` and `origin/HEAD`. Read before
   `git/health.py`, `git/push_scheduler.py`, `git/_run.py`, `git/bootstrap.py`,
   or the repository-discovery part of `git/conflict.py`.
+- [Git plumbing for recording handed bytes](git-recording-plumbing.md) —
+  `hash-object --path` and clean filters (Git LFS included), a private index
+  and what seeding it saves, `update-index --index-info`, `git commit`
+  against a private index (hooks, unborn `HEAD`, `MERGE_HEAD`), the live
+  index afterwards, exclude rules that plumbing does not ask (#2727). Read
+  before the recording operations in `git/_cli_engine.py`.
 - [Git staging, commits and rebase state](git-staging-and-commits.md) —
   pathspec magic, `add`/`check-ignore`, `commit --only` and identity, ancestry
   and fast-forward, rebase state on disk and conflict markers. Read before

@@ -6284,11 +6284,11 @@ class TestCommitsAreScopedToTheOperation:
         assert _worktree_status(git_repo) == {"A  operator.md"}
 
     def test_a_write_during_a_merge_commits_nothing(self, git_repo: Path) -> None:
-        """Git refuses a partial commit mid-merge, and that is the right failure.
+        """Recording is refused mid-merge, and that is the right failure.
 
-        The whole-index form would have swept the operator's in-progress
-        merge into a commit titled after a vault write. The strategy logs the
-        failure and leaves the merge alone.
+        A commit there would conclude the operator's in-progress merge under
+        a subject titled after a vault write. The strategy logs the refusal
+        and leaves the merge alone.
         """
         import subprocess
 

@@ -1,5 +1,23 @@
 # Reference research log
 
+## 2026-12-07
+
+- New: [Git plumbing for recording handed bytes](git-recording-plumbing.md),
+  for #2727. Read the manual pages installed with git 2.56.0 for
+  `hash-object`, `update-index`, `read-tree`, `commit`, `check-ignore`,
+  `githooks` and `gitattributes`, and observed each claim on git 2.56.0 with
+  git-lfs 3.8.1 in scratch repositories; the concurrency facts are cited
+  from research #2728. The refute pass re-read each quotation against the
+  page it came from, and corrected two. One claim stays
+  `[unverified]` (the null object name in a SHA-256 repository), the
+  timings are single runs, and nothing
+  was run on Windows. Next review: 2027-06-07.
+- [Git staging, commits and rebase state](git-staging-and-commits.md):
+  recording moved to plumbing (#2727), so its staging and committing
+  sections now say which functions still depend on them, the two
+  `commit --only` claims lost their pins, and the departures name the new
+  functions. No claim about git changed.
+
 ## 2026-11-28
 
 - New: [Bounding a regular expression with a child process](regex-replacement-worker.md),
