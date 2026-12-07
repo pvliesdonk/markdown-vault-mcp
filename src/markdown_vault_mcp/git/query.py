@@ -35,6 +35,7 @@ from markdown_vault_mcp.git._cli_engine import (
     GitCliEngine,
     _split_z_block,
 )
+from markdown_vault_mcp.git._engine import Window
 from markdown_vault_mcp.git._run import (
     cleanup_git_env,
     git_env,
@@ -47,7 +48,7 @@ from markdown_vault_mcp.utils.fs import path_exists
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from markdown_vault_mcp.git._engine import Change, ReadingPort
+    from markdown_vault_mcp.git._engine import Change, ReadingPort, RevisionInfo
     from markdown_vault_mcp.git.types import RevisionQuery
 
 logger = logging.getLogger(__name__)
@@ -81,50 +82,6 @@ def _truncate_diff(diff: str) -> str:
     omitted = len(diff.encode()) - _DIFF_MAX_BYTES
     diff = diff.encode()[:_DIFF_MAX_BYTES].decode(errors="replace")
     return diff + f"\n[diff truncated: {omitted} bytes omitted]"
-
-
-def _resolve_since_timestamp(
-    git_root: Path, since_timestamp: str, env: dict[str, str] | None
-) -> str | None:
-    """Resolve *since_timestamp* to the most recent commit at or before it.
-
-    Returns:
-        The commit SHA, or ``None`` when no commit exists at or before the
-        timestamp (inclusive boundary: a commit whose committer date equals
-        the timestamp is returned).
-
-    Raises:
-        ValueError: If ``git rev-list`` exits non-zero.
-    """
-    try:
-        rev_result = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(git_root),
-                "rev-list",
-                f"--before={since_timestamp}",
-                "-1",
-                "HEAD",
-                # No path filter: git rev-list has no --follow, so
-                # filtering by current path silently misses pre-rename
-                # commits.  Resolve the timestamp globally and let the
-                # subsequent diff (which uses -- path_str) handle scope.
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-            env=env,
-        )
-    except subprocess.CalledProcessError as exc:
-        # git parses any date text without complaint and the caller checked
-        # HEAD exists, so a failure here is the repository's, never the
-        # timestamp's.
-        raise ValueError(
-            f"git rev-list failed while resolving timestamp {since_timestamp!r}: "
-            f"{(exc.stderr or '').strip()}"
-        ) from exc
-    return rev_result.stdout.strip() or None
 
 
 def _has_commits(git_root: Path, env: dict[str, str] | None) -> bool:
@@ -339,7 +296,7 @@ class _NameSegment(NamedTuple):
             there is nothing older to exclude.
         through: The newest commit at which this name was the note's own.
             ``None`` for the name the note carries now, whose segment runs to
-            ``HEAD``.
+            the current state.
     """
 
     name: str
@@ -352,12 +309,13 @@ class _Frontier(NamedTuple):
     """A revision and the note's name there, whose history is still unwalked.
 
     Attributes:
-        rev: The revision to walk back from.
+        rev: The revision to walk back from, or ``None`` for the current
+            state.
         name: The name the note carries at *rev*.
         through: The newest commit at which that name was the note's own.
     """
 
-    rev: str
+    rev: str | None
     name: str
     through: str | None
 
@@ -471,10 +429,10 @@ def _name_segments(engine: ReadingPort, cur_rel: str) -> list[_NameSegment]:
         a walk that did not reach the note's birth and so cannot say where the
         oldest name stops belonging to it.
     """
-    segments, pending = _walk_one_name(engine, _Frontier("HEAD", cur_rel, None))
+    segments, pending = _walk_one_name(engine, _Frontier(None, cur_rel, None))
     if not segments:
         return []
-    walked = {("HEAD", cur_rel)}
+    walked: set[tuple[str | None, str]] = {(None, cur_rel)}
     while pending and len(walked) < _MAX_NAME_WALKS:
         frontier = pending.pop()
         if (frontier.rev, frontier.name) in walked:
@@ -484,21 +442,6 @@ def _name_segments(engine: ReadingPort, cur_rel: str) -> list[_NameSegment]:
         segments += found
         pending += opened
     return segments if len(segments) > 1 else []
-
-
-def _segment_rev_args(seg: _NameSegment, exclude: str | None) -> list[str]:
-    """Return the revision arguments selecting the commits in *seg*.
-
-    Args:
-        seg: The segment to bound the walk to.
-        exclude: A further commit whose ancestors are out of scope (the
-            caller's own ``ref`` in a ``ref..HEAD`` query), or ``None``.
-    """
-    excluded = [rev for rev in (seg.after, exclude) if rev is not None]
-    args = [seg.through or "HEAD"]
-    if excluded:
-        args += ["--not", *excluded]
-    return args
 
 
 def _rename_aware_diff_args(
@@ -581,100 +524,15 @@ def _vault_prefix(git_root: Path, repo_path: Path) -> str:
     return "" if vault_rel == Path() else vault_rel.as_posix() + "/"
 
 
-def _history_log_args(
-    repo_path: Path,
-    path: Path | None,
-    since: str | None,
-    until: str | None,
-    limit: int,
-    *,
-    is_dir: bool,
-) -> list[str]:
-    """Assemble the ``git log`` arguments for a history query.
-
-    Args:
-        repo_path: Absolute path of the vault root (the vault-wide pathspec).
-        path: Absolute path of the file (or directory, when *is_dir*) to
-            filter on, or ``None`` for the entire vault.
-        since: ``--since`` filter, or ``None`` to disable it.
-        until: ``--until`` filter, or ``None`` to disable it.
-        limit: Maximum number of commits (already clamped by the caller).
-        is_dir: When ``True``, *path* is a directory subtree.
-
-    Returns:
-        Git arguments, formatted with :data:`_HISTORY_SENTINEL`
-        block markers and NUL-separated header fields.  ``-z`` frames the
-        ``--name-only`` paths by NUL as well, so a non-ASCII name reaches
-        the caller as git recorded it rather than octal-escaped inside
-        double quotes (see :func:`_split_z_block`).  A single-file query
-        carries :data:`_RENAME_THRESHOLD` and :data:`_RENAME_LIMIT`, so it
-        crosses the same renames the revision readers do (#1297); the
-        vault-wide and directory argv are unchanged by them, since rename
-        detection would alter their ``--name-only`` output.
-    """
-    single_file = path is not None and not is_dir
-    cmd: list[str] = []
-    if single_file:
-        # Rename detection is only in play for the ``--follow`` branch below;
-        # leaving the vault-wide and directory argv untouched keeps their
-        # ``--name-only`` output exactly as it was.
-        cmd += ["-c", _RENAME_LIMIT]
-    cmd += [
-        "log",
-        "-z",
-        f"--format={_HISTORY_SENTINEL}%H%x00%h%x00%aI%x00%aN <%aE>%x00%s",
-        f"-n{limit}",
-    ]
-    if since:
-        cmd.append(f"--since={since}")
-    if until:
-        cmd.append(f"--until={until}")
-    if path is None:
-        # vault-wide: scope to the resolved real path so symlinked SOURCE_DIR
-        # values work correctly (git compares against the real toplevel).
-        cmd += ["--name-only", "--", literal_pathspec(str(repo_path.resolve()))]
-    elif is_dir:
-        # directory scope: no --follow (git rejects it for anything but a
-        # single file); --name-only so paths_changed carries the subtree files
-        # each commit touched. git already filters the name-only output to the
-        # <dir> pathspec, so no sibling paths leak in and no extra filtering is
-        # needed here.
-        cmd += ["--name-only", "--", literal_pathspec(str(path))]
-    else:
-        # Same threshold as every other rename-crossing query here: without it
-        # this walk stopped at a rename git scored under its 50% default, and
-        # listed no commit for a revision ``read`` would happily serve (#1297).
-        cmd += ["--follow", _RENAME_THRESHOLD, "--", literal_pathspec(str(path))]
-    return cmd
-
-
-def _history_log_output(
-    git_root: Path, args: list[str], env: dict[str, str] | None
-) -> str:
-    """Run the assembled ``git log`` command and return its raw stdout.
-
-    Raises:
-        ValueError: If ``git log`` exits non-zero. That is the repository's
-            failure: git accepts any ``--since`` / ``--until`` text without
-            complaint, so a bad date never gets here.
-    """
-    try:
-        result = run_git_capturing(git_root, *args, preserve_newlines=True, env=env)
-        result.check_returncode()
-    except subprocess.CalledProcessError as exc:
-        raise ValueError(f"git log failed: {(exc.stderr or '').strip()}") from exc
-    return result.stdout
-
-
 class _WalkBounds(NamedTuple):
     """The caller's bounds, applied to every segment walk.
 
     Attributes:
-        since: ``--since`` filter, or ``None``.
-        until: ``--until`` filter, or ``None``.
+        since: Date before which revisions are left out, or ``None``.
+        until: Date after which revisions are left out, or ``None``.
         limit: Maximum number of commits per walk, or ``None`` for no cap.
         exclude: A commit whose ancestors are out of scope — the caller's own
-            ``ref`` in a ``ref..HEAD`` query — or ``None``.
+            ``ref`` in a query for what came after it — or ``None``.
     """
 
     since: str | None = None
@@ -684,19 +542,15 @@ class _WalkBounds(NamedTuple):
 
 
 def _segment_shas(
-    git_root: Path,
-    segments: list[_NameSegment],
-    bounds: _WalkBounds,
-    env: dict[str, str] | None,
+    engine: ReadingPort, segments: list[_NameSegment], bounds: _WalkBounds
 ) -> dict[str, str]:
     """Map the note's commits under its earlier names to the name each touched.
 
     One walk per segment, each bounded to the revisions where that name was
     the note's own (see :class:`_NameSegment`) and carrying the caller's own
-    bounds.  No ``--follow``: the names come from :func:`_name_segments`
-    already, and leaving rename detection out of the enumeration is what lets
-    git apply its ordinary merge simplification — so a merge is reported only
-    where it changed the note relative to what it merged.
+    bounds.  No rename is followed: the names come from :func:`_name_segments`
+    already, and a walk under one name reports a merge only where it changed
+    the note relative to what it merged.
 
     Segments overlap at the commit that renamed the note, which touches both
     names, and there a segment's claim on the name it was *given* settles it:
@@ -711,21 +565,21 @@ def _segment_shas(
     found: dict[str, str] = {}
     claims: dict[str, str] = {}
     for seg in segments:
-        cmd = ["git", "-C", str(git_root), "log", "--format=%H"]
-        if bounds.limit is not None:
-            cmd.append(f"-n{bounds.limit}")
-        if bounds.since:
-            cmd.append(f"--since={bounds.since}")
-        if bounds.until:
-            cmd.append(f"--until={bounds.until}")
-        cmd += _segment_rev_args(seg, bounds.exclude)
-        cmd += ["--", literal_pathspec(seg.name)]
-        result = subprocess.run(
-            cmd, capture_output=True, text=True, check=False, env=env
-        )
-        if result.returncode != 0:
+        # The segment's own lower bound first, then the caller's.
+        excluded = [rev for rev in (seg.after, bounds.exclude) if rev is not None]
+        try:
+            shas = engine.revisions_touching(
+                seg.name,
+                start=seg.through,
+                exclude=excluded,
+                window=Window(bounds.limit, bounds.since, bounds.until),
+            )
+        except UnicodeDecodeError:
+            # Output that cannot be decoded is a fault, not an empty walk.
+            raise
+        except ValueError:
             continue
-        for sha in result.stdout.split():
+        for sha in shas:
             found.setdefault(sha, seg.name)
         if seg.acquired_at is not None:
             claims[seg.acquired_at] = seg.name
@@ -736,42 +590,25 @@ def _segment_shas(
 
 
 def _history_entries_for(
-    git_root: Path,
-    shas: set[str],
-    vault_prefix: str,
-    env: dict[str, str] | None,
+    engine: ReadingPort, shas: set[str], vault_prefix: str
 ) -> list[HistoryEntry]:
-    """Return history entries for *shas*, newest first, in git's own ordering.
+    """Return history entries for *shas*, newest first, in the engine's ordering.
 
-    ``--no-walk`` formats exactly the commits named and orders them by date,
-    which is what puts commits gathered from several walks into one sequence
-    without this module having to compare timestamps across time zones.
+    The engine orders exactly the commits named, which is what puts commits
+    gathered from several walks into one sequence without this module having
+    to compare timestamps across time zones.  A failed engine yields no
+    entries, leaving the caller with what it already had.
     """
-    result = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(git_root),
-            "log",
-            "--no-walk",
-            "-z",
-            f"--format={_HISTORY_SENTINEL}%H%x00%h%x00%aI%x00%aN <%aE>%x00%s",
-            *sorted(shas),
-            "--",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-    if result.returncode != 0:
+    try:
+        revisions = engine.describe_revisions(shas)
+    except UnicodeDecodeError:
+        # Output that cannot be decoded is a fault, not "nothing to add".
+        raise
+    except ValueError:
         return []
-    entries: list[HistoryEntry] = []
-    for block in result.stdout.split(_HISTORY_SENTINEL):
-        entry = _parse_history_block(block, vault_prefix, collect_paths=False)
-        if entry is not None:
-            entries.append(entry)
-    return entries
+    return [
+        _history_entry(info, vault_prefix, collect_paths=False) for info in revisions
+    ]
 
 
 class _NameQuery(NamedTuple):
@@ -790,10 +627,7 @@ class _NameQuery(NamedTuple):
 
 
 def _with_earlier_names(
-    git_root: Path,
-    entries: list[HistoryEntry],
-    query: _NameQuery,
-    env: dict[str, str] | None,
+    engine: ReadingPort, entries: list[HistoryEntry], query: _NameQuery
 ) -> list[HistoryEntry]:
     """Add the note's commits under the names it carried before (#1306).
 
@@ -806,54 +640,48 @@ def _with_earlier_names(
 
     Purely additive: a note that never changed name yields no segments and
     *entries* is returned untouched, as is one whose segments turn up nothing
-    the ``--follow`` walk had not already found — or one whose union git
-    declines to describe, since a supplement that failed must not cost the
-    caller the commits it already had.
+    the ``--follow`` walk had not already found — or one whose union the
+    engine declines to describe, since a supplement that failed must not cost
+    the caller the commits it already had.
     """
-    segments = _name_segments(GitCliEngine(git_root, env), query.cur_rel)
+    segments = _name_segments(engine, query.cur_rel)
     known = {entry.sha for entry in entries}
-    extra = set(_segment_shas(git_root, segments, query.bounds, env)) - known
+    extra = set(_segment_shas(engine, segments, query.bounds)) - known
     if not extra:
         return entries
-    ordered = _history_entries_for(git_root, known | extra, query.vault_prefix, env)
+    ordered = _history_entries_for(engine, known | extra, query.vault_prefix)
     if not ordered:
         return entries
     return ordered[: query.bounds.limit]
 
 
-def _parse_history_entries(
-    raw: str,
+def _own_entries(
+    revisions: Iterable[RevisionInfo],
     vault_prefix: str,
     lineage: _Lineage,
     *,
     collect_paths: bool,
 ) -> list[HistoryEntry]:
-    """Parse a history walk's ``-z`` stream into the note's own entries.
+    """Turn a history walk's revisions into the note's own entries.
 
-    Splits on the sentinel embedded at the start of each format line.  The
-    first element will be empty (output starts with the sentinel); the parser
-    rejects it along with any other empty or malformed block.  Commits outside
-    *lineage* are dropped, so a reused name does not hand the caller its
-    previous occupant's commits (#1285).
+    Commits outside *lineage* are dropped, so a reused name does not hand the
+    caller its previous occupant's commits (#1285).  An unknown lineage
+    filters nothing.
     """
-    entries: list[HistoryEntry] = []
-    for block in raw.split(_HISTORY_SENTINEL):
-        entry = _parse_history_block(block, vault_prefix, collect_paths=collect_paths)
-        if entry is None:
-            continue
-        if lineage.shas is not None and entry.sha not in lineage.shas:
-            continue
-        entries.append(entry)
-    return entries
+    return [
+        _history_entry(info, vault_prefix, collect_paths=collect_paths)
+        for info in revisions
+        if lineage.shas is None or info.revision in lineage.shas
+    ]
 
 
-def _vault_relative_paths(tokens: list[str], vault_prefix: str) -> list[str]:
-    """Normalise ``--name-only`` path tokens to vault-relative paths.
+def _vault_relative_paths(tokens: Iterable[str], vault_prefix: str) -> list[str]:
+    """Normalise a revision's history-relative paths to vault-relative ones.
 
     Empty tokens are dropped; *vault_prefix* (when non-empty) is stripped from
     each remaining one so callers always receive vault-relative paths.  The
-    tokens are otherwise passed through unaltered — they come from a ``-z``
-    stream, where leading and trailing whitespace is part of the filename.
+    tokens are otherwise passed through unaltered: leading and trailing
+    whitespace is part of a filename.
     """
     paths: list[str] = []
     for token in tokens:
@@ -865,38 +693,28 @@ def _vault_relative_paths(tokens: list[str], vault_prefix: str) -> list[str]:
     return paths
 
 
-def _parse_history_block(
-    block: str, vault_prefix: str, *, collect_paths: bool
-) -> HistoryEntry | None:
-    """Parse one sentinel-delimited ``git log`` block into a history entry.
+def _history_entry(
+    info: RevisionInfo, vault_prefix: str, *, collect_paths: bool
+) -> HistoryEntry:
+    """Build the history entry a caller sees for one listed revision.
 
     Args:
-        block: One commit block from the ``-z`` stream: five NUL-terminated
-            header fields, then the block's paths (see
-            :func:`_split_z_block`).
-        vault_prefix: Prefix stripped from path tokens (see
+        info: The revision as the engine listed it.
+        vault_prefix: Prefix stripped from its paths (see
             :func:`_vault_prefix`).
         collect_paths: When ``True`` (vault-wide or directory queries),
-            populate ``paths_changed`` from the block's ``--name-only``
-            paths; when ``False`` (single-file queries) leave it empty.
-
-    Returns:
-        The parsed :class:`HistoryEntry`, or ``None`` for an empty or
-        malformed block.
+            populate ``paths_changed`` from the revision's paths; when
+            ``False`` (single-file queries) leave it empty.
     """
-    split = _split_z_block(block, 5)
-    if split is None:
-        return None
-    (sha, short_sha, timestamp, author, message), path_tokens = split
     paths_changed: list[str] = []
     if collect_paths:
-        paths_changed = _vault_relative_paths(path_tokens, vault_prefix)
+        paths_changed = _vault_relative_paths(info.paths, vault_prefix)
     return HistoryEntry(
-        sha=sha,
-        short_sha=short_sha,
-        timestamp=timestamp,
-        author=author,
-        message=message,
+        sha=info.revision,
+        short_sha=info.short_revision,
+        timestamp=info.date,
+        author=info.author,
+        message=info.subject,
         paths_changed=paths_changed,
     )
 
@@ -925,12 +743,11 @@ def get_file_history(
         path: Absolute path of the file (or directory, when *is_dir*) to
             filter on, or ``None`` for the entire vault.
         is_dir: When ``True``, *path* is a directory: history is scoped to its
-            subtree (``git log -- <dir>``, without the single-file
-            ``--follow``), and ``paths_changed`` is populated with the
-            subtree files each commit touched. When ``False`` (a single file),
-            ``--follow`` tracks renames, the result is filtered to the note's
-            own lineage (see :func:`_lineage`, #1285) and supplemented with
-            the commits under the names ``--follow`` cannot reach (see
+            subtree, without following renames, and ``paths_changed`` is
+            populated with the subtree files each commit touched. When
+            ``False`` (a single file), the walk follows the note through its
+            renames, the result is filtered to the note's own lineage (see :func:`_lineage`, #1285) and supplemented with
+            the commits under the names that walk cannot reach (see
             :func:`_with_earlier_names`, #1306), and ``paths_changed`` stays
             empty.
         since: Passed as ``--since`` to ``git log`` (ISO 8601 or git date
@@ -951,42 +768,47 @@ def get_file_history(
         List of :class:`HistoryEntry` ordered from newest to oldest.
 
     Raises:
-        ValueError: If ``git log`` exits non-zero; git accepts any ``since`` /
+        ValueError: If the engine fails; git accepts any ``since`` /
             ``until`` text without complaint, so a bad date never causes it.
     """
     if git_root is None:
         return []
 
     limit = min(max(1, limit), 100)
-    args = _history_log_args(repo_path, path, since, until, limit, is_dir=is_dir)
+    # Vault-wide: scope to the resolved real path so symlinked SOURCE_DIR
+    # values work correctly (git compares against the real toplevel).
+    scope = str(repo_path.resolve()) if path is None else str(path)
 
     cur_rel = None if (path is None or is_dir) else _repo_rel(git_root, path)
     vault_prefix = _vault_prefix(git_root, repo_path)
     # paths_changed is populated for vault-wide and directory queries only;
-    # single-file queries (--follow) leave it empty.
+    # single-file queries leave it empty.
     collect_paths = path is None or is_dir
     env = git_env(token, username)
     try:
-        if not _has_commits(git_root, env):
+        engine = GitCliEngine(git_root, env)
+        if not engine.has_history():
             return []
-        raw = _history_log_output(git_root, args, env)
+        list_revisions = (
+            engine.revisions_under if collect_paths else engine.revisions_following
+        )
+        revisions = list_revisions(scope, Window(limit, since, until))
         # Single-file queries only: establish which commits belong to the note
         # now at this path, so a name that was reused does not hand the caller
         # its previous occupant's commits (#1285).
         lineage = (
             _Lineage(None, False)
             if cur_rel is None or path is None
-            else _lineage(GitCliEngine(git_root, env), path, cur_rel)
+            else _lineage(engine, path, cur_rel)
         )
-        entries = _parse_history_entries(
-            raw, vault_prefix, lineage, collect_paths=collect_paths
+        entries = _own_entries(
+            revisions, vault_prefix, lineage, collect_paths=collect_paths
         )
         if cur_rel is not None:
             entries = _with_earlier_names(
-                git_root,
+                engine,
                 entries,
                 _NameQuery(cur_rel, vault_prefix, _WalkBounds(since, until, limit)),
-                env,
             )
     finally:
         cleanup_git_env(env)
@@ -1052,8 +874,7 @@ def get_file_diff(
     """Return a unified diff of *path* from *ref* to HEAD.
 
     Exactly one of *ref* or *since_timestamp* must be supplied.  When
-    *since_timestamp* is given, it is resolved via
-    ``git rev-list --before=<ts> -1 HEAD`` to the most recent commit at
+    *since_timestamp* is given, it is resolved to the most recent commit at
     or before that instant.  Boundary is **inclusive**: a commit whose
     committer date equals *since_timestamp* IS the resolved ref. In a
     repository with no commit yet, a *since_timestamp* diff is empty (#1608).
@@ -1068,8 +889,8 @@ def get_file_diff(
         per_commit: When ``False``, return a single unified diff string.
             When ``True``, return one :class:`CommitDiff` per intervening
             commit.
-        since_timestamp: ISO 8601 datetime string resolved to a commit SHA
-            via ``git rev-list --before``.  Mutually exclusive with *ref*.
+        since_timestamp: ISO 8601 datetime string resolved to a commit SHA.
+            Mutually exclusive with *ref*.
         limit: When *per_commit* is ``True``, cap the number of commits
             walked to the *limit* most recent ones (clamped to
             ``[1, 100]``).  Ignored when *per_commit* is ``False``.
@@ -1100,7 +921,7 @@ def get_file_diff(
         if since_timestamp is not None:
             if not _has_commits(git_root, env):
                 return [] if per_commit else ""
-            ref = _resolve_since_timestamp(git_root, since_timestamp, env)
+            ref = GitCliEngine(git_root, env).revision_before(since_timestamp)
             if ref is None:
                 return [] if per_commit else ""
 
@@ -1353,7 +1174,8 @@ def _rows_with_earlier_names(
     segments = _name_segments(GitCliEngine(git_root, env), cur_rel)
     known = {row[0] for row in rows}
     extra: dict[str, set[str]] = {}
-    for sha, name in _segment_shas(git_root, segments, bounds, env).items():
+    engine = GitCliEngine(git_root, env)
+    for sha, name in _segment_shas(engine, segments, bounds).items():
         if sha not in known:
             extra.setdefault(name, set()).add(sha)
     if not extra:

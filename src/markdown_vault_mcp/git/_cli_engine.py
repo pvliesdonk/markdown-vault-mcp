@@ -18,12 +18,14 @@ from markdown_vault_mcp.git._engine import (
     RENAME_SIMILARITY_PERCENT,
     Change,
     RevisionChanges,
+    RevisionInfo,
     StoredEntry,
+    Window,
 )
 from markdown_vault_mcp.git._run import literal_pathspec, run_git_capturing
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator, Sequence
     from pathlib import Path
 
 # The port's rename threshold as git's flag, for every query that resolves a
@@ -48,6 +50,12 @@ _RENAME_LIMIT = "diff.renameLimit=2000"
 # filename legally may, git has no framing that would let a block boundary be
 # found without a marker of some kind.
 _HISTORY_SENTINEL = "\x1e"
+
+# What a listing asks git to print for each commit: the five header fields of
+# a :class:`RevisionInfo`, NUL-separated behind the block marker.
+_REVISION_INFO_FORMAT = (
+    f"--format={_HISTORY_SENTINEL}%H%x00%h%x00%aI%x00%aN <%aE>%x00%s"
+)
 
 # Git's file mode for a symlink.  The blob behind one holds the link *target*
 # as text, not the linked note's content.
@@ -192,6 +200,54 @@ def _revision_changes(raw: str) -> list[RevisionChanges]:
         (sha,), path_tokens = split
         revisions.append(RevisionChanges(sha, _block_changes(path_tokens)))
     return revisions
+
+
+def _window_args(window: Window) -> list[str]:
+    """Return the flags that cap a walk and bound it by date.
+
+    ``--since`` and ``--until`` compare committer dates and include a commit
+    dated exactly at the bound.  Git accepts any text for either without
+    complaint, so a date it cannot read filters silently instead of failing.
+    """
+    args: list[str] = []
+    if window.limit is not None:
+        args.append(f"-n{window.limit}")
+    if window.from_date:
+        args.append(f"--since={window.from_date}")
+    if window.to_date:
+        args.append(f"--until={window.to_date}")
+    return args
+
+
+def _revision_info(block: str) -> RevisionInfo | None:
+    """Parse one :data:`_REVISION_INFO_FORMAT` block of a ``-z`` stream.
+
+    Args:
+        block: One commit block, sentinel already stripped: five
+            NUL-terminated header fields, then the block's paths (see
+            :func:`_split_z_block`).
+
+    Returns:
+        The record, or ``None`` for an empty or malformed block.  The paths
+        are the block's non-empty path tokens, otherwise byte-for-byte: in a
+        ``-z`` stream leading and trailing whitespace is part of a filename.
+    """
+    split = _split_z_block(block, 5)
+    if split is None:
+        return None
+    (sha, short_sha, date, author, subject), path_tokens = split
+    paths = tuple(token for token in path_tokens if token)
+    return RevisionInfo(sha, short_sha, date, author, subject, paths)
+
+
+def _revision_infos(raw: str) -> list[RevisionInfo]:
+    """Parse a :data:`_REVISION_INFO_FORMAT` stream, one record a commit.
+
+    The stream starts with the sentinel, so the first block is empty; it is
+    dropped along with any other empty or malformed block.
+    """
+    blocks = (_revision_info(block) for block in raw.split(_HISTORY_SENTINEL))
+    return [info for info in blocks if info is not None]
 
 
 def _iter_name_status(raw: str) -> Iterator[Change]:
@@ -362,14 +418,21 @@ class GitCliEngine:
         the flag: see :func:`_first_parent_records_args` and
         :func:`_follow_records_args`.  *path* reaches git as a literal
         pathspec, which git also accepts as an absolute path inside the
-        worktree.  *since* becomes the range ``<since>..<start or HEAD>``; a
-        *start* alone is passed as given, and neither names no revision at
-        all, which git reads as ``HEAD``.
+        worktree.  *since* becomes the range ``<since>..<start or HEAD>`` and
+        a *start* alone is passed as given.  With neither, the first-parent
+        walk names ``HEAD`` and the plain one names no revision at all, which
+        git reads as ``HEAD``: each argv is the one its caller always ran.
 
         Raises:
             ValueError: If ``git log`` fails.
         """
-        revs = start if since is None else f"{since}..{start or 'HEAD'}"
+        revs: str | None
+        if since is not None:
+            revs = f"{since}..{start or 'HEAD'}"
+        elif first_parent:
+            revs = start or "HEAD"
+        else:
+            revs = start
         build = _first_parent_records_args if first_parent else _follow_records_args
         result = run_git_capturing(
             self._root, *build(path, revs), preserve_newlines=True, env=self._env
@@ -380,6 +443,172 @@ class GitCliEngine:
                 f"{(result.stderr or '').strip()}"
             )
         return _revision_changes(result.stdout)
+
+    def revision_before(self, when: str) -> str | None:
+        """Return the newest commit on HEAD dated at or before *when*.
+
+        ``rev-list --before=<when> -1 HEAD`` compares committer dates, and a
+        commit dated exactly *when* is the answer.  No path filter:
+        ``rev-list`` has no ``--follow``, so filtering by a note's current
+        path would silently miss the commits before a rename.
+
+        Raises:
+            ValueError: If ``git rev-list`` fails.  Git reads any date text
+                without complaint, so that is the repository's failure and
+                never the date's.
+        """
+        try:
+            result = subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(self._root),
+                    "rev-list",
+                    f"--before={when}",
+                    "-1",
+                    "HEAD",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+                env=self._env,
+            )
+        except subprocess.CalledProcessError as exc:
+            raise ValueError(
+                f"git rev-list failed while resolving timestamp {when!r}: "
+                f"{(exc.stderr or '').strip()}"
+            ) from exc
+        return result.stdout.strip() or None
+
+    def _listing(self, *args: str) -> list[RevisionInfo]:
+        """Run a windowed ``git log`` and return its records.
+
+        Paths are captured without newline translation (#1290).
+
+        Raises:
+            ValueError: If ``git log`` fails.
+        """
+        try:
+            result = run_git_capturing(
+                self._root, *args, preserve_newlines=True, env=self._env
+            )
+            result.check_returncode()
+        except subprocess.CalledProcessError as exc:
+            raise ValueError(f"git log failed: {(exc.stderr or '').strip()}") from exc
+        return _revision_infos(result.stdout)
+
+    def revisions_under(
+        self,
+        path: str,
+        window: Window,
+    ) -> list[RevisionInfo]:
+        """Return the commits ``git log --name-only`` lists for *path*.
+
+        No ``--follow``, which works for a single file only, and no rename
+        detection, which would alter the ``--name-only`` output.  Git filters
+        that output to the pathspec, so no sibling path leaks in.  ``-z``
+        frames the paths by NUL, so a non-ASCII name arrives as git recorded
+        it instead of octal-escaped inside double quotes.  *path* reaches git
+        as a literal pathspec, which git also accepts as an absolute path
+        inside the worktree.
+
+        Raises:
+            ValueError: If ``git log`` fails.
+        """
+        return self._listing(
+            "log",
+            "-z",
+            _REVISION_INFO_FORMAT,
+            *_window_args(window),
+            "--name-only",
+            "--",
+            literal_pathspec(path),
+        )
+
+    def revisions_following(
+        self,
+        path: str,
+        window: Window,
+    ) -> list[RevisionInfo]:
+        """Return the commits ``git log --follow`` lists for the file *path*.
+
+        The walk carries :data:`_RENAME_THRESHOLD` and :data:`_RENAME_LIMIT`,
+        so it crosses the same renames every other rename-crossing query here
+        does: without them it stopped at a rename git scored under its 50%
+        default and listed no commit for a revision a read would serve
+        (#1297).  *path* reaches git as a literal pathspec, which git also
+        accepts as an absolute path inside the worktree.
+
+        Raises:
+            ValueError: If ``git log`` fails.
+        """
+        return self._listing(
+            "-c",
+            _RENAME_LIMIT,
+            "log",
+            "-z",
+            _REVISION_INFO_FORMAT,
+            *_window_args(window),
+            "--follow",
+            _RENAME_THRESHOLD,
+            "--",
+            literal_pathspec(path),
+        )
+
+    def revisions_touching(
+        self,
+        path: str,
+        *,
+        start: str | None = None,
+        exclude: Sequence[str] = (),
+        window: Window,
+    ) -> list[str]:
+        """Return the commits ``git log`` lists for *path* under that one name.
+
+        No ``--follow``: leaving rename detection out is what lets git apply
+        its ordinary merge simplification, so a merge is listed only where it
+        changed the path relative to what it merged.  The walk starts at
+        *start*, or ``HEAD``, and *exclude* follows ``--not``.
+
+        Raises:
+            ValueError: If ``git log`` fails.
+        """
+        revs = [start or "HEAD"]
+        if exclude:
+            revs += ["--not", *exclude]
+        result = self._git(
+            "log",
+            "--format=%H",
+            *_window_args(window),
+            *revs,
+            "--",
+            literal_pathspec(path),
+        )
+        if result.returncode != 0:
+            raise ValueError(
+                f"Could not list the revisions of {path!r}: {result.stderr.strip()}"
+            )
+        return result.stdout.split()
+
+    def describe_revisions(self, revisions: Iterable[str]) -> list[RevisionInfo]:
+        """Return ``git log --no-walk`` records for exactly *revisions*.
+
+        ``--no-walk`` formats the commits named and orders them by date, which
+        puts commits gathered from several walks into one sequence without
+        anything here comparing timestamps across time zones.  The ids are
+        passed sorted, so the same set always makes the same command.
+
+        Raises:
+            ValueError: If ``git log`` fails.
+        """
+        result = self._git(
+            "log", "--no-walk", "-z", _REVISION_INFO_FORMAT, *sorted(revisions), "--"
+        )
+        if result.returncode != 0:
+            raise ValueError(
+                f"Could not describe the revisions: {result.stderr.strip()}"
+            )
+        return _revision_infos(result.stdout)
 
     def parents(self, revision: str) -> list[str]:
         """Return the parents of the commit *revision*, first parent first.

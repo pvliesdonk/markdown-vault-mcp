@@ -273,21 +273,17 @@ class TestHistoryQueryHelpers:
 
     def test_parse_history_block_rejects_malformed_blocks(self) -> None:
         """Empty, whitespace-only, and short-header blocks parse to None."""
-        from markdown_vault_mcp.git.query import _parse_history_block
+        from markdown_vault_mcp.git._cli_engine import _revision_info
 
-        assert _parse_history_block("", "", collect_paths=False) is None
-        assert _parse_history_block("   \n  ", "", collect_paths=False) is None
+        assert _revision_info("") is None
+        assert _revision_info("   \n  ") is None
         # Header with fewer than five NUL-separated fields is malformed.
-        assert (
-            _parse_history_block(
-                "sha\x00short\x00ts\x00author", "", collect_paths=False
-            )
-            is None
-        )
+        assert _revision_info("sha\x00short\x00ts\x00author") is None
 
     def test_parse_history_block_strips_vault_prefix(self) -> None:
         """collect_paths=True normalises path tokens to vault-relative form."""
-        from markdown_vault_mcp.git.query import _parse_history_block
+        from markdown_vault_mcp.git._cli_engine import _revision_info
+        from markdown_vault_mcp.git.query import _history_entry
 
         # `git log -z` framing: five NUL-terminated header fields, then a
         # single newline, then the NUL-terminated paths (#1282).
@@ -295,14 +291,14 @@ class TestHistoryQueryHelpers:
             "sha\x00short\x00ts\x00An Author <a@b>\x00msg\x00"
             "\nvault/note.md\x00other.md\x00"
         )
-        entry = _parse_history_block(block, "vault/", collect_paths=True)
-        assert entry is not None
+        info = _revision_info(block)
+        assert info is not None
+        entry = _history_entry(info, "vault/", collect_paths=True)
         assert entry.sha == "sha"
         assert entry.author == "An Author <a@b>"
         assert entry.paths_changed == ["note.md", "other.md"]
 
-        no_paths = _parse_history_block(block, "vault/", collect_paths=False)
-        assert no_paths is not None
+        no_paths = _history_entry(info, "vault/", collect_paths=False)
         assert no_paths.paths_changed == []
 
     def test_vault_relative_paths_drops_an_empty_token(self) -> None:

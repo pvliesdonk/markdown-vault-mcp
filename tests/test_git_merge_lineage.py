@@ -433,6 +433,7 @@ class TestSegmentWalkEdges:
 
     def test_a_failed_segment_walk_contributes_nothing(self, tmp_path: Path) -> None:
         """One unreadable segment is skipped, not raised through."""
+        from markdown_vault_mcp.git._cli_engine import GitCliEngine
         from markdown_vault_mcp.git.query import (
             _NameSegment,
             _segment_shas,
@@ -440,19 +441,19 @@ class TestSegmentWalkEdges:
         )
 
         segments = [_NameSegment("b.md", "deadbeef", "cafef00d", None)]
-        found = _segment_shas(tmp_path / "no-such-repo", segments, _WalkBounds(), None)
+        engine = GitCliEngine(tmp_path / "no-such-repo")
+        found = _segment_shas(engine, segments, _WalkBounds())
         assert found == {}
 
     def test_entries_are_empty_when_they_cannot_be_formatted(
         self, tmp_path: Path
     ) -> None:
         """The union cannot be described, so the caller is given nothing new."""
+        from markdown_vault_mcp.git._cli_engine import GitCliEngine
         from markdown_vault_mcp.git.query import _history_entries_for
 
-        assert (
-            _history_entries_for(tmp_path / "no-such-repo", {"deadbeef"}, "", None)
-            == []
-        )
+        engine = GitCliEngine(tmp_path / "no-such-repo")
+        assert _history_entries_for(engine, {"deadbeef"}, "") == []
 
     def test_rows_are_empty_when_they_cannot_be_formatted(self, tmp_path: Path) -> None:
         """Same for the per-commit reader's half of the union."""
