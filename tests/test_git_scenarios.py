@@ -4,17 +4,26 @@ from __future__ import annotations
 
 import os
 import subprocess
+import threading
 from typing import TYPE_CHECKING
 
 import pytest
 
+from markdown_vault_mcp._commit_scope import bound_commit_scope
+from markdown_vault_mcp.git import strategy as strategy_module
 from markdown_vault_mcp.git.strategy import GitWriteStrategy
-from markdown_vault_mcp.git.types import RevisionQuery
+from markdown_vault_mcp.git.types import (
+    PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
+    RevisionQuery,
+)
+from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.fixtures.git import GitRepoPair, _git_clone, _git_commit, _git_head, _run_git
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
+
+    from markdown_vault_mcp.facets.writer import WriterFacet
 
 
 @pytest.fixture
@@ -291,3 +300,168 @@ def test_glob_name_does_not_commit_matching_sibling(
     assert (git_repo / sibling).read_text() == "pending\n"
     assert _paths(git_repo, "diff", "--cached", "--name-only", "-z") == set()
     assert _paths(git_repo, "diff", "--name-only", "-z") == {sibling}
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "sync_once",
+        pytest.param(
+            "force_pull",
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=AssertionError,
+                reason="#2224: force_pull resolves conflicts from the vault "
+                "directory, not the repository root",
+            ),
+        ),
+    ],
+)
+def test_subdirectory_vault_conflict_keeps_both_sides(
+    git_repo_pair: GitRepoPair, tmp_path: Path, entry: str
+) -> None:
+    """A vault one level below the git root resolves a conflict like a root vault."""
+    local = git_repo_pair.local_path
+    vault = local / "vault"
+    vault.mkdir()
+    _git_commit(local, "vault/note.md", "base\n", "seed")
+    _run_git(local, "push")
+    other = _git_clone(git_repo_pair, tmp_path)
+    _git_commit(local, "vault/note.md", "local\n", "local")
+    remote = _git_commit(other, "vault/note.md", "remote\n", "remote")
+    _run_git(other, "push")
+    strategy = GitWriteStrategy(enable_push=False, git_lfs=False, repo_path=vault)
+    try:
+        if entry == "force_pull":
+            reason = strategy.force_pull().reason
+            assert reason == PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS
+        else:
+            assert strategy.sync_once(vault)
+    finally:
+        strategy.close()
+    siblings = list(vault.glob("note.conflict-mcp-*.md"))
+    assert len(siblings) == 1
+    assert (vault / "note.md").read_text().endswith("remote")
+    assert siblings[0].read_text().endswith("local")
+    assert not (vault / "vault").exists()
+    _run_git(local, "merge-base", "--is-ancestor", remote, "HEAD")
+    assert not (local / ".git/rebase-merge").exists()
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="#2505: the conflict resolver decodes the local side as text, so a "
+    "binary conflict fails every pull",
+)
+def test_binary_conflict_keeps_both_sides(
+    git_repo_pair: GitRepoPair, tmp_path: Path, store: GitWriteStrategy
+) -> None:
+    """Both sides of a conflicting attachment survive the pull, byte for byte."""
+    local = git_repo_pair.local_path
+    header = b"\x89PNG\r\n\x1a\n\x00\xff"
+    _git_commit(local, "image.png", header + b"base", "seed")
+    _run_git(local, "push")
+    other = _git_clone(git_repo_pair, tmp_path)
+    _git_commit(local, "image.png", header + b"local", "local")
+    remote = _git_commit(other, "image.png", header + b"remote", "remote")
+    _run_git(other, "push")
+    assert store.sync_once(local)
+    kept = {path.read_bytes() for path in local.glob("image*")}
+    assert kept >= {header + b"local", header + b"remote"}
+    _run_git(local, "merge-base", "--is-ancestor", remote, "HEAD")
+    assert not (local / ".git/rebase-merge").exists()
+
+
+class _Held:
+    """Park a function's first call until released, then pass every call on."""
+
+    def __init__(self, real: Callable[..., None]) -> None:
+        self._real = real
+        self.reached = threading.Event()
+        self.release = threading.Event()
+
+    def __call__(self, *args: object, **kwargs: object) -> None:
+        if not self.reached.is_set():
+            self.reached.set()
+            self.release.wait(10)
+        self._real(*args, **kwargs)
+
+
+_FOLLOW_UPS: dict[str, Callable[[WriterFacet], object]] = {
+    "move_folder": lambda writer: writer.move_folder("proj/a", "proj/b"),
+    "rename": lambda writer: writer.rename("proj/a/second.md", "proj/a/third.md"),
+    "delete": lambda writer: writer.delete("proj/a/second.md"),
+}
+
+
+@pytest.mark.parametrize("held", ["staging", "commit"])
+@pytest.mark.parametrize(
+    "follow_up",
+    [
+        None,
+        *(
+            pytest.param(
+                name,
+                marks=pytest.mark.xfail(
+                    strict=True,
+                    raises=AssertionError,
+                    reason=f"#2128: the write's commit reads the working tree "
+                    f"after the {name} that followed it",
+                ),
+            )
+            for name in _FOLLOW_UPS
+        ),
+    ],
+)
+def test_write_commit_holds_the_note_when_the_next_call_lands_first(
+    git_repo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    held: str,
+    follow_up: str | None,
+) -> None:
+    """A write's commit adds its note, whatever the next call does before it lands."""
+    (git_repo / "proj/a").mkdir(parents=True)
+    _git_commit(git_repo, "index.md", '---\nokf_version: "0.3"\n---\n# Bundle\n', "okf")
+    _git_commit(git_repo, "proj/a/note.md", "---\ntitle: Note\n---\nnote\n", "seed")
+    strategy = GitWriteStrategy(
+        enable_pull=False, enable_push=False, git_lfs=False, repo_path=git_repo
+    )
+    if held == "staging":
+        hold = _Held(strategy.on_write_batch)
+        monkeypatch.setattr(strategy, "on_write_batch", hold)
+    else:
+        hold = _Held(strategy_module._commit_staged)
+        monkeypatch.setattr(strategy_module, "_commit_staged", hold)
+    vault = Vault(
+        source_dir=git_repo,
+        settings=VaultSettings(
+            read_only=False,
+            index_path=tmp_path / "index.db",
+            state_path=tmp_path / "state",
+            required_frontmatter=("title",),
+            okf_write=True,
+            okf_maintain_log=True,
+        ),
+        git_strategy=strategy,
+        on_write=strategy,
+    )
+    try:
+        with bound_commit_scope("write") as scope:
+            vault.writer.write("proj/a/second.md", "second", {"title": "Second"})
+        vault.end_commit_scope(scope)
+        assert hold.reached.wait(10)
+        if follow_up is not None:
+            with bound_commit_scope(follow_up) as scope:
+                _FOLLOW_UPS[follow_up](vault.writer)
+            vault.end_commit_scope(scope)
+    finally:
+        hold.release.set()
+        vault.close()
+        strategy.close()
+    added = _run_git(
+        git_repo, "log", "--diff-filter=A", "--format=%s", "--", "proj/a/second.md"
+    )
+    assert added == "write: proj/a/second.md\n"
+    assert _run_git(git_repo, "status", "--porcelain") == ""
