@@ -7862,6 +7862,39 @@ subject of the form `<tool>: N files` — or the single-file `<operation>: <path
 subject when the call staged exactly one path. Folder moves name their source
 and destination instead.
 
+The bytes a write stored travel with it through a third opt-in,
+`ACCEPTS_WRITTEN_BYTES_ATTR` (`accepts_written_bytes`, #2726), so whatever
+records the write need not read the file again. A callback that sets it
+receives `written_bytes=` on a per-write call
+(`WrittenBytesAwareWriteCallback`) and, on `on_write_batch`, a sequence with
+one entry per item in the items' order
+(`WrittenBytesAwareBatchWriteCallback`). `WriteBatchItem` stays four fields,
+and a callback without the opt-in is called exactly as before.
+
+- **Exact bytes.** The mutator hands over the bytes it wrote, under the vault
+  write lock: a content write encodes its text once (`_text_bytes`) and
+  writes and reports those bytes; an attachment write and a log repair
+  report the bytes they were given; a link rewrite reports the encoding of
+  the text it stored. The `content` text is not a substitute: an attachment
+  passes `""`, and a moved note passes text read back without its byte-order
+  mark and carriage returns.
+- **Absence is `None`.** It means "not carried, read the file" and nothing
+  more. A delete carries none. A moved file carries bytes only when the move
+  also rewrote it (a note's own links). A write past the memory limit below
+  carries none either, so `None` on a move is never proof that the file is
+  unchanged. An empty `bytes` is an empty file.
+- **Memory.** The dispatcher holds the bytes from the write until the
+  callback returns, which for a batch is the end of the tool call plus the
+  wait for the commit, and holds none for a callback that did not opt in.
+  It holds at most 64 MiB at once (`_HELD_BYTES_LIMIT`, counted across
+  queued and buffered writes); a write past that travels with `None` and is
+  logged at debug (`write_callback_bytes_not_held`). #1265 dropped the
+  written text from the batch because nothing read it; the limit keeps a
+  call that rewrites a whole vault from holding it now that something does.
+- **Subclasses.** `GitWriteStrategy` opts in only while `on_write_batch` and
+  `__call__` are its own. A subclass overriding either may predate the
+  keyword, so it sets `accepts_written_bytes = True` itself.
+
 OKF content-write maintenance, index-listing refreshes, and single-note
 rename backlink notifications mark their secondary writes with
 `auxiliary_commit_writes`. The dispatcher snapshots this context beside each
@@ -8128,7 +8161,8 @@ rather than on the concrete class:
   import beyond `typing`.
   Batching is an optional `BatchAwareWriteCallback` opt-in; a store that opts
   in must still accept per-write calls, which the dispatcher keeps using for
-  writes outside a tool call.
+  writes outside a tool call. The bytes each write stored are a further
+  opt-in, `accepts_written_bytes` (#2726).
 - `VersionedStore` — all of them, which is what `Vault` holds.
 
 Config assembly returns `VersionedStore` through `_build_git_strategy`, the
@@ -8211,7 +8245,8 @@ handler, that a write with nothing to record or no change records nothing,
 and what the subject says; `_record_accepted` resolves the committer and the
 author, sanitises them and decides whether the author is named apart. The
 port has three operations. `accept` takes one `PendingChange` (a `put`, a
-`remove`, or a `move` with its previous path) and returns a receipt, or
+`remove`, or a `move` with its previous path, and optionally the `content`
+the file now holds) and returns a receipt, or
 `None` when the engine has nothing to record for it; `differs` says whether
 the accepted changes differ from what is already recorded; `record` records
 them as one revision with a message, a committer and an optional author. A
@@ -8226,10 +8261,12 @@ subsections of "Write + Git Integration" describe them, and the helpers
 they name now live in `git/_cli_engine.py`. A failed command surfaces as
 `EngineCommandError`, an `EngineError` that carries the command, its exit
 status and its stderr for the strategy's log lines, which are unchanged.
-Recording takes absolute paths, as some reading operations do. It still
-reads the working tree, at `accept` and again at `record`, so a write's
-revision holds what is on disk when the engine gets there (#2128) until
-content is carried to the engine (#2726, #2727).
+Recording takes absolute paths, as some reading operations do. The policy
+puts the bytes a write stored on `PendingChange.content` (#2726); `None`
+means the engine takes the file as it finds it. `GitCliEngine` does not read
+the field yet: it still reads the working tree, at `accept` and again at
+`record`, so a write's revision holds what is on disk when the engine gets
+there (#2128) until the engine records the carried bytes (#2727).
 
 `GitWriteStrategy` remains the single object implementing all of them, and is
 still wired as both `git_strategy` and `on_write`; `VaultInstances.close()`

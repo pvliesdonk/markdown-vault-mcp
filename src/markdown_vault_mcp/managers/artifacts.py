@@ -362,7 +362,7 @@ class ArtifactStore:
             abs_path.parent.mkdir(parents=True, exist_ok=True)
             atomic_write(abs_path, content)
             result = WriteResult(path=path, created=created)
-            self._notifier.fire(abs_path, "", "write")
+            self._notifier.fire(abs_path, "", "write", content)
         return result
 
     def unlink(self, path: str, if_match: str | None) -> Path:

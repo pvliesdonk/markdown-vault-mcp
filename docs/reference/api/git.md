@@ -81,3 +81,7 @@ The older startup warning about missing `git config user.email` is removed. The 
 
 The optional `BatchAwareWriteCallback` protocol in `markdown_vault_mcp.types`
 describes the batch opt-in. `Versioner` remains the per-write contract.
+`GitWriteStrategy` also sets `accepts_written_bytes`, the opt-in that hands a
+callback the bytes each write stored. A subclass that overrides
+`on_write_batch` or `__call__` does not inherit it: accept the
+`written_bytes` keyword in both, then set `accepts_written_bytes = True`.

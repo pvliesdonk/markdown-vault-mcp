@@ -25,7 +25,7 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass, field, fields, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -528,12 +528,29 @@ class GitWriteStrategy:
     #: rename's backlink rewrites) share its batch.
     accepts_primary_paths: bool = True
 
+    @property
+    def accepts_written_bytes(self) -> bool:
+        """Whether this strategy takes the bytes each write stored (#2726).
+
+        The opt-in of :data:`~markdown_vault_mcp.types.ACCEPTS_WRITTEN_BYTES_ATTR`,
+        so the bytes reach the recording port with the change. A subclass
+        that overrides :meth:`on_write_batch` or :meth:`__call__` may not
+        take the ``written_bytes`` keyword, so it is not opted in by
+        inheritance: it sets ``accepts_written_bytes = True`` itself once
+        both of its methods accept the keyword.
+        """
+        own, mine = GitWriteStrategy, type(self)
+        return (
+            mine.on_write_batch is own.on_write_batch and mine.__call__ is own.__call__
+        )
+
     def on_write_batch(
         self,
         items: Sequence[WriteBatchItem],
         tool_name: str,
         *,
         primary_paths: frozenset[Path] | None = None,
+        written_bytes: Sequence[bytes | None] | None = None,
     ) -> None:
         """Commit every write from one tool call as a single commit.
 
@@ -548,9 +565,16 @@ class GitWriteStrategy:
             tool_name: The MCP tool that produced them.
             primary_paths: Paths written outside secondary maintenance, or
                 ``None`` to retain the ordinary batch subject.
+            written_bytes: The bytes each write stored, one entry per item
+                in the items' order, or ``None`` when none were supplied.
+                They travel to the engine with each change.
+
+        Raises:
+            ValueError: If *written_bytes* is not as long as *items*.
         """
         if self._closed or not items:
             return
+        writes = _with_written_bytes(items, written_bytes)
 
         first_path = items[0][0]
         self._ensure_git_root(first_path)
@@ -573,7 +597,7 @@ class GitWriteStrategy:
             with self._lock, self._observed_commit(git_root):
                 _record_batch(
                     GitCliEngine(git_root),
-                    items,
+                    writes,
                     tool_name,
                     _CommitIdentity(
                         self._commit_name,
@@ -595,7 +619,7 @@ class GitWriteStrategy:
                 log_git_stderr(exc.stderr or "", self._token),
             )
 
-    def __call__(
+    def __call__(  # noqa: PLR0913, RUF100 -- one keyword per write-callback opt-in
         self,
         path: Path,
         content: str,  # noqa: ARG002
@@ -603,6 +627,7 @@ class GitWriteStrategy:
         *,
         old_path: Path | None = None,
         principal: Principal | None = None,
+        written_bytes: bytes | None = None,
     ) -> None:
         """WriteCallback interface: stage + commit, then schedule push.
 
@@ -619,6 +644,8 @@ class GitWriteStrategy:
                 (#1160). Its display name / email become the commit's
                 ``--author``; ``None`` fields (or no principal) fall back to
                 the static committer identity.
+            written_bytes: The bytes the write stored, which travel to the
+                engine with the change; ``None`` when it carries none.
         """
         if self._closed:
             return
@@ -660,6 +687,7 @@ class GitWriteStrategy:
                     author_email=effective_email
                     if effective_email != self._commit_email
                     else None,
+                    written_bytes=written_bytes,
                 )
             if self._enable_push:
                 self._push_scheduler.schedule_push()
@@ -2258,7 +2286,7 @@ def _has_uncommitted_changes(status: bytes, git_root: Path) -> bool:
     return False
 
 
-def _stage_and_commit(
+def _stage_and_commit(  # noqa: PLR0913, RUF100 -- flat keywords its callers pass
     git_root: Path,
     path: Path,
     operation: WriteOperation,
@@ -2268,6 +2296,7 @@ def _stage_and_commit(
     commit_email: str = GitWriteStrategy.DEFAULT_COMMIT_EMAIL,
     author_name: str | None = None,
     author_email: str | None = None,
+    written_bytes: bytes | None = None,
 ) -> None:
     """Stage and commit a single file change (no push).
 
@@ -2291,24 +2320,68 @@ def _stage_and_commit(
             when ``None``.  Both values are sanitized (``\\r``, ``\\n``,
             ``<``, ``>`` stripped) before being interpolated into the
             ``--author`` string to prevent commit-object header injection.
+        written_bytes: The bytes the write stored, or ``None``.
     """
     _record_write(
         GitCliEngine(git_root),
         (path, operation, old_path),
         _CommitIdentity(commit_name, commit_email, author_name, author_email),
+        written_bytes,
     )
 
 
+class _WrittenItem(NamedTuple):
+    """A batch item together with the bytes its write stored.
+
+    The first four fields are a
+    :data:`~markdown_vault_mcp.types.WriteBatchItem`'s, in its order.
+    """
+
+    path: Path
+    operation: WriteOperation
+    old_path: Path | None
+    principal: Principal | None
+    written_bytes: bytes | None
+
+
+def _with_written_bytes(
+    items: Sequence[WriteBatchItem], written_bytes: Sequence[bytes | None] | None
+) -> Sequence[WriteBatchItem | _WrittenItem]:
+    """Pair each batch item with the bytes its write stored.
+
+    Args:
+        items: The tool call's writes.
+        written_bytes: One entry per item, or ``None`` when none were
+            supplied; the items are then returned as they are.
+
+    Returns:
+        The items, each carrying its bytes where they were supplied.
+
+    Raises:
+        ValueError: If *written_bytes* is not as long as *items*.
+    """
+    if written_bytes is None:
+        return items
+    return [
+        _WrittenItem(*item, data)
+        for item, data in zip(items, written_bytes, strict=True)
+    ]
+
+
 def _accept(
-    engine: RecordingPort, path: Path, operation: WriteOperation, old_path: Path | None
+    engine: RecordingPort,
+    write: tuple[Path, WriteOperation, Path | None],
+    written_bytes: bytes | None = None,
 ) -> Accepted | None:
     """Hand one write to *engine* as a change, and say when a rename had nothing.
 
     Args:
         engine: The engine that records the change.
-        path: Absolute path the write landed on; the *new* path on a rename.
-        operation: The kind of write that occurred.
-        old_path: For a rename, the absolute path the file moved from.
+        write: The absolute path the write landed on (the *new* path on a
+            rename), its operation and, for a rename, the absolute path the
+            file moved from.
+        written_bytes: The bytes the write stored, or ``None``. They travel
+            on a put and on a move; a remove has none.
 
     Returns:
         The engine's receipt, or ``None`` when it had nothing to record.
@@ -2316,12 +2389,13 @@ def _accept(
     Raises:
         EngineError: When the engine cannot take the change on.
     """
+    path, operation, old_path = write
     if operation == "delete":
         change = PendingChange("remove", path)
     elif operation == "rename":
-        change = PendingChange("move", path, old_path)
+        change = PendingChange("move", path, old_path, written_bytes)
     else:
-        change = PendingChange("put", path)
+        change = PendingChange("put", path, content=written_bytes)
     accepted = engine.accept(change)
     if accepted is None and operation == "rename":
         logger.debug("git_stage_rename_noop path=%s", path)
@@ -2332,6 +2406,7 @@ def _record_write(
     engine: RecordingPort,
     write: tuple[Path, WriteOperation, Path | None],
     identity: _CommitIdentity,
+    written_bytes: bytes | None = None,
 ) -> None:
     """Record one write as a revision of its own, named after its path.
 
@@ -2343,13 +2418,14 @@ def _record_write(
         write: The absolute path the write landed on, its operation and, for
             a rename, the absolute path the file moved from.
         identity: Committer and author identity for the revision.
+        written_bytes: The bytes the write stored, or ``None``.
 
     Raises:
         EngineError: When the engine cannot take the write on or record it.
     """
     path, operation, old_path = write
     git_root = engine.root
-    accepted = _accept(engine, path, operation, old_path)
+    accepted = _accept(engine, write, written_bytes)
     if accepted is None:
         return
 
@@ -2422,7 +2498,7 @@ class _CommitIdentity:
 
 def _record_batch(
     engine: RecordingPort,
-    items: Sequence[WriteBatchItem],
+    items: Sequence[WriteBatchItem | _WrittenItem],
     tool_name: str,
     identity: _CommitIdentity,
     primary_paths: frozenset[Path] | None = None,
@@ -2441,7 +2517,8 @@ def _record_batch(
 
     Args:
         engine: The engine that records the revision.
-        items: The tool call's writes, in the order they were fired.
+        items: The tool call's writes, in the order they were fired, each
+            with the bytes it stored where they were supplied.
         tool_name: MCP tool that produced them, used as the commit subject
             when the batch holds more than one write without a single primary.
         identity: Committer and author identity for the commit.
@@ -2457,17 +2534,17 @@ def _record_batch(
         # explicit that per-file granularity is right for it. Delegating keeps
         # its commit subject the path ("write: notes/one.md") rather than the
         # pathless "write: 1 file", and keeps one copy of that subject format.
-        path, operation, old_path, _principal = items[0]
-        _record_write(engine, (path, operation, old_path), identity)
+        _record_write(engine, items[0][:3], identity, _written_bytes(items[0]))
         return
 
     git_root = engine.root
     staged = 0
     primary: list[tuple[Path, WriteOperation, Path | None]] = []
     accepted: list[Accepted] = []
-    for path, operation, old_path, _principal in items:
+    for item in items:
+        path, operation, old_path = item[:3]
         try:
-            receipt = _accept(engine, path, operation, old_path)
+            receipt = _accept(engine, item[:3], _written_bytes(item))
         except EngineError:
             # One unstageable path must not cost the rest of the batch its
             # commit — the files are already written to disk either way.
@@ -2508,6 +2585,11 @@ def _record_batch(
         subject = _write_subject(git_root, path, operation, old_path)
     _record_accepted(engine, accepted, subject, identity)
     logger.info("git_batch_committed tool=%s files=%s", tool_name, staged)
+
+
+def _written_bytes(item: WriteBatchItem | _WrittenItem) -> bytes | None:
+    """Return the bytes a batch item's write stored, when it carries them."""
+    return item.written_bytes if isinstance(item, _WrittenItem) else None
 
 
 def _record_accepted(
