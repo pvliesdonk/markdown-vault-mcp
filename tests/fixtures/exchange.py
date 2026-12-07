@@ -3,8 +3,20 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from markdown_vault_mcp.git._engine import EngineCommandError, EngineRefusal
+from markdown_vault_mcp.git._engine import (
+    Conflict,
+    EngineCommandError,
+    EngineError,
+    EngineRefusal,
+    Integration,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from markdown_vault_mcp.git._engine import Signatory, Standing
 
 COUNTERPART = "the-other-copy"
 
@@ -28,6 +40,10 @@ class FakeExchange:
         self.reachable = True
         self.comparable = True
         self.countable = True
+        self.conflicts: tuple[Conflict, ...] = ()
+        self.integration_failure: EngineError | None = None
+        self.unrecorded_change = False
+        self.recorded: list[tuple[str, Signatory]] = []
         self.calls: list[str] = []
 
     @property
@@ -76,11 +92,36 @@ class FakeExchange:
             raise EngineCommandError(("count",), 128, "cannot count")
         return len(self._history(revision) - self._history(base))
 
+    def integrate(self, revision: str, other: str) -> Integration:
+        """Join two revisions, with the conflicts or the failure it was told of."""
+        self.calls.append(f"integrate {revision} {other}")
+        if self.integration_failure is not None:
+            raise self.integration_failure
+        return Integration((revision, other), self.conflicts)
+
+    def record_integration(
+        self,
+        integration: Integration,
+        message: str,
+        committer: Signatory,
+        author: Signatory | None = None,
+        resolved: Sequence[Standing] = (),
+    ) -> str:
+        """Add a revision whose parents are the two that were integrated."""
+        del author, resolved
+        merged = "+".join(integration.handle)
+        self.calls.append(f"record_integration {merged}")
+        self._parents[merged] = integration.handle
+        self.recorded.append((message, committer))
+        return merged
+
     def advance(self, revision: str) -> None:
         """Move the vault to *revision* when it descends from where it is."""
         self.calls.append(f"advance {revision}")
         if self.here not in self._history(revision):
             raise EngineRefusal("not a descendant")
+        if self.unrecorded_change:
+            raise EngineCommandError(("advance",), 1, "would overwrite a change")
         self.here = revision
 
     def receive_content(self) -> str:

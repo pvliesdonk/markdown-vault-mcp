@@ -132,18 +132,18 @@ class TestForcePullWithoutTracking:
         assert result.commits_pulled == 1
         assert (git_repo_pair.local_path / "new.md").exists()
 
-    def test_force_pull_rebases_on_non_tracking_checkout(
+    def test_force_pull_merges_on_non_tracking_checkout(
         self, git_repo_pair: GitRepoPair
     ) -> None:
-        """Divergent histories rebase via the derived ref without ``@{upstream}``.
+        """Divergent histories merge via the derived ref without ``@{upstream}``.
 
-        The rebase fallback targets the resolved ``origin/<branch>`` ref, not
-        ``@{upstream}``.  This drives ``git rebase origin/main`` on a clone
-        whose upstream tracking has been unset — the exact path the fix exists
-        for, which the fast-forward case above never reaches.
+        The merge takes the revision of the resolved ``origin/<branch>`` ref,
+        not ``@{upstream}``, on a clone whose upstream tracking has been
+        unset — the path the fix exists for, which the fast-forward case
+        above never reaches.
         """
         from markdown_vault_mcp.git import (
-            PULL_REASON_REBASED,
+            PULL_REASON_MERGED,
             GitWriteStrategy,
         )
 
@@ -168,7 +168,7 @@ class TestForcePullWithoutTracking:
 
         assert result.applied is True
         assert result.fast_forward is False
-        assert result.reason == PULL_REASON_REBASED
+        assert result.reason == PULL_REASON_MERGED
         assert (git_repo_pair.local_path / "remote_only.md").exists()
         assert (git_repo_pair.local_path / "local_only.md").exists()
 

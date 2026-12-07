@@ -29,6 +29,12 @@ The diagnostic does not enforce a minimum version or certify compatibility.
 A failed version probe is logged at DEBUG and does not block startup. A
 plain-directory vault does not emit this diagnostic.
 
+One operation does have a minimum: a pull that finds new commits on both
+sides needs Git 2.38 or later (see
+[When both sides have new commits](#when-both-sides-have-new-commits)). With
+an older Git, that pull fails with a message naming the version and nothing
+moves. Commits, pushes and fast-forward pulls are not affected.
+
 ## Filenames from outside the server
 
 Notes created through Git or directly on disk can carry carriage returns
@@ -188,6 +194,13 @@ is visible from the credentials.
 token clones and pulls without complaint, so a vault can run for hours,
 committing locally, before anything reveals that nothing is replicating.
 
+**A branch that requires linear history refuses the server's pushes.** When
+the server and another writer both commit before a pull, the server joins
+the two with a merge commit (see
+[When both sides have new commits](#when-both-sides-have-new-commits)). A
+remote that forbids merge commits on the branch rejects the push that
+carries one. Remove that requirement from the branch the vault tracks.
+
 **A protected default branch refuses the push.** GitLab protected branches,
 GitHub branch protection, and GitHub rulesets all reject a push that does not
 meet their conditions, whatever the token's own scopes say. Either grant the
@@ -205,7 +218,9 @@ and the commits accumulate in the clone without reaching the remote. See
 for what that looks like, and
 [Manual sync](#manual-sync-git_sync-tool) for the one call that returns the
 remote's actual refusal message.
-- Periodic pull uses fast-forward-only updates.
+- Periodic pull fast-forwards when only the remote has new commits, and
+  merges when both sides do (see
+  [When both sides have new commits](#when-both-sides-have-new-commits)).
 - After every periodic tick, the index is brought up to the current HEAD when
   the two differ. A reindex that failed after an earlier pull is retried on
   the next tick, and a commit that reached the clone some other way is
@@ -399,11 +414,47 @@ anything new on origin?") without risking an in-conversation conflict.
 The preview classifies the clone against the remote before predicting. A
 history that has moved on both locally and on the remote reports
 `fast_forward=false` with `reason="diverged"`, which is the signal that the
-real pull would rebase and may end in sibling resolution or fail outright.
+real pull would merge, and may end in sibling resolution or fail outright.
 A clone with nothing to pull (up to date, or carrying only unpushed local
 commits) reports `would_apply=false`. The push leg has no safe local
 "would this be accepted" probe, so a dry-run push always returns
 `applied=false` with `reason="dry_run_unsupported"`.
+
+### When both sides have new commits
+
+If the clone and the remote have both gained commits since the last pull, the
+server merges them. It works the merge out without touching the files it
+serves. When the two sides do not conflict:
+
+- The pull records one merge commit with both sides as its parents and
+  reports `pull.reason="merged"`. `pull.commits_pulled` counts the commits
+  that came from the remote.
+- Local commits keep their identifiers. A revision you got earlier from
+  `get_history`, or from a write that replaced a note, still reads back.
+  History is no longer a single line.
+- Nothing changes in the vault folder until the merge is recorded. One
+  step then updates the files, the same step a fast-forward pull uses, so
+  conflict markers and half-applied commits never appear there. Files that
+  are not part of the merge are left alone.
+- No commit or rebase hooks run for this pull: the merge commit is made
+  without `pre-commit`, `commit-msg` or `pre-merge-commit`, and `pre-rebase`
+  is not involved. `post-merge` still runs, as it does on a fast-forward
+  pull. The merge commit is signed when `commit.gpgsign` is set.
+
+The server refuses this pull, changing nothing, in three situations:
+
+- A file the merge would change has uncommitted edits. Commit or discard
+  them and pull again.
+- Another program's rebase or merge is unfinished in the working tree.
+- `HEAD` is detached. Check out a branch.
+
+Each refusal reports `pull.reason="conflict_resolution_failed"`, and the log
+names the cause.
+
+When the two sides do conflict, the pull still takes the older route: it
+rebases the local commits onto the remote in the vault folder and resolves
+the conflicts as described next. That route gives the local commits new
+identifiers. It will be replaced by the merge in a later release.
 
 !!! info "Conflict outcome: Syncthing-style sibling resolution"
     When the pull would otherwise need an interactive merge, the server
@@ -478,10 +529,12 @@ it for a shared vault. The server does not add this attribute for you.
 
 ### Where merge drivers apply
 
-In managed mode, a diverged pull first runs native `git rebase`, and Git
-applies the repository's merge attributes during that rebase as it does in
-any other merge. A conflict that Git resolves there never reaches the
-server's sibling resolver.
+In managed mode, a pull that finds new commits on both sides merges them
+with Git's own merge machinery, and Git applies the repository's merge
+attributes as it does in any other merge. It reads them from the
+`.gitattributes` in the vault folder as it is on disk, not from the incoming
+commits. A conflict that Git resolves there never reaches the server's
+sibling resolver.
 
 If Git still reports paths with unresolved conflicts, the server's resolver
 does not call merge drivers again: it preserves the local versions as siblings
@@ -577,9 +630,10 @@ retries are happening. The pull loop's own retry of a still-pending push
 fires on its timer, and that one stays at `DEBUG` (a warning per tick,
 indefinitely, is the line #1287 removed), as do the per-cycle details of a
 divergence the resolver is working through. A pull that `git_sync` caused is
-the exception on that side too: when its rebase stops, git's words log at
+the exception on that side too: when its merge is refused or its rebase
+stops, git's words log at
 `WARNING`. Whichever entry point ran the pull, those words reach the
-transition line as its `cause=`, so a rebase that stopped for something
+transition line as its `cause=`, so a pull that stopped for something
 other than a conflict is named once at `ERROR`. In
 [#1362](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1362) that
 something was a missing committer identity, and the only trace had been a

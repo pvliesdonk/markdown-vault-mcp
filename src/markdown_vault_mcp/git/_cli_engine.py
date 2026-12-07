@@ -11,7 +11,10 @@ global monkeypatch still intercepts them.
 
 Recording builds each revision from the bytes it was handed, in an index of
 its own; how the git commands it uses behave is in
-``docs/design/reference/git-recording-plumbing.md``.
+``docs/design/reference/git-recording-plumbing.md``.  Integrating two
+revisions computes the merge with ``merge-tree`` and records it with
+``commit-tree``, neither of which touches the checkout; how those behave is
+in ``docs/design/reference/git-merge-plumbing.md``.
 """
 
 from __future__ import annotations
@@ -31,11 +34,14 @@ from markdown_vault_mcp.git._engine import (
     Accepted,
     Change,
     Comparison,
+    Conflict,
     EngineCommandError,
     EngineError,
     EngineRefusal,
+    Integration,
     RevisionChanges,
     RevisionInfo,
+    Stored,
     StoredEntry,
     Window,
 )
@@ -50,9 +56,9 @@ from markdown_vault_mcp.utils.fs import path_exists
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
-    from typing import Any, BinaryIO
+    from typing import Any, BinaryIO, Literal
 
-    from markdown_vault_mcp.git._engine import PendingChange, Signatory
+    from markdown_vault_mcp.git._engine import PendingChange, Signatory, Standing
 
 
 logger = logging.getLogger(__name__)
@@ -121,6 +127,22 @@ _UNFINISHED = {
     "rebase-apply": "a rebase",
     "MERGE_HEAD": "a merge",
 }
+
+# ``merge-tree``'s conflict types the policy has an answer for, as the kind
+# the port names; every other ``CONFLICT (...)`` type is ``"other"``.  The
+# strings are the stable ones of its ``-z`` messages
+# (docs/design/reference/git-merge-plumbing.md).
+_CONFLICT = "CONFLICT ("
+_CONFLICT_KINDS: dict[str, Literal["contents", "removed"]] = {
+    "CONFLICT (contents)": "contents",
+    "CONFLICT (binary)": "contents",
+    "CONFLICT (modify/delete)": "removed",
+}
+
+# What git exits with when it prints a command's usage.  ``merge-tree`` does
+# so for ``--write-tree`` before git 2.38, which took exactly three trees.
+_USAGE_EXIT = 129
+_INTEGRATION_NEEDS = "integrating a diverged history needs git 2.38 or later"
 
 # The most paths one ``git ls-tree`` is asked about, which keeps a folder
 # move of any size inside the operating system's argument limit.
@@ -834,7 +856,9 @@ def _update_index(root: str, info: bytes, index: Path | None = None) -> None:
         _git_status(root, "update-index", *stamp)
 
 
-def _recording_base(root: str) -> tuple[str | None, Path, Path]:
+def _recording_base(
+    root: str, undone: str = "recorded"
+) -> tuple[str | None, Path, Path]:
     """Refuse where another process has work unfinished, and name the base.
 
     Recording into a rebase, a pending merge or a detached ``HEAD`` would put
@@ -842,6 +866,12 @@ def _recording_base(root: str) -> tuple[str | None, Path, Path]:
     private index concludes a pending merge, and a commit made mid-rebase is
     lost when the rebase is aborted (#2728).  The server's own pull holds the
     strategy lock for as long as its rebase runs, so recording never meets it.
+    Integrating refuses in the same states: moving the checkout there would
+    move another process's operation with it.
+
+    Args:
+        root: Git repository root, as a string for ``git -C``.
+        undone: What the refusal says was not done.
 
     Returns:
         The revision the next one is built on (``None`` while there is
@@ -862,9 +892,9 @@ def _recording_base(root: str) -> tuple[str | None, Path, Path]:
     *unfinished, live, private = (Path(root, line) for line in listed.splitlines())
     for marker, what in zip(unfinished, _UNFINISHED.values(), strict=True):
         if path_exists(marker):
-            raise EngineRefusal(f"not recorded: {what} is in progress in {root}")
+            raise EngineRefusal(f"not {undone}: {what} is in progress in {root}")
     if _git_status(root, "symbolic-ref", "-q", "HEAD").returncode != 0:
-        raise EngineRefusal(f"not recorded: HEAD is detached in {root}")
+        raise EngineRefusal(f"not {undone}: HEAD is detached in {root}")
     head = _git_status(root, "rev-parse", "-q", "--verify", "HEAD^{commit}")
     return (head.stdout.strip() or None, live, private)
 
@@ -939,6 +969,110 @@ def _record_entries(
         )
 
 
+def _conflict_kind(types: Sequence[str]) -> Literal["contents", "removed", "other"]:
+    """Return the one kind *types* agree on, or ``"other"``.
+
+    A path with file lines and no ``CONFLICT`` record is ``"other"`` too: it
+    is not integrated, and nothing says how.
+    """
+    kinds = {_CONFLICT_KINDS.get(kind) for kind in types}
+    return (kinds.pop() if len(kinds) == 1 else None) or "other"
+
+
+def _conflicts(listing: str) -> tuple[Conflict, ...]:
+    """Return the conflicts ``merge-tree -z`` listed after the tree id.
+
+    *listing* is the file lines (``<mode> <object> <stage>\t<path>``), an
+    empty field, then the messages, each ``<n>``, *n* paths, a type and a
+    text.  The kind comes from the type strings, because the file lines of
+    different kinds can be the same.  A path a ``CONFLICT`` message names is
+    a conflict whether or not it has file lines.
+
+    Raises:
+        ValueError: If *listing* is not laid out that way.
+    """
+    fields = listing.split("\0")
+    sides: dict[str, dict[str, Stored]] = {}
+    said: dict[str, list[tuple[str, str]]] = {}
+    at = 0
+    while at < len(fields) and fields[at]:
+        meta, _, path = fields[at].partition("\t")
+        mode, object_id, stage = meta.split(" ")
+        sides.setdefault(path, {})[stage] = Stored(object_id, mode)
+        at += 1
+    at += 1
+    while at < len(fields) and fields[at]:
+        named = fields[at + 1 : at + 1 + int(fields[at])]
+        kind, text = fields[at + 1 + len(named) : at + 3 + len(named)]
+        at += len(named) + 3
+        for path in named if kind.startswith(_CONFLICT) else ():
+            sides.setdefault(path, {})
+            said.setdefault(path, []).append((kind, text.strip()))
+    return tuple(
+        Conflict(
+            path,
+            _conflict_kind([kind for kind, _ in said.get(path, ())]),
+            stages.get("1"),
+            stages.get("2"),
+            stages.get("3"),
+            " ".join(text for _, text in said.get(path, ())),
+        )
+        for path, stages in sides.items()
+    )
+
+
+def _standing(root: str, standing: Standing) -> str:
+    """Return ``"<mode> <object>"`` for *standing*, or empty for nothing.
+
+    Bytes are stored as an ordinary file, through the clean filters the
+    repository sets for the path.
+
+    Raises:
+        subprocess.CalledProcessError: If ``git hash-object`` fails.
+    """
+    if standing.stored is not None:
+        return f"{standing.stored.mode} {standing.stored.object_id}"
+    if standing.content is None:
+        return ""
+    args = (*_HASH, f"--path={standing.path}", "--stdin")
+    return f"{_FILE_MODE} {_plumb(root, *args, data=standing.content).strip()}"
+
+
+def _resolved_tree(
+    root: str, integration: Integration, resolved: Sequence[Standing]
+) -> str:
+    """Return the tree *integration* names, with *resolved* standing in it.
+
+    The merged tree is read into a private index, where the resolved paths
+    are set, and written back out; the live index and the working tree are
+    not read.
+
+    Raises:
+        EngineRefusal: See :func:`_recording_base`; or if a conflict has
+            nothing in *resolved*, since the merged tree holds conflict
+            markers there.
+        subprocess.CalledProcessError: If a git command fails.
+    """
+    _, _, private = _recording_base(root, "integrated")
+    decided = {standing.path for standing in resolved}
+    for conflict in integration.conflicts:
+        if conflict.path not in decided:
+            raise EngineRefusal(f"not integrated: {conflict.path} is in conflict")
+    tree = integration.handle[0]
+    if not resolved:
+        return tree
+    entries = [
+        _Entry(_standing(root, standing), standing.path) for standing in resolved
+    ]
+    try:
+        _plumb(root, "read-tree", tree, index=private)
+        _update_index(root, _index_info(root, entries), private)
+        return _plumb(root, "write-tree", index=private).strip()
+    finally:
+        for leftover in (private, private.with_name(f"{private.name}.lock")):
+            leftover.unlink(missing_ok=True)
+
+
 def _failed(exc: subprocess.CalledProcessError) -> EngineCommandError:
     """Return *exc* as the engine's own failure, its stderr as text."""
     stderr = exc.stderr
@@ -958,9 +1092,10 @@ class GitCliEngine:
         env: Environment for the git subprocesses, typically from
             :func:`~markdown_vault_mcp.git._run.git_env`; ``None`` inherits
             the server's.  The recording operations do not use it: they run
-            in the server's environment.  The exchange operations all do, so
-            the credentials :meth:`receive` and :meth:`publish` need reach
-            them through it.
+            in the server's environment.  The exchange operations do, so the
+            credentials :meth:`receive` and :meth:`publish` need reach them
+            through it; the check and the private index that integrating
+            shares with recording run in the server's environment as well.
     """
 
     def __init__(self, root: Path, env: dict[str, str] | None = None) -> None:
@@ -1758,6 +1893,89 @@ class GitCliEngine:
             return int(raw)
         except ValueError:
             raise EngineError(raw) from None
+
+    def integrate(self, revision: str, other: str) -> Integration:
+        """Run ``git merge-tree --write-tree -z <revision> <other>``.
+
+        It exits 0 for a clean merge and 1 for one with conflicts, printing
+        the merged tree's id either way; exit 1 with no tree is a revision
+        it could not resolve.
+
+        Raises:
+            EngineRefusal: If a rebase or a merge is in progress or ``HEAD``
+                is detached, or git is older than 2.38.
+            EngineCommandError: If a git command fails.
+            EngineError: If git's listing of the conflicts cannot be read.
+        """
+        root = str(self._root)
+        try:
+            _recording_base(root, "integrated")
+        except subprocess.CalledProcessError as exc:
+            raise _failed(exc) from exc
+        done = subprocess.run(
+            ["git", "-C", root, "merge-tree", "--write-tree", "-z", revision, other],
+            capture_output=True,
+            check=False,
+            env=self._env,
+        )
+        stderr = os.fsdecode(done.stderr)
+        if done.returncode == _USAGE_EXIT:
+            raise EngineRefusal(f"{_INTEGRATION_NEEDS}: {stderr.strip()}")
+        tree, _, listing = os.fsdecode(done.stdout).partition("\0")
+        if done.returncode not in (0, 1) or not tree:
+            raise EngineCommandError(done.args, done.returncode, stderr)
+        try:
+            return Integration((tree, revision, other), _conflicts(listing))
+        except ValueError:
+            raise EngineError(f"unreadable merge listing: {listing!r}") from None
+
+    def record_integration(
+        self,
+        integration: Integration,
+        message: str,
+        committer: Signatory,
+        author: Signatory | None = None,
+        resolved: Sequence[Standing] = (),
+    ) -> str:
+        """Run ``git commit-tree`` on the merged tree, with two parents.
+
+        ``commit-tree`` runs no hook and moves no ref.  The identity goes in
+        the environment, where it outranks every other source, and the
+        commit is signed when ``commit.gpgsign`` is set, which
+        ``commit-tree`` does not read for itself.
+
+        Raises:
+            EngineRefusal: If a rebase or a merge is in progress or ``HEAD``
+                is detached, or a conflict has nothing in *resolved*;
+                nothing is committed.
+            EngineCommandError: If a git command fails.
+        """
+        root = str(self._root)
+        _, here, there = integration.handle
+        author = author or committer
+        env = {
+            **(os.environ if self._env is None else self._env),
+            "GIT_AUTHOR_NAME": author.name,
+            "GIT_AUTHOR_EMAIL": author.email,
+            "GIT_COMMITTER_NAME": committer.name,
+            "GIT_COMMITTER_EMAIL": committer.email,
+        }
+        signs = self._git("config", "--bool", "commit.gpgsign").stdout.strip()
+        args = ["-p", here, "-p", there, "-m", message]
+        if signs == "true":
+            args.append("-S")
+        try:
+            tree = _resolved_tree(root, integration, resolved)
+            done = subprocess.run(
+                ["git", "-C", root, "commit-tree", tree, *args],
+                capture_output=True,
+                text=True,
+                check=True,
+                env=env,
+            )
+        except subprocess.CalledProcessError as exc:
+            raise _failed(exc) from exc
+        return done.stdout.strip()
 
     def advance(self, revision: str) -> None:
         """Run ``git merge --ff-only <revision>``.

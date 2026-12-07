@@ -491,7 +491,8 @@ class TestForceMethodsErrorBranches:
     * ``resolve_force_repo`` raising when constructed without ``repo_path``
     * ``force_pull`` ``fetch_failed`` (remote URL unreachable)
     * ``force_pull`` ``no_remote`` (no upstream and no ``origin/HEAD``)
-    * ``force_pull`` ``rebased`` (divergent histories on different files)
+    * ``force_pull`` ``merged`` (divergent histories on different files)
+      and ``rebased`` (divergent histories only a replay can join)
     * ``force_push`` ``no_remote`` (same upstream-resolution failure)
     * ``force_push`` ``push_failed`` (generic remote rejection, not non-ff)
 
@@ -623,18 +624,18 @@ class TestForceMethodsErrorBranches:
         assert result.from_sha == head_before
         assert result.to_sha == head_before
 
-    def test_force_pull_rebased_when_divergent_on_different_files(
+    def test_force_pull_merged_when_divergent_on_different_files(
         self, git_repo_pair: GitRepoPair
     ) -> None:
-        """Divergent commits touching different files → plain rebase succeeds.
+        """Divergent commits touching different files → one merge revision.
 
-        Covers the ``PULL_REASON_REBASED`` success path (lines 1273-1282)
-        which is not exercised by the conflict-resolution test in
-        ``test_git_sync.py`` (that path edits the same file on both sides
-        and ends up in the sibling-resolution branch).
+        Covers the ``PULL_REASON_MERGED`` success path, which is not
+        exercised by the conflict-resolution test in ``test_git_sync.py``
+        (that path edits the same file on both sides and ends up in the
+        sibling-resolution branch).
         """
         from markdown_vault_mcp.git import (
-            PULL_REASON_REBASED,
+            PULL_REASON_MERGED,
             GitWriteStrategy,
         )
 
@@ -661,45 +662,68 @@ class TestForceMethodsErrorBranches:
 
         assert result.applied is True
         assert result.fast_forward is False
-        assert result.reason == PULL_REASON_REBASED
-        # HEAD has moved past the original local commit (rebase replays on top).
+        assert result.reason == PULL_REASON_MERGED
+        # HEAD has moved past the original local commit, which is its parent.
         assert result.from_sha == head_before
         assert result.to_sha != head_before
-        # Both files exist after the rebase.
+        assert _run_git(
+            git_repo_pair.local_path, "rev-parse", "HEAD", "HEAD^1"
+        ).split() == [result.to_sha, head_before]
+        # Both files exist after the merge.
         assert (git_repo_pair.local_path / "remote_only.md").exists()
         assert (git_repo_pair.local_path / "local_only.md").exists()
 
-    def test_force_pull_rebases_without_any_repo_or_global_identity(
+    @pytest.mark.parametrize(
+        ("remote_file", "local_edits", "reason"),
+        [
+            ("remote_only.md", [("local_only.md", "local\n")], "merged"),
+            (
+                "README.md",
+                [("README.md", "remote\n"), ("README.md", "local\n")],
+                "rebased",
+            ),
+        ],
+        ids=["merged", "rebased"],
+    )
+    def test_force_pull_integrates_without_any_repo_or_global_identity(  # noqa: PLR0913, RUF100 -- one divergence per row, beside the fixtures
         self,
         git_repo_pair: GitRepoPair,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
+        remote_file: str,
+        local_edits: list[tuple[str, str]],
+        reason: str,
     ) -> None:
-        """A divergent pull must rebase in a checkout with no git identity at all.
+        """A divergent pull must integrate in a checkout with no git identity at all.
 
         Regression for the production shape: the container has no
         ``~/.gitconfig`` and the served clone has no ``user.name`` /
         ``user.email``.  Per-write commits pass the identity with ``-c`` and
-        succeed, but ``git rebase`` also commits, and it used to stop at the
-        first replayed commit with ``Committer identity unknown`` — zero
-        unmerged paths, so the conflict resolver had nothing to do, the
-        ``force_pull`` reported a conflict-resolution failure, and every later
-        push was non-fast-forward while ``write`` kept returning success.
+        succeed, but integrating a divergence also commits, and ``git
+        rebase`` used to stop at the first replayed commit with ``Committer
+        identity unknown`` — zero unmerged paths, so the conflict resolver
+        had nothing to do, the ``force_pull`` reported a conflict-resolution
+        failure, and every later push was non-fast-forward while ``write``
+        kept returning success.
+
+        Both ways of integrating are covered.  Edits to different files are
+        joined by a merge revision.  For the rebase, the local line makes
+        the remote's own change and then another on top: the two end states
+        conflict, so the merge is not recorded, and the replay drops the
+        change the remote already has and commits the second.
         """
-        from markdown_vault_mcp.git import (
-            PULL_REASON_REBASED,
-            GitWriteStrategy,
-        )
+        from markdown_vault_mcp.git import GitWriteStrategy
 
         _seed_remote_commit(
             git_repo_pair,
             clone_name="clone_no_identity",
-            file_name="remote_only.md",
+            file_name=remote_file,
             body="remote\n",
         )
-        (git_repo_pair.local_path / "local_only.md").write_text("local\n")
-        _run_git(git_repo_pair.local_path, "add", "local_only.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local divergent")
+        for name, body in local_edits:
+            (git_repo_pair.local_path / name).write_text(body)
+            _run_git(git_repo_pair.local_path, "add", name)
+            _run_git(git_repo_pair.local_path, "commit", "-m", f"local {body!r}")
 
         # Strip every identity source git consults: repo config, global
         # config, system config, and the env overrides.
@@ -749,13 +773,14 @@ class TestForceMethodsErrorBranches:
         )
         result = strategy.force_pull()
 
-        assert result.reason == PULL_REASON_REBASED, result
+        assert result.reason == reason, result
         assert result.applied is True
         assert result.to_sha != head_before
-        assert (git_repo_pair.local_path / "remote_only.md").exists()
-        assert (git_repo_pair.local_path / "local_only.md").exists()
-        # The replayed commit carries the strategy's configured identity, the
-        # same one a per-write commit would have used.
+        assert (git_repo_pair.local_path / remote_file).exists()
+        name, body = local_edits[-1]
+        assert (git_repo_pair.local_path / name).read_text() == body
+        # The merge revision, or the replayed commit, carries the strategy's
+        # configured identity, the same one a per-write commit would have used.
         committer = _run_git(
             git_repo_pair.local_path, "log", "-1", "--format=%cn <%ce>"
         ).strip()

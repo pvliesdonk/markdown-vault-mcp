@@ -40,8 +40,11 @@ states mean for the vault (nothing to bring in, only ahead, behind, diverged),
 what a dry run predicts, what is reported and logged, and when publishing is
 retried.  An engine receives what the other copy recorded, says where each
 copy stands and how two revisions relate, moves the vault forward to a
-revision it has received, and publishes.  Integrating two lines that diverged
-is not on the port yet (#2737).
+revision it holds, and publishes.  The policy also decides what a divergence
+does: whether two lines are integrated, what stands where they conflict, and
+what the revision that joins them says.  An engine integrates two revisions
+away from the served files, names the conflicts it met, and records the
+result as one revision that keeps both lines.
 
 The module imports nothing at runtime beyond ``typing``, like
 :mod:`markdown_vault_mcp.git.interfaces`.
@@ -60,16 +63,20 @@ __all__ = [
     "Accepted",
     "Change",
     "Comparison",
+    "Conflict",
     "EngineCommandError",
     "EngineError",
     "EngineRefusal",
     "ExchangePort",
+    "Integration",
     "PendingChange",
     "ReadingPort",
     "RecordingPort",
     "RevisionChanges",
     "RevisionInfo",
     "Signatory",
+    "Standing",
+    "Stored",
     "StoredEntry",
     "Window",
 ]
@@ -184,6 +191,78 @@ class Signatory(NamedTuple):
 
     name: str
     email: str
+
+
+class Stored(NamedTuple):
+    """What one revision holds at a path, as an integration names it.
+
+    Attributes:
+        object_id: Identifier to pass to :meth:`ReadingPort.read_object`.
+        mode: The engine's name for the kind of file it is, which the policy
+            hands back unread.
+    """
+
+    object_id: str
+    mode: str
+
+
+class Conflict(NamedTuple):
+    """One path where two revisions could not be integrated.
+
+    Attributes:
+        path: The history-relative path.
+        kind: ``"contents"`` when both sides hold a file there and the two
+            differ; ``"removed"`` when one side changed the file and the
+            other removed it; ``"other"`` for anything else, which
+            *description* names.
+        ancestor: What the two revisions' common ancestor holds at the path,
+            or ``None`` for nothing.
+        here: What this copy's revision holds there, or ``None``.
+        there: What the other copy's revision holds there, or ``None``.
+        description: The engine's own account of the conflict, for the
+            operator's log.
+    """
+
+    path: str
+    kind: Literal["contents", "removed", "other"]
+    ancestor: Stored | None
+    here: Stored | None
+    there: Stored | None
+    description: str = ""
+
+
+class Integration(NamedTuple):
+    """An engine's receipt for two revisions it has integrated.
+
+    The policy hands it back to the engine that issued it, and reads only
+    the conflicts.
+
+    Attributes:
+        handle: The engine's own names for the merged state and the two
+            revisions it joins.
+        conflicts: The paths that could not be integrated; empty when the
+            merged state is complete.  At each of them the merged state
+            holds something the engine chose, which is not to be served.
+    """
+
+    handle: tuple[str, ...]
+    conflicts: tuple[Conflict, ...] = ()
+
+
+class Standing(NamedTuple):
+    """What the policy decides the merged state holds at one path.
+
+    Attributes:
+        path: The history-relative path.
+        stored: What stands there, as a :class:`Conflict` named it.
+        content: The bytes of a file to stand there, for content no
+            revision holds yet; read only where *stored* is ``None``.
+            Neither means nothing stands at the path.
+    """
+
+    path: str
+    stored: Stored | None = None
+    content: bytes | None = None
 
 
 class Change(NamedTuple):
@@ -699,6 +778,57 @@ class ExchangePort(Protocol):
             EngineCommandError: When the engine fails.
             EngineError: When the engine answered with something that is no
                 number; the error's text is that answer.
+        """
+        ...
+
+    def integrate(self, revision: str, other: str) -> Integration:
+        """Integrate *other* into *revision*, away from the served files.
+
+        Nothing the vault serves is read or changed, and no revision is
+        recorded.  The first of the two is this copy's revision, the second
+        the other copy's.
+
+        Returns:
+            A receipt for the merged state, with the conflicts met.
+
+        Raises:
+            EngineRefusal: When the store is in a state the engine does not
+                integrate into, or the engine cannot integrate at all.
+            EngineError: When the engine fails, which includes a revision it
+                does not hold.
+        """
+        ...
+
+    def record_integration(
+        self,
+        integration: Integration,
+        message: str,
+        committer: Signatory,
+        author: Signatory | None = None,
+        resolved: Sequence[Standing] = (),
+    ) -> str:
+        """Record *integration* as one revision that keeps both lines.
+
+        Its parents are the two revisions integrated, this copy's first.
+        The vault stays where it is: :meth:`advance` moves it.
+
+        Args:
+            integration: The receipt :meth:`integrate` returned.
+            message: What the revision says about itself.
+            committer: Who records it.
+            author: Who it is attributed to; ``None`` when that is the
+                committer.
+            resolved: What stands at each conflicted path, and any further
+                path the merged state is to hold.
+
+        Returns:
+            The new revision's identifier.
+
+        Raises:
+            EngineRefusal: When the store is in a state the engine does not
+                record into, or a conflict has nothing in *resolved*;
+                nothing is recorded.
+            EngineError: When the engine cannot record the revision.
         """
         ...
 

@@ -71,6 +71,7 @@ from markdown_vault_mcp.git.types import (
     PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
     PULL_REASON_DIVERGED,
     PULL_REASON_FETCH_FAILED,
+    PULL_REASON_MERGED,
     PULL_REASON_NO_REMOTE,
     PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS,
     PULL_REASON_PULL_DISABLED,
@@ -105,6 +106,29 @@ class _PullEntry:
 _INTERACTIVE_PULL = _PullEntry("Git force_pull")
 _STARTUP_PULL = _PullEntry("Git pull")
 _LOOP_PULL = _PullEntry("Git pull", timer_driven=True)
+
+
+class _Divergence(NamedTuple):
+    """Two lines that have both moved on, as the pull found them.
+
+    Attributes:
+        here: The revision this copy is at.
+        there: The revision the other copy is at.
+        counterpart: The engine's name for the other copy's line.
+        received: How many revisions the other copy has that this one lacks.
+    """
+
+    here: str
+    there: str
+    counterpart: str
+    received: int
+
+
+def _merge_message(received: int) -> str:
+    """Return what the revision that joins two lines says about itself."""
+    noun = "revision" if received == 1 else "revisions"
+    return f"merge: {received} {noun} from the other copy"
+
 
 #: Bound on the working-tree inspection that reports uncommitted work (#1678).
 #: It runs under the strategy lock, so a hung status must not hold writes.
@@ -853,7 +877,7 @@ class GitWriteStrategy:
         """Run ``git -C <git_root> <args>`` and return stdout.
 
         Thin wrapper for what still runs git outside the exchange engine:
-        the diverged path's rebase (until #2737) and :meth:`branch_name`.
+        the rebase of a divergence that conflicts and :meth:`branch_name`.
 
         Raises:
             subprocess.CalledProcessError: If git exits non-zero.  Callers
@@ -971,7 +995,7 @@ class GitWriteStrategy:
         ``"origin/main"``), falling back to ``origin/HEAD`` for detached /
         non-tracking checkouts, or ``None`` when neither resolves, so sync
         does not depend on branch tracking being configured.  Only the
-        diverged path reads the name, as its rebase target, until #2737.
+        rebase of a divergence that conflicts reads the name, as its target.
         """
         return self._exchange(git_root, env).counterpart()
 
@@ -996,10 +1020,13 @@ class GitWriteStrategy:
         ``dry_run`` (which only fetches and never touches the working tree).
 
         Divergent history is detected before the merge (``git merge-base
-        --is-ancestor``, #1292) and goes straight to the same rebase +
-        Syncthing-style sibling write path used by :meth:`sync_once`; a
+        --is-ancestor``, #1292) and is integrated away from the served
+        files (:meth:`_integrate_diverged`): with no conflict the pull
+        records one merge revision, moves the vault to it in one step and
+        reports ``"merged"``.  A divergence that conflicts goes to the
+        rebase + Syncthing-style sibling write path; a
         working tree that refuses an otherwise available fast-forward
-        falls through to it too (see
+        falls through to that path too (see
         :func:`~markdown_vault_mcp.git.conflict.resolve_rebase_conflicts` and
         :func:`~markdown_vault_mcp.git.conflict.write_conflict_files`).  When
         the conflict-resolution
@@ -1008,7 +1035,7 @@ class GitWriteStrategy:
         :attr:`PullResult.reason` set to
         ``"conflicts_resolved_with_siblings"``.
 
-        After a successful HEAD advance — fast-forward or sibling
+        After a successful HEAD advance — fast-forward, merge or sibling
         resolution — :meth:`_lfs_pull` runs so any LFS pointers in the
         new commits are materialised before the caller sees the working
         tree.
@@ -1107,7 +1134,7 @@ class GitWriteStrategy:
         dry_run: bool = False,
         entry: _PullEntry = _INTERACTIVE_PULL,
     ) -> PullResult:
-        """Run the shared fetch → classify → ff-only → rebase → sibling pipeline.
+        """Run the shared fetch → classify → ff-only → merge → sibling pipeline.
 
         The single implementation behind :meth:`force_pull` (interactive
         ``git_sync`` tool) and :meth:`sync_once` (periodic pull loop) —
@@ -1203,19 +1230,13 @@ class GitWriteStrategy:
             )
 
         if not can_fast_forward:
-            # Histories diverged; ``merge --ff-only`` cannot succeed.  Go
-            # straight to rebase + Syncthing-style sibling resolution,
-            # mirroring :meth:`sync_once`.
-            logger.debug(
-                "git_pull_diverged entry=%s action=rebase",
-                log_prefix,
-            )
-            return self._force_pull_rebase_fallback(
-                git_root=git_root,
-                env=env,
-                from_sha=from_sha,
-                ref=ref,
-                entry=entry,
+            # Both lines moved on: nothing can simply advance, so the two
+            # are integrated.
+            return self._integrate_diverged(
+                git_root,
+                env,
+                _Divergence(from_sha, remote_sha, ref, commits_pulled),
+                entry,
             )
 
         # Fast-forward is available on the history; the merge can still fail
@@ -1248,6 +1269,95 @@ class GitWriteStrategy:
             to_sha=remote_sha,
         )
 
+    def _integrate_diverged(
+        self,
+        git_root: Path,
+        env: dict[str, str] | None,
+        diverged: _Divergence,
+        entry: _PullEntry,
+    ) -> PullResult:
+        """Integrate two lines that both moved on, and move the vault once.
+
+        The engine integrates the two revisions away from the served files.
+        With no conflict the result is recorded as one revision that keeps
+        both lines, and the vault advances to it in one step: no recorded
+        revision changes, and nothing reaches the served files before that
+        step, which writes them as a fast-forward does.  With conflicts the
+        pull hands over to :meth:`_force_pull_rebase_fallback`.
+
+        Nothing moves when the engine refuses or fails: a copy inside
+        another process's unfinished operation, an engine that cannot
+        integrate, or a served file with unrecorded changes the advance
+        would overwrite.  The revision recorded just before a refused
+        advance stays in the store, unreferenced.
+
+        Must be called with :attr:`_lock` already held.
+
+        Args:
+            git_root: Working-tree root.
+            env: The caller's git environment.
+            diverged: The two revisions and what the pull knows of them.
+            entry: The calling entry point, which decides the level of the
+                line quoting a failure, as for a stopped rebase.
+
+        Returns:
+            ``"merged"`` with ``applied=True`` and the number of revisions
+            received; ``"conflict_resolution_failed"`` with HEAD unchanged
+            and the engine's words as ``detail``; or whatever
+            :meth:`_force_pull_rebase_fallback` returns.
+        """
+        engine = self._exchange(git_root, env)
+        try:
+            integration = engine.integrate(diverged.here, diverged.there)
+            merged = None
+            if not integration.conflicts:
+                merged = engine.record_integration(
+                    integration,
+                    _merge_message(diverged.received),
+                    Signatory(self._commit_name, self._commit_email),
+                )
+                engine.advance(merged)
+        except EngineError as exc:
+            stderr = exc.stderr if isinstance(exc, EngineCommandError) else str(exc)
+            detail = self._redact((stderr or "").strip())
+            logger.log(
+                logging.DEBUG if entry.timer_driven else logging.WARNING,
+                "git_integration_failed strategy=%s error=%s",
+                entry.log_prefix,
+                log_git_stderr(detail) or "(no stderr)",
+            )
+            return PullResult.head_unchanged_failure(
+                diverged.here, PULL_REASON_CONFLICT_RESOLUTION_FAILED, detail or None
+            )
+        if merged is None:
+            logger.debug(
+                "git_pull_diverged entry=%s action=rebase conflicts=%d",
+                entry.log_prefix,
+                len(integration.conflicts),
+            )
+            return self._force_pull_rebase_fallback(
+                git_root=git_root,
+                env=env,
+                from_sha=diverged.here,
+                ref=diverged.counterpart,
+                entry=entry,
+            )
+        logger.info(
+            "git_pull_merged strategy=%s revision=%s received=%d",
+            entry.log_prefix,
+            merged,
+            diverged.received,
+        )
+        self._lfs_pull(env=env)
+        return PullResult(
+            applied=True,
+            fast_forward=False,
+            commits_pulled=diverged.received,
+            from_sha=diverged.here,
+            to_sha=merged,
+            reason=PULL_REASON_MERGED,
+        )
+
     def _force_pull_rebase_fallback(
         self,
         *,
@@ -1259,9 +1369,9 @@ class GitWriteStrategy:
     ) -> PullResult:
         """Attempt rebase + Syncthing-style sibling resolution.
 
-        Called by :meth:`_pull_locked` when local and remote histories have
-        diverged, and when an available fast-forward was refused by the
-        working tree.  Returns a
+        Called by :meth:`_integrate_diverged` when the two histories
+        conflict, and by :meth:`_pull_locked` when an available
+        fast-forward was refused by the working tree.  Returns a
         structured :class:`PullResult`; :meth:`sync_once` adapts it back
         to its historical bool (#879).
 
@@ -1670,7 +1780,7 @@ class GitWriteStrategy:
 
         Thin adapter over :meth:`_pull_pipeline` (#879) — the periodic
         pull loop and the interactive ``git_sync`` tool now share one
-        fetch → classify → ff-only → rebase → sibling implementation, so the loop
+        fetch → classify → ff-only → merge → sibling implementation, so the loop
         gets the pipeline's safe conflict handling: defensive rebase
         abort and an upstream restore that drops paths whose restore
         failed instead of committing stale local content over them.

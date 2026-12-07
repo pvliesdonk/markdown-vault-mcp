@@ -145,16 +145,17 @@ Dict with the following fields:
     to bring in.
   - `fast_forward` (bool): true for a clean fast-forward.
   - `commits_pulled` (int): commits brought in. It is 0 when the
-    pull rebased or resolved conflicts with sibling files, even
+    pull resolved conflicts with sibling files, even
     though HEAD moved; compare `from_sha` and `to_sha` to see that.
   - `from_sha` (str), `to_sha` (str): HEAD before and after the pull.
   - reason (str, optional): `"fetch_failed"`, `"no_remote"`,
-    `"non_fast_forward_with_conflicts"`, `"rebased"`,
-    `"conflicts_resolved_with_siblings"` (`conflict_files` lists the
-    sibling files), `"conflict_resolution_failed"` (either HEAD
-    did not move, or the rebase completed and HEAD moved but
-    committing the sibling files failed), or, on a dry run only,
-    `"diverged"`.
+    `"non_fast_forward_with_conflicts"`, `"merged"` (both sides
+    had new commits and were combined without conflict),
+    `"rebased"`, `"conflicts_resolved_with_siblings"`
+    (`conflict_files` lists the sibling files),
+    `"conflict_resolution_failed"` (either HEAD did not move, or
+    HEAD moved but committing the sibling files failed), or, on a
+    dry run only, `"diverged"`.
   - `conflict_files` (list[str], optional): the `.conflict-mcp-*`
     sibling files written when the pull resolved conflicts.
   - `would_apply` (bool, dry run only): true when a real pull
