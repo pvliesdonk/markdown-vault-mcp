@@ -14,25 +14,28 @@ from __future__ import annotations
 import subprocess
 from typing import TYPE_CHECKING
 
-from markdown_vault_mcp.git._engine import Change, StoredEntry
+from markdown_vault_mcp.git._engine import (
+    RENAME_SIMILARITY_PERCENT,
+    Change,
+    RevisionChanges,
+    StoredEntry,
+)
 from markdown_vault_mcp.git._run import literal_pathspec, run_git_capturing
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-# Rename-detection threshold for every query that resolves a note across a
-# rename — the single-note walks and the two-rev resolution alike.  One
-# constant, because the disagreement is the bug: at git's 50% default a rename
-# that also rewrote half the note reports as an unrelated add plus delete, so a
-# walk pinned at 30% would serve a revision a walk left at the default never
-# lists (#1297).  30% comes from #338: catch rename-with-edits without pairing
-# unrelated notes from a shared template.  Passing it explicitly also overrides
-# the operator's ``diff.renames`` (verified for true/false/copies), so rename
-# detection is on regardless of their config — the same reason the limit below
-# is pinned.  Copy detection is a different matter: ``--follow`` turns it on by
-# itself, so ``C`` records reach the walks and are handled there.
-_RENAME_THRESHOLD = "--find-renames=30"
+# The port's rename threshold as git's flag, for every query that resolves a
+# note across a rename — the single-note walks and the two-rev resolution
+# alike; why it is one value, and why 30%, is on the port's constant.  At git's
+# 50% default a rename that also rewrote half the note reports as an unrelated
+# add plus delete.  Passing the flag explicitly also overrides the operator's
+# ``diff.renames`` (verified for true/false/copies), so rename detection is on
+# regardless of their config — the same reason the limit below is pinned.
+# Copy detection is a different matter: ``--follow`` turns it on by itself, so
+# ``C`` records reach the walks and are handled there.
+_RENAME_THRESHOLD = f"--find-renames={RENAME_SIMILARITY_PERCENT}"
 
 # Rename-detection is capped per commit; a commit renaming more files than the
 # cap degrades every rename to add+delete, which the walks then misread.
@@ -85,6 +88,110 @@ def _first_parent_records_args(cur_rel: str, revs: str | None) -> list[str]:
     if revs is not None:
         cmd.append(revs)
     return [*cmd, "--", literal_pathspec(cur_rel)]
+
+
+def _follow_records_args(pathspec: str, revs: str | None) -> list[str]:
+    """Assemble Git arguments for the plain ``--follow`` walk of one path.
+
+    Unlike :func:`_first_parent_records_args` this walks every line of descent
+    and reports each commit by git's own choice of diff, which is the walk the
+    history listing runs and so the one its lineage boundary has to match.
+
+    Args:
+        pathspec: The path to follow.
+        revs: What to walk: a range (``"<ref>..HEAD"``), a single revision to
+            walk back from, or ``None`` for ``HEAD`` without a bound.
+    """
+    cmd = [
+        "-c",
+        _RENAME_LIMIT,
+        "log",
+        "-z",
+        "--follow",
+        "--name-status",
+        _RENAME_THRESHOLD,
+        f"--format={_HISTORY_SENTINEL}%H",
+    ]
+    if revs is not None:
+        cmd.append(revs)
+    return [*cmd, "--", literal_pathspec(pathspec)]
+
+
+def _split_z_block(block: str, field_count: int) -> tuple[list[str], list[str]] | None:
+    """Split one ``git log -z`` commit block into header fields and paths.
+
+    ``-z`` terminates the ``--format`` output with NUL instead of a newline,
+    then — when a file list follows — emits a single ``\\n`` before the first
+    path and terminates every path with NUL.  So a block reads
+    ``field1\\0...fieldN\\0`` optionally followed by ``\\npath1\\0path2\\0``.
+    Paths arrive as git recorded them rather than octal-escaped: ``-z``
+    suppresses the double-quoted rendering ``core.quotePath`` produces for
+    non-ASCII names, and unlike ``-c core.quotePath=false`` it also covers the
+    names git quotes unconditionally (a double quote, tab, or newline in the
+    path). Path streams are captured without universal-newline translation,
+    so CR and CRLF in names survive too (#1290).
+
+    Exactly one trailing empty token is dropped — the one git's final NUL
+    creates — rather than every trailing empty, because a commit with an empty
+    subject contributes a legitimately empty field.  Likewise exactly one
+    leading newline is removed from the first path token, since a filename may
+    legally begin with one.
+
+    Args:
+        block: One commit block, sentinel already stripped.
+        field_count: Number of ``--format`` fields the block's header carries.
+
+    Returns:
+        ``(header_fields, paths)``, or ``None`` when the block is empty or
+        carries fewer than *field_count* header fields.
+    """
+    tokens = block.split("\0")
+    if tokens and not tokens[-1]:
+        tokens.pop()
+    if len(tokens) < field_count:
+        return None
+    paths = tokens[field_count:]
+    if paths and paths[0].startswith("\n"):
+        paths[0] = paths[0][1:]
+    return tokens[:field_count], paths
+
+
+def _block_changes(path_tokens: list[str]) -> tuple[Change, ...]:
+    """Return the records in one run of ``--name-status`` tokens.
+
+    A record is a status token followed by one path, or two for ``R``/``C``.
+    An empty padding token is skipped; a truncated record ends the scan.
+    """
+    changes: list[Change] = []
+    i = 0
+    while i < len(path_tokens):
+        status = path_tokens[i]
+        if not status:
+            i += 1
+            continue
+        wanted = 2 if status[0] in ("R", "C") else 1
+        paths = path_tokens[i + 1 : i + 1 + wanted]
+        if len(paths) < wanted:
+            break
+        changes.append(Change(status, tuple(paths)))
+        i += 1 + wanted
+    return tuple(changes)
+
+
+def _revision_changes(raw: str) -> list[RevisionChanges]:
+    """Parse a ``-z --name-status --format=\\x1e%H`` stream, one entry a commit.
+
+    A commit git printed no record for still yields an entry, with no changes:
+    that it was listed is itself what the walk reported.
+    """
+    revisions: list[RevisionChanges] = []
+    for block in raw.split(_HISTORY_SENTINEL):
+        split = _split_z_block(block, 1)
+        if split is None:
+            continue
+        (sha,), path_tokens = split
+        revisions.append(RevisionChanges(sha, _block_changes(path_tokens)))
+    return revisions
 
 
 def _iter_name_status(raw: str) -> Iterator[Change]:
@@ -240,6 +347,82 @@ class GitCliEngine:
                 f"{(result.stderr or '').strip()}"
             )
         return _iter_name_status(result.stdout)
+
+    def revisions_changing(
+        self,
+        path: str,
+        *,
+        start: str | None = None,
+        since: str | None = None,
+        first_parent: bool = False,
+    ) -> list[RevisionChanges]:
+        """Return the commits ``git log --follow`` lists for *path*, newest first.
+
+        *first_parent* selects between two commands that differ in more than
+        the flag: see :func:`_first_parent_records_args` and
+        :func:`_follow_records_args`.  *path* reaches git as a literal
+        pathspec, which git also accepts as an absolute path inside the
+        worktree.  *since* becomes the range ``<since>..<start or HEAD>``; a
+        *start* alone is passed as given, and neither names no revision at
+        all, which git reads as ``HEAD``.
+
+        Raises:
+            ValueError: If ``git log`` fails.
+        """
+        revs = start if since is None else f"{since}..{start or 'HEAD'}"
+        build = _first_parent_records_args if first_parent else _follow_records_args
+        result = run_git_capturing(
+            self._root, *build(path, revs), preserve_newlines=True, env=self._env
+        )
+        if result.returncode != 0:
+            raise ValueError(
+                f"Could not read the history of {path!r}: "
+                f"{(result.stderr or '').strip()}"
+            )
+        return _revision_changes(result.stdout)
+
+    def parents(self, revision: str) -> list[str]:
+        """Return the parents of the commit *revision*, first parent first.
+
+        Raises:
+            ValueError: If ``git rev-list`` fails.
+        """
+        result = self._git("rev-list", "--parents", "-n1", revision)
+        if result.returncode != 0:
+            raise ValueError(
+                f"git rev-list failed for {revision!r}: {result.stderr.strip()}"
+            )
+        return result.stdout.split()[1:]
+
+    def changes_between(self, earlier: str, later: str) -> tuple[Change, ...]:
+        """Return the records of ``git diff --name-status <earlier> <later>``.
+
+        A plain ``git diff`` with neither ``--find-copies`` nor ``--follow``
+        prints no ``C`` record, but one would be parsed like any other.
+
+        Raises:
+            ValueError: If ``git diff`` fails.
+        """
+        try:
+            result = run_git_capturing(
+                self._root,
+                "diff",
+                "--name-status",
+                _RENAME_THRESHOLD,
+                "-z",
+                earlier,
+                later,
+                preserve_newlines=True,
+                env=self._env,
+            )
+            result.check_returncode()
+        except subprocess.CalledProcessError as exc:
+            raise ValueError(
+                f"git diff failed for {earlier!r} and {later!r}: "
+                f"{(exc.stderr or '').strip()}"
+            ) from exc
+        # Stream: <status>\0<path>\0, with a second path for R*/C* records.
+        return _block_changes(result.stdout.split("\0")[:-1])
 
     def entry_at(self, revision: str, path: str) -> StoredEntry | None:
         """Return the tree entry for *path* at the commit *revision*.

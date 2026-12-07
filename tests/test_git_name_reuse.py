@@ -264,17 +264,19 @@ class TestBoundaryWalkHelpers:
 
     def test_a_record_that_names_another_path_is_ignored(self) -> None:
         """Only records naming the tracked path move the walk."""
+        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
         from markdown_vault_mcp.git.query import _track_records
 
-        assert _track_records(["A", "other.md"], "a.md") == ("a.md", False)
+        assert _track_records(parse(["A", "other.md"]), "a.md") == ("a.md", False)
 
     def test_empty_and_short_records_end_the_walk_quietly(self) -> None:
         """A padding token is skipped; a truncated record stops the scan."""
+        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
         from markdown_vault_mcp.git.query import _track_records
 
-        assert _track_records(["", "A", "a.md"], "a.md") == ("a.md", True)
+        assert _track_records(parse(["", "A", "a.md"]), "a.md") == ("a.md", True)
         # An `R` record missing its destination half is not half a rename.
-        assert _track_records(["R100", "a.md"], "b.md") == ("b.md", False)
+        assert _track_records(parse(["R100", "a.md"]), "b.md") == ("b.md", False)
 
     def test_empty_tree_falls_back_when_git_cannot_resolve_it(
         self, tmp_path: Path
