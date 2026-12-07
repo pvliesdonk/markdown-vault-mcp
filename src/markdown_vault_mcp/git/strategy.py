@@ -24,7 +24,7 @@ import re
 import subprocess
 import threading
 import time
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -106,6 +106,29 @@ _LOOP_PULL = _PullEntry("Git pull", timer_driven=True)
 _WORKTREE_STATUS_TIMEOUT_S = 10
 #: Wait before inspecting again after a failed inspection.
 _WORKTREE_RETRY_S = 60.0
+
+
+def _with_vault_relative_conflicts(result: PullResult, prefix: str) -> PullResult:
+    """Return *result* with its conflict files named relative to the vault.
+
+    The pull pipeline names them relative to the repository root.  A sibling
+    written outside the vault has no vault-relative name, so it is logged and
+    left out of the result.
+
+    Args:
+        result: The pipeline's result.
+        prefix: The vault's path below the repository root, ending in ``/``,
+            or ``""`` when the vault is the root.
+    """
+    if not prefix or not result.conflict_files:
+        return result
+    inside = tuple(
+        path[len(prefix) :] for path in result.conflict_files if path.startswith(prefix)
+    )
+    outside = len(result.conflict_files) - len(inside)
+    if outside:
+        logger.warning("git_conflict_siblings_outside_vault files=%d", outside)
+    return replace(result, conflict_files=inside)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1017,8 +1040,14 @@ class GitWriteStrategy:
                 to_sha="",
                 reason=PULL_REASON_PULL_DISABLED,
             )
-        git_root = self.resolve_force_repo()
-        return self._pull_pipeline(git_root, dry_run=dry_run)
+        repo_path = self.resolve_force_repo()
+        # The pipeline works in repository-relative paths, so it runs from the
+        # repository root even when the vault sits below it (#2224).
+        git_root = self._ensure_git_root(repo_path) or repo_path
+        result = self._pull_pipeline(git_root, dry_run=dry_run)
+        return _with_vault_relative_conflicts(
+            result, query._vault_prefix(git_root, repo_path)
+        )
 
     def _pull_pipeline(
         self,

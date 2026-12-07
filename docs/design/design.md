@@ -8202,7 +8202,10 @@ points over one implementation, `GitWriteStrategy._pull_pipeline` (quiesce +
 lock → `git fetch origin` → resolve tracking ref → classify divergence →
 ff-only merge → rebase →
 Syncthing-style sibling conflict resolution → LFS pull). `force_pull` returns
-the pipeline's structured `PullResult` directly; `sync_once` adapts it to its
+the pipeline's structured `PullResult`, with `conflict_files` renamed relative
+to the vault; like `sync_once`, it runs the pipeline from the repository root,
+so a vault below the root resolves a conflict as a root vault does (#2224);
+`sync_once` adapts the result to its
 historical bool (`applied and to_sha != from_sha`), pre-checks the tracking ref
 so a remoteless checkout skips quietly at INFO level, and maps
 `FileNotFoundError` / `CalledProcessError` to the loop's log-and-return-False
