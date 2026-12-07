@@ -2791,7 +2791,7 @@
 
 
 <h1 id="80">8.0<a class="headerlink" href="#80" title="Permanent link">&para;</a></h1>
-<!-- notes-range-end: 7dab1a4a729c6c7a290c51688415ab4ffd6bba2a -->
+<!-- notes-range-end: 9087e5b07039ff3152a49abcff1a11bedab542c0 -->
 
 <!-- RELEASE-SUMMARY v8.0.0 START -->
 <p>By default the server no longer serves dot paths such as <code>.obsidian/</code>,
@@ -2951,14 +2951,29 @@ cannot exist for higher layers"
 (<a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/2602">#2602</a>).</p>
 <p>What a client sees:</p>
 <ul>
-<li>A read of a closed path answers as for a missing path, whether or not a
-  file is there. A history or diff comes back empty.</li>
+<li>A read of a closed path answers exactly as a read of a missing path with
+  the same spelling, whether or not a file is there, down to the wording of
+  the refusal. That holds for <code>read</code> with or without a
+  <code>revision</code>, <code>get_toc</code>, the link and context tools, <code>inspect_citations</code>,
+  <code>okf_navigation</code>, history and diff, and <code>get_neighborhood</code>. <code>summarize</code>
+  skips a closed note as it skips a missing one. A path spelled with a
+  leading <code>/</code>, or as the vault's own absolute path, is judged where the read
+  lands
+  (<a href="https://github.com/pvliesdonk/markdown-vault-mcp/pull/2688">#2688</a>,
+  <a href="https://github.com/pvliesdonk/markdown-vault-mcp/pull/2691">#2691</a>,
+  <a href="https://github.com/pvliesdonk/markdown-vault-mcp/pull/2693">#2693</a>,
+  <a href="https://github.com/pvliesdonk/markdown-vault-mcp/pull/2695">#2695</a>,
+  <a href="https://github.com/pvliesdonk/markdown-vault-mcp/pull/2699">#2699</a>,
+  <a href="https://github.com/pvliesdonk/markdown-vault-mcp/pull/2702">#2702</a>).</li>
 <li>A write, edit, append, delete, rename, <code>move_folder</code>, <code>replace_text</code> or
   <code>fetch</code> destination aimed at one is refused with "is closed to clients: the
   server does not serve it. Pass a different path". The message names no
   pattern. The <code>okf_*</code> folder tools and the transfer links refuse closed
-  paths too, and a transfer link redeemed after its path was closed answers
-  410.</li>
+  paths too, and a transfer link redeemed after its path was closed answers</li>
+<li>A write is refused by any spelling that reaches a closed path: under
+  <code>NO_ACCESS=private/**</code>, the vault's own absolute path to <code>private/y.md</code> is
+  refused as <code>private/y.md</code> is
+  (<a href="https://github.com/pvliesdonk/markdown-vault-mcp/pull/2701">#2701</a>).</li>
 <li><code>get_history</code> leaves closed paths out of <code>paths_changed</code>; the commit and
   its message still show.</li>
 <li>A path is judged by its spelling and by where it really points, so a
@@ -2973,7 +2988,14 @@ cannot exist for higher layers"
 <li>A download link for a dot-folder bundle scope, such as
   <code>okf-bundle:.drafts</code>, is now rejected as a missing folder.</li>
 </ul>
-<p>A dot path you re-serve is still never an OKF bundle member. See
+<p>A dot path you re-serve is still never an OKF bundle member. Membership goes
+by the path the server presents, not by where a link leads on disk: a
+plainly named symbolic link into a re-served dot folder presents the files
+behind it under its own name, and they count as bundle content. The account
+holder chose this reading
+(<a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/2683">#2683</a>,
+<a href="https://github.com/pvliesdonk/markdown-vault-mcp/pull/2692">#2692</a>), so keep such links out of a vault whose dot folders
+should stay out of the bundle. See
 <a href="../../security-model/#what-an-authenticated-caller-can-reach">What an authenticated caller can reach</a>.</p>
 <h3 id="reopening-a-dot-folder">Reopening a dot folder<a class="headerlink" href="#reopening-a-dot-folder" title="Permanent link">&para;</a></h3>
 <p>Closing every dot path would have broken the case
@@ -3018,6 +3040,14 @@ the issue showed, a write to <code>sub/../z.md</code> succeeded and
 (<a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/2605">#2605</a>). The
 next reindex drops index rows stored under such spellings
 (<a href="https://github.com/pvliesdonk/markdown-vault-mcp/pull/2612">#2612</a>).</p>
+<p>A folder argument spelled as the vault's own absolute path now names the
+folder below the vault root, as a note path already did. In 7.1,
+<code>okf_generate_index</code> and <code>okf_seed_log</code> given <code>&lt;vault&gt;/open</code> wrote
+<code>index.md</code> or <code>log.md</code> into a new folder tree under the vault that spelled
+the vault's location. Now they act on <code>open</code>, as do <code>okf_convert_links</code>,
+the <code>replace_text</code> folders, <code>okf_navigation</code> and <code>list_served_content</code>
+(<a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/2700">#2700</a>,
+<a href="https://github.com/pvliesdonk/markdown-vault-mcp/pull/2704">#2704</a>).</p>
 <h2 id="okf-upkeep-granted-one-action-at-a-time">OKF upkeep, granted one action at a time<a class="headerlink" href="#okf-upkeep-granted-one-action-at-a-time" title="Permanent link">&para;</a></h2>
 <p>In 7.1 one setting did three jobs. As the tracking issue put it, "<code>OKF_WRITE</code>
 setting couples provenance stamping, verification availability and
@@ -3286,9 +3316,10 @@ baseline does not advance.</p>
 <p>The top-level <code>markdown_vault_mcp</code> import surface is unchanged.</p>
 <ul>
 <li><code>VaultSettings.no_access_patterns</code> sets the served set, and <code>Vault</code> gains
-  a <code>path_policy</code> property. Facet reads of a closed path return
-  <code>None</code> or raise <code>DocumentNotFoundError</code>; writes and <code>..</code> paths raise
-  <code>InvalidRequestError</code>
+  a <code>path_policy</code> property. A facet read of a closed path answers as for a
+  missing path: it returns <code>None</code>, or raises the <code>DocumentNotFoundError</code> or
+  <code>InvalidRequestError</code> that path's spelling gets when nothing is there.
+  Writes to a closed path and <code>..</code> paths raise <code>InvalidRequestError</code>
   (<a href="https://github.com/pvliesdonk/markdown-vault-mcp/pull/2611">#2611</a>,
   <a href="https://github.com/pvliesdonk/markdown-vault-mcp/pull/2618">#2618</a>,
   <a href="https://github.com/pvliesdonk/markdown-vault-mcp/pull/2634">#2634</a>).</li>
