@@ -186,7 +186,7 @@ class ReadingPort(Protocol):
             The identifier, or ``None`` when *ref* names no revision.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -194,7 +194,7 @@ class ReadingPort(Protocol):
         """Return whether anything has been recorded yet.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -202,7 +202,7 @@ class ReadingPort(Protocol):
         """Return whether the current state descends from *revision*.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -210,7 +210,7 @@ class ReadingPort(Protocol):
         """Return whether the engine is recording the file now at *path*.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -221,7 +221,7 @@ class ReadingPort(Protocol):
         the records name the path as it was called at each change.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -250,7 +250,7 @@ class ReadingPort(Protocol):
                 line and reports what the engine attributes to each revision.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -261,7 +261,7 @@ class ReadingPort(Protocol):
             The identifier, or ``None`` when nothing was recorded by then.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -280,7 +280,7 @@ class ReadingPort(Protocol):
             window: The cap and the dates the listing is held to.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -299,7 +299,7 @@ class ReadingPort(Protocol):
             window: The cap and the dates the listing is held to.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -324,7 +324,7 @@ class ReadingPort(Protocol):
             window: The cap and the dates the walk is held to.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -334,7 +334,7 @@ class ReadingPort(Protocol):
         The engine orders them; none carries paths.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -345,7 +345,7 @@ class ReadingPort(Protocol):
             The identifiers; empty for a revision with no parent.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -359,7 +359,7 @@ class ReadingPort(Protocol):
         what it means in a :class:`Comparison`.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -367,7 +367,7 @@ class ReadingPort(Protocol):
         """Return what *revision* holds at *path*, or ``None`` for nothing.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -375,7 +375,7 @@ class ReadingPort(Protocol):
         """Return the stored bytes of *object_id*.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -402,7 +402,7 @@ class ReadingPort(Protocol):
         an author.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -410,7 +410,7 @@ class ReadingPort(Protocol):
         """Return exactly *revisions*, with neither author nor paths.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -418,7 +418,7 @@ class ReadingPort(Protocol):
         """Return the identifiers *revisions*, newest first.
 
         Raises:
-            ValueError: When the engine fails.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -446,7 +446,7 @@ class ReadingPort(Protocol):
         """Return *comparison* as a unified patch, or as a short summary.
 
         Raises:
-            ValueError: When the engine fails, carrying only the engine's
+            EngineError: When the engine fails, carrying only the engine's
                 own account: the policy says what was being compared.
         """
         ...
@@ -455,6 +455,6 @@ class ReadingPort(Protocol):
         """Return what the parentless *revision* introduced at *path*.
 
         Raises:
-            ValueError: As for :meth:`render`.
+            EngineError: As for :meth:`render`.
         """
         ...
