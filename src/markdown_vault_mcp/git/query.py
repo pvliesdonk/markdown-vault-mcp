@@ -1,8 +1,8 @@
 """Read-only git history and diff queries.
 
-Pure functions -- lock-free, no mutation of repository state. Subprocess calls are
-module-qualified (``subprocess.run``) so the test suite's global monkeypatch still
-intercepts them.
+Pure functions -- lock-free, no mutation of repository state.  This module is
+the history policy: it runs no command itself, and asks everything of a
+:class:`~markdown_vault_mcp.git._engine.ReadingPort`.
 
 The ``git_root`` parameter is pre-resolved by the caller (typically via
 :meth:`GitWriteStrategy._ensure_git_root`, which memoises the result).  This
@@ -23,25 +23,13 @@ which is what it returns for every other unanswerable case.  Internal helpers
 from __future__ import annotations
 
 import logging
-import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from markdown_vault_mcp.exceptions import DocumentUnreadableError, InvalidRequestError
-from markdown_vault_mcp.git._cli_engine import (
-    _HISTORY_SENTINEL,
-    _RENAME_LIMIT,
-    _RENAME_THRESHOLD,
-    GitCliEngine,
-    _split_z_block,
-)
-from markdown_vault_mcp.git._engine import Window
-from markdown_vault_mcp.git._run import (
-    cleanup_git_env,
-    git_env,
-    literal_pathspec,
-    run_git_capturing,
-)
+from markdown_vault_mcp.git._cli_engine import GitCliEngine
+from markdown_vault_mcp.git._engine import Comparison, EngineError, Window
+from markdown_vault_mcp.git._run import cleanup_git_env, git_env
 from markdown_vault_mcp.types import CommitDiff, HistoryEntry, RevisionContent
 from markdown_vault_mcp.utils.fs import path_exists
 
@@ -53,21 +41,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Git's well-known empty-tree SHA: a real object in every repository.
-# Used to diff a parent-less (root/orphan) commit against "nothing".
-_EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
-
 # Diff payloads larger than this are truncated with a byte-count marker.
 _DIFF_MAX_BYTES = 50 * 1024  # 50 KB
-
-# Patch and ``--stat`` payloads name files in their own body.  Under git's
-# default ``core.quotePath`` a non-ASCII name is rendered there octal-escaped
-# inside double quotes, so the diff a caller reads back names a file they
-# cannot then look up.  This is a rendering choice rather than the framing
-# problem the log readers have (nothing parses these payloads — they are
-# handed to the caller as text), so the config override is the right tool
-# here where ``-z`` is the right tool there.
-_READABLE_PATHS = ("-c", "core.quotePath=false")
 
 
 def _truncate_diff(diff: str) -> str:
@@ -82,18 +57,6 @@ def _truncate_diff(diff: str) -> str:
     omitted = len(diff.encode()) - _DIFF_MAX_BYTES
     diff = diff.encode()[:_DIFF_MAX_BYTES].decode(errors="replace")
     return diff + f"\n[diff truncated: {omitted} bytes omitted]"
-
-
-def _has_commits(git_root: Path, env: dict[str, str] | None) -> bool:
-    """True once the repository has a commit; False while HEAD is unborn.
-
-    A vault whose repository has no commit yet has an empty history, not a
-    broken one (#1608).
-
-    Raises:
-        ValueError: If HEAD cannot be read.
-    """
-    return GitCliEngine(git_root, env).has_history()
 
 
 def _require_commit(engine: ReadingPort, ref: str) -> str:
@@ -133,28 +96,6 @@ def _repo_rel(git_root: Path, path: Path) -> str | None:
         return path.resolve().relative_to(git_root).as_posix()
     except ValueError:
         return None
-
-
-def _empty_tree(git_root: Path, env: dict[str, str] | None) -> str:
-    """Return this repository's empty-tree object id.
-
-    Resolved rather than hardcoded because the well-known constant is a SHA-1
-    id and is not a valid object in a SHA-256 repository (#1286).  Falls back
-    to the constant when resolution fails, which keeps a SHA-1 repository —
-    every repository that predates the option — working unchanged.
-    """
-    try:
-        result = subprocess.run(
-            ["git", "-C", str(git_root), "hash-object", "-t", "tree", "--stdin"],
-            input="",
-            capture_output=True,
-            text=True,
-            env=env,
-            check=True,
-        )
-    except subprocess.CalledProcessError:
-        return _EMPTY_TREE_SHA
-    return result.stdout.strip() or _EMPTY_TREE_SHA
 
 
 class _Lineage(NamedTuple):
@@ -263,10 +204,7 @@ def _lineage(
     """
     try:
         revisions = engine.revisions_changing(str(path), since=since)
-    except UnicodeDecodeError:
-        # Output that cannot be decoded is a fault, not an unknown lineage.
-        raise
-    except ValueError:
+    except EngineError:
         return _Lineage(None, False)
     shas: set[str] = set()
     tracked = cur_rel
@@ -334,7 +272,7 @@ def _parents(engine: ReadingPort, sha: str) -> list[str]:
     """
     try:
         return list(engine.parents(sha))
-    except ValueError:
+    except EngineError:
         return []
 
 
@@ -380,10 +318,7 @@ def _walk_one_name(
         revisions = engine.revisions_changing(
             frontier.name, start=frontier.rev, first_parent=True
         )
-    except UnicodeDecodeError:
-        # Output that cannot be decoded is a fault, not a line without names.
-        raise
-    except ValueError:
+    except EngineError:
         return [], []
     tracked, through = frontier.name, frontier.through
     segments: list[_NameSegment] = []
@@ -444,63 +379,27 @@ def _name_segments(engine: ReadingPort, cur_rel: str) -> list[_NameSegment]:
     return segments if len(segments) > 1 else []
 
 
-def _rename_aware_diff_args(
-    git_root: Path,
-    from_ref: str,
-    to_ref: str,
-    cur_rel: str | None,
-    pathspec: str,
-    env: dict[str, str] | None,
-) -> tuple[list[str], str | None]:
-    """Build diff args for ``from_ref..to_ref``, resolving renames.
+def _rename_aware_comparison(
+    engine: ReadingPort, plain: Comparison, cur_rel: str | None
+) -> tuple[Comparison, str | None]:
+    """Settle what to compare for *plain*, resolving renames.
 
-    Resolves the path *cur_rel* had at *from_ref*; when it differs from the
-    current name, the diff targets the two blob specs so git pairs the
-    rename instead of reporting delete+add.
+    Resolves the path *cur_rel* had at the earlier revision; when it differs
+    from the current name, the comparison is of the two stored documents so
+    the engine pairs the rename instead of reporting delete+add.
 
     Returns:
-        Tuple ``(diff_args, old_path)`` where *diff_args* is the ref/path
-        portion of the ``git diff`` invocation and *old_path* is the
-        resolved historical path (``None`` when no rename was resolved).
+        Tuple ``(comparison, old_path)`` where *old_path* is the resolved
+        historical path (``None`` when no rename was resolved).
     """
     old_path = (
-        resolve_path_at_ref(git_root, from_ref, cur_rel, env, to_ref=to_ref)
+        _renamed_from(engine, plain.earlier, cur_rel, plain.later)
         if cur_rel is not None
         else None
     )
     if old_path is None or cur_rel is None or old_path == cur_rel:
-        return [f"{from_ref}..{to_ref}", "--", literal_pathspec(pathspec)], old_path
-    return [f"{from_ref}:{old_path}", f"{to_ref}:{cur_rel}"], old_path
-
-
-def _diff_is_binary(
-    git_root: Path, diff_args: list[str], env: dict[str, str] | None
-) -> bool:
-    """True if git reports the diff target as binary.
-
-    *diff_args* is the ref/path portion of a ``git diff`` invocation — such as
-    a range/path form (``["<from>..<to>", "--", <pathspec>]``), a two-endpoint
-    blob/tree-spec form (``[f"{a}:{old}", f"{b}:{new}"]``), or two revs followed
-    by a pathspec (e.g. the empty-tree SHA and a commit SHA followed by
-    ``["--", <pathspec>]``, used for parent-less commits).  The endpoints may
-    be refs, commit SHAs, blob specs, or the empty-tree constant; every
-    pathspec among them is built by
-    :func:`~markdown_vault_mcp.git._run.literal_pathspec`.
-    ``git diff --numstat`` prints ``-\\t-\\t<path>`` for binary and real counts
-    for text; empty output (no change) → non-binary.
-    A non-zero git exit (e.g. a bad ref) yields empty stdout, so it is classified
-    non-binary; the error is then surfaced by the subsequent checked ``git diff``
-    call. This is a detection probe, not the final word.
-    """
-    result = subprocess.run(
-        ["git", "-C", str(git_root), "diff", "--numstat", *diff_args],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-    first = result.stdout.strip().split("\n", 1)[0]
-    return first.startswith("-\t-")
+        return plain, old_path
+    return plain._replace(path=cur_rel, earlier_path=old_path), old_path
 
 
 def _vault_prefix(git_root: Path, repo_path: Path) -> str:
@@ -574,10 +473,7 @@ def _segment_shas(
                 exclude=excluded,
                 window=Window(bounds.limit, bounds.since, bounds.until),
             )
-        except UnicodeDecodeError:
-            # Output that cannot be decoded is a fault, not an empty walk.
-            raise
-        except ValueError:
+        except EngineError:
             continue
         for sha in shas:
             found.setdefault(sha, seg.name)
@@ -601,10 +497,7 @@ def _history_entries_for(
     """
     try:
         revisions = engine.describe_revisions(shas)
-    except UnicodeDecodeError:
-        # Output that cannot be decoded is a fault, not "nothing to add".
-        raise
-    except ValueError:
+    except EngineError:
         return []
     return [
         _history_entry(info, vault_prefix, collect_paths=False) for info in revisions
@@ -821,20 +714,22 @@ def resolve_path_at_ref(
     cur_rel: str,
     env: dict[str, str] | None,
     *,
-    to_ref: str = "HEAD",
+    to_ref: str | None = None,
 ) -> str | None:
     """Return the path *cur_rel* had at *ref* via rename detection, else None.
 
-    Compares *ref* with *to_ref* (``HEAD`` by default).  Pass a specific
-    commit as *to_ref* to resolve a rename a single commit introduced.
+    Compares *ref* with *to_ref* (the current state by default).  Pass a
+    specific commit as *to_ref* to resolve a rename a single commit introduced.
     """
     return _renamed_from(GitCliEngine(git_root, env), ref, cur_rel, to_ref)
 
 
 def _renamed_from(
-    engine: ReadingPort, ref: str, cur_rel: str, to_ref: str
+    engine: ReadingPort, ref: str | None, cur_rel: str, to_ref: str | None
 ) -> str | None:
     """Return the path the file at *cur_rel* in *to_ref* had at *ref*.
+
+    ``None`` is the current state for *to_ref*, and its first parent for *ref*.
 
     Only a rename record answers.  A copy is skipped, not resolved: a copy is
     an add, not a rename.  The git engine's plain two-revision comparison
@@ -848,10 +743,7 @@ def _renamed_from(
     """
     try:
         changes = engine.changes_between(ref, to_ref)
-    except UnicodeDecodeError:
-        # Output that cannot be decoded is a fault, not "no rename".
-        raise
-    except ValueError:
+    except EngineError:
         return None
     for status, paths in changes:
         if status.startswith("R") and paths[1] == cur_rel:
@@ -911,17 +803,18 @@ def get_file_diff(
 
     Raises:
         InvalidRequestError: If *ref* names no commit in this repository.
-        ValueError: If a git subprocess exits non-zero for any other reason.
+        ValueError: If the engine fails for any other reason.
     """
     if git_root is None:
         return [] if per_commit else ""
 
     env = git_env(token, username)
     try:
+        engine = GitCliEngine(git_root, env)
         if since_timestamp is not None:
-            if not _has_commits(git_root, env):
+            if not engine.has_history():
                 return [] if per_commit else ""
-            ref = GitCliEngine(git_root, env).revision_before(since_timestamp)
+            ref = engine.revision_before(since_timestamp)
             if ref is None:
                 return [] if per_commit else ""
 
@@ -930,26 +823,19 @@ def get_file_diff(
         if since_timestamp is None:
             # A ref git resolved from the timestamp is known good; the caller's
             # is checked once here, so every later git failure is a fault.
-            ref = _require_commit(GitCliEngine(git_root, env), ref)
+            ref = _require_commit(engine, ref)
 
         if not per_commit:
-            return _range_diff(
-                git_root, path, ref, env, summarize_binary=summarize_binary
-            )
+            return _range_diff(engine, path, ref, summarize_binary=summarize_binary)
         return _per_commit_diffs(
-            git_root, path, ref, limit, env, summarize_binary=summarize_binary
+            engine, path, ref, limit, summarize_binary=summarize_binary
         )
     finally:
         cleanup_git_env(env)
 
 
 def _range_diff(
-    git_root: Path,
-    path: Path,
-    ref: str,
-    env: dict[str, str] | None,
-    *,
-    summarize_binary: bool,
+    engine: ReadingPort, path: Path, ref: str, *, summarize_binary: bool
 ) -> str:
     """Return the single unified diff of *path* from *ref* to HEAD.
 
@@ -967,201 +853,95 @@ def _range_diff(
     # detection, the --stat summary, and the full diff all read the same
     # target: the empty tree where the note was born inside the range, and
     # otherwise the rename-resolved pair.
-    cur_rel = _repo_rel(git_root, path)
-    if (
-        cur_rel is not None
-        and _lineage(GitCliEngine(git_root, env), path, cur_rel, since=ref).birth_found
-    ):
+    cur_rel = _repo_rel(engine.root, path)
+    if cur_rel is not None and _lineage(engine, path, cur_rel, since=ref).birth_found:
         # The note now at this path was created within the range, so whatever
         # stood at that name at *ref* belongs to a different note.  Diff
         # against the empty tree instead: the note reads as the creation it
         # is, exactly as it would if the name had never been used before
         # (#1285).
-        diff_args = [
-            _empty_tree(git_root, env),
-            "HEAD",
-            "--",
-            literal_pathspec(path_str),
-        ]
+        comparison = Comparison(path_str, engine.empty_state(), None, from_empty=True)
     else:
-        diff_args, _old_path = _rename_aware_diff_args(
-            git_root, ref, "HEAD", cur_rel, path_str, env
+        comparison, _old_path = _rename_aware_comparison(
+            engine, Comparison(path_str, ref, None), cur_rel
         )
 
     # Binary attachments: a unified patch is meaningless, so emit a
     # --stat summary instead.  Text attachments (and notes, since the
     # default is summarize_binary=False) fall through to the full diff.
-    if summarize_binary and _diff_is_binary(git_root, diff_args, env):
+    if summarize_binary and engine.is_binary(comparison):
         try:
-            stat = subprocess.run(
-                [
-                    "git",
-                    *_READABLE_PATHS,
-                    "-C",
-                    str(git_root),
-                    "diff",
-                    "--stat",
-                    *diff_args,
-                ],
-                capture_output=True,
-                text=True,
-                check=True,
-                env=env,
-            )
-        except subprocess.CalledProcessError as exc:
+            return engine.render(comparison, summary=True)
+        except EngineError as exc:
             raise ValueError(
-                f"Could not compute diff summary against {ref!r}: "
-                f"{(exc.stderr or '').strip()}"
+                f"Could not compute diff summary against {ref!r}: {exc}"
             ) from exc
-        return stat.stdout
 
-    diff_cmd = ["git", *_READABLE_PATHS, "-C", str(git_root), "diff", *diff_args]
     try:
-        result = subprocess.run(
-            diff_cmd,
-            capture_output=True,
-            text=True,
-            check=True,
-            env=env,
-        )
-    except subprocess.CalledProcessError as exc:
-        raise ValueError(
-            f"Could not compute diff against {ref!r}: {(exc.stderr or '').strip()}"
-        ) from exc
-    return _truncate_diff(result.stdout)
+        diff = engine.render(comparison)
+    except EngineError as exc:
+        raise ValueError(f"Could not compute diff against {ref!r}: {exc}") from exc
+    return _truncate_diff(diff)
 
 
 def _root_commit_diff(
-    git_root: Path,
-    sha: str,
-    commit_path: str,
-    env: dict[str, str] | None,
-    *,
-    summarize_binary: bool,
+    engine: ReadingPort, sha: str, commit_path: str, *, summarize_binary: bool
 ) -> str:
     """Render the add-form diff of a parent-less (root/orphan) commit.
 
-    Classifies binariness against the empty tree (so a root binary still
-    gets ``--stat``) and falls back to ``git show``.  Raises
-    :exc:`ValueError` when even the fallback fails.
+    Classifies binariness against the empty state (so a root binary still
+    gets a summary).  Raises :exc:`ValueError` when the engine fails.
     """
-    empty_tree = _empty_tree(git_root, env)
-    root_binary = summarize_binary and _diff_is_binary(
-        git_root, [empty_tree, sha, "--", literal_pathspec(commit_path)], env
+    empty = engine.empty_state()
+    root_binary = summarize_binary and engine.is_binary(
+        Comparison(commit_path, empty, sha, from_empty=True)
     )
-    fallback_cmd = [
-        "git",
-        *_READABLE_PATHS,
-        "-C",
-        str(git_root),
-        "show",
-        "--format=",
-        "--stat" if root_binary else "-p",
-        sha,
-        "--",
-        literal_pathspec(commit_path),
-    ]
     try:
-        show_result = subprocess.run(
-            fallback_cmd,
-            capture_output=True,
-            text=True,
-            check=True,
-            env=env,
-        )
-    except subprocess.CalledProcessError as exc:
-        raise ValueError(
-            f"Could not retrieve diff for commit {sha!r}: {(exc.stderr or '').strip()}"
-        ) from exc
-    return show_result.stdout
+        return engine.render_first(sha, commit_path, summary=root_binary)
+    except EngineError as exc:
+        raise ValueError(f"Could not retrieve diff for commit {sha!r}: {exc}") from exc
 
 
-def _parse_log_block(block: str, rel_fallback: str) -> tuple[str, ...] | None:
-    """Parse one sentinel-delimited ``git log -z --name-only`` block.
+def _row(info: RevisionInfo, fallback: str) -> tuple[str, ...]:
+    """Return ``(sha, short_sha, timestamp, message, commit_path)`` for *info*.
 
-    Returns:
-        ``(sha, short_sha, timestamp, message, commit_path)``, or ``None``
-        for an empty or malformed block.  *commit_path* is the path the
-        file had at that commit (the old name for pre-rename commits,
-        thanks to ``--follow``), falling back to *rel_fallback* when the
-        block carries no path.  It is the name git recorded rather than
-        git's quoted rendering of it, so it can be handed straight back as a
-        pathspec (see :func:`_split_z_block`, #1290).
+    *commit_path* is the path the file had at that commit (the old name for
+    pre-rename commits), falling back to *fallback* when the engine named
+    none.
     """
-    split = _split_z_block(block, 4)
-    if split is None:
-        return None
-    (sha, short_sha, timestamp, message), path_tokens = split
-    commit_path = next((token for token in path_tokens if token), rel_fallback)
-    return sha, short_sha, timestamp, message, commit_path
+    commit_path = info.paths[0] if info.paths else fallback
+    return info.revision, info.short_revision, info.date, info.subject, commit_path
 
 
-def _canonical_order(
-    git_root: Path, shas: set[str], env: dict[str, str] | None
-) -> list[str]:
-    """Return *shas* newest first, in git's own ordering.
+def _canonical_order(engine: ReadingPort, shas: set[str]) -> list[str]:
+    """Return *shas* newest first, in the engine's own ordering.
 
-    ``--no-walk`` shows exactly the commits named, dated order, which is what
-    puts commits gathered from several walks into one sequence without this
-    module having to compare timestamps across time zones.  An invocation that
-    fails returns nothing, leaving the caller with the order it already had.
+    The engine orders exactly the commits named, which is what puts commits
+    gathered from several walks into one sequence without this module having
+    to compare timestamps across time zones.  A failed engine returns
+    nothing, leaving the caller with the order it already had.
     """
-    result = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(git_root),
-            "log",
-            "--no-walk",
-            "--format=%H",
-            *sorted(shas),
-            "--",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-    return result.stdout.split() if result.returncode == 0 else []
+    try:
+        return list(engine.order_revisions(shas))
+    except EngineError:
+        return []
 
 
 def _commit_rows_for(
-    git_root: Path, shas: set[str], name: str, env: dict[str, str] | None
+    engine: ReadingPort, shas: set[str], name: str
 ) -> list[tuple[str, ...]]:
     """Return per-commit rows for *shas*, each carrying *name* as its path."""
-    result = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(git_root),
-            "log",
-            "--no-walk",
-            "-z",
-            f"--format={_HISTORY_SENTINEL}%H%x00%h%x00%aI%x00%s",
-            *sorted(shas),
-            "--",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-    if result.returncode != 0:
+    try:
+        return [_row(info, name) for info in engine.outline_revisions(shas)]
+    except EngineError:
         return []
-    rows: list[tuple[str, ...]] = []
-    for block in result.stdout.split(_HISTORY_SENTINEL):
-        row = _parse_log_block(block, name)
-        if row is not None:
-            rows.append(row)
-    return rows
 
 
 def _rows_with_earlier_names(
-    git_root: Path,
+    engine: ReadingPort,
     rows: list[tuple[str, ...]],
     cur_rel: str,
     bounds: _WalkBounds,
-    env: dict[str, str] | None,
 ) -> list[tuple[str, ...]]:
     """Add the note's commits under the names it carried before (#1306).
 
@@ -1171,19 +951,18 @@ def _rows_with_earlier_names(
     predates a rename.  Purely additive, and the rows are reordered only when
     something was added.
     """
-    segments = _name_segments(GitCliEngine(git_root, env), cur_rel)
+    segments = _name_segments(engine, cur_rel)
     known = {row[0] for row in rows}
     extra: dict[str, set[str]] = {}
-    engine = GitCliEngine(git_root, env)
     for sha, name in _segment_shas(engine, segments, bounds).items():
         if sha not in known:
             extra.setdefault(name, set()).add(sha)
     if not extra:
         return rows
     for name, shas in extra.items():
-        rows = [*rows, *_commit_rows_for(git_root, shas, name, env)]
+        rows = [*rows, *_commit_rows_for(engine, shas, name)]
     by_sha = {row[0]: row for row in rows}
-    order = _canonical_order(git_root, set(by_sha), env)
+    order = _canonical_order(engine, set(by_sha))
     if not order:
         return rows
     ordered = [by_sha[sha] for sha in order]
@@ -1191,90 +970,56 @@ def _rows_with_earlier_names(
 
 
 def _per_commit_rows(
-    git_root: Path,
-    path: Path,
-    ref: str,
-    limit: int | None,
-    env: dict[str, str] | None,
+    engine: ReadingPort, path: Path, ref: str, limit: int | None
 ) -> list[tuple[str, ...]]:
-    """Enumerate the note's commits in ``ref..HEAD``, newest first.
+    """Enumerate the note's commits after *ref*, newest first.
 
     Each row is ``(sha, short_sha, timestamp, message, commit_path)``, where
     *commit_path* is the name the note had at that commit — critical for
-    correct diffs across renames (``git show sha -- new.md`` returns nothing
-    for a commit that predates the rename; the old name must be passed
-    instead).  ``-z`` is what makes that path usable as a pathspec: without it
-    a non-ASCII name arrives octal-escaped inside double quotes and the
-    per-commit diff comes back empty.
+    correct diffs across renames (a commit that predates the rename shows
+    nothing under the new name; the old name must be passed instead).
 
-    The ``--follow`` walk is filtered to the note's own lineage, because it
-    walks past the commit that created the note and into whatever held the
-    name before (#1285), and pins :data:`_RENAME_THRESHOLD`, because at git's
-    default it stopped at a rename it scored under 50% (#1297).  What it
-    cannot cross at any threshold before git 2.56 — and from 2.56 crosses
-    without a record (#1779) — is a rename that belongs to no parent's diff,
-    so the names on the far side of one are recovered separately (#1306).
+    The engine's rename-following walk is filtered to the note's own lineage,
+    because it walks past the commit that created the note and into whatever
+    held the name before (#1285).  What the git engine cannot cross before
+    git 2.56 — and from 2.56 crosses without a record (#1779) — is a rename
+    that belongs to no parent's diff, so the names on the far side of one are
+    recovered separately (#1306).
 
     Raises:
         ValueError: If *ref* is not found in this repository.
     """
     path_str = str(path)
-    log_cmd = [
-        "-c",
-        _RENAME_LIMIT,
-        "log",
-        "-z",
-        "--follow",
-        _RENAME_THRESHOLD,
-        f"--format={_HISTORY_SENTINEL}%H%x00%h%x00%aI%x00%s",
-        "--name-only",
-    ]
     clamped_limit = None if limit is None else min(max(1, limit), 100)
-    if clamped_limit is not None:
-        log_cmd.append(f"-n{clamped_limit}")
-    log_cmd += [f"{ref}..HEAD", "--", literal_pathspec(path_str)]
-    try:
-        log_result = run_git_capturing(
-            git_root, *log_cmd, preserve_newlines=True, env=env
-        )
-        log_result.check_returncode()
-    except subprocess.CalledProcessError as exc:
-        raise ValueError(
-            f"git log failed listing commits since {ref!r}: "
-            f"{(exc.stderr or '').strip()}"
-        ) from exc
+    listed = engine.revisions_since(path_str, ref, clamped_limit)
 
-    # Repo-relative posix path — the correct fallback when a --name-only
-    # block carries no path (git returns posix-relative paths, so the
+    # History-relative posix path — the correct fallback when a revision
+    # names no path (the engine reports posix-relative paths, so the
     # absolute platform-native path_str would break rename resolution on
     # Windows).
-    cur_rel = _repo_rel(git_root, path)
+    cur_rel = _repo_rel(engine.root, path)
     rel_fallback = cur_rel if cur_rel is not None else path_str
     lineage = (
         _Lineage(None, False)
         if cur_rel is None
-        else _lineage(GitCliEngine(git_root, env), path, cur_rel, since=ref)
+        else _lineage(engine, path, cur_rel, since=ref)
     )
-    rows: list[tuple[str, ...]] = []
-    for block in log_result.stdout.split(_HISTORY_SENTINEL):
-        parsed = _parse_log_block(block, rel_fallback)
-        if parsed is None:
-            continue
-        if lineage.shas is not None and parsed[0] not in lineage.shas:
-            continue
-        rows.append(parsed)
+    rows = [
+        _row(info, rel_fallback)
+        for info in listed
+        if lineage.shas is None or info.revision in lineage.shas
+    ]
     if cur_rel is None:
         return rows
     bounds = _WalkBounds(limit=clamped_limit, exclude=ref)
-    return _rows_with_earlier_names(git_root, rows, cur_rel, bounds, env)
+    return _rows_with_earlier_names(engine, rows, cur_rel, bounds)
 
 
 def _per_commit_diffs(
-    git_root: Path,
+    engine: ReadingPort,
     path: Path,
     ref: str,
     limit: int | None,
-    env: dict[str, str] | None,
     *,
     summarize_binary: bool,
 ) -> list[CommitDiff]:
@@ -1288,59 +1033,29 @@ def _per_commit_diffs(
     """
     diffs: list[CommitDiff] = []
     for sha, short_sha, timestamp, message, commit_path in _per_commit_rows(
-        git_root, path, ref, limit, env
+        engine, path, ref, limit
     ):
         # Build a rename-aware diff target for THIS commit vs its parent,
         # mirroring the single-range branch, so a renamed binary pairs into
         # `{old => new} | Bin OLD -> NEW` instead of an add/text stat (#683).
-        parent = f"{sha}^"
-        commit_args, old_at_parent = _rename_aware_diff_args(
-            git_root, parent, sha, commit_path, commit_path, env
+        comparison, old_at_parent = _rename_aware_comparison(
+            engine, Comparison(commit_path, None, sha), commit_path
         )
         # Classify binariness for THIS commit (not the whole range).
-        commit_binary = summarize_binary and _diff_is_binary(git_root, commit_args, env)
-        diff_cmd = [
-            "git",
-            *_READABLE_PATHS,
-            "-C",
-            str(git_root),
-            "diff",
-            "--stat" if commit_binary else "-p",
-            *commit_args,
-        ]
+        commit_binary = summarize_binary and engine.is_binary(comparison)
         try:
-            show_result = subprocess.run(
-                diff_cmd, capture_output=True, text=True, check=True, env=env
-            )
-            commit_diff_raw = show_result.stdout
-        except subprocess.CalledProcessError as exc:
+            commit_diff_raw = engine.render(comparison, summary=commit_binary)
+        except EngineError as exc:
             # A failure here is expected ONLY for a parent-less (root/orphan)
-            # commit, where `{sha}^` can't resolve. Any other failure is real
-            # and must surface rather than silently degrade to an add-form,
-            # rename-unaware diff.
-            parent_exists = (
-                subprocess.run(
-                    [
-                        "git",
-                        "-C",
-                        str(git_root),
-                        "rev-parse",
-                        "--verify",
-                        "--quiet",
-                        f"{sha}^",
-                    ],
-                    capture_output=True,
-                    env=env,
-                ).returncode
-                == 0
-            )
-            if parent_exists:
+            # commit, which has no parent to compare with. Any other failure
+            # is real and must surface rather than silently degrade to an
+            # add-form, rename-unaware diff.
+            if engine.has_parent(sha):
                 raise ValueError(
-                    f"Could not retrieve diff for commit {sha!r}: "
-                    f"{(exc.stderr or '').strip()}"
+                    f"Could not retrieve diff for commit {sha!r}: {exc}"
                 ) from exc
             commit_diff_raw = _root_commit_diff(
-                git_root, sha, commit_path, env, summarize_binary=summarize_binary
+                engine, sha, commit_path, summarize_binary=summarize_binary
             )
         commit_diff = commit_diff_raw.lstrip("\n")
         if (
@@ -1773,7 +1488,7 @@ def committed_revision(
             return None
         try:
             recorded = engine.is_recorded(rel)
-        except ValueError:
+        except EngineError:
             return None
         if not recorded:
             # The comparison below is blind to an untracked file, so without

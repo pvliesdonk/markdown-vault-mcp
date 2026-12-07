@@ -92,9 +92,9 @@ src/markdown_vault_mcp/
     health.py          -- SyncHealthTracker: whether the clone is still reaching its remote; transition-logged, lock-free reads (#1287)
     conflict.py        -- rebase-conflict resolution mechanics (caller holds the strategy lock)
     submodules.py      -- SubmoduleGuard: which paths lie in or hold a submodule (cached index gitlinks) or nested repository (live structural .git resolution with strict gitfile reads), so write managers refuse them (#1564, #1949)
-    query.py           -- read-only git history/diff/revision-read queries; lock-free pure functions; revision reads, a note's names and the history listing are policy over ReadingPort (#2513, #2719, #2720); the comparison code still runs git (#2714)
-    _engine.py         -- ReadingPort, Change, RevisionChanges, RevisionInfo, StoredEntry, Window, RENAME_SIMILARITY_PERCENT: what the history policy needs from a version-control engine (#2513, #2719, #2720)
-    _cli_engine.py     -- GitCliEngine: the git command line as an engine; owns argv and output framing for the reading port, including the history listing's walks (#2513, #2719, #2720)
+    query.py           -- read-only git history/diff/revision-read queries; lock-free pure functions; revision reads, a note's names, the history listing and comparisons are policy over ReadingPort, and the module runs no git command (#2513, #2719, #2720, #2714)
+    _engine.py         -- ReadingPort, Change, Comparison, EngineError, RevisionChanges, RevisionInfo, StoredEntry, Window, RENAME_SIMILARITY_PERCENT: what the history policy needs from a version-control engine (#2513, #2719, #2720, #2714)
+    _cli_engine.py     -- GitCliEngine: the git command line as an engine; owns argv and output framing for the reading port, including the history listing's walks and the comparisons (#2513, #2719, #2720, #2714)
     types.py           -- PullResult/PushResult/RevisionQuery + pull/push reason-code constants
   scanner.py           -- file discovery, frontmatter parsing, chunking; link extraction, which decides which links the index holds while utils/links.py decides what a link is (#1521, #1526); reference openers still read their brackets through the escape-aware find_bracket_span (#1517, #1519) and wikilinks through the linear _find_wikilink (#1343)
   inventory.py         -- classify_listing / classify_entry: the content store's listing classified by OKF role, bundle membership, frontmatter state and retrieval state (index facts read once, IndexFacts); a pure layer, no surface yet (#1442)

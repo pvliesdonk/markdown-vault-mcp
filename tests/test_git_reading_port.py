@@ -13,6 +13,7 @@ from markdown_vault_mcp.git._cli_engine import _RENAME_THRESHOLD, GitCliEngine
 from markdown_vault_mcp.git._engine import (
     RENAME_SIMILARITY_PERCENT,
     Change,
+    EngineError,
     RevisionChanges,
     StoredEntry,
 )
@@ -204,7 +205,7 @@ class _MemoryEngine:
 
     def is_recorded(self, path: str) -> bool:
         if not self._recorded:
-            raise ValueError("engine down")
+            raise EngineError("engine down")
         return path == "new.md"
 
     def changes_since(self, revision: str, path: str) -> Iterator[Change]:
@@ -330,7 +331,7 @@ class TestNamingPolicyOverAnotherEngine:
         assert lineage == query._Lineage({"e", "b", "a"}, True)
 
     def test_a_failing_engine_leaves_each_answer_unknown(self) -> None:
-        engine = _HistoryEngine(ValueError("engine down"))
+        engine = _HistoryEngine(EngineError("engine down"))
         assert query._lineage(engine, Path("/vault/new.md"), "new.md") == (
             query._Lineage(None, False)
         )
@@ -354,7 +355,7 @@ def test_committed_revision_is_none_when_the_engine_cannot_say(
     """A failing tracked-file check yields no breadcrumb, not an error."""
 
     def fail(*_: object) -> bool:
-        raise ValueError("git ls-files failed")
+        raise EngineError("git ls-files failed")
 
     monkeypatch.setattr(GitCliEngine, "is_recorded", fail)
     assert (

@@ -8,7 +8,13 @@ import pytest
 
 from markdown_vault_mcp.git import query
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
-from markdown_vault_mcp.git._engine import Change, RevisionChanges, RevisionInfo, Window
+from markdown_vault_mcp.git._engine import (
+    Change,
+    EngineError,
+    RevisionChanges,
+    RevisionInfo,
+    Window,
+)
 from tests.fixtures.git import _git_commit, _git_head, _run_git
 
 if TYPE_CHECKING:
@@ -308,7 +314,7 @@ class TestListingPolicyOverAnotherEngine:
     def test_a_failed_supplement_costs_nothing(
         self, listing: _ListingEngine, operation: str
     ) -> None:
-        listing.failing[operation] = ValueError("engine down")
+        listing.failing[operation] = EngineError("engine down")
         assert [e.sha for e in _history(listing, "new.md")] == ["e"]
 
     @pytest.mark.parametrize("operation", ["following", "touching", "describe"])

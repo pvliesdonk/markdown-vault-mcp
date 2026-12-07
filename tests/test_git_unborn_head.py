@@ -46,10 +46,10 @@ def test_diff_since_a_timestamp_is_empty(
 
 
 def test_head_probe_outside_a_repository_is_a_fault(tmp_path: Path) -> None:
-    from markdown_vault_mcp.git.query import _has_commits
+    from markdown_vault_mcp.git._cli_engine import GitCliEngine
 
     with pytest.raises(ValueError, match="could not read HEAD"):
-        _has_commits(tmp_path, None)
+        GitCliEngine(tmp_path, None).has_history()
 
 
 def test_corrupt_branch_ref_is_a_fault_not_an_empty_history(tmp_path: Path) -> None:

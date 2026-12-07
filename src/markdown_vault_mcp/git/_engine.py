@@ -1,19 +1,22 @@
 """The reading port a version-control engine implements.
 
 The history policy decides *what* a revision read answers, which names a
-note has carried and what a history listing holds: which revisions it accepts,
-how a note is followed back through its renames, where its history begins,
-which window and how many revisions a listing covers, and what it refuses.  An
-engine supplies the mechanism the policy is built from: resolving a revision,
-listing what was recorded about a path, naming a revision's parents,
-describing revisions, and returning stored content.  A second engine
-implements these operations, not a second copy of the policy.
+note has carried, what a history listing holds and what a comparison shows:
+which revisions it accepts, how a note is followed back through its renames,
+where its history begins, which window and how many revisions a listing
+covers, which two states are compared and under which names, and what it
+refuses.  An engine supplies the mechanism the policy is built from: resolving
+a revision, listing what was recorded about a path, naming a revision's
+parents, describing revisions, returning stored content, and rendering the
+difference between two states.  A second engine implements these operations,
+not a second copy of the policy.
 
 The port speaks in history-relative paths (``/``-separated, relative to
 :attr:`ReadingPort.root`) and in revision identifiers the policy treats as
-opaque.  An operation raises :class:`ValueError` when the engine itself fails;
-it never raises a refusal, because whether an answer is a refusal is the
-policy's decision.
+opaque.  An operation raises :class:`EngineError`, a :class:`ValueError`, when
+the engine itself fails; it never raises a refusal, because whether an answer
+is a refusal is the policy's decision.  Any other exception an operation lets
+out is a fault, not a failure the policy falls back from.
 
 A date bound (:class:`Window`'s two, and ``when``) is the caller's own text,
 handed to the engine unread: the engine decides how it is understood, and
@@ -37,6 +40,8 @@ if TYPE_CHECKING:
 __all__ = [
     "RENAME_SIMILARITY_PERCENT",
     "Change",
+    "Comparison",
+    "EngineError",
     "ReadingPort",
     "RevisionChanges",
     "RevisionInfo",
@@ -52,6 +57,14 @@ __all__ = [
 # lists (#1297).  30% comes from #338: catch a rename that also edited the
 # note without pairing unrelated notes made from a shared template.
 RENAME_SIMILARITY_PERCENT = 30
+
+
+class EngineError(ValueError):
+    """An engine could not carry out an operation.
+
+    A :class:`ValueError`, which is what a caller of the policy is promised
+    when the store itself fails.
+    """
 
 
 class Change(NamedTuple):
@@ -89,7 +102,8 @@ class RevisionInfo(NamedTuple):
         revision: The revision's full identifier.
         short_revision: The engine's abbreviation of that identifier.
         date: When the revision was authored, as an ISO 8601 timestamp.
-        author: Who authored it, as ``Name <address>``.
+        author: Who authored it, as ``Name <address>``; empty where the
+            operation reports none.
         subject: The first line of what the author said about it.
         paths: The history-relative paths the listing reports the revision
             changed; empty where the operation reports none.
@@ -135,8 +149,30 @@ class StoredEntry(NamedTuple):
     size: int | None
 
 
+class Comparison(NamedTuple):
+    """Which two states of one document a comparison is between.
+
+    Attributes:
+        path: The document's path in the later state.
+        earlier: The revision compared from; ``None`` is the first parent of
+            the later one.
+        later: The revision compared to; ``None`` is the current state.
+        earlier_path: The path the document had in the earlier state, where
+            that is another name: the two stored documents are then compared
+            with each other, so a rename reads as one change.
+        from_empty: Whether *earlier* is :meth:`ReadingPort.empty_state`
+            rather than a revision.
+    """
+
+    path: str
+    earlier: str | None
+    later: str | None
+    earlier_path: str | None = None
+    from_empty: bool = False
+
+
 class ReadingPort(Protocol):
-    """What reading a document's content, names and history needs from an engine."""
+    """What reading a document's content, names, history and changes needs."""
 
     @property
     def root(self) -> Path:
@@ -313,11 +349,14 @@ class ReadingPort(Protocol):
         """
         ...
 
-    def changes_between(self, earlier: str, later: str) -> Sequence[Change]:
+    def changes_between(
+        self, earlier: str | None, later: str | None
+    ) -> Sequence[Change]:
         """Return every path's change from *earlier* to *later*.
 
         The two states are compared directly, whatever lies between them, and
-        a rename is reported as one change naming both paths.
+        a rename is reported as one change naming both paths.  ``None`` means
+        what it means in a :class:`Comparison`.
 
         Raises:
             ValueError: When the engine fails.
@@ -351,4 +390,71 @@ class ReadingPort(Protocol):
 
     def matches_revision(self, revision: str, path: str) -> bool:
         """Return whether the file now at *path* is what *revision* holds."""
+        ...
+
+    def revisions_since(
+        self, path: str, revision: str, limit: int | None
+    ) -> Sequence[RevisionInfo]:
+        """Return the revisions after *revision* that changed the file at *path*.
+
+        Newest first, at most *limit*, following the file through the renames
+        the engine detects.  Each names the path the file had there, and none
+        an author.
+
+        Raises:
+            ValueError: When the engine fails.
+        """
+        ...
+
+    def outline_revisions(self, revisions: Iterable[str]) -> Sequence[RevisionInfo]:
+        """Return exactly *revisions*, with neither author nor paths.
+
+        Raises:
+            ValueError: When the engine fails.
+        """
+        ...
+
+    def order_revisions(self, revisions: Iterable[str]) -> Sequence[str]:
+        """Return the identifiers *revisions*, newest first.
+
+        Raises:
+            ValueError: When the engine fails.
+        """
+        ...
+
+    def has_parent(self, revision: str) -> bool:
+        """Return whether *revision* has a parent; ``False`` where it cannot say."""
+        ...
+
+    def empty_state(self) -> str:
+        """Return the identifier of the state that holds no document.
+
+        It is a :class:`Comparison`'s *earlier* for a document that did not
+        exist before.
+        """
+        ...
+
+    def is_binary(self, comparison: Comparison) -> bool:
+        """Return whether *comparison* is of content that is not text.
+
+        ``False`` where the engine cannot say: rendering the comparison is
+        what reports a failure.
+        """
+        ...
+
+    def render(self, comparison: Comparison, *, summary: bool = False) -> str:
+        """Return *comparison* as a unified patch, or as a short summary.
+
+        Raises:
+            ValueError: When the engine fails, carrying only the engine's
+                own account: the policy says what was being compared.
+        """
+        ...
+
+    def render_first(self, revision: str, path: str, *, summary: bool = False) -> str:
+        """Return what the parentless *revision* introduced at *path*.
+
+        Raises:
+            ValueError: As for :meth:`render`.
+        """
         ...

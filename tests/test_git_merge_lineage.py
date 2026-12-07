@@ -457,16 +457,19 @@ class TestSegmentWalkEdges:
 
     def test_rows_are_empty_when_they_cannot_be_formatted(self, tmp_path: Path) -> None:
         """Same for the per-commit reader's half of the union."""
+        from markdown_vault_mcp.git._cli_engine import GitCliEngine
         from markdown_vault_mcp.git.query import _commit_rows_for
 
-        rows = _commit_rows_for(tmp_path / "no-such-repo", {"deadbeef"}, "a.md", None)
-        assert rows == []
+        engine = GitCliEngine(tmp_path / "no-such-repo", None)
+        assert _commit_rows_for(engine, {"deadbeef"}, "a.md") == []
 
     def test_ordering_is_empty_when_git_cannot_supply_it(self, tmp_path: Path) -> None:
         """An empty order leaves the caller's own order in place."""
+        from markdown_vault_mcp.git._cli_engine import GitCliEngine
         from markdown_vault_mcp.git.query import _canonical_order
 
-        assert _canonical_order(tmp_path / "no-such-repo", {"deadbeef"}, None) == []
+        engine = GitCliEngine(tmp_path / "no-such-repo", None)
+        assert _canonical_order(engine, {"deadbeef"}) == []
 
     def test_a_merges_branches_are_unknown_when_git_cannot_answer(
         self, tmp_path: Path
