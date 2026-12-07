@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-11-16
+last_edited: 2026-12-07
 description: "Choose a git mode for the vault, configure commits, pushes and pulls, and read history back."
 kind: how-to
 ---
@@ -587,7 +587,7 @@ it.
 
 ## Unmanaged / Commit-Only Mode
 
-Use unmanaged mode when another process controls pull/push, but you still want MCP writes committed locally.
+Use unmanaged mode when pull and push happen outside the server, but you still want MCP writes committed locally.
 
 ```bash
 MARKDOWN_VAULT_MCP_SOURCE_DIR=/data/vault
@@ -603,6 +603,27 @@ Behavior:
 - If `SOURCE_DIR` is a git repo, writes are committed locally.
 - No periodic pull.
 - No push.
+
+### Sharing a checkout with another process
+
+The server's promises about commits hold when it is the only process that
+uses git in its checkout. A checkout it shares with another process that also
+runs git there, such as Obsidian's git plugin, a scheduled job or your own
+shell, keeps working, with no guarantee:
+
+- A commit by either side can fail because the other holds git's index lock.
+  The server logs the failure and the write stays on disk, uncommitted.
+- The other process can take a write the server has not committed yet into its
+  own commit, or discard it with a reset or a stash.
+- If the other process switches branch, the server's commits follow it there.
+
+These come from sharing one git checkout between processes, not from the
+server. If the server shares a working tree with another process that commits
+changes, choose which one makes commits there. To keep the existing process in
+charge, run the server read-only on that checkout and leave both
+`GIT_REPO_URL` and `GIT_TOKEN` unset. If both need to commit, give the server
+its own managed clone, so that each writer pushes and pulls through the same
+remote.
 
 ## No-Git Mode
 
