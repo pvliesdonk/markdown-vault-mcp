@@ -1494,6 +1494,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Unmanaged / Commit-Only Mode">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#sharing-a-checkout-with-another-process" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sharing a checkout with another process
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -3167,6 +3184,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Unmanaged / Commit-Only Mode">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#sharing-a-checkout-with-another-process" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sharing a checkout with another process
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -3730,7 +3764,7 @@ reconciles the divergence that raised them. A successful pull does not clear
 a failed push: reading from the remote is no evidence that anything reached
 it.</p>
 <h2 id="unmanaged-commit-only-mode">Unmanaged / Commit-Only Mode<a class="headerlink" href="#unmanaged-commit-only-mode" title="Permanent link">&para;</a></h2>
-<p>Use unmanaged mode when another process controls pull/push, but you still want MCP writes committed locally.</p>
+<p>Use unmanaged mode when pull and push happen outside the server, but you still want MCP writes committed locally.</p>
 <div class="highlight"><pre><span></span><code><span class="nv">MARKDOWN_VAULT_MCP_SOURCE_DIR</span><span class="o">=</span>/data/vault
 <span class="nv">MARKDOWN_VAULT_MCP_READ_ONLY</span><span class="o">=</span><span class="nb">false</span>
 <span class="c1"># No GIT_REPO_URL</span>
@@ -3744,6 +3778,25 @@ it.</p>
 <li>No periodic pull.</li>
 <li>No push.</li>
 </ul>
+<h3 id="sharing-a-checkout-with-another-process">Sharing a checkout with another process<a class="headerlink" href="#sharing-a-checkout-with-another-process" title="Permanent link">&para;</a></h3>
+<p>The server's promises about commits hold when it is the only process that
+uses git in its checkout. A checkout it shares with another process that also
+runs git there, such as Obsidian's git plugin, a scheduled job or your own
+shell, keeps working, with no guarantee:</p>
+<ul>
+<li>A commit by either side can fail because the other holds git's index lock.
+  The server logs the failure and the write stays on disk, uncommitted.</li>
+<li>The other process can take a write the server has not committed yet into its
+  own commit, or discard it with a reset or a stash.</li>
+<li>If the other process switches branch, the server's commits follow it there.</li>
+</ul>
+<p>These come from sharing one git checkout between processes, not from the
+server. If the server shares a working tree with another process that commits
+changes, choose which one makes commits there. To keep the existing process in
+charge, run the server read-only on that checkout and leave both
+<code>GIT_REPO_URL</code> and <code>GIT_TOKEN</code> unset. If both need to commit, give the server
+its own managed clone, so that each writer pushes and pulls through the same
+remote.</p>
 <h2 id="no-git-mode">No-Git Mode<a class="headerlink" href="#no-git-mode" title="Permanent link">&para;</a></h2>
 <p>Use no-git mode when you only need file persistence.</p>
 <div class="highlight"><pre><span></span><code><span class="nv">MARKDOWN_VAULT_MCP_SOURCE_DIR</span><span class="o">=</span>/data/vault
