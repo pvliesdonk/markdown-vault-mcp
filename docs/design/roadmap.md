@@ -1871,6 +1871,31 @@ leaves out ([#2606][2606]); walks that enter folders the server does not serve
 source listed without a marker ([#2651][2651]); per-folder completeness of the
 content listing ([#2652][2652]).
 
+### 7 December 2026 — the server's checkout is its own
+
+`stated` — On other processes using git in the server's checkout: "Generally
+multiple processes using git in the same checkout is a bad idea"; on the north
+star's "Writers": "The idea behind the Northstar multiple writers was in
+different locations. But it is not written and this research can shape that
+answer"; and on the verdict of research [#2728][2728]: "adopt the verdict as
+proposed", because "We would be building safeguards for a process that is not
+really supported upstream" (owner, 7 December 2026).
+
+`evidenced` — [#2728][2728] records what git guarantees between processes in
+one checkout: the index and each ref are locked and fail loudly, the working
+tree is not protected at all, and git's manual says users who run commands
+concurrently "have to live with some risk of corruption". A linked worktree
+isolates the index, `HEAD` and the files, but puts the server on another
+branch in another directory, so changes still cross only by a merge.
+
+`derived` — The [version-control north star](version-control-north-star.md)
+now says the other writers are in other copies and that a checkout shared with
+another process using git carries no guarantee. Worktrees are not supported as
+a way to separate the server from another writer. In `028 git-contracts` this
+lets the git command line record a write with `git commit` on a private index
+([#2514][2514]), keeping the repository's hooks and signing. The user guide's
+commit-only mode is brought into line after adoption.
+
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
 [1198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1198
@@ -2143,3 +2168,4 @@ content listing ([#2652][2652]).
 [2651]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2651
 [2652]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2652
 [2654]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2654
+[2728]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2728

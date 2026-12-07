@@ -38,7 +38,7 @@ going and `design.md` says what is built today.
 
 ### Version control
 
-- **North star:** [version-control-north-star.md](version-control-north-star.md), adopted on 25 November 2026 by merging [#2501](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2501), after spike [#2462](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2462).
+- **North star:** [version-control-north-star.md](version-control-north-star.md), adopted on 25 November 2026 by merging [#2501](https://github.com/pvliesdonk/markdown-vault-mcp/pull/2501), after spike [#2462](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2462). Amended on 7 December 2026 after research [#2728](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2728): the other writers are in other copies, and a shared checkout carries no guarantee.
 - **Under it:** epic [#1313](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1313) (the libgit2 engine) and the roadmap's "Reliable Git integration" and "Vaults with git submodules" sections sequence the work.
 - **Governs these modules** in `src/markdown_vault_mcp/`: the `git/` package, `managers/git_query.py`, `_tools/git.py`, `write_callback.py`, `_commit_scope.py`, `_server_commit_scope.py` and `_webhooks.py`.
 - **Governs version-control behaviour anywhere else:**
