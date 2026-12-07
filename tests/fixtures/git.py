@@ -90,8 +90,9 @@ def _git_clone(pair: GitRepoPair, tmp_path: Path) -> Path:
     return other
 
 
-def _git_commit(repo: Path, name: str, content: str, message: str) -> str:
-    (repo / name).write_bytes(content.encode("utf-8"))
+def _git_commit(repo: Path, name: str, content: str | bytes, message: str) -> str:
+    data = content.encode("utf-8") if isinstance(content, str) else content
+    (repo / name).write_bytes(data)
     _run_git(repo, "add", "--", name)
     _run_git(repo, "commit", "-qm", message)
     return _git_head(repo)
