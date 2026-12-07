@@ -268,7 +268,7 @@ class _HistoryEngine:
     def __init__(self, failure: Exception | None = None) -> None:
         self._failure = failure
         self.walks = {
-            ("new.md", "HEAD", True): [
+            ("new.md", None, True): [
                 _rev("e", ("M", "new.md")),
                 _rev("m", ("R096", "old.md", "new.md")),
                 _rev("a", ("A", "old.md")),

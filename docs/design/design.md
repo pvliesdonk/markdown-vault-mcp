@@ -8137,7 +8137,8 @@ single construction point; backend selection is deferred to #1309.
 Below those caller-facing protocols sits the engine port (#2513), after the
 version-control north star's "Policy above the engines, mechanism below".
 `git/_engine.py` declares `ReadingPort`: resolving a revision, listing the
-changes recorded for a path, and returning what a revision stores. The policy
+changes recorded for a path, listing and describing revisions, and returning
+what a revision stores. The policy
 for reading a note at a revision (`get_file_at_ref`, `absent_at_ref`,
 `require_diff_base`, `committed_revision` in `git/query.py`) decides what is
 accepted, followed and refused, and calls only the port. So does the policy
@@ -8149,12 +8150,30 @@ revisions that changed a path with the changes each recorded, either along
 every line or along first parents only; `parents` names a revision's parents;
 `changes_between` compares two revisions. Each policy function keeps its own
 answer to a failing engine: an unknown lineage, no names, no parents, no
-rename. `GitCliEngine` (`git/_cli_engine.py`) is the first implementation and
-owns git's argv and output framing for those operations. The port speaks in
-history-relative paths and opaque revision identifiers, raises `ValueError`
-when the engine fails, and never raises a refusal. One call departs from
-that: `_lineage` asks for the note by its absolute path, as it did before the
-port, so that the walk matches the caller's own `git log` exactly. The rename
+rename. Listing a document's history is policy over the port as well (#2720):
+`get_file_history` decides the date window, the limit, whether a query is a
+note or a subtree, which commits are the note's own, which earlier names to
+list and within which revisions, the order of the result and the vault prefix
+stripped from each path. It lists through `revisions_under` (a subtree, with
+the paths each revision changed), `revisions_following` (one note, followed
+through its renames), `revisions_touching` (the revisions that changed a path
+under one name, from a start revision and leaving out the ancestors of
+others) and `describe_revisions` (exactly the revisions named, ordered by the
+engine). Each listed revision is a `RevisionInfo`: identifier, short
+identifier, date, author, subject and paths; the cap and the two date bounds
+travel together as a `Window`. `revision_before` resolves a
+date to the newest revision at or before it, for a `since_timestamp` diff. A
+failed supplement (`_segment_shas`, `_history_entries_for`) adds nothing; a
+failed main listing is the caller's `ValueError`. `GitCliEngine`
+(`git/_cli_engine.py`) is the first implementation and owns git's argv and
+output framing for those operations. The port speaks in history-relative
+paths and opaque revision identifiers, raises `ValueError` when the engine
+fails, and never raises a refusal. Two things cross it unread. `_lineage` and
+the two main listing calls ask by absolute path, as they did before the port,
+so that the lineage walk matches the listing's own `git log` exactly. A date
+bound is the caller's own text, which the engine interprets: git reads any
+date expression and rejects none. The comparison code in `git/query.py`
+(`get_file_diff` and its helpers) still runs git itself (#2714). The rename
 similarity threshold is product policy and is stated once on the port,
 `RENAME_SIMILARITY_PERCENT` (30, #338, #1297); an engine applies it wherever
 it detects a rename, and the git engine derives `--find-renames=30` from it.

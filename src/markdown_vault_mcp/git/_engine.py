@@ -1,18 +1,23 @@
 """The reading port a version-control engine implements.
 
-The history policy decides *what* a revision read answers and which names a
-note has carried: which revisions it accepts, how a note is followed back
-through its renames, where its history begins, and what it refuses.  An engine
-supplies the mechanism the policy is built from: resolving a revision, listing
-what was recorded about a path, naming a revision's parents, and returning
-stored content.  A second engine implements these operations, not a second
-copy of the policy.
+The history policy decides *what* a revision read answers, which names a
+note has carried and what a history listing holds: which revisions it accepts,
+how a note is followed back through its renames, where its history begins,
+which window and how many revisions a listing covers, and what it refuses.  An
+engine supplies the mechanism the policy is built from: resolving a revision,
+listing what was recorded about a path, naming a revision's parents,
+describing revisions, and returning stored content.  A second engine
+implements these operations, not a second copy of the policy.
 
 The port speaks in history-relative paths (``/``-separated, relative to
 :attr:`ReadingPort.root`) and in revision identifiers the policy treats as
 opaque.  An operation raises :class:`ValueError` when the engine itself fails;
 it never raises a refusal, because whether an answer is a refusal is the
 policy's decision.
+
+A date bound (:class:`Window`'s two, and ``when``) is the caller's own text,
+handed to the engine unread: the engine decides how it is understood, and
+``None`` or an empty string is no bound.
 
 An engine detects renames at :data:`RENAME_SIMILARITY_PERCENT`, in every
 operation that reports one.
@@ -26,7 +31,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, NamedTuple, Protocol
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterable, Iterator, Sequence
     from pathlib import Path
 
 __all__ = [
@@ -34,7 +39,9 @@ __all__ = [
     "Change",
     "ReadingPort",
     "RevisionChanges",
+    "RevisionInfo",
     "StoredEntry",
+    "Window",
 ]
 
 # How alike two files must be for a removal and an addition to count as one
@@ -75,6 +82,41 @@ class RevisionChanges(NamedTuple):
     changes: tuple[Change, ...]
 
 
+class RevisionInfo(NamedTuple):
+    """One revision as a history listing describes it.
+
+    Attributes:
+        revision: The revision's full identifier.
+        short_revision: The engine's abbreviation of that identifier.
+        date: When the revision was authored, as an ISO 8601 timestamp.
+        author: Who authored it, as ``Name <address>``.
+        subject: The first line of what the author said about it.
+        paths: The history-relative paths the listing reports the revision
+            changed; empty where the operation reports none.
+    """
+
+    revision: str
+    short_revision: str
+    date: str
+    author: str
+    subject: str
+    paths: tuple[str, ...]
+
+
+class Window(NamedTuple):
+    """How many revisions a listing returns, and from which dates.
+
+    Attributes:
+        limit: The most revisions to return, or ``None`` for all.
+        from_date: Leave out revisions recorded before this date.
+        to_date: Leave out revisions recorded after this date.
+    """
+
+    limit: int | None = None
+    from_date: str | None = None
+    to_date: str | None = None
+
+
 class StoredEntry(NamedTuple):
     """What a revision holds at a path.
 
@@ -94,7 +136,7 @@ class StoredEntry(NamedTuple):
 
 
 class ReadingPort(Protocol):
-    """What reading a document's content and names needs from an engine."""
+    """What reading a document's content, names and history needs from an engine."""
 
     @property
     def root(self) -> Path:
@@ -170,6 +212,90 @@ class ReadingPort(Protocol):
                 merge by its difference from that parent, which is what
                 surfaces a rename made while merging.  ``False`` walks every
                 line and reports what the engine attributes to each revision.
+
+        Raises:
+            ValueError: When the engine fails.
+        """
+        ...
+
+    def revision_before(self, when: str) -> str | None:
+        """Return the newest revision recorded at or before the date *when*.
+
+        Returns:
+            The identifier, or ``None`` when nothing was recorded by then.
+
+        Raises:
+            ValueError: When the engine fails.
+        """
+        ...
+
+    def revisions_under(
+        self,
+        path: str,
+        window: Window,
+    ) -> Sequence[RevisionInfo]:
+        """Return the revisions that changed anything at or under *path*.
+
+        Newest first, each with the paths under *path* it changed.  No rename
+        is followed.
+
+        Args:
+            path: A directory or a file.
+            window: The cap and the dates the listing is held to.
+
+        Raises:
+            ValueError: When the engine fails.
+        """
+        ...
+
+    def revisions_following(
+        self,
+        path: str,
+        window: Window,
+    ) -> Sequence[RevisionInfo]:
+        """Return the revisions that changed the one file now at *path*.
+
+        Newest first, following the file through the renames the engine
+        detects, and reporting no paths.
+
+        Args:
+            path: A single file.
+            window: The cap and the dates the listing is held to.
+
+        Raises:
+            ValueError: When the engine fails.
+        """
+        ...
+
+    def revisions_touching(
+        self,
+        path: str,
+        *,
+        start: str | None = None,
+        exclude: Sequence[str] = (),
+        window: Window,
+    ) -> Sequence[str]:
+        """Return the identifiers of the revisions that changed *path*.
+
+        Newest first, by that name alone: no rename is followed.
+
+        Args:
+            path: The path, by the name it has throughout the walk.
+            start: The revision to walk back from; ``None`` is the current
+                state.
+            exclude: Revisions that bound the walk: each, and everything it
+                descends from, is left out.
+            window: The cap and the dates the walk is held to.
+
+        Raises:
+            ValueError: When the engine fails.
+        """
+        ...
+
+    def describe_revisions(self, revisions: Iterable[str]) -> Sequence[RevisionInfo]:
+        """Return a description of exactly *revisions*, newest first.
+
+        The engine orders them; none carries paths.
 
         Raises:
             ValueError: When the engine fails.
