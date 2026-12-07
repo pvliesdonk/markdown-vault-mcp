@@ -22,6 +22,144 @@ Narrative, rationale, and upgrade guidance live in
 
 <!-- version list -->
 
+## 8.0.0-rc.1 (2026-12-07)
+
+### Breaking Changes
+
+- audit retrieval-excluded files (#2555)
+- under OKF_MODE=auto with OKF_WRITE=true, the server now
+stamps concepts and maintains log.md/index.md on a vault whose root
+index.md declares no okf_version. Removing the declaration, or leaving
+the root index.md unparseable, no longer switches OKF off during a run:
+read semantics stay on until the server restarts. Under auto every vault
+now indexes type, status and stale_after as tag fields, so the first
+startup on this version rebuilds the keyword index once on vaults that
+did not index them. Library: VaultSettings.effective_indexed_fields() no
+longer takes the okf_active keyword; it derives the set from okf_mode.
+
+**Tests** (`tests/test_okf_activation.py`, plus `TestOkfDetector` in
+`tests/test_okf.py`), all written first and run red:
+
+- A grant without a declaration stamps, maintains and invents no
+declaration, while annotations and `stats.okf` stay off.
+- Removing the declaration mid-run keeps stamping, upkeep and read
+semantics on.
+- An unparseable root index mid-run does not flap.
+- Declaring mid-run without a grant turns read semantics on, and the
+`type` tag works at once.
+- With `off`, nothing is extended or granted.
+- The latch is per detector and logs once.
+
+Existing tests that pinned the old behaviour are inverted, not deleted.
+
+### Local review
+
+- [x] Ran the `self-reviewing` skill on the cumulative diff before
+opening this PR and before each later push, and fixed or justified every
+finding.
+- [x] Any commit carrying `!` breaks an operator or library surface that
+existed at the **last stable release** (see the breaking-change policy
+in `AGENTS.md`) — MCP-surface changes (tools, resources, prompts) alone
+do not earn a `!`.
+
+### Self-review 0975b0d6e..0badf64d2
+- OKF_WRITE=true no longer keeps log.md or index.md
+current; it only stamps provenance. Set
+MARKDOWN_VAULT_MCP_OKF_MAINTAIN_LOG=true to keep log.md upkeep and
+MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX=true for index.md upkeep. The
+okf_verify tool no longer needs OKF_WRITE: a writable server lists it
+whenever OKF_MODE is not off, so set MARKDOWN_VAULT_MCP_OKF_VERIFY=off
+to keep it hidden. Library: VaultSettings(okf_write=True) no longer
+builds the reserved-file maintainer; pass okf_maintain_index and
+okf_maintain_log.
+- index.md regeneration, which v7.1.0 ran on every
+written folder under OKF_WRITE, now runs only for the folders
+MARKDOWN_VAULT_MCP_OKF_GENERATED_INDEXES designates, and nothing is
+designated by default. To regenerate every folder's index.md as before,
+set MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX=true and
+MARKDOWN_VAULT_MCP_OKF_GENERATED_INDEXES=**. Library: pass
+VaultSettings(okf_generated_indexes=...) with okf_maintain_index.
+
+---------
+- on a vault with MARKDOWN_VAULT_MCP_REQUIRED_FIELDS set,
+write, edit, append, replace_text, fetch and .md uploads that v7.1.0
+accepted are refused when they would create a note without a required
+frontmatter field or remove one from a note that has it; append with
+create_if_missing=true and no frontmatter block in the text is refused
+too. Nothing is written, and the error names the missing fields. A
+client recovers by sending the fields: write and fetch take them in the
+frontmatter parameter, and text passed to append or upload can open with
+a frontmatter block. Notes already on disk without the fields keep
+- no client tool, transfer link or library facet reads or
+changes a path the server does not serve. By default that is every dot
+path (a path with a segment starting with `.`, such as `.obsidian/`,
+`.trash/` or `.conventions.md`) and a symlink into one; `.git` is never
+served, in any letter case. A read answers as for a missing file; a
+write is refused. `move_folder` still moves a folder whole, its unserved
+files included. To serve a dot folder again, set
+`MARKDOWN_VAULT_MCP_NO_ACCESS` to the list you want closed, for example
+`.obsidian/**,.trash/**`; `.git` stays closed whatever the list says.
+
+### Local review
+
+- [x] Ran the `self-reviewing` skill on the cumulative diff before
+opening
+      this PR and before each later push, and fixed or justified every
+      finding.
+- [x] Any commit carrying `!` breaks an operator or library surface that
+existed at the **last stable release** (see the breaking-change policy
+in `AGENTS.md`). MCP-surface changes (tools, resources, prompts) alone
+      do not earn a `!`. This one breaks the public library interface
+(`vault.reader.read(".obsidian/x.md")` returned the note in v7.1.0) and
+      deployments that served dot folders.
+
+### Self-review c0a55c8f2..8be3e1046
+- enumerate served content through the content store (#2639)
+- list documents from the inventory (#2645)
+- build generated listings from the inventory (#2649)
+- look up citations over the inventory (#2650)
+- export bundle membership from the inventory (#2656)
+
+### Features
+
+- filter searchable notes by missing type (#2199)
+- rename EXCLUDE to INDEX_EXCLUDE (#2610)
+- keep OKF on whatever the declaration says once granted or declared (#2614)
+- make OKF_WRITE grant stamping only (#2624)
+- maintain only designated generated indexes (#2627)
+- report each capability's configured and effective state with its reason (#2631)
+- let the operator decide what the server serves (#2634)
+- classify inventory entries by role, membership and state (#2640)
+- serve authored or synthesized folder navigation (#2657)
+- report nested bundle roots and index-excluded files in the audit (#2658)
+
+### Bug Fixes
+
+- keep incremental skipped-file status current (#2083)
+- refuse ..-segment paths and give each note one canonical path (#2611)
+- drop index rows stored under a non-canonical path on reindex (#2612)
+- retry a note whose read failed transiently during a full build (#2620)
+- never hold up indexing on skip-status bookkeeping, and report when it is stale (#2621)
+- refuse client writes to designated generated indexes while the server maintains them (#2630)
+- refuse writes that leave a note without its required fields (#2633)
+- list templates whatever the index excludes (#2632)
+- keep clients out of the paths the server does not serve (#2618)
+- let the index work on what the server serves (#2623)
+- watch only what the server serves (#2625)
+- audit only what the server serves (#2635)
+- keep a completed scan when the tracker state cannot be saved (#2629)
+- report missing required fields instead of refusing the write (#2655)
+- describe the templates folder as vault metadata (#2646)
+- answer a closed file read as a missing one of the same spelling (#2688)
+- judge bundle membership by where a link really leads (#2690)
+- refuse a closed path's spelling as each read route does (#2691)
+- answer a closed path's git-decided reads as for a path never recorded (#2693)
+- answer a closed path without looking it up where the route finds nothing (#2695)
+- judge a leading-slash read path where its route resolves it (#2699)
+- refuse a write spelled as the vault's absolute path to a closed path (#2701)
+- name a closed revision read spelled as the vault's absolute path as a missing one (#2702)
+- fold a folder spelled as the vault's absolute path to the folder below it (#2704)
+
 ## 8.0.0-rc.0 (2026-12-06)
 
 ### Breaking Changes
