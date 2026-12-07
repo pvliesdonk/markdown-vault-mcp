@@ -8134,6 +8134,19 @@ rather than on the concrete class:
 Config assembly returns `VersionedStore` through `_build_git_strategy`, the
 single construction point; backend selection is deferred to #1309.
 
+Below those caller-facing protocols sits the engine port (#2513), after the
+version-control north star's "Policy above the engines, mechanism below".
+`git/_engine.py` declares `ReadingPort`: resolving a revision, listing the
+changes recorded for a path, and returning what a revision stores. The policy
+for reading a note at a revision (`get_file_at_ref`, `absent_at_ref`,
+`require_diff_base`, `committed_revision` in `git/query.py`) decides what is
+accepted, followed and refused, and calls only the port. `GitCliEngine`
+(`git/_cli_engine.py`) is the first implementation and owns git's argv and
+output framing for those operations. The port speaks in history-relative paths
+and opaque revision identifiers, raises `ValueError` when the engine fails,
+and never raises a refusal. History walks and comparison still run git from
+`query.py` until they move behind the port.
+
 `GitWriteStrategy` remains the single object implementing all of them, and is
 still wired as both `git_strategy` and `on_write`; `VaultInstances.close()`
 compares the two by identity to avoid closing one object twice (#1765). Splitting into separate
