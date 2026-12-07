@@ -118,7 +118,7 @@ repositories under `/tmp/gitref/`.
 - `diff --numstat` prints `-\t-\t<path>` for binary, `<added>\t<deleted>\t<path>` otherwise; `--name-status` letters are `A C D M R T U X B`, `R`/`C` carry a score (`R084`) and `<old>` then `<new>`, a symlink replaced by a file is `T`. [source: git-diff] (`--numstat`, `--diff-filter`) [source: src-diff] [observed: git 2.43.0] [pins: tests/test_git.py::TestGetFileDiff::test_get_file_diff_binary_attachment_returns_stat, tests/test_git.py::TestGetFileDiff::test_resolve_path_at_ref_handles_tab_in_filename]
 - `hash-object -t tree --stdin </dev/null` is the empty tree (`4b825dc6...` under SHA-1), usable as a `diff` endpoint. [source: git-rev-parse] [observed: git 2.43.0] [pins: tests/test_git.py::TestGetFileDiff::test_empty_tree_resolution_matches_repo_object_format]
 
-### Revision reads (`query.py`: `_tree_entry`, `_blob_bytes`, `_note_text`)
+### Revision reads (`_cli_engine.py`: `GitCliEngine.entry_at`, `read_object`; `query.py`: `_note_text`)
 
 - `ls-tree -l -z <rev> -- <pathspec>` prints `<mode> SP <type> SP <object> SP+ <size> TAB <path>` NUL-terminated (`-` size for a tree); a symlink is mode `120000`, type `blob`, its blob holding the link target; an absent path prints nothing, exit 0; a submodule entry is mode `160000`, type `commit`, size `-`, and a gitlink later replaced by a file reads as a `T` record in `log --name-status`; `cat-file blob <sha>` streams raw bytes. [source: git-ls-tree] (`-l`, default format) [observed: git 2.43.0; the gitlink on 2.55.0] [pins: tests/test_git_revision.py::TestRefusesRatherThanGuess::test_note_that_was_a_symlink_at_that_revision, tests/test_git_revision_faults.py::test_note_never_at_that_revision_is_a_refusal, tests/test_git_revision_faults.py::test_submodule_at_that_revision_is_a_refusal]
 - An LFS pointer is UTF-8 text starting exactly `version https://git-lfs.github.com/spec/v1` (pre-release: `https://hawser.github.com/spec/v1`), then `oid sha256:<hex>`, `size <bytes>`, under 1024 bytes; the version is compared as a plain string. [source: lfs-spec] [pins: tests/test_git_revision.py::TestReviewFindings::test_git_lfs_pointer_is_refused]
@@ -129,7 +129,7 @@ By function; the design anchor is `docs/design/design.md` § "Write + Git Integr
 
 - **`_history_log_args`, `get_file_history` (`query.py`)** — `--since`/`--until` documented as inclusive (right) without saying they compare committer dates; the directory-branch comment "git rejects `--follow` for anything but a single file" is partial (git rejects >1 pathspec, accepts a directory); `--find-renames=30` and `-c diff.renameLimit=2000` deliberately override `diff.renames`/`diff.renameLimit`. ("Git history queries", #1297.)
 - **`_split_z_block` (`query.py`)** — rests on the observed `-z --name-status` framing, which the manual does not document.
-- **`_tree_entry` (`query.py`)** — `ls-tree -l -z` with a literal pathspec rather than `<rev>:<path>`; the glob motivation does not apply to `cat-file <rev>:<path>` (a revision expression, exact on 2.43.0), though `ls-tree` still gives mode and size in one call.
+- **`GitCliEngine.entry_at` (`_cli_engine.py`)** — `ls-tree -l -z` with a literal pathspec rather than `<rev>:<path>`; the glob motivation does not apply to `cat-file <rev>:<path>` (a revision expression, exact on 2.43.0), though `ls-tree` still gives mode and size in one call.
 
 ## Not covered
 

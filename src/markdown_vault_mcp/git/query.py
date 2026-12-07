@@ -28,6 +28,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from markdown_vault_mcp.exceptions import DocumentUnreadableError, InvalidRequestError
+from markdown_vault_mcp.git._cli_engine import (
+    _HISTORY_SENTINEL,
+    _RENAME_LIMIT,
+    _RENAME_THRESHOLD,
+    GitCliEngine,
+    _first_parent_records_args,
+)
 from markdown_vault_mcp.git._run import (
     cleanup_git_env,
     git_env,
@@ -38,8 +45,9 @@ from markdown_vault_mcp.types import CommitDiff, HistoryEntry, RevisionContent
 from markdown_vault_mcp.utils.fs import path_exists
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
 
+    from markdown_vault_mcp.git._engine import Change, ReadingPort
     from markdown_vault_mcp.git.types import RevisionQuery
 
 logger = logging.getLogger(__name__)
@@ -59,32 +67,6 @@ _DIFF_MAX_BYTES = 50 * 1024  # 50 KB
 # handed to the caller as text), so the config override is the right tool
 # here where ``-z`` is the right tool there.
 _READABLE_PATHS = ("-c", "core.quotePath=false")
-
-# Rename-detection threshold for every query in this module that resolves a
-# note across a rename — the single-note walks and the two-rev resolution
-# alike.  One constant, because the disagreement is the bug: at git's 50%
-# default a rename that also rewrote half the note reports as an unrelated add
-# plus delete, so a walk pinned at 30% would serve a revision a walk left at
-# the default never lists (#1297).  30% comes from #338: catch rename-with-edits
-# without pairing unrelated notes from a shared template.  Passing it
-# explicitly also overrides the operator's ``diff.renames`` (verified for
-# true/false/copies), so rename detection is on regardless of their config —
-# the same reason the limit below is pinned.  Copy detection is a different
-# matter: ``--follow`` turns it on by itself, so ``C`` records reach the walks
-# and are handled there.
-_RENAME_THRESHOLD = "--find-renames=30"
-
-# Rename-detection is capped per commit; a commit renaming more files than the
-# cap degrades every rename to add+delete, which the walks then misread.
-# Pinning the value keeps that boundary a property of this code rather than of
-# whatever the operator has in their git config.
-_RENAME_LIMIT = "diff.renameLimit=2000"
-
-# \x1e (ASCII Record Separator) marks the start of each commit block in
-# ``git log`` output.  Commit messages do not carry it, and while a POSIX
-# filename legally may, git has no framing that would let a block boundary be
-# found without a marker of some kind.
-_HISTORY_SENTINEL = "\x1e"
 
 
 def _split_z_block(block: str, field_count: int) -> tuple[list[str], list[str]] | None:
@@ -188,75 +170,36 @@ def _has_commits(git_root: Path, env: dict[str, str] | None) -> bool:
     """True once the repository has a commit; False while HEAD is unborn.
 
     A vault whose repository has no commit yet has an empty history, not a
-    broken one (#1608). ``rev-parse --verify --quiet HEAD`` exits 1 both for
-    an unborn HEAD and for an unreadable branch ref, so an exit 1 counts as
-    unborn only when ``symbolic-ref -q HEAD`` still names a branch.
+    broken one (#1608).
 
     Raises:
-        ValueError: If HEAD cannot be read for any other reason.
+        ValueError: If HEAD cannot be read.
     """
-
-    def git(*args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            ["git", "-C", str(git_root), *args],
-            capture_output=True,
-            text=True,
-            check=False,
-            env=env,
-        )
-
-    head = git("rev-parse", "--verify", "--quiet", "HEAD")
-    if head.returncode == 0:
-        return True
-    if head.returncode == 1:
-        branch = git("symbolic-ref", "-q", "HEAD")
-        if branch.returncode == 0:
-            return False
-        head = branch
-    raise ValueError(f"git could not read HEAD: {head.stderr.strip()}")
+    return GitCliEngine(git_root, env).has_history()
 
 
-def _require_commit(git_root: Path, ref: str, env: dict[str, str] | None) -> str:
-    """Resolve a caller's *ref* to the full id of the commit it names.
+def _require_commit(engine: ReadingPort, ref: str) -> str:
+    """Resolve a caller's *ref* to the full id of the revision it names.
 
-    ``rev-parse --verify --quiet <ref>^{commit}`` exits 1, silently, for an
-    unknown ref, a prefix no commit uniquely matches, or one naming another
-    kind of object. Any other exit is the repository's failure. A prefix a
-    commit shares with a blob passes here but fails the bare ``git diff <ref>
-    HEAD`` that rename resolution runs, so callers use the returned id.
+    A prefix a commit shares with a blob resolves here but fails the bare
+    ``git diff <ref> HEAD`` that rename resolution runs, so callers use the
+    returned id.
 
     Returns:
-        The full commit id.
+        The full revision id.
 
     Raises:
         InvalidRequestError: If *ref* names no commit (#1608).
-        ValueError: If ``git rev-parse`` fails for another reason.
+        ValueError: If the engine fails.
     """
-    result = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(git_root),
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            "--end-of-options",
-            f"{ref}^{{commit}}",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-    if result.returncode == 0:
-        return result.stdout.strip()
-    if result.returncode == 1:
+    commit = engine.resolve_revision(ref)
+    if commit is None:
         raise InvalidRequestError(
             f"{ref!r} is not a commit in this repository: unknown, not a "
             "unique commit prefix, or another kind of object. Pass a SHA "
             "from 'get_history'."
         )
-    raise ValueError(f"git rev-parse failed for {ref!r}: {result.stderr.strip()}")
+    return commit
 
 
 def _repo_rel(git_root: Path, path: Path) -> str | None:
@@ -449,42 +392,6 @@ def _lineage(
         if reached_birth:
             return _Lineage(shas, True)
     return _Lineage(shas, False)
-
-
-def _first_parent_records_args(cur_rel: str, revs: str | None) -> list[str]:
-    """Assemble Git arguments for the walk that resolves a note's names.
-
-    ``-m --first-parent`` is load-bearing, not decoration: a rename performed
-    *while resolving a merge* appears in no parent's diff, so a plain walk
-    prints no record for it — before git 2.56 it returned nothing at all, and
-    from 2.56 it crosses the merge without saying it did (#1779) — leaving the
-    reader unable to say which name the note had before (#1306).
-    Restricting to the first parent and asking for its diff surfaces that
-    rename as an ordinary ``R`` record.
-
-    ``-z`` frames paths by NUL, so a path containing a space, a quote or a
-    newline survives intact and no ``core.quotePath`` unescaping is needed.
-
-    Args:
-        cur_rel: The note's path, repo-relative and posix.
-        revs: What to walk: a range (``"<ref>..HEAD"``) or a single revision
-            to walk back from, or ``None`` for ``HEAD`` without a bound.
-    """
-    cmd = [
-        "-c",
-        _RENAME_LIMIT,
-        "log",
-        "-m",
-        "--first-parent",
-        "--follow",
-        "--name-status",
-        "-z",
-        _RENAME_THRESHOLD,
-        f"--format={_HISTORY_SENTINEL}%H",
-    ]
-    if revs is not None:
-        cmd.append(revs)
-    return [*cmd, "--", literal_pathspec(cur_rel)]
 
 
 class _NameSegment(NamedTuple):
@@ -1298,7 +1205,7 @@ def get_file_diff(
         if since_timestamp is None:
             # A ref git resolved from the timestamp is known good; the caller's
             # is checked once here, so every later git failure is a fault.
-            ref = _require_commit(git_root, ref, env)
+            ref = _require_commit(GitCliEngine(git_root, env), ref)
 
         if not per_commit:
             return _range_diff(
@@ -1742,67 +1649,11 @@ def _per_commit_diffs(
 # smudge filter ran at checkout, which a revision read does not go through.
 _LFS_POINTER_PREFIX = "version https://git-lfs.github.com/spec/v1"
 
-# Git's file mode for a symlink.  The blob behind one holds the link *target*
-# as text, not the linked note's content, so a revision read refuses rather
-# than handing back a path string as though it were a note.
-_SYMLINK_MODE = "120000"
 
-
-def _revision_walk_output(
-    git_root: Path, ref: str, cur_rel: str, env: dict[str, str] | None
-) -> str:
-    """Return git's ``--name-status`` record stream for *cur_rel* over ``ref..HEAD``.
-
-    See :func:`_first_parent_records_args` for why the walk is shaped the way
-    it is.  A failed invocation is an error here, because the caller is about
-    to serve a note's content and has nothing to fall back on.
-    """
-    try:
-        result = run_git_capturing(
-            git_root,
-            *_first_parent_records_args(cur_rel, f"{ref}..HEAD"),
-            preserve_newlines=True,
-            env=env,
-        )
-        result.check_returncode()
-    except subprocess.CalledProcessError as exc:
-        raise ValueError(
-            f"Could not read history for revision {ref!r}: {(exc.stderr or '').strip()}"
-        ) from exc
-    return result.stdout
-
-
-def _iter_name_status(raw: str) -> Iterator[tuple[str, list[str]]]:
-    """Yield ``(status, paths)`` from a ``-z --name-status`` stream, newest first.
-
-    The stream interleaves ``\\x1e<sha>`` commit markers with records; a record
-    is a status token followed by one path, or two for ``R``/``C``.  Only the
-    status token is stripped of the newline git emits after a commit header —
-    path tokens are yielded byte-for-byte, since a leading newline is legal in
-    a filename.
-    """
-    tokens = raw.split("\0")
-    i = 0
-    while i < len(tokens):
-        status = tokens[i].lstrip("\n")
-        if not status or status.startswith(_HISTORY_SENTINEL):
-            i += 1
-            continue
-        wanted = 2 if status[0] in ("R", "C") else 1
-        paths = tokens[i + 1 : i + 1 + wanted]
-        if len(paths) < wanted or not all(paths):
-            # A short record, or one whose path slot is the stream's trailing
-            # empty token: either way the record is incomplete, and half a
-            # rename is not something to reason about.
-            return
-        yield status, paths
-        i += 1 + wanted
-
-
-def _path_at_ref(raw: str, cur_rel: str, ref: str) -> str:
+def _path_at_ref(changes: Iterable[Change], cur_rel: str, ref: str) -> str:
     """Resolve the path *cur_rel* had at *ref*, or refuse.
 
-    Walks git's own records newest-first, carrying the path currently being
+    Walks the engine's records newest-first, carrying the path currently being
     tracked.  Every outcome maps to something git recorded:
 
     * ``R old new`` where *new* is tracked — the note was renamed; keep going
@@ -1821,7 +1672,7 @@ def _path_at_ref(raw: str, cur_rel: str, ref: str) -> str:
         InvalidRequestError: When the records do not connect the note to *ref*.
     """
     tracked = cur_rel
-    for status, paths in _iter_name_status(raw):
+    for status, paths in changes:
         if status.startswith("R") and paths[-1] == tracked:
             tracked = paths[0]
         elif status.startswith("A") and paths[0] == tracked:
@@ -1857,15 +1708,14 @@ def _path_at_ref(raw: str, cur_rel: str, ref: str) -> str:
     return tracked
 
 
-def _require_ancestor(git_root: Path, ref: str, env: dict[str, str] | None) -> str:
+def _require_ancestor(engine: ReadingPort, ref: str) -> str:
     """Resolve *ref* to a full commit id, refusing one that is not HEAD's ancestor.
 
     ``ref..HEAD`` enumerates what is reachable from HEAD but not from *ref*.
     When *ref* sits on a discarded branch — after a rebase, a reset, or a SHA
     copied from elsewhere — that set is not "the commits since *ref*", and the
     walk's reasoning about creations and renames does not hold.  The commit is
-    resolved first, so ``merge-base`` sees a full id: its exit 1 then means
-    "not an ancestor", and any other failure is the repository's.
+    resolved first, so the engine is asked about a full id.
 
     Returns:
         The full commit id.
@@ -1873,35 +1723,24 @@ def _require_ancestor(git_root: Path, ref: str, env: dict[str, str] | None) -> s
     Raises:
         InvalidRequestError: If *ref* names no commit, or one HEAD does not
             descend from, including an unborn HEAD that has no history (#1608).
-        ValueError: If git fails for another reason.
+        ValueError: If the engine fails.
     """
-    commit = _require_commit(git_root, ref, env)
-    if not _has_commits(git_root, env):
+    commit = _require_commit(engine, ref)
+    if not engine.has_history():
         raise InvalidRequestError(
             f"The current branch has no commits yet, so revision {ref!r} is not "
             "on its history."
         )
-    result = subprocess.run(
-        ["git", "-C", str(git_root), "merge-base", "--is-ancestor", commit, "HEAD"],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-    if result.returncode == 1:
+    if not engine.is_ancestor(commit):
         raise InvalidRequestError(
             f"Revision {ref!r} is not an ancestor of the current HEAD (it may be "
             "on history that was rebased away), so this note's path at that "
             "revision cannot be established."
         )
-    if result.returncode != 0:
-        raise ValueError(f"git merge-base failed for {ref!r}: {result.stderr.strip()}")
     return commit
 
 
-def _require_tracked(
-    git_root: Path, path: Path, cur_rel: str, env: dict[str, str] | None
-) -> None:
+def _require_tracked(engine: ReadingPort, path: Path, cur_rel: str) -> None:
     """Refuse when the note on disk is not the one git has been recording.
 
     A note committed, deleted, and then recreated **untracked** leaves the walk
@@ -1912,21 +1751,12 @@ def _require_tracked(
 
     Raises:
         InvalidRequestError: If the note on disk is not tracked (#1608).
-        ValueError: If ``git ls-files`` fails.
+        ValueError: If the engine fails.
         OSError: If the note's stat is refused (#1625).
     """
     if not path_exists(path):
         return
-    result = subprocess.run(
-        ["git", "-C", str(git_root), "ls-files", "--", literal_pathspec(cur_rel)],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-    )
-    if result.returncode != 0:
-        raise ValueError(f"git ls-files failed: {result.stderr.strip()}")
-    if not result.stdout.strip():
+    if not engine.is_recorded(cur_rel):
         raise InvalidRequestError(
             f"{cur_rel!r} is not tracked by git, so it has no history: content "
             "stored under that name at an earlier revision belongs to a "
@@ -1958,64 +1788,33 @@ def _require_inside_vault(historical: str, prefix: str, ref: str) -> None:
 
 
 def _tree_entry(
-    git_root: Path, ref: str, repo_rel: str, env: dict[str, str] | None, shown: str
+    engine: ReadingPort, commit: str, repo_rel: str, shown: str
 ) -> tuple[str, int]:
-    """Return ``(blob_sha, size)`` for *repo_rel* at *ref*.
+    """Return ``(object_id, size)`` for the file *repo_rel* at *commit*.
 
-    *ref* is the resolved commit id git is asked about; messages name the
-    revision as the caller gave it, *shown*.
-
-    Deliberately not ``git cat-file <ref>:<path>``.  That syntax is not a
-    pathspec but a revision expression, and git resolves an unmatched one to
-    whatever else it can parse: for a note named ``star*note.md`` it returns
-    the *commit* object, so a size check passes against the wrong object and
-    the subsequent blob read fails with a message on stderr and an exit status
-    of **zero** — which reads as an empty note.  Asking the tree instead keeps
-    the lookup a pathspec, and so glob-proof like every other in this package,
-    and yields the mode, the object id, and the size in one call, with the blob
-    then fetched by its own hash.
+    *commit* is the resolved revision the engine is asked about; messages name
+    the revision as the caller gave it, *shown*.
 
     Raises:
         InvalidRequestError: If nothing is recorded at that path, or the entry
-            is not a regular file (a symlink's blob holds its target path, not
-            note content; a directory has no content to return).
-        ValueError: If ``git ls-tree`` fails or prints what cannot be parsed.
+            is not a regular file (a symlink's stored content is its target
+            path, not note content; a directory has no content to return).
+        ValueError: If the engine fails.
     """
-    result = run_git_capturing(
-        git_root,
-        "ls-tree",
-        "-l",
-        "-z",
-        ref,
-        "--",
-        literal_pathspec(repo_rel),
-        preserve_newlines=True,
-        env=env,
-    )
-    if result.returncode != 0:
-        raise ValueError(
-            f"git ls-tree failed for {repo_rel!r} at {ref!r}: {result.stderr.strip()}"
-        )
-    entry = result.stdout.split("\0")[0].strip()
-    if not entry:
+    entry = engine.entry_at(commit, repo_rel)
+    if entry is None:
         raise _not_present(repo_rel, shown)
-    # ``<mode> SP <type> SP <sha> SP* <size> TAB <path>`` — the path may hold
-    # anything, so split off the metadata by the single tab and no further.
-    meta = entry.split("\t", 1)[0].split()
-    if len(meta) != 4:
-        raise ValueError(f"Could not read {repo_rel!r} at revision {ref!r}.")
-    mode, kind, sha, size = meta
-    if mode == _SYMLINK_MODE:
+    if entry.is_symlink:
         raise InvalidRequestError(
             f"{repo_rel!r} was a symlink at that revision; git stores its target "
             "path rather than note content, so there is nothing to return."
         )
-    if kind != "blob":
+    if entry.kind != "blob" or entry.size is None:
         raise InvalidRequestError(
             f"{repo_rel!r} was not a file at revision {shown!r} (git records a "
-            f"{kind}), so it has no content to return."
+            f"{entry.kind}), so it has no content to return."
         )
-    return sha, int(size)
+    return entry.object_id, entry.size
 
 
 def _not_present(repo_rel: str, shown: str) -> InvalidRequestError:
@@ -2031,9 +1830,7 @@ def _not_git_backed() -> InvalidRequestError:
     )
 
 
-def _blob_bytes(
-    git_root: Path, sha: str, max_bytes: int, size: int, env: dict[str, str] | None
-) -> bytes:
+def _blob_bytes(engine: ReadingPort, sha: str, max_bytes: int, size: int) -> bytes:
     """Return the bytes of blob *sha*, refusing it if *size* is over the cap.
 
     The size comes from the tree entry, so an oversized historical note is
@@ -2043,25 +1840,14 @@ def _blob_bytes(
     Raises:
         InvalidRequestError: If the blob exceeds *max_bytes*; a section read
             is exempt from the cap (#1608).
-        ValueError: If ``git cat-file`` fails.
+        ValueError: If the engine fails.
     """
     if 0 < max_bytes < size:
         raise InvalidRequestError(
             f"Note is {size} bytes at that revision, over the {max_bytes}-byte "
             "read limit. Pass section= to read one section of it."
         )
-    blob = subprocess.run(
-        ["git", "-C", str(git_root), "cat-file", "blob", sha],
-        capture_output=True,
-        check=False,
-        env=env,
-    )
-    if blob.returncode != 0:
-        raise ValueError(
-            f"Could not read object {sha} from git history: "
-            f"{blob.stderr.decode(errors='replace').strip()}"
-        )
-    return blob.stdout
+    return engine.read_object(sha)
 
 
 def _note_text(blob: bytes, path: str, where: str) -> str:
@@ -2137,16 +1923,15 @@ def get_file_at_ref(
     prefix = _vault_prefix(git_root, query.repo_path)
     env = git_env(token, username)
     try:
-        commit = _require_ancestor(git_root, query.ref, env)
-        _require_tracked(git_root, query.path, cur_rel, env)
+        engine = GitCliEngine(git_root, env)
+        commit = _require_ancestor(engine, query.ref)
+        _require_tracked(engine, query.path, cur_rel)
         historical = _path_at_ref(
-            _revision_walk_output(git_root, commit, cur_rel, env),
-            cur_rel,
-            query.ref,
+            engine.changes_since(commit, cur_rel), cur_rel, query.ref
         )
         _require_inside_vault(historical, prefix, query.ref)
-        sha, size = _tree_entry(git_root, commit, historical, env, query.ref)
-        blob = _blob_bytes(git_root, sha, query.max_bytes, size, env)
+        sha, size = _tree_entry(engine, commit, historical, query.ref)
+        blob = _blob_bytes(engine, sha, query.max_bytes, size)
         content = _note_text(
             blob,
             _strip_prefix(cur_rel, prefix),
@@ -2198,7 +1983,7 @@ def absent_at_ref(
         raise _not_git_backed()
     env = git_env(token, username)
     try:
-        _require_ancestor(git_root, ref, env)
+        _require_ancestor(GitCliEngine(git_root, env), ref)
     finally:
         cleanup_git_env(env)
     return _not_present(_vault_prefix(git_root, repo_path) + path, ref)
@@ -2224,7 +2009,7 @@ def require_diff_base(
         return
     env = git_env(token, username)
     try:
-        _require_commit(git_root, ref, env)
+        _require_commit(GitCliEngine(git_root, env), ref)
     finally:
         cleanup_git_env(env)
 
@@ -2256,53 +2041,21 @@ def committed_revision(
     env = git_env(token, username)
     try:
         rel = _repo_relative(git_root, path)
-        found = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(git_root),
-                "log",
-                "-1",
-                "--format=%H",
-                "--",
-                literal_pathspec(rel),
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-            env=env,
-        )
-        sha = found.stdout.strip()
-        if found.returncode != 0 or not sha:
+        engine = GitCliEngine(git_root, env)
+        sha = engine.latest_revision(rel)
+        if sha is None:
             return None
-        tracked = subprocess.run(
-            ["git", "-C", str(git_root), "ls-files", "--", literal_pathspec(rel)],
-            capture_output=True,
-            text=True,
-            check=False,
-            env=env,
-        )
-        if not tracked.stdout.strip():
-            # git diff is blind to an untracked file, so without this a note
-            # recreated after a committed delete would "match" the commit that
-            # deleted it — a breadcrumb pointing at content that is not there.
+        try:
+            recorded = engine.is_recorded(rel)
+        except ValueError:
             return None
-        clean = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(git_root),
-                "diff",
-                "--quiet",
-                sha,
-                "--",
-                literal_pathspec(rel),
-            ],
-            capture_output=True,
-            check=False,
-            env=env,
-        )
-        return sha if clean.returncode == 0 else None
+        if not recorded:
+            # The comparison below is blind to an untracked file, so without
+            # this a note recreated after a committed delete would "match" the
+            # commit that deleted it — a breadcrumb pointing at content that
+            # is not there.
+            return None
+        return sha if engine.matches_revision(sha, rel) else None
     finally:
         cleanup_git_env(env)
 

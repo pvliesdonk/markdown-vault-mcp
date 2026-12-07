@@ -12,7 +12,8 @@ consumer:
   ``commit --only`` and identity, ancestry, rebase state) is read by
   ``strategy``, ``conflict`` and the pathspec part of ``_run``;
 * ``git-history-queries.md`` (``log -z`` framing, ``--follow`` and renames,
-  ``--since``/``--until``, ``ls-tree -l``, LFS pointers) is read by ``query``.
+  ``--since``/``--until``, ``ls-tree -l``, LFS pointers) is read by ``query``
+  and ``_cli_engine``.
 
 Consult the relevant page before matching a new stderr string or adding a git
 invocation; a behaviour the reference does not settle is research first, not
