@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import subprocess
 import tempfile
 from pathlib import Path
 
@@ -11,11 +10,13 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from markdown_vault_mcp.git import conflict
 from markdown_vault_mcp.git._run import run_git_capturing
 from markdown_vault_mcp.git.strategy import GitWriteStrategy
-from markdown_vault_mcp.git.types import RevisionQuery
-from tests.fixtures.git import _run_git
+from markdown_vault_mcp.git.types import (
+    PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
+    RevisionQuery,
+)
+from tests.fixtures.git import GitRepoPair, _git_clone, _git_commit, _run_git
 
 _MARKERS = ["\r", "\r\n", "\n", "\t", "é", "plain"]
 _BODY = "".join(f"line {i}\n" for i in range(30))
@@ -66,34 +67,29 @@ def test_rename_history_and_diffs_keep_the_notes_identity(
 
 
 @pytest.mark.parametrize("marker", _MARKERS)
-def test_conflict_resolution_preserves_the_unmerged_name(
-    git_repo: Path, marker: str
+def test_conflict_resolution_preserves_the_conflicted_name(
+    git_repo_pair: GitRepoPair, tmp_path: Path, marker: str
 ) -> None:
-    """The actual rebase resolves the named file and saves its local content."""
-    repo = git_repo
+    """A conflicted pull resolves the named file and keeps its local content."""
+    repo = git_repo_pair.local_path
     name = f"{marker}note.md"
-    (repo / name).write_text("base\n")
-    _commit(repo, "birth", name)
-    upstream_branch = _run_git(repo, "branch", "--show-current").strip()
-    _run_git(repo, "checkout", "-qb", "local")
-    (repo / name).write_text("local\n")
-    _commit(repo, "local edit", name)
-    _run_git(repo, "checkout", "-q", upstream_branch)
-    (repo / name).write_text("upstream\n")
-    _commit(repo, "upstream edit", name)
-    _run_git(repo, "checkout", "-q", "local")
-    rebase = subprocess.run(
-        ["git", "-C", str(repo), "rebase", upstream_branch], capture_output=True
-    )
-    assert rebase.returncode == 1
+    _git_commit(repo, name, "base\n", "birth")
+    _run_git(repo, "push", "-q")
+    other = _git_clone(git_repo_pair, tmp_path)
+    _git_commit(other, name, "upstream\n", "upstream edit")
+    _run_git(other, "push", "-q")
+    _git_commit(repo, name, "local\n", "local edit")
+    strategy = GitWriteStrategy(enable_push=False, git_lfs=False, repo_path=repo)
     try:
-        assert conflict.resolve_rebase_conflicts(repo, None) == [(name, "local\n")]
-        assert (repo / name).read_text() == "upstream\n"
-        assert not (repo / ".git/rebase-merge").exists()
+        result = strategy.force_pull()
     finally:
-        subprocess.run(
-            ["git", "-C", str(repo), "rebase", "--abort"], capture_output=True
-        )
+        strategy.close()
+
+    assert result.reason == PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS
+    (sibling,) = result.conflict_files
+    assert sibling.startswith(f"{marker}note.conflict-mcp-")
+    assert (repo / name).read_bytes().rstrip().endswith(b"upstream")
+    assert (repo / sibling).read_bytes().rstrip().endswith(b"local")
 
 
 def test_capture_defaults_and_error_contract(git_repo: Path) -> None:

@@ -2799,8 +2799,7 @@ rebase-in-progress check and managed-git bootstrap raise too. Where a safe
 outcome already exists, a refused stat takes it on purpose: tracker state that
 cannot be read logs `state_file_read_failed` and re-adds everything, the
 embeddings convergence keeps every vector when the vault root cannot be
-statted, a conflict original that cannot be checked falls into the handler
-that skips it, and an unusable user-prompts folder is logged with
+statted, and an unusable user-prompts folder is logged with
 `reason=unreadable`. The configured vault directory reports `missing` and
 `unreadable` apart (`source_dir_problem`, logged as `vault_directory_missing`
 or `vault_directory_unreadable`). Two best-effort probes keep pathlib's
@@ -8512,11 +8511,9 @@ after such a pull has a merge revision, a remote that requires linear
 history rejects the push, and no rebase runs, so `pre-rebase` and the commit
 hooks of a rebase no longer run. `PULL_REASON_REBASED` and
 `PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS` stay defined for importers and
-are no longer produced. The rebase mechanics in `git/conflict.py`
-(`resolve_rebase_conflicts`, `resolve_conflicts_safely`,
-`rebase_in_progress`, `abort_in_progress_rebase`, `restore_upstream_paths`,
-`write_conflict_files`) are unreferenced from the package until #2743
-removes them.
+are no longer produced. The rebase mechanics that `git/conflict.py` held
+were removed with #2743: the module is the conflict policy alone and runs no
+git command.
 
 **`enable_pull` gates every pull, not just the loop (#1128)**: the flag is
 `False` in unmanaged / commit-only mode, where the strategy exists only to

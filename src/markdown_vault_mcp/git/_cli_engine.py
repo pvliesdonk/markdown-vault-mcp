@@ -864,8 +864,8 @@ def _recording_base(
     Recording into a rebase, a pending merge or a detached ``HEAD`` would put
     the revision inside another process's operation: ``git commit`` on a
     private index concludes a pending merge, and a commit made mid-rebase is
-    lost when the rebase is aborted (#2728).  The server's own pull holds the
-    strategy lock for as long as its rebase runs, so recording never meets it.
+    lost when the rebase is aborted (#2728).  The server's own pull runs no
+    rebase and no merge that stops, so recording never meets one of its own.
     Integrating refuses in the same states: moving the checkout there would
     move another process's operation with it.
 

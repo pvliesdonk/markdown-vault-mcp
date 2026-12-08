@@ -113,7 +113,8 @@ repositories under `/tmp/gitref/`.
   credentials, URL forms and repository discovery are on [Git push,
   credentials and remotes](/git-push-and-remotes.md); `log`/`diff`/`ls-tree`
   framing is on [Git history and revision queries](/git-history-queries.md).
-- Depended on by: `strategy.py`, `conflict.py`, `_run.py` (pathspecs),
+- Depended on by: `strategy.py`, `_cli_engine.py` (the unfinished-operation
+  check), `_run.py` (pathspecs),
   `bootstrap.py` (fetch and clone); `docs/design/design.md` § "Write + Git
   Integration", § "`vault.py`: Thin Façade" (paragraphs "Every pathspec the
   git layer passes is literal", "Per-operation staging guarantee", "Scoping
@@ -172,11 +173,13 @@ depends on them any more.
 - After writing to the repository, `fetch`, `pull`, `commit` and `rebase` run `git maintenance run --auto`; `GIT_TRACE=1` on `fetch` shows `run_command: git maintenance run --auto --no-quiet --detach`. Whether it detaches is `maintenance.autoDetach`, falling back to `gc.autoDetach`, default true. [source: git-config] (`maintenance.autoDetach`, `gc.autoDetach`) [observed: git 2.55.0]
 - The detached process is a new session leader (`sid == pid`, `ps` state `Zs` once it exits) that outlives the `git` that started it, so it is re-parented to the nearest subreaper or PID 1. On 2.47.3 and 2.55.0 one `fetch` and one `pull` each leave exactly one, in a repository with nothing for gc to do; `-c maintenance.autoDetach=false -c gc.autoDetach=false` leaves none. On 2.43.0 neither command left one in the same repository: there `gc --auto` detaches only when it decides it has work (`--detach` "overrides the gc.autoDetach config"). [source: git-gc] (`--detach`, `--auto`) [observed: git 2.43.0, 2.47.3 in the published container, 2.55.0, with a child-subreaper Python counting the orphans it reaps]
 
-### Conflicted rebase state (`conflict.py`)
+### Conflicted rebase state (`_cli_engine.py`)
 
-- `diff --name-only -z --diff-filter=U` lists unmerged paths NUL-terminated and unquoted; without `-z` a non-ASCII name renders `"n\303\266 te.md"`. [source: git-diff] (`--diff-filter`, `-z`) [observed: git 2.43.0] [pins: tests/test_git.py::TestConflictPathsAreUsable::test_a_non_ascii_conflict_is_resolved_and_saved]
-- `REBASE_HEAD` is the commit being replayed and `REBASE_HEAD:<path>` reads its version; the ref outlives a successful `--continue`, so it is no in-progress signal. [source: gitrevisions] [source: git-rebase] [observed: git 2.43.0] [pins: tests/test_git.py::TestRebaseInProgress::test_ignores_stale_rebase_head_ref]
-- The merge backend keeps state in `$GIT_DIR/rebase-merge/` (`am` backend: `rebase-apply/`); both vanish on completion or `--abort`; `rev-parse --git-path rebase-merge` finds it in a linked worktree. [source: src-sequencer] (`rebase_path`) [source: git-rev-parse] [observed: git 2.43.0] [pins: tests/test_git.py::TestRebaseInProgress::test_detects_rebase_merge_directory]
+The server runs no rebase (#2742, #2743); it only detects one another process left unfinished. Of the claims below the code depends on the two about what a rebase leaves on disk.
+
+- `diff --name-only -z --diff-filter=U` lists unmerged paths NUL-terminated and unquoted; without `-z` a non-ASCII name renders `"n\303\266 te.md"`. [source: git-diff] (`--diff-filter`, `-z`) [observed: git 2.43.0]
+- `REBASE_HEAD` is the commit being replayed and `REBASE_HEAD:<path>` reads its version; the ref outlives a successful `--continue`, so it is no in-progress signal. [source: gitrevisions] [source: git-rebase] [observed: git 2.43.0] [pins: tests/test_git_merge_integration.py::test_a_ref_a_finished_rebase_left_behind_does_not_stop_a_pull]
+- The merge backend keeps state in `$GIT_DIR/rebase-merge/` (`am` backend: `rebase-apply/`); both vanish on completion or `--abort`; `rev-parse --git-path rebase-merge` finds it in a linked worktree. [source: src-sequencer] (`rebase_path`) [source: git-rev-parse] [observed: git 2.43.0] [pins: tests/test_git_record_written_bytes.py::TestRefusals::test_recording_is_refused_during_a_rebase, tests/test_git_record_written_bytes.py::TestRefusals::test_recording_is_refused_while_patches_are_being_applied, tests/test_git_merge_integration.py::test_an_unfinished_rebase_is_left_alone]
 - In a rebase "ours" is the upstream side and "theirs" the replayed local commit ("the sides are swapped"), so `checkout --ours -- <path>` takes upstream; `rebase --continue` under `GIT_EDITOR=true` needs no editor. [source: git-rebase] (`--merge`) [observed: git 2.43.0]
 - Default markers `<<<<<<< HEAD` / `=======` / `>>>>>>> <sha> (<subject>)`; `merge.conflictStyle=diff3|zdiff3` add `||||||| parent of <sha> (<subject>)` with the base. [source: git-config] [observed: git 2.43.0]
 
@@ -189,8 +192,8 @@ By function; the design anchor is `docs/design/design.md` § "Write + Git Integr
 - **`_commit`, `_recording_base` (`_cli_engine.py`)** — no `commit --only` since #2727: the commit is made from a private index, and the engine itself refuses during a merge, a rebase or on a detached `HEAD`, where git would have refused only the merge. ("What recording refuses, and what it only detects (#2728)".)
 - **`_sanitize_git_identity` (`strategy.py`)** — strips `\r \n < >`, a superset of what git drops (git keeps interior `\r`); a name or email sanitised to empty is unhandled and would make `--author` fall into pattern search and die. ("Write identity (#1160)".)
 - **Startup identity probe removed (#1236)** — the former `_check_identity` read only `git config user.email`. The strategy already supplies its configured/default committer to writes and rebases, so missing checkout identity no longer produces a warning. The per-request unusable-claim warning remains owned by `_identity.py`.
-- **`_git_env` (`strategy.py`) / `git_env` (`_run.py`)** — every git subprocess of the pull pipeline (since #2742 `commit-tree`, where it was `rebase`) receives the configured commit identity as `GIT_AUTHOR_*`/`GIT_COMMITTER_*`, so a served clone with no `user.*` config rebases as the same principal a per-write commit uses (`-c user.*`); before #1362 only the askpass variables travelled and the rebase inherited whatever the process had, which in the container was nothing. Because the environment outranks `-c user.*` (the `--author` claim above), the `-c user.*` pair `write_conflict_files` still passes is redundant under this env — the values are the same either way — while `_commit` (`_cli_engine.py`) runs without the env and decides its committer by `-c` alone. (#1362.)
-- **`rebase_in_progress` (`conflict.py`)**, **`_clone_into` (`bootstrap.py`)** — `rebase-merge`/`rebase-apply` under `--git-dir` not `REBASE_HEAD` (#466); full-depth clone; both match git's defaults.
+- **`_git_env` (`strategy.py`) / `git_env` (`_run.py`)** — every git subprocess of the pull pipeline (since #2742 `commit-tree`, where it was `rebase`) receives the configured commit identity as `GIT_AUTHOR_*`/`GIT_COMMITTER_*`, so a served clone with no `user.*` config records its merge revision as the same principal a per-write commit uses (`-c user.*`); before #1362 only the askpass variables travelled and the rebase of that time inherited whatever the process had, which in the container was nothing. `_commit` (`_cli_engine.py`) runs without the env and decides its committer by `-c` alone. (#1362.)
+- **`_recording_base` (`_cli_engine.py`)**, **`_clone_into` (`bootstrap.py`)** — `rebase-merge`/`rebase-apply` resolved with `rev-parse --git-path`, not `REBASE_HEAD` (#466); full-depth clone; both match git's defaults.
 
 ## Not covered
 

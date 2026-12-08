@@ -365,13 +365,13 @@ class TestGitSync:
         clone (which pushes first), then drives ``git_sync`` and asserts
         the tool reports the #232 conflict-resolution outcome:
 
-        * ``applied=True``  — HEAD did move (rebase resolved on top of remote)
-        * ``fast_forward=False`` — divergent history required rebase
+        * ``applied=True``  — HEAD did move (to a merge of both histories)
+        * ``fast_forward=False`` — divergent history required a merge
         * ``reason="conflicts_resolved_with_siblings"`` — local MCP version
           was preserved as a ``.conflict-mcp-<timestamp>.md`` sibling
           rather than discarded.
         * ``conflict_files`` — non-empty, contains the README-derived sibling
-          path written by ``_write_conflict_files``.
+          path the conflict policy named.
         """
         # --- Remote side: seed one commit via a sibling clone. ---
         _seed_remote_commit(
@@ -393,8 +393,8 @@ class TestGitSync:
         payload = _parse_tool_data(result)
 
         assert payload["pull"] is not None, payload
-        # Per #232 Syncthing-style resolution: rebase succeeds on top of the
-        # remote, and the local version is saved as a sibling — so the pull
+        # Per #232 Syncthing-style resolution: the remote's version stands,
+        # and the local version is saved as a sibling — so the pull
         # IS applied, just not as a fast-forward.
         assert payload["pull"]["applied"] is True, payload["pull"]
         assert payload["pull"]["fast_forward"] is False, payload["pull"]
@@ -404,7 +404,7 @@ class TestGitSync:
 
         conflict_files = payload["pull"].get("conflict_files", [])
         # Sibling format is ``<stem>.conflict-mcp-<timestamp><ext>`` per
-        # ``_write_conflict_files`` — match either the original name or the
+        # ``conflict.resolve_conflicts`` — match either the original name or the
         # Syncthing-style ``.conflict-mcp-`` marker.
         assert any("README" in f or "conflict-mcp-" in f for f in conflict_files), (
             conflict_files
