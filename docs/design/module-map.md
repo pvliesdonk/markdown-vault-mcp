@@ -174,7 +174,7 @@ src/markdown_vault_mcp/
   _server_apps.py      -- template-owned MCP Apps scaffold; its sentinels keep the template's text and call into _vault_apps / _vault_app_tools (#905)
   _vault_apps.py       -- domain helpers backing _server_apps sentinels: the app-shell AppConfig (Claude sandbox domain + CDN CSP) + GraphView→SPA wire serializer (#905)
   _vault_app_tools.py  -- the vault's MCP Apps tools (browse_vault, show_context, the SPA's app-only tools), registered from DOMAIN-APP-TOOLS
-  _server_wiring.py    -- wire_domain(): the vault's make_server wiring (middleware, prompts, transfer, jobs, visibility), called from server.py's DOMAIN-WIRING
+  _server_wiring.py    -- wire_domain(): the vault's make_server wiring (middleware, prompts, transfer, jobs, note events, visibility), called from server.py's DOMAIN-WIRING
   _server_deps.py      -- server_lifespan + LifespanState: Service lifecycle and vault DI for request handlers
   tools.py             -- register_tools: the template's seeded registrar, delegating to the per-facet groups (#578)
   _tools/
@@ -199,6 +199,7 @@ src/markdown_vault_mcp/
   _transfer_links.py   -- register_transfer_routes / build_transfer_links / TransferLinks / add_transfer_workflow: the /transfer route mount, the create_*_link tools and the transfer workflow snippet (#2318)
   _transfer_sink.py    -- VaultTransferSink: domain sink + validator hooks for the transfer routes in _transfer_routes / _transfer_links (#979)
   _file_watcher.py     -- watchdog external-change watcher with debounce; used when git pull is off and no webhook can deliver on this transport (#558, #1263)
+  _events.py           -- NoteSaved / register_note_events / tool interceptor: the vault.note.saved MCP event (SEP-3415, fastmcp-events) on Streamable HTTP, with the strict directory filter (#2589)
   _webhooks.py         -- GitHub + GitLab push-webhook routes and their mounting: per-host verify → force_pull + reindex (#530, #1178)
   _health.py           -- register_health_routes / HealthCheck: unauthenticated /health liveness and /health/ready readiness (KV write probe + domain checks, HEALTH_DETAIL) (#2334)
   _http_path.py        -- normalise_http_path: HTTP mount-path normalisation for serve and the health prefix (#2334)

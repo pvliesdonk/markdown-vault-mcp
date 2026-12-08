@@ -18,7 +18,8 @@ import shutil
 import sqlite3
 import stat
 from collections import defaultdict
-from dataclasses import replace
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -182,6 +183,20 @@ def _hash_regular_file(
         modified_at=file_stat.st_mtime,
         etag=etag,
     )
+
+
+@dataclass
+class _NoteSaveCapture:
+    """Pinned vault root and primary target relative to it."""
+
+    root: Path | None = None
+    relative: str | None = None
+
+
+# Request-local capture crosses asyncio.to_thread through its copied context.
+_note_save_path: ContextVar[_NoteSaveCapture | None] = ContextVar(
+    "note_save_path", default=None
+)
 
 
 class DocumentManager:
@@ -448,6 +463,17 @@ class DocumentManager:
                 not end with ``.md``.
         """
         return validate_path(path, self._source_dir)
+
+    def _validate_write_path(self, path: str) -> Path:
+        """Validate a primary write and capture its resolved identity when requested."""
+        captured = _note_save_path.get()
+        if captured is None or captured.root is not None:
+            return self._validate_path(path)
+        root = self._source_dir.resolve()
+        absolute = validate_path(path, root)
+        captured.root = root
+        captured.relative = absolute.relative_to(root).as_posix()
+        return absolute
 
     def _validate_attachment_path(self, path: str) -> Path:
         """Resolve and validate a non-.md attachment path.
@@ -1102,7 +1128,7 @@ class DocumentManager:
         """
         self._check_writable()
         with self._file_write_lock:
-            abs_path = self._validate_path(path)
+            abs_path = self._validate_write_path(path)
             self._refuse_submodule(abs_path, "path", path)
             if not allow_overwrite:
                 self._check_no_clobber(abs_path, path, if_match)
@@ -1265,7 +1291,7 @@ class DocumentManager:
             raise InvalidRequestError("content must not be empty")
 
         with self._file_write_lock:
-            abs_path = self._validate_path(path)
+            abs_path = self._validate_write_path(path)
             self._refuse_submodule(abs_path, "path", path)
             existed = is_regular_file(abs_path)
             if not existed and not create_if_missing:
@@ -1408,7 +1434,7 @@ class DocumentManager:
                 )
 
         with self._file_write_lock:
-            abs_path = self._validate_path(path)
+            abs_path = self._validate_write_path(path)
             self._refuse_submodule(abs_path, "path", path)
             if not is_regular_file(abs_path):
                 raise DocumentNotFoundError.note(path)
