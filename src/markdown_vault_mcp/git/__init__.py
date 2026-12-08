@@ -6,11 +6,12 @@ consumer:
 
 * ``git-push-and-remotes.md`` (refusal messages and their locale status,
   ``--porcelain``, askpass, URL forms, ``safe.directory``, ``symbolic-ref``)
-  is read by ``health``, ``push_scheduler``, ``_run`` and ``bootstrap``;
+  is read by ``health``, ``push_scheduler``, ``_run``, ``bootstrap`` and
+  the startup operations of ``_cli_engine``;
 * ``git-staging-and-commits.md`` (pathspec magic, ``add``/``check-ignore``,
   ``commit --only`` and identity, ancestry, rebase state) is read by
-  ``strategy``, ``_cli_engine`` (the unfinished-operation check) and the
-  pathspec part of ``_run``;
+  ``strategy``, ``_cli_engine`` (the unfinished-operation check, the
+  clone) and the pathspec part of ``_run``;
 * ``git-recording-plumbing.md`` (``hash-object --path``, a private index,
   ``update-index --index-info``, ``git commit`` against it, hooks) is read
   by the recording operations of ``_cli_engine``;
@@ -20,7 +21,13 @@ consumer:
   ``_cli_engine`` that integrate a diverged pull;
 * ``git-history-queries.md`` (``log -z`` framing, ``--follow`` and renames,
   ``--since``/``--until``, ``ls-tree -l``, LFS pointers) is read by ``query``
-  and ``_cli_engine``.
+  and ``_cli_engine``;
+* ``git-submodules.md`` (gitlinks, gitfiles, what ``status`` reports of a
+  submodule) is read by ``submodules`` and the nesting operations of
+  ``_cli_engine``.
+
+No module but ``_cli_engine`` and ``_run`` runs git (#1310);
+``tests/test_git_only_in_the_engine.py`` holds the line.
 
 Consult the relevant page before matching a new stderr string or adding a git
 invocation; a behaviour the reference does not settle is research first, not
@@ -35,8 +42,8 @@ resolving.
 ``markdown_vault_mcp.git.subprocess.run`` (and ``from markdown_vault_mcp.git import
 subprocess``). Because ``markdown_vault_mcp.git.subprocess`` is the stdlib
 ``subprocess`` module object (a ``sys.modules`` singleton), patching ``.run`` on it
-applies globally, so calls from any submodule that does ``import subprocess`` are
-still intercepted. Keeping the attribute here preserves those patch targets.
+applies globally, so the calls ``_cli_engine`` and ``_run`` make are still
+intercepted. Keeping the attribute here preserves those patch targets.
 
 Symbols that a submodule looks up via its own module globals (e.g.
 ``_stage_and_commit`` in ``strategy``; ``_push`` in ``push_scheduler`` since

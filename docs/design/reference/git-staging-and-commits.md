@@ -115,7 +115,7 @@ repositories under `/tmp/gitref/`.
   framing is on [Git history and revision queries](/git-history-queries.md).
 - Depended on by: `strategy.py`, `_cli_engine.py` (the unfinished-operation
   check), `_run.py` (pathspecs),
-  `bootstrap.py` (fetch and clone); `docs/design/design.md` § "Write + Git
+  `bootstrap.py` (what a clone must give it); `docs/design/design.md` § "Write + Git
   Integration", § "`vault.py`: Thin Façade" (paragraphs "Every pathspec the
   git layer passes is literal", "Per-operation staging guarantee", "Scoping
   the commit itself", "Write identity").
@@ -159,7 +159,7 @@ depends on them any more.
 - Git drops `\n`, `<`, `>` from an ident and trims leading/trailing crud (control chars, `,` `:` `;` `"` `\` `'`); an interior `\r` survives; a doubled `<` yields no commit. [source: src-ident] (`crud`, `strbuf_addstr_without_crud`) [observed: git 2.43.0, `'Bad\nGuy'` → `BadGuy`, `'Car\rriage'` kept CR] [pins: tests/test_git.py::TestStageAndCommitAuthorSplit::test_newline_in_author_name_is_stripped, tests/test_git.py::TestStageAndCommitAuthorSplit::test_angle_brackets_in_author_name_are_stripped]
 - `git config user.email` exits 0 with the value, or 1 printing nothing when unset at every scope; committing with no identity anywhere dies `Author identity unknown`, 128. [source: git-config] (exit status, ret=1) [observed: git 2.43.0, `GIT_CONFIG_GLOBAL=/dev/null`] [pins: tests/test_git_constructor.py::test_default_committer_without_checkout_identity_needs_no_warning]
 
-### Ancestry, fetch, merge, rebase, pull (`strategy.py`, `bootstrap.py`)
+### Ancestry, fetch, merge, rebase, pull (`strategy.py`, `bootstrap.py`, `_cli_engine.py`)
 
 - `merge-base --is-ancestor A B` exits 0 if A is an ancestor of B (A == B included), 1 if not, another code (128 for an unknown object) on error. [source: git-merge-base] [observed: git 2.43.0] [pins: tests/test_git_force_methods.py::TestPullDivergenceClassification::test_a_clone_that_is_only_ahead_pulls_nothing, tests/test_git_revision.py::TestRefusesRatherThanGuess::test_revision_that_is_not_an_ancestor]
 - `merge --ff-only <ref>` on divergence dies `fatal: Not possible to fast-forward, aborting.`, 128; `git pull` with no `pull.rebase`/`pull.ff`/flag dies `fatal: Need to specify how to reconcile divergent branches.` after the `You have divergent branches` hint. [source: git-pull] (`--ff-only`, `--rebase`) [observed: git 2.43.0] [pins: tests/test_git_force_methods.py::TestPullDivergenceClassification::test_an_available_fast_forward_can_still_fail_on_a_dirty_tree]
@@ -193,7 +193,7 @@ By function; the design anchor is `docs/design/design.md` § "Write + Git Integr
 - **`_sanitize_git_identity` (`strategy.py`)** — strips `\r \n < >`, a superset of what git drops (git keeps interior `\r`); a name or email sanitised to empty is unhandled and would make `--author` fall into pattern search and die. ("Write identity (#1160)".)
 - **Startup identity probe removed (#1236)** — the former `_check_identity` read only `git config user.email`. The strategy already supplies its configured/default committer to writes and rebases, so missing checkout identity no longer produces a warning. The per-request unusable-claim warning remains owned by `_identity.py`.
 - **`_git_env` (`strategy.py`) / `git_env` (`_run.py`)** — every git subprocess of the pull pipeline (since #2742 `commit-tree`, where it was `rebase`) receives the configured commit identity as `GIT_AUTHOR_*`/`GIT_COMMITTER_*`, so a served clone with no `user.*` config records its merge revision as the same principal a per-write commit uses (`-c user.*`); before #1362 only the askpass variables travelled and the rebase of that time inherited whatever the process had, which in the container was nothing. `_commit` (`_cli_engine.py`) runs without the env and decides its committer by `-c` alone. (#1362.)
-- **`_recording_base` (`_cli_engine.py`)**, **`_clone_into` (`bootstrap.py`)** — `rebase-merge`/`rebase-apply` resolved with `rev-parse --git-path`, not `REBASE_HEAD` (#466); full-depth clone; both match git's defaults.
+- **`_recording_base` (`_cli_engine.py`)**, **`GitCliEngine.clone` (`_cli_engine.py`), which `_clone_into` (`bootstrap.py`) calls** — `rebase-merge`/`rebase-apply` resolved with `rev-parse --git-path`, not `REBASE_HEAD` (#466); full-depth clone; both match git's defaults.
 
 ## Not covered
 

@@ -135,7 +135,11 @@ cloned both with and without `--recurse-submodules`, on git 2.55.0.
   Windows path forms; isomorphic-git (obsidian-git mobile lists "No
   submodules support", see [obsidian-git](obsidian-git.md)).
 - Depended on by: `src/markdown_vault_mcp/git/submodules.py` (the gitlinks
-  a write is refused under, #1564). `src/markdown_vault_mcp/git/bootstrap.py`
+  a write is refused under, #1564) and the operations of
+  `src/markdown_vault_mcp/git/_cli_engine.py` it asks through
+  (`nested_histories`, `nesting_record`, `is_history_root`, and the
+  `--ignore-submodules=all` status of `has_unrecorded_changes`).
+  `src/markdown_vault_mcp/git/bootstrap.py`
   (clone, root discovery), `git/strategy.py` (staging, pull) and
   `git/query.py` (history, revision reads) will depend on it once the
   submodule epic ([#1561](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1561))

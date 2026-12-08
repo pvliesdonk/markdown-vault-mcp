@@ -336,7 +336,7 @@ def test_nested_repositories_and_lagging_submodules_are_not_dirt(
 )
 def test_status_parser(tmp_path: Path, status: bytes, dirty: bool) -> None:
     """Only untracked directories holding a repository are discounted."""
-    from markdown_vault_mcp.git.strategy import _has_uncommitted_changes
+    from markdown_vault_mcp.git._cli_engine import _has_uncommitted_changes
 
     (tmp_path / "nested" / ".git").mkdir(parents=True)
     (tmp_path / "plain").mkdir()

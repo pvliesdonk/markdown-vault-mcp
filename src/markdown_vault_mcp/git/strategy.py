@@ -19,7 +19,6 @@ import contextlib
 import datetime
 import json
 import logging
-import os
 import re
 import subprocess
 import threading
@@ -62,7 +61,6 @@ from markdown_vault_mcp.git._run import (
     cleanup_git_env,
     git_env,
     redact,
-    run_git,
 )
 from markdown_vault_mcp.git.bootstrap import RepoBootstrap
 from markdown_vault_mcp.git.health import (
@@ -471,33 +469,15 @@ class GitWriteStrategy:
         if retry_at is not None and time.monotonic() < retry_at:
             return
         try:
-            result = subprocess.run(
-                [
-                    "git",
-                    "--no-optional-locks",
-                    "-C",
-                    str(git_root),
-                    "status",
-                    "--porcelain=v1",
-                    "-z",
-                    "--untracked-files=normal",
-                    # The server never writes into a submodule, and a pull
-                    # does not update one: a lagging or dirty submodule is
-                    # not leftover work of this server (#1564).
-                    "--ignore-submodules=all",
-                ],
-                capture_output=True,
-                check=True,
-                timeout=_WORKTREE_STATUS_TIMEOUT_S,
+            dirty = self._recording(git_root).has_unrecorded_changes(
+                _WORKTREE_STATUS_TIMEOUT_S
             )
-        except (OSError, subprocess.SubprocessError) as exc:
+        except (OSError, subprocess.SubprocessError, EngineError) as exc:
             self._record_worktree_check_failure(exc)
             return
         self._worktree_retry_at = None
         self._worktree_checked = True
-        self._health.worktree_observed(
-            dirty=_has_uncommitted_changes(result.stdout, git_root)
-        )
+        self._health.worktree_observed(dirty=dirty)
 
     def _record_worktree_check_failure(self, exc: BaseException) -> None:
         """Back off after a failed inspection, warning once per failing run.
@@ -827,25 +807,23 @@ class GitWriteStrategy:
 
         Returns:
             The branch name.
-        """
-        return self._git(git_root, "rev-parse", "--abbrev-ref", "HEAD").strip()
-
-    def _git(
-        self,
-        git_root: Path,
-        *args: str,
-        env: dict[str, str] | None = None,
-    ) -> str:
-        """Run ``git -C <git_root> <args>`` and return stdout.
-
-        Thin wrapper for what still runs git outside the exchange engine:
-        :meth:`branch_name`.  A pull runs none between receiving and
-        advancing; the working-tree check after it still does.
 
         Raises:
-            subprocess.CalledProcessError: If git exits non-zero.
+            subprocess.CalledProcessError: When the engine cannot read it,
+                which is what this method's callers are written against.
         """
-        return run_git(git_root, *args, env=env)
+        try:
+            return self._exchange(git_root).line_name()
+        except EngineCommandError as exc:
+            raise _as_process_error(exc) from None
+
+    def _recording(self, git_root: Path) -> RecordingPort:
+        """Return the engine this vault records its changes through.
+
+        Args:
+            git_root: Working-tree root.
+        """
+        return GitCliEngine(git_root)
 
     def _exchange(
         self, git_root: Path, env: dict[str, str] | None = None
@@ -2176,36 +2154,6 @@ def _sanitize_git_identity(value: str) -> str:
     interpolating them into the ``--author`` string.
     """
     return _GIT_IDENTITY_UNSAFE.sub("", value)
-
-
-def _has_uncommitted_changes(status: bytes, git_root: Path) -> bool:
-    """Answer whether ``git status --porcelain=v1 -z`` output reports work.
-
-    An untracked directory that is itself a plain nested repository is not
-    uncommitted work: the server refuses writes into one (#1949), so the
-    superproject keeps listing it however its owner commits.
-
-    Args:
-        status: The raw NUL-separated status records.
-        git_root: The working-tree root the paths are relative to.
-
-    Returns:
-        ``True`` when any record names a change outside nested repositories.
-    """
-    if not status:
-        return False
-    records = iter(status.split(b"\0"))
-    for record in records:
-        if len(record) < 4:
-            continue
-        code, path = record[:2], os.fsdecode(record[3:])
-        if code[:1] in (b"R", b"C"):
-            # The rename or copy source follows as its own record.
-            next(records, None)
-        untracked_dir = code == b"??" and path.endswith("/")
-        if not (untracked_dir and os.path.lexists(git_root / path / ".git")):
-            return True
-    return False
 
 
 def _stage_and_commit(  # noqa: PLR0913, RUF100 -- flat keywords its callers pass

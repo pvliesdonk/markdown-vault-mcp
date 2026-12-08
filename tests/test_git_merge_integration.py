@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 import pytest
 
+from markdown_vault_mcp.git import _cli_engine
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git.strategy import GitWriteStrategy
 from markdown_vault_mcp.git.types import (
@@ -254,6 +256,48 @@ def test_a_detached_head_is_refused(
     # The pull got as far as the other copy's revision: it was not for want
     # of a line to pull from that nothing moved.
     assert _run_git(local, "rev-parse", "origin/main").strip() == remote
+    assert _git_head(local) == ours[-1]
+    assert _snapshot(local) == before
+    health = strategy.sync_health()
+    assert (
+        health is not None and health.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
+    )
+
+
+@pytest.mark.parametrize("entry", ["force_pull", "sync_once"])
+def test_a_git_directory_that_cannot_be_inspected_refuses_the_pull(
+    local: Path,
+    other: Path,
+    strategy: GitWriteStrategy,
+    caplog: pytest.LogCaptureFixture,
+    entry: str,
+) -> None:
+    """Cannot tell whether an operation is unfinished is a refusal, not a fault."""
+    ours, _remote = _diverge(local, other)
+    before = _snapshot(local)
+
+    def refused(_path: Path) -> bool:
+        raise PermissionError("refused")
+
+    with (
+        pytest.MonkeyPatch.context() as patched,
+        caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git.strategy"),
+    ):
+        patched.setattr(_cli_engine, "path_exists", refused)
+        if entry == "sync_once":
+            assert strategy.sync_once(local) is False
+        else:
+            result = strategy.force_pull()
+            assert (result.applied, result.reason) == (
+                False,
+                PULL_REASON_CONFLICT_RESOLUTION_FAILED,
+            )
+            assert result.detail is not None
+            assert "not integrated: cannot tell" in result.detail
+            assert result.from_sha == result.to_sha == ours[-1]
+
+    failures = [r for r in caplog.records if r.msg.startswith("git_integration_failed")]
+    assert len(failures) == 1 and "cannot tell" in failures[0].getMessage()
     assert _git_head(local) == ours[-1]
     assert _snapshot(local) == before
     health = strategy.sync_health()

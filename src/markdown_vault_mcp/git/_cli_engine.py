@@ -1,10 +1,17 @@
 """The git command line as a version-control engine.
 
 :class:`GitCliEngine` implements :class:`~markdown_vault_mcp.git._engine.ReadingPort`,
-:class:`~markdown_vault_mcp.git._engine.RecordingPort` and
-:class:`~markdown_vault_mcp.git._engine.ExchangePort` by running ``git``.
+:class:`~markdown_vault_mcp.git._engine.RecordingPort`,
+:class:`~markdown_vault_mcp.git._engine.ExchangePort` and
+:class:`~markdown_vault_mcp.git._engine.NestingPort` by running ``git``.
 It owns the argv and the output framing of every command it runs, so the
-policy above it never builds a git argument or parses git's output.
+policy above it never builds a git argument or parses git's output.  With
+the runner, :mod:`markdown_vault_mcp.git._run`, it is the only module of the
+server that runs ``git`` (#1310).
+
+Three operations belong to no port, because only the git engine's own
+startup asks them: :meth:`GitCliEngine.clone`,
+:meth:`GitCliEngine.origin_address` and :meth:`GitCliEngine.runtime_version`.
 
 Subprocess calls are module-qualified (``subprocess.run``) so the test suite's
 global monkeypatch still intercepts them.
@@ -52,7 +59,12 @@ from markdown_vault_mcp.git._run import (
     run_git_capturing,
 )
 from markdown_vault_mcp.git.health import log_git_stderr
-from markdown_vault_mcp.utils.fs import path_exists
+from markdown_vault_mcp.utils.fs import (
+    file_bytes,
+    is_directory,
+    is_regular_file,
+    path_exists,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
@@ -147,6 +159,15 @@ _INTEGRATION_NEEDS = "integrating a diverged history needs git 2.38 or later"
 # The most paths one ``git ls-tree`` is asked about, which keeps a folder
 # move of any size inside the operating system's argument limit.
 _PATHS_PER_COMMAND = 500
+
+# The mode of an index entry that records another repository's commit.
+_GITLINK_MODE = b"160000"
+
+# Git's ``read_gitfile_gently`` limit: a larger ``.git`` file is no gitfile.
+_MAX_GITFILE_BYTES = 1 << 20
+
+# ``git --version`` is a diagnostic, so it gets no longer than this.
+_VERSION_TIMEOUT_S = 5
 
 
 def _first_parent_records_args(cur_rel: str, revs: str | None) -> list[str]:
@@ -577,6 +598,17 @@ def _commit(
     )
 
 
+def _failed_as_said(exc: subprocess.CalledProcessError) -> EngineCommandError:
+    """Return *exc* as the engine's own failure, described in *exc*'s words.
+
+    The nesting guard's warnings quote the failure itself, and what they
+    quoted before the engine ran these commands was this text (#2503).
+    """
+    failure = _failed(exc)
+    failure.args = (str(exc),)
+    return failure
+
+
 class _Entry(NamedTuple):
     """One path of a receipt, and what the revision is to hold there.
 
@@ -879,8 +911,8 @@ def _recording_base(
         exist yet, under the git directory and named for this call alone.
 
     Raises:
-        EngineRefusal: If a rebase or a merge is in progress, or ``HEAD`` is
-            detached.
+        EngineRefusal: If a rebase or a merge is in progress, ``HEAD`` is
+            detached, or the git directory cannot be inspected to tell.
         subprocess.CalledProcessError: If git cannot describe the repository.
     """
     names = (*_UNFINISHED, "index", f"record-index-{uuid.uuid4().hex}")
@@ -891,7 +923,15 @@ def _recording_base(
     # elsewhere; joining covers both.
     *unfinished, live, private = (Path(root, line) for line in listed.splitlines())
     for marker, what in zip(unfinished, _UNFINISHED.values(), strict=True):
-        if path_exists(marker):
+        try:
+            present = path_exists(marker)
+        except OSError as exc:
+            # Cannot tell is never "no unfinished operation" (#1625).
+            raise EngineRefusal(
+                f"not {undone}: cannot tell whether {what} is in progress "
+                f"in {root}: {exc}"
+            ) from exc
+        if present:
             raise EngineRefusal(f"not {undone}: {what} is in progress in {root}")
     if _git_status(root, "symbolic-ref", "-q", "HEAD").returncode != 0:
         raise EngineRefusal(f"not {undone}: HEAD is detached in {root}")
@@ -1081,6 +1121,36 @@ def _failed(exc: subprocess.CalledProcessError) -> EngineCommandError:
     return EngineCommandError(exc.cmd, exc.returncode, stderr)
 
 
+def _has_uncommitted_changes(status: bytes, git_root: Path) -> bool:
+    """Answer whether ``git status --porcelain=v1 -z`` output reports work.
+
+    An untracked directory that is itself a plain nested repository is not
+    uncommitted work: the server refuses writes into one (#1949), so the
+    superproject keeps listing it however its owner commits.
+
+    Args:
+        status: The raw NUL-separated status records.
+        git_root: The working-tree root the paths are relative to.
+
+    Returns:
+        ``True`` when any record names a change outside nested repositories.
+    """
+    if not status:
+        return False
+    records = iter(status.split(b"\0"))
+    for record in records:
+        if len(record) < 4:
+            continue
+        code, path = record[:2], os.fsdecode(record[3:])
+        if code[:1] in (b"R", b"C"):
+            # The rename or copy source follows as its own record.
+            next(records, None)
+        untracked_dir = code == b"??" and path.endswith("/")
+        if not (untracked_dir and os.path.lexists(git_root / path / ".git")):
+            return True
+    return False
+
+
 class GitCliEngine:
     """Reads, records and exchanges one git repository's history through the git CLI.
 
@@ -1106,6 +1176,70 @@ class GitCliEngine:
     def root(self) -> Path:
         """The repository's top-level directory."""
         return self._root
+
+    @staticmethod
+    def runtime_version() -> str:
+        """Return what ``git --version`` prints, vendor suffix included.
+
+        It needs no repository.
+
+        Raises:
+            EngineError: If git fails or does not answer in time.
+            OSError: If git cannot be run at all.
+        """
+        try:
+            result = subprocess.run(
+                ["git", "--version"],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=_VERSION_TIMEOUT_S,
+            )
+        except subprocess.SubprocessError as exc:
+            raise EngineError(str(exc)) from exc
+        return result.stdout.strip()
+
+    @staticmethod
+    def clone(source: str, path: Path, env: dict[str, str] | None = None) -> None:
+        """Run ``git clone <source> <path>``, which creates the repository.
+
+        Args:
+            source: The address to clone from.
+            path: The directory to clone into: absent, or empty.
+            env: Environment for the command, typically from
+                :func:`~markdown_vault_mcp.git._run.git_env`.
+
+        Raises:
+            EngineCommandError: If the clone fails, with git's stderr.
+            FileNotFoundError: If git is not installed.
+        """
+        try:
+            subprocess.run(
+                ["git", "clone", source, str(path)],
+                capture_output=True,
+                text=True,
+                check=True,
+                env=env,
+            )
+        except subprocess.CalledProcessError as exc:
+            raise _failed(exc) from exc
+
+    def origin_address(self) -> str | None:
+        """Return what ``git remote get-url origin`` prints, or ``None``.
+
+        ``None`` when git exits non-zero, as it does with no ``origin``.
+
+        Raises:
+            FileNotFoundError: If git is not installed.
+        """
+        result = subprocess.run(
+            ["git", "-C", str(self._root), "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode != 0:
+            return None
+        return result.stdout.strip()
 
     def _git(self, *args: str) -> subprocess.CompletedProcess[str]:
         """Run ``git`` in the repository, capturing text output."""
@@ -1824,6 +1958,39 @@ class GitCliEngine:
         except OSError as exc:
             raise EngineRefusal(f"not recorded: {exc}") from exc
 
+    def has_unrecorded_changes(self, timeout: float) -> bool:
+        """Read ``git status`` for work outside nested repositories.
+
+        ``--no-optional-locks`` keeps the check from refreshing the index
+        under another process.  Submodules are ignored: the server never
+        writes into one, and a pull does not update one, so a lagging or
+        dirty submodule is not leftover work of this server (#1564).
+
+        Raises:
+            subprocess.SubprocessError: If git fails or runs past *timeout*.
+                It is let out as it is, not as an :class:`EngineError`: the
+                policy's log line names the failure's type, and names the
+                one it always did.
+            OSError: If git cannot be run at all.
+        """
+        result = subprocess.run(
+            [
+                "git",
+                "--no-optional-locks",
+                "-C",
+                str(self._root),
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=normal",
+                "--ignore-submodules=all",
+            ],
+            capture_output=True,
+            check=True,
+            timeout=timeout,
+        )
+        return _has_uncommitted_changes(result.stdout, self._root)
+
     def _checked(self, *args: str) -> str:
         """Run ``git`` in the repository and return its output.
 
@@ -1843,6 +2010,17 @@ class GitCliEngine:
                 HEAD is unborn.
         """
         return self._checked("rev-parse", "HEAD").strip()
+
+    def line_name(self) -> str:
+        """Return what ``rev-parse --abbrev-ref HEAD`` prints.
+
+        The checked-out branch, or ``HEAD`` while it is detached.
+
+        Raises:
+            EngineCommandError: If ``git rev-parse`` fails, as it does while
+                HEAD is unborn.
+        """
+        return self._checked("rev-parse", "--abbrev-ref", "HEAD").strip()
 
     def receive(self) -> None:
         """Run ``git fetch origin``.
@@ -2012,3 +2190,83 @@ class GitCliEngine:
             EngineCommandError: If the push fails, with git's stderr.
         """
         self._checked("push", "origin")
+
+    def nested_histories(self) -> list[str]:
+        """Return the gitlinks ``git ls-files --stage -z`` lists.
+
+        A gitlink (mode ``160000``) is a registered submodule, initialised
+        or not.  Names are decoded with ``surrogateescape``, so one that is
+        not UTF-8 still names its path.
+
+        Raises:
+            EngineCommandError: If ``git ls-files`` fails.
+            FileNotFoundError: If git is not installed.
+        """
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(self._root), "ls-files", "--stage", "-z"],
+                capture_output=True,
+                check=True,
+            )
+        except subprocess.CalledProcessError as exc:
+            raise _failed_as_said(exc) from exc
+        names = []
+        for entry in result.stdout.split(b"\0"):
+            meta, _, name = entry.partition(b"\t")
+            if meta.startswith(_GITLINK_MODE):
+                names.append(name.decode("utf-8", "surrogateescape"))
+        return names
+
+    def nesting_record(self) -> Path:
+        """Return the repository's index file.
+
+        Asked of git (``rev-parse --absolute-git-dir``), because ``.git`` is
+        a file pointing elsewhere in a linked worktree and in a vault that
+        is itself a submodule.
+
+        Raises:
+            EngineCommandError: If ``git rev-parse`` fails.
+            FileNotFoundError: If git is not installed.
+        """
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(self._root), "rev-parse", "--absolute-git-dir"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        except subprocess.CalledProcessError as exc:
+            raise _failed_as_said(exc) from exc
+        return Path(result.stdout.strip()) / "index"
+
+    def is_history_root(self, directory: Path) -> bool:
+        """Resolve *directory*'s ``.git`` as git does, by its structure.
+
+        A ``.git`` directory or gitfile is confirmed with ``rev-parse
+        --resolve-git-dir``.  A regular gitfile up to git's 1 MiB limit is
+        first read strictly as bytes, with bounded allocation if it grows;
+        a larger one is inert even when unreadable.
+
+        Raises:
+            OSError: If the inspection is refused or git cannot be run.
+        """
+        if not is_directory(directory):
+            return False
+        marker = directory / ".git"
+        if not is_directory(marker):
+            if not is_regular_file(marker):
+                return False
+            if file_bytes(marker) > _MAX_GITFILE_BYTES:
+                return False
+            with marker.open("rb") as stream:
+                if len(stream.read(_MAX_GITFILE_BYTES + 1)) > _MAX_GITFILE_BYTES:
+                    return False
+        return (
+            subprocess.run(
+                ["git", "rev-parse", "--resolve-git-dir", str(marker)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            ).returncode
+            == 0
+        )

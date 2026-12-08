@@ -46,6 +46,13 @@ what the revision that joins them says.  An engine integrates two revisions
 away from the served files, names the conflicts it met, and records the
 result as one revision that keeps both lines.
 
+A vault may hold nested histories, and :class:`NestingPort` is how a policy
+asks about them.  The write policy decides what a path inside a nested
+history, or a folder holding one, means for a write: today it refuses.  An
+engine says which paths its history records as nested histories, names a
+file to watch for that record changing, and says whether a directory is the
+root of a history of its own.
+
 The module imports nothing at runtime beyond ``typing``, like
 :mod:`markdown_vault_mcp.git.interfaces`.
 """
@@ -69,6 +76,7 @@ __all__ = [
     "EngineRefusal",
     "ExchangePort",
     "Integration",
+    "NestingPort",
     "PendingChange",
     "ReadingPort",
     "RecordingPort",
@@ -713,6 +721,25 @@ class RecordingPort(Protocol):
         """
         ...
 
+    def has_unrecorded_changes(self, timeout: float) -> bool:
+        """Return whether the vault holds changes that are not recorded.
+
+        A nested history is not the vault's to record: neither what changed
+        inside one nor one the vault's history does not record counts.
+
+        Args:
+            timeout: How many seconds the engine may take to answer.
+
+        Raises:
+            EngineError: When the engine cannot tell, or not in time.
+            OSError: When the engine cannot be run at all.
+
+        The policy reads a failure as "not known" and decides nothing by
+        it.  It catches these two and the git command line's own process
+        errors, which that engine lets out unconverted.
+        """
+        ...
+
 
 class ExchangePort(Protocol):
     """What exchanging history with the other copy of a vault needs.
@@ -729,6 +756,17 @@ class ExchangePort(Protocol):
 
     def current_revision(self) -> str:
         """Return the identifier of the revision the vault is at.
+
+        Raises:
+            EngineError: When the engine fails, or nothing is recorded yet.
+        """
+        ...
+
+    def line_name(self) -> str:
+        """Return the name of the line of history the vault is on.
+
+        The engine's own name for it, which the policy reports and reads
+        nothing in.
 
         Raises:
             EngineError: When the engine fails, or nothing is recorded yet.
@@ -871,5 +909,57 @@ class ExchangePort(Protocol):
         Raises:
             EngineError: When the other copy could not be reached, or did not
                 take them.
+        """
+        ...
+
+
+class NestingPort(Protocol):
+    """What deciding about the histories nested in a vault needs.
+
+    Each path belongs to exactly one history.  The engine answers for the
+    history at :attr:`root`; which paths a write may touch is the policy's.
+    """
+
+    @property
+    def root(self) -> Path:
+        """The directory the history's paths are relative to."""
+        ...
+
+    def nested_histories(self) -> Sequence[str]:
+        """Return the paths this history records as nested histories.
+
+        Each is history-relative, whether or not the nested history's
+        content is present in the vault.
+
+        Raises:
+            EngineError: When the engine cannot list them.
+            OSError: When the engine cannot be run at all.
+        """
+        ...
+
+    def nesting_record(self) -> Path:
+        """Return the file that changes whenever :meth:`nested_histories` may.
+
+        A caller watches it to ask again only when the answer can differ.
+        The file need not exist yet.
+
+        Raises:
+            EngineError: When the engine cannot name one.
+            OSError: When the engine cannot be run at all.
+        """
+        ...
+
+    def is_history_root(self, directory: Path) -> bool:
+        """Return whether *directory* is the root of a history of its own.
+
+        It asks about the directory alone, whatever this history records of
+        it: a nested history the vault's history does not record is one too.
+
+        Args:
+            directory: An absolute path.
+
+        Raises:
+            OSError: When the directory cannot be inspected, or the engine
+                cannot be run: a refused look is never read as "no".
         """
         ...

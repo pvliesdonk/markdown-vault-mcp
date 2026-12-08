@@ -118,7 +118,8 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
 - [Git push, credentials and remotes](git-push-and-remotes.md) — push refusals
   and their wording, `--porcelain`, askpass and `GIT_TERMINAL_PROMPT`, URL
   forms, `safe.directory`, `symbolic-ref` and `origin/HEAD`. Read before
-  `git/health.py`, `git/push_scheduler.py`, `git/_run.py` or `git/bootstrap.py`.
+  `git/health.py`, `git/push_scheduler.py`, `git/_run.py`, `git/bootstrap.py`
+  or the startup operations of `git/_cli_engine.py`.
 - [Git plumbing for recording handed bytes](git-recording-plumbing.md) —
   `hash-object --path` and clean filters (Git LFS included), a private index
   and what seeding it saves, `update-index --index-info`, `git commit`
@@ -175,9 +176,10 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   `add`/`ls-files`/`log`/`show` answer for a path inside one (`add` refuses
   it), how `clone`, `submodule update`, `fetch`, `merge --ff-only` and `pull`
   populate or leave a submodule, the detached HEAD `update` leaves, and the
-  abort a dirty submodule causes. Read before touching `git/bootstrap.py`, the
-  pull path in `git/strategy.py` or `git/query.py` for the submodule epics
-  (#1561, #1562).
+  abort a dirty submodule causes. Read before touching `git/submodules.py`,
+  the nesting operations of `git/_cli_engine.py`, or, for the submodule epics
+  (#1561, #1562), `git/bootstrap.py`, the pull path in `git/strategy.py` or
+  `git/query.py`.
 - [FastMCP 4 protocol and server behaviour](fastmcp-4.md) — SDK field names,
   protocol-era elicitation, resource path screening, per-server tasks, and
   OAuth route mounting used by the v8 template migration (#1271).
