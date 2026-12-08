@@ -483,6 +483,29 @@ def test_a_base_that_moved_is_logged(
     assert _git_head_parent(git_repo) == outside[0]
 
 
+def test_a_recording_whose_base_cannot_be_checked_still_stands(
+    git_repo: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A failing check after the commit is logged; the write is recorded."""
+    head = _git_head(git_repo)
+    plumb = engine_module._plumb
+
+    def failing_log(root: str, *args: str, **kwargs: object) -> str:
+        if args[:2] == ("log", "-1"):
+            raise subprocess.CalledProcessError(128, args, stderr=b"fatal: no")
+        return plumb(root, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(engine_module, "_plumb", failing_log)
+    note = git_repo / "note.md"
+    note.write_bytes(b"written\n")
+    with caplog.at_level(logging.ERROR):
+        _record(git_repo, PendingChange("put", note, content=b"written\n"))
+    assert _git_head_parent(git_repo) == head
+    assert _run_git(git_repo, "status", "--porcelain") == ""
+    unverified = [r for r in caplog.records if r.msg.startswith("git_record_un")]
+    assert [record.args for record in unverified] == [(head, "fatal: no")]
+
+
 def _git_head_parent(repo: Path) -> str:
     return _run_git(repo, "rev-parse", "HEAD^").strip()
 

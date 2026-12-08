@@ -2317,8 +2317,8 @@ def _record_write(
 ) -> None:
     """Record one write as a revision of its own, named after its path.
 
-    A write the engine has nothing to record for, and one that changes
-    nothing already recorded, record no revision.
+    No revision is recorded for a write the engine has nothing to record
+    for, or for one that changes nothing already recorded.
 
     Args:
         engine: The engine that records the revision.
@@ -2341,7 +2341,7 @@ def _record_write(
     except ValueError:
         rel_path = path
 
-    # Skip commit if staging produced no diff (e.g. writing identical content).
+    # Record nothing when the write changes nothing recorded (identical content).
     if not engine.differs([accepted]):
         logger.debug("git_nothing_staged path=%s operation=%s", rel_path, operation)
         return
@@ -2475,7 +2475,7 @@ def _record_batch(
         logger.debug("git_batch_nothing_staged tool=%s count=%s", tool_name, len(items))
         return
 
-    # Skip commit if staging produced no diff (e.g. rewriting identical bytes).
+    # Record nothing when the batch changes nothing recorded (identical bytes).
     if not engine.differs(accepted):
         logger.debug("git_batch_no_diff tool=%s", tool_name)
         return
