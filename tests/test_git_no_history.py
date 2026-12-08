@@ -1,0 +1,429 @@
+"""A vault whose folder is in no repository has the no-history engine (#2748)."""
+
+from __future__ import annotations
+
+import logging
+import subprocess
+import threading
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from markdown_vault_mcp.exceptions import ConfigurationError, InvalidRequestError
+from markdown_vault_mcp.git import GitWriteStrategy, query
+from markdown_vault_mcp.git import bootstrap as bootstrap_module
+from markdown_vault_mcp.git._cli_engine import GitCliEngine
+from markdown_vault_mcp.git._engine import (
+    Accepted,
+    Comparison,
+    EngineCommandError,
+    EngineRefusal,
+    Integration,
+    PendingChange,
+    Signatory,
+    Window,
+)
+from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
+from markdown_vault_mcp.git._no_history import NO_HISTORY, NoHistory
+from markdown_vault_mcp.git.bootstrap import RepoBootstrap
+from markdown_vault_mcp.git.types import PULL_REASON_PULL_DISABLED, RevisionQuery
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
+    from markdown_vault_mcp.git._engine import Engine
+
+_NOT_GIT_BACKED = (
+    "Reading a note at a revision requires a git-backed vault; this vault's "
+    "source directory is not inside a git repository."
+)
+_WHO = Signatory("Bot", "bot@example.invalid")
+
+
+@pytest.fixture(autouse=True)
+def no_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail any attempt to launch a process: nothing here may run git."""
+
+    def refuse(*args: object, **_kwargs: object) -> None:
+        raise AssertionError(f"a process was launched: {args}")
+
+    monkeypatch.setattr(subprocess, "run", refuse)
+
+
+@pytest.fixture
+def looked(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Find no repository anywhere, and list each path that was looked from."""
+    paths: list[Path] = []
+
+    def find(path: Path) -> None:
+        paths.append(path)
+
+    monkeypatch.setattr(bootstrap_module, "_find_git_root", find)
+    return paths
+
+
+@pytest.fixture
+def strategy(tmp_path: Path, looked: list[Path]) -> Iterator[GitWriteStrategy]:
+    """Return a syncing strategy with a token, over a folder in no repository."""
+    del looked
+    made = GitWriteStrategy(token="t0k", push_delay_s=0, repo_path=tmp_path)
+    yield made
+    made.close()
+
+
+class TestTheEngine:
+    """It records nothing, has no history, and says so."""
+
+    def test_it_says_it_keeps_no_history(self) -> None:
+        engine: Engine = NO_HISTORY
+        assert isinstance(engine, NoHistory)
+        assert engine.keeps_history() is False
+        assert GitCliEngine(Path("/vault")).keeps_history() is True
+
+    def test_reading_finds_no_revision(self) -> None:
+        engine, window = NO_HISTORY, Window(5)
+        assert engine.has_history() is False
+        assert engine.resolve_revision("abcd1234") is None
+        assert engine.revision_before("2026-01-01") is None
+        assert engine.latest_revision("a.md") is None
+        assert engine.entry_at("abcd1234", "a.md") is None
+        assert engine.is_ancestor("abcd1234") is False
+        assert engine.is_recorded("a.md") is False
+        assert engine.matches_revision("abcd1234", "a.md") is False
+        assert engine.has_parent("abcd1234") is False
+        assert engine.is_binary(Comparison("a.md", None, None)) is False
+        assert engine.empty_state() == ""
+        assert list(engine.changes_since("abcd1234", "a.md")) == []
+        listings: list[Any] = [
+            engine.revisions_changing("a.md", start="x", since="y", first_parent=True),
+            engine.revisions_under("a", window),
+            engine.revisions_following("a.md", window),
+            engine.revisions_touching("a.md", start="x", exclude=("y",), window=window),
+            engine.revisions_since("a.md", "abcd1234", 3),
+            engine.describe_revisions(["abcd1234"]),
+            engine.outline_revisions(["abcd1234"]),
+            engine.order_revisions(["abcd1234"]),
+            engine.parents("abcd1234"),
+            engine.changes_between(None, None),
+        ]
+        assert listings == [()] * len(listings)
+
+    def test_recording_takes_nothing_on(self) -> None:
+        engine = NO_HISTORY
+        change = PendingChange("put", Path("/vault/a.md"), content=b"a")
+        assert engine.accept(change) is None
+        assert engine.differs([]) is False
+        assert engine.has_unrecorded_changes(10.0) is False
+
+    def test_exchange_has_nothing_to_receive_or_publish(self) -> None:
+        engine = NO_HISTORY
+        assert engine.counterpart() is None
+        assert engine.received_revision("origin/main") is None
+        assert engine.has_unpublished("origin/main") is False
+        assert engine.descends("a", "b") is False
+        assert engine.revisions_beyond("a", "b") == 0
+        assert engine.receive_content() == ""
+        engine.receive()
+        engine.publish()
+
+    def test_nesting_knows_no_nested_history(self, tmp_path: Path) -> None:
+        (tmp_path / ".git").mkdir()
+        assert NO_HISTORY.nested_histories() == ()
+        assert NO_HISTORY.is_history_root(tmp_path) is False
+
+    @pytest.mark.parametrize(
+        ("ask", "what"),
+        [
+            (lambda e: e.root, "it has no history root"),
+            (lambda e: e.read_object("obj"), "it stores no content"),
+            (
+                lambda e: e.render(Comparison("a.md", "x", None)),
+                "it has no recorded state to compare",
+            ),
+            (
+                lambda e: e.render_first("x", "a.md", summary=True),
+                "it has no recorded state to compare",
+            ),
+            (
+                lambda e: e.record([Accepted(("h",))], "m", _WHO),
+                "it records no revision",
+            ),
+            (lambda e: e.current_revision(), "the vault is at no revision"),
+            (lambda e: e.line_name(), "the vault is on no line of history"),
+            (lambda e: e.integrate("a", "b"), "it has nothing to integrate"),
+            (
+                lambda e: e.record_integration(Integration(("h",)), "m", _WHO),
+                "it records no revision",
+            ),
+            (lambda e: e.advance("a"), "the vault moves to no revision"),
+            (lambda e: e.nesting_record(), "no file records nested histories"),
+        ],
+    )
+    def test_it_declines_what_needs_a_history_in_its_own_words(
+        self, ask: Callable[[NoHistory], object], what: str
+    ) -> None:
+        with pytest.raises(EngineRefusal) as raised:
+            ask(NO_HISTORY)
+        assert str(raised.value) == f"this vault keeps no history, so {what}"
+        assert (raised.value.cmd, raised.value.returncode) == ((), 1)
+        assert "git" not in str(raised.value)
+
+
+class TestTheBuilderDecides:
+    """A root gets the git command line; "none found" gets the no-history engine."""
+
+    def test_a_root_gets_the_git_engine_and_none_gets_no_history(
+        self, tmp_path: Path
+    ) -> None:
+        env = {"GIT_TERMINAL_PROMPT": "0"}
+        with_root = GIT_COMMAND_LINE.engine(tmp_path, env)
+        assert isinstance(with_root, GitCliEngine)
+        assert with_root.keeps_history()
+        assert GIT_COMMAND_LINE.engine(None) is NO_HISTORY
+        assert GIT_COMMAND_LINE.engine(None, env) is NO_HISTORY
+
+    def test_the_strategy_hands_it_what_was_found(
+        self, strategy: GitWriteStrategy, tmp_path: Path
+    ) -> None:
+        assert strategy._history(tmp_path) is NO_HISTORY
+        strategy._git_root = tmp_path
+        found = strategy._history(tmp_path)
+        assert isinstance(found, GitCliEngine)
+        assert found.root == tmp_path
+
+    def test_the_root_is_looked_for_once_from_the_first_written_file(
+        self, tmp_path: Path, looked: list[Path]
+    ) -> None:
+        strategy = GitWriteStrategy(token="t0k", push_delay_s=0)
+        first = tmp_path / "deep" / "a.md"
+        try:
+            strategy(first, "", "write")
+            strategy(tmp_path / "b.md", "", "write")
+            strategy.on_write_batch([(tmp_path / "c.md", "write", None, None)], "write")
+            assert strategy.sync_once(tmp_path) is False
+            strategy.validate_startup(tmp_path)
+            assert strategy.get_file_history(tmp_path, None, None, 5) == []
+        finally:
+            strategy.close()
+        assert looked == [first]
+        assert strategy._git_root is None
+
+    def test_a_store_given_its_folder_looks_from_it_at_once(
+        self, strategy: GitWriteStrategy, tmp_path: Path, looked: list[Path]
+    ) -> None:
+        strategy(tmp_path / "deep" / "a.md", "", "write")
+        assert looked == [tmp_path]
+
+    def test_managed_mode_still_requires_a_repository(
+        self, tmp_path: Path, looked: list[Path]
+    ) -> None:
+        (tmp_path / "x.md").write_text("x")
+        bootstrap = RepoBootstrap(
+            lock=threading.Lock(),
+            token=None,
+            username="u",
+            repo_url="https://example.invalid/vault.git",
+        )
+        with pytest.raises(ConfigurationError) as raised:
+            bootstrap.ensure_managed_repo(tmp_path)
+        assert str(raised.value) == (
+            "Managed mode requires SOURCE_DIR to be empty or a git repository: "
+            f"{tmp_path}"
+        )
+        assert looked == [tmp_path]
+
+
+class TestTheHistoryPolicy:
+    """What ``query`` answers a vault without history, as it always did."""
+
+    def test_a_history_listing_is_empty(self, tmp_path: Path) -> None:
+        for path, is_dir in (
+            (None, False),
+            (tmp_path / "a.md", False),
+            (tmp_path, True),
+        ):
+            assert (
+                query.get_file_history(
+                    None,
+                    tmp_path,
+                    path,
+                    "1 week ago",
+                    5,
+                    token="t",
+                    username="u",
+                    is_dir=is_dir,
+                )
+                == []
+            )
+
+    def test_a_diff_is_empty_and_its_base_is_not_checked(self, tmp_path: Path) -> None:
+        note = tmp_path / "a.md"
+        asks: dict[str, Any] = {"token": None, "username": "u"}
+        assert query.get_file_diff(None, note, "nope", False, **asks) == ""
+        assert query.get_file_diff(None, note, "nope", True, **asks) == []
+        assert query.get_file_diff(None, note, None, False, "2020-01-01", **asks) == ""
+        assert query.get_file_diff(None, note, None, True, "2020-01-01", **asks) == []
+        assert query.get_file_diff(None, note, None, False, **asks) == ""
+        assert query.require_diff_base(None, "nope", **asks) is None  # type: ignore[func-returns-value]
+
+    def test_a_revision_read_is_refused_before_the_revision_is_looked_at(
+        self, tmp_path: Path
+    ) -> None:
+        outside = tmp_path.parent / "elsewhere.md"
+        for path, ref in ((tmp_path / "a.md", "abcd1234"), (outside, "not a sha!")):
+            with pytest.raises(InvalidRequestError) as raised:
+                query.get_file_at_ref(
+                    None,
+                    RevisionQuery(tmp_path, path, ref, 100),
+                    token=None,
+                    username="u",
+                )
+            assert str(raised.value) == _NOT_GIT_BACKED
+        with pytest.raises(InvalidRequestError) as raised:
+            query.absent_at_ref(
+                None, tmp_path, "gone.md", "zz!", token="t", username="u"
+            )
+        assert str(raised.value) == _NOT_GIT_BACKED
+
+    def test_no_revision_holds_what_a_write_replaces(self, tmp_path: Path) -> None:
+        outside = tmp_path.parent / "elsewhere.md"
+        for path in (tmp_path / "a.md", outside):
+            assert (
+                query.committed_revision(None, path, token=None, username="u") is None
+            )
+
+
+class TestTheStorePolicy:
+    """What the strategy answers a vault without history, as it always did."""
+
+    def test_a_write_says_so_at_debug_and_records_nothing(
+        self,
+        strategy: GitWriteStrategy,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        note = tmp_path / "a.md"
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
+            strategy(note, "", "write", written_bytes=b"a")
+            strategy.on_write_batch([(note, "write", None, None)], "write")
+            strategy.flush()
+        assert [(r.name, r.levelname, r.getMessage()) for r in caplog.records] == [
+            (
+                "markdown_vault_mcp.git.strategy",
+                "DEBUG",
+                f"git_repo_not_found path={note}",
+            )
+        ] * 2
+        assert strategy._write_init_done is False
+        assert strategy._push_pending is False
+        assert strategy.sync_health() is None
+
+    def test_startup_and_sync_do_nothing_and_log_nothing(
+        self,
+        strategy: GitWriteStrategy,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
+            strategy.validate_startup(tmp_path)
+            assert strategy.sync_once(tmp_path) is False
+            assert strategy.sync_once(tmp_path, timer_driven=True) is False
+            strategy.start(repo_path=tmp_path, pull_interval_s=5)
+        assert caplog.records == []
+        assert strategy._pull_thread is None
+        assert strategy._worktree_wanted is False
+        assert strategy._worktree_checked is False
+        assert strategy._bootstrap._version_checked is False
+        assert strategy.sync_health() is None
+
+    def test_its_history_reads_answer_as_the_policy_does(
+        self, strategy: GitWriteStrategy, tmp_path: Path
+    ) -> None:
+        note = tmp_path / "a.md"
+        assert strategy.get_file_history(tmp_path, note, None, 5) == []
+        assert strategy.get_file_diff(tmp_path, note, "abcd1234", False) == ""
+        assert strategy.get_file_diff(tmp_path, note, "abcd1234", True) == []
+        strategy.require_diff_base(tmp_path, "abcd1234")
+        assert strategy.committed_revision(tmp_path, note) is None
+        with pytest.raises(InvalidRequestError) as read:
+            strategy.get_file_at_ref(RevisionQuery(tmp_path, note, "abcd1234", 100))
+        with pytest.raises(InvalidRequestError) as absent:
+            strategy.absent_at_ref(tmp_path, "gone.md", "abcd1234")
+        assert str(read.value) == str(absent.value) == _NOT_GIT_BACKED
+
+    def test_a_disabled_pull_answers_before_any_engine(
+        self, tmp_path: Path, looked: list[Path]
+    ) -> None:
+        del looked
+        made = GitWriteStrategy(enable_pull=False, repo_path=tmp_path)
+        try:
+            pulled = made.force_pull()
+        finally:
+            made.close()
+        assert (pulled.applied, pulled.reason) == (False, PULL_REASON_PULL_DISABLED)
+        assert (pulled.from_sha, pulled.to_sha, pulled.commits_pulled) == ("", "", 0)
+
+
+class _FailingBuilder:
+    """Hands out an engine whose exchange fails as git does outside a repository."""
+
+    def __init__(self) -> None:
+        self.roots: list[Path | None] = []
+
+    def engine(self, root: Path | None, env: dict[str, str] | None = None) -> Any:
+        del env
+        self.roots.append(root)
+        return self
+
+    def keeps_history(self) -> bool:
+        return True
+
+    def current_revision(self) -> str:
+        raise EngineCommandError(["rev-parse", "HEAD"], 128, "fatal: not a repository")
+
+    line_name = current_revision
+
+
+class TestWhatStillRunsInTheFolder:
+    """The forced sync and the head read ask the folder's engine, as before."""
+
+    def test_they_fail_as_the_command_does(
+        self, strategy: GitWriteStrategy, tmp_path: Path
+    ) -> None:
+        strategy.validate_startup(tmp_path)
+        builder = _FailingBuilder()
+        strategy._engines = builder
+        for ask in (
+            lambda: strategy.head_sha(tmp_path),
+            lambda: strategy.branch_name(tmp_path),
+            strategy.force_pull,
+            lambda: strategy.force_pull(dry_run=True),
+            strategy.force_push,
+        ):
+            with pytest.raises(subprocess.CalledProcessError) as raised:
+                ask()
+            assert raised.value.returncode == 128
+            assert raised.value.stderr == "fatal: not a repository"
+        assert builder.roots
+        assert set(builder.roots) == {tmp_path}
+
+
+def test_a_query_on_a_vault_in_no_repository_writes_no_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """History, diff and breadcrumb queries create no credentials helper there."""
+    from markdown_vault_mcp.git import query
+
+    def refuse(*_args: object, **_kwargs: object) -> dict[str, str]:
+        raise AssertionError("credentials were built for a vault with no history")
+
+    monkeypatch.setattr(query, "git_env", refuse)
+    note = tmp_path / "note.md"
+    assert (
+        query.get_file_history(
+            None, tmp_path, note, None, 5, token="secret", username="u"
+        )
+        == []
+    )
+    assert query.committed_revision(None, note, token="secret", username="u") is None

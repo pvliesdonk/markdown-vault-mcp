@@ -364,6 +364,9 @@ class _FakeEngine:
         self.root = root
         self.changes: list[PendingChange] = []
 
+    def keeps_history(self) -> bool:
+        return True
+
     def accept(self, change: PendingChange) -> Accepted | None:
         self.changes.append(change)
         return Accepted((change.path.name,))

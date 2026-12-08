@@ -54,7 +54,10 @@ file to watch for that record changing, and says whether a directory is the
 root of a history of its own.
 
 An :class:`Engine` implements all four ports for one history.  A policy
-asks for the port it needs and is handed the engine.
+asks for the port it needs and is handed the engine.  It also answers the one
+question that is about the engine and not about a history,
+:meth:`Engine.keeps_history`: a vault with no version control has an engine
+too, which records nothing and says so.
 
 The module imports nothing at runtime beyond ``typing``, like
 :mod:`markdown_vault_mcp.git.interfaces`.
@@ -971,3 +974,15 @@ class NestingPort(Protocol):
 
 class Engine(ReadingPort, RecordingPort, ExchangePort, NestingPort, Protocol):
     """One history's engine: every port, over the same :attr:`root`."""
+
+    def keeps_history(self) -> bool:
+        """Return whether this engine keeps a history at all.
+
+        ``False`` is the answer of the engine of a vault with no version
+        control: it records nothing, and says so here.  It is another
+        question than :meth:`ReadingPort.has_history`, which asks an engine
+        that does keep one whether anything has been recorded in it yet.
+        The policy asks it only where a vault without history has an answer
+        of its own, which the engine's other answers would not produce.
+        """
+        ...

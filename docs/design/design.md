@@ -8388,7 +8388,8 @@ moved last each got an operation named for what the policy asks:
 
 One place builds the engine for a vault (#2749): `git/_engines.py`. An
 `EngineBuilder` returns the engine for a history root and an environment
-(`engine(root, env)`, typed as `Engine`, the four ports together), and
+(`engine(root, env)`, typed as `Engine`, the four ports together and the
+question `keeps_history()`), and
 answers the three questions asked before a root is known to hold a usable
 history: `clone`, `origin_address` and `runtime_version`.
 `GIT_COMMAND_LINE` is the builder every vault has, and the only name
@@ -8415,6 +8416,61 @@ builder yet.
   `SubmoduleGuard`'s `history_of`. `Vault` builds the guard without the
   store's builder, because `VersionedStore` has no member that carries one;
   with one builder in existence the two cannot differ.
+
+A vault whose folder is in no repository has an engine too (#2748), after
+the north star's "It is an engine in its own right: it records nothing, has
+no history, and says so". `git/_no_history.py` holds it, `NoHistory`, with
+one instance, `NO_HISTORY`. It implements the four ports with the answers
+that follow from having no history: no name is a revision, nothing is
+recorded, there is no line to exchange with, nothing to receive or publish,
+and no nested history. Where an operation needs a revision it cannot have
+(`current_revision`, `line_name`, `record`, `integrate`, `advance`, reading
+stored content, rendering a comparison, its `root`) it declines with an
+`EngineRefusal` that says so in the model's terms. It runs no process and
+reads no file.
+
+- **The builder decides.** `EngineBuilder.engine(root, env)` takes `None`
+  for "the folder was found in no history" and returns the no-history engine
+  for it. Finding the root stays where it was, with its memo:
+  `RepoBootstrap.ensure_git_root` looks once, from the first path it is
+  asked about, and never retries a "none". `clone`, `origin_address` and
+  `runtime_version` are unchanged: managed mode asks them only of a
+  repository it requires, and startup validation asks them only after the
+  engine has said it keeps a history.
+- **The one question.** `Engine.keeps_history()` is how an engine "says so
+  when asked". It is not `ReadingPort.has_history()`, which asks an engine
+  that keeps a history whether anything is recorded in it yet. The policy
+  asks it only where a vault without history has an answer of its own that
+  the engine's other answers would not produce:
+  - `query.get_file_at_ref` and `absent_at_ref` refuse, before the revision
+    is looked at, with the text they always had;
+  - `query.get_file_diff` is empty and `require_diff_base` refuses nothing,
+    where an engine with a history would refuse a base that names no commit;
+  - `query.committed_revision` is `None` before the path is placed in a
+    history it is not in;
+  - a write logs `git_repo_not_found` at DEBUG and records nothing;
+  - `sync_once`, `start` and startup validation do nothing: no working-tree
+    inspection, no version probe, no "no remote ref" line, no pull loop.
+- **What follows from the ordinary answers.** `query.get_file_history` is
+  empty because the engine has no history, the same answer a repository
+  with no commit gives.
+- **What still reads the missing root itself.** These are unchanged, and
+  each is a later change of its own:
+  - `force_pull`, `force_push`, `head_sha` and `branch_name` run the git
+    command line in the vault's folder and let its failure out as
+    `CalledProcessError`, exit status and git's own message included. The
+    no-history engine cannot give that answer without imitating git, which
+    the north star rules out, so replacing it is a behaviour change.
+  - `PushScheduler` skips a push while no root is known; an injected push
+    callable takes the root as a path.
+  - `SubmoduleGuard`'s `history_of` returns `None` for a folder in no
+    repository, and the guard logs `submodule_guard_inactive`:
+    `NestingPort` carries no question to ask.
+  - Managed mode refuses a folder that is neither empty nor a repository,
+    because it requires one.
+  - Outside `git/`, `vault.py`, `managers/git_query.py`, the tool layer and
+    the webhook still ask whether there is a store at all. Those checks go
+    with the setting that names the engine.
 
 `GitWriteStrategy` remains the single object implementing all of them, and is
 still wired as both `git_strategy` and `on_write`; `VaultInstances.close()`

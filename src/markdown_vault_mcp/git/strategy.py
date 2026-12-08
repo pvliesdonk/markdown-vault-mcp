@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from markdown_vault_mcp.exceptions import InvalidRequestError
     from markdown_vault_mcp.git._engine import (
         Accepted,
+        Engine,
         ExchangePort,
         Integration,
         ReadingPort,
@@ -459,13 +460,26 @@ class GitWriteStrategy:
         """Discover and memoise the git root via :class:`RepoBootstrap`."""
         return self._bootstrap.ensure_git_root(repo_path)
 
+    def _history(self, path: Path) -> Engine:
+        """Return the engine of the history *path* lies in, found once.
+
+        The builder decides which engine that is: a vault whose folder is in
+        no repository gets the one that keeps no history, and a caller with
+        an answer of its own for that vault asks the engine, not the root.
+
+        Args:
+            path: Any path inside the vault.
+        """
+        return self._engines.engine(self._ensure_git_root(path), None)
+
     def validate_startup(self, repo_path: Path) -> None:
         """Validate git settings and report uncommitted startup work."""
         self._bootstrap.validate_startup(repo_path)
-        if self._git_root is not None:
+        engine = self._history(repo_path)
+        if engine.keeps_history():
             with self._lock:
                 self._worktree_wanted = True
-                self._observe_worktree(self._git_root)
+                self._observe_worktree(engine.root)
 
     def _observe_worktree(self, git_root: Path) -> None:
         """Inspect startup dirt, then follow it until clean, with the lock held.
@@ -509,14 +523,18 @@ class GitWriteStrategy:
             logger.debug("git_worktree_check_still_failing error=%s", error)
         self._worktree_retry_at = time.monotonic() + _WORKTREE_RETRY_S
 
-    def _ensure_write_init(self) -> None:
-        """One-time initialisation for the write path (remote/push/LFS)."""
-        if self._write_init_done or self._git_root is None:
+    def _ensure_write_init(self, git_root: Path) -> None:
+        """One-time initialisation for the write path (remote/push/LFS).
+
+        Args:
+            git_root: The root of the history the write is recorded in.
+        """
+        if self._write_init_done:
             return
         with self._lock:
-            if self._write_init_done or self._git_root is None:
+            if self._write_init_done:
                 return
-            self._bootstrap.check_remote_protocol(self._git_root)
+            self._bootstrap.check_remote_protocol(git_root)
             if self._enable_push:
                 self._push_scheduler.push_if_unpushed()
             # LFS pull runs under the git lock to avoid overlapping git ops.
@@ -600,14 +618,12 @@ class GitWriteStrategy:
         writes = _with_written_bytes(items, written_bytes)
 
         first_path = items[0][0]
-        self._ensure_git_root(first_path)
-        if self._git_root is None:
+        engine = self._history(first_path)
+        if not engine.keeps_history():
             logger.debug("git_repo_not_found path=%s", first_path)
             return
-
-        self._ensure_write_init()
-        if self._git_root is None:
-            return
+        git_root = engine.root
+        self._ensure_write_init(git_root)
 
         principal = items[0][3]
         principal_name = principal.display_name if principal is not None else None
@@ -616,7 +632,6 @@ class GitWriteStrategy:
         effective_email = principal_email or self._commit_email
 
         try:
-            git_root = self._git_root
             with self._lock, self._observed_commit(git_root):
                 _record_batch(
                     self._recording(git_root),
@@ -673,15 +688,12 @@ class GitWriteStrategy:
         if self._closed:
             return
 
-        self._ensure_git_root(path)
-        if self._git_root is None:
+        engine = self._history(path)
+        if not engine.keeps_history():
             logger.debug("git_repo_not_found path=%s", path)
             return
-
-        self._ensure_write_init()
-
-        if self._git_root is None:
-            return
+        git_root = engine.root
+        self._ensure_write_init(git_root)
 
         try:
             principal_name = principal.display_name if principal is not None else None
@@ -695,7 +707,6 @@ class GitWriteStrategy:
                 principal_name is not None,
                 principal_email is not None,
             )
-            git_root = self._git_root
             with self._lock, self._observed_commit(git_root):
                 _stage_and_commit(
                     git_root,
@@ -1632,9 +1643,10 @@ class GitWriteStrategy:
         if self._closed or not self._enable_pull:
             return False
 
-        git_root = self._ensure_git_root(repo_path)
-        if git_root is None:
+        engine = self._history(repo_path)
+        if not engine.keeps_history():
             return False
+        git_root = engine.root
 
         with self._lock:
             self._observe_worktree(git_root)
@@ -1789,9 +1801,10 @@ class GitWriteStrategy:
         if not self._enable_pull or pull_interval_s <= 0:
             return
 
-        git_root = self._ensure_git_root(repo_path)
-        if git_root is None:
+        engine = self._history(repo_path)
+        if not engine.keeps_history():
             return
+        git_root = engine.root
 
         # Guard: do not start the loop if no remote-tracking ref resolves.
         # This check is intentionally independent of the sync_once() call in
