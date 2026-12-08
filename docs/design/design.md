@@ -8127,8 +8127,9 @@ tracker described above (which the scheduler also holds):
   and the memoised git-root discovery (`ensure_git_root`). It owns the
   single copy of the discovered `git_root`, which the strategy and the
   scheduler read through it. It decides and runs no git (#1310): the
-  clone, the read of the `origin` address and the version probe are
-  `GitCliEngine.clone`, `origin_address` and `runtime_version`.
+  clone, the read of the `origin` address and the version probe are asked
+  of the vault's engine builder (#2749, below), which it also holds as the
+  single copy the strategy and the scheduler read.
 - `PushScheduler` (`git/push_scheduler.py`) — see above.
 - `SyncHealthTracker` (`git/health.py`, #1287) — see above.
 
@@ -8180,7 +8181,9 @@ rather than on the concrete class:
 - `VersionedStore` — all of them, which is what `Vault` holds.
 
 Config assembly returns `VersionedStore` through `_build_git_strategy`, the
-single construction point; backend selection is deferred to #1309.
+single construction point of the store; backend selection is deferred to
+#1309. The engine inside the store has a single construction point of its
+own, the engine builder described below (#2749).
 
 Below those caller-facing protocols sits the engine port (#2513), after the
 version-control north star's "Policy above the engines, mechanism below".
@@ -8302,7 +8305,7 @@ resolution of `resolve_tracking_ref`, `rev-parse`, `merge-base
 --oneline <ref>..HEAD` and `push origin`. Credentials reach `receive` and
 `publish` through the environment the engine is constructed with: the
 policy builds and cleans up the `GIT_ASKPASS` environment exactly where it
-did, and constructs one engine per environment. A failed command is an
+did, and asks for one engine per environment. A failed command is an
 `EngineCommandError` carrying git's stderr, which the policy redacts, logs
 and classifies (`push_failure_reason`) as before. `descends` raises when
 the engine cannot tell, which the policy logs (`git_merge_base_failed`) and
@@ -8349,7 +8352,7 @@ Only the engine and its runner run git (#1310, #2503), after the north
 star's "no part of the server runs the git command line outside an
 engine". `git/_cli_engine.py` holds every git argv; `git/_run.py` is the
 runner it is built on, which also finds the repository around a path
-(`_find_git_root`) for whoever constructs an engine. No other module in
+(`_find_git_root`) for whoever asks for an engine. No other module in
 the package launches a process, except `managers/text_replace.py`, which
 runs the regex worker in a Python interpreter;
 `tests/test_git_only_in_the_engine.py` scans every module for it. Modules
@@ -8374,12 +8377,44 @@ moved last each got an operation named for what the policy asks:
   history of its own, which for git includes the strict gitfile read.
   `SubmoduleGuard` takes an optional `history_of` callable that returns the
   engine for the vault directory, or `None` where there is no history; the
-  default finds the git repository around it.
+  default finds the git repository around it and asks the default builder
+  for its engine (`history_through`).
 - Three operations are on `GitCliEngine` and on no port: `clone` and
   `runtime_version`, which need no repository, and `origin_address`. Only
-  `RepoBootstrap` asks them, and what it decides with the answers (the
+  `RepoBootstrap` asks them, through the engine builder, and what it
+  decides with the answers (the
   managed-mode address comparison, the SSH-versus-HTTPS refusal) is about
   git remotes, not about the model.
+
+One place builds the engine for a vault (#2749): `git/_engines.py`. An
+`EngineBuilder` returns the engine for a history root and an environment
+(`engine(root, env)`, typed as `Engine`, the four ports together), and
+answers the three questions asked before a root is known to hold a usable
+history: `clone`, `origin_address` and `runtime_version`.
+`GIT_COMMAND_LINE` is the builder every vault has, and the only name
+outside `git/_cli_engine.py` that reaches `GitCliEngine`; the structural
+test fails any other module that imports or names it. No setting selects a
+builder yet.
+
+- `RepoBootstrap.engines` holds the vault's builder, one copy beside the
+  root it memoises. `GitWriteStrategy._engines` and the push scheduler read
+  it there, so replacing it on the strategy replaces it for every
+  collaborator. The strategy's constructor takes no builder: its public
+  shape is #1569's subject.
+- Inside the strategy every engine comes from one of three seams,
+  `_recording`, `_exchange` and `_reading`, each of which asks the builder.
+  The commit path asks `_recording` too; before #2749 two call sites on it
+  constructed the engine themselves and bypassed the seam.
+- `git/query.py`'s entry points take the builder as an `engines` keyword
+  and ask it where they constructed an engine before, after building the
+  `GIT_ASKPASS` environment they still own and clean up. The strategy
+  passes its own.
+- Module-level helpers that have no strategy to ask default to
+  `GIT_COMMAND_LINE`: `_stage_and_commit`, the scheduler's `_push` and
+  `_has_unpushed_commits`, `query.resolve_path_at_ref`, and
+  `SubmoduleGuard`'s `history_of`. `Vault` builds the guard without the
+  store's builder, because `VersionedStore` has no member that carries one;
+  with one builder in existence the two cannot differ.
 
 `GitWriteStrategy` remains the single object implementing all of them, and is
 still wired as both `git_strategy` and `on_write`; `VaultInstances.close()`

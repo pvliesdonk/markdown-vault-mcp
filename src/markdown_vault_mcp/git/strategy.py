@@ -39,6 +39,7 @@ if TYPE_CHECKING:
         ReadingPort,
         RecordingPort,
     )
+    from markdown_vault_mcp.git._engines import EngineBuilder
     from markdown_vault_mcp.git.types import RevisionQuery
     from markdown_vault_mcp.types import (
         CommitDiff,
@@ -50,13 +51,13 @@ if TYPE_CHECKING:
 
 from markdown_vault_mcp._commit_scope import current_folder_move
 from markdown_vault_mcp.git import conflict, query
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import (
     EngineCommandError,
     EngineError,
     PendingChange,
     Signatory,
 )
+from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
 from markdown_vault_mcp.git._run import (
     cleanup_git_env,
     git_env,
@@ -428,6 +429,19 @@ class GitWriteStrategy:
         self._bootstrap.git_root = value
 
     @property
+    def _engines(self) -> EngineBuilder:
+        """What builds this vault's engine, owned by :class:`RepoBootstrap`.
+
+        There is one copy, as there is of the root: the scheduler reads it too, so
+        assigning here changes the engine every collaborator gets.
+        """
+        return self._bootstrap.engines
+
+    @_engines.setter
+    def _engines(self, value: EngineBuilder) -> None:
+        self._bootstrap.engines = value
+
+    @property
     def _push_pending(self) -> bool:
         """The pending-push flag, owned by :class:`PushScheduler`."""
         return self._push_scheduler._push_pending
@@ -605,7 +619,7 @@ class GitWriteStrategy:
             git_root = self._git_root
             with self._lock, self._observed_commit(git_root):
                 _record_batch(
-                    GitCliEngine(git_root),
+                    self._recording(git_root),
                     writes,
                     tool_name,
                     _CommitIdentity(
@@ -697,6 +711,7 @@ class GitWriteStrategy:
                     if effective_email != self._commit_email
                     else None,
                     written_bytes=written_bytes,
+                    engine=self._recording(git_root),
                 )
             if self._enable_push:
                 self._push_scheduler.schedule_push()
@@ -823,7 +838,7 @@ class GitWriteStrategy:
         Args:
             git_root: Working-tree root.
         """
-        return GitCliEngine(git_root)
+        return self._engines.engine(git_root)
 
     def _exchange(
         self, git_root: Path, env: dict[str, str] | None = None
@@ -836,7 +851,7 @@ class GitWriteStrategy:
                 ``self._git_env()`` for the ones that need credentials;
                 ``None`` is the server's own.
         """
-        return GitCliEngine(git_root, env)
+        return self._engines.engine(git_root, env)
 
     def _reading(
         self, git_root: Path, env: dict[str, str] | None = None
@@ -847,7 +862,7 @@ class GitWriteStrategy:
             git_root: Working-tree root.
             env: The environment the engine's commands run in.
         """
-        return GitCliEngine(git_root, env)
+        return self._engines.engine(git_root, env)
 
     def _is_ancestor(
         self,
@@ -1927,6 +1942,7 @@ class GitWriteStrategy:
             token=self._token,
             username=self._username,
             is_dir=is_dir,
+            engines=self._engines,
         )
 
     @staticmethod
@@ -1995,6 +2011,7 @@ class GitWriteStrategy:
             token=self._token,
             username=self._username,
             summarize_binary=summarize_binary,
+            engines=self._engines,
         )
 
     def get_file_at_ref(self, query_: RevisionQuery) -> RevisionContent:
@@ -2023,6 +2040,7 @@ class GitWriteStrategy:
             query_,
             token=self._token,
             username=self._username,
+            engines=self._engines,
         )
 
     def absent_at_ref(
@@ -2052,6 +2070,7 @@ class GitWriteStrategy:
             ref,
             token=self._token,
             username=self._username,
+            engines=self._engines,
         )
 
     def require_diff_base(self, repo_path: Path, ref: str) -> None:
@@ -2070,6 +2089,7 @@ class GitWriteStrategy:
             ref,
             token=self._token,
             username=self._username,
+            engines=self._engines,
         )
 
     def committed_revision(self, repo_path: Path, path: Path) -> str | None:
@@ -2089,6 +2109,7 @@ class GitWriteStrategy:
             path,
             token=self._token,
             username=self._username,
+            engines=self._engines,
         )
 
 
@@ -2167,6 +2188,7 @@ def _stage_and_commit(  # noqa: PLR0913, RUF100 -- flat keywords its callers pas
     author_name: str | None = None,
     author_email: str | None = None,
     written_bytes: bytes | None = None,
+    engine: RecordingPort | None = None,
 ) -> None:
     """Record a single file change as a commit of its own (no push).
 
@@ -2191,9 +2213,11 @@ def _stage_and_commit(  # noqa: PLR0913, RUF100 -- flat keywords its callers pas
             ``--author`` string to prevent commit-object header injection.
         written_bytes: The bytes the write stored, which are what the commit
             holds; ``None`` has the engine read the file as it is now.
+        engine: The engine to record through; ``None`` asks the package's
+            default builder for the one at *git_root*.
     """
     _record_write(
-        GitCliEngine(git_root),
+        GIT_COMMAND_LINE.engine(git_root) if engine is None else engine,
         (path, operation, old_path),
         _CommitIdentity(commit_name, commit_email, author_name, author_email),
         written_bytes,

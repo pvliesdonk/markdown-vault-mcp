@@ -1,4 +1,7 @@
-"""Only the engine and its runner run git, and nothing else launches a process (#1310)."""
+"""Only the engine and its runner run git, and nothing else launches a process (#1310).
+
+One module builds that engine, and no other names it (#2749).
+"""
 
 from __future__ import annotations
 
@@ -13,6 +16,11 @@ _PACKAGE = Path(markdown_vault_mcp.__file__).parent
 
 # The two modules that run git: the engine, and the runner it is built on.
 _RUNS_GIT = {"git/_cli_engine.py", "git/_run.py"}
+
+# The one module that may name the git command-line engine outside the
+# engine's own: the place that builds it for a vault (#2749).
+_BUILDS_THE_ENGINE = "git/_engines.py"
+_NAMES_ENGINE = "names the git command-line engine"
 
 # Every module that may launch a process at all, and why.
 _LAUNCHES = {
@@ -70,29 +78,44 @@ def _other_launcher(node: ast.Attribute) -> bool:
     )
 
 
+def _plain_import_findings(names: set[str]) -> list[str]:
+    """Return what an ``import x`` statement brings in that it may not."""
+    found: list[str] = []
+    if "subprocess" in {name.split(".")[0] for name in names}:
+        found.append("imports subprocess")
+    if _RUNNER in names:
+        found.append("imports the runner module")
+    if any(name.split(".")[-1] == "_cli_engine" for name in names):
+        found.append(_NAMES_ENGINE)
+    return found
+
+
 def _import_findings(node: ast.Import | ast.ImportFrom, allowed: set[str]) -> list[str]:
     """Return what an import statement brings in that only a named module may."""
     names = {alias.name for alias in node.names}
-    found: list[str] = []
     if isinstance(node, ast.Import):
-        if "subprocess" in {name.split(".")[0] for name in names}:
-            found.append("imports subprocess")
-        if _RUNNER in names:
-            found.append("imports the runner module")
-        return found
+        return _plain_import_findings(names)
+    found: list[str] = []
     if node.module == "subprocess":
         found.append("launches a process")
     if node.module == "markdown_vault_mcp.git" and "_run" in names:
         found.append("imports the runner module")
     if node.module == _RUNNER and not names <= allowed:
         found.append(f"imports a git runner: {sorted(names - allowed)}")
-    if node.module == _ENGINE and names != {"GitCliEngine"}:
-        found.append("imports the engine's own helpers")
+    if (node.module or "").split(".")[-1] == "_cli_engine":
+        found.append(_NAMES_ENGINE)
+        if names != {"GitCliEngine"}:
+            found.append("imports the engine's own helpers")
+    elif "_cli_engine" in names:
+        found.append(_NAMES_ENGINE)
     return found
 
 
 def _use_findings(node: ast.AST) -> list[str]:
     """Return what an expression does that only a named module may."""
+    named = node.id if isinstance(node, ast.Name) else getattr(node, "attr", None)
+    if named == "GitCliEngine":
+        return [_NAMES_ENGINE]
     if isinstance(node, ast.Attribute):
         on_subprocess = (
             isinstance(node.value, ast.Name) and node.value.id == "subprocess"
@@ -127,6 +150,8 @@ def _permitted(module: str) -> set[str]:
         permitted |= {"builds a git argv"}
     if module in _NAMES_ONLY:
         permitted |= {"imports subprocess"}
+    if module == _BUILDS_THE_ENGINE:
+        permitted |= {_NAMES_ENGINE}
     return permitted
 
 
@@ -153,6 +178,8 @@ def test_every_allowance_names_a_module_that_still_needs_it() -> None:
         assert "imports subprocess" in _findings(source, module), module
     for module in _STRICTER:
         assert (_PACKAGE / module).is_file(), module
+    source = (_PACKAGE / _BUILDS_THE_ENGINE).read_text(encoding="utf-8")
+    assert _NAMES_ENGINE in _findings(source, _BUILDS_THE_ENGINE)
 
 
 @pytest.mark.parametrize(
@@ -180,6 +207,19 @@ def test_every_allowance_names_a_module_that_still_needs_it() -> None:
         ),
         (f"import {_RUNNER}\n", "imports the runner module"),
         (f"from {_ENGINE} import _plumb\n", "imports the engine's own helpers"),
+        (f"from {_ENGINE} import GitCliEngine\n", _NAMES_ENGINE),
+        (f"import {_ENGINE}\n", _NAMES_ENGINE),
+        (f"import {_ENGINE} as cli\n", _NAMES_ENGINE),
+        ("from markdown_vault_mcp.git import _cli_engine\n", _NAMES_ENGINE),
+        ("from . import _cli_engine\n", _NAMES_ENGINE),
+        ("from ._cli_engine import GitCliEngine\n", _NAMES_ENGINE),
+        (
+            f"if TYPE_CHECKING:\n    from {_ENGINE} import GitCliEngine\n",
+            _NAMES_ENGINE,
+        ),
+        ("engine = GitCliEngine(root)\n", _NAMES_ENGINE),
+        ("engine = module.GitCliEngine(root, env)\n", _NAMES_ENGINE),
+        ("def f(engine: GitCliEngine) -> None: ...\n", _NAMES_ENGINE),
         ("from markdown_vault_mcp.git import _run\n", "imports the runner module"),
     ],
 )
@@ -198,3 +238,17 @@ def test_the_scan_holds_the_history_policy_to_less() -> None:
     ]
     names = "import subprocess\ntry:\n    pass\nexcept subprocess.CalledProcessError:\n    pass\n"
     assert _findings(names, "git/strategy.py") == ["imports subprocess"]
+
+
+def test_only_the_builder_names_the_engine() -> None:
+    """Policy modules ask the builder; none constructs or imports the engine."""
+    naming = {
+        module
+        for module in _modules()
+        if _NAMES_ENGINE
+        in _findings((_PACKAGE / module).read_text(encoding="utf-8"), module)
+    }
+    assert naming == {_BUILDS_THE_ENGINE}
+    helper = f"from {_ENGINE} import GitCliEngine, _plumb\n"
+    assert "imports the engine's own helpers" in _findings(helper, _BUILDS_THE_ENGINE)
+    assert "imports the engine's own helpers" not in _permitted(_BUILDS_THE_ENGINE)

@@ -7,7 +7,10 @@ the history policy: it runs no command itself, and asks everything of a
 The ``git_root`` parameter is pre-resolved by the caller (typically via
 :meth:`GitWriteStrategy._ensure_git_root`, which memoises the result), which
 keeps repository discovery out of these functions.  Each public entry point
-builds the engine it asks from that root.
+asks its ``engines`` argument, an
+:class:`~markdown_vault_mcp.git._engines.EngineBuilder`, for the engine of
+that root; the strategy passes the vault's, and a caller that passes none
+gets the package default (#2749).
 
 Each public entry point states what a ``None`` ``git_root`` means for it, and
 they deliberately differ: the history and diff queries return an empty result,
@@ -26,8 +29,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from markdown_vault_mcp.exceptions import DocumentUnreadableError, InvalidRequestError
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import Comparison, EngineError, Window
+from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
 from markdown_vault_mcp.git._run import cleanup_git_env, git_env
 from markdown_vault_mcp.types import CommitDiff, HistoryEntry, RevisionContent
 from markdown_vault_mcp.utils.fs import path_exists
@@ -36,6 +39,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from markdown_vault_mcp.git._engine import Change, ReadingPort, RevisionInfo
+    from markdown_vault_mcp.git._engines import EngineBuilder
     from markdown_vault_mcp.git.types import RevisionQuery
 
 logger = logging.getLogger(__name__)
@@ -623,6 +627,7 @@ def get_file_history(
     token: str | None,
     username: str,
     is_dir: bool = False,
+    engines: EngineBuilder = GIT_COMMAND_LINE,
 ) -> list[HistoryEntry]:
     """Return commits that touched *path* (or the whole vault).
 
@@ -656,6 +661,7 @@ def get_file_history(
         token: Personal access token for authenticated git operations, or
             ``None`` for unauthenticated access.
         username: Git username for authenticated operations.
+        engines: What builds the engine the history is read through.
 
     Returns:
         List of :class:`HistoryEntry` ordered from newest to oldest.
@@ -679,7 +685,7 @@ def get_file_history(
     collect_paths = path is None or is_dir
     env = git_env(token, username)
     try:
-        engine = GitCliEngine(git_root, env)
+        engine = engines.engine(git_root, env)
         if not engine.has_history():
             return []
         list_revisions = (
@@ -715,13 +721,14 @@ def resolve_path_at_ref(
     env: dict[str, str] | None,
     *,
     to_ref: str | None = None,
+    engines: EngineBuilder = GIT_COMMAND_LINE,
 ) -> str | None:
     """Return the path *cur_rel* had at *ref* via rename detection, else None.
 
     Compares *ref* with *to_ref* (the current state by default).  Pass a
     specific commit as *to_ref* to resolve a rename a single commit introduced.
     """
-    return _renamed_from(GitCliEngine(git_root, env), ref, cur_rel, to_ref)
+    return _renamed_from(engines.engine(git_root, env), ref, cur_rel, to_ref)
 
 
 def _renamed_from(
@@ -762,6 +769,7 @@ def get_file_diff(
     token: str | None,
     username: str,
     summarize_binary: bool = False,
+    engines: EngineBuilder = GIT_COMMAND_LINE,
 ) -> str | list[CommitDiff]:
     """Return a unified diff of *path* from *ref* to HEAD.
 
@@ -796,6 +804,7 @@ def get_file_diff(
             instead of a (meaningless) binary patch.  Text files -- and every
             note, since the default is ``False`` -- fall through to the normal
             full unified diff (#342).
+        engines: What builds the engine the comparison is read through.
 
     Returns:
         A unified diff string when *per_commit* is ``False``, or a list of
@@ -810,7 +819,7 @@ def get_file_diff(
 
     env = git_env(token, username)
     try:
-        engine = GitCliEngine(git_root, env)
+        engine = engines.engine(git_root, env)
         if since_timestamp is not None:
             if not engine.has_history():
                 return [] if per_commit else ""
@@ -1328,6 +1337,7 @@ def get_file_at_ref(
     *,
     token: str | None,
     username: str,
+    engines: EngineBuilder = GIT_COMMAND_LINE,
 ) -> RevisionContent:
     """Return a note's content as it stood at a revision, rename-aware.
 
@@ -1345,6 +1355,7 @@ def get_file_at_ref(
         query: The note, revision, and read cap being asked for.
         token: Git credential token, forwarded to the subprocess environment.
         username: Git username for credential forwarding.
+        engines: What builds the engine the revision is read through.
 
     Returns:
         A :class:`~markdown_vault_mcp.types.RevisionContent` carrying the
@@ -1364,7 +1375,7 @@ def get_file_at_ref(
     prefix = _vault_prefix(git_root, query.repo_path)
     env = git_env(token, username)
     try:
-        engine = GitCliEngine(git_root, env)
+        engine = engines.engine(git_root, env)
         commit = _require_ancestor(engine, query.ref)
         _require_tracked(engine, query.path, cur_rel)
         historical = _path_at_ref(
@@ -1397,6 +1408,7 @@ def absent_at_ref(
     *,
     token: str | None,
     username: str,
+    engines: EngineBuilder = GIT_COMMAND_LINE,
 ) -> InvalidRequestError:
     """The refusal :func:`get_file_at_ref` gives a path git never recorded.
 
@@ -1411,6 +1423,7 @@ def absent_at_ref(
         ref: The revision asked for.
         token: Git credential token, forwarded to the subprocess environment.
         username: Git username for credential forwarding.
+        engines: What builds the engine the revision is checked through.
 
     Returns:
         The "not present at revision" refusal for *path*.
@@ -1424,14 +1437,19 @@ def absent_at_ref(
         raise _not_git_backed()
     env = git_env(token, username)
     try:
-        _require_ancestor(GitCliEngine(git_root, env), ref)
+        _require_ancestor(engines.engine(git_root, env), ref)
     finally:
         cleanup_git_env(env)
     return _not_present(_vault_prefix(git_root, repo_path) + path, ref)
 
 
 def require_diff_base(
-    git_root: Path | None, ref: str, *, token: str | None, username: str
+    git_root: Path | None,
+    ref: str,
+    *,
+    token: str | None,
+    username: str,
+    engines: EngineBuilder = GIT_COMMAND_LINE,
 ) -> None:
     """Refuse a diff base as :func:`get_file_diff` does, naming no path.
 
@@ -1441,6 +1459,7 @@ def require_diff_base(
         ref: The caller's diff base.
         token: Git credential token, forwarded to the subprocess environment.
         username: Git username for credential forwarding.
+        engines: What builds the engine the base is checked through.
 
     Raises:
         InvalidRequestError: If *ref* names no commit in this repository.
@@ -1450,7 +1469,7 @@ def require_diff_base(
         return
     env = git_env(token, username)
     try:
-        _require_commit(GitCliEngine(git_root, env), ref)
+        _require_commit(engines.engine(git_root, env), ref)
     finally:
         cleanup_git_env(env)
 
@@ -1461,6 +1480,7 @@ def committed_revision(
     *,
     token: str | None,
     username: str,
+    engines: EngineBuilder = GIT_COMMAND_LINE,
 ) -> str | None:
     """Return the newest commit whose blob for *path* is what is on disk now.
 
@@ -1482,7 +1502,7 @@ def committed_revision(
     env = git_env(token, username)
     try:
         rel = _repo_relative(git_root, path)
-        engine = GitCliEngine(git_root, env)
+        engine = engines.engine(git_root, env)
         sha = engine.latest_revision(rel)
         if sha is None:
             return None

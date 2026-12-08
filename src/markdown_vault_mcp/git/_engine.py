@@ -53,6 +53,9 @@ engine says which paths its history records as nested histories, names a
 file to watch for that record changing, and says whether a directory is the
 root of a history of its own.
 
+An :class:`Engine` implements all four ports for one history.  A policy
+asks for the port it needs and is handed the engine.
+
 The module imports nothing at runtime beyond ``typing``, like
 :mod:`markdown_vault_mcp.git.interfaces`.
 """
@@ -71,6 +74,7 @@ __all__ = [
     "Change",
     "Comparison",
     "Conflict",
+    "Engine",
     "EngineCommandError",
     "EngineError",
     "EngineRefusal",
@@ -963,3 +967,7 @@ class NestingPort(Protocol):
                 cannot be run: a refused look is never read as "no".
         """
         ...
+
+
+class Engine(ReadingPort, RecordingPort, ExchangePort, NestingPort, Protocol):
+    """One history's engine: every port, over the same :attr:`root`."""

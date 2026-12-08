@@ -22,8 +22,8 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import EngineCommandError
+from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
 from markdown_vault_mcp.git._run import _build_askpass_env, redact
 from markdown_vault_mcp.git.health import one_line, push_failure_reason
 from markdown_vault_mcp.git.types import PUSH_REASON_PUSH_FAILED
@@ -31,6 +31,7 @@ from markdown_vault_mcp.git.types import PUSH_REASON_PUSH_FAILED
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from markdown_vault_mcp.git._engines import EngineBuilder
     from markdown_vault_mcp.git.bootstrap import RepoBootstrap
     from markdown_vault_mcp.git.health import SyncHealthTracker
 
@@ -111,6 +112,11 @@ class PushScheduler:
     def _username(self) -> str:
         """Username used with token auth, read from the bootstrap."""
         return self._bootstrap.username
+
+    @property
+    def _engines(self) -> EngineBuilder:
+        """What builds the vault's engine, read from the bootstrap."""
+        return self._bootstrap.engines
 
     def _redact(self, text: str) -> str:
         """Replace the configured PAT with ``***`` so it never reaches logs."""
@@ -229,7 +235,7 @@ class PushScheduler:
 
         try:
             if self._has_unpushed is None:
-                unpushed = _has_unpushed_commits(git_root)
+                unpushed = _has_unpushed_commits(git_root, self._engines)
             else:
                 unpushed = self._call_backend(self._has_unpushed, git_root)
         except PushBackendError as exc:
@@ -279,7 +285,7 @@ class PushScheduler:
         if self._push is not None:
             self._call_backend(self._push, git_root)
         else:
-            _push(git_root, self._token, self._username)
+            _push(git_root, self._token, self._username, engines=self._engines)
 
     def flush(self) -> None:
         """Block until any pending push completes.
@@ -297,9 +303,11 @@ class PushScheduler:
             self.do_push_safe()
 
 
-def _has_unpushed_commits(git_root: Path) -> bool:
-    """Ask the git command line whether there are local commits to push."""
-    engine = GitCliEngine(git_root)
+def _has_unpushed_commits(
+    git_root: Path, engines: EngineBuilder = GIT_COMMAND_LINE
+) -> bool:
+    """Ask the vault's engine whether there are local commits to push."""
+    engine = engines.engine(git_root)
     try:
         counterpart = engine.counterpart()
         if counterpart is None:
@@ -314,7 +322,13 @@ def _has_unpushed_commits(git_root: Path) -> bool:
         return False
 
 
-def _push(git_root: Path, token: str | None, username: str = "x-access-token") -> None:
+def _push(
+    git_root: Path,
+    token: str | None,
+    username: str = "x-access-token",
+    *,
+    engines: EngineBuilder = GIT_COMMAND_LINE,
+) -> None:
     """Push to the default remote, using GIT_ASKPASS for token auth.
 
     When a token is supplied a temporary helper script is written to a
@@ -329,19 +343,20 @@ def _push(git_root: Path, token: str | None, username: str = "x-access-token") -
         token: Optional PAT for HTTPS push.  If ``None``, relies on SSH
             keys or pre-configured git credentials.
         username: Username used for HTTPS auth prompts when *token* is set.
+        engines: What builds the engine that publishes.
 
     Raises:
         EngineCommandError: When the push fails, carrying git's stderr.
     """
     if not token:
-        GitCliEngine(git_root).publish()
+        engines.engine(git_root).publish()
         return
 
     env = _build_askpass_env(token, username)
     script_path_str = env["GIT_ASKPASS"]
     script_path = Path(script_path_str)
     try:
-        GitCliEngine(git_root, env).publish()
+        engines.engine(git_root, env).publish()
     finally:
         with contextlib.suppress(OSError):
             script_path.unlink()
