@@ -35,7 +35,13 @@ def test_force_push_logs_one_line_but_preserves_hint(
     ):
         result = strategy.force_push()
 
-    record = next(r for r in caplog.records if r.msg.startswith("git_push_failed"))
+    # The scheduler logs the same event name for a deferred push; another
+    # test's timer can still fire here, so take this strategy's own record.
+    record = next(
+        r
+        for r in caplog.records
+        if r.msg.startswith("git_push_failed strategy=force_push")
+    )
     assert "remote: *** denied access" in record.getMessage()
     assert "\n" not in record.getMessage()
     assert "secret-token" not in record.getMessage()
