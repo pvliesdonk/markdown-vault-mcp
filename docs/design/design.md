@@ -2823,7 +2823,9 @@ It closes only what it opened (#1765, decision 30). The collaborators passed
 to the constructor (`git_strategy`, `on_write`, `embedding_provider`,
 `summarizer`) belong to whoever built them, and that owner closes them after
 the vault, so a flushed push follows the drained commits. The server and the
-CLI do this through `VaultInstances.close()`.
+CLI do this through `VaultInstances.close()`. The one exception is the store a
+vault builds for itself when it is given none (#2504, below): that store is the
+vault's, and `close()` closes it after the write-callback drain.
 
 The full lifecycle contract is:
 
@@ -4577,7 +4579,7 @@ class Vault:
         # Collaborator instances:
         embedding_provider: EmbeddingProvider | None = None,
         summarizer: Summarizer | None = None,
-        git_strategy: VersionedStore | None = None,
+        git_strategy: VersionedStore | None = None,  # None = keeps no history
         on_write: WriteCallback | None = None,
         chunk_strategy: str | ChunkStrategy = "heading",
     ): ...
@@ -7837,7 +7839,7 @@ reason=submodule`; a `rename` names it in a best-effort `hint`, a `move_folder` 
 notifications. A `move_folder` that would land a file inside a submodule is
 refused before its collision check, naming that file.
 The refusal applies in managed and commit-only mode; a vault outside a
-repository, a read-only vault and a library `Vault` without a git strategy
+repository, a read-only vault and a library `Vault` built without a store
 refuse nothing, since nothing is committed there. `create_upload_link` and
 `fetch` refuse a protected destination before minting a link or downloading
 (#1950). What git does there is recorded in
@@ -8541,9 +8543,44 @@ reads no file.
     because it requires one.
   - `query._credentials` writes no credentials helper for a vault in no
     repository.
-  - Outside `git/`, `vault.py`, `managers/git_query.py`, the tool layer and
-    the webhook still ask whether there is a store at all. Those checks
-    are #2504's.
+- **A vault built without a store** (#2504; item 4 of the design on
+  #2516). `Vault(git_strategy=None)`, which only a library caller and tests
+  reach, used to be a second "no history" state, decided by `is None`
+  checks in `vault.py`, `managers/git_query.py` and the webhook, with
+  answers of its own. `Vault.__init__` now builds that vault the store a
+  served vault has with `none`: a `GitWriteStrategy` on
+  `NO_VERSION_CONTROL` with pulling and pushing off
+  (`vault._store_without_history`), so every consumer asks one store and
+  the checks are gone.
+  - *Why the full strategy and not a smaller store.* A second store class
+    would be a second set of "no history" answers. Constructing the
+    strategy creates three locks and one event and nothing else: no
+    thread, timer or process, at construction or at `close()`.
+  - *Ownership.* The vault built it, so `Vault.close()` closes it; an
+    injected store stays its owner's (#1765).
+  - *What is not wired.* `on_write` stays `None`, so a store-less vault
+    starts no write-callback worker and buffers no commit scope, as before.
+    It also gets no submodule guard: the guard of a no-history store
+    refuses nothing, and its one-time `submodule_guard_inactive` line is a
+    statement to the operator of a served vault. A served vault with
+    `none` keeps the guard and the line.
+  - *What changed for the library caller.* History and diff calls validate
+    their arguments before answering empty. A revision read validates its
+    arguments before refusing for the missing history, and
+    `GitQueryManager.missing_at_revision` raises that refusal where it
+    returned the note-not-found one. `Vault.force_pull()` returns a
+    `PullResult` with the reason `pull_disabled` where it returned `None`,
+    and logs `git_pull_disabled` at INFO. The head reconciler exists and
+    never reindexes: it answers `"current"`, or `"deferred"` while a reindex
+    handed to `adopt_boot_reindex` is still running, where that call did
+    nothing before.
+  - *What still asks what the store can do, outside `git/`.* The
+    `isinstance` checks against `RevisionReader` and
+    `UnrecordedPathAnswers` in `managers/git_query.py`, for a store of
+    another class that leaves those optional protocols out; the
+    `submodule_guard` lookup in `vault.py`, optional likewise; and the tool
+    layer's `Syncer`/`is_managed` and `SyncHealthReporter` checks, which
+    ask about a managed remote and sync health, not about history.
 
 `GitWriteStrategy` remains the single object implementing all of them, and is
 still wired as both `git_strategy` and `on_write`; `VaultInstances.close()`
@@ -8752,10 +8789,13 @@ at all (#1263, below). The handler also wraps `force_pull` so no
 exception escapes as an unhandled 500 — its documented outcome set is
 401 / 200 / 503. The
 `git_sync` tool cannot reach any of this: `_resolve_managed_strategy` refuses
-outside managed mode, and managed mode always has `enable_pull=True`. The
-handler's `pull_result is None` branch is likewise not dead code — a library
-consumer constructing `Vault(git_strategy=None)` reaches it, though a
-config-driven server never does.
+outside managed mode, and managed mode always has `enable_pull=True`. A
+library consumer's `Vault(git_strategy=None)` reaches the same branch: its
+store has pulling off, so the handler answers
+`200 {"ok": true, "message": "pull disabled"}` and logs
+`webhook_pull_disabled` at WARNING. The handler's former `pull_result is None`
+branch, its `"no git strategy"` body and its `webhook_no_git_strategy` line
+are gone (#2504): `Vault.force_pull` always returns a `PullResult`.
 
 ### The index follows HEAD, not pull events (#1532)
 

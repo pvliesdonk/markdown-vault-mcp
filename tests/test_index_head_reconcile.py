@@ -208,6 +208,10 @@ def test_a_vault_without_git_has_nothing_to_reconcile(tmp_path: Path) -> None:
         v.mark_index_reconciled("abc")
 
         assert v.git_head() is None
+        # It has a reconciler like any vault (#2504): it defers to the boot
+        # reindex it adopted, and never reindexes for a revision.
+        assert v.reconcile_index_with_head(source="test") == "deferred"
+        boot.set_result(None)
         assert v.reconcile_index_with_head(source="test") == "current"
     finally:
         v.close()

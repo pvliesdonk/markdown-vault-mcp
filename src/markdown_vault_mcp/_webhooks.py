@@ -472,15 +472,10 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse
         )
         return JSONResponse({"error": "pull failed"}, status_code=503)
 
-    if pull_result is None:
-        # Reachable for a library consumer that constructed Vault with
-        # git_strategy=None; a config-driven server always has one.
-        logger.info("webhook_no_git_strategy kind=%s delivery_id=%s", name, delivery_id)
-        return JSONResponse({"ok": True, "message": "no git strategy"})
-
     if pull_result.reason == PULL_REASON_PULL_DISABLED:
         # A webhook credential set on a deployment with no managed remote
-        # (#1128). Nothing was fetched and nothing can be: answer 200 so the
+        # (#1128), or a vault a library caller built without a store
+        # (#2504). Nothing was fetched and nothing can be: answer 200 so the
         # host records the delivery instead of retrying every push. Set
         # MARKDOWN_VAULT_MCP_GIT_REPO_URL (or unset the webhook credentials)
         # to fix.
