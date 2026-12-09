@@ -30,7 +30,7 @@ Over stdio there is no network listener and no authentication. The MCP client st
 
 ## What an authenticated caller can reach
 
-An authenticated caller has every tool the instance exposes. Each tool runs with the server's own privileges: its filesystem and network access, and any credential in its configuration. `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` and `MARKDOWN_VAULT_MCP_TOOLS_DENY` trim that set for an instance; see [Configuration](reference/configuration.md).
+An authenticated caller has every tool the instance exposes. Each tool runs with the server's own privileges: its filesystem and network access, and any credential in its configuration. `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` and `MARKDOWN_VAULT_MCP_TOOLS_DENY` trim that set for an instance; see [Configuration](reference/configuration.md). A deny-list entry that names no tool hides nothing: the server logs `tool_denylist_unmatched` at startup with the entry, so read the startup log after an upgrade that renames a tool.
 
 <!-- DOMAIN-SECURITY-MODEL-SURFACE-START — what THIS server's tools reach -->
 Every tool works inside the vault directory the server serves, and a path that resolves outside it is refused. A path with a `..` segment is refused too, even one that stays inside the vault, because a symbolic link in the path can send `..` somewhere other than its spelling suggests; tools take the plain vault-relative path. A `.` segment or a repeated slash is dropped, so `./notes//a.md` names the note `notes/a.md`.

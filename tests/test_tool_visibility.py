@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
+import tomllib
+from pathlib import Path
 
 import pytest
 from fastmcp import Client, FastMCP
@@ -15,6 +18,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp.tools.base import Tool
 
 from markdown_vault_mcp._tool_visibility import (
+    RENAMED_TOOLS,
     _index_tools_by_name,
     apply_tool_visibility,
     effective_tool_names,
@@ -22,6 +26,11 @@ from markdown_vault_mcp._tool_visibility import (
 )
 from markdown_vault_mcp.config_sections.server import ServerConfig
 from markdown_vault_mcp.exceptions import ConfigurationError
+from markdown_vault_mcp.server import make_server
+
+_REPO = Path(__file__).resolve().parent.parent
+_PREFIX = "MARKDOWN_VAULT_MCP_"
+_LOGGER = "markdown_vault_mcp._tool_visibility"
 
 
 def build_server() -> FastMCP:
@@ -82,7 +91,7 @@ class TestDenylist:
             ]
             assert [p.name for p in await client.list_prompts()] == ["hello"]
 
-    async def test_unknown_names_are_inert(self):
+    async def test_unknown_names_hide_nothing(self):
         mcp = build_server()
         apply_tool_visibility(mcp, ServerConfig(tools_deny=("nonexistent",)))
         assert await visible_tools(mcp) == ["alpha", "beta", "gamma"]
@@ -164,7 +173,7 @@ class TestZeroMatchWarning:
     def test_partially_matching_allowlist_does_not_warn(
         self, caplog: pytest.LogCaptureFixture
     ):
-        """Partial mismatch stays silent by design (forward compat)."""
+        """A partial mismatch is not the zero-tools outage."""
         mcp = build_server()
         with caplog.at_level(
             logging.WARNING, logger="markdown_vault_mcp._tool_visibility"
@@ -187,6 +196,248 @@ class TestZeroMatchWarning:
             apply_tool_visibility(mcp, ServerConfig(tools_allow=("serach",)))
         assert "ZERO tools" not in caplog.text
         assert await visible_tools(mcp) == []
+
+
+def unmatched_records(caplog: pytest.LogCaptureFixture) -> list[tuple[object, ...]]:
+    """Each unmatched-entry warning as (event, names, renamed, detail)."""
+    found: list[tuple[object, ...]] = []
+    for record in caplog.records:
+        event, _, fields = str(record.msg).partition(" ")
+        if event.endswith("_unmatched"):
+            assert record.levelno == logging.WARNING
+            assert isinstance(record.args, tuple)
+            found.append((event, *record.args, fields.rsplit("detail=", 1)[1]))
+    return found
+
+
+class TestUnmatchedEntries:
+    """An entry naming no tool is reported once per list (#2801)."""
+
+    def test_deny_names_the_entry_that_hides_nothing(
+        self, caplog: pytest.LogCaptureFixture
+    ):
+        mcp = build_server()
+        with caplog.at_level(logging.INFO, logger=_LOGGER):
+            apply_tool_visibility(mcp, ServerConfig(tools_deny=("gama", "alpha")))
+        assert unmatched_records(caplog) == [
+            ("tool_denylist_unmatched", "gama", "none", "hides_no_tool")
+        ]
+        assert "tool_denylist_active names=alpha, gama" in caplog.text
+        assert visible_tools_sync(mcp) == ["beta", "gamma"]
+
+    def test_several_unmatched_entries_share_one_sorted_warning(
+        self, caplog: pytest.LogCaptureFixture
+    ):
+        with caplog.at_level(logging.WARNING, logger=_LOGGER):
+            apply_tool_visibility(
+                build_server(), ServerConfig(tools_deny=("zeta", "beta", "eta"))
+            )
+        assert unmatched_records(caplog) == [
+            ("tool_denylist_unmatched", "eta, zeta", "none", "hides_no_tool")
+        ]
+
+    def test_a_renamed_tool_is_named_and_not_remapped(
+        self, caplog: pytest.LogCaptureFixture
+    ):
+        mcp = build_server()
+
+        @mcp.tool
+        def sync_now() -> str:
+            return "s"
+
+        with caplog.at_level(logging.WARNING, logger=_LOGGER):
+            apply_tool_visibility(mcp, ServerConfig(tools_deny=("git_sync", "nope")))
+        assert unmatched_records(caplog) == [
+            (
+                "tool_denylist_unmatched",
+                "git_sync, nope",
+                "git_sync->sync_now",
+                "hides_no_tool",
+            )
+        ]
+        assert "sync_now" in visible_tools_sync(mcp)
+
+    def test_allow_names_the_entry_that_offers_nothing(
+        self, caplog: pytest.LogCaptureFixture
+    ):
+        mcp = build_server()
+        with caplog.at_level(logging.WARNING, logger=_LOGGER):
+            apply_tool_visibility(mcp, ServerConfig(tools_allow=("alpha", "git_sync")))
+        assert unmatched_records(caplog) == [
+            (
+                "tool_allowlist_unmatched",
+                "git_sync",
+                "git_sync->sync_now",
+                "offers_no_tool",
+            )
+        ]
+        assert visible_tools_sync(mcp) == ["alpha"]
+
+    @pytest.mark.parametrize("field", ["tools_allow", "tools_deny"])
+    def test_matching_entries_log_no_warning(
+        self, field: str, caplog: pytest.LogCaptureFixture
+    ):
+        config = ServerConfig(**{field: ("alpha", "beta")})
+        with caplog.at_level(logging.WARNING, logger=_LOGGER):
+            apply_tool_visibility(build_server(), config)
+        assert caplog.records == []
+
+    @pytest.mark.parametrize("field", ["tools_allow", "tools_deny"])
+    def test_a_tool_registered_elsewhere_is_not_unmatched(
+        self, field: str, caplog: pytest.LogCaptureFixture
+    ):
+        config = ServerConfig(**{field: ("alpha", "elsewhere")})
+        with caplog.at_level(logging.WARNING, logger=_LOGGER):
+            apply_tool_visibility(build_server(), config, {"elsewhere"})
+        assert caplog.records == []
+
+    async def test_reported_inside_a_running_loop(
+        self, caplog: pytest.LogCaptureFixture
+    ):
+        with caplog.at_level(logging.WARNING, logger=_LOGGER):
+            apply_tool_visibility(build_server(), ServerConfig(tools_deny=("gama",)))
+        assert [r[1] for r in unmatched_records(caplog)] == ["gama"]
+
+    def test_the_rename_table_maps_no_name_onto_a_renamed_one(self):
+        assert RENAMED_TOOLS == {"git_sync": "sync_now"}
+        assert not set(RENAMED_TOOLS) & set(RENAMED_TOOLS.values())
+
+
+class TestAllowlistNarrows:
+    """The allow-list never offers a tool an earlier pass hid (#2801)."""
+
+    def tagged_server(self) -> FastMCP:
+        mcp = build_server()
+
+        @mcp.tool(tags={"off"})
+        def hidden() -> str:
+            return "h"
+
+        mcp.disable(tags={"off"})
+        return mcp
+
+    async def test_a_tag_disabled_tool_stays_hidden_when_listed(self):
+        mcp = self.tagged_server()
+        apply_tool_visibility(mcp, ServerConfig(tools_allow=("alpha", "hidden")))
+        assert await visible_tools(mcp) == ["alpha"]
+        async with Client(mcp) as client:
+            with pytest.raises(ToolError):
+                await client.call_tool("hidden", {})
+
+    def test_a_hidden_tool_is_a_tool_and_is_not_reported(
+        self, caplog: pytest.LogCaptureFixture
+    ):
+        config = ServerConfig(tools_allow=("alpha", "hidden"))
+        with caplog.at_level(logging.WARNING, logger=_LOGGER):
+            apply_tool_visibility(self.tagged_server(), config)
+        assert caplog.records == []
+
+    async def test_a_listed_tool_can_be_called(self):
+        mcp = build_server()
+        apply_tool_visibility(mcp, ServerConfig(tools_allow=("alpha",)))
+        async with Client(mcp) as client:
+            assert (await client.call_tool("alpha", {})).data == "a"
+
+
+def reference_tool_names() -> set[str]:
+    """Every tool the generated reference documents, from its page headings."""
+    names: set[str] = set()
+    for page in (_REPO / "docs" / "reference" / "tools").glob("*.md"):
+        names.update(re.findall(r"^## `(\w+)`$", page.read_text("utf-8"), re.M))
+    return names
+
+
+def narrow_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The configuration that registers and offers the fewest tools (stdio)."""
+    for name, value in (
+        ("READ_ONLY", "true"),
+        ("OKF_MODE", "off"),
+        ("OKF_VERIFY", "off"),
+        ("DISABLE_APPS_UI", "true"),
+    ):
+        monkeypatch.setenv(_PREFIX + name, value)
+
+
+@pytest.mark.usefixtures("_mcp_env")
+class TestServerLists:
+    """The lists on the real server: its whole tool set, and its own hiding."""
+
+    def test_reference_is_every_tool_the_widest_configuration_registers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        """The oracle is complete: the reference generator's configuration
+        registers exactly the tools the generated reference documents."""
+        pyproject = tomllib.loads((_REPO / "pyproject.toml").read_text("utf-8"))
+        for name, value in pyproject["tool"]["docs-reference"]["env"].items():
+            monkeypatch.setenv(name, value)
+        server = make_server(transport="http", configure_logging=False)
+        assert registered_tool_names(server) == reference_tool_names()
+
+    @pytest.mark.parametrize("field", ["TOOLS_ALLOW", "TOOLS_DENY"])
+    def test_every_documented_tool_matches_in_the_narrowest_configuration(
+        self,
+        field: str,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ):
+        narrow_env(monkeypatch)
+        documented = reference_tool_names()
+        monkeypatch.setenv(_PREFIX + field, ",".join(sorted(documented)))
+        with caplog.at_level(logging.WARNING, logger=_LOGGER):
+            server = make_server(configure_logging=False)
+        assert unmatched_records(caplog) == []
+        # The configuration really is narrower: these names matched without
+        # being registered here.
+        assert documented - registered_tool_names(server) == {
+            "create_download_link",
+            "create_upload_link",
+            "sync_now",
+        }
+
+    def test_the_old_sync_tool_name_is_reported_on_an_unmanaged_vault(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ):
+        monkeypatch.setenv(_PREFIX + "TOOLS_DENY", "git_sync,sync_now,serach")
+        with caplog.at_level(logging.WARNING, logger=_LOGGER):
+            make_server(configure_logging=False)
+        assert unmatched_records(caplog) == [
+            (
+                "tool_denylist_unmatched",
+                "git_sync, serach",
+                "git_sync->sync_now",
+                "hides_no_tool",
+            )
+        ]
+
+    @pytest.mark.parametrize(
+        ("setting", "value", "tool"),
+        [
+            ("READ_ONLY", "true", "write"),
+            ("READ_ONLY", "true", "okf_verify"),
+            ("DISABLE_APPS_UI", "true", "browse_vault"),
+            ("OKF_MODE", "off", "okf_validate"),
+            ("OKF_VERIFY", "off", "okf_verify"),
+            # No summarize backend and no managed remote are the defaults.
+            ("READ_ONLY", "false", "summarize"),
+            ("READ_ONLY", "false", "sync_now"),
+        ],
+    )
+    def test_allow_list_does_not_offer_a_tool_the_server_hid(
+        self,
+        setting: str,
+        value: str,
+        tool: str,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ):
+        monkeypatch.setenv(_PREFIX + setting, value)
+        unlisted = make_server(configure_logging=False)
+        assert tool not in effective_tool_names(unlisted, ServerConfig())
+        monkeypatch.setenv(_PREFIX + "TOOLS_ALLOW", f"read,{tool}")
+        with caplog.at_level(logging.WARNING, logger=_LOGGER):
+            server = make_server(configure_logging=False)
+        assert effective_tool_names(server, ServerConfig()) == {"read"}
+        assert unmatched_records(caplog) == []
 
 
 class TestGuards:

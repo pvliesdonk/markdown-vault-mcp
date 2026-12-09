@@ -6799,12 +6799,11 @@ a model called the tool from habit on a vault a webhook already kept in sync.
 Where the tool is withheld, ``_tool_visibility.withdraw_tools_tagged``
 removes the ``git-managed`` tools from the server and the wiring logs
 ``sync_tool_not_offered tools=sync_now reason=<reason>`` once at INFO. It
-removes them, where the other gates disable a tag, because FastMCP resolves
-visibility transforms in call order and the operator's allow-list runs last:
-an allow-list naming a tag-disabled tool lists it again. A removed tool is
-not registered, so ``TOOLS_ALLOW=sync_now`` does not bring it back, a call
-ends as a call to any unknown tool does, and a deny-list naming it matches
-nothing. The ``write`` pass still hides the tool on a read-only vault that
+removes them, where the other gates disable a tag: a removed tool is
+not registered, so ``TOOLS_ALLOW=sync_now`` does not bring it back and a call
+ends as a call to any unknown tool does. An allow-list or deny-list naming it
+still names a tool of this server, so neither logs it as unmatched (below).
+The ``write`` pass still hides the tool on a read-only vault that
 would otherwise offer it.
 
 What a caller of a webhook-synchronised vault no longer has is a push on
@@ -6825,6 +6824,46 @@ delivery's answer is the pull's alone: the retry's outcome goes to the log
 tick) and to sync health, never to the HTTP status, because a non-200 makes
 the host send the delivery again. The retry is not part of
 ``Syncer.force_pull``, so ``sync_now(direction="pull")`` still only pulls.
+
+**The visibility passes run in one order, and the operator's lists run
+last (#2801).** ``make_server`` registers the config-free tools, the Apps
+tools and ``get_server_info``; ``wire_domain`` then registers the transfer-link
+tools (HTTP or SSE with a base URL only), disables ``write`` on a read-only
+vault, withdraws ``git-managed`` where the sync tool is not offered, registers
+the job tools, and disables ``summarize``, ``apps-ui``, ``okf`` and
+``okf-enforce`` by configuration. ``apply_tool_visibility`` runs after all of
+them, with two properties:
+
+- *Both lists only hide.* The deny-list is ``mcp.disable(names=...)``. The
+  allow-list is one transform, ``_HideUnlisted``, that marks every unlisted
+  tool disabled and passes a listed tool through with the mark it already
+  carries. It replaced disable-all followed by ``mcp.enable(names=...)``,
+  which enabled a listed tool an earlier pass had disabled by tag: with
+  ``TOOLS_ALLOW=read,okf_verify`` under ``OKF_VERIFY=off``, ``okf_verify`` was
+  listed and a call reached its body. The allow-list narrows what the server offers and
+  never widens it.
+- *An entry naming no tool is reported, not refused.* Each list logs one
+  WARNING, ``tool_denylist_unmatched names=<entries> renamed=<old->new>
+  detail=hides_no_tool`` or ``tool_allowlist_unmatched ...
+  detail=offers_no_tool``, with the entries sorted. Startup continues: one
+  operator configuration has to survive a release that renames or removes a
+  tool (the account holder, #2801, 9 December 2026, on a startup warning that
+  names the unmatched entries: "2 your suggestion makes sense"). The deny-list
+  is the case that matters, because it fails open: a stale entry hides nothing.
+
+An entry is unmatched when it is no tool this server registers in *any*
+configuration, so a tool that is only absent here (``sync_now`` without a
+managed remote, a link tool under stdio) or hidden here does not warn. That
+set is the tools registered when ``apply_tool_visibility`` runs, since a
+disabled tool stays registered, plus the names ``wire_domain`` returns: the
+tools it withdrew and ``_transfer_links.TRANSFER_TOOL_NAMES`` where it mounted
+no transfer route. Those two are the only registrations that depend on
+configuration; ``tests/test_tool_visibility.py`` holds the set to the generated
+tool reference, built in the narrowest configuration.
+
+``_tool_visibility.RENAMED_TOOLS`` (old name to new name, ``git_sync`` to
+``sync_now``) is where a rename is recorded. It only fills ``renamed=`` in the
+warning. An entry is never re-mapped: the old name is not an alias (#2502).
 
 The LLM-backed ``summarize`` tool is tagged ``tags={"summarize"}``. When no
 summarization backend is configured — ``config.summarize.has_provider()`` is

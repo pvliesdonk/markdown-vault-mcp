@@ -38,8 +38,22 @@ not truncate the instructions.
 tools an instance exposes. Hidden tools disappear from `tools/list` and are
 rejected on `tools/call`; resources and prompts are unaffected. Setting both
 variables, or setting one to a value with no names in it, is a startup error.
-A name matching no registered tool is ignored, but an allowlist that matches
-nothing logs a startup warning, since the instance then exposes zero tools.
+
+A name that is no tool of this server does not stop startup. A deny-list entry
+like that hides nothing. Each list logs one startup warning with its unmatched
+entries and the new name of any tool a release renamed:
+
+```
+WARNING markdown_vault_mcp._tool_visibility: tool_denylist_unmatched names=git_sync renamed=git_sync->sync_now detail=hides_no_tool
+```
+
+The allow-list's event is `tool_allowlist_unmatched`. A name is matched
+against every tool the server registers in any configuration, so naming a
+tool this instance does not offer, such as `sync_now` on a vault without a
+managed remote, logs nothing. An allow-list that matches nothing logs a second
+warning, since the instance then exposes zero tools. An allow-list only
+narrows: a tool the server hides itself, such as `write` on a read-only vault,
+stays hidden when the list names it.
 
 `MARKDOWN_VAULT_MCP_HEALTH_DETAIL` decides how much the unauthenticated `/health`
 and `/health/ready` bodies say, since anyone who can reach the port can read
@@ -56,8 +70,8 @@ routes themselves.
 | `MARKDOWN_VAULT_MCP_PORT` | `8000` | TCP port for the HTTP server. |
 | `MARKDOWN_VAULT_MCP_SHUTDOWN_GRACE_S` | `3` | Seconds SIGTERM may spend draining in-flight requests before the HTTP server exits. Keep it at or below the termination grace period the orchestrator allows. `0` drops in-flight requests immediately. |
 | `MARKDOWN_VAULT_MCP_BASE_URL` | (none) | Public base URL of the deployed server (`https://mcp.example.com`). Required for OIDC. Also the fallback source of the MCP Apps domain when `app_domain` is unset. |
-| `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` | (none) | Comma-separated explicit tool names this instance exposes; every other tool is hidden from listings and cannot be invoked. Names matching no registered tool are inert. Mutually exclusive with `tools_deny`. Takes effect through `apply_tool_visibility`. |
-| `MARKDOWN_VAULT_MCP_TOOLS_DENY` | (none) | Comma-separated explicit tool names hidden from this instance (absent from listings, cannot be invoked). Names matching no registered tool are inert. Mutually exclusive with `tools_allow`. Takes effect through `apply_tool_visibility`. |
+| `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` | (none) | Comma-separated explicit tool names this instance exposes; every other tool is hidden from listings and cannot be invoked. The list narrows what the instance offers: a tool the server hides itself stays hidden. A name that is no tool of this server is reported in a startup warning, `tool_allowlist_unmatched`. Mutually exclusive with `tools_deny`. Takes effect through `apply_tool_visibility`. |
+| `MARKDOWN_VAULT_MCP_TOOLS_DENY` | (none) | Comma-separated explicit tool names hidden from this instance (absent from listings, cannot be invoked). A name that is no tool of this server hides nothing and is reported in a startup warning, `tool_denylist_unmatched`. Mutually exclusive with `tools_allow`. Takes effect through `apply_tool_visibility`. |
 | `MARKDOWN_VAULT_MCP_SERVER_NAME` | (none) | Rename this server instance; defaults to the project name. |
 | `MARKDOWN_VAULT_MCP_INSTANCE_DESCRIPTION` | (none) | Concise routing context that distinguishes this deployment's material or responsibility. |
 | `MARKDOWN_VAULT_MCP_INSTRUCTIONS_EXTRA` | (none) | Deployment-specific behavioral policy added to the generated MCP instructions. |
