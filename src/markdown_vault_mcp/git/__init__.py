@@ -26,8 +26,9 @@ consumer:
   submodule) is read by ``submodules`` and the nesting operations of
   ``_cli_engine``.
 
-No module but ``_cli_engine`` and ``_run`` runs git (#1310);
-``tests/test_git_only_in_the_engine.py`` holds the line.
+No module but ``_cli_engine`` and ``_run`` runs git (#1310), and no module
+but ``_engines`` builds the engine: the others ask its builder (#2749).
+``tests/test_git_only_in_the_engine.py`` holds both lines.
 
 Consult the relevant page before matching a new stderr string or adding a git
 invocation; a behaviour the reference does not settle is research first, not

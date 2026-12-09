@@ -9,8 +9,9 @@ import pytest
 
 from markdown_vault_mcp import write_callback as write_callback_module
 from markdown_vault_mcp._commit_scope import bound_commit_scope
-from markdown_vault_mcp.git import strategy as strategy_module
+from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import Accepted, PendingChange, Signatory
+from markdown_vault_mcp.git._engines import GitCommandLine
 from markdown_vault_mcp.git.strategy import (
     GitWriteStrategy,
     _CommitIdentity,
@@ -428,7 +429,9 @@ class TestStrategyHandsBytesToThePort:
         self, git_repo: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         engine = _FakeEngine(git_repo)
-        monkeypatch.setattr(strategy_module, "GitCliEngine", lambda _root: engine)
+        monkeypatch.setattr(
+            GitCommandLine, "engine", lambda _self, _root, _env=None: engine
+        )
         strategy = GitWriteStrategy(
             enable_pull=False, enable_push=False, git_lfs=False, repo_path=git_repo
         )
@@ -486,15 +489,16 @@ def test_the_vault_hands_the_strategy_the_bytes_on_disk(
 ) -> None:
     """End to end: the change the engine is handed holds the file's bytes."""
     seen: list[tuple[PendingChange, bytes | None]] = []
-    real = strategy_module.GitCliEngine
 
-    class Watching(real):  # type: ignore[misc, valid-type]
+    class Watching(GitCliEngine):
         def accept(self, change: PendingChange) -> Accepted | None:
             on_disk = change.path.read_bytes() if change.kind != "remove" else None
             seen.append((change, on_disk))
-            return super().accept(change)  # type: ignore[no-any-return]
+            return super().accept(change)
 
-    monkeypatch.setattr(strategy_module, "GitCliEngine", Watching)
+    monkeypatch.setattr(
+        GitCommandLine, "engine", lambda _self, root, env=None: Watching(root, env)
+    )
     strategy = GitWriteStrategy(
         enable_pull=False, enable_push=False, git_lfs=False, repo_path=git_repo
     )

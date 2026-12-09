@@ -6,8 +6,10 @@ remote-protocol (SSH vs HTTPS) check for token auth, and the memoised
 git-root discovery that :class:`~markdown_vault_mcp.git.strategy.GitWriteStrategy`
 and :class:`~markdown_vault_mcp.git.push_scheduler.PushScheduler` share.
 
-It decides; :class:`~markdown_vault_mcp.git._cli_engine.GitCliEngine` runs
-the clone, reads the ``origin`` address and probes the git version (#1310).
+It decides; what builds the vault's engine
+(:class:`~markdown_vault_mcp.git._engines.EngineBuilder`, held here as
+:attr:`RepoBootstrap.engines`) runs the clone, reads the ``origin`` address
+and probes the git version (#1310, #2749).
 """
 
 from __future__ import annotations
@@ -19,9 +21,11 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import threading
 
+    from markdown_vault_mcp.git._engines import EngineBuilder
+
 from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import EngineCommandError, EngineError
+from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
 from markdown_vault_mcp.git._run import (
     _find_git_root,
     _is_ssh_remote,
@@ -74,6 +78,9 @@ class RepoBootstrap:
         #: Whether root discovery has run (so a ``None`` root is not retried).
         self.git_root_checked = False
         self._version_checked = False
+        #: What builds the vault's engine; the strategy and the scheduler
+        #: read it here, so there is one copy of it, as there is of the root.
+        self.engines: EngineBuilder = GIT_COMMAND_LINE
 
     def _git_env(self) -> dict[str, str] | None:
         """Build the GIT_ASKPASS environment for clone-time subprocess calls."""
@@ -107,7 +114,7 @@ class RepoBootstrap:
         ``origin`` remote configured, or an empty URL.
         """
         try:
-            return GitCliEngine(git_root).origin_address() or None
+            return self.engines.origin_address(git_root) or None
         except FileNotFoundError:
             return None
 
@@ -187,7 +194,7 @@ class RepoBootstrap:
             raise ConfigurationError("Managed git mode requires a repo_url.")
         env = self._git_env()
         try:
-            GitCliEngine.clone(self._repo_url, path, env)
+            self.engines.clone(self._repo_url, path, env)
         except FileNotFoundError as exc:
             raise ConfigurationError("git is not installed or not on PATH.") from exc
         except EngineCommandError as exc:
@@ -203,7 +210,7 @@ class RepoBootstrap:
         if not self.token:
             return
         try:
-            url = GitCliEngine(git_root).origin_address()
+            url = self.engines.origin_address(git_root)
         except FileNotFoundError:
             return
         # ``None``: no remote configured; ignore here.
@@ -233,7 +240,7 @@ class RepoBootstrap:
             return
         self._version_checked = True
         try:
-            version = GitCliEngine.runtime_version()
+            version = self.engines.runtime_version()
         except (OSError, EngineError):
             logger.debug("git_version_unavailable", exc_info=True)
             return

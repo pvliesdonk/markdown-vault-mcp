@@ -15,6 +15,7 @@ from markdown_vault_mcp.git._engine import (
     RevisionInfo,
     Window,
 )
+from markdown_vault_mcp.git._engines import GitCommandLine
 from tests.fixtures.git import _git_commit, _git_head, _run_git
 
 if TYPE_CHECKING:
@@ -247,7 +248,7 @@ class _ListingEngine:
 def listing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _ListingEngine:
     """Serve :func:`query.get_file_history` from a :class:`_ListingEngine`."""
     engine = _ListingEngine(tmp_path.resolve())
-    monkeypatch.setattr(query, "GitCliEngine", lambda _root, _env: engine)
+    monkeypatch.setattr(GitCommandLine, "engine", lambda _self, _root, _env: engine)
     return engine
 
 

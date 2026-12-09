@@ -34,8 +34,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from markdown_vault_mcp.exceptions import SubmodulePathError
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import EngineError
+from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
 from markdown_vault_mcp.git._run import _find_git_root
 from markdown_vault_mcp.utils.fs import is_directory
 
@@ -43,8 +43,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from markdown_vault_mcp.git._engine import NestingPort
+    from markdown_vault_mcp.git._engines import EngineBuilder
 
-__all__ = ["SubmoduleGuard"]
+__all__ = ["SubmoduleGuard", "history_through"]
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +66,7 @@ class SubmoduleGuard:
         source_dir: The vault root.
         history_of: Returns the engine of the history that holds a
             directory, or ``None`` where there is none. The default finds
-            the git repository around it.
+            the git repository around it (:func:`history_through`).
     """
 
     def __init__(
@@ -74,7 +75,7 @@ class SubmoduleGuard:
         history_of: Callable[[Path], NestingPort | None] | None = None,
     ) -> None:
         self._source_dir = source_dir.resolve()
-        self._history_of = history_of or _git_history_of
+        self._history_of = history_of or history_through(GIT_COMMAND_LINE)
         self._lock = threading.Lock()
         self._root_checked = False
         self._engine: NestingPort | None = None
@@ -225,10 +226,22 @@ class SubmoduleGuard:
         )
 
 
-def _git_history_of(source_dir: Path) -> NestingPort | None:
-    """Return the git engine of the repository around *source_dir*, if any."""
-    found = _find_git_root(source_dir)
-    return None if found is None else GitCliEngine(found.resolve())
+def history_through(engines: EngineBuilder) -> Callable[[Path], NestingPort | None]:
+    """Return a ``history_of`` whose engines *engines* builds.
+
+    Args:
+        engines: What builds the engine of a history root.
+
+    Returns:
+        A callable that finds the repository around a directory and returns
+        its engine, or ``None`` where the directory is in no repository.
+    """
+
+    def history_of(source_dir: Path) -> NestingPort | None:
+        found = _find_git_root(source_dir)
+        return None if found is None else engines.engine(found.resolve())
+
+    return history_of
 
 
 def _raise_walk_error(exc: OSError) -> None:
