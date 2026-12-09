@@ -67,11 +67,11 @@ async def test_stats_reports_rejected_push_until_successful_push(
         assert resource["remote"] == tool["remote"]
 
         pull = _parse_tool_data(
-            await client.call_tool("git_sync", {"direction": "pull"})
+            await client.call_tool("sync_now", {"direction": "pull"})
         )
         assert pull["pull"]["applied"] is True
         push = _parse_tool_data(
-            await client.call_tool("git_sync", {"direction": "push"})
+            await client.call_tool("sync_now", {"direction": "push"})
         )
         assert push["push"]["applied"] is True
         tool, resource = await _both_surfaces(client)

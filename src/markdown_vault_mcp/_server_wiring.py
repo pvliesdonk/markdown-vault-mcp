@@ -253,14 +253,14 @@ def _hide_by_mode(mcp: FastMCP, config: ProjectConfig) -> None:
         mcp.disable(tags={"write"})
     _report_okf_grants(config)
 
-    # Hide git-managed tools (e.g. git_sync) when not in managed git mode.
+    # Hide git-managed tools (e.g. sync_now) when not in managed git mode.
     # The two disable passes compose: a tool tagged {"write", "git-managed"}
     # is hidden if either condition fires (set-union on disabled tags).
     #
     # Check the config directly rather than constructing a strategy via
     # ``to_vault_instances(config)`` — that call builds an embedding
     # provider (slow, GBs of memory) and may run ``git clone`` as a side
-    # effect.  The runtime check inside the ``git_sync`` tool body
+    # effect.  The runtime check inside the ``sync_now`` tool body
     # (``isinstance(strategy, Syncer) and strategy.is_managed``)
     # stays aligned with this gate via the same ``config.git.repo_url``
     # value: managed mode requires an explicit remote URL.  See #220 for

@@ -10,7 +10,7 @@ all, or — once a later commit landed on the new name — only the commits afte
 the merge.
 
 Every shape below is one a vault synced from two machines produces, since
-``git_sync`` merges whenever both ends moved.  The merge topologies that
+``sync_now`` merges whenever both ends moved.  The merge topologies that
 already worked are here as the regression guard, because the small fix would
 have cost them: a rename made *on* a branch, whose history reaches the note's
 birth, and a note edited on a branch and merged, whose history names the

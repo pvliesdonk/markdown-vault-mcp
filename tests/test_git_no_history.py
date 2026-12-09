@@ -392,16 +392,13 @@ class TestTheForcedSyncAndTheHeadRead:
         tmp_path: Path,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
-            with pytest.raises(NoHistoryError) as head:
-                strategy.head_sha(tmp_path)
-            with pytest.raises(NoHistoryError) as line:
-                strategy.branch_name(tmp_path)
+        with (
+            caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"),
+            pytest.raises(NoHistoryError) as head,
+        ):
+            strategy.current_revision(tmp_path)
         assert (
             str(head.value) == "This vault keeps no history, so it is at no revision."
-        )
-        assert str(line.value) == (
-            "This vault keeps no history, so it is on no line of history."
         )
         assert caplog.records == []
 
@@ -430,7 +427,7 @@ class TestTheForcedSyncAndTheHeadRead:
         def unreadable(_root: Path) -> str:
             raise subprocess.CalledProcessError(128, ["engine"])
 
-        monkeypatch.setattr(strategy, "head_sha", unreadable)
+        monkeypatch.setattr(strategy, "current_revision", unreadable)
         vault = Vault(source_dir=tmp_path, git_strategy=strategy)
         try:
             with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.vault"):

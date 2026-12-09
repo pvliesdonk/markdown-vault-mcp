@@ -108,10 +108,7 @@ class DeclaredStore:
     def resolve_force_repo(self) -> Path:
         raise NotImplementedError
 
-    def head_sha(self, git_root: Path) -> str:
-        raise NotImplementedError
-
-    def branch_name(self, git_root: Path) -> str:
+    def current_revision(self, git_root: Path) -> str:
         raise NotImplementedError
 
     def __call__(  # noqa: PLR0913, RUF100 -- the protocol's parameters

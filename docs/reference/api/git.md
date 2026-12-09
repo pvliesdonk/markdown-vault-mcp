@@ -84,7 +84,7 @@ The abbreviated identifier has no replacement. A revision is opaque: pass it on 
 
 ### What a pull did
 
-`PullResult`, which `force_pull()` returns and the `git_sync` tool reports under `pull`, says what the pull did in one field, `outcome`. It is always present and takes one of the values of `PullOutcome`:
+`PullResult`, which `force_pull()` returns and the `sync_now` tool reports under `pull`, says what the pull did in one field, `outcome`. It is always present and takes one of the values of `PullOutcome`:
 
 | 8.x | Now |
 |---|---|
@@ -117,7 +117,7 @@ As above, the old names are not accepted as aliases.
 
 ### What a push did
 
-`PushResult`, which `force_push()` returns and the `git_sync` tool reports under `push`, says what the push did in one field, `outcome`. It is always present and takes one of the values of `PushOutcome`:
+`PushResult`, which `force_push()` returns and the `sync_now` tool reports under `push`, says what the push did in one field, `outcome`. It is always present and takes one of the values of `PushOutcome`:
 
 | 8.x | Now |
 |---|---|
@@ -139,6 +139,26 @@ As above, the old names are not accepted as aliases.
 `hint` stays, and the server writes every one. On a failed push it held the first 200 characters of what git printed, which could include the remote's address. Those words are in the server log, on the `git_push_failed` line and as the `cause=` of the `git_remote_unsynced` line, and no longer on the result. The other hints are reworded: they name no branch and no git command.
 
 A write result's `remote` block, and the `stats` tool's, keep their words: a push that ends in `failed` is still reported there as `push_failed`, and one that ends in `remote_has_newer` as `non_fast_forward`.
+
+### The sync tool
+
+The tool that pulls and pushes on request is `sync_now`, and its result names the vault's revision in the words the history tools use:
+
+| 8.x | Now |
+|---|---|
+| tool `git_sync` | `sync_now` |
+| result `head_sha` | `revision`: the vault's revision after the call |
+| result `branch` | removed |
+| `Syncer.head_sha(git_root)`, `GitWriteStrategy.head_sha(git_root)` | `current_revision(git_root)` |
+| `Syncer.branch_name(git_root)`, `GitWriteStrategy.branch_name(git_root)` | removed |
+
+`git_sync` is not kept as an alias: a call to it is answered as a call to any unknown tool is. A client finds the new name when it next lists the server's tools; a prompt or a script that names `git_sync` has to be changed by hand.
+
+**Operators: change `git_sync` to `sync_now` in `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` and `MARKDOWN_VAULT_MCP_TOOLS_DENY`.** Both settings match tool names, and a name that matches no tool is ignored without a warning. An allow-list that still says `git_sync` hides the sync tool; a deny-list that still says `git_sync` no longer hides it, so `sync_now` is offered where the tool had been turned off.
+
+`branch` and `branch_name` go without a replacement. Which line of history the engine keeps the vault on is the engine's own term, and nothing a caller does with a vault depends on it. A custom store written against `Syncer` renames `head_sha` to `current_revision` and drops `branch_name`. A store that still has only `head_sha` no longer passes `isinstance(store, Syncer)`, and `Vault` calls `current_revision` on it when it reads the vault's revision.
+
+In the server log, the `source=` value on the lines a reindex after the tool's pull writes is `sync_now`, and the `cause=` of a `git_remote_unsynced` line for a push the remote rejected as behind is a new sentence. It no longer tells the operator to run a tool; it says which pull brings the remote's commits in. The `git_sync_branch_read_failed` warning is gone with the field it served.
 
 ## Migrating from 4.x
 

@@ -63,6 +63,6 @@ def managed_vault(
 
 async def _strand_the_clone(client: Client[Any]) -> None:
     """Drive the clone into the unsynced state through a real rejected push."""
-    result = await client.call_tool("git_sync", {"direction": "push"})
+    result = await client.call_tool("sync_now", {"direction": "push"})
     payload = _parse_tool_data(result)
     assert payload["push"]["outcome"] == PUSH_OUTCOME_REMOTE_HAS_NEWER

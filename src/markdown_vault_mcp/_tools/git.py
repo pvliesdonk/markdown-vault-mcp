@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import subprocess
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 from fastmcp import FastMCP
 from fastmcp.dependencies import Depends
@@ -18,13 +17,10 @@ from markdown_vault_mcp.vault import Vault
 from .._icons import _TOOL_ICONS
 from ..domain import get_vault
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# git_sync helpers
+# sync_now helpers
 # ---------------------------------------------------------------------------
 
 
@@ -48,29 +44,9 @@ def _resolve_managed_strategy(vault: Vault) -> Syncer:
     strategy = vault._git_strategy
     if not isinstance(strategy, Syncer) or not strategy.is_managed:
         raise InvalidRequestError(
-            "This vault is not synced with a remote, so git_sync has nothing to do."
+            "This vault is not synced with a remote, so sync_now has nothing to do."
         )
     return strategy
-
-
-async def _get_branch_name(strategy: Syncer, git_root: Path) -> str:
-    """Return the current branch name, falling back to ``"HEAD"`` on failure.
-
-    Used by :func:`git_sync` to populate the ``branch`` field of the
-    response.  Detached-HEAD checkouts produce a clean ``"HEAD"`` from
-    git itself; this helper's fallback covers the rarer cases where
-    git invocation fails entirely (binary missing, transient FS error).
-    """
-    try:
-        return await asyncio.to_thread(strategy.branch_name, git_root)
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        # Narrow the catch per CLAUDE.md's logging standard so a real bug
-        # (e.g. AttributeError) still propagates.
-        logger.warning(
-            "git_sync_branch_read_failed fallback=HEAD",
-            exc_info=True,
-        )
-        return "HEAD"
 
 
 def _format_pull_dict(result: PullResult, dry_run: bool) -> dict[str, Any]:
@@ -138,20 +114,20 @@ async def _reconcile_after_pull(vault: Vault, pull_dict: dict[str, Any]) -> None
     """
     try:
         outcome = await asyncio.to_thread(
-            vault.reconcile_index_with_head, source="git_sync"
+            vault.reconcile_index_with_head, source="sync_now"
         )
     except Exception:
-        logger.exception("reindex_after_pull_failed source=git_sync")
+        logger.exception("reindex_after_pull_failed source=sync_now")
         outcome = "failed"
     # ``deferred`` means the index is still building: that build (and the
     # boot reindex behind it) covers the pulled tree, so it is not stale.
     if outcome == "failed":
         pull_dict["reindex_failed"] = True
         pull_dict["reindex_hint"] = (
-            "The FTS index could not be refreshed after the pull.  "
+            "The search index could not be refreshed after the pull.  "
             "search / list_documents / get_context will serve stale data "
             "until the next reconcile (the periodic pull, a webhook "
-            "delivery, another git_sync) or a call to the reindex tool."
+            "delivery, another sync_now) or a call to the reindex tool."
         )
 
 
@@ -161,7 +137,7 @@ async def _run_pull_leg(
     *,
     dry_run: bool,
 ) -> dict[str, Any]:
-    """Run the pull leg of ``git_sync`` and return its response dict.
+    """Run the pull leg of ``sync_now`` and return its response dict.
 
     Calls :meth:`~markdown_vault_mcp.git.Syncer.force_pull`, projects the result,
     and reconciles the index with HEAD (skipped on dry-run).  The
@@ -185,7 +161,7 @@ async def _run_pull_leg(
 
 
 async def _run_push_leg(strategy: Syncer, *, dry_run: bool) -> dict[str, Any]:
-    """Run the push leg of ``git_sync`` and return its response dict."""
+    """Run the push leg of ``sync_now`` and return its response dict."""
     push_result = await asyncio.to_thread(strategy.force_push, dry_run=dry_run)
     return _format_push_dict(push_result)
 
@@ -341,9 +317,9 @@ def register(mcp: FastMCP) -> None:
 
     @mcp.tool(
         tags={"write", "git-managed"},
-        icons=_TOOL_ICONS["git_sync"],
+        icons=_TOOL_ICONS["sync_now"],
         annotations={
-            "title": "Sync with Git",
+            "title": "Sync with Remote",
             "read_only_hint": False,
             "destructive_hint": False,
             "idempotent_hint": False,
@@ -351,12 +327,12 @@ def register(mcp: FastMCP) -> None:
     )
     @tool_boundary
     @library_outcomes
-    async def git_sync(
+    async def sync_now(
         direction: Literal["pull", "push", "both"] = "both",
         dry_run: bool = False,
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
-        """Pull from and push to the vault's git remote now; returns what each leg did.
+        """Pull from and push to the vault's remote now; returns what each leg did.
 
         With direction "both" the pull runs first, and a failed pull skips the push.
 
@@ -369,11 +345,7 @@ def register(mcp: FastMCP) -> None:
             Dict with the following fields:
 
             - direction (str): The requested direction, echoed back.
-            - head_sha (str): Local HEAD SHA after the operation. May
-              differ from the pre-call HEAD when the pull leg advanced
-              the branch.
-            - branch (str): Current branch name, or `"HEAD"` when the
-              checkout is detached.
+            - revision (str): The vault's revision after the call.
             - pull (dict | None): Payload from the pull leg, or `None`
               when direction is `"push"`. Contains:
 
@@ -422,21 +394,20 @@ def register(mcp: FastMCP) -> None:
               - revisions_published (int): revisions the remote took.
               - remote_revision_before (str), remote_revision_after (str):
                 the remote's revision before and after the push.
-              - hint (str, optional): what to do next, present when nothing
-                was published.
+              - hint (str, optional): what to do next, present when the
+                push was not applied.
             - dry_run (bool): Only present when dry_run was true.
 
         Raises:
             InvalidRequestError: If the vault is not synced with a remote, so
-                git_sync has nothing to do.
+                sync_now has nothing to do.
         """
         strategy = _resolve_managed_strategy(vault)
         git_root = strategy.resolve_force_repo()
 
         result: dict[str, Any] = {
             "direction": direction,
-            "head_sha": await asyncio.to_thread(strategy.head_sha, git_root),
-            "branch": await _get_branch_name(strategy, git_root),
+            "revision": await asyncio.to_thread(strategy.current_revision, git_root),
             "pull": None,
             "push": None,
         }
@@ -455,10 +426,10 @@ def register(mcp: FastMCP) -> None:
             # response, distinguishing a preview from a
             # real-pull-failed-push-skipped result.
             if direction == "both" and not pull_dict["applied"] and not dry_run:
-                # Refresh head_sha defensively (today's force_pull leaves
+                # Refresh revision defensively (today's force_pull leaves
                 # HEAD in place on failure, but allowed to move).
-                result["head_sha"] = await asyncio.to_thread(
-                    strategy.head_sha, git_root
+                result["revision"] = await asyncio.to_thread(
+                    strategy.current_revision, git_root
                 )
                 return result
 
@@ -468,5 +439,7 @@ def register(mcp: FastMCP) -> None:
         # HEAD may have moved (pull leg advanced it).  Refresh once at the
         # end so the caller sees the post-sync state regardless of which
         # legs ran.
-        result["head_sha"] = await asyncio.to_thread(strategy.head_sha, git_root)
+        result["revision"] = await asyncio.to_thread(
+            strategy.current_revision, git_root
+        )
         return result

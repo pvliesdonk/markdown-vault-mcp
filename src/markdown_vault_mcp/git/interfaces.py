@@ -239,7 +239,7 @@ class Syncer(Protocol):
     """Replication against a remote, plus the lifecycle that drives it.
 
     Carries the pull/push surface *and* the loop lifecycle, because the two
-    consumers of this facet — :class:`Vault` and the ``git_sync`` tool — use
+    consumers of this facet — :class:`Vault` and the ``sync_now`` tool — use
     them together; a backend that syncs is also the thing that has to be
     started, flushed, and closed.
     """
@@ -248,7 +248,7 @@ class Syncer(Protocol):
     def is_managed(self) -> bool:
         """Whether this store owns a managed clone of a remote repository.
 
-        The ``git_sync`` tool is only meaningful for a managed deployment, and
+        The ``sync_now`` tool is only meaningful for a managed deployment, and
         gates on this.
         """
         ...
@@ -352,8 +352,8 @@ class Syncer(Protocol):
         """
         ...
 
-    def head_sha(self, git_root: Path) -> str:
-        """Return the current head revision of *git_root*.
+    def current_revision(self, git_root: Path) -> str:
+        """Return the revision the vault at *git_root* is at.
 
         Args:
             git_root: The working tree to read.
@@ -364,21 +364,6 @@ class Syncer(Protocol):
         Raises:
             NoHistoryError: When the vault keeps no history, and so is at
                 no revision.
-        """
-        ...
-
-    def branch_name(self, git_root: Path) -> str:
-        """Return the checked-out branch name of *git_root*.
-
-        Args:
-            git_root: The working tree to read.
-
-        Returns:
-            The branch name; a detached head yields ``"HEAD"``.
-
-        Raises:
-            NoHistoryError: When the vault keeps no history, and so is on
-                no line of history.
         """
         ...
 

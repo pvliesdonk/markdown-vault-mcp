@@ -11,7 +11,7 @@ reindexed by hand.
 records the HEAD the index was last reconciled against and reindexes whenever
 the current HEAD differs, whatever moved it.  The record advances only on a
 reindex that completed, so a lost one is retried by the next caller: the pull
-loop's tick, a webhook delivery, or the ``git_sync`` tool.
+loop's tick, a webhook delivery, or the ``sync_now`` tool.
 
 The server's own commits move HEAD too, but describe writes the index already
 holds.  :meth:`IndexHeadReconciler.note_own_commit` advances the record past
@@ -47,7 +47,7 @@ the reindex raised; a later call retries.
 class IndexHeadReconciler:
     """Reindex until the index reflects the working tree's current HEAD.
 
-    Thread-safe: the pull loop, webhook handlers, the ``git_sync`` tool and
+    Thread-safe: the pull loop, webhook handlers, the ``sync_now`` tool and
     the write dispatcher's commits call it from different threads.
     """
 

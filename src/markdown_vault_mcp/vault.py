@@ -1208,7 +1208,7 @@ class Vault:
             history, or when git cannot read one.
         """
         try:
-            return self._git_strategy.head_sha(self._source_dir)
+            return self._git_strategy.current_revision(self._source_dir)
         except NoHistoryError:
             # Not a failed read: there is no revision, and nothing to log.
             return None
@@ -1223,7 +1223,7 @@ class Vault:
         building, a writer error, a pull reported as not applied although
         HEAD advanced) is retried by the next call instead of waiting for the
         next pull that moves HEAD.  Called by the pull loop on every tick, by
-        webhook deliveries and by the ``git_sync`` tool.
+        webhook deliveries and by the ``sync_now`` tool.
 
         Args:
             source: Which caller asked, for the log line.

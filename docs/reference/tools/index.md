@@ -12,7 +12,7 @@ Three things hold across these pages:
 
 - A `folder` argument selects that folder and its sub-folders; `""` is the top level, and `Journal`, `Journal/` and `/Journal/` name the same folder.
 - Read tools that query the index report freshness in the response's `_meta.index_stale`. Pass `wait_for_pending_writes=true` to wait for recent writes first.
-- Some tools appear only under a setting: the write tools are hidden when `MARKDOWN_VAULT_MCP_READ_ONLY=true`, `git_sync` needs a git remote, the `okf_*` tools need Open Knowledge Format support on, `summarize` needs a language model, and the transfer-link tools need HTTP with a base URL. The [configuration reference](../configuration.md) has each setting.
+- Some tools appear only under a setting: the write tools are hidden when `MARKDOWN_VAULT_MCP_READ_ONLY=true`, `sync_now` needs a git remote, the `okf_*` tools need Open Knowledge Format support on, `summarize` needs a language model, and the transfer-link tools need HTTP with a base URL. The [configuration reference](../configuration.md) has each setting.
 <!-- DOMAIN-INTRO-END -->
 
 Every tool runs with the server's own privileges; the [security model](../../security-model.md) says what that reaches.
@@ -62,7 +62,7 @@ Every tool runs with the server's own privileges; the [security model](../../sec
 | Writer | [`okf_verify`](writer.md#okf_verify) | OKF: Verify Note | Record that a person reviewed a note, raising its Open Knowledge Format trust tier to human-reviewed; returns the verifier recorded. |
 | Git | [`get_history`](git.md#get_history) | Note History | List the revisions that changed a note, an attachment, a folder or the whole vault, newest first. |
 | Git | [`get_diff`](git.md#get_diff) | Note Diff | Return how a note or attachment changed from an earlier revision to now, as one unified diff or one per revision. |
-| Git | [`git_sync`](git.md#git_sync) | Sync with Git | Pull from and push to the vault's git remote now; returns what each leg did. |
+| Git | [`sync_now`](git.md#sync_now) | Sync with Remote | Pull from and push to the vault's remote now; returns what each leg did. |
 | Vault app tools | [`browse_vault`](vault_app_tools.md#browse_vault) | Browse Vault | Open an interactive vault explorer for the user to look through: the file tree, the link graph or one note's relationships. |
 | Vault app tools | [`vault_context`](vault_app_tools.md#vault_context) | Vault Context | Return the full NoteContext for a note (app-only). |
 | Vault app tools | [`show_context`](vault_app_tools.md#show_context) | Context Card | Open an interactive card for the user showing a note's backlinks, outlinks, similar notes, tags and frontmatter. |
