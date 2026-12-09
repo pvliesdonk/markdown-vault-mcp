@@ -309,6 +309,19 @@ class Syncer(Protocol):
         """
         ...
 
+    def retry_pending_push(self) -> None:
+        """Push what a write left pending, after a pull outside the loop.
+
+        The owner calls it once a pull it asked for on a webhook delivery
+        has run, as the store's own loop does after each of its pulls: a
+        push the remote rejected as behind can go through once the pull has
+        merged the remote's revisions.  It does nothing when no push is
+        pending, when the store does not push, or when it keeps no history.
+        A push the remote refuses again is reported through sync health and
+        the log, never raised.
+        """
+        ...
+
     def stop(self) -> None:
         """Stop the background pull loop, leaving the store usable."""
         ...

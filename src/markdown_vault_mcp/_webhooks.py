@@ -1,7 +1,8 @@
 """Push-event webhook handlers for GitHub (#530) and GitLab (#1178).
 
 Both hosts notify the same thing — "the remote moved" — and the response is
-identical: ``force_pull`` then a reconcile of the index with HEAD (#1532). Only the envelope
+identical: ``force_pull``, a reconcile of the index with HEAD (#1532), then a
+retry of any push a write left pending (#2506). Only the envelope
 differs, so :class:`WebhookProvider` holds the per-host parts (how a delivery
 authenticates, which header names the event and the delivery id) and
 :func:`make_webhook_handler` holds the one shared body.
@@ -431,6 +432,32 @@ def _reconcile_after_pull(vault: Any, provider_name: str) -> None:
         )
 
 
+def _retry_pending_push(vault: Any, provider_name: str) -> None:
+    """Push what a write left pending, now that the delivery has pulled (#2506).
+
+    Runs synchronously, inside ``asyncio.to_thread``, as the pull does.  It
+    is the step the periodic pull's tick ends with: with that loop off, a
+    push the remote rejected as behind otherwise waits for the next write.
+    The store logs the attempt and reports it to sync health.
+
+    Nothing here changes the delivery's answer.  A push the remote refuses
+    is not the delivery's failure, and a non-200 would make the host send
+    the delivery again; an unexpected error is logged at ERROR and dropped.
+
+    Args:
+        vault: Live :class:`~markdown_vault_mcp.vault.Vault`.
+        provider_name: Log prefix identifying the host.
+    """
+    try:
+        vault.retry_pending_push()
+    except Exception:
+        logger.error(
+            "push_retry_after_pull_failed kind=%s",
+            provider_name,
+            exc_info=True,
+        )
+
+
 async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse:
     """Pull, reconcile the index with HEAD, and map the outcome to a status.
 
@@ -448,6 +475,10 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse
     Every settled pull reconciles, including one reported as not applied: the
     index follows HEAD, not this pull's outcome (#1532), and an earlier
     reindex may have been lost or a commit may have arrived with no pull.
+
+    Every settled pull is also followed by a retry of a push a write left
+    pending (:func:`_retry_pending_push`), whatever the pull's outcome, as
+    every tick of the periodic pull is.  The answer is the pull's alone.
 
     Args:
         vault: Live :class:`~markdown_vault_mcp.vault.Vault`.
@@ -492,6 +523,7 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse
         return JSONResponse({"ok": True, "message": "no history"})
 
     await asyncio.to_thread(_reconcile_after_pull, vault, name)
+    await asyncio.to_thread(_retry_pending_push, vault, name)
 
     if not pull_result.applied:
         # Transient failures (network, expired token) benefit from retry.

@@ -1281,6 +1281,19 @@ class Vault:
         # so the previous outer pause_writes() wrap here is redundant.
         return self._git_strategy.force_pull()
 
+    def retry_pending_push(self) -> None:
+        """Push what a write left pending, after a webhook delivery's pull.
+
+        Thin public facade over
+        :meth:`~markdown_vault_mcp.git.Syncer.retry_pending_push`, called by
+        the webhook handler after :meth:`force_pull` (#2506).  A vault that
+        syncs by webhook with the periodic pull off has no other moment at
+        which a push the remote rejected as behind is tried again before
+        the next write.  It does nothing when no push is pending, when
+        pushing is off, or when the vault keeps no history.
+        """
+        self._git_strategy.retry_pending_push()
+
     def stop(self) -> None:
         """Stop background tasks (e.g. git pull loop) without closing the vault.
 

@@ -151,12 +151,15 @@ The tool that pulls and pushes on request is `sync_now`, and its result names th
 | result `branch` | removed |
 | `Syncer.head_sha(git_root)`, `GitWriteStrategy.head_sha(git_root)` | `current_revision(git_root)` |
 | `Syncer.branch_name(git_root)`, `GitWriteStrategy.branch_name(git_root)` | removed |
+| no counterpart | `Syncer.retry_pending_push()`, `Vault.retry_pending_push()` |
 
 `git_sync` is not kept as an alias: a call to it is answered as a call to any unknown tool is. A client finds the new name when it next lists the server's tools; a prompt or a script that names `git_sync` has to be changed by hand.
 
 **Operators: change `git_sync` to `sync_now` in `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` and `MARKDOWN_VAULT_MCP_TOOLS_DENY`.** Both settings match tool names, and a name that matches no tool is ignored without a warning. An allow-list that still says `git_sync` hides the sync tool; a deny-list that still says `git_sync` no longer hides it, so `sync_now` is offered where the tool had been turned off.
 
 `branch` and `branch_name` go without a replacement. Which line of history the engine keeps the vault on is the engine's own term, and nothing a caller does with a vault depends on it. A custom store written against `Syncer` renames `head_sha` to `current_revision` and drops `branch_name`. A store that still has only `head_sha` no longer passes `isinstance(store, Syncer)`, and `Vault` calls `current_revision` on it when it reads the vault's revision.
+
+`retry_pending_push()` is new. A webhook delivery calls it after its pull, so that a push a write left pending goes out once the pull has merged the remote's commits, as it does after each periodic pull. A custom store written against `Syncer` adds it. The method pushes what is pending, and does nothing when nothing is. A push the remote refuses is reported through the store's sync health and is not raised. A store that lacks it no longer passes `isinstance(store, Syncer)`.
 
 In the server log, the `source=` value on the lines a reindex after the tool's pull writes is `sync_now`, and the `cause=` of a `git_remote_unsynced` line for a push the remote rejected as behind is a new sentence. It no longer tells the operator to run a tool; it says which pull brings the remote's commits in. The `git_sync_branch_read_failed` warning is gone with the field it served.
 

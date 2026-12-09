@@ -172,11 +172,10 @@ _HINT_FAILED = (
 #: :data:`_HINT_REMOTE_HAS_NEWER`.
 _REJECTED_CAUSE = (
     "The remote has commits this clone has not received, so it rejected "
-    "the push. The periodic pull merges them in and retries a push a write "
-    "left pending; with the periodic pull off they arrive on a webhook "
-    "delivery, after which the next write or a clean shutdown pushes, or "
-    "when a client calls the sync_now tool where it is offered, and with "
-    "pulling disabled only by a merge made in this clone by hand."
+    "the push. The periodic pull merges them in and then retries a push a "
+    "write left pending, and so does a webhook delivery; with neither, "
+    "they arrive when a client calls the sync_now tool, and with pulling "
+    "disabled only by a merge made in this clone by hand."
 )
 
 
@@ -1924,18 +1923,28 @@ class GitWriteStrategy:
                             self._on_pull()
                 if self._on_tick is not None:
                     self._on_tick()
-                # Retry a pending push after the pull reconciled any
-                # non-fast-forward divergence by merging (#957).
-                # PushScheduler.do_push's guard makes this a no-op when
-                # nothing is pending. Marked as a retry so a push that keeps
-                # failing does not warn once per tick (#1330).
-                if self._enable_push:
-                    self._push_scheduler.do_push_safe(retry=True)
+                self.retry_pending_push()
             except Exception:
                 logger.exception("git_pull_loop_tick_failed")
             # Wait until the next interval, or stop early.
             if self._pull_stop.wait(timeout=self._pull_interval_s):
                 break
+
+    def retry_pending_push(self) -> None:
+        """Push what a write left pending, after a pull has run.
+
+        The pull loop calls this at the end of every tick (#957) and a
+        webhook delivery calls it after its pull (#2506): a pull that merged
+        the remote's commits is what lets a push the remote rejected as
+        behind go through.  :meth:`PushScheduler.do_push` does nothing when
+        no push is pending or the vault keeps no history, and this does
+        nothing when pushing is off.  The attempt is marked as a retry, so
+        one that keeps failing logs at DEBUG and not once per pull (#1330);
+        sync health records either outcome.  It never raises for a push the
+        remote refuses.
+        """
+        if self._enable_push:
+            self._push_scheduler.do_push_safe(retry=True)
 
     def stop(self) -> None:
         """Stop the pull loop thread if it is running."""
