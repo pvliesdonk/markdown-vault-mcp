@@ -181,13 +181,13 @@ class GitWriteStrategy:
 
     On each callback invocation:
 
-    1. Stages the changed file (``git add`` or ``git add -u`` for deletes).
-    2. Commits with an auto-generated message (``"operation: path"``).
+    1. Hands the change, with the bytes the write stored, to the engine.
+    2. Records it with an auto-generated message (``"operation: path"``).
     3. Resets the push timer — push fires after ``push_delay_s`` of idle.
 
     Writes fired by one MCP tool call are grouped by the dispatcher (#1264)
-    and arrive at :meth:`on_write_batch`, which stages every path the same
-    scoped way and commits them once as ``"<tool>: N files"``. A call
+    and arrive at :meth:`on_write_batch`, which hands over every path the
+    same scoped way and records them once as ``"<tool>: N files"``. A call
     touching a single file ordinarily names that file instead; folder moves
     name their roots even for one file. A write
     with no owning tool call takes the per-write path above.
@@ -629,13 +629,13 @@ class GitWriteStrategy:
         principal: Principal | None = None,
         written_bytes: bytes | None = None,
     ) -> None:
-        """WriteCallback interface: stage + commit, then schedule push.
+        """WriteCallback interface: record the write, then schedule push.
 
         Args:
             path: Absolute path of the file the operation landed on. For a
                 rename this is the *new* path.
-            content: File content at write time; unused here, since staging
-                reads the working tree.
+            content: File content at write time; unused here, since the
+                engine records *written_bytes*.
             operation: The kind of write that occurred.
             old_path: For a rename, the absolute path the file moved from,
                 so staging can be scoped to it and *path* (#894).
@@ -2298,7 +2298,7 @@ def _stage_and_commit(  # noqa: PLR0913, RUF100 -- flat keywords its callers pas
     author_email: str | None = None,
     written_bytes: bytes | None = None,
 ) -> None:
-    """Stage and commit a single file change (no push).
+    """Record a single file change as a commit of its own (no push).
 
     Args:
         git_root: Git repository root.
@@ -2306,10 +2306,9 @@ def _stage_and_commit(  # noqa: PLR0913, RUF100 -- flat keywords its callers pas
             path.
         operation: The write operation type.
         old_path: For a rename, the absolute path the file moved from.
-            Staging is then scoped to exactly *old_path* and *path* (#894).
+            The commit is then scoped to exactly *old_path* and *path* (#894).
             ``None`` falls back to a repository-wide ``git add -u``, which
-            sweeps unrelated tracked modifications into the commit — see the
-            comment on that branch.
+            sweeps unrelated tracked modifications into the commit.
         commit_name: Git committer name (overrides git config).
         commit_email: Git committer email (overrides git config).
         author_name: Git author name override.  Falls back to *commit_name*
@@ -2320,7 +2319,8 @@ def _stage_and_commit(  # noqa: PLR0913, RUF100 -- flat keywords its callers pas
             when ``None``.  Both values are sanitized (``\\r``, ``\\n``,
             ``<``, ``>`` stripped) before being interpolated into the
             ``--author`` string to prevent commit-object header injection.
-        written_bytes: The bytes the write stored, or ``None``.
+        written_bytes: The bytes the write stored, which are what the commit
+            holds; ``None`` has the engine read the file as it is now.
     """
     _record_write(
         GitCliEngine(git_root),

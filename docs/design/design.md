@@ -4827,88 +4827,105 @@ argument is an **opt-in rather than a signature change**: a callback sets the
 `WriteCallbackDispatcher` reads it once at construction and passes
 `old_path=` only to callbacks that advertise it. A three-argument
 third-party callback is unaffected, at type-check time and at run time.
-`GitWriteStrategy` opts in and stages with
-`git add -A -- <old_path> <new_path>`: `-A` (not `-u`) so an untracked old
-path is covered, and an explicit pathspec so nothing else in the working tree
-is. An old path git does not track is dropped from the pathspec rather than
-passed — `git add` fails the whole invocation on a pathspec matching nothing,
-which would leave the new path unstaged too.
+`GitWriteStrategy` opts in, and the engine records exactly the two sides: the
+old path's removal and the new path's entry, with nothing else in the
+revision.
 
-A **gitignored** path is dropped for the same reason (#1238): `git add` exits
-non-zero on an explicitly named ignored pathspec, and once `move_folder`
-started reporting every moved file, the vault's own ignored clutter
-(`.DS_Store`, `.obsidian/`) began arriving here. Force-adding it instead was
-never on the table — that would commit a file the operator deliberately
-excluded — so an ignored path is skipped, and when both sides are ignored the
-`git add` is skipped entirely rather than run with an empty pathspec, which
-would sweep in the whole repository. The probe is
-`git check-ignore --no-index`: the default, index-aware answer calls a tracked
-file "not ignored", but `git add` still refuses to name a tracked file living
-under an ignored directory, so only `--no-index` predicts the rule the filter
-exists to satisfy.
+**Recording what was written, not what is on disk later (#2727, fixes #2128).**
+(How the git commands behave:
+[`reference/git-recording-plumbing.md`](reference/git-recording-plumbing.md).)
+A tool returns before its commit exists, so a commit that reads the working
+tree records whatever a later call left there. `git add` and
+`git commit --only` both read it, and a `move_folder`, `rename` or `delete`
+that followed a write changed what the write's commit held. `GitCliEngine`
+therefore records the bytes each change carries (`PendingChange.content`,
+#2726) and reads the working tree for none of them:
 
-Both sides are asked in **one** call, not one each (#1250). `move_folder` fires
-a rename callback per moved file, so the probe count scales with the size of
-the moved subtree, and spawning the process costs more than matching the rules
-does. The paths go over `--stdin` with `-z`: `-z` is accepted only with
-`--stdin`, and the newline-delimited reply it would otherwise produce is
-ambiguous for a filename containing a newline. Git answers with the excluded
-subset, echoing each path back verbatim. It defines exactly two exit codes —
-0 for "some of them" and 1 for "none" — so 1 is an ordinary negative reply and
-not a failure, while every other code is one, the negative code a signal
-produces included.
+- `accept` stores the bytes with `git hash-object -w --path=<path> --stdin`,
+  so the repository's clean filters for the path apply as `git add` would
+  apply them, Git LFS included. Nothing is staged. A file keeps the mode
+  `HEAD` records for it; a new one takes the executable bit of the file on
+  disk unless `core.fileMode` is false.
+- `record` builds the tree in a private index under the git directory, one
+  per call and removed afterwards: `HEAD`, with only the revision's own
+  entries changed (`update-index --index-info`, the batched form of
+  `--cacheinfo` and `--force-remove`). It commits that index with
+  `git commit`, not `commit-tree`, so the repository's commit hooks run and
+  its signing configuration applies. The private index starts as a copy of
+  the live one before `read-tree --reset`, which keeps the file timestamps
+  of unchanged entries; without them `git commit` compares every tracked
+  file with its blob.
+- Afterwards the same entries are set in the live index, for exactly the
+  recorded paths, so they read as clean and everything else that is staged
+  stays staged. A version of a recorded path that an operator had staged is
+  replaced, as `commit --only` replaced it. Entries set this way carry no
+  file timestamps, so the live index is refreshed (`update-index --refresh`),
+  which stamps them without changing what they name; left unstamped, every
+  later revision would compare each file the server ever recorded with its
+  blob.
 
-Two consequences of that filter are load-bearing. A **tracked** path an exclude
-rule covers is still staged, with `git add -u` rather than `-A`: its deletion is
-real, dropping it would leave git serving content the vault no longer has there,
-and `-u` acts on tracked files only, so the exclude rules never apply to it.
-And when the filter leaves nothing at all to stage, `_stage_rename` reports that
-to its caller, which skips the commit rather than falling through — there is no
-pathspec to ask a diff check about when nothing was staged, and the historic
-repository-wide check would have committed an operator's own staged work under
-the rename's message and pushed it, the very leak this section exists to
-prevent.
+A moved file that carries no bytes keeps the object `HEAD` holds at its
+previous path. One read of the working tree remains: a change that needs
+bytes and carries none (a write over the dispatcher's memory limit, a
+callback that passes none, a moved file `HEAD` never held) is read from disk
+when it is recorded. An edit another program makes between a write and its
+commit is therefore no longer swept into the server's commit: it stays an
+uncommitted change, as any other outside edit is.
 
-**Scoping the commit decision, not just the staging (#1249).** Staging being
-scoped was only half of it: `git diff --cached --quiet` without a pathspec
-answers "does the index differ from `HEAD` anywhere", which is not the question
-a commit decision asks. Whenever an operation's own `git add` ran but recorded
-nothing — a byte-identical write is the clearest case — that check saw an
-operator's deliberately-uncommitted work and committed it. `_stage_one`
-therefore returns **the pathspec it staged** rather than a boolean, and
-`_index_matches_head` asks the question scoped to it. The batched path unions
-its items' pathspecs. Two conventions carry the tri-state: `None` means nothing
-was staged and the caller must not commit at all, and an **empty** pathspec is
-git's own spelling of "the whole repository", returned only by the unscoped
-`old_path is None` rename branch whose staging really is repository-wide — a
-batch containing one widens its own check back to match, or a rename that
-reported no pathspec would be dropped from the check and its commit skipped.
+**What recording refuses, and what it only detects (#2728).** The server's
+guarantees hold where it is the only process using git in its checkout.
+`record` refuses, committing nothing and leaving the write on disk, while
+another process's operation is unfinished: a rebase in progress, a pending
+merge, or a detached `HEAD`. `git commit` on a private index would conclude
+a pending merge under the write's message, and a commit made inside a rebase
+is lost when the rebase is aborted. The refusal is an `EngineRefusal`, an
+`EngineCommandError` with no command, so the handlers that log a failed
+commit log it. The server's own pull holds the strategy lock for as long as
+its rebase runs and commits its conflict resolutions itself
+(`git/conflict.py`), so recording never meets it. A commit by another
+process that lands between reading `HEAD` and `git commit` starting becomes
+the new commit's parent, under a tree built without it. That is detected
+afterwards, by comparing the new commit's first parent with the revision the
+index was built from, and logged at ERROR as `git_record_base_moved`; it is
+neither prevented nor repaired. When the live index cannot be updated after
+the commit, `git_record_index_stale` is logged and the revision stands.
 
-**Scoping the commit itself (#1273).** (What `commit --only` refuses:
-[`reference/git-staging-and-commits.md`](reference/git-staging-and-commits.md) § Committing and identity.) Scoping the decision left the act
-unscoped: `git commit` without a pathspec commits the **whole index**, so a
-write that *did* have a diff of its own still carried an operator's unrelated
-staged work into a commit titled after a vault write they never made.
-`_commit` therefore takes the same pathspec and names it, making the
-commit *partial* — every other index entry is left where the operator put it.
-The unscoped legacy rename branch reports the empty pathspec and keeps the
-whole-index invocation, because `--only` with no paths is rejected outside
-`--amend` and that branch has no narrower truth to offer.
+**Excluded paths (#1238).** Plumbing asks no exclude rule, so the engine
+asks. A path an exclude rule covers and git does not track is nothing to
+record: recording it would commit a file the operator deliberately excluded,
+and the vault's own ignored clutter (`.DS_Store`, `.obsidian/`) arrives here
+with every folder move. Such a write used to fail at `git add` and be
+logged; it is now skipped at DEBUG. A written file `HEAD` already holds is
+recorded whatever rule covers it. For a move, the new side is left out when
+`git check-ignore --no-index` matches it, tracked or not, which is what
+`git add` did; the old side's removal is recorded whenever `HEAD` holds it,
+because the deletion is real and dropping it would leave git serving content
+the vault no longer has there. When neither side is left, the engine reports
+nothing to record and no commit is made.
 
-A partial commit differs from the whole-index form in two ways, both accepted
-deliberately. It records the named paths' **working-tree** content rather than
-what was staged a moment earlier, so an external edit landing between the
-`git add` and the `git commit` is committed rather than left dirty — the
-repository ends up describing what is on disk, which is what the vault mirrors.
-And git refuses it outright while a merge is in progress
-(`cannot do a partial commit during a merge`), which is the better failure: the
-whole-index form would have swept the operator's entire in-progress merge into
-a `write: <note>` commit. The write is on disk, the `CalledProcessError` is
-logged, and the operator's own merge commit carries the staged file. A
-conflicted *rebase* — the state `resolve_conflicts_safely`'s defensive abort
-exists to clean up, and cannot always — is unaffected in the other direction: a
-partial commit succeeds there, where the whole-index form fails outright on
-"unmerged files".
+Both sides of a move are asked about in **one** call, not one each (#1250).
+`move_folder` fires a rename callback per moved file, so the probe count
+scales with the size of the moved subtree, and spawning the process costs
+more than matching the rules does. The paths go over `--stdin` with `-z`:
+`-z` is accepted only with `--stdin`, and the newline-delimited reply it
+would otherwise produce is ambiguous for a filename containing a newline. Git
+answers with the excluded subset, echoing each path back verbatim. It defines
+exactly two exit codes — 0 for "some of them" and 1 for "none" — so 1 is an
+ordinary negative reply and not a failure, while every other code is one, the
+negative code a signal produces included.
+
+**Scoping the commit decision and the commit (#1249, #1273).** `differs`
+compares the revision's own entries with `HEAD`, the last entry where a path
+was handed over twice, and never asks whether the index differs anywhere. An
+operator's staged work therefore neither triggers a commit nor enters one:
+the private index holds none of it. A byte-identical write records nothing.
+
+**The move with no previous path.** A rename from a callback that predates
+#894 names no old path, and keeps the earlier mechanism unchanged: `git add
+-u` and `git add -- <path>` stage from the working tree, the no-change check
+is repository-wide, and the whole live index is committed. It sweeps
+unrelated tracked modifications into the commit, applies none of the refusals
+above, and is why every caller in this repository names the old path.
 
 **Write identity: the `Principal` value (#1160, fixes #1218).** (How git
 reads `--author` and the committer: [`reference/git-staging-and-commits.md`](reference/git-staging-and-commits.md) § Committing and identity.) "Who is
@@ -8254,19 +8271,17 @@ receipt (`Accepted`) is the engine's own and the policy hands it back
 unread. A `move` whose previous path is unknown, the callback form that
 predates #894, is the one change that widens a revision: the engine takes
 on every change it can see and the receipt says so. `GitCliEngine`
-implements the three with the commands the strategy ran before, unchanged:
-`git add` in its three forms, `ls-files`, `check-ignore`,
-`diff --cached --quiet` and `commit --only`; the staging and commit
-subsections of "Write + Git Integration" describe them, and the helpers
-they name now live in `git/_cli_engine.py`. A failed command surfaces as
-`EngineCommandError`, an `EngineError` that carries the command, its exit
-status and its stderr for the strategy's log lines, which are unchanged.
+implements the three with git plumbing (#2727): `accept` stores a change's
+bytes as an object, `differs` compares the accepted entries with `HEAD`, and
+`record` commits them from a private index and then sets them in the live
+one; the recording paragraphs under "`on_write` callback" above describe the
+mechanism, the refusals and the one remaining read of the working tree. A
+failed command surfaces as `EngineCommandError`, an `EngineError` that
+carries the command, its exit status and its stderr for the strategy's log
+lines, which are unchanged; a refusal is its subclass `EngineRefusal`.
 Recording takes absolute paths, as some reading operations do. The policy
 puts the bytes a write stored on `PendingChange.content` (#2726); `None`
-means the engine takes the file as it finds it. `GitCliEngine` does not read
-the field yet: it still reads the working tree, at `accept` and again at
-`record`, so a write's revision holds what is on disk when the engine gets
-there (#2128) until the engine records the carried bytes (#2727).
+means the engine takes the file as it finds it.
 
 `GitWriteStrategy` remains the single object implementing all of them, and is
 still wired as both `git_strategy` and `on_write`; `VaultInstances.close()`

@@ -19,7 +19,6 @@ from markdown_vault_mcp.git._engine import (
     PendingChange,
     Signatory,
 )
-from markdown_vault_mcp.git._run import literal_pathspec
 from markdown_vault_mcp.git.strategy import (
     _CommitIdentity,
     _record_batch,
@@ -62,7 +61,7 @@ class TestGitCliEngineRecording:
         note = git_repo / "note.md"
         note.write_text("note\n")
         receipt = engine.accept(PendingChange("put", note))
-        assert receipt == Accepted((literal_pathspec(str(note)),))
+        assert receipt is not None and not receipt.everything
         assert engine.differs([receipt])
         engine.record([receipt], "write: note.md", _SERVER)
         assert _last(git_repo) == (
@@ -85,9 +84,7 @@ class TestGitCliEngineRecording:
         old, new = git_repo / "README.md", git_repo / "moved.md"
         old.rename(new)
         receipt = engine.accept(PendingChange("move", new, old))
-        assert receipt == Accepted(
-            (literal_pathspec(str(old)), literal_pathspec(str(new)))
-        )
+        assert receipt is not None and len(receipt.handle) == 2
         engine.record([receipt], "rename", _SERVER)
         assert "R100\tREADME.md\tmoved.md" in _last(git_repo)
 
@@ -118,18 +115,20 @@ class TestGitCliEngineRecording:
         assert GitCliEngine(git_repo).accept(change) is None
 
     def test_a_change_git_refuses_fails_with_its_account(self, git_repo: Path) -> None:
-        _git_commit(git_repo, ".gitignore", "cache/\n", "ignore")
-        cache = git_repo / "cache"
-        cache.mkdir()
-        (cache / "note.md").write_text("x\n")
+        _run_git(git_repo, "config", "filter.broken.clean", "false")
+        _run_git(git_repo, "config", "filter.broken.required", "true")
+        (git_repo / ".gitattributes").write_text("*.md filter=broken\n")
+        (git_repo / "note.md").write_text("x\n")
         with pytest.raises(EngineCommandError) as raised:
-            GitCliEngine(git_repo).accept(PendingChange("put", cache / "note.md"))
+            GitCliEngine(git_repo).accept(PendingChange("put", git_repo / "note.md"))
         failure = raised.value
         assert isinstance(failure, EngineError)
-        spec = literal_pathspec(str(cache / "note.md"))
-        assert failure.cmd == ["git", "-C", str(git_repo), "add", "--", spec]
-        assert failure.returncode == 1
-        assert "ignored" in (failure.stderr or "")
+        assert failure.cmd == [
+            *("git", "-C", str(git_repo), "hash-object", "-w"),
+            *("--path=note.md", "--stdin"),
+        ]
+        assert failure.returncode == 128
+        assert "clean filter 'broken' failed" in (failure.stderr or "")
 
     def test_identical_content_does_not_differ(self, git_repo: Path) -> None:
         engine = GitCliEngine(git_repo)
@@ -161,9 +160,9 @@ class TestGitCliEngineRecording:
         assert receipt is not None
         with pytest.raises(EngineCommandError) as raised:
             engine.record([receipt], "write", _SERVER)
-        assert "partial commit during a merge" in (raised.value.stderr or "")
-        assert raised.value.returncode == 128
+        assert "a merge is in progress" in (raised.value.stderr or "")
         assert _git_head(git_repo) == head
+        assert (git_repo / ".git" / "MERGE_HEAD").exists()
 
 
 class _FakeEngine:

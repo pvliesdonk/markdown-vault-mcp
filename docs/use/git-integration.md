@@ -65,6 +65,20 @@ No setting changes this. In managed mode, the deferred push sends
 whatever commits accumulated during the idle delay, however many calls
 produced them.
 
+A commit holds what the call wrote, even when a later call has already moved,
+renamed or deleted the file by the time the commit is made. An edit another
+program makes to the same file in that interval stays an uncommitted change.
+The repository's commit hooks run on each of these commits, and its signing
+configuration applies; a hook that rejects a commit leaves the write on disk,
+uncommitted, with the failure in the log.
+
+The server does not commit into another program's unfinished Git operation.
+While a rebase or a merge is in progress in the working tree, or `HEAD` is
+detached, each write still lands on disk, and the log records
+`git_operation_failed` or `git_batch_failed` with the reason. Finish or abort
+the operation, or check out a branch, and later writes commit again; commit
+the files written meanwhile yourself.
+
 ## Uncommitted files at startup
 
 Startup inspects the repository's working tree and staging area in both git

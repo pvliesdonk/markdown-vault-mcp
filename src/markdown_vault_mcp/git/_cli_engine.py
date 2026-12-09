@@ -7,14 +7,23 @@ policy above it never builds a git argument or parses git's output.
 
 Subprocess calls are module-qualified (``subprocess.run``) so the test suite's
 global monkeypatch still intercepts them.
+
+Recording builds each revision from the bytes it was handed, in an index of
+its own; how the git commands it uses behave is in
+``docs/design/reference/git-recording-plumbing.md``.
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import os
+import shutil
+import stat
 import subprocess
+import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from markdown_vault_mcp.git._engine import (
     RENAME_SIMILARITY_PERCENT,
@@ -23,6 +32,7 @@ from markdown_vault_mcp.git._engine import (
     Comparison,
     EngineCommandError,
     EngineError,
+    EngineRefusal,
     RevisionChanges,
     RevisionInfo,
     StoredEntry,
@@ -30,9 +40,11 @@ from markdown_vault_mcp.git._engine import (
 )
 from markdown_vault_mcp.git._run import literal_pathspec, run_git_capturing
 from markdown_vault_mcp.git.health import log_git_stderr
+from markdown_vault_mcp.utils.fs import path_exists
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
+    from typing import Any, BinaryIO
 
     from markdown_vault_mcp.git._engine import PendingChange, Signatory
 
@@ -87,6 +99,26 @@ _READABLE_PATHS = ("-c", "core.quotePath=false")
 # Git's file mode for a symlink.  The blob behind one holds the link *target*
 # as text, not the linked note's content.
 _SYMLINK_MODE = "120000"
+
+# Git's modes for an ordinary file and for one its owner may run.
+_FILE_MODE = "100644"
+_EXECUTABLE_MODE = "100755"
+_REGULAR_MODES = (_FILE_MODE, _EXECUTABLE_MODE)
+
+# Storing an object, as every recorded file is stored.
+_HASH = ("hash-object", "-w")
+
+# What another process's unfinished work leaves in the git directory, and
+# what to call it when recording refuses because of it.
+_UNFINISHED = {
+    "rebase-merge": "a rebase",
+    "rebase-apply": "a rebase",
+    "MERGE_HEAD": "a merge",
+}
+
+# The most paths one ``git ls-tree`` is asked about, which keeps a folder
+# move of any size inside the operating system's argument limit.
+_PATHS_PER_COMMAND = 500
 
 
 def _first_parent_records_args(cur_rel: str, revs: str | None) -> list[str]:
@@ -378,7 +410,7 @@ def _ignored_paths(root: str, paths: Sequence[Path]) -> set[str]:
     """Return which of *paths* git's exclude rules would refuse to add.
 
     Asked once for every path rather than once per path (#1250):
-    :func:`_stage_rename` needs the answer for both sides of a rename, and
+    :func:`_move_entries` needs the answer for both sides of a rename, and
     ``move_folder`` fires it once per moved file, so process spawn — not the
     rule matching — dominates a large reorganization.
 
@@ -434,152 +466,35 @@ def _ignored_paths(root: str, paths: Sequence[Path]) -> set[str]:
     return {entry for entry in result.stdout.split("\0") if entry}
 
 
-def _stage_rename(root: str, path: Path, old_path: Path | None) -> list[str] | None:
-    """Stage both sides of a rename without touching anything else (#894).
+def _stage_everything(root: str, path: Path) -> None:
+    """Stage every tracked change in the repository, and the file at *path*.
 
-    ``git add -A`` over an explicit pathspec records the old path's
-    disappearance and the new path's arrival while leaving every other
-    working-tree change alone, so a concurrent edit elsewhere in the vault is
-    not swept into this commit. ``-A`` rather than ``-u`` because ``-u``
-    would record no deletion for an old path git never tracked.
+    The staging of a move whose previous path is unknown, from a caller that
+    predates #894.  It reads the working tree and sweeps unrelated tracked
+    modifications into the commit, which is why a move that names its
+    previous path never comes here.
 
-    An untracked old path is omitted from the pathspec rather than passed and
-    tolerated: ``git add`` fails the *whole* invocation on a pathspec that
-    matches nothing, which would leave the new path unstaged too. A gitignored
-    path is omitted for the same reason — ``git add`` exits non-zero on an
-    explicitly named ignored pathspec, and force-adding it instead would
-    commit a file the operator deliberately excluded (#1238).
-
-    A **tracked** path that an exclude rule covers — committed before its
-    directory was ignored — is the one case that still has to be staged: its
-    deletion is real, and dropping it leaves git serving content the vault no
-    longer has there. ``git add -u`` records it, since ``-u`` acts on tracked
-    files only and the exclude rules never apply to those.
-
-    Args:
-        root: Git repository root, as a string.
-        path: Absolute path the file was renamed *to*.
-        old_path: Absolute path the file was renamed *from*, or ``None`` from
-            a caller predating #894 — which falls back to the historical
-            repository-wide staging, imprecise in exactly the two ways this
-            function fixes.
-
-    Returns:
-        The pathspec that was staged, in
-        :func:`~markdown_vault_mcp.git._run.literal_pathspec` form because that
-        is what its consumers pass back to git, or ``None`` when both sides
-        were ignored and untrackable — there is then nothing for this operation
-        to commit, and the caller must not fall through to a diff check at all.
-        An **empty** list is git's own spelling of "the whole repository" and
-        is returned only by the unscoped *old_path is None* branch, whose
-        staging really is repository-wide.
+    Raises:
+        subprocess.CalledProcessError: If ``git add`` fails.
     """
-    if old_path is None:
-        logger.debug("git_stage_rename_unscoped path=%s", path)
+    logger.debug("git_stage_rename_unscoped path=%s", path)
+    for args in (["-u"], ["--", literal_pathspec(str(path))]):
         subprocess.run(
-            ["git", "-C", root, "add", "-u"],
+            ["git", "-C", root, "add", *args],
             capture_output=True,
             text=True,
             check=True,
         )
-        subprocess.run(
-            ["git", "-C", root, "add", "--", literal_pathspec(str(path))],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return []
-
-    ignored = _ignored_paths(root, (old_path, path))
-    pathspec: list[str] = []
-    deletions: list[str] = []
-    if not _is_tracked(root, old_path):
-        logger.debug("git_stage_rename_old_untracked old_path=%s", old_path)
-    elif str(old_path) in ignored:
-        logger.debug("git_stage_rename_old_tracked_but_ignored old_path=%s", old_path)
-        deletions.append(literal_pathspec(str(old_path)))
-    else:
-        pathspec.append(literal_pathspec(str(old_path)))
-
-    if str(path) in ignored:
-        logger.debug("git_stage_rename_new_ignored path=%s", path)
-    else:
-        pathspec.append(literal_pathspec(str(path)))
-
-    for args, spec in (("-u", deletions), ("-A", pathspec)):
-        if spec:
-            subprocess.run(
-                ["git", "-C", root, "add", args, "--", *spec],
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-    staged = deletions + pathspec
-    if not staged:
-        return None
-    return staged
 
 
-def _stage_one(root: str, change: PendingChange) -> list[str] | None:
-    """Stage one change's paths, scoped to what that change touched.
+def _index_matches_head(root: str) -> bool:
+    """Return whether nothing at all is staged in the live index.
 
-    Args:
-        root: Git repository root, as a string for ``git -C``.
-        change: The change; its path is the *new* path on a move.
-
-    Returns:
-        The pathspec that was staged (literal form, as
-        :func:`_stage_rename` returns), for the caller to scope its
-        "did anything actually change" check to (#1249), or ``None`` when a
-        rename had nothing stageable — the caller must then bail out rather
-        than committing whatever else happened to be staged. An **empty**
-        list means the staging was repository-wide, which is git's own
-        spelling of the same pathspec.
-    """
-    path = change.path
-    if change.kind == "remove":
-        # File already removed from disk; stage the deletion.
-        subprocess.run(
-            ["git", "-C", root, "add", "-u", "--", literal_pathspec(str(path))],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    elif change.kind == "move":
-        return _stage_rename(root, path, change.previous_path)
-    else:
-        subprocess.run(
-            ["git", "-C", root, "add", "--", literal_pathspec(str(path))],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    return [literal_pathspec(str(path))]
-
-
-def _index_matches_head(root: str, pathspec: Sequence[str]) -> bool:
-    """Return whether nothing is staged *within pathspec* (#1249).
-
-    The question a commit decision has to ask is "did this operation stage
-    anything", not "does the index differ from HEAD anywhere". Asking the
-    repository-wide form let an operation that staged nothing of its own —
-    writing byte-identical content is the clearest way in — see the
-    operator's deliberately-uncommitted staged work and commit it under the
-    operation's message.
-
-    Args:
-        root: Git repository root, as a string for ``git -C``.
-        pathspec: The pathspecs the operation staged, literal-form as the
-            staging helpers return them. **Empty means the whole
-            repository**, matching git's own reading of an empty pathspec;
-            only the unscoped legacy rename branch produces it.
-
-    Returns:
-        ``True`` when the index matches ``HEAD`` across *pathspec*, so there
-        is nothing for this operation to commit.
+    Asked only for a move whose previous path is unknown, whose staging is
+    repository-wide; every other change is compared entry by entry (#1249).
     """
     result = subprocess.run(
-        ["git", "-C", root, "diff", "--cached", "--quiet", "--", *pathspec],
+        ["git", "-C", root, "diff", "--cached", "--quiet"],
         capture_output=True,
     )
     return result.returncode == 0
@@ -589,41 +504,22 @@ def _commit(
     root: str,
     message: str,
     signers: tuple[Signatory, Signatory | None],
-    pathspec: Sequence[str],
+    index: Path | None = None,
 ) -> None:
-    """Commit the operation's own paths, as committer and author *signers*.
+    """Run ``git commit`` on an index, as committer and author *signers*.
 
-    ``git commit`` without a pathspec commits the **whole index**, so a write
-    that had a diff of its own still carried an operator's unrelated staged
-    work into its commit and pushed it (#1273). Naming the operation's paths
-    makes it a *partial* commit, which leaves every other index entry alone.
-
-    Two consequences of a partial commit are deliberate:
-
-    - It records the named paths' **working-tree** content rather than what
-      was staged a moment ago. An external edit landing in that window is
-      committed instead of left dirty, and an external delete in that window
-      records a deletion — in both cases the repository ends up describing
-      what is actually on disk, which is what the vault is mirroring.
-    - Git refuses it outright while a merge is in progress
-      (``cannot do a partial commit during a merge``). That is the better
-      failure: the whole-index form would have swept the operator's entire
-      in-progress merge into a commit titled ``write: <note>``. The write is
-      on disk, the failure is logged by the caller, and the operator's own
-      merge commit carries the staged file. A conflicted *rebase* is not
-      affected — a partial commit succeeds there, where the whole-index form
-      fails on "unmerged files".
+    It stays ``git commit``, not ``commit-tree``, so the repository's commit
+    hooks run and its signing configuration applies.  The index is committed
+    whole: the private one holds ``HEAD`` plus the revision's own entries,
+    which is what keeps an operator's staged work out (#1273); the live one
+    is committed only for a move whose previous path is unknown.
 
     Args:
         root: Git repository root, as a string for ``git -C``.
         message: The commit subject.
         signers: The committer, which overrides git config, and the author,
             or ``None`` where that is the committer.
-        pathspec: The pathspecs this operation staged, literal-form as the
-            staging helpers return them. **Empty commits the whole
-            index**, matching git's own reading of an empty pathspec; only
-            the unscoped legacy rename branch produces it, and it has no
-            narrower truth to offer.
+        index: The private index file to commit; ``None`` is the live index.
 
     Raises:
         subprocess.CalledProcessError: If ``git commit`` fails.
@@ -632,11 +528,6 @@ def _commit(
     author_args = (
         [] if author is None else ["--author", f"{author.name} <{author.email}>"]
     )
-
-    # ``--only`` with no paths is rejected outside ``--amend``, so the
-    # unscoped branch keeps the historic whole-index invocation.
-    scope_args = ["--only", "--", *pathspec] if pathspec else []
-
     subprocess.run(
         [
             "git",
@@ -650,19 +541,404 @@ def _commit(
             "-m",
             message,
             *author_args,
-            *scope_args,
         ],
         capture_output=True,
         text=True,
         check=True,
+        env=_index_env(index),
     )
 
 
-def _pathspec(accepted: Sequence[Accepted]) -> list[str]:
-    """Return the pathspec *accepted* covers; empty is the whole repository."""
-    if any(receipt.everything for receipt in accepted):
+class _Entry(NamedTuple):
+    """One path of a receipt, and what the revision is to hold there.
+
+    Attributes:
+        wanted: ``"<mode> <object>"``, or empty for a path to remove.
+        path: The path, relative to the repository root.
+    """
+
+    wanted: str
+    path: str
+
+
+def _index_env(index: Path | None) -> dict[str, str] | None:
+    """Return the environment that points git at the private *index*."""
+    if index is None:
+        return None
+    return {**os.environ, "GIT_INDEX_FILE": str(index)}
+
+
+def _plumb(
+    root: str,
+    *args: str,
+    data: bytes | BinaryIO | None = None,
+    index: Path | None = None,
+) -> str:
+    """Run a git plumbing command in *root* and return what it printed.
+
+    Args:
+        root: Git repository root, as a string for ``git -C``.
+        *args: The command and its arguments.
+        data: Bytes for its standard input, or an open file to stream there.
+        index: A private index file to run against; ``None`` is the live one.
+
+    Raises:
+        subprocess.CalledProcessError: If the command fails.
+    """
+    stdin: dict[str, Any] = {"input": data} if isinstance(data, bytes) else {}
+    if data is not None and not stdin:
+        stdin = {"stdin": data}
+    done = subprocess.run(
+        ["git", "-C", root, *args],
+        capture_output=True,
+        check=True,
+        env=_index_env(index),
+        **stdin,
+    )
+    return os.fsdecode(done.stdout)
+
+
+def _relative(root: str, path: Path) -> str:
+    """Return *path* relative to the repository at *root*, ``/``-separated.
+
+    Raises:
+        EngineRefusal: If *path* is not inside the repository, by its own
+            spelling or once symbolic links in its directory are resolved.
+    """
+    with contextlib.suppress(ValueError):
+        return path.relative_to(root).as_posix()
+    real = Path(os.path.realpath(path.parent), path.name)
+    try:
+        return real.relative_to(os.path.realpath(root)).as_posix()
+    except ValueError:
+        raise EngineRefusal(f"{path} is outside the repository at {root}") from None
+
+
+def _recorded(root: str, paths: Sequence[str]) -> dict[str, str]:
+    """Return what ``HEAD`` holds at each of *paths*, as ``"<mode> <object>"``.
+
+    A path ``HEAD`` has no file at is left out, and so is every path while
+    nothing has been recorded yet, or when ``git ls-tree`` fails: recording
+    is what reports a failure.
+    """
+    found: dict[str, str] = {}
+    for start in range(0, len(paths), _PATHS_PER_COMMAND):
+        chunk = map(literal_pathspec, paths[start : start + _PATHS_PER_COMMAND])
+        listed = subprocess.run(
+            ["git", "-C", root, "ls-tree", "-z", "HEAD", "--", *chunk],
+            capture_output=True,
+            check=False,
+        )
+        if listed.returncode != 0:
+            return {}
+        for record in os.fsdecode(listed.stdout).split("\0"):
+            # ``<mode> SP <type> SP <object> TAB <path>``.
+            meta, _, path = record.partition("\t")
+            fields = meta.split()
+            if len(fields) == 3 and fields[1] == "blob":
+                found[path] = f"{fields[0]} {fields[2]}"
+    return found
+
+
+def _mode(root: str, path: Path, recorded: str | None) -> str:
+    """Return the file mode to record for *path*.
+
+    The mode ``HEAD`` records for the file is kept.  A file ``HEAD`` does not
+    hold takes the executable bit of the file on disk, unless the repository
+    says not to trust it (``core.fileMode``), and is an ordinary file when it
+    is not on disk at all.
+    """
+    mode = recorded.split()[0] if recorded else ""
+    if mode in _REGULAR_MODES:
+        return mode
+    try:
+        executable = bool(path.stat().st_mode & stat.S_IXUSR)
+    except OSError:
+        return _FILE_MODE
+    if not executable:
+        return _FILE_MODE
+    trusted = subprocess.run(
+        ["git", "-C", root, "config", "--type=bool", "core.fileMode"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return _FILE_MODE if trusted.stdout.strip() == "false" else _EXECUTABLE_MODE
+
+
+def _stored(root: str, change: PendingChange, rel: str, recorded: str | None) -> str:
+    """Store what *change* put at its path and return ``"<mode> <object>"``.
+
+    The object is made from ``change.content``, through the clean filters
+    the repository sets for the path, as ``git add`` would apply them
+    (docs/design/reference/git-recording-plumbing.md).  A change that carries
+    no bytes is the one place recording still reads the working tree: the
+    file is streamed from disk as it is now.  A symbolic link is recorded as
+    its target, which no write through it changes.
+
+    Args:
+        root: Git repository root, as a string for ``git -C``.
+        change: The change, whose path the object is for.
+        rel: That path, relative to *root*.
+        recorded: What ``HEAD`` holds whose mode the entry keeps, if anything.
+
+    Raises:
+        subprocess.CalledProcessError: If ``git hash-object`` fails.
+        OSError: If the file has to be read and cannot be.
+    """
+    path = change.path
+    if path.is_symlink():
+        target = os.fsencode(path.readlink())
+        return f"{_SYMLINK_MODE} {_plumb(root, *_HASH, '--stdin', data=target).strip()}"
+    args = (*_HASH, f"--path={rel}", "--stdin")
+    if change.content is not None:
+        blob = _plumb(root, *args, data=change.content)
+    else:
+        with path.open("rb") as file:
+            blob = _plumb(root, *args, data=file)
+    return f"{_mode(root, path, recorded)} {blob.strip()}"
+
+
+def _put_entries(root: str, change: PendingChange) -> list[_Entry]:
+    """Return the entry for a file that now holds new content.
+
+    A path an exclude rule covers and git does not track is nothing to
+    record; ``git add`` would refuse it, and plumbing asks no exclude rule.
+    """
+    path = change.path
+    rel = _relative(root, path)
+    recorded = _recorded(root, [rel]).get(rel)
+    if (
+        recorded is None
+        and str(path) in _ignored_paths(root, (path,))
+        and not _is_tracked(root, path)
+    ):
+        logger.debug("git_record_ignored path=%s", path)
         return []
-    return [spec for receipt in accepted for spec in receipt.handle]
+    return [_Entry(_stored(root, change, rel, recorded), rel)]
+
+
+def _move_entries(root: str, change: PendingChange, old_path: Path) -> list[_Entry]:
+    """Return the entries for a file moved from *old_path*, either side or none.
+
+    The previous path is removed when ``HEAD`` holds it, an exclude rule
+    covering it or not: its deletion is real.  A new path an exclude rule
+    covers is left out, as ``git add`` would refuse it (#1238).  Both sides
+    are asked about in one ``check-ignore`` call (#1250).
+
+    A move that carries no bytes keeps the object ``HEAD`` holds at the
+    previous path.  Where ``HEAD`` holds none, a file that was never
+    recorded, there is no object to keep, so the file is read from the
+    working tree at its new path.
+    """
+    path = change.path
+    rel = _relative(root, path)
+    previous = None
+    # A file moved in from outside the repository was never recorded here.
+    with contextlib.suppress(EngineRefusal):
+        old_rel = _relative(root, old_path)
+        previous = _recorded(root, [old_rel]).get(old_rel)
+    ignored = _ignored_paths(root, (old_path, path))
+    entries: list[_Entry] = []
+    if previous is None:
+        logger.debug("git_stage_rename_old_untracked old_path=%s", old_path)
+    else:
+        entries.append(_Entry("", old_rel))
+    if str(path) in ignored:
+        logger.debug("git_stage_rename_new_ignored path=%s", path)
+    elif change.content is None and previous is not None:
+        entries.append(_Entry(previous, rel))
+    else:
+        entries.append(_Entry(_stored(root, change, rel, previous), rel))
+    return entries
+
+
+def _entries(root: str, change: PendingChange) -> list[_Entry]:
+    """Return what the next revision is to hold for *change*; empty is nothing."""
+    if change.kind == "move" and change.previous_path is not None:
+        return _move_entries(root, change, change.previous_path)
+    if change.kind == "put":
+        return _put_entries(root, change)
+    # A removed file needs no bytes; one ``HEAD`` does not hold is no change.
+    rel = _relative(root, change.path)
+    return [_Entry("", rel)] if rel in _recorded(root, [rel]) else []
+
+
+def _final_entries(accepted: Sequence[Accepted]) -> list[_Entry]:
+    """Return one entry per path of *accepted*: the last the policy handed over."""
+    final: dict[str, _Entry] = {}
+    for receipt in accepted:
+        for text in receipt.handle:
+            entry = _Entry(*text.split("\t", 1))
+            final[entry.path] = entry
+    return list(final.values())
+
+
+def _changed(root: str, entries: Sequence[_Entry]) -> bool:
+    """Return whether any of *entries* differs from what ``HEAD`` holds."""
+    recorded = _recorded(root, [entry.path for entry in entries])
+    return any(entry.wanted != recorded.get(entry.path, "") for entry in entries)
+
+
+def _index_info(root: str, entries: Sequence[_Entry]) -> bytes:
+    """Return *entries* as ``git update-index -z --index-info`` reads them.
+
+    A removal is a mode of 0 beside a null object name, which has to be as
+    long as the repository's own; hashing nothing gives that length.
+    """
+    null = ""
+    if not all(entry.wanted for entry in entries):
+        null = "0 " + "0" * len(
+            _plumb(root, "hash-object", "--stdin", data=b"").strip()
+        )
+    return b"".join(
+        os.fsencode(f"{entry.wanted or null}\t{entry.path}") + b"\0"
+        for entry in entries
+    )
+
+
+def _update_index(root: str, info: bytes, index: Path | None = None) -> None:
+    """Set the entries *info* names in the live index, or in a private *index*.
+
+    An entry set this way carries no file timestamps, and ``git commit``
+    compares every such file with its object.  The private index is used
+    once; the live one is copied for every later revision, so its entries
+    are stamped here (``update-index --refresh``), or each revision would
+    read every file the server ever recorded.  The refresh compares files
+    with the objects the entries already name and changes none of them; it
+    is best effort, and a file that is gone or has changed since stays
+    unstamped.
+
+    Raises:
+        subprocess.CalledProcessError: If the entries cannot be set.
+    """
+    if not info:
+        return
+    _plumb(
+        root,
+        "update-index",
+        "-z",
+        "--replace",
+        "--index-info",
+        data=info,
+        index=index,
+    )
+    if index is None:
+        stamp = ("-q", "--unmerged", "--ignore-missing", "--refresh")
+        _git_status(root, "update-index", *stamp)
+
+
+def _recording_base(root: str) -> tuple[str | None, Path, Path]:
+    """Refuse where another process has work unfinished, and name the base.
+
+    Recording into a rebase, a pending merge or a detached ``HEAD`` would put
+    the revision inside another process's operation: ``git commit`` on a
+    private index concludes a pending merge, and a commit made mid-rebase is
+    lost when the rebase is aborted (#2728).  The server's own pull holds the
+    strategy lock for as long as its rebase runs, so recording never meets it.
+
+    Returns:
+        The revision the next one is built on (``None`` while there is
+        none), the live index file, and a private index file that does not
+        exist yet, under the git directory and named for this call alone.
+
+    Raises:
+        EngineRefusal: If a rebase or a merge is in progress, or ``HEAD`` is
+            detached.
+        subprocess.CalledProcessError: If git cannot describe the repository.
+    """
+    names = (*_UNFINISHED, "index", f"record-index-{uuid.uuid4().hex}")
+    listed = _plumb(
+        root, "rev-parse", *(arg for name in names for arg in ("--git-path", name))
+    )
+    # ``--git-path`` answers relative to *root* unless the git directory is
+    # elsewhere; joining covers both.
+    *unfinished, live, private = (Path(root, line) for line in listed.splitlines())
+    for marker, what in zip(unfinished, _UNFINISHED.values(), strict=True):
+        if path_exists(marker):
+            raise EngineRefusal(f"not recorded: {what} is in progress in {root}")
+    if _git_status(root, "symbolic-ref", "-q", "HEAD").returncode != 0:
+        raise EngineRefusal(f"not recorded: HEAD is detached in {root}")
+    head = _git_status(root, "rev-parse", "-q", "--verify", "HEAD^{commit}")
+    return (head.stdout.strip() or None, live, private)
+
+
+def _git_status(root: str, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run a git query in *root* whose exit status is the answer."""
+    return subprocess.run(
+        ["git", "-C", root, *args], capture_output=True, text=True, check=False
+    )
+
+
+def _record_entries(
+    root: str,
+    entries: Sequence[_Entry],
+    message: str,
+    signers: tuple[Signatory, Signatory | None],
+) -> None:
+    """Record *entries* as one commit that reads the working tree for nothing.
+
+    The tree is built in a private index: ``HEAD``, with only *entries*
+    changed.  The live index is touched afterwards, for exactly those paths,
+    so they read as clean and whatever else is staged stays staged.  The
+    private index starts as a copy of the live one because ``read-tree
+    --reset`` then keeps the file timestamps of every unchanged entry;
+    without them ``git commit`` compares every tracked file with its blob
+    (docs/design/reference/git-recording-plumbing.md).
+
+    A commit by another process that lands between reading ``HEAD`` and
+    ``git commit`` starting becomes this commit's parent, with a tree built
+    without it.  That takes a checkout shared with another process using
+    git, which carries no guarantee (#2728): it is detected and logged, not
+    prevented or repaired.
+
+    Raises:
+        EngineRefusal: See :func:`_recording_base`.
+        subprocess.CalledProcessError: If a git command fails; nothing is
+            committed, and the live index is as it was.
+        OSError: If the live index cannot be copied.
+    """
+    base, live, private = _recording_base(root)
+    info = _index_info(root, entries)
+    try:
+        if base is not None:
+            with contextlib.suppress(FileNotFoundError):
+                shutil.copyfile(live, private)
+            _plumb(root, "read-tree", "--reset", base, index=private)
+        _update_index(root, info, private)
+        _commit(root, message, signers, private)
+    finally:
+        for leftover in (private, private.with_name(f"{private.name}.lock")):
+            leftover.unlink(missing_ok=True)
+    revision, _, parents = (
+        _plumb(root, "log", "-1", "--format=%H %P").strip().partition(" ")
+    )
+    parent = parents.split(" ")[0] or None
+    if parent != base:
+        logger.error(
+            "git_record_base_moved base=%s parent=%s revision=%s",
+            base,
+            parent,
+            revision,
+        )
+    try:
+        _update_index(root, info)
+    except subprocess.CalledProcessError as exc:
+        # The revision exists; only the live index is behind it, so the
+        # recorded paths read as staged reversals until it is refreshed.
+        logger.error(
+            "git_record_index_stale revision=%s error=%s",
+            revision,
+            log_git_stderr(os.fsdecode(exc.stderr or b"")),
+        )
+
+
+def _failed(exc: subprocess.CalledProcessError) -> EngineCommandError:
+    """Return *exc* as the engine's own failure, its stderr as text."""
+    stderr = exc.stderr
+    if isinstance(stderr, bytes):
+        stderr = os.fsdecode(stderr)
+    return EngineCommandError(exc.cmd, exc.returncode, stderr)
 
 
 class GitCliEngine:
@@ -1325,36 +1601,53 @@ class GitCliEngine:
         )
 
     def accept(self, change: PendingChange) -> Accepted | None:
-        """Stage *change* from the working tree with ``git add``.
+        """Take on *change* as the entries the next revision is to hold.
 
-        A put adds the path and a remove stages its deletion.  A move stages
-        both of its paths, leaving out a side git does not track or an
-        exclude rule covers; one whose previous path is unknown stages every
-        tracked change in the repository, and the receipt says so.
+        The bytes a change carries are stored as an object, through the
+        repository's clean filters for the path; nothing is staged, and the
+        working tree is read only for a change that carries no bytes.  A
+        removal and a tracked move need none.  A put to a path an exclude
+        rule covers and git does not track is nothing to record, and a move
+        leaves out a side ``HEAD`` does not hold or an exclude rule covers.
+
+        A move whose previous path is unknown is the exception: it stages
+        every tracked change in the repository with ``git add``, and the
+        receipt says so.
 
         Returns:
-            The staged pathspecs as a receipt, or ``None`` for a move with no
-            side left to stage.
+            The entries as a receipt, or ``None`` when there is nothing to
+            record for the change.
 
         Raises:
-            EngineCommandError: If ``git add`` fails.
+            EngineCommandError: If a git command fails.
+            EngineRefusal: If the path is outside the repository, or a file
+                that has to be read cannot be.
         """
-        # ``change.content`` is not read yet: staging takes the file (#2727).
+        root = str(self._root)
         try:
-            staged = _stage_one(str(self._root), change)
+            if change.kind == "move" and change.previous_path is None:
+                _stage_everything(root, change.path)
+                return Accepted((), everything=True)
+            entries = _entries(root, change)
         except subprocess.CalledProcessError as exc:
-            raise EngineCommandError(exc.cmd, exc.returncode, exc.stderr) from exc
-        if staged is None:
+            raise _failed(exc) from exc
+        except OSError as exc:
+            raise EngineRefusal(f"cannot read {change.path}: {exc}") from exc
+        if not entries:
             return None
-        return Accepted(tuple(staged), everything=not staged)
+        return Accepted(tuple("\t".join(entry) for entry in entries))
 
     def differs(self, accepted: Sequence[Accepted]) -> bool:
-        """Return whether the index differs from ``HEAD`` across *accepted*.
+        """Return whether *accepted* differs from what ``HEAD`` holds.
 
-        Any exit of ``git diff --cached --quiet`` other than 0 reads as a
-        difference, a failure included.
+        Where a path was accepted more than once, its last entry counts.  A
+        receipt for everything also asks whether anything at all is staged.
         """
-        return not _index_matches_head(str(self._root), _pathspec(accepted))
+        root = str(self._root)
+        if _changed(root, _final_entries(accepted)):
+            return True
+        widened = any(receipt.everything for receipt in accepted)
+        return widened and not _index_matches_head(root)
 
     def record(
         self,
@@ -1363,13 +1656,27 @@ class GitCliEngine:
         committer: Signatory,
         author: Signatory | None = None,
     ) -> None:
-        """Commit *accepted* with ``git commit --only``; see :func:`_commit`.
+        """Commit *accepted* from a private index; see :func:`_record_entries`.
+
+        A receipt for everything keeps the earlier mechanism instead: the
+        other receipts' entries join the live index, which is committed
+        whole, with none of the refusals below.
 
         Raises:
-            EngineCommandError: If ``git commit`` fails.
+            EngineRefusal: If a rebase or a merge is in progress or ``HEAD``
+                is detached; nothing is committed.
+            EngineCommandError: If a git command fails.
         """
+        root = str(self._root)
+        entries = _final_entries(accepted)
+        signers = (committer, author)
         try:
-            signers = (committer, author)
-            _commit(str(self._root), message, signers, _pathspec(accepted))
+            if any(receipt.everything for receipt in accepted):
+                _update_index(root, _index_info(root, entries))
+                _commit(root, message, signers)
+            else:
+                _record_entries(root, entries, message, signers)
         except subprocess.CalledProcessError as exc:
-            raise EngineCommandError(exc.cmd, exc.returncode, exc.stderr) from exc
+            raise _failed(exc) from exc
+        except OSError as exc:
+            raise EngineRefusal(f"not recorded: {exc}") from exc
