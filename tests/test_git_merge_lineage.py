@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from tests.fixtures.git import _git_head, _run_git
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -546,3 +547,38 @@ class TestTheFollowWalkThatCrossesTheMergeItself:
             tracked, reached_birth = _track_records(block, tracked)
             assert reached_birth is birth
         assert tracked == "old.md"
+
+
+def test_a_merged_revision_dated_before_the_notes_creation_is_listed(
+    git_repo: Path,
+) -> None:
+    """A line merged in keeps its revision however its clock ran (#2767)."""
+
+    def commit(when: str, message: str) -> str:
+        subprocess.run(
+            ["git", "-C", str(git_repo), "commit", "-qam", message],
+            check=True,
+            env={**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when},
+        )
+        return _git_head(git_repo)
+
+    note = git_repo / "note.md"
+    note.write_text("top\n" + "middle\n" * 8 + "bottom\n")
+    _run_git(git_repo, "add", "note.md")
+    seed = commit("2026-01-01T10:00:00Z", "seed")
+    main = _run_git(git_repo, "branch", "--show-current").strip()
+    _run_git(git_repo, "checkout", "-q", "-b", "other")
+    note.write_text(note.read_text().replace("bottom", "theirs"))
+    theirs = commit("2026-01-01T09:00:00Z", "theirs, on a clock an hour behind")
+    _run_git(git_repo, "checkout", "-q", main)
+    note.write_text(note.read_text().replace("top", "ours"))
+    ours = commit("2026-01-01T11:00:00Z", "ours")
+    _run_git(git_repo, "merge", "-q", "--no-ff", "-m", "merge", "other")
+
+    strategy = GitWriteStrategy(enable_pull=False, enable_push=False, git_lfs=False)
+    try:
+        history = strategy.get_file_history(git_repo, note, None, 10)
+    finally:
+        strategy.close()
+
+    assert {seed, theirs, ours} <= {entry.sha for entry in history}
