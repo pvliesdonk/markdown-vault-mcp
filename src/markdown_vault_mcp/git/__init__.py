@@ -30,6 +30,15 @@ No module but ``_cli_engine`` and ``_run`` runs git (#1310), and no module
 but ``_engines`` builds the engine: the others ask its builder (#2749).
 ``tests/test_git_only_in_the_engine.py`` holds both lines.
 
+A vault whose folder is in no repository has an engine as well:
+``_no_history`` holds the one that records nothing, has no history and says
+so, and the builder hands it out for a root that was not found (#2748).
+The history policy and the store's write, startup and periodic-sync paths
+ask that engine ``keeps_history()`` where such a vault has an answer of its
+own.  The forced sync, the head read, the push scheduler, the submodule
+guard and managed mode still read the missing root themselves;
+``docs/design/design.md`` says why.
+
 Consult the relevant page before matching a new stderr string or adding a git
 invocation; a behaviour the reference does not settle is research first, not
 a guess.

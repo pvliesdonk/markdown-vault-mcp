@@ -1177,6 +1177,10 @@ class GitCliEngine:
         """The repository's top-level directory."""
         return self._root
 
+    def keeps_history(self) -> bool:
+        """Return ``True``: a git repository keeps a history."""
+        return True
+
     @staticmethod
     def runtime_version() -> str:
         """Return what ``git --version`` prints, vendor suffix included.

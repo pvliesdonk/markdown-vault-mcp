@@ -9,7 +9,10 @@ and :class:`~markdown_vault_mcp.git.push_scheduler.PushScheduler` share.
 It decides; what builds the vault's engine
 (:class:`~markdown_vault_mcp.git._engines.EngineBuilder`, held here as
 :attr:`RepoBootstrap.engines`) runs the clone, reads the ``origin`` address
-and probes the git version (#1310, #2749).
+and probes the git version (#1310, #2749).  Startup validation hands that
+builder the root it found, or that it found none, and asks the engine it gets
+whether it keeps a history (#2748); managed mode alone still reads "no
+repository" for itself, because it requires one.
 """
 
 from __future__ import annotations
@@ -231,11 +234,15 @@ class RepoBootstrap:
         )
 
     def validate_startup(self, repo_path: Path) -> None:
-        """Validate startup git settings and report the runtime Git version."""
-        git_root = self.ensure_git_root(repo_path)
-        if git_root is None:
+        """Validate startup git settings and report the runtime Git version.
+
+        A vault that keeps no history has no settings to validate, and what
+        its engine runs on is not probed.
+        """
+        engine = self.engines.engine(self.ensure_git_root(repo_path), None)
+        if not engine.keeps_history():
             return
-        self.check_remote_protocol(git_root)
+        self.check_remote_protocol(engine.root)
         if self._version_checked:
             return
         self._version_checked = True

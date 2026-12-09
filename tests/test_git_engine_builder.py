@@ -62,6 +62,9 @@ class _FakeEngine:
         self.env = env
         self._builder = builder
 
+    def keeps_history(self) -> bool:
+        return True
+
     def nesting_record(self) -> Path:
         self._builder.asked.append("nesting_record")
         return self.root / "record"

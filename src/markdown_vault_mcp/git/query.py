@@ -12,14 +12,21 @@ asks its ``engines`` argument, an
 that root; the strategy passes the vault's, and a caller that passes none
 gets the package default (#2749).
 
-Each public entry point states what a ``None`` ``git_root`` means for it, and
-they deliberately differ: the history and diff queries return an empty result,
-because "no git" and "nothing changed" are equally uninteresting to a caller
-browsing history; :func:`get_file_at_ref` raises, because an empty string is
-indistinguishable from a note that was empty at that revision and its caller is
-about to write the result back; :func:`committed_revision` returns ``None``,
-which is what it returns for every other unanswerable case.  Internal helpers
-(:func:`resolve_path_at_ref` among them) require a resolved ``git_root``.
+A ``None`` ``git_root`` is a vault whose folder is in no repository.  No
+entry point branches on it: each hands it to the builder, which answers with
+the engine that keeps no history (#2748).  A history listing then follows
+from that engine's ordinary answer, that nothing is recorded.  The other
+entry points ask the engine whether it keeps a history at all
+(:meth:`~markdown_vault_mcp.git._engine.Engine.keeps_history`), because a
+vault without one has an answer of its own there, and they deliberately
+differ: a diff is empty and its base is not checked, because "no history" and
+"nothing changed" are equally uninteresting to a caller browsing history;
+:func:`get_file_at_ref` raises before it looks at the revision, because an
+empty string is indistinguishable from a note that was empty at that revision
+and its caller is about to write the result back; :func:`committed_revision`
+returns ``None``, which is what it returns for every other unanswerable case.
+Internal helpers (:func:`resolve_path_at_ref` among them) require a resolved
+``git_root``.
 """
 
 from __future__ import annotations
@@ -60,6 +67,19 @@ def _truncate_diff(diff: str) -> str:
     omitted = len(diff.encode()) - _DIFF_MAX_BYTES
     diff = diff.encode()[:_DIFF_MAX_BYTES].decode(errors="replace")
     return diff + f"\n[diff truncated: {omitted} bytes omitted]"
+
+
+def _credentials(
+    git_root: Path | None, token: str | None, username: str
+) -> dict[str, str] | None:
+    """Return the environment a query's engine runs in.
+
+    A vault in no repository asks nothing of a remote, so no credentials are
+    written for it: the helper file is created only where a command can use it.
+    """
+    if git_root is None:
+        return None
+    return git_env(token, username)
 
 
 def _require_commit(engine: ReadingPort, ref: str) -> str:
@@ -635,7 +655,8 @@ def get_file_history(
 
     Args:
         git_root: Pre-resolved git repository root, or ``None`` if the vault
-            is not inside a git repository (returns ``[]`` immediately).
+            is not inside a git repository: its engine has no history, so
+            the result is ``[]``.
         repo_path: Absolute path of the vault root.  Used to compute the
             vault-relative prefix when the git root is a parent of the vault.
         path: Absolute path of the file (or directory, when *is_dir*) to
@@ -670,24 +691,21 @@ def get_file_history(
         ValueError: If the engine fails; git accepts any ``since`` /
             ``until`` text without complaint, so a bad date never causes it.
     """
-    if git_root is None:
-        return []
-
     limit = min(max(1, limit), 100)
     # Vault-wide: scope to the resolved real path so symlinked SOURCE_DIR
     # values work correctly (git compares against the real toplevel).
     scope = str(repo_path.resolve()) if path is None else str(path)
 
-    cur_rel = None if (path is None or is_dir) else _repo_rel(git_root, path)
-    vault_prefix = _vault_prefix(git_root, repo_path)
     # paths_changed is populated for vault-wide and directory queries only;
     # single-file queries leave it empty.
     collect_paths = path is None or is_dir
-    env = git_env(token, username)
+    env = _credentials(git_root, token, username)
     try:
         engine = engines.engine(git_root, env)
         if not engine.has_history():
             return []
+        cur_rel = None if (path is None or is_dir) else _repo_rel(engine.root, path)
+        vault_prefix = _vault_prefix(engine.root, repo_path)
         list_revisions = (
             engine.revisions_under if collect_paths else engine.revisions_following
         )
@@ -781,8 +799,8 @@ def get_file_diff(
 
     Args:
         git_root: Pre-resolved git repository root, or ``None`` if the vault
-            is not inside a git repository (returns ``""`` / ``[]``
-            immediately).
+            is not inside a git repository: an engine that keeps no history
+            answers ``""`` / ``[]``, and no base is checked.
         path: Absolute path of the file to diff.
         ref: The git ref (SHA or expression) to diff from.  Mutually
             exclusive with *since_timestamp*.
@@ -814,12 +832,11 @@ def get_file_diff(
         InvalidRequestError: If *ref* names no commit in this repository.
         ValueError: If the engine fails for any other reason.
     """
-    if git_root is None:
-        return [] if per_commit else ""
-
-    env = git_env(token, username)
+    env = _credentials(git_root, token, username)
     try:
         engine = engines.engine(git_root, env)
+        if not engine.keeps_history():
+            return [] if per_commit else ""
         if since_timestamp is not None:
             if not engine.has_history():
                 return [] if per_commit else ""
@@ -1350,8 +1367,10 @@ def get_file_at_ref(
     answer.
 
     Args:
-        git_root: Pre-resolved git repository root; ``None`` raises, since an
-            empty result is indistinguishable from "the note was empty then".
+        git_root: Pre-resolved git repository root; ``None``, whose engine
+            keeps no history, raises before the revision is looked at, since
+            an empty result is indistinguishable from "the note was empty
+            then".
         query: The note, revision, and read cap being asked for.
         token: Git credential token, forwarded to the subprocess environment.
         username: Git username for credential forwarding.
@@ -1369,13 +1388,13 @@ def get_file_at_ref(
             not valid UTF-8, or is a Git LFS pointer.
         ValueError: When git itself fails.
     """
-    if git_root is None:
-        raise _not_git_backed()
-    cur_rel = _repo_relative(git_root, query.path)
-    prefix = _vault_prefix(git_root, query.repo_path)
-    env = git_env(token, username)
+    env = _credentials(git_root, token, username)
     try:
         engine = engines.engine(git_root, env)
+        if not engine.keeps_history():
+            raise _not_git_backed()
+        cur_rel = _repo_relative(engine.root, query.path)
+        prefix = _vault_prefix(engine.root, query.repo_path)
         commit = _require_ancestor(engine, query.ref)
         _require_tracked(engine, query.path, cur_rel)
         historical = _path_at_ref(
@@ -1433,14 +1452,15 @@ def absent_at_ref(
             no commit, or one the current history does not hold.
         ValueError: When git itself fails.
     """
-    if git_root is None:
-        raise _not_git_backed()
-    env = git_env(token, username)
+    env = _credentials(git_root, token, username)
     try:
-        _require_ancestor(engines.engine(git_root, env), ref)
+        engine = engines.engine(git_root, env)
+        if not engine.keeps_history():
+            raise _not_git_backed()
+        _require_ancestor(engine, ref)
+        return _not_present(_vault_prefix(engine.root, repo_path) + path, ref)
     finally:
         cleanup_git_env(env)
-    return _not_present(_vault_prefix(git_root, repo_path) + path, ref)
 
 
 def require_diff_base(
@@ -1465,11 +1485,11 @@ def require_diff_base(
         InvalidRequestError: If *ref* names no commit in this repository.
         ValueError: If ``git rev-parse`` fails for another reason.
     """
-    if git_root is None:
-        return
-    env = git_env(token, username)
+    env = _credentials(git_root, token, username)
     try:
-        _require_commit(engines.engine(git_root, env), ref)
+        engine = engines.engine(git_root, env)
+        if engine.keeps_history():
+            _require_commit(engine, ref)
     finally:
         cleanup_git_env(env)
 
@@ -1497,12 +1517,12 @@ def committed_revision(
         working tree has moved on from its newest one, or when git cannot be
         consulted.  ``None`` means "no breadcrumb", never "no such commit".
     """
-    if git_root is None:
-        return None
-    env = git_env(token, username)
+    env = _credentials(git_root, token, username)
     try:
-        rel = _repo_relative(git_root, path)
         engine = engines.engine(git_root, env)
+        if not engine.keeps_history():
+            return None
+        rel = _repo_relative(engine.root, path)
         sha = engine.latest_revision(rel)
         if sha is None:
             return None

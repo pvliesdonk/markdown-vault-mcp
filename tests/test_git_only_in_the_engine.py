@@ -58,6 +58,7 @@ _STRICTER = {
     "git/query.py": {"git_env", "cleanup_git_env"},
     "git/conflict.py": set(),
     "git/_engine.py": set(),
+    "git/_no_history.py": set(),
 }
 
 _RUNNER = "markdown_vault_mcp.git._run"
@@ -238,6 +239,14 @@ def test_the_scan_holds_the_history_policy_to_less() -> None:
     ]
     names = "import subprocess\ntry:\n    pass\nexcept subprocess.CalledProcessError:\n    pass\n"
     assert _findings(names, "git/strategy.py") == ["imports subprocess"]
+
+
+def test_the_no_history_engine_runs_and_borrows_nothing() -> None:
+    """The engine of a vault without version control needs no process and no runner."""
+    module = "git/_no_history.py"
+    assert _findings((_PACKAGE / module).read_text(encoding="utf-8"), module) == []
+    borrowed = f"from {_RUNNER} import git_env\n"
+    assert _findings(borrowed, module) == ["imports a git runner: ['git_env']"]
 
 
 def test_only_the_builder_names_the_engine() -> None:
