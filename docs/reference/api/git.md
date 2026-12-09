@@ -79,9 +79,44 @@ The older startup warning about missing `git config user.email` is removed. The 
 ::: markdown_vault_mcp.git.git_write_strategy
 <!-- vale on -->
 
-The optional `BatchAwareWriteCallback` protocol in `markdown_vault_mcp.types`
-describes the batch opt-in. `Versioner` remains the per-write contract.
-`GitWriteStrategy` also sets `accepts_written_bytes`, the opt-in that hands a
-callback the bytes each write stored. A subclass that overrides
-`on_write_batch` or `__call__` does not inherit it: accept the
+`GitWriteStrategy` declares every flag of the store protocol below as true.
+Its `accepts_written_bytes` is computed: a subclass that overrides
+`on_write_batch` or `__call__` does not inherit it. Accept the
 `written_bytes` keyword in both, then set `accepts_written_bytes = True`.
+
+## Implementing a store
+
+A store is an object that satisfies the `VersionedStore` protocol of
+`markdown_vault_mcp.git`. Its write half is `Versioner`, and that half
+declares everything the vault asks of a store when a write completes. Every
+member is required. `isinstance(store, VersionedStore)` is false for an object
+that lacks one, and a type checker rejects it where a `VersionedStore` is
+expected.
+
+| Member | What the store declares |
+|--------|-------------------------|
+| `accepts_batch` | `True`: one tool call's writes arrive together, in one `on_write_batch` call. `False`: every write arrives in its own `__call__`. |
+| `accepts_old_path` | Whether `__call__` is given `old_path=` for a rename |
+| `accepts_principal` | Whether `__call__` is given `principal=`, the identity that made the write |
+| `accepts_primary_paths` | Whether `on_write_batch` is given `primary_paths=` |
+| `accepts_written_bytes` | Whether both methods are given `written_bytes=`, the bytes each write stored |
+| `__call__(path, content, operation, *, old_path=None, principal=None, written_bytes=None)` | Records one write |
+| `on_write_batch(items, tool_name, *, primary_paths=None, written_bytes=None)` | Records one tool call's writes as one change |
+
+A flag is a `bool` the store exposes as a class attribute or as a read-only
+property. The vault reads the flags once, when it is built, and passes a
+keyword only where the matching flag is true. Both methods still declare every
+keyword.
+
+A store that does not batch sets `accepts_batch = False` and still defines
+`on_write_batch`, which is then never called and can have an empty body. A
+store that batches still receives `__call__` for a write made outside a tool
+call.
+
+The names are the same ones a plain `on_write` function can set as
+attributes. For a function they stay optional. See
+[`WriteCallback`](types.md).
+
+<!-- vale off -->
+::: markdown_vault_mcp.git.Versioner
+<!-- vale on -->

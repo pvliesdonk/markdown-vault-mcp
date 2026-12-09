@@ -13,7 +13,12 @@ are buffered by scope token and dispatched together when that scope closes
 (#1264), so one tool call yields one commit rather than one per file.
 
 Buffering happens **only** for a callback that opted into
-:data:`~markdown_vault_mcp.types.ACCEPTS_BATCH_ATTR`. Without that opt-in there
+:data:`~markdown_vault_mcp.types.ACCEPTS_BATCH_ATTR`. A store, meaning a
+callback that is a :class:`~markdown_vault_mcp.git.interfaces.Versioner`,
+declares that and the other opt-ins as members of the protocol, and they are
+read from it as declared; any other callable opts in by setting the
+attributes, and one without them is taken to have opted into nothing (#1308).
+Without that opt-in there
 is nothing to group into, so holding the writes back would cost the delay and
 the retained state and buy nothing: such a callback is fired per write, as it
 arrives, exactly as before. A write with no owning scope — a background or
@@ -37,6 +42,7 @@ from markdown_vault_mcp._commit_scope import (
     is_auxiliary_commit_write,
 )
 from markdown_vault_mcp._identity import current_principal
+from markdown_vault_mcp.git.interfaces import Versioner
 from markdown_vault_mcp.types import (
     ACCEPTS_BATCH_ATTR,
     ACCEPTS_OLD_PATH_ATTR,
@@ -149,22 +155,23 @@ class WriteCallbackDispatcher:
                 ``rename`` dispatches (#894).
         """
         self._on_write = on_write
+        # A store declares its opt-ins and its batch entry point on the
+        # protocol (#1308); kept apart so both are used as declared.
+        self._store: Versioner | None = (
+            on_write if isinstance(on_write, Versioner) else None
+        )
         # Read the opt-ins once, here, rather than per dispatch: the callback
         # is fixed for the dispatcher's lifetime, and the worker loop is on
         # the write path.
-        self._accepts_old_path = bool(getattr(on_write, ACCEPTS_OLD_PATH_ATTR, False))
-        self._accepts_principal = bool(getattr(on_write, ACCEPTS_PRINCIPAL_ATTR, False))
-        # A callback that cannot take a batch still gets every write, one call
-        # at a time — grouping is an optimisation the callback opts into, never
-        # a contract change third-party callbacks must absorb.
-        self._accepts_batch = bool(getattr(on_write, ACCEPTS_BATCH_ATTR, False))
-        self._accepts_primary_paths = bool(
-            getattr(on_write, ACCEPTS_PRIMARY_PATHS_ATTR, False)
-        )
-        # Bytes are kept only for a callback that asked for them (#2726).
-        self._accepts_written_bytes = bool(
-            getattr(on_write, ACCEPTS_WRITTEN_BYTES_ATTR, False)
-        )
+        store = self._store
+        if store is not None:
+            self._accepts_old_path = bool(store.accepts_old_path)
+            self._accepts_principal = bool(store.accepts_principal)
+            self._accepts_batch = bool(store.accepts_batch)
+            self._accepts_primary_paths = bool(store.accepts_primary_paths)
+            self._accepts_written_bytes = bool(store.accepts_written_bytes)
+        else:
+            self._probe_opt_ins(on_write)
         # Written bytes now queued or buffered; guarded by ``_worker_lock``.
         self._held_bytes = 0
         self._queue: queue.Queue[_QueuedWrite | _DrainMarker | _ScopeEnd | None] = (
@@ -184,6 +191,29 @@ class WriteCallbackDispatcher:
         # ``close`` has queued the sentinel.
         self._worker_lock = threading.Lock()
         self._closed = False
+
+    def _probe_opt_ins(self, on_write: WriteCallback | None) -> None:
+        """Read the opt-ins of a callback that is not a store.
+
+        Each is an attribute the callable may set; one it does not set is an
+        opt-in it did not take.
+
+        Args:
+            on_write: The plain callback, or ``None``.
+        """
+        self._accepts_old_path = bool(getattr(on_write, ACCEPTS_OLD_PATH_ATTR, False))
+        self._accepts_principal = bool(getattr(on_write, ACCEPTS_PRINCIPAL_ATTR, False))
+        # A callback that cannot take a batch still gets every write, one call
+        # at a time — grouping is an optimisation the callback opts into, never
+        # a contract change third-party callbacks must absorb.
+        self._accepts_batch = bool(getattr(on_write, ACCEPTS_BATCH_ATTR, False))
+        self._accepts_primary_paths = bool(
+            getattr(on_write, ACCEPTS_PRIMARY_PATHS_ATTR, False)
+        )
+        # Bytes are kept only for a callback that asked for them (#2726).
+        self._accepts_written_bytes = bool(
+            getattr(on_write, ACCEPTS_WRITTEN_BYTES_ATTR, False)
+        )
 
     def fire(
         self,
@@ -343,8 +373,12 @@ class WriteCallbackDispatcher:
             # Only a callback that opted in is ever buffered (see ``fire``),
             # so reaching here means ``on_write_batch`` exists.
             with bound_folder_move(scope.folder_move):
-                batch = cast("PrimaryAwareBatchWriteCallback", on_write)
-                batch.on_write_batch(items, scope.tool_name, **extra)
+                store = self._store
+                if store is not None:
+                    store.on_write_batch(items, scope.tool_name, **extra)
+                else:
+                    batch = cast("PrimaryAwareBatchWriteCallback", on_write)
+                    batch.on_write_batch(items, scope.tool_name, **extra)
         except Exception:
             logger.error(
                 "write_callback_batch_failed tool=%s count=%s",
@@ -382,7 +416,10 @@ class WriteCallbackDispatcher:
             if write.written_bytes is not None:
                 # Held only for a callback that opted in (see ``fire``).
                 extra["written_bytes"] = write.written_bytes
-            if extra:
+            store = self._store
+            if extra and store is not None:
+                store(abs_path, content, operation, **extra)
+            elif extra:
                 aware = cast("PrincipalAwareWriteCallback", on_write)
                 aware(abs_path, content, operation, **extra)
             else:

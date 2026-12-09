@@ -7881,7 +7881,9 @@ the defect #1264 reports rather than a preference to configure.
 a process-unique token plus the tool name — for the duration of each
 `on_call_tool`, and `WriteCallbackDispatcher.fire` snapshots it into the queue
 item. The worker buffers writes by token and dispatches each group once, via
-the `on_write_batch` opt-in (`ACCEPTS_BATCH_ATTR`), producing one commit
+`on_write_batch`, for a store that declares `accepts_batch` on the
+`Versioner` protocol and for a plain callback that set the attribute
+(`ACCEPTS_BATCH_ATTR`), producing one commit
 subject of the form `<tool>: N files` — or the single-file `<operation>: <path>`
 subject when the call staged exactly one path. Folder moves name their source
 and destination instead.
@@ -8178,14 +8180,35 @@ rather than on the concrete class:
   working without being able to drive it, and a store that replicates by some
   other mechanism can answer this without implementing pull, push, and the
   loop lifecycle.
-- `Versioner` — the per-write commit; structurally the same shape as
-  `PrincipalAwareWriteCallback`, restated so the module needs no runtime
-  import beyond `typing`.
-  Batching is an optional `BatchAwareWriteCallback` opt-in; a store that opts
-  in must still accept per-write calls, which the dispatcher keeps using for
-  writes outside a tool call. The bytes each write stored are a further
-  opt-in, `accepts_written_bytes` (#2726).
+- `Versioner` — recording a write, and everything the write-callback
+  dispatcher asks of a store to do it (#1308): the per-write `__call__`, the
+  batch entry point `on_write_batch`, and the five flags `accepts_old_path`,
+  `accepts_principal`, `accepts_batch`, `accepts_primary_paths` and
+  `accepts_written_bytes` (#2726). All are required members, so a store
+  written to the protocol declares whether it batches. The flags are
+  declared as read-only properties, which a class attribute and a computed
+  property both satisfy; `GitWriteStrategy` uses both. A store with
+  `accepts_batch` false still defines `on_write_batch`, which is never
+  called; one with it true still gets `__call__` for a write outside a tool
+  call. Both methods declare every keyword, and the dispatcher passes a
+  keyword only where the matching flag is true. The module still imports
+  nothing at runtime beyond `typing`.
 - `VersionedStore` — all of them, which is what `Vault` holds.
+
+The dispatcher tells a store from a plain callback with
+`isinstance(on_write, Versioner)` and reads a store's flags as declared. For
+any other callable the same names stay optional attributes, read with
+`getattr` and taken as false when absent, so a three-argument function is
+still a valid `on_write`. Grouping one tool call's writes is the dispatcher's
+decision for every store, after the version-control north star's "Policy
+above the engines, mechanism below", which lists "when the server records on
+its own" as policy. The store says what it can take. Adding the members
+narrows what `isinstance(..., Versioner)` and `isinstance(...,
+VersionedStore)` accept: a store written before them is no longer one until
+it declares them.
+
+That closes the three seams #1308 named: the push is an operation of the
+engine, the setting below chooses the engine, and batching is on the protocol.
 
 Config assembly returns `VersionedStore` through `_build_git_strategy`, the
 single construction point of the store. The engine inside the store has a

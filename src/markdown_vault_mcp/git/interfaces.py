@@ -10,9 +10,8 @@ the surface it actually uses.
 
 Deliberately **one implementation object, several interfaces** — not several
 objects.  ``GitWriteStrategy`` composes ``RepoBootstrap`` and ``PushScheduler``
-over a single shared :class:`threading.Lock`, and :meth:`Vault.close` tells the
-commit callback from the store by object identity (``on_write is
-git_strategy``).  Splitting the object would break both; splitting the *type*
+over a single shared :class:`threading.Lock`, and a commit must not run while
+a pull holds it.  Splitting the object would break that; splitting the *type*
 costs nothing.
 
 The module imports nothing at runtime beyond ``typing``, which keeps the
@@ -26,7 +25,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     import contextlib
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from markdown_vault_mcp._identity import Principal
@@ -37,6 +36,7 @@ if TYPE_CHECKING:
         CommitDiff,
         HistoryEntry,
         RevisionContent,
+        WriteBatchItem,
         WriteOperation,
     )
 
@@ -385,21 +385,70 @@ class Syncer(Protocol):
 
 @runtime_checkable
 class Versioner(Protocol):
-    """Commits a single write, attributed to the acting principal.
+    """Records the vault's writes: one at a time, or one tool call at a time.
 
-    Structurally identical to
-    :class:`~markdown_vault_mcp.types.PrincipalAwareWriteCallback`, which the
-    write-callback dispatcher already types against — the two are
-    interchangeable, since protocols match by shape.  Restated here rather
-    than subclassed so this module needs no runtime import, keeping the seam
-    depending on nothing but ``typing``. To opt into batching, implement
-    :class:`~markdown_vault_mcp.types.BatchAwareWriteCallback` and set
-    ``accepts_batch`` true. Per-write dispatch remains required.
+    The whole of what the write-callback dispatcher asks of a store, declared
+    here so a store written to this protocol gets exactly the dispatch it
+    declares (#1308).  When to group writes is the dispatcher's decision; a
+    store says what it can take.  Every member is required: a store takes a
+    position on each ``accepts_*`` flag, and provides both entry points
+    whatever it answers.  The dispatcher reads the flags once, when it is
+    built, and passes a keyword only where the matching flag is true.
+
+    The flags are declared as read-only properties so that a plain class
+    attribute (``accepts_batch = True``) and a computed property both satisfy
+    them.
+
+    A plain function passed as ``on_write`` is not a ``Versioner`` and needs
+    none of this: for it the same names are optional attributes, described in
+    :mod:`markdown_vault_mcp.types`.
     """
 
-    accepts_principal: bool
+    @property
+    def accepts_old_path(self) -> bool:
+        """Whether a rename's per-write call is given ``old_path=``.
 
-    def __call__(
+        A store that answers false is told of a rename by its new path only.
+        Batch items carry the old path whatever this says.
+        """
+        ...
+
+    @property
+    def accepts_principal(self) -> bool:
+        """Whether a per-write call is given ``principal=``.
+
+        The dispatcher runs the store on its own thread, where no request
+        identity is bound; a store that answers false is not told who wrote.
+        Batch items carry the principal whatever this says.
+        """
+        ...
+
+    @property
+    def accepts_batch(self) -> bool:
+        """Whether one tool call's writes are recorded together.
+
+        True: the dispatcher holds the writes a tool call fires and hands
+        them to :meth:`on_write_batch` once, when the call ends or a pull
+        needs them recorded first.  False: nothing is held, and every write
+        reaches :meth:`__call__` as it arrives.
+        """
+        ...
+
+    @property
+    def accepts_primary_paths(self) -> bool:
+        """Whether :meth:`on_write_batch` is given ``primary_paths=``."""
+        ...
+
+    @property
+    def accepts_written_bytes(self) -> bool:
+        """Whether both entry points are given the bytes each write stored.
+
+        True: the dispatcher keeps those bytes in memory, up to its limit,
+        until the store returns.  False: none are kept or passed.
+        """
+        ...
+
+    def __call__(  # noqa: PLR0913, RUF100 -- one keyword per flag above
         self,
         path: Path,
         content: str,
@@ -407,27 +456,60 @@ class Versioner(Protocol):
         *,
         old_path: Path | None = None,
         principal: Principal | None = None,
+        written_bytes: bytes | None = None,
     ) -> None:
-        """Commit one write, optionally told who performed it.
+        """Record one write.
+
+        Called for every write when :attr:`accepts_batch` is false, and for
+        a write outside any tool call when it is true.
 
         Args:
             path: The file that changed.
-            content: Its new content; ignored by backends that read the file.
+            content: Its new text; ignored by a store that reads the file or
+                takes *written_bytes*.
             operation: Which kind of write occurred.
-            old_path: The previous path, for a rename.
-            principal: Who performed the write, for attribution.
+            old_path: The previous path, for a rename.  Passed only when
+                :attr:`accepts_old_path` is true.
+            principal: Who performed the write, for attribution.  Passed
+                only when :attr:`accepts_principal` is true.
+            written_bytes: The bytes the write stored, or ``None`` when it
+                carries none.  Passed only when
+                :attr:`accepts_written_bytes` is true.
+        """
+        ...
+
+    def on_write_batch(
+        self,
+        items: Sequence[WriteBatchItem],
+        tool_name: str,
+        *,
+        primary_paths: frozenset[Path] | None = None,
+        written_bytes: Sequence[bytes | None] | None = None,
+    ) -> None:
+        """Record every write one tool call fired, as one change.
+
+        Never called on a store whose :attr:`accepts_batch` is false; such a
+        store still defines it, and may leave the body empty.
+
+        Args:
+            items: The writes, in the order they were fired; never empty.
+            tool_name: The tool that produced them.
+            primary_paths: The paths written outside secondary maintenance.
+                Passed only when :attr:`accepts_primary_paths` is true.
+            written_bytes: One entry per item, in the items' order: the
+                bytes that write stored, or ``None`` where it carries none.
+                Passed only when :attr:`accepts_written_bytes` is true.
         """
         ...
 
 
 @runtime_checkable
 class VersionedStore(HistorySource, RevisionReader, Syncer, Versioner, Protocol):
-    """Every facet on one object — what :class:`Vault` actually holds.
+    """Every facet on one object: what :class:`Vault` holds as its store.
 
-    The vault receives the same object twice: as ``git_strategy`` for history
-    and syncing, and as ``on_write`` for the commit.  That is deliberate, and
-    :meth:`Vault.close` relies on it — it compares the two by identity to
-    avoid closing one object twice.  Consumers should depend on the single
-    facet they use; this composition exists for the owner that holds all of
-    them.
+    The same object usually reaches the vault twice: as ``git_strategy`` for
+    history and syncing, and as ``on_write`` to record writes.  A store the
+    vault was handed stays its owner's to close, after the vault.
+    Consumers should depend on the single facet they use; this composition
+    exists for the owner that holds all of them.
     """
