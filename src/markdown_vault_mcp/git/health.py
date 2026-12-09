@@ -26,7 +26,7 @@ Two properties matter for how it is used:
   are the exception (#1330): each is one attempt per cause, so its rejection
   line repeats once per burst of writes and is the evidence that retries are
   happening.  A pull that ``git_sync`` caused is treated the same way: when
-  its rebase stops, git's words log at WARNING (#1362).  The pull loop's
+  its merge is refused or fails, git's words log at WARNING (#1362).  The pull loop's
   timer-driven retry of a pending push stays at DEBUG for the same reason the
   loop's own pull-side lines do.
 """
@@ -60,6 +60,8 @@ _PUSH_CONDITIONS = frozenset({PUSH_REASON_PUSH_FAILED, PUSH_REASON_NON_FAST_FORW
 #: Pull outcomes that prove the clone cannot reconcile with its remote, and
 #: so that pushes will keep being rejected.  ``fetch_failed`` is absent: a
 #: failed fetch is a network event, not evidence that anything is stranded.
+#: No pull produces ``non_fast_forward_with_conflicts`` any more (#2742); it
+#: stays for a caller that still reports it.
 _PULL_CONDITIONS = frozenset(
     {
         PULL_REASON_CONFLICT_RESOLUTION_FAILED,
@@ -263,11 +265,11 @@ class SyncHealthTracker:
             reason: A ``PULL_REASON_*`` code.  Codes that do not prove the
                 clone has diverged unrecoverably are ignored (see
                 :data:`_PULL_CONDITIONS`).
-            detail: What git said, when the caller has it — the stderr of
-                the rebase that stopped.  ``conflict_resolution_failed`` names
-                a state, and the rebase behind it can stop for a missing
-                committer identity, a hook or a lock as readily as for a
-                conflict (#1362).
+            detail: What was said, when the caller has it — the stderr of
+                the merge that failed.  ``conflict_resolution_failed`` names
+                a state, and the merge behind it can stop for a missing
+                committer identity, a signing failure or a lock as readily
+                as for a conflict (#1362).
         """
         self._open("pull", reason, _PULL_CONDITIONS, detail=detail)
 

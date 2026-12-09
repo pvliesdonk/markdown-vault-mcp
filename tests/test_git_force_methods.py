@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteStrategy, _cli_engine, conflict
+from markdown_vault_mcp.git import GitWriteStrategy, _cli_engine
 from tests.fixtures.git import _run_git
 
 if TYPE_CHECKING:
@@ -159,7 +159,7 @@ class TestPullDivergenceClassification:
         assert result.reason == "diverged"
         assert result.applied is False
         # The remote-only commit is still counted: it is what the pull would
-        # reconcile against, even though the real pull rebases rather than
+        # reconcile against, even though the real pull merges rather than
         # fast-forwarding it in.
         assert result.commits_pulled == 1
         assert result.to_sha != result.from_sha
@@ -232,9 +232,8 @@ class TestPullDivergenceClassification:
 
         The classification only reads history, so the ``merge --ff-only``
         attempt stays wrapped: an uncommitted edit to a file the incoming
-        commit also touches makes git refuse, and the pull falls back to the
-        rebase path (which cannot proceed on that tree either, leaving HEAD
-        where it was).
+        commit also touches makes git refuse, and the pull fails with HEAD
+        where it was.
         """
         _seed_remote_commit(
             git_repo_pair,
@@ -254,7 +253,9 @@ class TestPullDivergenceClassification:
         assert result.applied is False
         assert result.reason == "conflict_resolution_failed"
         assert result.from_sha == result.to_sha == head
-        line = next(r for r in caplog.records if r.msg.startswith("git_ff_only_failed"))
+        line = next(
+            r for r in caplog.records if r.msg.startswith("git_integration_failed")
+        )
         assert "local changes" in line.getMessage()
         assert "\n" not in line.getMessage()
         # The uncommitted edit is still on disk — nothing was thrown away.
@@ -492,7 +493,7 @@ class TestForceMethodsErrorBranches:
     * ``force_pull`` ``fetch_failed`` (remote URL unreachable)
     * ``force_pull`` ``no_remote`` (no upstream and no ``origin/HEAD``)
     * ``force_pull`` ``merged`` (divergent histories on different files)
-      and ``rebased`` (divergent histories only a replay can join)
+      and ``conflicts_resolved_with_siblings`` (on the same file)
     * ``force_push`` ``no_remote`` (same upstream-resolution failure)
     * ``force_push`` ``push_failed`` (generic remote rejection, not non-ff)
 
@@ -680,10 +681,10 @@ class TestForceMethodsErrorBranches:
             (
                 "README.md",
                 [("README.md", "remote\n"), ("README.md", "local\n")],
-                "rebased",
+                "conflicts_resolved_with_siblings",
             ),
         ],
-        ids=["merged", "rebased"],
+        ids=["merged", "conflicted"],
     )
     def test_force_pull_integrates_without_any_repo_or_global_identity(  # noqa: PLR0913, RUF100 -- one divergence per row, beside the fixtures
         self,
@@ -706,11 +707,11 @@ class TestForceMethodsErrorBranches:
         failure, and every later push was non-fast-forward while ``write``
         kept returning success.
 
-        Both ways of integrating are covered.  Edits to different files are
-        joined by a merge revision.  For the rebase, the local line makes
-        the remote's own change and then another on top: the two end states
-        conflict, so the merge is not recorded, and the replay drops the
-        change the remote already has and commits the second.
+        Both outcomes of integrating are covered.  Edits to different
+        files are joined by a merge revision.  In the other row the local
+        line makes the remote's own change and then another on top: the two
+        end states conflict, so the merge revision holds the remote's file
+        and keeps the local one beside it.
         """
         from markdown_vault_mcp.git import GitWriteStrategy
 
@@ -778,9 +779,11 @@ class TestForceMethodsErrorBranches:
         assert result.to_sha != head_before
         assert (git_repo_pair.local_path / remote_file).exists()
         name, body = local_edits[-1]
-        assert (git_repo_pair.local_path / name).read_text() == body
-        # The merge revision, or the replayed commit, carries the strategy's
-        # configured identity, the same one a per-write commit would have used.
+        kept = [git_repo_pair.local_path / kept for kept in result.conflict_files]
+        (holder,) = kept or [git_repo_pair.local_path / name]
+        assert holder.read_text().strip().endswith(body.strip())
+        # The merge revision carries the strategy's configured identity, the
+        # same one a per-write commit would have used.
         committer = _run_git(
             git_repo_pair.local_path, "log", "-1", "--format=%cn <%ce>"
         ).strip()
@@ -887,174 +890,14 @@ class TestForceMethodsErrorBranches:
         assert result.hint is not None
         assert "git push -u" in result.hint
 
-    def test_force_pull_resolve_rebase_conflicts_raises_aborts_defensively(
-        self, git_repo_pair: GitRepoPair, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """If ``_resolve_rebase_conflicts`` raises, force_pull aborts the rebase.
-
-        The defensive try/except around ``_resolve_rebase_conflicts`` (added
-        in ``fb524e8``) wraps the conflict-resolution helper so a half-rebased
-        ``rebase-merge/`` directory cannot leak into the next pull.  Without
-        this fallback the repo would be wedged: subsequent pulls would
-        bail before they even start.
-
-        Drives a real two-clone conflict (so ``git rebase`` actually halts
-        with conflicts), then monkey-patches the conflict-resolution helper
-        to raise.  Asserts:
-
-        * the tool returns ``conflict_resolution_failed``,
-        * the rebase has been aborted (no ``rebase-merge`` directory left),
-        * HEAD is back at the pre-rebase commit (working tree consistent).
-
-        Covers the ``except Exception`` block in
-        ``_force_pull_rebase_fallback`` (lines 1186-1212 of ``git.py``).
-        """
-        from markdown_vault_mcp.git import (
-            PULL_REASON_CONFLICT_RESOLUTION_FAILED,
-            GitWriteStrategy,
-        )
-
-        # Two-clone conflict on the same file → real rebase halt.
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_resolve_raise",
-            file_name="README.md",
-            body="# remote\n",
-        )
-        (git_repo_pair.local_path / "README.md").write_text("# local\n")
-        _run_git(git_repo_pair.local_path, "add", "README.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
-        head_before = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
-
-        strategy = GitWriteStrategy(
-            enable_pull=True,
-            enable_push=False,
-            repo_path=git_repo_pair.local_path,
-        )
-
-        def _raising_resolve(*_args: object, **_kwargs: object) -> object:
-            raise RuntimeError("simulated conflict resolution failure")
-
-        monkeypatch.setattr(conflict, "resolve_rebase_conflicts", _raising_resolve)
-
-        result = strategy.force_pull()
-
-        assert result.applied is False
-        assert result.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
-        # Defensive abort fired: no in-progress rebase directory left behind.
-        assert not (git_repo_pair.local_path / ".git" / "rebase-merge").exists()
-        assert not (git_repo_pair.local_path / ".git" / "rebase-apply").exists()
-        # HEAD reverted to pre-rebase state.
-        head_after = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
-        assert head_after == head_before
-
-    def test_force_pull_checkout_failure_drops_path_from_siblings(
-        self, git_repo_pair: GitRepoPair, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Failed ``git checkout origin/<branch> -- <path>`` drops the path from siblings.
-
-        After the rebase-in-progress check trips the defensive abort, the
-        working tree reverts to the pre-rebase MCP content.
-        ``_force_pull_rebase_fallback`` then checks out the upstream
-        version of each conflicting file so the canonical path holds
-        upstream bytes and the saved-MCP version is written as a sibling.
-        If the checkout fails for a given path, we MUST drop it from the
-        saved list — otherwise the sibling would carry the same MCP bytes
-        as the canonical path, defeating the "remote wins, local saved as
-        sibling" invariant.
-
-        Drives a two-clone conflict, then:
-
-        * stubs ``_resolve_rebase_conflicts`` to return saved items WITHOUT
-          calling ``git rebase --continue`` (so the next ``rebase_in_progress``
-          probe returns True and the abort + restored loop both fire);
-        * stubs ``subprocess.run`` to fail specifically on the
-          ``checkout origin/<branch>`` invocation that the restored loop runs.
-
-        With every checkout failing, the saved list ends up empty and
-        ``_force_pull_rebase_fallback`` surfaces ``conflict_resolution_failed``
-        (HEAD unchanged).
-
-        Covers the checkout-failure branch (lines 1313-1329 of ``git.py``).
-        """
-        import subprocess as _real_subprocess
-
-        from markdown_vault_mcp.git import (
-            PULL_REASON_CONFLICT_RESOLUTION_FAILED,
-            GitWriteStrategy,
-        )
-        from markdown_vault_mcp.git import subprocess as git_subprocess
-
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_checkout_fail",
-            file_name="README.md",
-            body="# remote\n",
-        )
-        (git_repo_pair.local_path / "README.md").write_text("# local\n")
-        _run_git(git_repo_pair.local_path, "add", "README.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
-
-        strategy = GitWriteStrategy(
-            enable_pull=True,
-            enable_push=False,
-            repo_path=git_repo_pair.local_path,
-        )
-
-        # Stub the conflict-resolution helper: claim the README conflict
-        # was "saved" but DO NOT run the checkout/add/--continue dance, so
-        # the rebase remains in progress when control returns to
-        # ``_force_pull_rebase_fallback``.
-        def _stub_resolve(*_args: object, **_kwargs: object) -> list[tuple[str, str]]:
-            return [("README.md", "# local\n")]
-
-        monkeypatch.setattr(conflict, "resolve_rebase_conflicts", _stub_resolve)
-
-        # Patch subprocess.run on the git module to fail the
-        # ``checkout origin/main -- <path>`` restore call.  All other
-        # subprocess.run calls (including the rebase --abort the fallback
-        # runs) pass through to the real implementation.
-        real_run = _real_subprocess.run
-
-        def _patched_run(args: list[str], **kwargs: object) -> object:
-            if isinstance(args, list) and "checkout" in args and "origin/main" in args:
-                return _real_subprocess.CompletedProcess(
-                    args=args,
-                    returncode=1,
-                    stdout="",
-                    stderr="error: simulated checkout failure",
-                )
-            return real_run(args, **kwargs)
-
-        monkeypatch.setattr(git_subprocess, "run", _patched_run)
-
-        head_before = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
-        result = strategy.force_pull()
-
-        # Every saved path was dropped → empty saved list → reason is
-        # conflict_resolution_failed (HEAD unchanged), not "resolved with
-        # siblings" (which would imply at least one sibling was written).
-        assert result.applied is False
-        assert result.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
-        # HEAD did not advance.
-        head_after = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
-        assert head_after == head_before
-        assert result.from_sha == result.to_sha
-        # No leftover rebase directory — defensive abort fired and succeeded.
-        assert not (git_repo_pair.local_path / ".git" / "rebase-merge").exists()
-        assert not (git_repo_pair.local_path / ".git" / "rebase-apply").exists()
-
     def test_force_pull_conflict_commit_failure_surfaces_resolution_failed(
         self, git_repo_pair: GitRepoPair, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Conflict-resolution commit failure → reason=conflict_resolution_failed (#462)."""
-        import subprocess as _real_subprocess
-
+        """A merge revision that cannot be recorded fails the pull, nothing moved (#462)."""
         from markdown_vault_mcp.git import (
             PULL_REASON_CONFLICT_RESOLUTION_FAILED,
             GitWriteStrategy,
         )
-        from markdown_vault_mcp.git import subprocess as git_subprocess
 
         _seed_remote_commit(
             git_repo_pair,
@@ -1072,94 +915,30 @@ class TestForceMethodsErrorBranches:
             repo_path=git_repo_pair.local_path,
         )
 
-        real_run = _real_subprocess.run
+        real_run = subprocess.run
 
         def _patched_run(args: list[str], **kwargs: object) -> object:
-            if (
-                isinstance(args, list)
-                and "commit" in args
-                and any(isinstance(a, str) and a.startswith("conflict:") for a in args)
-            ):
-                return _real_subprocess.CompletedProcess(
-                    args=args,
-                    returncode=1,
-                    stdout="",
-                    stderr="error: pre-commit hook rejected the commit",
+            if isinstance(args, list) and "commit-tree" in args:
+                raise subprocess.CalledProcessError(
+                    128, args, "", "fatal: the store refused the revision"
                 )
-            return real_run(args, **kwargs)
+            return real_run(args, **kwargs)  # type: ignore[call-overload]
 
-        monkeypatch.setattr(git_subprocess, "run", _patched_run)
+        monkeypatch.setattr(subprocess, "run", _patched_run)
 
         head_before = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
         result = strategy.force_pull()
+        monkeypatch.undo()
         head_after = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
 
         assert result.applied is False
         assert result.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
-        # ``from_sha`` is the pre-rebase HEAD; ``to_sha`` reflects the actual
-        # post-rebase HEAD because the rebase completed before the sibling
-        # commit failed.
-        assert result.from_sha == head_before
-        assert head_after != head_before
-        assert result.to_sha == head_after
-        assert result.to_sha != result.from_sha
+        assert result.detail == "fatal: the store refused the revision"
+        assert result.from_sha == result.to_sha == head_before == head_after
         assert result.conflict_files == ()
-
-    def test_force_pull_non_fast_forward_with_conflicts_when_abort_fails(
-        self, git_repo_pair: GitRepoPair, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Rebase-in-progress + abort failure surfaces non_fast_forward_with_conflicts (#468)."""
-        import subprocess as _real_subprocess
-
-        from markdown_vault_mcp.git import (
-            PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS,
-            GitWriteStrategy,
-        )
-        from markdown_vault_mcp.git import subprocess as git_subprocess
-
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_nffwc",
-            file_name="README.md",
-            body="# remote\n",
-        )
-        (git_repo_pair.local_path / "README.md").write_text("# local\n")
-        _run_git(git_repo_pair.local_path, "add", "README.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
-
-        strategy = GitWriteStrategy(
-            enable_pull=True,
-            enable_push=False,
-            repo_path=git_repo_pair.local_path,
-        )
-
-        # Stub the helper: claim a save but DO NOT finish the rebase, so
-        # _rebase_in_progress reports True.
-        def _stub_resolve(*_args: object, **_kwargs: object) -> list[tuple[str, str]]:
-            return [("README.md", "# local\n")]
-
-        monkeypatch.setattr(conflict, "resolve_rebase_conflicts", _stub_resolve)
-
-        real_run = _real_subprocess.run
-
-        def _patched_run(args: list[str], **kwargs: object) -> object:
-            if isinstance(args, list) and "rebase" in args and "--abort" in args:
-                return _real_subprocess.CompletedProcess(
-                    args=args,
-                    returncode=1,
-                    stdout="",
-                    stderr="fatal: simulated abort failure",
-                )
-            return real_run(args, **kwargs)
-
-        monkeypatch.setattr(git_subprocess, "run", _patched_run)
-
-        head_before = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
-        result = strategy.force_pull()
-
-        assert result.applied is False
-        assert result.reason == PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS
-        assert result.from_sha == result.to_sha == head_before
+        assert (git_repo_pair.local_path / "README.md").read_text() == "# local\n"
+        assert not list(git_repo_pair.local_path.glob("*.conflict-mcp-*"))
+        assert _run_git(git_repo_pair.local_path, "status", "--porcelain") == ""
 
     def test_force_push_to_unreachable_remote_returns_push_failed(
         self, git_repo_pair: GitRepoPair

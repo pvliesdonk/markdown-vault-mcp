@@ -44,6 +44,9 @@ class FakeExchange:
         self.integration_failure: EngineError | None = None
         self.unrecorded_change = False
         self.recorded: list[tuple[str, Signatory]] = []
+        self.objects: dict[str, bytes] = {}
+        self.held: set[tuple[str, str]] = set()
+        self.resolved: list[tuple[Standing, ...]] = []
         self.calls: list[str] = []
 
     @property
@@ -108,12 +111,21 @@ class FakeExchange:
         resolved: Sequence[Standing] = (),
     ) -> str:
         """Add a revision whose parents are the two that were integrated."""
-        del author, resolved
+        del author
+        self.resolved.append(tuple(resolved))
         merged = "+".join(integration.handle)
         self.calls.append(f"record_integration {merged}")
         self._parents[merged] = integration.handle
         self.recorded.append((message, committer))
         return merged
+
+    def read_object(self, object_id: str) -> bytes:
+        """Return the bytes the test stored under *object_id*."""
+        return self.objects[object_id]
+
+    def entry_at(self, revision: str, path: str) -> object | None:
+        """Return something when the test said *revision* holds *path*."""
+        return path if (revision, path) in self.held else None
 
     def advance(self, revision: str) -> None:
         """Move the vault to *revision* when it descends from where it is."""

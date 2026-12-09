@@ -14,7 +14,6 @@ import subprocess
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
-from markdown_vault_mcp.git import conflict
 from markdown_vault_mcp.git.health import SyncHealthTracker
 from markdown_vault_mcp.git.strategy import GitWriteStrategy
 from markdown_vault_mcp.git.types import (
@@ -57,29 +56,26 @@ def _seed_remote_commit(
     _run_git(sibling, "push", "origin", "main")
 
 
-def _diverge_behind_a_refusing_rebase_hook(pair: GitRepoPair) -> None:
-    """Diverge the clone from its remote, then make every rebase stop early.
+def _diverge_behind_a_refusing_signer(pair: GitRepoPair) -> None:
+    """Diverge the clone from its remote, then make recording a merge fail.
 
-    The two sides edit the same file, because only a divergence that
-    conflicts reaches the rebase.  A ``pre-rebase`` hook that exits non-zero
-    aborts the rebase before any commit is replayed, so it stops with **no
-    unmerged paths** — the shape a missing committer identity produced in
-    #1362 — without depending on the machine's own identity configuration.
+    The clone is told to sign what it records, with a signing program that
+    exits non-zero.  The merge revision of the two lines is then never
+    recorded, so the pull fails with **no conflict left to resolve** — the
+    shape a missing committer identity produced in #1362 — without depending
+    on the machine's own configuration.
     """
     _seed_remote_commit(
-        pair, clone_name="clone_hook", file_name="README.md", body="remote\n"
+        pair, clone_name="clone_signer", file_name="README.md", body="remote\n"
     )
     (pair.local_path / "README.md").write_text("local\n")
     _run_git(pair.local_path, "add", "README.md")
     _run_git(pair.local_path, "commit", "-m", "local divergent")
-    hooks = pair.local_path.parent / "refusing_hooks"
-    hooks.mkdir()
-    hook = hooks / "pre-rebase"
-    hook.write_text(
-        "#!/bin/sh\necho 'pre-rebase hook: the operator said no' >&2\nexit 1\n"
-    )
-    hook.chmod(0o755)
-    _run_git(pair.local_path, "config", "core.hooksPath", str(hooks))
+    signer = pair.local_path.parent / "refusing_signer"
+    signer.write_text("#!/bin/sh\necho 'signer: the operator said no' >&2\nexit 1\n")
+    signer.chmod(0o755)
+    _run_git(pair.local_path, "config", "commit.gpgsign", "true")
+    _run_git(pair.local_path, "config", "gpg.program", str(signer))
 
 
 class TestTrackerState:
@@ -398,30 +394,20 @@ class TestStrategyRecordsPullOutcomes:
     """The pull pipeline feeds the tracker from both entry points (#1287)."""
 
     def test_an_unresolvable_pull_marks_the_clone_unsynced(
-        self, git_repo_pair: GitRepoPair, monkeypatch: pytest.MonkeyPatch
+        self, git_repo_pair: GitRepoPair
     ) -> None:
-        """Divergence the resolver gives up on is what pushes break against."""
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_health_pull",
-            file_name="README.md",
-            body="# remote\n",
-        )
-        (git_repo_pair.local_path / "README.md").write_text("# local\n")
-        _run_git(git_repo_pair.local_path, "add", "README.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
+        """Divergence that cannot be integrated is what pushes break against."""
+        _diverge_behind_a_refusing_signer(git_repo_pair)
+        head = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
         strategy = GitWriteStrategy(
             enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
         )
 
-        def _raising_resolve(*_args: object, **_kwargs: object) -> object:
-            raise RuntimeError("simulated conflict resolution failure")
-
-        monkeypatch.setattr(conflict, "resolve_rebase_conflicts", _raising_resolve)
-
         result = strategy.force_pull()
 
         assert result.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
+        assert result.from_sha == result.to_sha == head
+        assert _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip() == head
         health = strategy.sync_health()
         assert health is not None
         assert health.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
@@ -851,10 +837,9 @@ class TestPushFailureIsDiagnosable:
 class TestPullFailureIsDiagnosable:
     """What an operator can learn from the log when a pull cannot reconcile.
 
-    Observed on a live vault (#1362): the pull pipeline's rebase stopped at
-    its first replayed commit with ``Committer identity unknown`` and no
-    unmerged paths, and the only lines in the log named a conflict-resolution
-    loop that had nothing to resolve.
+    Observed on a live vault (#1362): the pull stopped with ``Committer
+    identity unknown`` and nothing in conflict, and the only lines in the log
+    named a conflict-resolution loop that had nothing to resolve.
     """
 
     def test_the_transition_line_names_the_cause(
@@ -885,11 +870,11 @@ class TestPullFailureIsDiagnosable:
         line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
         assert line.getMessage().endswith("cause=unavailable")
 
-    def test_a_rebase_that_stops_outside_a_conflict_carries_its_cause(
+    def test_an_integration_that_fails_outside_a_conflict_carries_its_cause(
         self, git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """A rebase stopped by something other than a conflict is named once."""
-        _diverge_behind_a_refusing_rebase_hook(git_repo_pair)
+        """An integration stopped by something other than a conflict is named once."""
+        _diverge_behind_a_refusing_signer(git_repo_pair)
         strategy = GitWriteStrategy(
             enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
         )
@@ -900,47 +885,45 @@ class TestPullFailureIsDiagnosable:
         assert result.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
         assert result.detail is not None
         assert "the operator said no" in result.detail
-        transition = next(
+        (transition,) = [
             r for r in caplog.records if "git_remote_unsynced" in r.message
-        )
+        ]
         message = transition.getMessage()
         assert "kind=pull" in message
         assert "cause=" in message
         assert "the operator said no" in message
-        detail = [r.getMessage() for r in caplog.records]
-        assert (
-            "git_pull_rebase_no_unmerged_paths "
-            "action=stop_conflict_resolution" in detail
-        )
-        assert not any("git_pull_conflict_resolution_exhausted" in m for m in detail)
 
     def test_a_caused_pull_warns_and_a_timer_tick_does_not(
         self, git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """The rebase's stderr logs at the level of what caused the pull.
+        """The failure's stderr logs at the level of what caused the pull.
 
         ``git_sync`` is one attempt per cause, so its line may warn; the pull
         loop's tick repeats for as long as the divergence stands, which is the
         per-cycle line #1287 removed — it stays at DEBUG, and nothing else on
         the tick reaches WARNING.
         """
-        _diverge_behind_a_refusing_rebase_hook(git_repo_pair)
+        _diverge_behind_a_refusing_signer(git_repo_pair)
         strategy = GitWriteStrategy(
             enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
         )
 
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
             strategy.force_pull()
-            caused = [r for r in caplog.records if "git_rebase_stopped" in r.message]
+            caused = [
+                r for r in caplog.records if "git_integration_failed" in r.message
+            ]
             caplog.clear()
             strategy.sync_once(git_repo_pair.local_path, timer_driven=True)
-            ticked = [r for r in caplog.records if "git_rebase_stopped" in r.message]
+            ticked = [
+                r for r in caplog.records if "git_integration_failed" in r.message
+            ]
             loud_on_tick = [r for r in caplog.records if r.levelno >= logging.WARNING]
 
         assert [r.levelno for r in caused] == [logging.WARNING]
         assert [r.levelno for r in ticked] == [logging.DEBUG]
         assert all("the operator said no" in r.getMessage() for r in caused + ticked)
-        # Git's stderr spans lines (the hook's line, then git's own); the
+        # Git's stderr spans lines (its own line, then the signer's); the
         # attempt line is one line, as every attempt line is (#1330).
         assert all("\n" not in r.getMessage() for r in caused + ticked)
         assert loud_on_tick == []

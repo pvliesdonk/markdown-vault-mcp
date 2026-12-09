@@ -339,12 +339,6 @@ def test_subdirectory_vault_conflict_keeps_both_sides(
     assert not (local / ".git/rebase-merge").exists()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="#2505: the conflict resolver decodes the local side as text, so a "
-    "binary conflict fails every pull",
-)
 def test_binary_conflict_keeps_both_sides(
     git_repo_pair: GitRepoPair, tmp_path: Path, store: GitWriteStrategy
 ) -> None:

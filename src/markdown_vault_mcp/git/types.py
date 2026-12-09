@@ -14,6 +14,8 @@ if TYPE_CHECKING:
 PULL_REASON_FETCH_FAILED = "fetch_failed"
 PULL_REASON_PULL_DISABLED = "pull_disabled"
 PULL_REASON_NO_REMOTE = "no_remote"
+# No pull produces these two any more: a diverged pull merges and never
+# rebases.  They stay defined for code that imports them.
 PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS = "non_fast_forward_with_conflicts"
 PULL_REASON_REBASED = "rebased"
 PULL_REASON_MERGED = "merged"
@@ -45,34 +47,27 @@ class PullResult:
             moved, and when there was nothing to bring in — an up-to-date
             clone, or one carrying only unpushed local commits — so no work
             was required.  Also ``True`` when divergent history was
-            integrated by a merge revision, and when it was resolved
-            via the Syncthing-style sibling write — HEAD advanced to the
-            remote and the local MCP versions were preserved as
-            ``.conflict-mcp-*`` siblings (see ``conflict_files``).
+            integrated by a merge revision, including one that resolved
+            conflicts: the remote's version stands at each conflicted path
+            and the local version is kept beside it as a
+            ``.conflict-mcp-*`` sibling (see ``conflict_files``).
             ``False`` for failures that left HEAD unchanged, and for a
             ``dry_run`` predicting work: a dry run with nothing to pull
             reports ``True``, since that answer is the same either way.
         fast_forward: ``True`` when the pull was (or would have been) a
             clean fast-forward.  ``False`` when divergent history
-            required a merge or rebase + sibling writes, or when the operation
+            required a merge, or when the operation
             failed.  Inspect ``reason`` and ``conflict_files`` to
             distinguish "applied via conflict resolution" from outright
             failure.  A ``dry_run`` classifies the divergence before
             predicting, so this is never ``True`` for a pull the real
             call could not fast-forward (#1292).
-        commits_pulled: Count of commits brought in.  Reliable on the
-            fast-forward path (``reason is None`` and ``fast_forward=True``)
-            and on ``"merged"``, where it is the number of revisions the
-            merge brought in from the remote.
-            On ``"rebased"`` and ``"conflicts_resolved_with_siblings"`` this
-            is ``0`` even when HEAD advanced — the rebase replays local
-            commits *on top of* the upstream rather than fast-forwarding,
-            so the linear-history "commits pulled" count is not meaningful.
-            Inspect ``from_sha != to_sha`` to detect that HEAD actually
-            moved on those paths.  In ``dry_run`` mode this is the count
-            of remote-only commits the pull would reconcile against —
-            on a diverged clone the real pull reports the same count when
-            it merges, and ``0`` when it has conflicts to resolve.
+        commits_pulled: Count of commits brought in: on a fast-forward
+            the commits HEAD advanced over, and on ``"merged"`` and
+            ``"conflicts_resolved_with_siblings"`` the number of revisions
+            the merge brought in from the remote.  In ``dry_run`` mode this
+            is the count of remote-only commits the pull would reconcile
+            against, which is what the real pull then reports.
         from_sha: HEAD SHA before the pull.
         to_sha: HEAD SHA after the pull.  In ``dry_run`` mode this is the
             SHA HEAD would have moved to — on the ``"diverged"``
@@ -95,57 +90,45 @@ class PullResult:
             * ``"no_remote"`` — no remote-tracking ref
               (``origin/<branch>``, or ``origin/HEAD`` for a detached
               checkout) could be resolved on the local clone.
-            * ``"non_fast_forward_with_conflicts"`` — local and remote
-              histories diverged and the conflict-resolution path
-              failed to produce a usable result; HEAD did not move.
             * ``"merged"`` — local and remote histories diverged and did
               not conflict: one merge revision with both as parents was
               recorded, and HEAD advanced to it.  The local revisions keep
               their identifiers.  ``applied`` is ``True``;
               ``conflict_files`` is empty.
-            * ``"rebased"`` — local and remote histories diverged, the
-              merge found conflicts, and ``git rebase origin/<branch>``
-              then replayed local commits on top of the upstream with no
-              manual intervention after all.
-              ``applied`` is ``True``; ``conflict_files`` is empty.
             * ``"conflicts_resolved_with_siblings"`` — local and remote
-              histories diverged AND rebase hit real conflicts, which
-              were resolved by accepting upstream and saving the local
-              MCP versions as ``.conflict-mcp-*`` siblings (see #232).
-              HEAD advanced; ``applied`` is ``True`` and
+              histories diverged and changed the same files.  One merge
+              revision with both as parents was recorded: at each
+              conflicted path it holds the remote's version, and beside it
+              the local version as a ``.conflict-mcp-*`` sibling (see
+              #232).  HEAD advanced; ``applied`` is ``True`` and
               ``conflict_files`` is populated.
-            * ``"conflict_resolution_failed"`` — the conflict-resolution
-              path could not produce a usable result.  Two variants:
-              (a) the merge was refused or failed, or the rebase was aborted
-              before completing — HEAD did not
-              move (``from_sha == to_sha``); (b) the rebase completed and
-              HEAD advanced, but the sibling-files commit failed — HEAD
-              has moved (``from_sha != to_sha``, ``applied=False``).
+            * ``"conflict_resolution_failed"`` — the two histories could
+              not be integrated: the merge was refused or failed, a
+              conflict was of a kind the pull does not resolve (a rename
+              on both sides, a file against a directory), or a served
+              file holds unrecorded changes the pull would overwrite.
+              HEAD did not move (``from_sha == to_sha``).
             * ``"diverged"`` — **dry-run only**: local and remote
               histories have both moved on, so the pull being predicted
-              cannot fast-forward.  The real call would merge, or fall
-              back to Syncthing-style sibling resolution where the two
-              conflict, which may end in ``"merged"``,
-              ``"conflicts_resolved_with_siblings"``, ``"rebased"``,
-              or a failure — a dry run does not attempt the merge, so
-              it reports the divergence rather than guessing which
-              (#1292).
+              cannot fast-forward.  The real call would merge, which
+              may end in ``"merged"``,
+              ``"conflicts_resolved_with_siblings"`` or a failure — a dry
+              run does not attempt the merge, so it reports the divergence
+              rather than guessing which (#1292).
 
             See module-level ``PULL_REASON_*`` constants for the
             string values.
-        conflict_files: Vault-relative paths of Syncthing-style
-            ``.conflict-mcp-*`` siblings written when the pull resolved
-            divergent history (see #232 and the
+        conflict_files: Vault-relative paths of the ``.conflict-mcp-*``
+            siblings the pull's merge revision holds (see #232 and the
             ``"conflicts_resolved_with_siblings"`` reason above).
-            Empty for clean fast-forwards, dry-runs, and failure paths
-            that did not write any siblings.
-        detail: What git said when the pull could not reconcile — the
-            merge's or the rebase's stderr, token-redacted — or ``None`` when the outcome
-            came with nothing to quote.  It feeds the ``cause=`` field of the
+            Empty for clean fast-forwards, dry-runs, and failure paths.
+        detail: What was said when the pull could not reconcile — the
+            merge's stderr, token-redacted, or the account of a conflict the
+            pull does not resolve — or ``None`` when the outcome came with
+            nothing to quote.  It feeds the ``cause=`` field of the
             sync-health transition line, so the one ERROR an operator sees
-            names why the clone stopped reconciling (a rebase that stopped
-            for a missing committer identity, not a conflict, in #1362).  Not
-            part of the ``git_sync`` response.
+            names why the clone stopped reconciling.  Not part of the
+            ``git_sync`` response.
     """
 
     applied: bool
@@ -164,9 +147,8 @@ class PullResult:
         """Construct a ``PullResult`` for a failure path where HEAD did not move.
 
         The failure paths in :meth:`GitWriteStrategy.force_pull` and its
-        helpers that use this factory (``no_remote``, ``fetch_failed``,
-        ``conflict_resolution_failed`` when the rebase was aborted before
-        completing, and ``non_fast_forward_with_conflicts``) all share the
+        helpers that use this factory (``no_remote``, ``fetch_failed``
+        and ``conflict_resolution_failed``) all share the
         same shape: ``applied=False``, ``fast_forward=False``,
         ``commits_pulled=0``, and ``to_sha == from_sha`` (HEAD unchanged).
         This factory reduces the repetition.

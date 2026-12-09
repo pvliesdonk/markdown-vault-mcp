@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime
 import logging
 import os
 import subprocess
@@ -10,6 +11,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from markdown_vault_mcp.git import GitWriteStrategy, _cli_engine
+from markdown_vault_mcp.git import strategy as strategy_module
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import (
     Conflict,
@@ -23,7 +25,7 @@ from markdown_vault_mcp.git._engine import (
 from markdown_vault_mcp.git.health import push_failure_reason
 from markdown_vault_mcp.git.strategy import _LOOP_PULL
 from markdown_vault_mcp.git.types import PullResult
-from tests.fixtures.exchange import COUNTERPART, FakeExchange
+from tests.fixtures.exchange import FakeExchange
 from tests.fixtures.git import _git_clone, _git_commit, _git_head, _run_git
 
 if TYPE_CHECKING:
@@ -34,6 +36,7 @@ if TYPE_CHECKING:
     from tests.fixtures.git import GitRepoPair
 
 _UNKNOWN = "0" * 40
+_WHEN = datetime.datetime(2026, 12, 8, 9, 30, 15, tzinfo=datetime.UTC)
 
 
 @pytest.fixture
@@ -700,6 +703,7 @@ def _strategy(engine: FakeExchange) -> GitWriteStrategy:
     """Return a sync policy that exchanges through *engine*."""
     strategy = GitWriteStrategy(enable_pull=True, enable_push=True, git_lfs=False)
     strategy._exchange = lambda _root, _env=None: engine  # type: ignore[method-assign]
+    strategy._reading = lambda _root, _env=None: engine  # type: ignore[method-assign,return-value]
     return strategy
 
 
@@ -920,25 +924,116 @@ class TestDivergedPullPolicy:
 
         assert engine.calls[-2:] == ["advance x+d", "receive_content"]
 
-    def test_conflicts_are_handed_to_the_earlier_path(self, tmp_path: Path) -> None:
+    def test_the_other_copy_stands_and_this_copy_is_kept(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        monkeypatch.setattr(strategy_module, "_now", lambda: _WHEN)
+        ours, theirs = Stored("ours", "100644"), Stored("theirs", "100644")
         engine = FakeExchange(_LINE, here="x", there="d")
-        engine.conflicts = (Conflict("note.md", "contents", None, None, None),)
+        engine.conflicts = (
+            Conflict("img/a.png", "contents", None, ours, theirs),
+            Conflict("gone.bin", "removed", ours, ours, None),
+            Conflict("back.bin", "removed", ours, None, theirs),
+        )
+        engine.held = {("d", "img/a.conflict-mcp-20261208-093015.png")}
         strategy = _strategy(engine)
-        handed: list[dict[str, object]] = []
-        answer = PullResult.head_unchanged_failure("x", "handed over")
 
-        def earlier_path(**kwargs: object) -> PullResult:
-            handed.append(kwargs)
-            return answer
+        with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
+            result = strategy._pull_locked(tmp_path, None)
 
-        strategy._force_pull_rebase_fallback = earlier_path  # type: ignore[method-assign]
-
-        assert strategy._pull_locked(tmp_path, None) is answer
-        assert [(call["from_sha"], call["ref"]) for call in handed] == [
-            ("x", COUNTERPART)
+        kept = ("img/a.conflict-mcp-20261208-093015-2.png",)
+        kept += ("gone.conflict-mcp-20261208-093015.bin",)
+        assert result == PullResult(
+            applied=True,
+            fast_forward=False,
+            commits_pulled=2,
+            from_sha="x",
+            to_sha="x+d",
+            reason="conflicts_resolved_with_siblings",
+            conflict_files=kept,
+        )
+        assert engine.resolved == [
+            (
+                Standing("img/a.png", theirs),
+                Standing(kept[0], ours),
+                Standing("gone.bin"),
+                Standing(kept[1], ours),
+                Standing("back.bin", theirs),
+            )
         ]
+        assert engine.recorded == [
+            (
+                "conflict: saved 2 MCP version(s) for manual reconciliation\n\n"
+                + ", ".join(kept),
+                Signatory(strategy._commit_name, strategy._commit_email),
+            )
+        ]
+        assert engine.here == "x+d"
+        warned = [
+            r for r in caplog.records if r.msg.startswith("git_conflict_resolved")
+        ]
+        assert [(r.levelno, r.args[1]) for r in warned] == [  # type: ignore[index]
+            (logging.WARNING, kept[0]),
+            (logging.WARNING, kept[1]),
+        ]
+        (summary,) = [
+            r for r in caplog.records if r.msg.startswith("git_pull_conflicts_resolved")
+        ]
+        assert summary.getMessage().endswith("received=2 conflict_files=2")
+
+    def test_a_conflict_that_keeps_nothing_is_a_plain_merge(
+        self, tmp_path: Path
+    ) -> None:
+        theirs = Stored("theirs", "100644")
+        engine = FakeExchange(_LINE, here="x", there="d")
+        engine.conflicts = (Conflict("back.md", "removed", theirs, None, theirs),)
+
+        result = _strategy(engine)._pull_locked(tmp_path, None)
+
+        assert (result.reason, result.conflict_files) == ("merged", ())
+        assert engine.resolved == [(Standing("back.md", theirs),)]
+        assert engine.recorded[0][0] == "merge: 2 revisions from the other copy"
+
+    def test_a_conflict_the_policy_does_not_decide_records_nothing(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        ours, theirs = Stored("ours", "100644"), Stored("theirs", "100644")
+        engine = FakeExchange(_LINE, here="x", there="d")
+        engine.conflicts = (
+            Conflict("note.png", "contents", None, ours, theirs),
+            Conflict("a.md", "other", ours, None, None, "renamed on both sides"),
+        )
+
+        with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git"):
+            result = _strategy(engine)._pull_locked(tmp_path, None)
+
+        assert result == PullResult.head_unchanged_failure(
+            "x", "conflict_resolution_failed", "a.md: renamed on both sides"
+        )
         assert engine.calls == ["receive", "integrate x d"]
-        assert engine.here == "x"
+        assert (engine.here, engine.resolved) == ("x", [])
+        (line,) = [r for r in caplog.records if "git_integration_failed" in r.msg]
+        assert "renamed on both sides" in line.getMessage()
+
+    def test_a_side_that_cannot_be_read_records_nothing(self, tmp_path: Path) -> None:
+        ours, theirs = Stored("ours", "100644"), Stored("theirs", "100644")
+        engine = FakeExchange(_LINE, here="x", there="d")
+        engine.conflicts = (Conflict("note.md", "contents", None, ours, theirs),)
+
+        def unreadable(object_id: str) -> bytes:
+            raise EngineError(f"no object {object_id}")
+
+        engine.read_object = unreadable  # type: ignore[method-assign]
+
+        result = _strategy(engine)._pull_locked(tmp_path, None)
+
+        assert result == PullResult.head_unchanged_failure(
+            "x", "conflict_resolution_failed", "no object ours"
+        )
+        assert engine.calls == ["receive", "integrate x d"]
 
     @pytest.mark.parametrize(
         ("failure", "detail"),

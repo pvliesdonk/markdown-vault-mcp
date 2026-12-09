@@ -1,0 +1,87 @@
+{
+  "when": "2026-12-08T09:30:15+00:00",
+  "message": "conflict: saved 9 MCP version(s) for manual reconciliation\n\nnote.conflict-mcp-20261208-093015.md, plain.conflict-mcp-20261208-093015.md, projects/alpha/plan.conflict-mcp-20261208-093015.md, broken.conflict-mcp-20261208-093015.md, broken2.conflict-mcp-20261208-093015.md, again.conflict-mcp-20261208-093015.md, journée.conflict-mcp-20261208-093015.md, empty.conflict-mcp-20261208-093015.md, v1.2.notes.conflict-mcp-20261208-093015.md\n\n",
+  "cases": [
+    {
+      "name": "both-frontmatter",
+      "path": "note.md",
+      "here": "---\ntitle: Local\ntags:\n- a\n- b\n---\n\n# Local\n\nlocal body\n",
+      "there": "---\ntitle: Remote\ncreated: 2026-01-02\n---\n\n# Remote\n\nremote body\n",
+      "sibling_path": "note.conflict-mcp-20261208-093015.md",
+      "sibling": "---\ntitle: Local\ntags:\n- a\n- b\nx-markdown-vault-mcp-conflict-with: note.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\n# Local\n\nlocal body",
+      "original": "---\ntitle: Remote\ncreated: '2026-01-02'\nx-markdown-vault-mcp-conflict-with: note.conflict-mcp-20261208-093015.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\n# Remote\n\nremote body"
+    },
+    {
+      "name": "no-frontmatter",
+      "path": "plain.md",
+      "here": "# Local\n\nlocal body\n",
+      "there": "# Remote\n\nremote body\n",
+      "sibling_path": "plain.conflict-mcp-20261208-093015.md",
+      "sibling": "---\nx-markdown-vault-mcp-conflict-with: plain.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\n# Local\n\nlocal body",
+      "original": "---\nx-markdown-vault-mcp-conflict-with: plain.conflict-mcp-20261208-093015.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\n# Remote\n\nremote body"
+    },
+    {
+      "name": "nested",
+      "path": "projects/alpha/plan.md",
+      "here": "---\nstatus: draft\n---\nlocal\n",
+      "there": "---\nstatus: final\n---\nremote\n",
+      "sibling_path": "projects/alpha/plan.conflict-mcp-20261208-093015.md",
+      "sibling": "---\nstatus: draft\nx-markdown-vault-mcp-conflict-with: projects/alpha/plan.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\nlocal",
+      "original": "---\nstatus: final\nx-markdown-vault-mcp-conflict-with: projects/alpha/plan.conflict-mcp-20261208-093015.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\nremote"
+    },
+    {
+      "name": "unparsable-local",
+      "path": "broken.md",
+      "here": "---\ntitle: [unclosed\n---\nlocal body\n",
+      "there": "---\ntitle: fine\n---\nremote body\n",
+      "sibling_path": "broken.conflict-mcp-20261208-093015.md",
+      "sibling": "---\nx-markdown-vault-mcp-conflict-with: broken.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\n---\ntitle: [unclosed\n---\nlocal body",
+      "original": "---\ntitle: fine\nx-markdown-vault-mcp-conflict-with: broken.conflict-mcp-20261208-093015.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\nremote body"
+    },
+    {
+      "name": "unparsable-remote",
+      "path": "broken2.md",
+      "here": "---\ntitle: fine\n---\nlocal body\n",
+      "there": "---\ntitle: [unclosed\n---\nremote body\n",
+      "sibling_path": "broken2.conflict-mcp-20261208-093015.md",
+      "sibling": "---\ntitle: fine\nx-markdown-vault-mcp-conflict-with: broken2.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\nlocal body",
+      "original": "---\nx-markdown-vault-mcp-conflict-with: broken2.conflict-mcp-20261208-093015.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\n---\ntitle: [unclosed\n---\nremote body"
+    },
+    {
+      "name": "existing-keys",
+      "path": "again.md",
+      "here": "---\nx-markdown-vault-mcp-conflict-with: old.md\nx-markdown-vault-mcp-conflict-date: '2025-01-01T00:00:00+00:00'\ntitle: L\n---\nlocal\n",
+      "there": "---\ntitle: R\nx-markdown-vault-mcp-conflict-with: old.md\n---\nremote\n",
+      "sibling_path": "again.conflict-mcp-20261208-093015.md",
+      "sibling": "---\nx-markdown-vault-mcp-conflict-with: again.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\ntitle: L\n---\n\nlocal",
+      "original": "---\ntitle: R\nx-markdown-vault-mcp-conflict-with: again.conflict-mcp-20261208-093015.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\nremote"
+    },
+    {
+      "name": "unicode",
+      "path": "journée.md",
+      "here": "---\ntitre: été\n---\nlocal – ünïcode\n",
+      "there": "remote ✓\n",
+      "sibling_path": "journée.conflict-mcp-20261208-093015.md",
+      "sibling": "---\ntitre: été\nx-markdown-vault-mcp-conflict-with: journée.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\nlocal – ünïcode",
+      "original": "---\nx-markdown-vault-mcp-conflict-with: journée.conflict-mcp-20261208-093015.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\nremote ✓"
+    },
+    {
+      "name": "empty-local",
+      "path": "empty.md",
+      "here": "",
+      "there": "remote\n",
+      "sibling_path": "empty.conflict-mcp-20261208-093015.md",
+      "sibling": "---\nx-markdown-vault-mcp-conflict-with: empty.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---",
+      "original": "---\nx-markdown-vault-mcp-conflict-with: empty.conflict-mcp-20261208-093015.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\nremote"
+    },
+    {
+      "name": "dotted-name",
+      "path": "v1.2.notes.md",
+      "here": "local\n\n\n",
+      "there": "\n\nremote\n",
+      "sibling_path": "v1.2.notes.conflict-mcp-20261208-093015.md",
+      "sibling": "---\nx-markdown-vault-mcp-conflict-with: v1.2.notes.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\nlocal",
+      "original": "---\nx-markdown-vault-mcp-conflict-with: v1.2.notes.conflict-mcp-20261208-093015.md\nx-markdown-vault-mcp-conflict-date: '2026-12-08T09:30:15+00:00'\n---\n\nremote"
+    }
+  ]
+}

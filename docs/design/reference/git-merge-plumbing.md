@@ -88,8 +88,8 @@ repeated here.
 Every observed claim was run on git 2.56.0 with
 `GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1` in throwaway
 repositories; the scripts were not kept. The claims the engine and the pull
-depend on carry pins since #2741; the conflict-resolution claims get theirs
-with #2742.
+depend on carry pins since #2741, and the conflict-resolution claims since
+#2742.
 
 ### `merge-tree --write-tree`: what it does and does not touch
 
@@ -186,6 +186,7 @@ with #2742.
   unmerged entries (the tree has one entry per path), which
   `update-index --index-info` then changes and `write-tree` writes.
   [observed: scratch repository]
+  [pins: tests/test_git_conflicted_pull.py::test_a_conflicted_attachment_is_kept_byte_for_byte, tests/test_git_conflicted_pull.py::test_a_file_both_sides_added_keeps_both]
 
 ### Conflict types observed
 
@@ -370,9 +371,15 @@ with #2742.
 
 ## Where this project departs from the subject
 
-- A diverged pull whose two sides conflict is still integrated with
-  `git rebase` in the checkout, until #2742; one that does not conflict goes
-  through `merge-tree`, `commit-tree` and `merge --ff-only` as above.
+- Every diverged pull goes through `merge-tree`, `commit-tree` and
+  `merge --ff-only` as above; the server runs no `git rebase` (#2742). Where
+  `merge-tree` reports conflicts, the tree that is committed is the result
+  tree with the conflicted paths replaced: the other side's blob at the
+  path, this side's at a sibling path.
+  [pins: tests/test_git_conflicted_pull.py::test_a_conflicted_note_becomes_one_merge_revision_with_both_sides]
+- The pull resolves the `contents` and `removed` kinds below and fails,
+  moving nothing, on `other`.
+  [pins: tests/test_git_conflicted_pull.py::test_a_file_removed_here_stands_as_the_remote_has_it, tests/test_git_conflicted_pull.py::test_a_rename_on_both_sides_fails_the_pull_and_moves_nothing]
 - The engine maps the conflict types to three kinds: `CONFLICT (contents)`
   and `CONFLICT (binary)` are `contents`, `CONFLICT (modify/delete)` is
   `removed`, and every other `CONFLICT (...)` type is `other`. A path with

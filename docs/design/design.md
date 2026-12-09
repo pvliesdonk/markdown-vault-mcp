@@ -206,8 +206,8 @@ existing order when they serialize a header. This preserves mapping order and
 values, not comments, quoting, whitespace or arbitrary exact formatting. The
 OKF stamp and `okf_verify` are the exception: they splice only the keys they
 change and keep every other byte (#2419, `okf.md` §6). Every
-frontmatter dump (the document writer, the two OKF transforms and the two
-conflict-file writes in `git/conflict.py`) passes `sort_keys=False` and the
+frontmatter dump (the document writer, the two OKF transforms and the
+conflict marking in `git/conflict.py`) passes `sort_keys=False` and the
 YAML 1.2 handler; the pinned dependency behavior is recorded in
 [Python frontmatter serialization](reference/python-frontmatter-pyyaml.md).
 
@@ -4880,9 +4880,8 @@ merge, or a detached `HEAD`. `git commit` on a private index would conclude
 a pending merge under the write's message, and a commit made inside a rebase
 is lost when the rebase is aborted. The refusal is an `EngineRefusal`, an
 `EngineCommandError` with no command, so the handlers that log a failed
-commit log it. The server's own pull holds the strategy lock for as long as
-its rebase runs and commits its conflict resolutions itself
-(`git/conflict.py`), so recording never meets it. A commit by another
+commit log it. The server's own pull runs no rebase and no merge in the
+checkout, so recording never meets one of its own. A commit by another
 process that lands between reading `HEAD` and `git commit` starting becomes
 the new commit's parent, under a tree built without it. That is detected
 afterwards, by comparing the new commit's first parent with the revision the
@@ -5018,8 +5017,8 @@ claim values fail rather than silently binding to different settings.
 
 The strategy's `_check_identity` probe and warning are deliberately removed.
 The write path supplies the configured committer (or its static defaults)
-with `-c user.name` / `-c user.email`, and the rebase path carries that identity
-in its environment. A missing checkout `user.email` is therefore an expected,
+with `-c user.name` / `-c user.email`, and the pull's merge revision carries
+that identity in its environment. A missing checkout `user.email` is therefore an expected,
 supported configuration. The request-side unusable-claim warning remains the
 signal for a configured author claim that cannot be used; Git does not need
 to depend on identity-layer configuration to suppress a startup message.
@@ -8060,42 +8059,37 @@ trace in it.
   argument, and every call site passes it: the two in `PushScheduler`
   (deferred and startup) and `GitWriteStrategy._record_push`, which forwards
   `PushResult.hint`. The pull side has the same field for the same reason
-  (#1362): `conflict_resolution_failed` names a state, and the rebase behind
-  it can stop for a missing committer identity, a hook or a lock as readily
-  as for a conflict — with no unmerged paths, so the resolver has nothing to
-  act on. That exit logs `git_pull_rebase_no_unmerged_paths` and returns;
-  only actual safety-cap exhaustion logs
-  `git_pull_conflict_resolution_exhausted` (#1382).
-  `_force_pull_rebase_fallback` keeps the rebase's redacted stderr on
-  `PullResult.detail`, `_record_pull` forwards it to
+  (#1362): `conflict_resolution_failed` names a state, and the integration
+  behind it can stop for a missing committer identity, a signing failure or
+  a lock as readily as for a conflict the policy does not decide.
+  `_integration_failed` keeps the redacted stderr, or the policy's account
+  of the conflict, on `PullResult.detail`, `_record_pull` forwards it to
   `SyncHealthTracker.pull_failed`, and it is not part of the `git_sync`
   response.
 - **A push attempt logs at the level of what caused it.** #1287 moved the
   per-attempt lines to DEBUG to stop a per-cycle warning from drowning the
   transition, and the rule that decides the level is whether the attempt
-  fired on a timer or on a cause. The pull loop runs on a timer: the
-  conflict-resolution loop cap, the "conflict resolution failed" line, and
-  the sibling-commit failure fire every cycle with no operator or caller
-  action, which is how they drowned the transition in the reported incident,
-  and they stay at DEBUG. So does the pull loop's retry of a still-pending
-  push (#957), which `_pull_loop` marks with `do_push_safe(retry=True)`: a
-  push that keeps failing would otherwise warn once per tick, indefinitely.
-  The same split applies to the line that quotes a stopped rebase (#1362):
-  `_pull_loop` calls `sync_once(timer_driven=True)`, which runs the pipeline
-  as the `_LOOP_PULL` entry and logs it at DEBUG, while a pull that
-  `git_sync(direction="pull")` or startup caused is one attempt per cause and
-  logs it at WARNING with the redacted stderr.
+  fired on a timer or on a cause. The pull loop runs on a timer: a
+  divergence it cannot integrate fails every cycle with no operator or
+  caller action, which is how such lines drowned the transition in the
+  reported incident, so the line quoting the failure
+  (`git_integration_failed`) stays at DEBUG there. So does the pull loop's
+  retry of a still-pending push (#957), which `_pull_loop` marks with
+  `do_push_safe(retry=True)`: a push that keeps failing would otherwise warn
+  once per tick, indefinitely. `_pull_loop` calls
+  `sync_once(timer_driven=True)`, which runs the pipeline as the
+  `_LOOP_PULL` entry, while a pull that `git_sync(direction="pull")` or
+  startup caused is one attempt per cause and logs the same line at WARNING
+  with the redacted stderr (#1362).
   An attempt a write (`schedule_push`'s idle timer), a `flush`, or startup
   caused is one attempt per cause, so its rejection repeats once per burst of
   writes, and that line is the evidence retries are still happening (#1330).
   Hiding it at DEBUG left an operator on a deployment running at INFO unable
   to tell a clone still retrying from one that had stopped, or to see what
   git said. Those attempts log at WARNING with redacted stderr on the
-  deferred and the startup path; the fetch leg was already there. Two
-  classes stay loud for their own reasons: an
-  unexpected exception on either path (a bug, not a cycle), and a failure
-  that can leave the working tree inconsistent (`abort_in_progress_rebase`,
-  `restore_upstream_paths`). The guidance the incident produced still holds:
+  deferred and the startup path; the fetch leg was already there. An
+  unexpected exception on either path (a bug, not a cycle) stays loud for
+  its own reason. The guidance the incident produced still holds:
   alert on the transitions, not the attempts.
 
 Git CLI stderr in log fields is token-redacted and collapsed to one line so
@@ -8137,7 +8131,7 @@ tracker described above (which the scheduler also holds):
 
 `RepoBootstrap` and `PushScheduler` receive the strategy-wide lock — the SAME
 object — so the documented lock-ordering contracts of the pull/write paths
-(`_force_pull_rebase_fallback` requires the lock held; `_quiesce_writes`
+(`_pull_locked` requires the lock held; `_quiesce_writes`
 drains before the lock is taken) are unchanged. `SyncHealthTracker` is the
 one collaborator that does not take it: it serialises its own writes on a
 private lock held only for a dict update and a log call — never across a git
@@ -8311,12 +8305,9 @@ and classifies (`push_failure_reason`) as before. `descends` raises when
 the engine cannot tell, which the policy logs (`git_merge_base_failed`) and
 counts as no fast-forward; `revisions_beyond` raises a plain `EngineError`
 whose text is the engine's answer when that answer is no number, which the
-policy logs and counts as zero. Three things are deliberately left as they
-were. The counterpart is a git ref name that the policy passes on unread,
-except to the rebase path. A divergence that conflicts
-(`_force_pull_rebase_fallback`, `git/conflict.py`) still runs `git rebase`
-and its conflict handling outside the engine, until resolving conflicts by
-policy replaces it (#2742). And `head_sha`, `force_pull` and `force_push` still
+policy logs and counts as zero. Two things are deliberately left as they
+were. The counterpart is a git ref name that the policy passes on unread.
+And `head_sha`, `force_pull` and `force_push` still
 let a failed read of the current revision or a failed count out as
 `subprocess.CalledProcessError`, converted from the engine's error, because
 their callers outside `git/` catch that type.
@@ -8414,12 +8405,12 @@ Set `MARKDOWN_VAULT_MCP_GIT_LFS=false` for repos that do not use LFS, or when
 interactive `git_sync(direction='pull')` tool (`force_pull`) are thin entry
 points over one implementation, `GitWriteStrategy._pull_pipeline` (quiesce +
 lock → `git fetch origin` → resolve tracking ref → classify divergence →
-ff-only merge, or for a divergence: integrate → record a merge revision →
-advance, or with conflicts rebase →
-Syncthing-style sibling conflict resolution → LFS pull). Every step but the
-last two before the LFS pull runs through the exchange port
-(#2736, #2741); the rebase and the sibling resolution still run git from the
-policy until #2742. `force_pull` returns
+ff-only merge, or for a divergence: integrate → decide what stands at each
+conflicted path → record one merge revision → advance → LFS pull). Every step
+from the fetch to the LFS pull runs through the engine's ports (#2736, #2741,
+#2742). The working-tree status check that follows a pull
+(`_observe_worktree`) still runs git from the policy, until the last slice
+of #2515 moves it. `force_pull` returns
 the pipeline's structured `PullResult`, with `conflict_files` renamed relative
 to the vault; like `sync_once`, it runs the pipeline from the repository root,
 so a vault below the root resolves a conflict as a root vault does (#2224);
@@ -8427,10 +8418,7 @@ so a vault below the root resolves a conflict as a root vault does (#2224);
 historical bool (`applied and to_sha != from_sha`), pre-checks the tracking ref
 so a remoteless checkout skips quietly at INFO level, and maps
 `FileNotFoundError` / `CalledProcessError` to the loop's log-and-return-False
-contract. Unifying the two paths fixed the loop's diverged conflict handling:
-its post-abort upstream restore previously ran per-file `git checkout` with no
-failure handling, whereas the pipeline's `_restore_upstream_paths` drops paths
-whose restore failed instead of committing stale local content over them.
+contract.
 
 **Divergence is classified before the pull, not after (#1292)**: the pipeline
 asks `git merge-base --is-ancestor` before it merges or predicts — the remote
@@ -8449,37 +8437,86 @@ without draining deferred writes, so its prediction describes the clone at
 fetch time: a pending write the real pull commits first can diverge after the
 projection was taken.
 
-**A divergence that does not conflict is merged, away from the served files
-(#2741)**: `_integrate_diverged` asks the engine to integrate the two
-revisions. With no conflict it records one revision with both as parents
-(message `merge: <n> revision(s) from the other copy`, the server's commit
-identity), advances the vault to it in one step, fetches LFS content, and
-returns `applied=True, fast_forward=False, reason="merged"` with
-`commits_pulled` set to the number of revisions received. No recorded
+**A divergence is merged, away from the served files (#2741, #2742)**:
+`_integrate_diverged` asks the engine to integrate the two
+revisions. It records one revision with both as parents under the server's
+commit identity, advances the vault to it in one step, fetches LFS content,
+and returns `applied=True, fast_forward=False` with
+`commits_pulled` set to the number of revisions received. With no conflict
+the message is `merge: <n> revision(s) from the other copy` and the reason
+`"merged"`. No recorded
 revision is rewritten, so a revision a caller holds stays readable.
 Nothing reaches the served folder before the advance: no rebase state, no
 conflict markers, no replayed commits. The advance itself writes the changed
 files one after another, as a fast-forward pull does, and a write that fails
 part-way is not undone (`docs/design/reference/git-merge-plumbing.md`).
-With conflicts the pull hands over to
-`_force_pull_rebase_fallback` unchanged, until #2742 resolves them by
-policy; `"rebased"` is therefore still a possible outcome, for a divergence
-whose end states conflict and whose commits replay cleanly. Nothing moves,
-and the pull reports `conflict_resolution_failed` with the engine's words as
-`detail`, when the engine refuses or fails: another process's unfinished
-rebase or merge, a detached `HEAD`, a git older than 2.38, or an advance
-that would overwrite a served file with uncommitted changes. The first two
-refusals come before the hand-over, so a pull on a detached `HEAD` no longer
-rebases and a pull no longer aborts an operator's stopped rebase. A refused
+
+**Conflicts are resolved by policy, in that same revision (#2742, closes
+#2505)**: where the engine reports conflicts, `conflict.resolve_conflicts`
+decides what stands and hands it to `record_integration(resolved=...)`. It
+is a pure function of the conflicts, a reader of stored objects, a
+predicate for names in use and the pull's time; it runs no command and is
+the version-control north star's fallback, "keeps both sides as readable
+files and loses nothing", for every path (what OKF's reserved files should
+do instead is #1395). The rules:
+
+- `contents` (both sides hold a differing file): the other copy's version
+  stands at the path, and this copy's is kept as
+  `<stem>.conflict-mcp-<UTC %Y%m%d-%H%M%S><suffix>` beside it. A `.md` file
+  whose two versions both decode as UTF-8 gets
+  `x-markdown-vault-mcp-conflict-with` (the other file of the pair, as a
+  repository-relative path) and `x-markdown-vault-mcp-conflict-date` in the
+  frontmatter of both, written as the earlier resolver wrote them
+  (`tests/fixtures/conflict_frontmatter_expected.json` is its captured
+  output); a note whose every line ends in CRLF keeps CRLF. Any other file,
+  and a note that is not UTF-8 on either side, is the two stored objects
+  unchanged, with no frontmatter and no re-hashing.
+- `removed`: the other copy's side stands. Removed there, the path is gone
+  and this copy's version is kept as the sibling; removed here, the file
+  stands as the other copy has it and nothing is kept.
+- Anything else (a rename on both sides, a rename against a removal, a file
+  against a directory, distinct types), and a `contents` or `removed`
+  conflict whose sides are not as those kinds promise: the policy raises
+  `ConflictNotResolved` before deciding anything, and the pull fails.
+- A sibling name that either integrated revision already holds, or that an
+  earlier conflict of the same pull took, is not reused: `-2`, `-3`, … follow
+  the timestamp. The check asks the two revisions, not the merged state, so
+  it can skip a name the merge would have freed.
+- One timestamp per pull, and one sibling per conflicted path: the merge
+  compares the two end states, where the rebase kept the last of several
+  replayed versions.
+
+A pull that kept at least one sibling reports
+`"conflicts_resolved_with_siblings"` with the siblings as `conflict_files`,
+records the message
+`conflict: saved <n> MCP version(s) for manual reconciliation` with the
+sibling list as its body, and logs `git_conflict_resolved` at WARNING per
+sibling and `git_pull_conflicts_resolved` at INFO. One whose only conflicts
+were files removed here keeps nothing and reports `"merged"`.
+
+Nothing moves,
+and the pull reports `conflict_resolution_failed` with the engine's words,
+or the policy's account of the conflict, as
+`detail`, when the engine refuses or fails or the policy does not decide:
+another process's unfinished
+rebase or merge, a detached `HEAD`, a git older than 2.38, a side of a
+conflict that cannot be read, a merge revision that cannot be recorded, or
+an advance
+that would overwrite a served file with uncommitted changes. A refused
 advance leaves the merge revision it had recorded in the object store,
 unreferenced. The line quoting a failure is `git_integration_failed`, at
-WARNING for a caused pull and DEBUG for a timer tick, as for a stopped
-rebase. This change is breaking for an operator (decided on #2515): history
+WARNING for a caused pull and DEBUG for a timer tick. A fast-forward the
+working tree refuses fails the same way. This change is breaking for an
+operator (decided on #2515): history
 after such a pull has a merge revision, a remote that requires linear
-history rejects the push, and `pre-rebase` and the commit hooks of a rebase
-no longer run for it. The fast-forward branch is as it was, including its
-fall-through to the rebase path when the working tree refuses the
-fast-forward.
+history rejects the push, and no rebase runs, so `pre-rebase` and the commit
+hooks of a rebase no longer run. `PULL_REASON_REBASED` and
+`PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS` stay defined for importers and
+are no longer produced. The rebase mechanics in `git/conflict.py`
+(`resolve_rebase_conflicts`, `resolve_conflicts_safely`,
+`rebase_in_progress`, `abort_in_progress_rebase`, `restore_upstream_paths`,
+`write_conflict_files`) are unreferenced from the package until #2743
+removes them.
 
 **`enable_pull` gates every pull, not just the loop (#1128)**: the flag is
 `False` in unmanaged / commit-only mode, where the strategy exists only to
@@ -8520,7 +8557,7 @@ whatever its pull outcome, and the `git_sync` pull leg.
 
 Why: the edge form fired one reindex per HEAD move. When that single
 reindex was lost (the index still building, a writer error, a pull reported
-as not applied although a rebase had advanced HEAD), nothing retried it.
+as not applied although HEAD had advanced), nothing retried it.
 The next pull found HEAD equal to the remote and reported nothing, so the
 index served deleted and renamed notes until a manual reindex. That
 happened in production after a fast-forward that renamed and deleted
@@ -8626,8 +8663,7 @@ a webhook credential already did.
 
 **Tracking-independent remote ref** (`symbolic-ref`, `origin/HEAD` and
 `safe.directory` in [`reference/git-push-and-remotes.md`](reference/git-push-and-remotes.md) § Repository discovery and refs): all sync operations (startup unpushed
-check, periodic `sync_once`, interactive `force_pull`/`force_push`, and the
-rebase-abort upstream restore) target `origin/<current-branch>` rather than the
+check, periodic `sync_once` and interactive `force_pull`/`force_push`) target `origin/<current-branch>` rather than the
 branch's configured upstream (`@{upstream}`). A managed clone is created and
 maintained by the server and may be a detached or `git clone --branch` checkout
 with no upstream tracking configured; deriving the ref from the current branch
