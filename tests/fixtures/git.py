@@ -5,6 +5,7 @@ Provides:
 - :func:`git_repo`: a function-scoped local repository with one initial commit.
 - :class:`GitRepoPair`: a small named tuple bundling the bare-remote and
   local-clone paths produced by :func:`git_repo_pair`.
+- :func:`empty_repo_pair`: a bare remote with no revision and a clone of it.
 - :func:`git_repo_pair`: a function-scoped fixture creating a fresh bare
   "remote" + local clone with one initial commit on ``main``.
 
@@ -175,6 +176,25 @@ def git_repo_pair(tmp_path: Path, isolated_git: None) -> GitRepoPair:  # noqa: A
     _run_git(local, "commit", "-m", "initial")
     _run_git(local, "push", "-u", "origin", "main")
 
+    return GitRepoPair(remote_path=remote, local_path=local)
+
+
+@pytest.fixture
+def empty_repo_pair(tmp_path: Path, isolated_git: None) -> GitRepoPair:  # noqa: ARG001
+    """Set up a bare 'remote' that holds no revision, and a clone of it.
+
+    The clone is on a branch with no commit yet, as ``git clone`` leaves it,
+    which is how a managed vault starts against a newly created remote.
+    :func:`_git_clone` makes a second such clone, or an ordinary one once the
+    remote holds a revision.
+    """
+    remote = tmp_path / "remote.git"
+    local = tmp_path / "local"
+    remote.mkdir()
+    _run_git(remote, "init", "--bare", "--initial-branch=main")
+    _run_git(tmp_path, "clone", "-q", str(remote), str(local))
+    _run_git(local, "config", "user.email", "test@example.com")
+    _run_git(local, "config", "user.name", "Test User")
     return GitRepoPair(remote_path=remote, local_path=local)
 
 

@@ -314,6 +314,22 @@ depend on carry pins since #2741, and the conflict-resolution claims since
   [source: git-merge] [observed: scratch repository]
 - With `.git/index.lock` present it exits 1 and moves nothing. [observed:
   scratch repository]
+- **On a branch with no commit yet** it checks the commit out and points
+  the branch at it, exiting 0; the reflog reads `initial pull`. An untracked
+  file the commit does not name stays, and so does a staged one. An
+  untracked file where the commit has a file, or a folder, stops it with
+  exit 128 (`Untracked working tree file '<path>' would be overwritten by
+  merge`, then `fatal: read-tree failed`), and a staged entry at such a path
+  does too (`Entry '<path>' would be overwritten by merge. Cannot merge.`);
+  the branch still has no commit, and the index and the files are as they
+  were. [observed: git 2.56.0, a clone of an empty bare repository after
+  another clone pushed to it]
+  [pins: tests/test_git_scenarios_exchange.py::test_an_empty_copy_receives_the_first_revisions, tests/test_git_scenarios_exchange.py::test_an_empty_copy_moves_nothing_over_an_unrecorded_file]
+- Two root commits, one on each side, are unrelated histories: `merge-base`
+  exits 1 and prints nothing, `merge-base --is-ancestor <theirs> <ours>`
+  exits 1, and `merge-tree --write-tree -z` exits 128 with no tree. [observed: git
+  2.56.0]
+  [pins: tests/test_git_scenarios_exchange.py::test_first_revisions_recorded_apart_share_no_history]
 - **A write that fails part-way leaves the files half-updated.** The
   refusals above are checked before anything is written; a failure while
   writing is not undone. With one directory of the checkout made

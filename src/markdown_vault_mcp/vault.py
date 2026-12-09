@@ -1205,10 +1205,10 @@ class Vault:
 
         Returns:
             The revision, or ``None`` for a vault that keeps no
-            history, or when it cannot be read.
+            history or holds no revision yet, or when it cannot be read.
         """
         try:
-            return self._git_strategy.current_revision(self._source_dir)
+            return self._git_strategy.current_revision(self._source_dir) or None
         except NoHistoryError:
             # Not a failed read: there is no revision, and nothing to log.
             return None

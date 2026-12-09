@@ -372,7 +372,8 @@ class Syncer(Protocol):
             git_root: The working tree to read.
 
         Returns:
-            The full revision identifier.
+            The full revision identifier, or an empty string while the
+            history holds no revision yet.
 
         Raises:
             NoHistoryError: When the vault keeps no history, and so is at

@@ -8939,6 +8939,39 @@ revision makes it exit 128. Nothing moves, and the health condition and its
 reason are those of `not_combined`. A dry run never integrates, so it
 reports `would_merge` for such a remote.
 
+**A copy or a remote that holds no revision yet (#2771)**: a vault cloned
+from an empty remote is on a branch with no commit, and exchanges history
+like any other. Recording already handles that state (the first revision is
+built on no base); the exchange side represents it the same way. On the
+port, `current_revision` returns `None` while nothing is recorded, a `base`
+of `None` in `revisions_beyond` is no revision, and `received_revision`
+returns `None` for a counterpart that holds none. `counterpart` names the
+remote's line before it exists, `origin/<current branch>`, only in the state
+`git clone` of an empty repository leaves: the branch's upstream is `origin`
+and nothing has been received from `origin` under any name. A remote that
+holds another branch is still no counterpart, and neither is an `origin`
+added by hand to a repository whose branch has no upstream, where
+`git push origin` could not create the line either; both answer as before. The policy turns
+`None` into the empty string of a result. A pull with nothing on the remote
+is `up_to_date`. A pull into a copy with no revision is `advanced` from an
+empty `revision_before` (`would_advance` on a dry run), and asks no ancestry
+question: every revision descends from none. `advance` runs the same
+`merge --ff-only`, which on a branch with no commit checks the revision out
+under the protections of any fast-forward, so a file in the way stops it
+with nothing moved (`not_combined`). A first revision recorded here and
+another published there share no history and are refused as
+`unrelated_history`. A push to a remote with no revision is `published` with
+an empty `remote_revision_before`, a copy with nothing recorded has
+`nothing_to_publish`, and the startup push counts every revision as
+unpublished. `Syncer.current_revision` returns the empty string in that
+state, and `Vault.current_revision` returns `None` as before. Finding the
+counterpart of an empty remote costs four extra commands, run only where
+the two ordinary lookups found none; a repository with no `origin` pays one.
+`tests/test_git_scenarios_exchange.py` and `tests/test_git_unborn_head.py`
+pin it. Not handled: a remote whose first branch has another name than the
+local one, and a repository made with `git init` and `git remote add`; both
+stay `no_remote` until a fetch brings a branch of the local name.
+
 **What a pull did is one field (#2502)**: `PullResult.outcome` is always
 present and takes one of a closed set, `PullOutcome`: `up_to_date`,
 `advanced`, `merged`, `conflicts_kept`, `not_combined`, `unrelated_history`,

@@ -186,6 +186,7 @@ MARKDOWN_VAULT_MCP_GIT_PUSH_DELAY_S=30
 Behavior:
 
 - If `SOURCE_DIR` is empty at startup, the server clones `GIT_REPO_URL` into it.
+- `GIT_REPO_URL` may name a repository that is still empty. The server clones it and starts with an empty vault, and the first write creates the remote's first commit when it is pushed. If another clone publishes that first commit instead, on the same branch, the next pull brings it in.
 - If `SOURCE_DIR` is already a git repo, the server verifies `origin` matches `GIT_REPO_URL`.
 - Each write tool call is committed (see [What a commit covers](#what-a-commit-covers)); the accumulated commits are pushed after the configured idle delay.
 

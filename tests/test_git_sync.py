@@ -572,6 +572,66 @@ class TestGitSync:
 _HOOK_WORDS = "policy-7f3a says no"
 
 
+class TestGitSyncOnAnEmptyRemote:
+    """:tool:`sync_now` on a vault cloned from a remote with no revision (#2771)."""
+
+    @pytest.fixture
+    def git_repo_pair(self, empty_repo_pair: GitRepoPair) -> GitRepoPair:
+        """Hand ``_git_managed_env`` the pair that holds no revision."""
+        return empty_repo_pair
+
+    async def test_it_answers_with_outcomes_before_and_after_the_first_write(
+        self, git_repo_pair: GitRepoPair, _git_managed_env: Path
+    ) -> None:
+        """Nothing to bring in or publish, then the first write is published."""
+        async with Client(make_server()) as client:
+            previewed = _parse_tool_data(
+                await client.call_tool("sync_now", {"dry_run": True})
+            )
+            before = _parse_tool_data(await client.call_tool("sync_now", {}))
+            await client.call_tool("write", {"path": "note.md", "content": "first\n"})
+            after = _parse_tool_data(await client.call_tool("sync_now", {}))
+            history = _parse_tool_data(await client.call_tool("get_history", {}))
+
+        assert previewed["revision"] == before["revision"] == ""
+        assert previewed["pull"]["outcome"] == before["pull"]["outcome"] == "up_to_date"
+        assert previewed["push"]["outcome"] == "not_previewable"
+        assert before["push"]["outcome"] == "nothing_to_publish"
+        assert (before["pull"]["applied"], before["push"]["applied"]) == (True, True)
+        assert after["pull"]["outcome"] == "up_to_date"
+        assert after["push"]["outcome"] in {"published", "nothing_to_publish"}
+        published = _run_git(git_repo_pair.remote_path, "rev-parse", "main").strip()
+        assert after["revision"] == published == history["revisions"][0]["revision"]
+
+    async def test_it_brings_in_the_first_revision_and_indexes_it(
+        self, git_repo_pair: GitRepoPair, _git_managed_env: Path
+    ) -> None:
+        """A revision published elsewhere arrives, and its note can be read."""
+        async with Client(make_server()) as client:
+            other = git_repo_pair.remote_path.parent / "other"
+            _run_git(
+                other.parent, "clone", "-q", str(git_repo_pair.remote_path), "other"
+            )
+            _run_git(other, "config", "user.email", "other@example.com")
+            _run_git(other, "config", "user.name", "Other")
+            (other / "remote.md").write_text("# Remote\n\nfrom the other copy\n")
+            _run_git(other, "add", "remote.md")
+            _run_git(other, "commit", "-qm", "remote")
+            _run_git(other, "push", "-q")
+
+            payload = _parse_tool_data(
+                await client.call_tool("sync_now", {"direction": "pull"})
+            )
+            note = _parse_tool_data(
+                await client.call_tool("read", {"path": "remote.md"})
+            )
+
+        assert payload["pull"]["outcome"] == "advanced"
+        assert payload["pull"]["revision_before"] == ""
+        assert payload["revision"] == payload["pull"]["revision_after"] != ""
+        assert "from the other copy" in note["content"]
+
+
 class TestAPushHintIsTheServersOwn:
     """What the remote said about a push reaches the log, never the caller (#2502)."""
 
