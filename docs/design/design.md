@@ -7983,7 +7983,7 @@ fast-forward that bumps a gitlink leaves the submodule checkout behind
 (` M sub`, `docs/design/reference/git-submodules.md`), so they would hold
 the condition open indefinitely. The cost: an operator's staged gitlink bump
 is not reported either. Startup dirt opens an independent
-`uncommitted_changes` health condition and logs `git_worktree_dirty` at
+`unrecorded_changes` health condition and logs `git_worktree_dirty` at
 WARNING, before a startup pull. WARNING, not ERROR: the server keeps working,
 and in a vault a person also edits the dirt is often their work in progress.
 Commit-only vaults report it too. Successful remote operations cannot clear
@@ -8052,16 +8052,26 @@ trace in it.
   (also PR #1300). A successful pull does not clear a failed push: reading from the
   remote is no evidence that anything reached it, and that combination is the
   incident shape #1287 reports. Only outcomes that prove the clone cannot
-  send (the push outcomes `failed` and `remote_has_newer`, reported under
-  the health reasons `push_failed` and `non_fast_forward`) or cannot
+  send (the push outcomes `failed` and `remote_has_newer`) or cannot
   reconcile (the pull
-  outcomes `not_combined` and `unrelated_history`, both reported under the
-  health reason `conflict_resolution_failed`) count;
+  outcomes `not_combined` and `unrelated_history`) count;
   `remote_unreachable`, `no_remote`, `no_history` and `not_previewable` are
   not evidence of stranded commits.
-  Startup `uncommitted_changes` takes precedence over remote reasons and uses
-  distinct diagnostic prose that never claims the files were committed.
+  Startup `unrecorded_changes` takes precedence over remote reasons and uses
+  distinct diagnostic prose that never claims the files were recorded.
   Clearing it reveals any remote failure still outstanding.
+- **A caller and an operator are told in different words (#2502).** The
+  `reason` of a snapshot, and so of the `remote` block on a write result and
+  in `stats`, is the outcome word itself, or `unrecorded_changes`; the two
+  `detail` sentences name no engine (north star, "What callers see"). The
+  log lines keep the words an operator searches and alerts on:
+  `reason=push_failed`, `reason=non_fast_forward`,
+  `reason=conflict_resolution_failed` (for both stranding pull outcomes) and
+  `reason=uncommitted_changes`. `_PUSH_CONDITIONS` and `_PULL_CONDITIONS` in
+  `git/health.py` map each stranding outcome to its log word, and
+  `_WORKTREE_LOG_REASON` holds the fourth; neither vocabulary is derived
+  from the other. An unrelated remote history therefore has a health reason
+  of its own, where the log still files it with `not_combined`.
 - **Reads take no lock.** The snapshot is one immutable object swapped
   atomically. The strategy-wide lock is held across a whole fetch + merge, so
   reading health under it would make every write response block behind a
@@ -8571,7 +8581,7 @@ reads no file.
     it does for a disabled pull: a retry would change nothing.
   - `current_revision` raises `NoHistoryError`
     (`exceptions.py`): the vault is at no revision. It keeps returning
-    `str`, so the `Syncer` protocol is unchanged. `Vault.git_head` returns `None` for it and logs nothing;
+    `str`, so the `Syncer` protocol is unchanged. `Vault.current_revision` returns `None` for it and logs nothing;
     `git_head_unreadable` stays the line for a history that could not be
     read.
   - A served vault reaches the webhook case with `GIT_TOKEN` set, no
@@ -8813,7 +8823,7 @@ either step and still reports success in those states, and a dry run
 predicts from history alone, for a fast-forward as for a divergence. The
 refusal opens the sync-health condition a refused divergence opens, so a
 deployment on a detached checkout that fast-forwarded on every tick now
-reports the health reason `conflict_resolution_failed` from the first tick after the remote
+reports the health reason `not_combined` from the first tick after the remote
 moves, and a webhook delivery answers 503, until a branch is checked out.
 This change is breaking for an
 operator (decided on #2515): history
@@ -8868,9 +8878,18 @@ wrong and which pull brings the remote's commits in (the periodic pull, which
 then retries a push a write left pending; a webhook delivery or a client's
 `sync_now` where the periodic pull is off; a merge by hand where pulling is
 disabled). It names no tool call as the operator's to run, because an
-operator cannot call the MCP surface. Sync health keeps its own
-words for the two outcomes that strand a vault (`push_failed`,
-`non_fast_forward`), as it does for a pull.
+operator cannot call the MCP surface. Sync health reports the two
+outcomes that strand a vault under the outcome's own word, and logs them as
+`push_failed` and `non_fast_forward`, as it does for a pull.
+
+The refusals of the history and revision reads follow the same rule (#2502):
+a note "has no recorded history", a vault "keeps no history", a value "is not
+a revision of this vault". None describes a revision's format, because a
+revision is opaque to the caller; the format check itself is unchanged.
+`tests/test_callers_see_no_engine.py` reads the tool listing, the server
+instructions, and the results and refusals of a synchronising vault, and
+fails on a word that only means something in git. Its allow-list names each
+exception and why it stays.
 
 **`enable_pull` gates every pull, not just the loop (#1128)**: the flag is
 `False` in unmanaged / commit-only mode, where the strategy exists only to
@@ -9054,7 +9073,7 @@ date semantics in [`reference/git-history-queries.md`](reference/git-history-que
 
 Both methods use the existing `_git_env()` / `_cleanup_git_env()` pattern for credential forwarding and cleanup. Path arguments are always validated via `Vault._validate_path()` before being passed to the git layer. No shell injection is possible because all subprocess calls use list arguments with `shell=False`.
 
-**MCP response envelope**: the MCP wrappers for `get_history` and `get_diff(per_revision=True)` return a `{"revisions": [...], "total": N}` envelope rather than a bare list, so the structured payload is self-describing on the wire. FastMCP otherwise auto-wraps list-typed tool returns under a synthetic `"result"` key (`x-fastmcp-wrap-result: true` in the output schema), which forces clients re-reading persisted MCP content to know FastMCP's wrapping convention to find the data. The Python façade (`ReaderFacet.get_history`, `ReaderFacet.get_diff`) stays list-returning; only the MCP-tool wrapper transforms to the envelope. `get_diff(per_revision=False)` keeps its existing `{"diff": str}` shape since it is already self-describing. Each entry names its revision in a `revision` field, the value `read(revision=...)` and `get_diff(since_revision=...)` take as given; the tools and the library types (`HistoryEntry`, `CommitDiff`) carry no abbreviated form of it (#2502).
+**MCP response envelope**: the MCP wrappers for `get_history` and `get_diff(per_revision=True)` return a `{"revisions": [...], "total": N}` envelope rather than a bare list, so the structured payload is self-describing on the wire. FastMCP otherwise auto-wraps list-typed tool returns under a synthetic `"result"` key (`x-fastmcp-wrap-result: true` in the output schema), which forces clients re-reading persisted MCP content to know FastMCP's wrapping convention to find the data. The Python façade (`ReaderFacet.get_history`, `ReaderFacet.get_diff`) stays list-returning; only the MCP-tool wrapper transforms to the envelope. `get_diff(per_revision=False)` keeps its existing `{"diff": str}` shape since it is already self-describing. Each entry names its revision in a `revision` field, the value `read(revision=...)` and `get_diff(since_revision=...)` take as given; the tools and the library types (`HistoryEntry`, `RevisionDiff`) carry no abbreviated form of it (#2502).
 
 **Attachment history & diff (#342).** `get_history` and `get_diff` accept a
 `.md` note OR a configured attachment, validated by `validate_history_path`

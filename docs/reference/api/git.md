@@ -111,7 +111,7 @@ The abbreviated identifier has no replacement. A revision is opaque: pass it on 
 
 `detail` carried what the engine said when a pull could not combine the two sides. Those words are in the server log, on the `git_integration_failed` line, and no longer on the result.
 
-A write result's `remote` block, and the `stats` tool's, keep their words: a pull that ends in `not_combined` or `unrelated_history` is still reported there as `conflict_resolution_failed`. The webhook endpoints keep their response keys; the value under `reason` in a 503 answer is now the outcome.
+A write result's `remote` block, and the `stats` tool's, take the outcome as their `reason` ([Health and the last library names](#health-and-the-last-library-names)). The webhook endpoints keep their response keys; the value under `reason` in a 503 answer is now the outcome.
 
 As above, the old names are not accepted as aliases.
 
@@ -138,7 +138,7 @@ As above, the old names are not accepted as aliases.
 
 `hint` stays, and the server writes every one. On a failed push it held the first 200 characters of what git printed, which could include the remote's address. Those words are in the server log, on the `git_push_failed` line and as the `cause=` of the `git_remote_unsynced` line, and no longer on the result. The other hints are reworded: they name no branch and no git command.
 
-A write result's `remote` block, and the `stats` tool's, keep their words: a push that ends in `failed` is still reported there as `push_failed`, and one that ends in `remote_has_newer` as `non_fast_forward`.
+A write result's `remote` block, and the `stats` tool's, take the outcome as their `reason` ([Health and the last library names](#health-and-the-last-library-names)).
 
 ### The sync tool
 
@@ -159,6 +159,34 @@ The tool that pulls and pushes on request is `sync_now`, and its result names th
 `branch` and `branch_name` go without a replacement. Which line of history the engine keeps the vault on is the engine's own term, and nothing a caller does with a vault depends on it. A custom store written against `Syncer` renames `head_sha` to `current_revision` and drops `branch_name`. A store that still has only `head_sha` no longer passes `isinstance(store, Syncer)`, and `Vault` calls `current_revision` on it when it reads the vault's revision.
 
 In the server log, the `source=` value on the lines a reindex after the tool's pull writes is `sync_now`, and the `cause=` of a `git_remote_unsynced` line for a push the remote rejected as behind is a new sentence. It no longer tells the operator to run a tool; it says which pull brings the remote's commits in. The `git_sync_branch_read_failed` warning is gone with the field it served.
+
+### Health and the last library names
+
+The `remote` block of a write result and of `stats`, which `SyncHealth.as_payload()` builds, names what opened the condition in the words a sync outcome uses. `SyncHealth.reason` holds the same word:
+
+| 8.x `reason` | Now |
+|---|---|
+| `"push_failed"` | `"failed"` |
+| `"non_fast_forward"` | `"remote_has_newer"` |
+| `"conflict_resolution_failed"` | `"not_combined"`; or `"unrelated_history"` when the remote's history shares nothing with the vault's |
+| `"uncommitted_changes"`, `WORKTREE_REASON_UNCOMMITTED_CHANGES` | `"unrecorded_changes"`, `HEALTH_REASON_UNRECORDED_CHANGES` |
+
+`state` and `since` are unchanged. The two `detail` sentences are reworded and name no engine. A client that compares `reason` to one of the old words has to be changed by hand.
+
+**Operators: the log lines are unchanged.** `git_remote_unsynced`, `git_remote_still_unsynced` and `git_remote_unsynced_also` keep `reason=push_failed`, `reason=non_fast_forward` and `reason=conflict_resolution_failed`, and `git_worktree_dirty` keeps `reason=uncommitted_changes`. A search or an alert written against them keeps working; the word in a log line and the word in a result now differ.
+
+The refusals of `read(revision=...)`, `get_history` and `get_diff` are reworded in the same way. Their exception classes are unchanged, so code that catches `InvalidRequestError` is unaffected; code that matches the message text is not.
+
+Four library names follow:
+
+| 8.x | Now |
+|---|---|
+| `CommitDiff` | `RevisionDiff` |
+| `Vault.git_head()` | `Vault.current_revision()` |
+| `Vault.reconcile_index_with_head(source=...)` | `Vault.reconcile_index_with_revision(source=...)` |
+| `OkfLogResult.commits`, and the `okf_seed_log` tool's result key `commits` | `revisions` |
+
+The old names are not accepted as aliases.
 
 ## Migrating from 4.x
 

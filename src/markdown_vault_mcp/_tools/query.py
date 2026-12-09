@@ -253,7 +253,7 @@ def register(mcp: FastMCP) -> None:
         wait_for_pending_writes: _WaitForPendingWrites = False,
         vault: Vault = Depends(get_vault),
     ) -> _Count:
-        """Count every matching indexed note without fetching content.
+        """Count every matching indexed note without returning content.
 
         The exact total is independent of search result caps and counts each note once.
 

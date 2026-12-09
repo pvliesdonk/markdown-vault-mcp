@@ -956,12 +956,12 @@ def test_reconcile_after_pull_flags_a_failed_reindex() -> None:
     from markdown_vault_mcp._tools.git import _reconcile_after_pull
 
     vault = MagicMock()
-    vault.reconcile_index_with_head.return_value = "failed"
+    vault.reconcile_index_with_revision.return_value = "failed"
     pull_dict: dict[str, Any] = {}
 
     asyncio.run(_reconcile_after_pull(vault, pull_dict))
 
-    vault.reconcile_index_with_head.assert_called_once_with(source="sync_now")
+    vault.reconcile_index_with_revision.assert_called_once_with(source="sync_now")
     assert pull_dict.get("reindex_failed") is True
     assert "reindex_hint" in pull_dict
 
@@ -974,7 +974,7 @@ def test_reconcile_after_pull_leaves_a_covered_index_unflagged(outcome: str) -> 
     from markdown_vault_mcp._tools.git import _reconcile_after_pull
 
     vault = MagicMock()
-    vault.reconcile_index_with_head.return_value = outcome
+    vault.reconcile_index_with_revision.return_value = outcome
     pull_dict: dict[str, Any] = {}
 
     asyncio.run(_reconcile_after_pull(vault, pull_dict))

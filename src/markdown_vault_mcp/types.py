@@ -407,13 +407,13 @@ class WriteResult:
             :meth:`~markdown_vault_mcp.facets.writer.WriterFacet.write`; every
             other producer of this result — ``append``, ``write_attachment``,
             and direct ``DocumentManager`` writes — leaves it ``None``.  On a
-            git-backed vault it names the commit holding the content the write
+            vault that keeps a history it names the revision holding the content the write
             replaced, the route back to it via
             :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.read_revision`.
-            ``None`` whenever no commit *provably* holds it: a create, a vault
-            without git, a note not committed yet, or a working copy that had
-            already moved on from its newest commit. Content that never
-            reached a commit is not recoverable from git, and a breadcrumb is
+            ``None`` whenever no revision *provably* holds it: a create, a vault
+            without history, a note not recorded yet, or a folder that had
+            already moved on from its newest revision. Content that never
+            reached a revision is not recoverable from history, and a breadcrumb is
             withheld rather than pointing at an older revision that would look
             like the replaced content without being it.
 
@@ -899,7 +899,7 @@ class HistoryEntry:
 
 
 @dataclass
-class CommitDiff:
+class RevisionDiff:
     """One revision's diff, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.get_diff` when ``per_revision=True``.
 
     Attributes:

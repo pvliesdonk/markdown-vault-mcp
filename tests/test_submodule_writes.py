@@ -257,16 +257,16 @@ def test_the_refusal_names_the_argument_and_the_submodule(tmp_path: Path) -> Non
     with pytest.raises(SubmodulePathError) as inside:
         guard.refuse(source / "deep" / "sub" / "x.md", "new_path", "deep/sub/x.md")
     assert str(inside.value) == (
-        "new_path 'deep/sub/x.md' is inside the git submodule or nested repository 'deep/sub'; this "
+        "new_path 'deep/sub/x.md' is inside the submodule or nested repository 'deep/sub'; this "
         "server does not change files in these repositories, so the change would never "
-        "be committed. Pass a new_path outside 'deep/sub/', or change the file "
+        "be recorded. Pass a new_path outside 'deep/sub/', or change the file "
         "in its own repository."
     )
     with pytest.raises(SubmodulePathError) as contains:
         guard.refuse(source / "deep", "old_dir", "deep")
     assert str(contains.value) == (
-        "old_dir 'deep' holds the git submodule or nested repository 'deep/sub'; this server does not "
-        "change files in these repositories, so the change would never be committed. "
+        "old_dir 'deep' holds the submodule or nested repository 'deep/sub'; this server does not "
+        "change files in these repositories, so the change would never be recorded. "
         "Pass an old_dir that holds no submodule or nested repository."
     )
 

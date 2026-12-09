@@ -100,7 +100,7 @@ def test_submodule_at_that_revision_is_a_refusal(tmp_path: Path) -> None:
     _git(tmp_path, "rm", "-q", "--cached", "note.md")
     _write(tmp_path, "note.md", "# now a note\n")
     _commit(tmp_path, "replace it with a note")
-    with pytest.raises(InvalidRequestError, match="git records a commit"):
+    with pytest.raises(InvalidRequestError, match="was not a file at revision"):
         _read_at(tmp_path, "note.md", first)
 
 
@@ -115,14 +115,16 @@ def test_note_linked_outside_the_repository_is_a_refusal(tmp_path: Path) -> None
     outside = tmp_path / "outside.md"
     outside.write_text("# elsewhere\n")
     (repo / "link.md").symlink_to(outside)
-    with pytest.raises(InvalidRequestError, match="outside the git repository"):
+    with pytest.raises(
+        InvalidRequestError, match="outside what this vault keeps a history of"
+    ):
         _read_at(repo, "link.md", first)
 
 
 def test_revision_on_an_empty_branch_is_a_refusal(tmp_path: Path) -> None:
     first = _repo_with_history(tmp_path)
     _git(tmp_path, "checkout", "-q", "--orphan", "fresh")
-    with pytest.raises(InvalidRequestError, match="no commits yet"):
+    with pytest.raises(InvalidRequestError, match="no recorded history yet"):
         _read_at(tmp_path, "note.md", first)
 
 

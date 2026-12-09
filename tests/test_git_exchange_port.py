@@ -1201,11 +1201,13 @@ class TestDivergedPullPolicy:
         (line,) = [r for r in caplog.records if "git_integration_failed" in r.msg]
         assert line.levelno == logging.WARNING
         assert detail in line.getMessage()
-        # Either refusal strands this copy, and the one line that says so
-        # carries the engine's words.
+        # Either refusal strands this copy: the caller is told the outcome,
+        # and the one log line that says so carries the operator's word and
+        # the engine's.
         health = strategy.sync_health()
-        assert health is not None and health.reason == "conflict_resolution_failed"
+        assert health is not None and health.reason == outcome
         (unsynced,) = [r for r in caplog.records if "git_remote_unsynced" in r.msg]
+        assert "kind=pull reason=conflict_resolution_failed " in unsynced.getMessage()
         assert unsynced.getMessage().endswith(f"cause={detail}")
 
     def test_an_advance_that_would_overwrite_a_change_moves_nothing(

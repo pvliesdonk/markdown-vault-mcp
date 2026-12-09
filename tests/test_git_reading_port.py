@@ -242,7 +242,9 @@ class TestPolicyOverAnotherEngine:
         assert query._blob_bytes(engine, object_id, 0, size) == b"hello"
 
     def test_an_unknown_revision_is_refused(self, tmp_path: Path) -> None:
-        with pytest.raises(InvalidRequestError, match="is not a commit"):
+        with pytest.raises(
+            InvalidRequestError, match="is not a revision of this vault"
+        ):
             query._require_ancestor(_MemoryEngine(tmp_path), "nope")
 
     def test_an_entry_without_a_size_is_not_a_file(self, tmp_path: Path) -> None:

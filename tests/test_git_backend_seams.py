@@ -70,7 +70,7 @@ def test_failed_injected_push_remains_pending(tmp_path: Path) -> None:
     with pytest.raises(PushBackendError, match="failure"):
         scheduler.do_push()
     assert health.snapshot() is not None
-    assert health.snapshot().reason == "push_failed"  # type: ignore[union-attr]
+    assert health.snapshot().reason == "failed"  # type: ignore[union-attr]
     push.side_effect = None
     scheduler.flush()
     assert push.call_count == 2
@@ -143,7 +143,7 @@ def test_startup_failure_does_not_schedule_push(
     if site == "probe":
         assert snapshot is None
     else:
-        assert snapshot is not None and snapshot.reason == "push_failed"
+        assert snapshot is not None and snapshot.reason == "failed"
     assert secret not in caplog.text and "***" in caplog.text
     before = push.call_count
     push.side_effect = None
@@ -279,11 +279,11 @@ def test_injected_exception_has_no_original_context(
         (site, stderr, reason)
         for site in ("startup_probe", "startup_push", "deferred", "retry", "flush")
         for stderr, reason in (
-            ("non-fast-forward", "non_fast_forward"),
-            ("permission denied", "push_failed"),
+            ("non-fast-forward", "remote_has_newer"),
+            ("permission denied", "failed"),
         )
     ]
-    + [(site, "connection", "push_failed") for site in ("deferred", "retry", "flush")],
+    + [(site, "connection", "failed") for site in ("deferred", "retry", "flush")],
 )
 def test_backend_process_rejection_preserves_sanitized_diagnostics(
     tmp_path: Path,
@@ -366,4 +366,4 @@ def test_sanitized_backend_exception_inside_exception_handler(
     assert "***" in caplog.text
     assert "git_remote_unsynced" in caplog.text
     snapshot = health.snapshot()
-    assert snapshot is not None and snapshot.reason == "push_failed"
+    assert snapshot is not None and snapshot.reason == "failed"

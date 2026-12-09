@@ -54,8 +54,8 @@ def test_startup_reports_but_preserves_uncommitted_work(
     try:
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == "uncommitted_changes"
-        assert "neither commits nor discards" in health.as_payload()["detail"]
+        assert health.reason == "unrecorded_changes"
+        assert "neither records nor discards" in health.as_payload()["detail"]
         assert "git_worktree_dirty" in caplog.text
         assert _run_git(repo, "status", "--porcelain=v1", "-z") == before
         assert _run_git(repo, "rev-parse", "HEAD") == head
@@ -186,7 +186,7 @@ def test_worktree_and_remote_recovery_are_reported_independently(
             tracker.worktree_observed(dirty=False)
             remote = tracker.snapshot()
             assert remote is not None
-            assert remote.reason == "push_failed"
+            assert remote.reason == "failed"
             assert remote.since == dirty.since
 
         first_success = (
@@ -291,7 +291,7 @@ def test_first_failed_check_is_retried_after_a_commit(
         strategy(repo / "README.md", "written\n", "write")
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == "uncommitted_changes"
+        assert health.reason == "unrecorded_changes"
     finally:
         strategy.close()
 

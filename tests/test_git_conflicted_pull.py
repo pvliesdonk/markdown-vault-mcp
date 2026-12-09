@@ -369,7 +369,7 @@ def test_a_rename_on_both_sides_fails_the_pull_and_moves_nothing(
     assert _snapshot(local) == before
     assert "git_integration_failed" in caplog.text
     health = strategy.sync_health()
-    assert health is not None and health.reason == "conflict_resolution_failed"
+    assert health is not None and health.reason == "not_combined"
     _assert_settled(local)
 
 

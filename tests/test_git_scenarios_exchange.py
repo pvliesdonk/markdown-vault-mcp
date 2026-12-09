@@ -162,7 +162,7 @@ def test_an_unrelated_remote_history_is_refused_and_nothing_moves(
     assert _run_git(local, "status", "--porcelain") == status
     _assert_nothing_unfinished(local)
     health = strategy.sync_health()
-    assert health is not None and health.reason == "conflict_resolution_failed"
+    assert health is not None and health.reason == "unrelated_history"
     assert strategy.sync_once(local) is False
     assert _git_head(local) == before
 

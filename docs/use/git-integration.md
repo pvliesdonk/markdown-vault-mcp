@@ -96,7 +96,7 @@ the files written meanwhile yourself.
 
 Startup inspects the repository's working tree and staging area in both git
 modes, even with periodic pulls disabled. If it finds changes, it logs
-`git_worktree_dirty`. `sync_health()` reports `reason=uncommitted_changes`,
+`git_worktree_dirty`. `sync_health()` reports the reason `unrecorded_changes`,
 which also appears in the `remote` diagnostic on write-tool results and in
 `stats`.
 Ignored files do not trigger this warning; files Git reports as `untracked` do.
@@ -662,10 +662,22 @@ and a `detail` sentence for the caller to act on. It appears once a push has
 failed or been rejected, or once a pull could not merge a divergence:
 
 ```json
-{"state": "unsynced", "reason": "non_fast_forward",
+{"state": "unsynced", "reason": "remote_has_newer",
  "since": "2026-09-04T07:12:33+00:00",
- "detail": "This vault's git clone has not reached its remote since ..."}
+ "detail": "This vault is not reaching its remote copy (remote_has_newer). ..."}
 ```
+
+`reason` names what opened the condition, in words that name no engine. The
+log line for the same condition keeps the word an operator already searches
+for:
+
+| `reason` in a result | What happened | `reason=` in the log |
+|---|---|---|
+| `failed` | A push did not reach the remote. | `push_failed` |
+| `remote_has_newer` | The remote holds changes this copy has not received, so it rejected the push. | `non_fast_forward` |
+| `not_combined` | A pull could not combine the two histories. | `conflict_resolution_failed` |
+| `unrelated_history` | The remote's history shares nothing with this copy's. | `conflict_resolution_failed` |
+| `unrecorded_changes` | The vault's folder holds changes the server did not record. | `uncommitted_changes` |
 
 The key is absent, not null, when there is nothing to report: no git, no
 remote, or a clone that is reaching it. It reports the sync state known when
@@ -673,7 +685,7 @@ the response was built, never the fate of that particular write: the commit
 runs off the request thread and the push is deferred, so the first write
 after a break can still answer clean and the next one warns. `sync_now`
 carries no such key, because it reports the sync outcome directly. This is the signal for a client whose only route to the
-repository is this server: it says the content is committed locally only, so
+repository is this server: it says the content is recorded in this copy only, so
 the client can keep its own copy instead of treating the note as saved.
 
 **`stats` says so without a write.** The read-only `stats` tool and the
@@ -691,7 +703,7 @@ That sets three limits:
   changes shows again only once a new attempt runs into it, typically the
   next write or a `sync_now` call.
 - A failure to receive changes is reported only when the server cannot
-  integrate what the other copy holds (`conflict_resolution_failed`). A
+  integrate what the other copy holds (`not_combined` or `unrelated_history`). A
   copy that cannot be reached to
   receive from (a pull that ends in `remote_unreachable`) is not reported, so a vault that makes no
   writes can lose contact with the other copies while `stats` shows nothing.

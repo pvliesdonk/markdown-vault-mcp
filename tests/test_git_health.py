@@ -94,7 +94,7 @@ class TestTrackerState:
         health = tracker.snapshot()
         assert health is not None
         assert health.state == REMOTE_STATE_UNSYNCED
-        assert health.reason == "push_failed"
+        assert health.reason == "failed"
         assert health.since.tzinfo is not None
 
     def test_a_successful_push_clears_the_state(self) -> None:
@@ -114,7 +114,7 @@ class TestTrackerState:
 
         health = tracker.snapshot()
         assert health is not None
-        assert health.reason == "conflict_resolution_failed"
+        assert health.reason == "not_combined"
 
     def test_a_successful_pull_clears_an_unresolvable_pull(self) -> None:
         """The divergence is reconciled; the condition it raised is over."""
@@ -139,7 +139,7 @@ class TestTrackerState:
 
         health = tracker.snapshot()
         assert health is not None
-        assert health.reason == "non_fast_forward"
+        assert health.reason == "remote_has_newer"
 
     def test_the_start_of_the_outage_is_kept_across_repeats(self) -> None:
         """``since`` dates the outage, not the most recent failed attempt."""
@@ -163,7 +163,7 @@ class TestTrackerState:
 
         health = tracker.snapshot()
         assert health is not None
-        assert health.reason == "non_fast_forward"
+        assert health.reason == "remote_has_newer"
 
     def test_both_conditions_must_clear_before_the_state_does(self) -> None:
         """Either condition alone is enough to keep the clone unsynced."""
@@ -175,7 +175,7 @@ class TestTrackerState:
 
         health = tracker.snapshot()
         assert health is not None
-        assert health.reason == "conflict_resolution_failed"
+        assert health.reason == "not_combined"
 
     def test_a_pull_that_could_not_reach_the_remote_changes_nothing(self) -> None:
         """A failed fetch is not evidence that commits are stranded.
@@ -203,9 +203,9 @@ class TestTrackerPayload:
         payload = health.as_payload()
 
         assert payload["state"] == REMOTE_STATE_UNSYNCED
-        assert payload["reason"] == "push_failed"
+        assert payload["reason"] == "failed"
         assert payload["since"].endswith("+00:00")
-        assert "committed locally" in payload["detail"]
+        assert "recorded in this copy only" in payload["detail"]
 
 
 class TestTransitionLogging:
@@ -289,7 +289,7 @@ class TestStrategyRecordsPushOutcomes:
 
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == "non_fast_forward"
+        assert health.reason == "remote_has_newer"
 
     def test_an_unclassifiable_push_failure_is_recorded_as_push_failed(
         self, tmp_path: Path
@@ -307,7 +307,7 @@ class TestStrategyRecordsPushOutcomes:
 
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == "push_failed"
+        assert health.reason == "failed"
 
     def test_a_later_successful_push_clears_the_state(self, tmp_path: Path) -> None:
         """Recovery is observable, so a caller stops being warned."""
@@ -347,7 +347,7 @@ class TestStrategyRecordsPushOutcomes:
 
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == "non_fast_forward"
+        assert health.reason == "remote_has_newer"
 
     def test_a_rejected_force_push_marks_the_clone_unsynced(
         self, git_repo_pair: GitRepoPair
@@ -373,7 +373,7 @@ class TestStrategyRecordsPushOutcomes:
         assert result.outcome == PUSH_OUTCOME_REMOTE_HAS_NEWER
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == "non_fast_forward"
+        assert health.reason == "remote_has_newer"
 
     def test_a_clean_force_push_clears_the_state(
         self, git_repo_pair: GitRepoPair
@@ -415,7 +415,7 @@ class TestStrategyRecordsPullOutcomes:
         assert _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip() == head
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == "conflict_resolution_failed"
+        assert health.reason == "not_combined"
 
     def test_a_clean_pull_clears_the_state(self, git_repo_pair: GitRepoPair) -> None:
         """Reconciling with the remote ends the condition the divergence raised."""

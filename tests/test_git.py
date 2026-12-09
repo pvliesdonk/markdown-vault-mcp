@@ -2679,7 +2679,7 @@ class TestGetFileDiff:
         assert "@@" in out
 
     def test_get_file_diff_binary_per_commit_stat_lines(self, tmp_path: Path) -> None:
-        """per_revision=True + binary returns CommitDiffs whose diff is a --stat."""
+        """per_revision=True + binary returns RevisionDiffs whose diff is a --stat."""
         repo, first_sha = self._make_repo_with_attachments(tmp_path)
         strategy = GitWriteStrategy()
         out = strategy.get_file_diff(
@@ -2709,7 +2709,7 @@ class TestGetFileDiff:
             summarize_binary=True,
         )
         assert isinstance(out, list)
-        # Text attachment: each CommitDiff must contain a real unified-diff hunk
+        # Text attachment: each RevisionDiff must contain a real unified-diff hunk
         assert any("@@" in cd.diff for cd in out)
 
     def test_get_file_diff_binary_no_change_in_range_returns_empty(
@@ -2744,8 +2744,8 @@ class TestGetFileDiff:
         assert "Note v1" in diff or "Note v2" in diff
 
     def test_per_commit_diff(self, tmp_path: Path) -> None:
-        """get_file_diff with per_revision=True returns a list of CommitDiff."""
-        from markdown_vault_mcp.types import CommitDiff
+        """get_file_diff with per_revision=True returns a list of RevisionDiff."""
+        from markdown_vault_mcp.types import RevisionDiff
 
         repo, first_sha = self._make_repo_with_commits(tmp_path)
         strategy = GitWriteStrategy()
@@ -2754,7 +2754,7 @@ class TestGetFileDiff:
         )
         assert isinstance(diffs, list)
         assert len(diffs) == 1
-        assert isinstance(diffs[0], CommitDiff)
+        assert isinstance(diffs[0], RevisionDiff)
         assert diffs[0].message == "edit: note.md"
         assert diffs[0].diff
 
@@ -2950,8 +2950,8 @@ class TestGetFileDiff:
         assert result == ""
 
     def test_since_timestamp_per_commit(self, tmp_path: Path) -> None:
-        """since_timestamp with per_revision=True returns CommitDiff list."""
-        from markdown_vault_mcp.types import CommitDiff
+        """since_timestamp with per_revision=True returns RevisionDiff list."""
+        from markdown_vault_mcp.types import RevisionDiff
 
         repo, _ = self._make_repo_with_commits(tmp_path)
         strategy = GitWriteStrategy()
@@ -2964,7 +2964,7 @@ class TestGetFileDiff:
             since_timestamp="2099-01-01T00:00:00+00:00",
         )
         assert isinstance(diffs, list)
-        assert all(isinstance(d, CommitDiff) for d in diffs)
+        assert all(isinstance(d, RevisionDiff) for d in diffs)
 
     def test_per_commit_diff_no_leading_blank(self, tmp_path: Path) -> None:
         """per_revision diff entries must not start with a blank line."""
@@ -2986,7 +2986,7 @@ class TestGetFileDiff:
         yields a real content delta — ``-Original`` / ``+Modified`` — instead of
         the old, rename-unaware full-file add (``git show -- new``).
         """
-        from markdown_vault_mcp.types import CommitDiff
+        from markdown_vault_mcp.types import RevisionDiff
 
         repo = tmp_path / "repo"
         repo.mkdir()
@@ -3041,7 +3041,7 @@ class TestGetFileDiff:
         )
         assert isinstance(diffs, list)
         assert len(diffs) == 1
-        assert isinstance(diffs[0], CommitDiff)
+        assert isinstance(diffs[0], RevisionDiff)
         # Rename-aware content delta, not a full-file add.
         assert "-Original line" in diffs[0].diff
         assert "+Modified line" in diffs[0].diff

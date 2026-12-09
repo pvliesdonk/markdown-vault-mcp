@@ -59,9 +59,9 @@ PUSH_OUTCOME_NO_REMOTE: Final = "no_remote"
 PUSH_OUTCOME_NO_HISTORY: Final = "no_history"
 PUSH_OUTCOME_NOT_PREVIEWABLE: Final = "not_previewable"
 
-# Reason a write tool reports while the working tree holds changes the server
-# has not committed (#1678).  Outranks every remote reason.
-WORKTREE_REASON_UNCOMMITTED_CHANGES = "uncommitted_changes"
+# Reason a write tool reports while the vault's folder holds changes the
+# server has not recorded (#1678).  Outranks every remote reason.
+HEALTH_REASON_UNRECORDED_CHANGES = "unrecorded_changes"
 
 # Value of the ``state`` field a write tool reports while the clone cannot
 # reach its remote (#1287).  There is deliberately no ``"ok"`` counterpart:

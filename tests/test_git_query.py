@@ -101,7 +101,9 @@ class TestNoGitStrategy:
             mgr.get_history(since="garbage")
         with pytest.raises(InvalidRequestError, match="not a supported date"):
             mgr.history_of_missing("gone.md", until="garbage")
-        with pytest.raises(InvalidRequestError, match="Invalid SHA"):
+        with pytest.raises(
+            InvalidRequestError, match="is not a revision this vault issued"
+        ):
             mgr.diff_of_missing("gone.md", since_revision="zzzz")
 
 
@@ -118,7 +120,9 @@ class TestGetDiffValidation:
 
     def test_malformed_sha_raises(self, tmp_path: Path) -> None:
         mgr = GitQueryManager(_RecordingStrategy(), tmp_path)  # type: ignore[arg-type]
-        with pytest.raises(InvalidRequestError, match="Invalid SHA"):
+        with pytest.raises(
+            InvalidRequestError, match="is not a revision this vault issued"
+        ):
             mgr.get_diff("note.md", since_revision="XYZ!")
 
     def test_sha256_length_sha_is_accepted(self, tmp_path: Path) -> None:
@@ -132,7 +136,9 @@ class TestGetDiffValidation:
     def test_sha_longer_than_any_object_id_raises(self, tmp_path: Path) -> None:
         """65 hex digits is not an object ID in either hash algorithm."""
         mgr = GitQueryManager(_RecordingStrategy(), tmp_path)  # type: ignore[arg-type]
-        with pytest.raises(InvalidRequestError, match="Invalid SHA"):
+        with pytest.raises(
+            InvalidRequestError, match="is not a revision this vault issued"
+        ):
             mgr.get_diff("note.md", since_revision="a" * 65)
 
     @pytest.mark.parametrize(
@@ -150,7 +156,9 @@ class TestGetDiffValidation:
         """
         strat = _RecordingStrategy()
         mgr = GitQueryManager(strat, tmp_path)  # type: ignore[arg-type]
-        with pytest.raises(InvalidRequestError, match="Invalid SHA"):
+        with pytest.raises(
+            InvalidRequestError, match="is not a revision this vault issued"
+        ):
             mgr.get_diff("note.md", since_revision=since_revision)
         assert strat.diff_calls == []
 

@@ -43,8 +43,8 @@ if TYPE_CHECKING:
 _PREFIX = "MARKDOWN_VAULT_MCP_"
 _SECRET = "not-a-real-secret"
 _NO_HISTORY = (
-    "Reading a note at a revision requires a git-backed vault; this "
-    "vault's source directory is not inside a git repository."
+    "Reading a note at a revision needs a vault that keeps a history; "
+    "this vault keeps no history."
 )
 
 
@@ -186,8 +186,8 @@ _QUESTIONS: dict[str, Callable[[Vault], object]] = {
         "gone.md", "abcd1234"
     ),
     "breadcrumb": lambda v: v._git_query_mgr.committed_revision("seed.md"),
-    "head": lambda v: v.git_head(),
-    "reconcile": lambda v: v.reconcile_index_with_head(source="test"),
+    "head": lambda v: v.current_revision(),
+    "reconcile": lambda v: v.reconcile_index_with_revision(source="test"),
     "sync before index": lambda v: v.sync_from_remote_before_index(),
     "start": lambda v: v.start(),
     "stop": lambda v: v.stop(),
@@ -225,13 +225,19 @@ class TestWhatChangedForALibraryCaller:
         assert library.reader.get_diff("seed.md", since_timestamp="today") == ""
         with pytest.raises(InvalidRequestError, match="Exactly one of"):
             library.reader.get_diff("seed.md")
-        with pytest.raises(InvalidRequestError, match="Invalid SHA 'zzzz'"):
+        with pytest.raises(
+            InvalidRequestError,
+            match="since_revision 'zzzz' is not a revision this vault issued",
+        ):
             library.reader.get_diff("gone.md", since_revision="zzzz")
 
     def test_a_revision_read_checks_its_arguments_then_says_there_is_no_history(
         self, library: Vault
     ) -> None:
-        with pytest.raises(InvalidRequestError, match="Invalid revision 'xyz'"):
+        with pytest.raises(
+            InvalidRequestError,
+            match="revision 'xyz' is not a revision this vault issued",
+        ):
             library.reader.read_revision("seed.md", "xyz")
         with pytest.raises(InvalidRequestError, match="are for markdown notes"):
             library.reader.read_revision("pic.png", "abcd1234")
@@ -268,11 +274,11 @@ class TestWhatChangedForALibraryCaller:
         ]
 
     def test_its_reconciler_never_reindexes(self, library: Vault) -> None:
-        assert library.git_head() is None
-        assert library.reconcile_index_with_head(source="test") == "current"
+        assert library.current_revision() is None
+        assert library.reconcile_index_with_revision(source="test") == "current"
         library.mark_index_reconciled(None)
         library.writer.write("a.md", "# A\n")
-        assert library.reconcile_index_with_head(source="test") == "current"
+        assert library.reconcile_index_with_revision(source="test") == "current"
 
     def test_its_reconciler_defers_to_an_adopted_reindex(
         self, library: Vault, served: Vault
@@ -280,9 +286,9 @@ class TestWhatChangedForALibraryCaller:
         for vault in (library, served):
             pending: Future[Any] = Future()
             vault.adopt_boot_reindex(pending, None)
-            assert vault.reconcile_index_with_head(source="test") == "deferred"
+            assert vault.reconcile_index_with_revision(source="test") == "deferred"
             pending.set_result(None)
-            assert vault.reconcile_index_with_head(source="test") == "current"
+            assert vault.reconcile_index_with_revision(source="test") == "current"
 
     def test_an_overwrite_carries_no_breadcrumb(self, library: Vault) -> None:
         result = library.writer.write("seed.md", "# Seed\n\nagain\n")
@@ -372,6 +378,6 @@ class TestTheStoreTheVaultBuilt:
             vault.index.build_index()
             vault.writer.write("a.md", "# A\n")
             assert vault.reader.get_history() == []
-            assert vault.git_head() is None
+            assert vault.current_revision() is None
         finally:
             vault.close()

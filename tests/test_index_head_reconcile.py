@@ -62,7 +62,7 @@ def vault(git_repo_pair: GitRepoPair, tmp_path: Path) -> Iterator[Vault]:
         on_write=strategy,
     )
     v.index.build_index()
-    assert v.reconcile_index_with_head(source="test") == "reindexed"
+    assert v.reconcile_index_with_revision(source="test") == "reindexed"
     yield v
     v.close()
 
@@ -89,7 +89,7 @@ def test_a_lost_reindex_after_a_pull_is_retried(
     with patch.object(
         vault.index, "reindex", side_effect=RuntimeError("simulated loss")
     ):
-        assert vault.reconcile_index_with_head(source="test") == "failed"
+        assert vault.reconcile_index_with_revision(source="test") == "failed"
     # The index still holds the deleted note; the listing follows the store.
     assert "gone.md" in {row["path"] for row in vault._fts.list_notes()}
     assert "gone.md" not in _paths(vault)
@@ -97,7 +97,7 @@ def test_a_lost_reindex_after_a_pull_is_retried(
     again = vault.force_pull()
     assert again is not None and again.revision_before == again.revision_after
 
-    assert vault.reconcile_index_with_head(source="test") == "reindexed"
+    assert vault.reconcile_index_with_revision(source="test") == "reindexed"
     assert _paths(vault) == {"README.md", "keep.md", "new-name.md"}
 
 
@@ -110,7 +110,7 @@ def test_a_head_moved_outside_any_pull_is_reconciled(
     _run_git(local, "rm", "-q", "gone.md")
     _run_git(local, "commit", "-m", "deleted by hand")
 
-    assert vault.reconcile_index_with_head(source="test") == "reindexed"
+    assert vault.reconcile_index_with_revision(source="test") == "reindexed"
     assert "gone.md" not in _paths(vault)
 
 
@@ -119,7 +119,7 @@ def test_the_servers_own_commit_does_not_force_a_rescan(vault: Vault) -> None:
     assert vault._write_callback.drain()
 
     with patch.object(vault.index, "reindex") as reindex:
-        assert vault.reconcile_index_with_head(source="test") == "current"
+        assert vault.reconcile_index_with_revision(source="test") == "current"
     reindex.assert_not_called()
     assert "fresh.md" in _paths(vault)
 
@@ -205,12 +205,12 @@ def test_a_vault_without_git_has_nothing_to_reconcile(tmp_path: Path) -> None:
         v.adopt_boot_reindex(boot, "abc")
         v.mark_index_reconciled("abc")
 
-        assert v.git_head() is None
+        assert v.current_revision() is None
         # It has a reconciler like any vault (#2504): it defers to the boot
         # reindex it adopted, and never reindexes for a revision.
-        assert v.reconcile_index_with_head(source="test") == "deferred"
+        assert v.reconcile_index_with_revision(source="test") == "deferred"
         boot.set_result(None)
-        assert v.reconcile_index_with_head(source="test") == "current"
+        assert v.reconcile_index_with_revision(source="test") == "current"
     finally:
         v.close()
 
@@ -229,7 +229,7 @@ def test_an_unreadable_head_reads_as_none(tmp_path: Path) -> None:
         git_strategy=strategy,
     )
     try:
-        assert v.git_head() is None
-        assert v.reconcile_index_with_head(source="test") == "current"
+        assert v.current_revision() is None
+        assert v.reconcile_index_with_revision(source="test") == "current"
     finally:
         v.close()

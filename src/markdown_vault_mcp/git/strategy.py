@@ -43,9 +43,9 @@ if TYPE_CHECKING:
     from markdown_vault_mcp.git._engines import EngineBuilder
     from markdown_vault_mcp.git.types import RevisionQuery
     from markdown_vault_mcp.types import (
-        CommitDiff,
         HistoryEntry,
         RevisionContent,
+        RevisionDiff,
         WriteBatchItem,
         WriteOperation,
     )
@@ -2044,7 +2044,7 @@ class GitWriteStrategy:
         limit: int | None = None,
         *,
         summarize_binary: bool = False,
-    ) -> str | list[CommitDiff]:
+    ) -> str | list[RevisionDiff]:
         """Return a unified diff of *path* from *ref* to HEAD.
 
         Exactly one of *ref* or *since_timestamp* must be supplied.  When
@@ -2059,7 +2059,7 @@ class GitWriteStrategy:
             ref: The git ref (SHA or expression) to diff from.  Mutually
                 exclusive with *since_timestamp*.
             per_revision: When ``False``, return a single unified diff string.
-                When ``True``, return one :class:`CommitDiff` per intervening
+                When ``True``, return one :class:`RevisionDiff` per intervening
                 commit.
             since_timestamp: ISO 8601 datetime string resolved to a commit SHA
                 via ``git rev-list --before``.  Mutually exclusive with *ref*.
@@ -2073,7 +2073,7 @@ class GitWriteStrategy:
 
         Returns:
             A unified diff string when *per_revision* is ``False``, or a list of
-            :class:`CommitDiff` when *per_revision* is ``True``.
+            :class:`RevisionDiff` when *per_revision* is ``True``.
 
         Raises:
             InvalidRequestError: If *ref* names no commit in this repository.

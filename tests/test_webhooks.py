@@ -258,7 +258,7 @@ def test_webhook_push_triggers_pull_and_reindex():
     assert resp.status_code == 200
     assert resp.json()["ok"] is True
     col.force_pull.assert_called_once()
-    col.reconcile_index_with_head.assert_called_once_with(source="github_webhook")
+    col.reconcile_index_with_revision.assert_called_once_with(source="github_webhook")
 
 
 def test_webhook_push_reconciles_when_already_up_to_date():
@@ -282,7 +282,7 @@ def test_webhook_push_reconciles_when_already_up_to_date():
         )
     assert resp.status_code == 200
     col.force_pull.assert_called_once()
-    col.reconcile_index_with_head.assert_called_once_with(source="github_webhook")
+    col.reconcile_index_with_revision.assert_called_once_with(source="github_webhook")
 
 
 def test_webhook_push_returns_503_when_pull_fails():
@@ -308,7 +308,7 @@ def test_webhook_push_returns_503_when_pull_fails():
         )
     assert resp.status_code == 503
     assert "error" in resp.json()
-    col.reconcile_index_with_head.assert_called_once_with(source="github_webhook")
+    col.reconcile_index_with_revision.assert_called_once_with(source="github_webhook")
 
 
 def test_webhook_names_the_outcome_of_a_pull_that_was_not_applied(
@@ -354,7 +354,7 @@ def test_webhook_push_runs_pull_and_reconciles_when_not_queryable():
     assert resp.status_code == 200
     assert resp.json()["ok"] is True
     col.force_pull.assert_called_once()
-    col.reconcile_index_with_head.assert_called_once_with(source="github_webhook")
+    col.reconcile_index_with_revision.assert_called_once_with(source="github_webhook")
 
 
 def test_webhook_push_returns_503_when_singleton_not_initialized():
@@ -383,7 +383,7 @@ def test_webhook_push_no_git_strategy_returns_200(
 ) -> None:
     """A vault built without a store has nothing to pull: 200, settled (#2504)."""
     col = Vault(source_dir=tmp_path)
-    col.reconcile_index_with_head = MagicMock()  # type: ignore[method-assign]
+    col.reconcile_index_with_revision = MagicMock()  # type: ignore[method-assign]
     client = _make_client()
     body = _push_body()
     with (
@@ -402,7 +402,7 @@ def test_webhook_push_no_git_strategy_returns_200(
     col.close()
     assert resp.status_code == 200
     assert resp.json() == {"ok": True, "message": "pull disabled"}
-    col.reconcile_index_with_head.assert_not_called()
+    col.reconcile_index_with_revision.assert_not_called()
     events = [str(record.msg).split()[0] for record in caplog.records]
     assert "webhook_pull_disabled" in events
     assert "webhook_no_git_strategy" not in events
@@ -411,7 +411,7 @@ def test_webhook_push_no_git_strategy_returns_200(
 def test_webhook_push_reindex_failure_does_not_propagate_to_github():
     """Reconcile error is logged but webhook returns 200 so GitHub doesn't retry."""
     col = _mock_vault(pull_result=_pull_result(from_sha="aaa", to_sha="bbb"))
-    col.reconcile_index_with_head.side_effect = Exception("disk full")
+    col.reconcile_index_with_revision.side_effect = Exception("disk full")
     client = _make_client()
     body = _push_body()
     with patch("markdown_vault_mcp._webhooks.get_vault_singleton", return_value=col):
@@ -637,7 +637,7 @@ def test_webhook_push_returns_200_when_pull_is_disabled() -> None:
 
     assert resp.status_code == 200
     assert resp.json()["message"] == "pull disabled"
-    col.reconcile_index_with_head.assert_not_called()
+    col.reconcile_index_with_revision.assert_not_called()
 
 
 def test_webhook_push_returns_503_when_force_pull_raises() -> None:
@@ -651,7 +651,7 @@ def test_webhook_push_returns_503_when_force_pull_raises() -> None:
         resp = _post_push(client)
 
     assert resp.status_code == 503
-    col.reconcile_index_with_head.assert_not_called()
+    col.reconcile_index_with_revision.assert_not_called()
 
 
 def test_webhook_still_returns_503_for_retryable_pull_failures() -> None:
@@ -927,7 +927,7 @@ def test_gitlab_push_hook_pulls_and_reindexes() -> None:
     assert response.status_code == 200
     assert response.json() == {"ok": True, "applied": True, "commits_pulled": 1}
     col.force_pull.assert_called_once()
-    col.reconcile_index_with_head.assert_called_once_with(source="gitlab_webhook")
+    col.reconcile_index_with_revision.assert_called_once_with(source="gitlab_webhook")
 
 
 def test_gitlab_non_push_event_is_ignored() -> None:

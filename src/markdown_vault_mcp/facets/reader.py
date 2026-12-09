@@ -54,7 +54,6 @@ if TYPE_CHECKING:
     from markdown_vault_mcp.types import (
         AttachmentContent,
         AttachmentInfo,
-        CommitDiff,
         ContentEntry,
         DocumentMeta,
         FileEtag,
@@ -64,6 +63,7 @@ if TYPE_CHECKING:
         NoteContext,
         NoteInfo,
         RevisionContent,
+        RevisionDiff,
         TocEntry,
         VaultStats,
     )
@@ -762,7 +762,7 @@ class ReaderFacet:
         since_timestamp: str | None = None,
         per_revision: bool = False,
         limit: int | None = None,
-    ) -> str | list[CommitDiff]:
+    ) -> str | list[RevisionDiff]:
         """Return the diff of a note or attachment between a ref and HEAD.
 
         Exactly one of *since_revision* or *since_timestamp* must be supplied.
@@ -783,7 +783,7 @@ class ReaderFacet:
                 with *since_revision*.
             per_revision: When ``False`` (default), return a single unified diff
                 string from the reference point to HEAD.  When ``True``,
-                return one :class:`~markdown_vault_mcp.types.CommitDiff` per
+                return one :class:`~markdown_vault_mcp.types.RevisionDiff` per
                 intervening commit.
             limit: When *per_revision* is ``True``, cap the number of
                 intervening commits returned to the *limit* most recent ones.
@@ -793,7 +793,7 @@ class ReaderFacet:
 
         Returns:
             A unified diff string when *per_revision* is ``False``, or a list of
-            :class:`~markdown_vault_mcp.types.CommitDiff` when *per_revision* is
+            :class:`~markdown_vault_mcp.types.RevisionDiff` when *per_revision* is
             ``True``.  For an attachment that git reports as binary, a
             ``--stat`` summary is returned instead of a unified patch; a text
             attachment returns a full unified diff, and ``.md`` notes are
