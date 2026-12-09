@@ -349,6 +349,10 @@ ignore = ["E501"]
 # the checks. Only bites when the structural diff-gate adds `S` on the diff
 # pass (S isn't in the base select).
 "src/markdown_vault_mcp/git/*.py" = ["S603", "S607"]
+# The commit-subject policy reads the staged diff and scoped worktree through
+# fixed-argv git commands; keep its engine probes outside the gate-only
+# subprocess checks just as the git package itself is.
+"src/markdown_vault_mcp/config_sections/commit_subject.py" = ["S603", "S607"]
 # query.py's module-private diff helpers mirror get_file_diff's wide surface
 # (two refs + two path forms + env + a binary flag); a param object for
 # single-caller private functions is pure ceremony. PLR0913 is gate-only

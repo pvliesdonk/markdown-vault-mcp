@@ -240,6 +240,7 @@ class GitWriteStrategy:
         git_lfs: bool = True,
         repo_path: Path | None = None,
         settings: GitWriteSettings | None = None,
+        subject_writer: Callable[[str, str, Sequence[str]], str] | None = None,
     ) -> None:
         legacy = GitWriteSettings(
             token=token,
@@ -268,6 +269,7 @@ class GitWriteStrategy:
         resolved = settings if settings is not None else legacy
         # Token is retained for GIT_ASKPASS credential forwarding in subprocesses.
         # This pattern is intentionally accepted and suppressed in CodeQL config.
+        self._subject_writer = subject_writer
         self._token = resolved.token
         self._username = resolved.username
         self._repo_url = resolved.repo_url
@@ -554,6 +556,7 @@ class GitWriteStrategy:
                         else None,
                     ),
                     primary_paths,
+                    self._subject_writer,
                 )
             if self._enable_push:
                 self._push_scheduler.schedule_push()
@@ -622,6 +625,7 @@ class GitWriteStrategy:
                     path,
                     operation,
                     old_path=old_path,
+                    describe=self._subject_writer,
                     commit_name=self._commit_name,
                     commit_email=self._commit_email,
                     author_name=effective_name
@@ -2475,6 +2479,7 @@ def _stage_and_commit(
     operation: WriteOperation,
     *,
     old_path: Path | None = None,
+    describe: Callable[[str, str, Sequence[str]], str] | None = None,
     commit_name: str = GitWriteStrategy.DEFAULT_COMMIT_NAME,
     commit_email: str = GitWriteStrategy.DEFAULT_COMMIT_EMAIL,
     author_name: str | None = None,
@@ -2522,11 +2527,14 @@ def _stage_and_commit(
         logger.debug("git_nothing_staged path=%s operation=%s", rel_path, operation)
         return
 
+    subject = _write_subject(git_root, path, operation, old_path)
+    if describe is not None:
+        subject = describe(root, subject, scope)
     _commit_staged(
         root,
-        _write_subject(git_root, path, operation, old_path),
-        _CommitIdentity(commit_name, commit_email, author_name, author_email),
-        scope,
+        subject=subject,
+        identity=_CommitIdentity(commit_name, commit_email, author_name, author_email),
+        pathspec=scope,
     )
 
     logger.info("git_committed path=%s operation=%s", rel_path, operation)
@@ -2585,6 +2593,7 @@ def _stage_and_commit_batch(
     tool_name: str,
     identity: _CommitIdentity,
     primary_paths: frozenset[Path] | None = None,
+    describe: Callable[[str, str, Sequence[str]], str] | None = None,
 ) -> None:
     """Stage every write from one tool call and commit them together.
 
@@ -2621,6 +2630,7 @@ def _stage_and_commit_batch(
             path,
             operation,
             old_path=old_path,
+            describe=describe,
             commit_name=identity.commit_name,
             commit_email=identity.commit_email,
             author_name=identity.author_name,
@@ -2678,13 +2688,20 @@ def _stage_and_commit_batch(
     elif primary_paths is not None and len(primary_paths) == len(primary) == 1:
         path, operation, old_path = primary[0]
         subject = _write_subject(git_root, path, operation, old_path)
-    _commit_staged(root, subject, identity, commit_scope)
+    if describe is not None:
+        subject = describe(root, subject, commit_scope)
+    _commit_staged(
+        root,
+        subject=subject,
+        identity=identity,
+        pathspec=commit_scope,
+    )
     logger.info("git_batch_committed tool=%s files=%s", tool_name, staged)
 
 
 def _commit_staged(
     root: str,
-    commit_msg: str,
+    subject: str,
     identity: _CommitIdentity,
     pathspec: Sequence[str],
 ) -> None:
@@ -2717,7 +2734,7 @@ def _commit_staged(
 
     Args:
         root: Git repository root, as a string for ``git -C``.
-        commit_msg: The commit subject.
+        subject: The commit subject selected by the policy layer.
         identity: Committer and author identity for the commit.
         pathspec: The pathspecs this operation staged, literal-form as the
             staging helpers return them. **Empty commits the whole
@@ -2773,7 +2790,7 @@ def _commit_staged(
             f"user.email={commit_email}",
             "commit",
             "-m",
-            commit_msg,
+            subject,
             *author_args,
             *scope_args,
         ],
