@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import ast
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -21,6 +19,7 @@ from tests.fixtures.git import _git_commit, _git_head, _run_git
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+    from pathlib import Path
 
 _BINARY = bytes(range(256)) * 4
 
@@ -357,24 +356,3 @@ class TestComparisonPolicyOverAnotherEngine:
             query._range_diff(
                 engine, tmp_path / "new.md", "base", summarize_binary=False
             )
-
-
-def test_the_history_policy_runs_no_command() -> None:
-    """``git/query.py`` imports no subprocess and no git runner."""
-    tree = ast.parse(Path(query.__file__).read_text(encoding="utf-8"))
-    allowed = {"git_env", "cleanup_git_env"}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            assert all(a.name.split(".")[0] != "subprocess" for a in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            assert node.module != "subprocess"
-            if node.module == "markdown_vault_mcp.git._run":
-                assert {a.name for a in node.names} <= allowed
-            if node.module == "markdown_vault_mcp.git":
-                assert all(a.name != "_run" for a in node.names)
-    assert "markdown_vault_mcp.git._run" not in {
-        a.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for a in node.names
-    }

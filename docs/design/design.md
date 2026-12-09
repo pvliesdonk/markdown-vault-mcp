@@ -7808,7 +7808,9 @@ identify submodules, so a deinitialised submodule is refused too; `git/submodule
 cannot list them it logs `submodule_list_failed`, keeps the submodules it last
 listed and asks again on the next write. That fallback concerns gitlinks
 only; live marker discovery remains independent of index listing failures.
-Plain repository discovery validates `.git` metadata with native
+The guard decides, caches and logs, and runs no git (#2503): it asks the
+engine through `NestingPort`, described under "Facet protocols"
+below. Plain repository discovery validates `.git` metadata with native
 `rev-parse --resolve-git-dir`, consuming status only, strictly below the vault
 root. Regular gitfiles up to Git's 1 MiB limit are first read as bytes, with
 bounded allocation if they grow; read and Git launch faults propagate. Larger
@@ -8124,7 +8126,9 @@ tracker described above (which the scheduler also holds):
   auth (`check_remote_protocol`), startup validation (`validate_startup`),
   and the memoised git-root discovery (`ensure_git_root`). It owns the
   single copy of the discovered `git_root`, which the strategy and the
-  scheduler read through it.
+  scheduler read through it. It decides and runs no git (#1310): the
+  clone, the read of the `origin` address and the version probe are
+  `GitCliEngine.clone`, `origin_address` and `runtime_version`.
 - `PushScheduler` (`git/push_scheduler.py`) — see above.
 - `SyncHealthTracker` (`git/health.py`, #1287) — see above.
 
@@ -8336,7 +8340,46 @@ does not read that setting. `merge-tree --write-tree` needs git 2.38: an
 older git prints the command's usage and exits 129, which the engine
 reports as a refusal naming the version. `integrate` refuses, as recording
 does and through the same check, while another process's rebase or merge is
-unfinished or `HEAD` is detached.
+unfinished or `HEAD` is detached. A git directory the check cannot inspect
+is a refusal too, from the same check: "cannot tell" is never read as
+"nothing unfinished", so a pull reports `conflict_resolution_failed` with
+the reason as its detail and moves nothing.
+
+Only the engine and its runner run git (#1310, #2503), after the north
+star's "no part of the server runs the git command line outside an
+engine". `git/_cli_engine.py` holds every git argv; `git/_run.py` is the
+runner it is built on, which also finds the repository around a path
+(`_find_git_root`) for whoever constructs an engine. No other module in
+the package launches a process, except `managers/text_replace.py`, which
+runs the regex worker in a Python interpreter;
+`tests/test_git_only_in_the_engine.py` scans every module for it. Modules
+that still import `subprocess` do so for its exception types alone:
+`head_sha`, `branch_name`, `force_pull` and `force_push` keep letting a
+failure out as `CalledProcessError`, as their callers expect. The calls that
+moved last each got an operation named for what the policy asks:
+
+- `RecordingPort.has_unrecorded_changes(timeout)` answers whether the vault
+  holds changes that are not recorded, leaving nested histories out.
+  `_observe_worktree` keeps the 10-second bound, the back-off and its log
+  lines, and reads any failure as "not known"; the engine lets out what its
+  mechanism raised, so the logged error type is the one it was.
+- `ExchangePort.line_name()` names the line of history the vault is on,
+  which `branch_name` returns to `git_sync`.
+- `NestingPort` is the fourth port, after the north star's "Each path
+  belongs to exactly one history, and the model answers which one".
+  `nested_histories()` lists the paths the history records as nested
+  histories (git's gitlinks), `nesting_record()` names the file whose change
+  means that list may have changed (git's index file), and
+  `is_history_root(directory)` says whether a directory is the root of a
+  history of its own, which for git includes the strict gitfile read.
+  `SubmoduleGuard` takes an optional `history_of` callable that returns the
+  engine for the vault directory, or `None` where there is no history; the
+  default finds the git repository around it.
+- Three operations are on `GitCliEngine` and on no port: `clone` and
+  `runtime_version`, which need no repository, and `origin_address`. Only
+  `RepoBootstrap` asks them, and what it decides with the answers (the
+  managed-mode address comparison, the SSH-versus-HTTPS refusal) is about
+  git remotes, not about the model.
 
 `GitWriteStrategy` remains the single object implementing all of them, and is
 still wired as both `git_strategy` and `on_write`; `VaultInstances.close()`
@@ -8407,9 +8450,8 @@ lock → `git fetch origin` → resolve tracking ref → classify divergence →
 ff-only merge, or for a divergence: integrate → decide what stands at each
 conflicted path → record one merge revision → advance → LFS pull). Every step
 from the fetch to the LFS pull runs through the engine's ports (#2736, #2741,
-#2742). The working-tree status check that follows a pull
-(`_observe_worktree`) still runs git from the policy, until the last slice
-of #2515 moves it. `force_pull` returns
+#2742), and so does the working-tree check that follows a pull
+(`_observe_worktree`, #1310). `force_pull` returns
 the pipeline's structured `PullResult`, with `conflict_files` renamed relative
 to the vault; like `sync_once`, it runs the pipeline from the repository root,
 so a vault below the root resolves a conflict as a root vault does (#2224);

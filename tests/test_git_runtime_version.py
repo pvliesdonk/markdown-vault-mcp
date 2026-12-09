@@ -53,7 +53,7 @@ def test_plain_directory_does_not_probe_version(tmp_path: Path) -> None:
     )
     with (
         patch.object(bootstrap, "ensure_git_root", return_value=None),
-        patch("markdown_vault_mcp.git.bootstrap.subprocess.run") as run,
+        patch("markdown_vault_mcp.git._cli_engine.subprocess.run") as run,
     ):
         bootstrap.validate_startup(tmp_path)
     run.assert_not_called()
@@ -81,7 +81,7 @@ def test_version_probe_is_bounded_and_diagnostic_only(
     )
     with (
         patch.object(bootstrap, "ensure_git_root", return_value=tmp_path),
-        patch("markdown_vault_mcp.git.bootstrap.subprocess.run") as run,
+        patch("markdown_vault_mcp.git._cli_engine.subprocess.run") as run,
         caplog.at_level(logging.DEBUG),
     ):
         if isinstance(outcome, Exception):

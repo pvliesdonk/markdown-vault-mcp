@@ -5,12 +5,14 @@ Extracted verbatim from :mod:`markdown_vault_mcp.git.strategy` (#893):
 remote-protocol (SSH vs HTTPS) check for token auth, and the memoised
 git-root discovery that :class:`~markdown_vault_mcp.git.strategy.GitWriteStrategy`
 and :class:`~markdown_vault_mcp.git.push_scheduler.PushScheduler` share.
+
+It decides; :class:`~markdown_vault_mcp.git._cli_engine.GitCliEngine` runs
+the clone, reads the ``origin`` address and probes the git version (#1310).
 """
 
 from __future__ import annotations
 
 import logging
-import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -18,6 +20,8 @@ if TYPE_CHECKING:
     import threading
 
 from markdown_vault_mcp.exceptions import ConfigurationError
+from markdown_vault_mcp.git._cli_engine import GitCliEngine
+from markdown_vault_mcp.git._engine import EngineCommandError, EngineError
 from markdown_vault_mcp.git._run import (
     _find_git_root,
     _is_ssh_remote,
@@ -103,16 +107,9 @@ class RepoBootstrap:
         ``origin`` remote configured, or an empty URL.
         """
         try:
-            result = subprocess.run(
-                ["git", "-C", str(git_root), "remote", "get-url", "origin"],
-                capture_output=True,
-                text=True,
-            )
+            return GitCliEngine(git_root).origin_address() or None
         except FileNotFoundError:
             return None
-        if result.returncode != 0:
-            return None
-        return result.stdout.strip() or None
 
     def ensure_managed_repo(self, repo_path: Path) -> None:
         """Ensure a managed repository exists at *repo_path* (clone or validate).
@@ -190,16 +187,10 @@ class RepoBootstrap:
             raise ConfigurationError("Managed git mode requires a repo_url.")
         env = self._git_env()
         try:
-            subprocess.run(
-                ["git", "clone", self._repo_url, str(path)],
-                capture_output=True,
-                text=True,
-                check=True,
-                env=env,
-            )
+            GitCliEngine.clone(self._repo_url, path, env)
         except FileNotFoundError as exc:
             raise ConfigurationError("git is not installed or not on PATH.") from exc
-        except subprocess.CalledProcessError as exc:
+        except EngineCommandError as exc:
             raise ConfigurationError(
                 f"Failed to clone managed git repo {self._repo_url!r} into {path}: "
                 f"{(exc.stderr or '').strip()}"
@@ -212,19 +203,11 @@ class RepoBootstrap:
         if not self.token:
             return
         try:
-            result = subprocess.run(
-                ["git", "-C", str(git_root), "remote", "get-url", "origin"],
-                capture_output=True,
-                text=True,
-            )
+            url = GitCliEngine(git_root).origin_address()
         except FileNotFoundError:
             return
-        if result.returncode != 0:
-            # No remote configured; ignore here.
-            return
-
-        url = result.stdout.strip()
-        if not _is_ssh_remote(url):
+        # ``None``: no remote configured; ignore here.
+        if url is None or not _is_ssh_remote(url):
             return
 
         if url.startswith("ssh://git@"):
@@ -250,14 +233,8 @@ class RepoBootstrap:
             return
         self._version_checked = True
         try:
-            result = subprocess.run(
-                ["git", "--version"],
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=5,
-            )
-        except (OSError, subprocess.SubprocessError):
+            version = GitCliEngine.runtime_version()
+        except (OSError, EngineError):
             logger.debug("git_version_unavailable", exc_info=True)
             return
-        logger.info("git_runtime_version version=%s", result.stdout.strip())
+        logger.info("git_runtime_version version=%s", version)

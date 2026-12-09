@@ -108,13 +108,14 @@ def test_tracker_state_warns_on_load_and_refuses_reset(
         tracker.reset()
 
 
-def test_unfinished_operation_check_that_cannot_stat_is_a_fault(
+def test_unfinished_operation_check_that_cannot_stat_is_a_refusal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Cannot tell is never "no rebase": nothing is recorded or integrated."""
     import subprocess
 
     from markdown_vault_mcp.git import _cli_engine
+    from markdown_vault_mcp.git._engine import EngineRefusal
 
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
 
@@ -122,9 +123,9 @@ def test_unfinished_operation_check_that_cannot_stat_is_a_fault(
         raise PermissionError("refused")
 
     monkeypatch.setattr(_cli_engine, "path_exists", refused)
-    with pytest.raises(PermissionError):
+    with pytest.raises(EngineRefusal, match=r"not recorded: cannot tell .* refused"):
         _cli_engine._recording_base(str(tmp_path))
-    with pytest.raises(PermissionError):
+    with pytest.raises(EngineRefusal, match=r"not integrated: cannot tell .* refused"):
         _cli_engine.GitCliEngine(tmp_path).integrate("HEAD", "HEAD")
 
 

@@ -370,6 +370,10 @@ class _FakeEngine:
     def differs(self, accepted: Sequence[Accepted]) -> bool:
         return bool(accepted)
 
+    def has_unrecorded_changes(self, timeout: float) -> bool:
+        del timeout
+        return False
+
     def record(
         self,
         accepted: Sequence[Accepted],
