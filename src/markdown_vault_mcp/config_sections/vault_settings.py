@@ -310,7 +310,8 @@ class VaultSettings:
         ``default_mode`` → ``default_search_mode``) and the weight-map
         tuple → dict conversions (#639).  The git pull interval resolves the
         same way the git-strategy assembly does: ``config.git.pull_interval_s``
-        only when a remote is configured (repo URL or token), else ``0``.
+        only when the vault synchronises (``GitConfig.synchronises``), else
+        ``0``.
 
         Args:
             config: The served project configuration.
@@ -350,14 +351,9 @@ class VaultSettings:
             state_path=config.indexing.state_path,
             indexed_frontmatter_fields=config.indexing.indexed_frontmatter_fields,
             required_frontmatter=config.indexing.required_frontmatter,
-            # Mirrors the git-strategy assembly: only the managed and
-            # token-compat modes run the pull loop; commit-only mode never
-            # pulls, whatever the (defaulted) configured interval says.
-            git_pull_interval_s=(
-                git.pull_interval_s
-                if (git.repo_url is not None or git.token is not None)
-                else 0
-            ),
+            # Only a synchronising vault runs the pull loop, whatever the
+            # (defaulted) configured interval says.
+            git_pull_interval_s=git.pull_interval_s if git.synchronises else 0,
             exclude_patterns=config.indexing.exclude_patterns,
             no_access_patterns=config.no_access,
             attachment_extensions=config.content.attachment_extensions,

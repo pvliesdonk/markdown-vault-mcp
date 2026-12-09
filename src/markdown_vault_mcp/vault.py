@@ -779,12 +779,20 @@ class Vault:
         """Guard writes into git submodules or nested repositories (#1564, #1949).
 
         Only a writable vault with a git strategy commits, so only one gets
-        a guard; the guard itself refuses nothing outside a repository.
+        a guard; the guard itself refuses nothing outside a repository.  A
+        store that builds its own guard (``submodule_guard(source_dir)``, as
+        :class:`~markdown_vault_mcp.git.GitWriteStrategy` does) decides which
+        histories it looks in, so a store that keeps none guards nothing
+        (#2516); any other store gets the default guard.
         """
         if self._read_only or self._git_strategy is None:
             return None
         from markdown_vault_mcp.git.submodules import SubmoduleGuard
 
+        build = getattr(self._git_strategy, "submodule_guard", None)
+        guard = build(self._source_dir) if callable(build) else None
+        if isinstance(guard, SubmoduleGuard):
+            return guard
         return SubmoduleGuard(self._source_dir)
 
     def _build_head_reconciler(self) -> IndexHeadReconciler | None:

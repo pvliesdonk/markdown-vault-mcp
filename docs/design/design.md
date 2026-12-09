@@ -7400,6 +7400,7 @@ For MCP server deployment:
 | `MARKDOWN_VAULT_MCP_EXCLUDE` | Deprecated alias of `INDEX_EXCLUDE`: logs a deprecation once; set to different patterns beside `INDEX_EXCLUDE` it fails at startup | unset |
 | `MARKDOWN_VAULT_MCP_TEMPLATES_FOLDER` | Relative folder path for note templates used by `create_from_template` | `_templates` |
 | `MARKDOWN_VAULT_MCP_PROMPTS_FOLDER` | Path to a directory of user-defined `.md` prompt files; each file becomes an MCP prompt (user prompts override built-ins by name) | disabled |
+| `MARKDOWN_VAULT_MCP_VERSION_CONTROL` | What keeps the vault's history: `git`, or `none` for no history and no git command even inside a repository; `none` is refused with `GIT_REPO_URL` | `git` |
 | `MARKDOWN_VAULT_MCP_GIT_REPO_URL` | HTTPS URL for managed git mode (clone + remote validation) | disabled |
 | `MARKDOWN_VAULT_MCP_GIT_USERNAME` | Username for HTTPS token auth prompts | `x-access-token` |
 | `MARKDOWN_VAULT_MCP_GIT_TOKEN` | Token/password for HTTPS git auth | disabled |
@@ -8185,9 +8186,11 @@ rather than on the concrete class:
 - `VersionedStore` — all of them, which is what `Vault` holds.
 
 Config assembly returns `VersionedStore` through `_build_git_strategy`, the
-single construction point of the store; backend selection is deferred to
-#1309. The engine inside the store has a single construction point of its
-own, the engine builder described below (#2749).
+single construction point of the store. The engine inside the store has a
+single construction point of its own, the engine builder described below
+(#2749), and the operator setting `MARKDOWN_VAULT_MCP_VERSION_CONTROL` names
+the builder (#2516). What remains of backend selection is the libgit2 value
+of that setting (#1309).
 
 Below those caller-facing protocols sits the engine port (#2513), after the
 version-control north star's "Policy above the engines, mechanism below".
@@ -8362,7 +8365,7 @@ Only the engine and its runner run git (#1310, #2503), after the north
 star's "no part of the server runs the git command line outside an
 engine". `git/_cli_engine.py` holds every git argv; `git/_run.py` is the
 runner it is built on, which also finds the repository around a path
-(`_find_git_root`) for whoever asks for an engine. No other module in
+(`_find_git_root`) for the git command line's engine builder. No other module in
 the package launches a process, except `managers/text_replace.py`, which
 runs the regex worker in a Python interpreter;
 `tests/test_git_only_in_the_engine.py` scans every module for it. Modules
@@ -8387,9 +8390,9 @@ moved last each got an operation named for what the policy asks:
   history of its own, which for git includes the strict gitfile read.
   `SubmoduleGuard` takes an optional `history_of` callable that returns the
   engine for the vault directory, or `None` where there is no history; the
-  default looks for the git repository around it, asks the default builder
-  for the engine of what it found, and returns `None` where that engine
-  keeps no history (`history_through`).
+  default asks the default builder where the history around it is rooted and
+  for the engine of that root, and returns `None` where that engine keeps no
+  history (`history_through`).
 - Three operations are on `GitCliEngine` and on no port: `clone` and
   `runtime_version`, which need no repository, and `origin_address`. Only
   `RepoBootstrap` asks them, through the engine builder, and what it
@@ -8401,18 +8404,44 @@ One place builds the engine for a vault (#2749): `git/_engines.py`. An
 `EngineBuilder` returns the engine for a history root and an environment
 (`engine(root, env)`, typed as `Engine`, the four ports together and the
 question `keeps_history()`), and
-answers the three questions asked before a root is known to hold a usable
-history: `clone`, `origin_address` and `runtime_version`.
-`GIT_COMMAND_LINE` is the builder every vault has, and the only name
+answers the four questions asked before a root is known to hold a usable
+history: `history_root`, `clone`, `origin_address` and `runtime_version`.
+`GIT_COMMAND_LINE` is the default builder, and the only name
 outside `git/_cli_engine.py` that reaches `GitCliEngine`; the structural
-test fails any other module that imports or names it. No setting selects a
-builder yet.
+test fails any other module that imports or names it.
 
+One operator setting names the builder (#2516), after the north star's
+"Which engine records that history is chosen per vault":
+`MARKDOWN_VAULT_MCP_VERSION_CONTROL`, with the values `git` (the default,
+`GIT_COMMAND_LINE`) and `none` (`NO_VERSION_CONTROL`). `engine_builder`
+maps a value to its builder from one registry, so a further engine is one
+entry there and one value in `config_sections.git.VERSION_CONTROL_VALUES`,
+which validation reads because configuration cannot import the `git`
+package; a test holds the two lists equal.
+
+- **`none`.** `NoVersionControl` answers every question without a process:
+  no directory is in a history (`history_root` returns `None` without
+  looking), every root gets the no-history engine, there is no `origin`
+  address, and a clone is declined. A vault with `none` therefore behaves as
+  a folder in no repository does, even inside one: nothing is recorded,
+  history and diffs are empty, a revision read is refused, there is no pull
+  loop, push or startup probe, and the submodule guard refuses nothing.
+- **What `none` excludes.** `none` with `GIT_REPO_URL` is a
+  `ConfigurationError` at startup (`GitConfig.__post_init__`): managed mode
+  clones a repository. `none` with `GIT_TOKEN` or the commit identity
+  settings is accepted and those settings are unused, as they are for a
+  folder in no repository.
+- **One mode rule.** `GitConfig.synchronises` says whether the vault is
+  exchanged with another copy (a repository URL or a token, and version
+  control not `none`). Config assembly, the vault settings' pull interval
+  and the webhook's startup warning read it.
 - `RepoBootstrap.engines` holds the vault's builder, one copy beside the
   root it memoises. `GitWriteStrategy._engines` and the push scheduler read
   it there, so replacing it on the strategy replaces it for every
-  collaborator. The strategy's constructor takes no builder: its public
-  shape is #1569's subject.
+  collaborator. `GitWriteSettings.engines` carries the builder to the
+  bootstrap's constructor, so it is in place before the strategy's own
+  constructor clones, reads `origin`, probes the version or inspects the
+  working tree.
 - Inside the strategy every engine comes from one of three seams,
   `_recording`, `_exchange` and `_reading`, each of which asks the builder.
   The commit path asks `_recording` too; before #2749 two call sites on it
@@ -8424,9 +8453,10 @@ builder yet.
 - Module-level helpers that have no strategy to ask default to
   `GIT_COMMAND_LINE`: `_stage_and_commit`, the scheduler's `_push` and
   `_has_unpushed_commits`, `query.resolve_path_at_ref`, and
-  `SubmoduleGuard`'s `history_of`. `Vault` builds the guard without the
-  store's builder, because `VersionedStore` has no member that carries one;
-  with one builder in existence the two cannot differ.
+  `SubmoduleGuard`'s `history_of`. `Vault` asks its store for the guard
+  (`GitWriteStrategy.submodule_guard`, which hands the guard the store's
+  builder) and builds the default guard for a store without that method;
+  `VersionedStore` has no member for it.
 
 A vault whose folder is in no repository has an engine too (#2748), after
 the north star's "It is an engine in its own right: it records nothing, has
@@ -8442,9 +8472,10 @@ reads no file.
 
 - **The builder decides.** `EngineBuilder.engine(root, env)` takes `None`
   for "the folder was found in no history" and returns the no-history engine
-  for it. Finding the root stays where it was, with its memo:
-  `RepoBootstrap.ensure_git_root` looks once, from the first path it is
-  asked about, and never retries a "none". `clone`, `origin_address` and
+  for it. The memo of the root stays where it was:
+  `RepoBootstrap.ensure_git_root` asks the builder once
+  (`history_root`), from the first path it is asked about, and never
+  retries a "none". `clone`, `origin_address` and
   `runtime_version` are unchanged: managed mode asks them only of a
   repository it requires, and startup validation asks them only after the
   engine has said it keeps a history.
@@ -8502,20 +8533,22 @@ reads no file.
 - **The submodule guard.** `history_through` asks the builder for the engine
   of whatever root it found, and returns `None` where that engine says it
   keeps no history, so the guard logs `submodule_guard_inactive
-  reason=no_repository` once and refuses nothing, as before. The guard
+  reason=no_repository` once and refuses nothing, as before; the reason is
+  the builder's `no_history_reason`, which is `version_control_none` for
+  `none`. The guard
   itself still takes "no history" as `None` from `history_of`: without one
   it must neither walk the folder nor ask about a directory.
 - **What still reads the missing root itself.**
   - `_engines.py`, which turns "no root" into the no-history engine.
-  - Root discovery: `_run._find_git_root`, `RepoBootstrap.ensure_git_root`
-    and `history_through`, which hand the builder what they found.
+  - Root discovery: `RepoBootstrap.ensure_git_root` and `history_through`
+    ask the builder (`history_root`) and hand it back what it answered.
   - Managed mode refuses a folder that is neither empty nor a repository,
     because it requires one.
   - `query._credentials` writes no credentials helper for a vault in no
     repository.
   - Outside `git/`, `vault.py`, `managers/git_query.py`, the tool layer and
-    the webhook still ask whether there is a store at all. Those checks go
-    with the setting that names the engine.
+    the webhook still ask whether there is a store at all. Those checks
+    are #2504's.
 
 `GitWriteStrategy` remains the single object implementing all of them, and is
 still wired as both `git_strategy` and `on_write`; `VaultInstances.close()`

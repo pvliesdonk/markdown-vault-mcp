@@ -2344,7 +2344,7 @@ class TestCheckRemoteProtocol:
         from markdown_vault_mcp.exceptions import ConfigurationError
 
         monkeypatch.setattr(
-            "markdown_vault_mcp.git.bootstrap._find_git_root",
+            "markdown_vault_mcp.git._engines._find_git_root",
             lambda _repo_path: tmp_path,
         )
         monkeypatch.setattr(

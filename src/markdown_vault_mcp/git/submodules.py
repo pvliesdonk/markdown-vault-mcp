@@ -36,7 +36,6 @@ from typing import TYPE_CHECKING
 from markdown_vault_mcp.exceptions import SubmodulePathError
 from markdown_vault_mcp.git._engine import EngineError
 from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
-from markdown_vault_mcp.git._run import _find_git_root
 from markdown_vault_mcp.utils.fs import is_directory
 
 if TYPE_CHECKING:
@@ -68,15 +67,21 @@ class SubmoduleGuard:
             directory, or ``None`` where there is none. The default asks
             the engine builder, which answers a vault in no repository with
             the engine that keeps no history (:func:`history_through`).
+        inactive_reason: What the guard logs as the reason when
+            *history_of* finds no history; a builder names its own
+            (``EngineBuilder.no_history_reason``).
     """
 
     def __init__(
         self,
         source_dir: Path,
         history_of: Callable[[Path], NestingPort | None] | None = None,
+        *,
+        inactive_reason: str = GIT_COMMAND_LINE.no_history_reason,
     ) -> None:
         self._source_dir = source_dir.resolve()
         self._history_of = history_of or history_through(GIT_COMMAND_LINE)
+        self._inactive_reason = inactive_reason
         self._lock = threading.Lock()
         self._root_checked = False
         self._engine: NestingPort | None = None
@@ -200,8 +205,9 @@ class SubmoduleGuard:
             engine = self._history_of(self._source_dir)
             if engine is None:
                 logger.info(
-                    "submodule_guard_inactive source_dir=%s reason=no_repository",
+                    "submodule_guard_inactive source_dir=%s reason=%s",
                     self._source_dir,
+                    self._inactive_reason,
                 )
             else:
                 self._engine = engine
@@ -234,14 +240,14 @@ def history_through(engines: EngineBuilder) -> Callable[[Path], NestingPort | No
         engines: What builds the engine of a history root.
 
     Returns:
-        A callable that looks for the history around a directory, asks
-        *engines* for the engine of what it found, and returns that engine,
+        A callable that asks *engines* where the history around a directory
+        is rooted and for the engine of that root, and returns that engine,
         or ``None`` where the engine says it keeps no history: such a vault
         has no nested history to guard.
     """
 
     def history_of(source_dir: Path) -> NestingPort | None:
-        found = _find_git_root(source_dir)
+        found = engines.history_root(source_dir)
         engine = engines.engine(None if found is None else found.resolve())
         return engine if engine.keeps_history() else None
 

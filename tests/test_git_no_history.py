@@ -16,8 +16,7 @@ from markdown_vault_mcp.exceptions import (
     NoHistoryError,
 )
 from markdown_vault_mcp.git import GitWriteStrategy, query
-from markdown_vault_mcp.git import bootstrap as bootstrap_module
-from markdown_vault_mcp.git import submodules as submodules_module
+from markdown_vault_mcp.git import _engines as engines_module
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import (
     Accepted,
@@ -72,7 +71,7 @@ def looked(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     def find(path: Path) -> None:
         paths.append(path)
 
-    monkeypatch.setattr(bootstrap_module, "_find_git_root", find)
+    monkeypatch.setattr(engines_module, "_find_git_root", find)
     return paths
 
 
@@ -541,7 +540,7 @@ class TestTheNestingGuard:
         monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        monkeypatch.setattr(submodules_module, "_find_git_root", lambda _path: None)
+        monkeypatch.setattr(engines_module, "_find_git_root", lambda _path: None)
         (tmp_path / "deep" / ".git").mkdir(parents=True)
         guard = SubmoduleGuard(tmp_path)
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
@@ -559,11 +558,11 @@ class TestTheNestingGuard:
     def test_the_default_returns_what_the_builder_built_for_a_root(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(submodules_module, "_find_git_root", lambda path: path)
+        monkeypatch.setattr(engines_module, "_find_git_root", lambda path: path)
         found = history_through(GIT_COMMAND_LINE)(tmp_path)
         assert isinstance(found, GitCliEngine)
         assert found.root == tmp_path.resolve()
-        monkeypatch.setattr(submodules_module, "_find_git_root", lambda _path: None)
+        monkeypatch.setattr(engines_module, "_find_git_root", lambda _path: None)
         assert history_through(GIT_COMMAND_LINE)(tmp_path) is None
 
 

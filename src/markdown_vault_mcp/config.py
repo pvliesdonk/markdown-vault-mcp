@@ -883,6 +883,20 @@ class ProjectConfig:
             "wizard": {"group": "Embeddings"},
         },
     )
+    version_control: str = field(
+        default="git",
+        metadata={
+            "help": (
+                "What keeps the vault's history. git (the default) records "
+                "each write in the repository the vault folder is in, if it "
+                "is in one. none keeps no history and runs no git command, "
+                "even when the folder is inside a repository; it cannot be "
+                "combined with GIT_REPO_URL."
+            ),
+            "tags": ("git",),
+            "wizard": {"group": "Git sync"},
+        },
+    )
     git_repo_url: str | None = field(
         default=None,
         metadata={
@@ -1235,6 +1249,7 @@ class ProjectConfig:
             commit_email_claim=self.git_commit_email_claim,
             lfs=self.git_lfs,
             pull_interval_s=self.git_pull_interval_s,
+            version_control=self.version_control,
         )
 
     @property
@@ -1634,9 +1649,19 @@ class ProjectConfig:
             embed_context=read_embed_context(env(_ENV_PREFIX, "EMBED_CONTEXT")),
             embed_timeout_s=env_float(_ENV_PREFIX, "EMBED_TIMEOUT_S", 30.0),
             embedding_batch_size=env_int(_ENV_PREFIX, "EMBEDDING_BATCH_SIZE", 4),
+            version_control=(
+                _version_control := (env(_ENV_PREFIX, "VERSION_CONTROL") or "")
+                .strip()
+                .lower()
+                or "git"
+            ),
             git_token=(_git_token := env(_ENV_PREFIX, "GIT_TOKEN") or None),
             git_repo_url=resolve_git_repo_url(
-                env(_ENV_PREFIX, "GIT_REPO_URL"), _git_token, _ENV_PREFIX
+                env(_ENV_PREFIX, "GIT_REPO_URL"),
+                # With version control off a token is unused, which is not
+                # the deprecated token-only mode the resolver warns about.
+                None if _version_control == "none" else _git_token,
+                _ENV_PREFIX,
             ),
             git_username=env(_ENV_PREFIX, "GIT_USERNAME") or "x-access-token",
             git_pull_interval_s=env_int(_ENV_PREFIX, "GIT_PULL_INTERVAL_S", 600),

@@ -121,9 +121,12 @@ def test_settings_match_legacy_and_wire_collaborators() -> None:
         git_lfs=False,
     )
     new = GitWriteStrategy(settings=settings)
-    old = GitWriteStrategy(**asdict(settings))
+    # ``engines`` is on the settings alone: new options have no flat argument.
+    legacy = {k: v for k, v in asdict(settings).items() if k != "engines"}
+    old = GitWriteStrategy(**legacy)
     try:
-        for name in asdict(settings):
+        assert new._engines is old._engines is settings.engines
+        for name in legacy:
             assert getattr(new, f"_{name}") == getattr(old, f"_{name}")
         for name in ("token", "username", "_repo_url"):
             assert getattr(new._bootstrap, name) == getattr(old._bootstrap, name)
