@@ -60,16 +60,17 @@ def _seed_remote_commit(
 def _diverge_behind_a_refusing_rebase_hook(pair: GitRepoPair) -> None:
     """Diverge the clone from its remote, then make every rebase stop early.
 
-    A ``pre-rebase`` hook that exits non-zero aborts the rebase before any
-    commit is replayed, so it stops with **no unmerged paths** — the shape a
-    missing committer identity produced in #1362 — without depending on the
-    machine's own identity configuration.
+    The two sides edit the same file, because only a divergence that
+    conflicts reaches the rebase.  A ``pre-rebase`` hook that exits non-zero
+    aborts the rebase before any commit is replayed, so it stops with **no
+    unmerged paths** — the shape a missing committer identity produced in
+    #1362 — without depending on the machine's own identity configuration.
     """
     _seed_remote_commit(
-        pair, clone_name="clone_hook", file_name="remote_only.md", body="remote\n"
+        pair, clone_name="clone_hook", file_name="README.md", body="remote\n"
     )
-    (pair.local_path / "local_only.md").write_text("local\n")
-    _run_git(pair.local_path, "add", "local_only.md")
+    (pair.local_path / "README.md").write_text("local\n")
+    _run_git(pair.local_path, "add", "README.md")
     _run_git(pair.local_path, "commit", "-m", "local divergent")
     hooks = pair.local_path.parent / "refusing_hooks"
     hooks.mkdir()

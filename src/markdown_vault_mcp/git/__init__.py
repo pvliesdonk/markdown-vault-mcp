@@ -14,6 +14,10 @@ consumer:
 * ``git-recording-plumbing.md`` (``hash-object --path``, a private index,
   ``update-index --index-info``, ``git commit`` against it, hooks) is read
   by the recording operations of ``_cli_engine``;
+* ``git-merge-plumbing.md`` (``merge-tree --write-tree -z`` and its conflict
+  types, ``commit-tree`` with two parents, ``merge --ff-only`` as the step
+  that moves the checkout) is read by the exchange operations of
+  ``_cli_engine`` that integrate a diverged pull;
 * ``git-history-queries.md`` (``log -z`` framing, ``--follow`` and renames,
   ``--since``/``--until``, ``ls-tree -l``, LFS pointers) is read by ``query``
   and ``_cli_engine``.
@@ -74,6 +78,7 @@ from markdown_vault_mcp.git.types import (
     PULL_REASON_CONFLICT_RESOLUTION_FAILED,
     PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
     PULL_REASON_FETCH_FAILED,
+    PULL_REASON_MERGED,
     PULL_REASON_NO_REMOTE,
     PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS,
     PULL_REASON_REBASED,
@@ -91,6 +96,7 @@ __all__ = [
     "PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS",
     "PULL_REASON_CONFLICT_RESOLUTION_FAILED",
     "PULL_REASON_FETCH_FAILED",
+    "PULL_REASON_MERGED",
     "PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS",
     "PULL_REASON_NO_REMOTE",
     "PULL_REASON_REBASED",

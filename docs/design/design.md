@@ -8313,13 +8313,40 @@ counts as no fast-forward; `revisions_beyond` raises a plain `EngineError`
 whose text is the engine's answer when that answer is no number, which the
 policy logs and counts as zero. Three things are deliberately left as they
 were. The counterpart is a git ref name that the policy passes on unread,
-except to the diverged path. The diverged path
+except to the rebase path. A divergence that conflicts
 (`_force_pull_rebase_fallback`, `git/conflict.py`) still runs `git rebase`
-and its conflict handling outside the engine, until integration by merge
-replaces it (#2737). And `head_sha`, `force_pull` and `force_push` still
+and its conflict handling outside the engine, until resolving conflicts by
+policy replaces it (#2742). And `head_sha`, `force_pull` and `force_push` still
 let a failed read of the current revision or a failed count out as
 `subprocess.CalledProcessError`, converted from the engine's error, because
 their callers outside `git/` catch that type.
+
+Integration is on the port as two operations (#2741), after the north
+star's "Integrating divergence". `integrate(revision, other)` joins two
+revisions away from the served files and returns an `Integration`: an
+opaque receipt for the merged state, and a `Conflict` for each path that
+could not be joined. A conflict names the path, what each of the common
+ancestor, this copy and the other copy holds there (a `Stored` object
+identifier and mode, or nothing), and a kind the policy branches on:
+`contents`, `removed` (one side removed the file), or `other` with the
+engine's description. `record_integration` records the receipt as one
+revision whose parents are this copy's revision and the other copy's, in
+that order, and returns its identifier without moving the vault; `resolved`
+is a list of `Standing` entries, each saying what stands at a path (a stored
+object, new bytes, or nothing), and the engine refuses to record while a
+conflict has none. `advance` then moves the vault in one step. The engine
+stays stateless. `GitCliEngine` runs `git merge-tree --write-tree -z` and
+`git commit-tree`; the behaviour both rely on is in
+`docs/design/reference/git-merge-plumbing.md`. The kind is derived from
+`merge-tree`'s stable conflict-type strings and not from the stage entries,
+which are the same for different kinds. `commit-tree` runs no hook, which
+the account holder accepted on #2515; the engine passes the identity in the
+environment and adds `-S` when `commit.gpgsign` is set, since `commit-tree`
+does not read that setting. `merge-tree --write-tree` needs git 2.38: an
+older git prints the command's usage and exits 129, which the engine
+reports as a refusal naming the version. `integrate` refuses, as recording
+does and through the same check, while another process's rebase or merge is
+unfinished or `HEAD` is detached.
 
 `GitWriteStrategy` remains the single object implementing all of them, and is
 still wired as both `git_strategy` and `on_write`; `VaultInstances.close()`
@@ -8387,11 +8414,12 @@ Set `MARKDOWN_VAULT_MCP_GIT_LFS=false` for repos that do not use LFS, or when
 interactive `git_sync(direction='pull')` tool (`force_pull`) are thin entry
 points over one implementation, `GitWriteStrategy._pull_pipeline` (quiesce +
 lock → `git fetch origin` → resolve tracking ref → classify divergence →
-ff-only merge → rebase →
-Syncthing-style sibling conflict resolution → LFS pull). Every step up to and
-including the ff-only merge, and the LFS pull, runs through the exchange port
-(#2736); the rebase and the sibling resolution still run git from the policy
-until #2737. `force_pull` returns
+ff-only merge, or for a divergence: integrate → record a merge revision →
+advance, or with conflicts rebase →
+Syncthing-style sibling conflict resolution → LFS pull). Every step but the
+last two before the LFS pull runs through the exchange port
+(#2736, #2741); the rebase and the sibling resolution still run git from the
+policy until #2742. `force_pull` returns
 the pipeline's structured `PullResult`, with `conflict_files` renamed relative
 to the vault; like `sync_once`, it runs the pipeline from the repository root,
 so a vault below the root resolves a conflict as a root vault does (#2224);
@@ -8410,8 +8438,9 @@ tip reachable from `HEAD` means there is nothing to pull, `HEAD` reachable
 from the remote tip means `merge --ff-only` can succeed. A dry run projects
 from that classification instead of assuming a fast-forward, so a diverged
 clone reports `fast_forward=False, reason="diverged"` rather than the clean
-fast-forward the real pull then refused; the real pull skips the merge it
-already knows cannot succeed and goes straight to the rebase path. The same
+fast-forward the real pull then refused; the real pull skips the
+fast-forward it already knows cannot succeed and integrates the two lines
+(below). The same
 classification corrected a clone that was only *ahead* — unpushed local
 commits, remote unmoved: it reported `to_sha=<remote tip>` for a pull that
 left `HEAD` where it was, which read as HEAD moving backwards and made
@@ -8419,6 +8448,38 @@ left `HEAD` where it was, which read as HEAD moving backwards and made
 without draining deferred writes, so its prediction describes the clone at
 fetch time: a pending write the real pull commits first can diverge after the
 projection was taken.
+
+**A divergence that does not conflict is merged, away from the served files
+(#2741)**: `_integrate_diverged` asks the engine to integrate the two
+revisions. With no conflict it records one revision with both as parents
+(message `merge: <n> revision(s) from the other copy`, the server's commit
+identity), advances the vault to it in one step, fetches LFS content, and
+returns `applied=True, fast_forward=False, reason="merged"` with
+`commits_pulled` set to the number of revisions received. No recorded
+revision is rewritten, so a revision a caller holds stays readable.
+Nothing reaches the served folder before the advance: no rebase state, no
+conflict markers, no replayed commits. The advance itself writes the changed
+files one after another, as a fast-forward pull does, and a write that fails
+part-way is not undone (`docs/design/reference/git-merge-plumbing.md`).
+With conflicts the pull hands over to
+`_force_pull_rebase_fallback` unchanged, until #2742 resolves them by
+policy; `"rebased"` is therefore still a possible outcome, for a divergence
+whose end states conflict and whose commits replay cleanly. Nothing moves,
+and the pull reports `conflict_resolution_failed` with the engine's words as
+`detail`, when the engine refuses or fails: another process's unfinished
+rebase or merge, a detached `HEAD`, a git older than 2.38, or an advance
+that would overwrite a served file with uncommitted changes. The first two
+refusals come before the hand-over, so a pull on a detached `HEAD` no longer
+rebases and a pull no longer aborts an operator's stopped rebase. A refused
+advance leaves the merge revision it had recorded in the object store,
+unreferenced. The line quoting a failure is `git_integration_failed`, at
+WARNING for a caused pull and DEBUG for a timer tick, as for a stopped
+rebase. This change is breaking for an operator (decided on #2515): history
+after such a pull has a merge revision, a remote that requires linear
+history rejects the push, and `pre-rebase` and the commit hooks of a rebase
+no longer run for it. The fast-forward branch is as it was, including its
+fall-through to the rebase path when the working tree refuses the
+fast-forward.
 
 **`enable_pull` gates every pull, not just the loop (#1128)**: the flag is
 `False` in unmanaged / commit-only mode, where the strategy exists only to

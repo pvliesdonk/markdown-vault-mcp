@@ -126,6 +126,12 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   against a private index (hooks, unborn `HEAD`, `MERGE_HEAD`), the live
   index afterwards, exclude rules that plumbing does not ask (#2727). Read
   before the recording operations in `git/_cli_engine.py`.
+- [Git plumbing for a merge computed away from the working tree](git-merge-plumbing.md) —
+  `merge-tree --write-tree -z` (output, exit status, the conflict types it
+  reports), merge attributes and Git LFS under it, `commit-tree` with two
+  parents (identity, signing, hooks), `merge --ff-only` as the step that
+  moves the checkout, unfinished operations, git 2.38 as the minimum
+  (#2737). Read before integrating a diverged pull in `git/_cli_engine.py`.
 - [Git staging, commits and rebase state](git-staging-and-commits.md) —
   pathspec magic, `add`/`check-ignore`, `commit --only` and identity, ancestry
   and fast-forward, rebase state on disk and conflict markers. Read before

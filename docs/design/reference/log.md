@@ -2,6 +2,29 @@
 
 ## 2026-12-07
 
+- New: [Git plumbing for a merge computed away from the working tree](git-merge-plumbing.md),
+  for #2737. Read the manual pages installed with git 2.56.0 for
+  `merge-tree`, `commit-tree`, `merge`, `githooks` and `gitattributes`, and
+  the 2.38.0 release notes and `merge-tree` page; observed each claim on
+  git 2.56.0 with git-lfs 3.8.1 in scratch repositories. The refute pass
+  dropped a table column that restated messages as tree contents, moved the
+  stage numbering from sourced to observed, and replaced a two-step
+  inference about a rebase stopped at `edit` with a direct run, and re-ran
+  two claims no run had shown: `Auto-merging` on a cleanly merged file, and
+  a checkout that fails part-way, which leaves files half-updated. Four
+  claims stay `[unverified]`: an unfetched LFS object at the advance, what a
+  reader sees while the checkout is written, what git older than 2.38
+  prints, and whether the `-z` layout changed since 2.38. No claim has a
+  pin, because no code depends on the page yet. Next review: 2027-06-07.
+- Updated the same page with #2741, which is the first code to depend on
+  it: pins for the claims `integrate`, `record_integration` and the merged
+  pull rely on; what git 2.37 does with `merge-tree --write-tree`, read from
+  its source (`argc != 4` prints the usage and exits 129) and still not run;
+  the `-z` output of a clean merge; a `CONFLICT` record that names a path
+  with no file line; separate author and committer through the environment;
+  and what the engine does differently from git. The added claims were
+  checked again against the source lines and the probe runs by the agent
+  that wrote them, which is the second `verified` entry.
 - New: [Git plumbing for recording handed bytes](git-recording-plumbing.md),
   for #2727. Read the manual pages installed with git 2.56.0 for
   `hash-object`, `update-index`, `read-tree`, `commit`, `check-ignore`,

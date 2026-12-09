@@ -246,7 +246,7 @@ def test_two_clone_divergence(
         assert advanced
         _run_git(local, "merge-base", "--is-ancestor", remote, "HEAD")
         if mode == "clean":
-            assert "git_rebase_succeeded" in caplog.text
+            assert "git_pull_merged" in caplog.text
             assert (local / "local.md").read_text() == "local\n"
             assert (local / "remote.md").read_text() == "remote\n"
         elif mode == "union":
