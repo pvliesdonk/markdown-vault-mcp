@@ -104,7 +104,7 @@ The plain package runs the server with keyword search, the write tools and git i
 | `file-watcher` | watchdog, so edits made outside the server reach the index without a reindex |
 | `summarize` | the OpenAI SDK the `summarize` tool calls a language model with |
 | `postgres` | the PostgreSQL driver (`psycopg`), its connection pool and pgvector's adapter, for [keeping the embeddings in PostgreSQL](../use/postgresql.md) |
-| `all` | every extra above |
+| `all` | the extras above |
 | `debug` | debugpy, for attaching a debugger |
 
 To install them all:
@@ -113,7 +113,13 @@ To install them all:
 uv tool install "markdown-vault-mcp[all]"
 ```
 
-The Docker image, the `.mcpb` bundle and the Claude Code plugin install `[all]`. The `mcp` extra stays for older install commands; the plain package already includes the server. [Embeddings](../use/embeddings.md) explains choosing a provider.
+The Docker image, the `.mcpb` bundle, the Claude Code plugin and the `.deb`/`.rpm` packages install `[all]`. The `mcp` extra stays for older install commands; the plain package already includes the server. [Embeddings](../use/embeddings.md) explains choosing a provider.
+
+### Python 3.15 and FastEmbed
+
+On Python 3.15 and later, `[all]` omits FastEmbed until `onnxruntime` ships a Python 3.15 build and a release of this project removes the restriction. On a Python 3.15 machine, the `.deb`, `.rpm`, `.mcpb` bundle and Claude Code plugin run without FastEmbed. Use an `embeddings-api` provider (Ollama, OpenAI or Voyage), or the Docker image, which pins Python 3.14. For the `uv tool install` route, use `uv tool install --python 3.14 "markdown-vault-mcp[all]"` to include FastEmbed.
+
+On a Python 3.15 machine, sync the development environment on Python 3.14: `uv sync --python 3.14 --all-extras --all-groups`.
 
 ### Goose Desktop: local vault
 

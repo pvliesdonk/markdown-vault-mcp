@@ -12,6 +12,7 @@ import yaml
 from scripts.check_postgres_images import _PGVECTOR, _VCHORD
 
 from markdown_vault_mcp.stores._postgres import MIN_PGVECTOR
+from tests.fixtures.extras import extras
 from tests.fixtures.postgres import OLD_PGVECTOR_ENV
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -106,9 +107,7 @@ def _release(text: str) -> tuple[int, ...]:
 
 
 def _floors(extra_name: str) -> dict[str, tuple[int, ...]]:
-    extra = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"][
-        "optional-dependencies"
-    ][extra_name]
+    extra = extras()[extra_name]
     floors: dict[str, tuple[int, ...]] = {}
     for requirement in extra:
         match = re.fullmatch(r"([a-z-]+)(\[[a-z]+\])?>=([\d.]+)", requirement)

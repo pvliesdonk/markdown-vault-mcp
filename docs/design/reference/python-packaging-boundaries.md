@@ -2,7 +2,7 @@
 type: Reference
 title: Python packaging boundaries — extras, default extras, entry points, typing markers
 description: What extras, the draft default-extras proposal, console-script entry points, PEP 561 markers and installed-file records allow when one project is split into library, server and client installs.
-subject_version: "Core metadata 2.6 (May 2026); PEP 771 Draft; PEP 561 Final; hatchling as pinned in pyproject.toml; uv 0.12.24; fastmcp 4.1.6"
+subject_version: "Core metadata 2.6 (May 2026); PEP 771 Draft; PEP 561 Final; hatchling as pinned in pyproject.toml; uv 0.12.24 and 0.13.10; fastmcp 4.1.6"
 valid_for: "Core metadata 2.x; re-check if PEP 771 changes status or Metadata-Version 2.7 is approved"
 generated:
   by: process:researching-references
@@ -13,6 +13,10 @@ verified:
 stale_after: 2027-05-03T16:55:31+00:00
 status: stable
 sources:
+  - id: pypi-onnxruntime
+    title: PyPI JSON metadata for onnxruntime 1.32.0
+    resource: https://pypi.org/pypi/onnxruntime/1.32.0/json
+    accessed: 2026-11-30
   - id: core-metadata
     title: Core metadata specifications
     resource: https://packaging.python.org/en/latest/specifications/core-metadata/
@@ -91,6 +95,13 @@ on it, along with `pyproject.toml`'s `[project.optional-dependencies]` and
   several extras installs the union of their dependencies.
   [source: core-metadata] § Provides-Extra; [source: dep-specifiers] § Extras;
   [source: pyproject-spec] § optional-dependencies
+- onnxruntime 1.32.0 has no CPython 3.15 wheel or source distribution.
+  [source: pypi-onnxruntime] An environment marker on an extra requirement
+  excludes it when the marker is false. [source: dep-specifiers] § Environment Markers
+  With uv 0.13.10, compiling this checkout's `[all]` for Python 3.15 omits
+  FastEmbed and onnxruntime; compiling for 3.14 includes both.
+  [observed: `uv pip compile - --python-version 3.15` and `--python-version 3.14` with `.[all]` on stdin, 2026-11-30]
+  [pins: tests/test_install_extras.py::test_all_fastembed_marker]
 - No standard mechanism makes a requirement apply only when an extra is *not*
   requested. `extra != "name"` "SHOULD NOT be used anymore and MAY be rejected
   or evaluated to false". [source: dep-specifiers] § Environment Markers

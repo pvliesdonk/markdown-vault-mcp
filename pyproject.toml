@@ -107,7 +107,9 @@ summarize = ["openai>=1.45"]
 # PostgreSQL/pgvector embedding store (#1504): psycopg 3 and its pool, and
 # pgvector's adapter. numpy is unbounded here for the same reason as above.
 postgres = ["psycopg[binary]>=3.3.1", "psycopg-pool>=3.3", "pgvector>=0.5", "numpy"]
-all = ["fastmcp>=4,<5", "httpx>=0.25", "fastembed>=0.3", "numpy", "watchdog>=4.0.2", "openai>=1.45", "psycopg[binary]>=3.3.1", "psycopg-pool>=3.3", "pgvector>=0.5"]
+# The all marker avoids onnxruntime without a cp315 wheel (#2661); remove it when one ships.
+# python-next.yml skips onnxruntime for unconditional embeddings; remove that flag then too.
+all = ["fastmcp>=4,<5", "httpx>=0.25", "fastembed>=0.3; python_version < '3.15'", "numpy", "watchdog>=4.0.2", "openai>=1.45", "psycopg[binary]>=3.3.1", "psycopg-pool>=3.3", "pgvector>=0.5"]
 # Remote-debugger support for _debug.maybe_start_debugpy (DEBUG_PORT).
 debug = ["debugpy>=1.8"]
 # Property tests only; CI installs all extras, runtime and all stay unchanged.
@@ -138,6 +140,7 @@ dev = [
     # PROJECT-DEV-DEPS-START — this project's test and tooling dependencies
     # (respx, hypothesis, ...); kept across copier update.  Never published,
     # unlike an extra in PROJECT-EXTRAS.
+    "packaging",
     # The request-logging trace tests need a real tracer provider (#2341).
     "opentelemetry-sdk",
     # PROJECT-DEV-DEPS-END

@@ -5,12 +5,11 @@ from __future__ import annotations
 import math
 import os
 import subprocess
-import tomllib
 import uuid
-from pathlib import Path
 
 import pytest
 
+from tests.fixtures.extras import extras
 from tests.fixtures.postgres import (
     DEFAULT_IMAGE,
     DSN_ENV,
@@ -28,16 +27,7 @@ from tests.fixtures.postgres import (
     start_container,
 )
 
-_PYPROJECT = Path(__file__).resolve().parents[1] / "pyproject.toml"
 _POSTGRES_PACKAGES = ("psycopg[binary]", "psycopg-pool", "pgvector", "numpy")
-
-
-def _extras() -> dict[str, list[str]]:
-    with _PYPROJECT.open("rb") as fh:
-        extras: dict[str, list[str]] = tomllib.load(fh)["project"][
-            "optional-dependencies"
-        ]
-    return extras
 
 
 def _names(requirements: list[str]) -> set[str]:
@@ -45,11 +35,11 @@ def _names(requirements: list[str]) -> set[str]:
 
 
 def test_postgres_extra_declares_the_client_libraries() -> None:
-    assert _names(_extras()["postgres"]) == set(_POSTGRES_PACKAGES)
+    assert _names(extras()["postgres"]) == set(_POSTGRES_PACKAGES)
 
 
 def test_all_extra_includes_the_postgres_client_libraries() -> None:
-    assert set(_POSTGRES_PACKAGES) <= _names(_extras()["all"])
+    assert set(_POSTGRES_PACKAGES) <= _names(extras()["all"])
 
 
 def _never(*_args: object) -> bool:
