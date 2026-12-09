@@ -22,30 +22,8 @@ if TYPE_CHECKING:
 from markdown_vault_mcp.git import (
     GitWriteStrategy,
     _find_git_root,
-    conflict,
     git_write_strategy,
 )
-
-
-def _write_conflict_files(
-    git_root: Path,
-    saved: list[tuple[str, str]],
-    env: dict[str, str] | None = None,
-    token: str | None = None,
-) -> list[str] | None:
-    """Call ``conflict.write_conflict_files`` with the strategy's default identity.
-
-    Replaces the removed ``GitWriteStrategy._write_conflict_files`` delegation
-    shim (#893) so the assertions in the tests below stay unchanged.
-    """
-    return conflict.write_conflict_files(
-        git_root,
-        saved,
-        env,
-        commit_name=GitWriteStrategy.DEFAULT_COMMIT_NAME,
-        commit_email=GitWriteStrategy.DEFAULT_COMMIT_EMAIL,
-        token=token,
-    )
 
 
 @pytest.fixture
@@ -1757,434 +1735,9 @@ class TestGitSyncOnce:
         assert (work / "README.md").read_text() == "# Local diverge\n"
         assert not list(work.glob("*.conflict-mcp-*"))
 
-    def test_resolve_rebase_conflicts_max_iterations_returns_saved(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """Cap exhaustion saves one path and logs its distinct DEBUG event."""
-        from types import SimpleNamespace
-
-        continuations = 0
-
-        def fake_run(
-            cmd: list[str], **_kwargs: object
-        ) -> SimpleNamespace | subprocess.CompletedProcess[bytes]:
-            nonlocal continuations
-            # diff --name-only -z --diff-filter=U: always return a conflicting
-            # file, NUL-terminated as the -z stream frames it.
-            if "--diff-filter=U" in cmd:
-                return subprocess.CompletedProcess(
-                    cmd, 0, stdout=b"README.md\0", stderr=b""
-                )
-            # git show REBASE_HEAD:README.md: return fake MCP content.
-            if "show" in cmd:
-                return SimpleNamespace(
-                    returncode=0, stdout="# MCP content\n", stderr=""
-                )
-            # git checkout --ours: succeed silently.
-            if "checkout" in cmd:
-                return SimpleNamespace(returncode=0, stdout="", stderr="")
-            # git add: succeed silently.
-            if cmd[3] == "add" and "--diff-filter=U" not in cmd:
-                return SimpleNamespace(returncode=0, stdout="", stderr="")
-            # rebase --continue: always fail (simulates never-ending conflicts).
-            if "rebase" in cmd and "--continue" in cmd:
-                continuations += 1
-                return SimpleNamespace(returncode=1, stdout="", stderr="conflict")
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
-
-        monkeypatch.setattr("markdown_vault_mcp.git.subprocess.run", fake_run)
-
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
-            result = conflict.resolve_rebase_conflicts(tmp_path, env=None)
-
-        # The same file conflicted in all 50 iterations; deduplication keeps only
-        # the last version, so the result is a single unique entry.
-        assert len(result) == 1
-        assert result[0] == ("README.md", "# MCP content\n")
-        assert continuations == 50
-        messages = [record.getMessage() for record in caplog.records]
-        assert (
-            "git_pull_conflict_resolution_exhausted max_iterations=50 saved_paths=1"
-            in messages
-        )
-        assert not any("git_pull_rebase_no_unmerged_paths" in m for m in messages)
-
-    def test_write_conflict_files_commit_failure_returns_none(
-        self,
-        git_repo: Path,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """_write_conflict_files returns None and logs when git commit fails."""
-
-        # Create a real file for the original path.
-        (git_repo / "note.md").write_text("# Original\n")
-
-        saved = [("note.md", "# MCP version\n")]
-
-        import subprocess as sp
-
-        real_run = sp.run
-
-        def patched_run(cmd: list[str], **kwargs: object) -> object:
-            # Make git commit return failure.
-            if isinstance(cmd, list) and "commit" in cmd:
-                from types import SimpleNamespace
-
-                return SimpleNamespace(
-                    returncode=1, stdout="nothing\n  to commit\n", stderr=""
-                )
-            return real_run(cmd, **kwargs)
-
-        import unittest.mock as mock
-
-        with (
-            mock.patch(
-                "markdown_vault_mcp.git.subprocess.run", side_effect=patched_run
-            ),
-            caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"),
-        ):
-            written = _write_conflict_files(git_repo, saved)
-
-        # Commit failed: helper signals failure to its caller via None.
-        assert written is None
-        # The line was logged, at DEBUG since #1287 (it repeats per pull cycle).
-        line = next(
-            r for r in caplog.records if r.msg.startswith("git_conflict_commit_failed")
-        )
-        assert line.getMessage().endswith("stderr=nothing to commit")
-
-    def test_write_conflict_files_commit_failure_redacts_token(
-        self,
-        git_repo: Path,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """Commit-failure stderr passes through _redact before being logged."""
-
-        (git_repo / "note.md").write_text("# Original\n")
-        saved = [("note.md", "# MCP version\n")]
-
-        import subprocess as sp
-
-        real_run = sp.run
-
-        def patched_run(cmd: list[str], **kwargs: object) -> object:
-            if isinstance(cmd, list) and "commit" in cmd:
-                from types import SimpleNamespace
-
-                return SimpleNamespace(
-                    returncode=1,
-                    stdout="",
-                    stderr="fatal: auth failed for secret-pat-xyz@host",
-                )
-            return real_run(cmd, **kwargs)
-
-        import unittest.mock as mock
-
-        with (
-            mock.patch(
-                "markdown_vault_mcp.git.subprocess.run", side_effect=patched_run
-            ),
-            caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"),
-        ):
-            _write_conflict_files(git_repo, saved, token="secret-pat-xyz")
-
-        joined = " ".join(r.getMessage() for r in caplog.records)
-        assert "secret-pat-xyz" not in joined
-        assert "***" in joined
-
-    def test_write_conflict_files_invalid_frontmatter_logs_warning(
-        self,
-        git_repo: Path,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """_write_conflict_files logs WARNING for unparseable frontmatter but still writes files."""
-
-        # Write an original file with invalid YAML frontmatter.
-        (git_repo / "broken.md").write_text("---\n{invalid: yaml: [\n---\n# Body\n")
-
-        # The saved MCP content also has invalid frontmatter.
-        saved = [("broken.md", "---\n{invalid: yaml: [\n---\n# MCP Body\n")]
-
-        import unittest.mock as mock
-
-        with (
-            mock.patch(
-                "markdown_vault_mcp.git.conflict.frontmatter.loads",
-                side_effect=Exception("yaml parse error"),
-            ),
-            caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"),
-        ):
-            written = _write_conflict_files(git_repo, saved)
-
-        # Conflict file was still written despite parse errors.
-        assert len(written) == 1
-        conflict_path = git_repo / written[0]
-        assert conflict_path.exists()
-        assert "x-markdown-vault-mcp-conflict-with" in conflict_path.read_text()
-
-        # Both frontmatter-parse warnings were logged.
-        warnings = [r for r in caplog.records if "frontmatter" in r.message]
-        assert len(warnings) >= 1
-
-    def test_write_conflict_files_reads_original_once(
-        self,
-        git_repo: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """The original file is read exactly once when updating its frontmatter,
-        even if the parse fails — no double read_text (#662)."""
-        from pathlib import Path
-
-        (git_repo / "note.md").write_text("# original body\n")
-        saved = [("note.md", "# mcp body\n")]
-
-        reads = {"n": 0}
-        real_read_text = Path.read_text
-
-        def counting_read_text(self_path: Path, *a: object, **k: object) -> str:
-            if self_path.name == "note.md":
-                reads["n"] += 1
-            return real_read_text(self_path, *a, **k)  # type: ignore[arg-type]
-
-        def _raise(*_a: object, **_k: object) -> object:
-            raise ValueError("parse error")
-
-        monkeypatch.setattr(Path, "read_text", counting_read_text)
-        # Force the original-file frontmatter parse to fail so the fallback runs;
-        # the old code re-read the file in that branch.
-        monkeypatch.setattr("markdown_vault_mcp.git.conflict.frontmatter.loads", _raise)
-
-        written = _write_conflict_files(git_repo, saved)
-
-        assert len(written) == 1
-        assert reads["n"] == 1, f"original file read {reads['n']} times, expected 1"
-
-    def test_write_conflict_files_skips_original_whose_stat_is_refused(
-        self,
-        git_repo: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """A refused stat is not "absent": the original goes to the read, whose
-        handler skips it with a WARNING; the sibling is still written (#1625)."""
-        from pathlib import Path
-
-        from markdown_vault_mcp.git import conflict as conflict_mod
-
-        (git_repo / "note.md").write_text("# original body\n")
-        saved = [("note.md", "# mcp body\n")]
-        real_path_exists = conflict_mod.path_exists
-        real_read_text = Path.read_text
-
-        def refused_stat(path: Path) -> bool:
-            if path.name == "note.md":
-                raise PermissionError("refused")
-            return real_path_exists(path)
-
-        def refused_read(self_path: Path, *a: object, **k: object) -> str:
-            if self_path.name == "note.md":
-                raise PermissionError("refused")
-            return real_read_text(self_path, *a, **k)  # type: ignore[arg-type]
-
-        monkeypatch.setattr(conflict_mod, "path_exists", refused_stat)
-        monkeypatch.setattr(Path, "read_text", refused_read)
-
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
-            written = _write_conflict_files(git_repo, saved)
-
-        assert written is not None
-        assert len(written) == 1
-        assert any(
-            "note.md" in r.message and "skip" in r.message.lower()
-            for r in caplog.records
-        )
-
-    def test_write_conflict_files_skips_original_on_read_error(
-        self,
-        git_repo: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """If the original file becomes unreadable (TOCTOU delete / permission)
-        after the existence check, the update is skipped with a WARNING rather
-        than crashing, and the conflict sibling is still written (#662)."""
-        from pathlib import Path
-
-        (git_repo / "note.md").write_text("# original body\n")
-        saved = [("note.md", "# mcp body\n")]
-
-        # A narrow read_text substitution (gated on the original's name, falling
-        # through otherwise) to exercise the observable skip-on-read-error
-        # behaviour — not an attempt to reproduce the TOCTOU race itself.
-        real_read_text = Path.read_text
-
-        def failing_read_text(self_path: Path, *a: object, **k: object) -> str:
-            if self_path.name == "note.md":
-                raise OSError("simulated read failure")
-            return real_read_text(self_path, *a, **k)  # type: ignore[arg-type]
-
-        monkeypatch.setattr(Path, "read_text", failing_read_text)
-
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
-            written = _write_conflict_files(git_repo, saved)
-
-        # No crash; the conflict sibling was still written.
-        assert len(written) == 1
-        assert (git_repo / written[0]).exists()
-        # The original-file update was skipped with a warning naming the file.
-        assert any(
-            "note.md" in r.message and "skip" in r.message.lower()
-            for r in caplog.records
-        ), [r.message for r in caplog.records]
-
-    def test_write_conflict_files_skips_non_utf8_original(
-        self,
-        git_repo: Path,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """A non-UTF-8 original is skipped, not crashed on (#662).
-
-        The original is read as UTF-8; non-UTF-8 bytes raise ``UnicodeDecodeError``
-        (a ``ValueError``, NOT an ``OSError``), so the guard must catch it too —
-        otherwise it bypasses the handler and crashes the whole pull. Uses a real
-        non-UTF-8 file (no mocking), exercising the actual decode path.
-        """
-        (git_repo / "note.md").write_bytes(b"\xff\xfe not valid utf-8 \x80\n")
-        saved = [("note.md", "# mcp body\n")]
-
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
-            written = _write_conflict_files(git_repo, saved)
-
-        # No crash; the conflict sibling was still written.
-        assert len(written) == 1
-        assert (git_repo / written[0]).exists()
-        assert any(
-            "note.md" in r.message and "skip" in r.message.lower()
-            for r in caplog.records
-        ), [r.message for r in caplog.records]
-
-    @staticmethod
-    def _head_commit_files(git_repo: Path) -> list[str]:
-        import subprocess
-
-        result = subprocess.run(
-            ["git", "-C", str(git_repo), "show", "--name-only", "--format=", "HEAD"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return [line for line in result.stdout.strip().splitlines() if line]
-
-    def test_write_conflict_files_does_not_stage_skipped_original(
-        self, git_repo: Path
-    ) -> None:
-        """A skipped original (non-UTF-8) must NOT be staged into the conflict
-        commit — only its sibling is (#675). Staging it would commit a spurious
-        change (or a deletion, for a TOCTOU-removed original)."""
-        (git_repo / "note.md").write_bytes(b"\xff\xfe not valid utf-8 \x80\n")
-        saved = [("note.md", "# mcp body\n")]
-
-        written = _write_conflict_files(git_repo, saved)
-
-        assert len(written) == 1
-        files = self._head_commit_files(git_repo)
-        assert written[0] in files, files  # sibling committed
-        assert "note.md" not in files, files  # skipped original NOT staged
-
-    def test_write_conflict_files_stages_updated_original(self, git_repo: Path) -> None:
-        """A successfully-updated original (conflict frontmatter written) IS
-        staged into the conflict commit alongside its sibling (#675 regression
-        guard — the fix must not stop staging originals it actually rewrote)."""
-        (git_repo / "note.md").write_text("# original\n", encoding="utf-8")
-        saved = [("note.md", "# mcp body\n")]
-
-        written = _write_conflict_files(git_repo, saved)
-
-        assert len(written) == 1
-        files = self._head_commit_files(git_repo)
-        assert "note.md" in files, files  # updated original staged
-        assert written[0] in files, files  # sibling staged
-        # The original actually received the conflict frontmatter.
-        assert "x-markdown-vault-mcp-conflict-with" in (git_repo / "note.md").read_text(
-            encoding="utf-8"
-        )
-
-    def test_write_conflict_files_mixed_batch_stages_only_updated(
-        self, git_repo: Path
-    ) -> None:
-        """With a batch of one updatable + one skipped original, only the updated
-        one is staged — the conflict commit must partition per-element, not stage
-        all-or-nothing (#675). This pins the selective-staging contract that the
-        single-original tests cannot (a 'stage every saved original' regression
-        would still pass those)."""
-        (git_repo / "good.md").write_text("# good original\n", encoding="utf-8")
-        (git_repo / "bad.md").write_bytes(b"\xff\xfe not valid utf-8 \x80\n")
-        saved = [("good.md", "# good mcp\n"), ("bad.md", "# bad mcp\n")]
-
-        written = _write_conflict_files(git_repo, saved)
-
-        assert len(written) == 2
-        files = self._head_commit_files(git_repo)
-        assert "good.md" in files, files  # updatable original staged
-        assert "bad.md" not in files, files  # skipped (non-UTF-8) original NOT staged
-        for sibling in written:  # both siblings always staged
-            assert sibling in files, files
-
-    def test_write_conflict_files_does_not_stage_removed_original(
-        self, git_repo: Path
-    ) -> None:
-        """A tracked original removed before write_conflict_files reads it (TOCTOU)
-        must NOT be staged — otherwise the conflict commit records a *deletion* of
-        the upstream file (the motivating data-loss shape in #675), distinct from
-        the non-UTF-8 spurious-change case."""
-        note = git_repo / "note.md"
-        note.write_text("# tracked original\n", encoding="utf-8")
-        subprocess.run(["git", "-C", str(git_repo), "add", "note.md"], check=True)
-        subprocess.run(
-            ["git", "-C", str(git_repo), "commit", "-m", "add note"],
-            check=True,
-            capture_output=True,
-        )
-        note.unlink()  # removed after it was committed/tracked
-        saved = [("note.md", "# mcp body\n")]
-
-        written = _write_conflict_files(git_repo, saved)
-
-        assert len(written) == 1
-        files = self._head_commit_files(git_repo)
-        assert written[0] in files, files  # sibling committed
-        # The removed original is NOT staged — no spurious deletion in the commit.
-        assert "note.md" not in files, files
-
 
 class TestRebaseInProgress:
-    """Tests for the _rebase_in_progress helper (refs #466)."""
-
-    def test_returns_false_on_clean_repo(self, git_repo: Path) -> None:
-        assert conflict.rebase_in_progress(git_repo, env=None, token=None) is False
-
-    def test_detects_rebase_merge_directory(self, git_repo: Path) -> None:
-        (git_repo / ".git" / "rebase-merge").mkdir()
-        assert conflict.rebase_in_progress(git_repo, env=None, token=None) is True
-
-    def test_detects_rebase_apply_directory(self, git_repo: Path) -> None:
-        (git_repo / ".git" / "rebase-apply").mkdir()
-        assert conflict.rebase_in_progress(git_repo, env=None, token=None) is True
-
-    def test_ignores_stale_rebase_head_ref(self, git_repo: Path) -> None:
-        """Stale REBASE_HEAD ref must not trip the in-progress check (refs #466)."""
-        head_sha = subprocess.run(
-            ["git", "-C", str(git_repo), "rev-parse", "HEAD"],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-        (git_repo / ".git" / "REBASE_HEAD").write_text(head_sha + "\n")
-
-        assert conflict.rebase_in_progress(git_repo, env=None, token=None) is False
+    """A rebase another process left unfinished in the served clone."""
 
     def test_real_interrupted_rebase_refuses_until_aborted(
         self,
@@ -2207,7 +1760,7 @@ class TestRebaseInProgress:
         assert halted.returncode != 0
         strategy = GitWriteStrategy(enable_push=False, git_lfs=False)
         try:
-            assert conflict.rebase_in_progress(local, env=None, token=None)
+            assert (local / ".git" / "rebase-merge").is_dir()
             halted_head = _git_head(local)
             unmerged = _run_git(local, "ls-files", "-u")
             assert unmerged
@@ -2215,11 +1768,11 @@ class TestRebaseInProgress:
                 assert strategy.sync_once(local) is False
             assert "git_worktree_dirty" in caplog.text
             assert "recovery=manual" in caplog.text
-            assert conflict.rebase_in_progress(local, env=None, token=None)
+            assert (local / ".git" / "rebase-merge").is_dir()
             assert _git_head(local) == halted_head
             assert _run_git(local, "ls-files", "-u") == unmerged
-            assert conflict.abort_in_progress_rebase(local, env=None, token=None)
-            assert not conflict.rebase_in_progress(local, env=None, token=None)
+            _run_git(local, "rebase", "--abort")
+            assert not (local / ".git" / "rebase-merge").exists()
             assert _git_head(local) == local_head
             assert (local / "README.md").read_text() == "local\n"
         finally:
@@ -6683,10 +6236,9 @@ class TestQuotedPathsInLogReaders:
 class TestConflictPathsAreUsable:
     """The conflicted-file reader is the same class of bug (#1282).
 
-    ``git diff --name-only --diff-filter=U`` quotes a non-ASCII name too, and
-    every command the resolver runs afterwards is handed that rendering: the
-    ``git show REBASE_HEAD:<path>`` read silently skips the file, and the
-    ``git checkout --ours`` that follows runs with ``check=True``.
+    Without ``-z`` git quotes a non-ASCII name in what it lists, and a
+    resolver handed that rendering reads and writes a path that names no
+    file.
     """
 
     def test_a_non_ascii_conflict_is_resolved_and_saved(
@@ -6736,9 +6288,7 @@ class TestConflictPathsAreUsable:
         saved = list(work.glob("journée.conflict-mcp-*.md"))
         assert len(saved) == 1
         assert "# local diverge" in saved[0].read_text()
-        assert not any(
-            "git_conflict_mcp_version_unreadable" in r.message for r in caplog.records
-        )
+        assert not any("git_integration_failed" in r.message for r in caplog.records)
 
 
 class TestZBlockFraming:

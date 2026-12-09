@@ -442,8 +442,9 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse
     losing the delivery.  The reconcile that follows defers on an unbuilt
     index; the boot reindex or a later reconcile covers the pulled tree.
 
-    Every settled pull reconciles, including one reported as not applied: a
-    rebase can advance HEAD and still fail to commit its conflict siblings.
+    Every settled pull reconciles, including one reported as not applied: the
+    index follows HEAD, not this pull's outcome (#1532), and an earlier
+    reindex may have been lost or a commit may have arrived with no pull.
 
     Args:
         vault: Live :class:`~markdown_vault_mcp.vault.Vault`.

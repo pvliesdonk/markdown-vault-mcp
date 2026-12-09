@@ -118,8 +118,7 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
 - [Git push, credentials and remotes](git-push-and-remotes.md) — push refusals
   and their wording, `--porcelain`, askpass and `GIT_TERMINAL_PROMPT`, URL
   forms, `safe.directory`, `symbolic-ref` and `origin/HEAD`. Read before
-  `git/health.py`, `git/push_scheduler.py`, `git/_run.py`, `git/bootstrap.py`,
-  or the repository-discovery part of `git/conflict.py`.
+  `git/health.py`, `git/push_scheduler.py`, `git/_run.py` or `git/bootstrap.py`.
 - [Git plumbing for recording handed bytes](git-recording-plumbing.md) —
   `hash-object --path` and clean filters (Git LFS included), a private index
   and what seeding it saves, `update-index --index-info`, `git commit`
@@ -135,7 +134,8 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
 - [Git staging, commits and rebase state](git-staging-and-commits.md) —
   pathspec magic, `add`/`check-ignore`, `commit --only` and identity, ancestry
   and fast-forward, rebase state on disk and conflict markers. Read before
-  `git/strategy.py`, `git/conflict.py`, or the pathspec part of `git/_run.py`.
+  `git/strategy.py`, the unfinished-operation check in `git/_cli_engine.py`, or
+  the pathspec part of `git/_run.py`.
 - [Open Knowledge Format v0.3](okf-v0.3.md) — the current spec (moved to
   `open-knowledge-format/open-knowledge-format`): date-only timestamps at
   00:00 UTC, trust from current verification events only, any actor scheme,

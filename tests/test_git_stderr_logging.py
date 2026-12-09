@@ -7,8 +7,9 @@ from unittest.mock import patch
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteStrategy, _cli_engine, conflict
-from tests.fixtures.git import GitRepoPair, _run_git
+from markdown_vault_mcp.git import GitWriteStrategy, _cli_engine
+from markdown_vault_mcp.git._engine import EngineCommandError
+from tests.fixtures.git import GitRepoPair, _git_clone, _git_commit, _run_git
 
 
 def test_force_push_logs_one_line_but_preserves_hint(
@@ -34,28 +35,40 @@ def test_force_push_logs_one_line_but_preserves_hint(
     ):
         result = strategy.force_push()
 
-    record = next(r for r in caplog.records if r.msg.startswith("git_push_failed"))
+    # The scheduler logs the same event name for a deferred push; another
+    # test's timer can still fire here, so take this strategy's own record.
+    record = next(
+        r
+        for r in caplog.records
+        if r.msg.startswith("git_push_failed strategy=force_push")
+    )
     assert "remote: *** denied access" in record.getMessage()
     assert "\n" not in record.getMessage()
     assert "secret-token" not in record.getMessage()
     assert result.hint == "remote: ***  \n  denied\taccess"
 
 
-def test_conflict_abort_logs_one_redacted_line(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+def test_failed_integration_logs_one_redacted_line(
+    git_repo_pair: GitRepoPair, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    failed = subprocess.CompletedProcess(
-        ["git", "rebase", "--abort"], 1, "", "secret-token\n  abort failed\t now\n"
+    repo = git_repo_pair.local_path
+    other = _git_clone(git_repo_pair, tmp_path)
+    _git_commit(other, "theirs.md", "theirs\n", "theirs")
+    _run_git(other, "push", "-q")
+    _git_commit(repo, "ours.md", "ours\n", "ours")
+    strategy = GitWriteStrategy(repo_path=repo, enable_push=False, token="secret-token")
+    failure = EngineCommandError(
+        ("merge-tree",), 128, "fatal: secret-token\n  merge failed\t now\n"
     )
+
     with (
-        patch.object(conflict, "run_git_capturing", return_value=failed),
-        caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git.conflict"),
+        patch.object(_cli_engine.GitCliEngine, "integrate", side_effect=failure),
+        caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"),
     ):
-        assert not conflict.abort_in_progress_rebase(
-            tmp_path, None, token="secret-token"
-        )
+        result = strategy.force_pull()
 
     record = next(
-        r for r in caplog.records if r.msg.startswith("git_conflict_abort_failed")
+        r for r in caplog.records if r.msg.startswith("git_integration_failed")
     )
-    assert record.getMessage().endswith("stderr=*** abort failed now")
+    assert record.getMessage().endswith("error=fatal: *** merge failed now")
+    assert result.detail == "fatal: ***\n  merge failed\t now"

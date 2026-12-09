@@ -262,6 +262,18 @@ def test_a_detached_head_is_refused(
     )
 
 
+def test_a_ref_a_finished_rebase_left_behind_does_not_stop_a_pull(
+    local: Path, other: Path, strategy: GitWriteStrategy
+) -> None:
+    """``REBASE_HEAD`` outlives the rebase that wrote it (#466)."""
+    ours, _remote = _diverge(local, other)
+    (local / ".git" / "REBASE_HEAD").write_text(ours[0] + "\n")
+
+    result = strategy.force_pull()
+
+    assert (result.applied, result.reason) == (True, PULL_REASON_MERGED)
+
+
 def test_an_unfinished_rebase_is_left_alone(
     local: Path, other: Path, strategy: GitWriteStrategy
 ) -> None:

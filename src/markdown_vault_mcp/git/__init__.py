@@ -6,11 +6,11 @@ consumer:
 
 * ``git-push-and-remotes.md`` (refusal messages and their locale status,
   ``--porcelain``, askpass, URL forms, ``safe.directory``, ``symbolic-ref``)
-  is read by ``health``, ``push_scheduler``, ``_run``, ``bootstrap`` and the
-  repository-discovery part of ``conflict``;
+  is read by ``health``, ``push_scheduler``, ``_run`` and ``bootstrap``;
 * ``git-staging-and-commits.md`` (pathspec magic, ``add``/``check-ignore``,
   ``commit --only`` and identity, ancestry, rebase state) is read by
-  ``strategy``, ``conflict`` and the pathspec part of ``_run``;
+  ``strategy``, ``_cli_engine`` (the unfinished-operation check) and the
+  pathspec part of ``_run``;
 * ``git-recording-plumbing.md`` (``hash-object --path``, a private index,
   ``update-index --index-info``, ``git commit`` against it, hooks) is read
   by the recording operations of ``_cli_engine``;
@@ -40,7 +40,7 @@ still intercepted. Keeping the attribute here preserves those patch targets.
 
 Symbols that a submodule looks up via its own module globals (e.g.
 ``_stage_and_commit`` in ``strategy``; ``_push`` in ``push_scheduler`` since
-#893; ``frontmatter`` in ``conflict``) are patched by tests at their real
+#893) are patched by tests at their real
 home -- ``markdown_vault_mcp.git.<submodule>.<name>`` -- not via this package
 namespace.  "Patch where the name is used."
 

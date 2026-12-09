@@ -178,7 +178,7 @@ class PushScheduler:
 
         ``_push_pending`` is cleared *after* the push (the injected ``push``
         callable, or the CLI ``_push()``) returns without raising. On failure the flag stays set so the periodic pull loop
-        retries the push after its rebase step resolves any non-fast-forward
+        retries the push after its merge resolves any non-fast-forward
         divergence (#957); previously the flag was cleared before the push,
         so a failed deferred push left commits local with no retry until the
         next write or startup.

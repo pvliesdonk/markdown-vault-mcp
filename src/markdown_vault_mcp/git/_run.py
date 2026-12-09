@@ -139,13 +139,12 @@ def git_env(
     When ``identity`` (``(name, email)``) is given, the environment also
     carries it as ``GIT_AUTHOR_*`` / ``GIT_COMMITTER_*``.  Per-write commits
     pass the identity as ``git -c user.name=… -c user.email=…``, but the
-    pull pipeline's ``git rebase`` and ``git rebase --continue`` create
-    commits too, and in a container with no ``~/.gitconfig`` they used to
-    die at the first replayed commit with ``Committer identity unknown`` —
-    zero unmerged paths, so the conflict resolver had nothing to resolve and
-    every later push was non-fast-forward while writes kept reporting
-    success.  Putting the same identity in the env closes that gap for
-    every git subprocess that receives it.
+    pull pipeline creates a commit too (the merge revision of a diverged
+    pull, by ``git commit-tree``; a rebase before #2742), and in a container
+    with no ``~/.gitconfig`` that used to die with ``Committer identity
+    unknown`` (#1362), so every later push was non-fast-forward while writes
+    kept reporting success.  Putting the same identity in the env closes
+    that gap for every git subprocess that receives it.
 
     Returns ``None`` (inherit the parent environment unchanged) only when
     there is neither a token nor an identity.
@@ -235,7 +234,7 @@ def resolve_tracking_ref(
     branch's configured upstream (``@{upstream}``).  A managed clone is created
     and maintained by the server, so it may be a detached or
     ``git clone --branch`` checkout that never had upstream tracking set; in
-    that case ``@{upstream}`` does not resolve and fetch/merge/rebase silently
+    that case ``@{upstream}`` does not resolve and fetch and merge silently
     skip.  Deriving the ref from the current branch name keeps sync working
     regardless of whether tracking was configured.
 
@@ -290,9 +289,8 @@ def run_git_capturing(
 
     Sister of :func:`run_git` for paths that need to inspect ``returncode``
     and ``stderr`` instead of letting :class:`subprocess.CalledProcessError`
-    propagate.  Used in force-pull rebase fallback where we need to make
-    recovery decisions based on whether ``git rebase --abort`` succeeded,
-    whether the working tree has an in-progress rebase, etc.
+    propagate.  Used where the exit status is itself the answer, or where
+    the caller words the failure from ``stderr``.
 
     Args:
         git_root: Working-tree root used for ``git -C``.

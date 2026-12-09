@@ -1,5 +1,23 @@
 # Reference research log
 
+## 2026-12-08
+
+- [Git staging, commits and rebase state](git-staging-and-commits.md): the
+  rebase mechanics in `git/conflict.py` were removed (#2743), so the page's
+  consumer for rebase state is now the unfinished-operation check in
+  `git/_cli_engine.py`. The two pins on tests of the removed
+  `rebase_in_progress` were retargeted to tests of that check. The claim
+  about `diff --name-only -z --diff-filter=U` lost its pin, because no code
+  runs that command any more; the claims about `REBASE_HEAD:<path>`, the
+  swapped sides of a rebase and `rebase --continue` stay as facts about git
+  that no code depends on. No claim about git changed.
+- [Git push, credentials and remotes](git-push-and-remotes.md) and the
+  bundle index: `conflict.py` is no longer listed as a consumer; the
+  `--git-path` claim is read by `git/_cli_engine.py`. No claim changed.
+- [obsidian-git and isomorphic-git in a shared vault](obsidian-git.md): the
+  departures paragraph said the server's pull rebases; it has merged since
+  #2742.
+
 ## 2026-12-07
 
 - New: [Git plumbing for a merge computed away from the working tree](git-merge-plumbing.md),

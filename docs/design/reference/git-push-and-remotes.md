@@ -103,8 +103,8 @@ is `_()`/`N_()`-wrapped in git's source and so follows `LANG`/`LC_ALL`.
   rebase state are on [Git staging, commits and rebase
   state](/git-staging-and-commits.md); `log`/`diff`/`ls-tree` framing is on
   [Git history and revision queries](/git-history-queries.md).
-- Depended on by: `health.py`, `push_scheduler.py`, `_cli_engine.py`, `_run.py`, `bootstrap.py`,
-  `conflict.py` (repository discovery); `docs/design/design.md` § "Write +
+- Depended on by: `health.py`, `push_scheduler.py`, `_cli_engine.py`, `_run.py`, `bootstrap.py`;
+  `docs/design/design.md` § "Write +
   Git Integration" and its "Tracking-independent remote ref" paragraph.
 
 ## Claims
@@ -154,7 +154,7 @@ First stderr line(s) on git 2.43.0 pushing to a bare remote; `<url>` as git prin
 - `git clone` without `--depth` is a full clone. [source: git-clone] (`--depth`) [observed: git 2.43.0, `--is-shallow-repository` false]
 - A clone has `refs/remotes/origin/HEAD` for the remote's active branch; a hand-added `origin`, or a bare remote whose `HEAD` targets no branch, has none until `remote set-head` or a 2.48+ fetch creates it. [source: git-clone] [source: relnotes-2.48.0] [observed: git 2.43.0, `rev-parse --verify --quiet origin/HEAD` rc=0 in a clone, rc=1 in the repo that seeded the remote] [pins: tests/test_git_tracking_ref.py::TestResolveTrackingRef::test_detached_head_falls_back_to_origin_head, tests/test_git_force_methods.py::TestForceMethodsErrorBranches::test_force_pull_no_remote_when_upstream_and_origin_head_missing]
 
-### Repository discovery and refs (`_run.py`, `conflict.py`)
+### Repository discovery and refs (`_run.py`, `_cli_engine.py`)
 
 - `rev-parse --show-toplevel` prints the absolute root; outside a repository it exits 128. [source: git-rev-parse] [observed: git 2.43.0]
 - Since 2.30.3/2.35.2 (CVE-2022-24765) git refuses to read a repository owned by another user unless listed in `safe.directory`; every command, `rev-parse --show-toplevel` included, dies `detected dubious ownership`, exit 128; root is exempt only for the `SUDO_UID` owner. [source: relnotes-2.30.3] [source: git-config] (`safe.directory`) [source: src-setup] [observed: git 2.43.0, `chown nobody` as root, and a root-owned repo as `nobody`]
@@ -171,7 +171,7 @@ By function; the design anchor is `docs/design/design.md` § "Write + Git Integr
 - **`_normalize_remote` (`_run.py`)** — compares `remote get-url` (already `insteadOf`-rewritten) with `GIT_REPO_URL`; an `insteadOf` rule on the host fails a correct managed-mode configuration.
 - **`_build_askpass_env` (`_run.py`)** — `*sername*` matches git's un-localised prompt, but the same script answers any askpass call git spawns (an SSH passphrase would get the token).
 - **`_find_git_root`, `run_git*` (`_run.py`)** — the `safe.directory` refusal (128) is indistinguishable from "not a repository"; a container uid differing from the volume owner silently gets no-git mode. Local CLI readers, including search, clear managed URL/token settings before constructing collaborators, so this discovery refusal does not turn a read into a managed-bootstrap error (#1999). Server and admin paths keep their managed-mode checks.
-- **`PushScheduler.do_push`** — assumes a `non_fast_forward` push succeeds after the pull loop's rebase; true unless the remote moved again, when `fetch first` recurs (#957).
+- **`PushScheduler.do_push`** — assumes a `non_fast_forward` push succeeds after the pull loop's merge (a rebase before #2742); true unless the remote moved again, when `fetch first` recurs (#957).
 
 ## Not covered
 
