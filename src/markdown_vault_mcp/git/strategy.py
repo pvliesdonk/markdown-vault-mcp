@@ -1059,7 +1059,9 @@ class GitWriteStrategy:
         (:func:`~markdown_vault_mcp.git.conflict.resolve_conflicts`), and
         the pull reports ``"conflicts_resolved_with_siblings"`` with
         :attr:`PullResult.applied` ``True``.  A working tree that refuses an
-        otherwise available fast-forward fails the pull with nothing moved.
+        otherwise available fast-forward fails the pull with nothing moved,
+        and so does a copy on a detached ``HEAD`` or inside an unfinished
+        rebase or merge, as it does for a divergence (#2744).
 
         After a successful HEAD advance — fast-forward, merge or sibling
         resolution — :meth:`_lfs_pull` runs so any LFS pointers in the
@@ -1275,7 +1277,8 @@ class GitWriteStrategy:
             )
 
         # Fast-forward is available on the history; the advance can still be
-        # refused by a working tree the new revisions would overwrite.
+        # refused: by a working tree the new revisions would overwrite, or
+        # by a copy inside another process's unfinished operation (#2744).
         try:
             engine.advance(remote_sha)
         except EngineCommandError as ff_exc:

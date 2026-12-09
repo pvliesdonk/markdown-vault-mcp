@@ -341,7 +341,7 @@ depend on carry pins since #2741, and the conflict-resolution claims since
   present. [observed: scratch repository] A caller that must not act inside another
   process's operation has to look for it: the markers are in
   [git-staging-and-commits.md](git-staging-and-commits.md).
-  [pins: tests/test_git_merge_integration.py::test_a_detached_head_is_refused, tests/test_git_merge_integration.py::test_an_unfinished_rebase_is_left_alone]
+  [pins: tests/test_git_merge_integration.py::test_a_detached_head_is_refused, tests/test_git_merge_integration.py::test_an_unfinished_rebase_is_left_alone, tests/test_git_merge_integration.py::test_a_fast_forward_is_refused_on_a_detached_head, tests/test_git_exchange_port.py::TestCliEngine::test_advance_refuses_inside_an_unfinished_operation]
 
 ### Versions
 
@@ -387,8 +387,9 @@ depend on carry pins since #2741, and the conflict-resolution claims since
 - The engine reads exit status 129 from `merge-tree` as "git older than
   2.38", by the status alone: the word `usage` on standard error is
   translated, and the engine passes no option a git from 2.38 rejects.
-- The engine refuses to integrate on a detached `HEAD` or while a rebase or
-  a merge is unfinished, where git itself would go ahead.
+- The engine refuses to integrate, and to run `merge --ff-only`, on a
+  detached `HEAD` or while a rebase or a merge is unfinished, where git
+  itself would go ahead.
 
 ## Not covered
 

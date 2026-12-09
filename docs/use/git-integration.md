@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-08
+last_edited: 2026-12-09
 description: "Choose a git mode for the vault, configure commits, pushes and pulls, and read history back."
 kind: how-to
 ---
@@ -485,6 +485,7 @@ The server refuses the pull, changing nothing, in four situations:
 - A file the merge would change has uncommitted edits. Commit or discard
   them and pull again.
 - Another program's rebase or merge is unfinished in the working tree.
+  Finish or abort it.
 - `HEAD` is detached. Check out a branch.
 - A conflict is not two versions of one file. Renames cause most of these,
   when both sides renamed the same file or one side renamed a file the
@@ -495,6 +496,14 @@ The server refuses the pull, changing nothing, in four situations:
 
 Each refusal reports `pull.reason="conflict_resolution_failed"`, and the log
 names the cause.
+
+The unfinished operation and the detached `HEAD` refuse every pull that
+would move the vault, including one that only has to fast-forward. A pull
+with nothing to bring in still succeeds there. A server that runs on a
+detached checkout, such as a clone checked out at a tag or a commit, no
+longer follows its remote: every periodic pull and webhook delivery is
+refused once the remote moves, and write responses carry the git health
+warning until a branch is checked out.
 
 !!! note "Writes landing during a pull"
     A write whose deferred git commit has not yet run when a pull starts is

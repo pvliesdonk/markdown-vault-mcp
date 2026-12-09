@@ -8350,7 +8350,13 @@ does and through the same check, while another process's rebase or merge is
 unfinished or `HEAD` is detached. A git directory the check cannot inspect
 is a refusal too, from the same check: "cannot tell" is never read as
 "nothing unfinished", so a pull reports `conflict_resolution_failed` with
-the reason as its detail and moves nothing.
+the reason as its detail and moves nothing. `advance` runs that check as
+well (#2744), since it is the step that moves the vault, so a pull that only
+fast-forwards is refused in the same states with "not advanced: ..." as its
+detail. The check runs once more before the advance that follows an
+integration, where it finds what `integrate` found. It reads the git
+directory in the server's own environment, not the one the engine was
+constructed with, as it does for a recording.
 
 Only the engine and its runner run git (#1310, #2503), after the north
 star's "no part of the server runs the git command line outside an
@@ -8677,7 +8683,17 @@ that would overwrite a served file with uncommitted changes. A refused
 advance leaves the merge revision it had recorded in the object store,
 unreferenced. The line quoting a failure is `git_integration_failed`, at
 WARNING for a caused pull and DEBUG for a timer tick. A fast-forward the
-working tree refuses fails the same way. This change is breaking for an
+working tree refuses fails the same way, and so does a fast-forward on a
+detached `HEAD` or inside another process's unfinished rebase or merge
+(#2744, decided on #2516): the refusal is final for that pull, which does
+not go on to integrate. A pull with nothing to bring in is classified before
+either step and still reports success in those states, and a dry run
+predicts from history alone, for a fast-forward as for a divergence. The
+refusal opens the sync-health condition a refused divergence opens, so a
+deployment on a detached checkout that fast-forwarded on every tick now
+reports `conflict_resolution_failed` from the first tick after the remote
+moves, and a webhook delivery answers 503, until a branch is checked out.
+This change is breaking for an
 operator (decided on #2515): history
 after such a pull has a merge revision, a remote that requires linear
 history rejects the push, and no rebase runs, so `pre-rebase` and the commit
@@ -8834,12 +8850,14 @@ a webhook credential already did.
 `safe.directory` in [`reference/git-push-and-remotes.md`](reference/git-push-and-remotes.md) § Repository discovery and refs): all sync operations (startup unpushed
 check, periodic `sync_once` and interactive `force_pull`/`force_push`) target `origin/<current-branch>` rather than the
 branch's configured upstream (`@{upstream}`). A managed clone is created and
-maintained by the server and may be a detached or `git clone --branch` checkout
+maintained by the server and may be a `git clone --branch` checkout
 with no upstream tracking configured; deriving the ref from the current branch
 name (`git symbolic-ref --short HEAD`) keeps sync working regardless. When HEAD
 is detached, or the current branch has no counterpart on `origin`, resolution
 falls back to `origin/HEAD` (the remote's default branch); when neither
-resolves, the operation reports `no_remote` and is skipped.
+resolves, the operation reports `no_remote` and is skipped. On a detached
+`HEAD` the resolved ref only says whether there is anything to bring in: a
+pull that would move the vault is refused there (#2744).
 
 Safety branch mode for push failures is tracked separately (see #119).
 

@@ -43,6 +43,7 @@ class FakeExchange:
         self.conflicts: tuple[Conflict, ...] = ()
         self.integration_failure: EngineError | None = None
         self.unrecorded_change = False
+        self.unfinished_operation = False
         self.recorded: list[tuple[str, Signatory]] = []
         self.objects: dict[str, bytes] = {}
         self.held: set[tuple[str, str]] = set()
@@ -132,6 +133,8 @@ class FakeExchange:
         self.calls.append(f"advance {revision}")
         if self.here not in self._history(revision):
             raise EngineRefusal("not a descendant")
+        if self.unfinished_operation:
+            raise EngineRefusal("not advanced: a rebase is in progress")
         if self.unrecorded_change:
             raise EngineCommandError(("advance",), 1, "would overwrite a change")
         self.here = revision

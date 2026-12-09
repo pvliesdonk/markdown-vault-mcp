@@ -881,6 +881,8 @@ class ExchangePort(Protocol):
         """Move the vault forward to *revision*, which descends from where it is.
 
         Raises:
+            EngineRefusal: When the store is in a state the engine does not
+                move the vault in; nothing moves.
             EngineError: When the engine cannot, or will not because the move
                 would overwrite a change that is not recorded.
         """
