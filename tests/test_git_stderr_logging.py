@@ -54,7 +54,10 @@ def test_force_push_logs_one_line_but_preserves_hint(
     assert "remote: *** denied access" in record.getMessage()
     assert "\n" not in record.getMessage()
     assert "secret-token" not in record.getMessage()
-    assert result.hint == "remote: ***  \n  denied\taccess"
+    cause = next(r for r in caplog.records if "git_remote_unsynced" in r.msg)
+    assert "cause=remote: *** denied access" in cause.getMessage()
+    assert result.outcome == "failed"
+    assert result.hint is not None and "denied" not in result.hint
 
 
 def test_failed_integration_logs_one_redacted_line(

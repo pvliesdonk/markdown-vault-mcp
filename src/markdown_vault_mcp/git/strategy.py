@@ -88,10 +88,13 @@ from markdown_vault_mcp.git.types import (
     PULL_OUTCOME_UP_TO_DATE,
     PULL_OUTCOME_WOULD_ADVANCE,
     PULL_OUTCOME_WOULD_MERGE,
-    PUSH_REASON_DRY_RUN_UNSUPPORTED,
-    PUSH_REASON_NO_REMOTE,
-    PUSH_REASON_NON_FAST_FORWARD,
-    PUSH_REASON_PUSH_FAILED,
+    PUSH_OUTCOME_FAILED,
+    PUSH_OUTCOME_NO_HISTORY,
+    PUSH_OUTCOME_NO_REMOTE,
+    PUSH_OUTCOME_NOT_PREVIEWABLE,
+    PUSH_OUTCOME_NOTHING_TO_PUBLISH,
+    PUSH_OUTCOME_PUBLISHED,
+    PUSH_OUTCOME_REMOTE_HAS_NEWER,
     PullOutcome,
     PullResult,
     PushResult,
@@ -133,11 +136,45 @@ _NOTHING_TO_PULL = PullResult(
 #: What a forced push answers that vault: there is no revision to publish.
 _NOTHING_TO_PUSH = PushResult(
     applied=False,
-    commits_pushed=0,
-    remote_sha_before="",
-    remote_sha_after="",
-    reason=PUSH_REASON_NO_REMOTE,
+    revisions_published=0,
+    remote_revision_before="",
+    remote_revision_after="",
+    outcome=PUSH_OUTCOME_NO_HISTORY,
     hint="This vault keeps no history, so there is nothing to publish.",
+)
+
+# What a push that published nothing tells its caller to do next.  The server
+# writes these; what git said about a failed push goes to the log and to
+# sync health, never into a result.
+_HINT_NO_REMOTE = (
+    "No remote copy of this vault's history was found to publish to, so "
+    "nothing was published. Tell the user."
+)
+_HINT_NOT_PREVIEWABLE = (
+    "A push cannot be previewed: only a real attempt shows whether the "
+    "remote accepts it. Nothing was published. Call git_sync with dry_run "
+    "false to publish."
+)
+_HINT_REMOTE_HAS_NEWER = (
+    "The remote holds revisions this vault has not received, so nothing was "
+    "published. Call git_sync with direction 'both' to bring them in and "
+    "then publish."
+)
+_HINT_FAILED = (
+    "The remote did not accept the push, so this vault's new revisions are "
+    "recorded here only. The request was fine: call git_sync again later, "
+    "and tell the user if it keeps failing."
+)
+
+#: The cause sync health logs for a push the remote rejected as behind.  It
+#: is the operator's line and reads as it always has; the caller gets
+#: :data:`_HINT_REMOTE_HAS_NEWER`.
+_REJECTED_CAUSE = (
+    "Remote has commits the local clone has not "
+    "seen.  Run git_sync(direction='pull') to "
+    "reconcile (fast-forward when possible, "
+    "Syncthing-style siblings on real conflict), "
+    "then retry git_sync(direction='push')."
 )
 
 
@@ -1441,7 +1478,7 @@ class GitWriteStrategy:
         soon as either of them lands.
 
         A vault that keeps no history has no revision to publish (#2748):
-        the push returns ``applied=False`` with reason ``"no_remote"`` and a
+        the push returns ``applied=False`` with outcome ``"no_history"`` and a
         hint that says so, without running a command, taking the lock or
         recording anything.
 
@@ -1469,20 +1506,12 @@ class GitWriteStrategy:
         """Report a push outcome to the sync-health tracker.
 
         Called with the strategy-wide lock held, so two pushes publish in the
-        order they ran (PR #1300).  Outcomes that say nothing about the remote
-        (``dry_run_unsupported``, ``no_remote``) are passed on as-is; the
-        tracker ignores them.
-
-        ``hint`` travels with the reason (#1330): for ``push_failed`` it is
-        git's own redacted stderr, since that reason is the bucket for every
-        message matching no known marker and alone told an operator the vault
-        was stranded but not why; for ``non_fast_forward`` it is the recovery
-        instruction ``force_push`` composes, which already names the problem.
+        order they ran (PR #1300).  A push the remote did not take was
+        reported where it failed (:meth:`_push_locked`), with its cause; no
+        other outcome that is not applied says anything about the remote.
         """
         if result.applied:
             self._health.push_succeeded()
-        elif result.reason is not None:
-            self._health.push_failed(result.reason, result.hint)
 
     def _record_pull(self, result: PullResult) -> None:
         """Report a pull outcome to the sync-health tracker.
@@ -1517,9 +1546,17 @@ class GitWriteStrategy:
         Never force-pushes — the underlying ``git push origin`` is a plain
         fast-forward push.  When the remote has commits the local clone
         has not seen, the push is rejected and the returned
-        :class:`PushResult` carries ``reason="non_fast_forward"`` plus a
-        hint pointing at ``git_sync(direction='pull')``.  The caller is
+        :class:`PushResult` carries ``outcome="remote_has_newer"`` plus a
+        hint pointing at ``git_sync`` in both directions.  The caller is
         expected to reconcile via the pull path and then retry.
+
+        A push the remote did not take is reported to the sync-health tracker
+        here, where it is logged (#1330): a failed push with git's own
+        redacted stderr, since ``push_failed`` is the bucket for every
+        message matching no known marker and alone told an operator the vault
+        was stranded but not why; a rejected one with the recovery
+        instruction, which already names the problem.  Neither text reaches
+        the result, whose ``hint`` the server writes.
 
         **The caller holds :attr:`_lock`** — :meth:`force_push` takes it
         across this call and the recording of the outcome (PR #1300), so the
@@ -1533,7 +1570,7 @@ class GitWriteStrategy:
         this push be accepted by the remote": the only authoritative
         check is to actually attempt the push.  Rather than silently
         substitute a misleading approximation, we surface this with
-        ``reason="dry_run_unsupported"`` so callers can document the
+        ``outcome="not_previewable"`` so callers can document the
         limitation.
 
         Args:
@@ -1543,7 +1580,7 @@ class GitWriteStrategy:
 
         Returns:
             :class:`PushResult` describing the operation.  See the
-            ``reason`` field for the full enumeration of outcomes.
+            ``outcome`` field for the full enumeration of outcomes.
         """
         engine = self._exchange(git_root)
         local_head = self._current_revision(git_root)
@@ -1558,31 +1595,22 @@ class GitWriteStrategy:
         if remote_sha_before is None:
             return PushResult(
                 applied=False,
-                commits_pushed=0,
-                remote_sha_before="",
-                remote_sha_after="",
-                reason=PUSH_REASON_NO_REMOTE,
-                hint=(
-                    "No remote-tracking branch (origin/<branch>) could be "
-                    "resolved for the current branch.  Push the branch to "
-                    "origin once (`git push -u origin <branch>`) so the "
-                    "remote-tracking ref exists."
-                ),
+                revisions_published=0,
+                remote_revision_before="",
+                remote_revision_after="",
+                outcome=PUSH_OUTCOME_NO_REMOTE,
+                hint=_HINT_NO_REMOTE,
             )
 
         if dry_run:
             # Document the limitation rather than fake a result.
             return PushResult(
                 applied=False,
-                commits_pushed=0,
-                remote_sha_before=remote_sha_before,
-                remote_sha_after=remote_sha_before,
-                reason=PUSH_REASON_DRY_RUN_UNSUPPORTED,
-                hint=(
-                    "force_push has no dry_run mode: git provides no safe "
-                    "local probe for whether the remote will accept a push. "
-                    "Re-invoke with dry_run=False to actually push."
-                ),
+                revisions_published=0,
+                remote_revision_before=remote_sha_before,
+                remote_revision_after=remote_sha_before,
+                outcome=PUSH_OUTCOME_NOT_PREVIEWABLE,
+                hint=_HINT_NOT_PREVIEWABLE,
             )
 
         # No-op: local already matches the remote-tracking SHA.  We
@@ -1591,9 +1619,10 @@ class GitWriteStrategy:
         if remote_sha_before == local_head:
             return PushResult(
                 applied=True,
-                commits_pushed=0,
-                remote_sha_before=remote_sha_before,
-                remote_sha_after=remote_sha_before,
+                revisions_published=0,
+                remote_revision_before=remote_sha_before,
+                remote_revision_after=remote_sha_before,
+                outcome=PUSH_OUTCOME_NOTHING_TO_PUBLISH,
             )
 
         # Count commits between remote and local.  When the local
@@ -1630,40 +1659,39 @@ class GitWriteStrategy:
                 # caller can route to git_sync(direction='pull').  The
                 # classification lives in one place (#1287) so the
                 # deferred push reads the same stderr the same way.
-                if push_failure_reason(stderr) == PUSH_REASON_NON_FAST_FORWARD:
+                if push_failure_reason(stderr) == PUSH_OUTCOME_REMOTE_HAS_NEWER:
                     logger.warning(
                         "git_push_rejected_non_fast_forward strategy=force_push "
                         "local_sha=%s remote_sha=%s",
                         local_head,
                         remote_sha_before,
                     )
+                    self._health.push_failed(
+                        PUSH_OUTCOME_REMOTE_HAS_NEWER, _REJECTED_CAUSE
+                    )
                     return PushResult(
                         applied=False,
-                        commits_pushed=0,
-                        remote_sha_before=remote_sha_before,
-                        remote_sha_after=remote_sha_before,
-                        reason=PUSH_REASON_NON_FAST_FORWARD,
-                        hint=(
-                            "Remote has commits the local clone has not "
-                            "seen.  Run git_sync(direction='pull') to "
-                            "reconcile (fast-forward when possible, "
-                            "Syncthing-style siblings on real conflict), "
-                            "then retry git_sync(direction='push')."
-                        ),
+                        revisions_published=0,
+                        remote_revision_before=remote_sha_before,
+                        remote_revision_after=remote_sha_before,
+                        outcome=PUSH_OUTCOME_REMOTE_HAS_NEWER,
+                        hint=_HINT_REMOTE_HAS_NEWER,
                     )
 
                 logger.error(
                     "git_push_failed strategy=force_push error=%s",
                     log_git_stderr(stderr),
                 )
-                truncated = stderr[:200]
+                self._health.push_failed(
+                    PUSH_OUTCOME_FAILED, stderr[:200] or "git push exited non-zero"
+                )
                 return PushResult(
                     applied=False,
-                    commits_pushed=0,
-                    remote_sha_before=remote_sha_before,
-                    remote_sha_after=remote_sha_before,
-                    reason=PUSH_REASON_PUSH_FAILED,
-                    hint=truncated or "git push exited non-zero",
+                    revisions_published=0,
+                    remote_revision_before=remote_sha_before,
+                    remote_revision_after=remote_sha_before,
+                    outcome=PUSH_OUTCOME_FAILED,
+                    hint=_HINT_FAILED,
                 )
         finally:
             self._cleanup_git_env(env)
@@ -1671,9 +1699,10 @@ class GitWriteStrategy:
         # Push succeeded — remote now matches local HEAD.
         return PushResult(
             applied=True,
-            commits_pushed=commits_pushed,
-            remote_sha_before=remote_sha_before,
-            remote_sha_after=local_head,
+            revisions_published=commits_pushed,
+            remote_revision_before=remote_sha_before,
+            remote_revision_after=local_head,
+            outcome=PUSH_OUTCOME_PUBLISHED,
         )
 
     def sync_once(self, repo_path: Path, *, timer_driven: bool = False) -> bool:

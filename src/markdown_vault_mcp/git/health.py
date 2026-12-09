@@ -43,19 +43,24 @@ from markdown_vault_mcp.git._run import redact
 from markdown_vault_mcp.git.types import (
     PULL_OUTCOME_NOT_COMBINED,
     PULL_OUTCOME_UNRELATED_HISTORY,
-    PUSH_REASON_NON_FAST_FORWARD,
-    PUSH_REASON_PUSH_FAILED,
+    PUSH_OUTCOME_FAILED,
+    PUSH_OUTCOME_REMOTE_HAS_NEWER,
     REMOTE_STATE_UNSYNCED,
     WORKTREE_REASON_UNCOMMITTED_CHANGES,
+    PushOutcome,
 )
 
 logger = logging.getLogger(__name__)
 
-#: Push outcomes that prove local commits are not reaching the remote.
-#: ``no_remote`` and ``dry_run_unsupported`` are deliberately absent: neither
+#: Push outcomes that prove local commits are not reaching the remote, each
+#: with the reason health reports for it.
+#: ``no_remote`` and ``not_previewable`` are deliberately absent: neither
 #: is evidence of stranded commits — the first says no remote was configured
 #: to strand them on, the second that no push was attempted.
-_PUSH_CONDITIONS = frozenset({PUSH_REASON_PUSH_FAILED, PUSH_REASON_NON_FAST_FORWARD})
+_PUSH_CONDITIONS: dict[str, str] = {
+    PUSH_OUTCOME_FAILED: "push_failed",
+    PUSH_OUTCOME_REMOTE_HAS_NEWER: "non_fast_forward",
+}
 
 #: Pull outcomes that prove the clone cannot reconcile with its remote, and
 #: so that pushes will keep being rejected, each with the reason health
@@ -105,22 +110,22 @@ def log_git_stderr(text: str, token: str | None = None) -> str:
     return one_line(redact(text, token))
 
 
-def push_failure_reason(stderr: str) -> str:
+def push_failure_reason(stderr: str) -> PushOutcome:
     """Classify a failed ``git push`` from its stderr.
 
     Args:
         stderr: The push's stderr, already token-redacted.
 
     Returns:
-        :data:`~markdown_vault_mcp.git.types.PUSH_REASON_NON_FAST_FORWARD`
+        :data:`~markdown_vault_mcp.git.types.PUSH_OUTCOME_REMOTE_HAS_NEWER`
         when the remote rejected the push as behind, otherwise
-        :data:`~markdown_vault_mcp.git.types.PUSH_REASON_PUSH_FAILED`.  Both
+        :data:`~markdown_vault_mcp.git.types.PUSH_OUTCOME_FAILED`.  Both
         strand the caller's commits; they differ in what an operator does
         next.
     """
     if any(marker in stderr for marker in _NON_FAST_FORWARD_MARKERS):
-        return PUSH_REASON_NON_FAST_FORWARD
-    return PUSH_REASON_PUSH_FAILED
+        return PUSH_OUTCOME_REMOTE_HAS_NEWER
+    return PUSH_OUTCOME_FAILED
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,8 +140,9 @@ class SyncHealth:
         state: Always :data:`~markdown_vault_mcp.git.types.REMOTE_STATE_UNSYNCED`.
             Present so a caller can branch on a field rather than on the key's
             existence.
-        reason: The ``PUSH_REASON_*`` code of the push, or the health
-            reason of the pull outcome (``conflict_resolution_failed``),
+        reason: The health reason of the push outcome (``push_failed``,
+            ``non_fast_forward``) or of the pull outcome
+            (``conflict_resolution_failed``),
             that opened the condition still in force.  A push failure outranks
             a pull failure. ``uncommitted_changes`` outranks both: those
             files are not safely recorded in a commit in the first place.
@@ -239,18 +245,20 @@ class SyncHealthTracker:
         else:
             self._close("worktree")
 
-    def push_failed(self, reason: str, detail: str | None = None) -> None:
+    def push_failed(self, outcome: str, detail: str | None = None) -> None:
         """Record a push that did not reach the remote.
 
         Args:
-            reason: A ``PUSH_REASON_*`` code.  Codes that do not prove
+            outcome: A ``PUSH_OUTCOME_*`` value.  Outcomes that do not prove
                 commits are stranded are ignored (see :data:`_PUSH_CONDITIONS`).
             detail: What git said, when the caller has it.  ``push_failed`` is
                 the generic bucket every unrecognised stderr lands in, so
                 without this the one transition line names a state and not a
                 cause (#1330).
         """
-        self._open("push", reason, _PUSH_CONDITIONS, detail=detail)
+        reason = _PUSH_CONDITIONS.get(outcome)
+        if reason is not None:
+            self._open("push", reason, frozenset({reason}), detail=detail)
 
     def push_succeeded(self) -> None:
         """Record that local commits reached the remote."""

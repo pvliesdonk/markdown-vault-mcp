@@ -34,7 +34,7 @@ from markdown_vault_mcp.git.submodules import SubmoduleGuard, history_through
 from markdown_vault_mcp.git.types import (
     PULL_OUTCOME_NO_HISTORY,
     PULL_OUTCOME_PULL_DISABLED,
-    PUSH_REASON_NO_REMOTE,
+    PUSH_OUTCOME_NO_HISTORY,
     PullResult,
     PushResult,
     RevisionQuery,
@@ -471,10 +471,10 @@ class TestTheForcedSyncAndTheHeadRead:
             pushed = strategy.force_push(dry_run=dry_run)
         assert pushed == PushResult(
             applied=False,
-            commits_pushed=0,
-            remote_sha_before="",
-            remote_sha_after="",
-            reason=PUSH_REASON_NO_REMOTE,
+            revisions_published=0,
+            remote_revision_before="",
+            remote_revision_after="",
+            outcome=PUSH_OUTCOME_NO_HISTORY,
             hint="This vault keeps no history, so there is nothing to publish.",
         )
         assert caplog.records == []
