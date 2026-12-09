@@ -534,6 +534,43 @@ def test_force_pull_on_a_non_git_directory_does_not_raise(tmp_path: Path) -> Non
     assert result.reason == "pull_disabled"
 
 
+def test_webhook_push_for_a_vault_in_no_repository_has_nothing_to_sync(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A token set on a folder in no repository: an answer, not a failed command.
+
+    The pull ran ``git rev-parse HEAD`` in the folder and its failure became
+    ``503 pull failed`` with a traceback at ERROR, so the host retried every
+    delivery.  A vault with no history answers ``no_history`` (#2748), and the
+    handler records the delivery.
+    """
+    from markdown_vault_mcp.git.strategy import GitWriteStrategy
+
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    strategy = GitWriteStrategy(token="t0k", push_delay_s=0, repo_path=plain)
+    col = Vault(source_dir=plain, git_strategy=strategy)
+    client = _make_client()
+    try:
+        with (
+            caplog.at_level(logging.INFO, logger="markdown_vault_mcp"),
+            patch("markdown_vault_mcp._webhooks.get_vault_singleton", return_value=col),
+        ):
+            resp = _post_push(client)
+    finally:
+        col.close()
+        strategy.close()
+
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True, "message": "no history"}
+    assert [
+        (r.levelname, r.getMessage().split()[0])
+        for r in caplog.records
+        if r.name.startswith("markdown_vault_mcp._webhooks")
+    ] == [("WARNING", "webhook_no_history")]
+    assert not any(r.exc_info for r in caplog.records)
+
+
 def test_webhook_push_returns_200_when_pull_is_disabled() -> None:
     """A delivery with no remote to pull from is recorded, not retried (#1128).
 

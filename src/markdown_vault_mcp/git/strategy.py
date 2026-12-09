@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     )
 
 from markdown_vault_mcp._commit_scope import current_folder_move
+from markdown_vault_mcp.exceptions import NoHistoryError
 from markdown_vault_mcp.git import conflict, query
 from markdown_vault_mcp.git._engine import (
     EngineCommandError,
@@ -78,6 +79,7 @@ from markdown_vault_mcp.git.types import (
     PULL_REASON_DIVERGED,
     PULL_REASON_FETCH_FAILED,
     PULL_REASON_MERGED,
+    PULL_REASON_NO_HISTORY,
     PULL_REASON_NO_REMOTE,
     PULL_REASON_PULL_DISABLED,
     PUSH_REASON_DRY_RUN_UNSUPPORTED,
@@ -110,6 +112,27 @@ class _PullEntry:
 _INTERACTIVE_PULL = _PullEntry("Git force_pull")
 _STARTUP_PULL = _PullEntry("Git pull")
 _LOOP_PULL = _PullEntry("Git pull", timer_driven=True)
+
+#: What a forced pull answers a vault that keeps no history: there is no
+#: other copy to receive from, so nothing was applied and no revision moved.
+_NOTHING_TO_PULL = PullResult(
+    applied=False,
+    fast_forward=False,
+    commits_pulled=0,
+    from_sha="",
+    to_sha="",
+    reason=PULL_REASON_NO_HISTORY,
+)
+
+#: What a forced push answers that vault: there is no revision to publish.
+_NOTHING_TO_PUSH = PushResult(
+    applied=False,
+    commits_pushed=0,
+    remote_sha_before="",
+    remote_sha_after="",
+    reason=PUSH_REASON_NO_REMOTE,
+    hint="This vault keeps no history, so there is nothing to publish.",
+)
 
 
 class _Divergence(NamedTuple):
@@ -753,10 +776,11 @@ class GitWriteStrategy:
         indexing, and git commits.
         Failures are logged at ERROR and never propagated to the caller.
         """
-        if not self._git_lfs or self._git_root is None:
+        history = self._engines.engine(self._git_root)
+        if not self._git_lfs or not history.keeps_history():
             return
         try:
-            output = self._exchange(self._git_root, env).receive_content()
+            output = self._exchange(history.root, env).receive_content()
             logger.info("git_lfs_pull_succeeded")
             if output.strip():
                 logger.debug("git_lfs_pull_output output=%s", output.strip())
@@ -813,8 +837,22 @@ class GitWriteStrategy:
             The full HEAD SHA.
 
         Raises:
+            NoHistoryError: When the vault keeps no history: it is at no
+                revision, and no command is run to find that out.
             subprocess.CalledProcessError: When the engine cannot read it,
                 which is what this method's callers are written against.
+        """
+        self._require_history(git_root, "it is at no revision")
+        return self._current_revision(git_root)
+
+    def _current_revision(self, git_root: Path) -> str:
+        """Return the revision the history at *git_root* is at.
+
+        What :meth:`head_sha` answers once the vault is known to keep a
+        history; the pull and push pipelines, which run only then, ask here.
+
+        Raises:
+            subprocess.CalledProcessError: When the engine cannot read it.
         """
         try:
             return self._exchange(git_root).current_revision()
@@ -835,13 +873,30 @@ class GitWriteStrategy:
             The branch name.
 
         Raises:
+            NoHistoryError: When the vault keeps no history: it is on no
+                line of history, and no command is run to find that out.
             subprocess.CalledProcessError: When the engine cannot read it,
                 which is what this method's callers are written against.
         """
+        self._require_history(git_root, "it is on no line of history")
         try:
             return self._exchange(git_root).line_name()
         except EngineCommandError as exc:
             raise _as_process_error(exc) from None
+
+    def _require_history(self, path: Path, consequence: str) -> None:
+        """Raise when the vault *path* lies in keeps no history.
+
+        Args:
+            path: Any path inside the vault.
+            consequence: What follows from having no history, for the
+                message.
+
+        Raises:
+            NoHistoryError: When the vault's engine says it keeps none.
+        """
+        if not self._history(path).keeps_history():
+            raise NoHistoryError(f"This vault keeps no history, so {consequence}.")
 
     def _recording(self, git_root: Path) -> RecordingPort:
         """Return the engine this vault records its changes through.
@@ -1021,6 +1076,12 @@ class GitWriteStrategy:
         on a vault that is not a git repository at all. ``enable_pull``
         gated only the periodic loop before; it now gates every pull.
 
+        A vault that keeps no history has no other copy to receive from
+        (#2748): the pull returns ``applied=False`` with reason
+        ``"no_remote"`` and empty revisions, the reason a history with no
+        counterpart gives.  It runs no command, takes no lock, records
+        nothing with the sync-health tracker and logs nothing.
+
         Args:
             dry_run: When ``True``, runs ``git fetch`` and computes the
                 would-be pull without modifying HEAD.  A projection that
@@ -1050,9 +1111,12 @@ class GitWriteStrategy:
                 reason=PULL_REASON_PULL_DISABLED,
             )
         repo_path = self.resolve_force_repo()
+        engine = self._history(repo_path)
+        if not engine.keeps_history():
+            return _NOTHING_TO_PULL
         # The pipeline works in repository-relative paths, so it runs from the
         # repository root even when the vault sits below it (#2224).
-        git_root = self._ensure_git_root(repo_path) or repo_path
+        git_root = engine.root
         result = self._pull_pipeline(git_root, dry_run=dry_run)
         return _with_vault_relative_conflicts(
             result, query._vault_prefix(git_root, repo_path)
@@ -1131,7 +1195,7 @@ class GitWriteStrategy:
         """
         log_prefix = entry.log_prefix
         engine = self._exchange(git_root, env)
-        from_sha = self.head_sha(git_root)
+        from_sha = self._current_revision(git_root)
 
         # Always fetch first — both dry-run and real-pull need the
         # remote-tracking ref refreshed before comparing SHAs.
@@ -1386,6 +1450,11 @@ class GitWriteStrategy:
         remote, so a caller warned about stranded writes stops being warned as
         soon as either of them lands.
 
+        A vault that keeps no history has no revision to publish (#2748):
+        the push returns ``applied=False`` with reason ``"no_remote"`` and a
+        hint that says so, without running a command, taking the lock or
+        recording anything.
+
         Args:
             dry_run: See :meth:`_push_locked`.
 
@@ -1397,6 +1466,8 @@ class GitWriteStrategy:
                 ``repo_path``.
         """
         git_root = self.resolve_force_repo()
+        if not self._history(git_root).keeps_history():
+            return _NOTHING_TO_PUSH
         with self._lock:
             result = self._push_locked(git_root, dry_run=dry_run)
             self._record_push(result)
@@ -1485,7 +1556,7 @@ class GitWriteStrategy:
             ``reason`` field for the full enumeration of outcomes.
         """
         engine = self._exchange(git_root)
-        local_head = self.head_sha(git_root)
+        local_head = self._current_revision(git_root)
 
         # Resolve the remote-tracking SHA before the push.  Mirrors
         # :meth:`force_pull` — derive ``origin/<branch>`` from the current
@@ -1716,7 +1787,7 @@ class GitWriteStrategy:
     def _try_head_sha(self, git_root: Path) -> str | None:
         """Return HEAD, or ``None`` when git cannot read it (e.g. no commit)."""
         try:
-            return self.head_sha(git_root)
+            return self._current_revision(git_root)
         except (subprocess.CalledProcessError, OSError):
             return None
 
@@ -2171,7 +2242,9 @@ def _as_process_error(exc: EngineCommandError) -> subprocess.CalledProcessError:
     """Return *exc* as the error the sync entry points have always let out.
 
     The callers of ``head_sha``, ``force_pull`` and ``force_push`` outside
-    this package catch :class:`subprocess.CalledProcessError`.
+    this package catch :class:`subprocess.CalledProcessError`.  A vault
+    that keeps no history never gets here: those entry points answer it
+    before any engine command is asked for.
     """
     # The port types the command as whatever the engine ran.
     cmd: Any = exc.cmd

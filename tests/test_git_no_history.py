@@ -10,14 +10,18 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.exceptions import ConfigurationError, InvalidRequestError
+from markdown_vault_mcp.exceptions import (
+    ConfigurationError,
+    InvalidRequestError,
+    NoHistoryError,
+)
 from markdown_vault_mcp.git import GitWriteStrategy, query
 from markdown_vault_mcp.git import bootstrap as bootstrap_module
+from markdown_vault_mcp.git import submodules as submodules_module
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import (
     Accepted,
     Comparison,
-    EngineCommandError,
     EngineRefusal,
     Integration,
     PendingChange,
@@ -27,7 +31,16 @@ from markdown_vault_mcp.git._engine import (
 from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
 from markdown_vault_mcp.git._no_history import NO_HISTORY, NoHistory
 from markdown_vault_mcp.git.bootstrap import RepoBootstrap
-from markdown_vault_mcp.git.types import PULL_REASON_PULL_DISABLED, RevisionQuery
+from markdown_vault_mcp.git.submodules import SubmoduleGuard, history_through
+from markdown_vault_mcp.git.types import (
+    PULL_REASON_NO_HISTORY,
+    PULL_REASON_PULL_DISABLED,
+    PUSH_REASON_NO_REMOTE,
+    PullResult,
+    PushResult,
+    RevisionQuery,
+)
+from markdown_vault_mcp.vault import Vault
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -365,48 +378,193 @@ class TestTheStorePolicy:
         assert (pulled.from_sha, pulled.to_sha, pulled.commits_pulled) == ("", "", 0)
 
 
-class _FailingBuilder:
-    """Hands out an engine whose exchange fails as git does outside a repository."""
+class TestTheForcedSyncAndTheHeadRead:
+    """What a vault without history answers where it once ran git and failed."""
 
-    def __init__(self) -> None:
-        self.roots: list[Path | None] = []
+    def test_the_head_read_says_there_is_no_revision(
+        self,
+        strategy: GitWriteStrategy,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+            with pytest.raises(NoHistoryError) as head:
+                strategy.head_sha(tmp_path)
+            with pytest.raises(NoHistoryError) as line:
+                strategy.branch_name(tmp_path)
+        assert (
+            str(head.value) == "This vault keeps no history, so it is at no revision."
+        )
+        assert str(line.value) == (
+            "This vault keeps no history, so it is on no line of history."
+        )
+        assert caplog.records == []
 
-    def engine(self, root: Path | None, env: dict[str, str] | None = None) -> Any:
-        del env
-        self.roots.append(root)
-        return self
+    def test_the_vault_has_no_head_and_logs_nothing(
+        self,
+        strategy: GitWriteStrategy,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        vault = Vault(source_dir=tmp_path, git_strategy=strategy)
+        try:
+            with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+                assert vault.git_head() is None
+                assert vault.reconcile_index_with_head(source="test") == "current"
+            assert [r.getMessage() for r in caplog.records] == []
+        finally:
+            vault.close()
 
-    def keeps_history(self) -> bool:
-        return True
+    def test_a_head_that_cannot_be_read_is_still_logged(
+        self,
+        strategy: GitWriteStrategy,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        def unreadable(_root: Path) -> str:
+            raise subprocess.CalledProcessError(128, ["engine"])
 
-    def current_revision(self) -> str:
-        raise EngineCommandError(["rev-parse", "HEAD"], 128, "fatal: not a repository")
+        monkeypatch.setattr(strategy, "head_sha", unreadable)
+        vault = Vault(source_dir=tmp_path, git_strategy=strategy)
+        try:
+            with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.vault"):
+                assert vault.git_head() is None
+            assert [r.getMessage() for r in caplog.records] == [
+                f"git_head_unreadable path={tmp_path}"
+            ]
+        finally:
+            vault.close()
 
-    line_name = current_revision
+    @pytest.mark.parametrize("dry_run", [False, True])
+    def test_a_forced_pull_has_nothing_to_sync_with(
+        self,
+        strategy: GitWriteStrategy,
+        caplog: pytest.LogCaptureFixture,
+        dry_run: bool,
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+            pulled = strategy.force_pull(dry_run=dry_run)
+        assert pulled == PullResult(
+            applied=False,
+            fast_forward=False,
+            commits_pulled=0,
+            from_sha="",
+            to_sha="",
+            reason=PULL_REASON_NO_HISTORY,
+        )
+        assert caplog.records == []
+        assert strategy.sync_health() is None
+
+    @pytest.mark.parametrize("dry_run", [False, True])
+    def test_a_forced_push_has_nothing_to_publish(
+        self,
+        strategy: GitWriteStrategy,
+        caplog: pytest.LogCaptureFixture,
+        dry_run: bool,
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+            pushed = strategy.force_push(dry_run=dry_run)
+        assert pushed == PushResult(
+            applied=False,
+            commits_pushed=0,
+            remote_sha_before="",
+            remote_sha_after="",
+            reason=PUSH_REASON_NO_REMOTE,
+            hint="This vault keeps no history, so there is nothing to publish.",
+        )
+        assert caplog.records == []
+        assert strategy.sync_health() is None
+        assert strategy._worktree_checked is False
+
+    def test_a_forced_sync_still_needs_the_folder_it_was_built_with(
+        self, looked: list[Path]
+    ) -> None:
+        made = GitWriteStrategy(token="t0k", push_delay_s=0)
+        try:
+            for ask in (made.force_pull, made.force_push):
+                with pytest.raises(RuntimeError, match="requires repo_path"):
+                    ask()
+        finally:
+            made.close()
+        assert looked == []
 
 
-class TestWhatStillRunsInTheFolder:
-    """The forced sync and the head read ask the folder's engine, as before."""
+class TestThePushSchedulerAndStoredContent:
+    """A push, a flush and the content kept apart ask the engine, not the root."""
 
-    def test_they_fail_as_the_command_does(
+    def test_nothing_is_pushed_and_nothing_is_said(
+        self,
+        strategy: GitWriteStrategy,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        pushed: list[Path] = []
+        scheduler = strategy._push_scheduler
+        scheduler._push = pushed.append
+        scheduler._has_unpushed = lambda root: bool(pushed.append(root)) or True
+        strategy._git_lfs = True
+        strategy.validate_startup(tmp_path)
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
+            scheduler.schedule_push()
+            scheduler.do_push()
+            scheduler.do_push_safe(retry=True)
+            scheduler.push_if_unpushed()
+            strategy.flush()
+            strategy._lfs_pull()
+        assert pushed == []
+        assert caplog.records == []
+        assert strategy._push_pending is True
+        assert strategy.sync_health() is None
+
+    def test_a_found_root_is_what_the_push_is_given(
         self, strategy: GitWriteStrategy, tmp_path: Path
     ) -> None:
-        strategy.validate_startup(tmp_path)
-        builder = _FailingBuilder()
-        strategy._engines = builder
-        for ask in (
-            lambda: strategy.head_sha(tmp_path),
-            lambda: strategy.branch_name(tmp_path),
-            strategy.force_pull,
-            lambda: strategy.force_pull(dry_run=True),
-            strategy.force_push,
-        ):
-            with pytest.raises(subprocess.CalledProcessError) as raised:
-                ask()
-            assert raised.value.returncode == 128
-            assert raised.value.stderr == "fatal: not a repository"
-        assert builder.roots
-        assert set(builder.roots) == {tmp_path}
+        pushed: list[Path] = []
+        scheduler = strategy._push_scheduler
+        scheduler._push = pushed.append
+        scheduler._has_unpushed = lambda _root: True
+        strategy._git_root = tmp_path
+        scheduler.push_if_unpushed()
+        scheduler.schedule_push()
+        strategy.flush()
+        assert pushed == [tmp_path, tmp_path]
+        assert strategy._push_pending is False
+
+
+class TestTheNestingGuard:
+    """The guard's default asks the builder, and no history means nothing nested."""
+
+    def test_it_guards_nothing_and_says_so_once(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        monkeypatch.setattr(submodules_module, "_find_git_root", lambda _path: None)
+        (tmp_path / "deep" / ".git").mkdir(parents=True)
+        guard = SubmoduleGuard(tmp_path)
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
+            assert guard.submodule_of(tmp_path / "deep" / "x.md") is None
+            assert guard.submodule_of(tmp_path) is None
+            guard.refuse(tmp_path / "deep", "path", "deep")
+        assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
+            (
+                "INFO",
+                f"submodule_guard_inactive source_dir={tmp_path.resolve()} "
+                "reason=no_repository",
+            )
+        ]
+
+    def test_the_default_returns_what_the_builder_built_for_a_root(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(submodules_module, "_find_git_root", lambda path: path)
+        found = history_through(GIT_COMMAND_LINE)(tmp_path)
+        assert isinstance(found, GitCliEngine)
+        assert found.root == tmp_path.resolve()
+        monkeypatch.setattr(submodules_module, "_find_git_root", lambda _path: None)
+        assert history_through(GIT_COMMAND_LINE)(tmp_path) is None
 
 
 def test_a_query_on_a_vault_in_no_repository_writes_no_credentials(

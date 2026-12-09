@@ -31,6 +31,7 @@ from markdown_vault_mcp.git.types import PUSH_REASON_PUSH_FAILED
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from markdown_vault_mcp.git._engine import Engine
     from markdown_vault_mcp.git._engines import EngineBuilder
     from markdown_vault_mcp.git.bootstrap import RepoBootstrap
     from markdown_vault_mcp.git.health import SyncHealthTracker
@@ -98,10 +99,14 @@ class PushScheduler:
         self._push_pending = False
         self._timer: threading.Timer | None = None
 
-    @property
-    def _git_root(self) -> Path | None:
-        """The memoised working-tree root, read from the bootstrap."""
-        return self._bootstrap.git_root
+    def _history(self) -> Engine:
+        """Return the engine of the history the vault was found in.
+
+        The bootstrap looks for the root and keeps what it found; until it
+        has found one, and for a vault in no history, the builder returns
+        the engine that keeps none, which has nothing to publish.
+        """
+        return self._engines.engine(self._bootstrap.git_root)
 
     @property
     def _token(self) -> str | None:
@@ -197,11 +202,15 @@ class PushScheduler:
         :meth:`do_push_safe` to log.
         """
         with self._lock:
-            git_root = self._git_root
-            if not self._enable_push or not self._push_pending or git_root is None:
+            history = self._history()
+            if (
+                not self._enable_push
+                or not self._push_pending
+                or not history.keeps_history()
+            ):
                 return
             try:
-                self._run_push(git_root)
+                self._run_push(history.root)
             except (subprocess.CalledProcessError, EngineCommandError) as exc:
                 # The stderr travels with the reason: ``push_failed`` is the
                 # bucket every unrecognised message lands in, so the reason
@@ -229,9 +238,10 @@ class PushScheduler:
         Runs WITHOUT taking the lock — the strategy's one-time write init
         calls it while already holding the shared lock.
         """
-        git_root = self._git_root
-        if git_root is None or not self._enable_push:
+        history = self._history()
+        if not self._enable_push or not history.keeps_history():
             return
+        git_root = history.root
 
         try:
             if self._has_unpushed is None:
@@ -291,7 +301,8 @@ class PushScheduler:
         """Block until any pending push completes.
 
         Cancels the idle timer and pushes immediately if there are
-        pending local commits.
+        pending local commits.  :meth:`do_push` asks the vault's engine, so
+        a vault that keeps no history pushes nothing here either.
         """
         with self._lock:
             if self._timer is not None:
@@ -299,7 +310,7 @@ class PushScheduler:
                 self._timer = None
             pending = self._push_pending
 
-        if pending and self._git_root is not None:
+        if pending:
             self.do_push_safe()
 
 

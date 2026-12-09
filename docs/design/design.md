@@ -7808,7 +7808,9 @@ The gitlinks in the index (mode `160000`)
 identify submodules, so a deinitialised submodule is refused too; `git/submodules.py`'s
 `SubmoduleGuard` reads them again only when the index file changes. When git
 cannot list them it logs `submodule_list_failed`, keeps the submodules it last
-listed and asks again on the next write. That fallback concerns gitlinks
+listed and asks again on the next write. The `err=` field of that line and of
+`submodule_index_unknown` carries the engine's own account of the failure
+(#2748). That fallback concerns gitlinks
 only; live marker discovery remains independent of index listing failures.
 The guard decides, caches and logs, and runs no git (#2503): it asks the
 engine through `NestingPort`, described under "Facet protocols"
@@ -8379,8 +8381,9 @@ moved last each got an operation named for what the policy asks:
   history of its own, which for git includes the strict gitfile read.
   `SubmoduleGuard` takes an optional `history_of` callable that returns the
   engine for the vault directory, or `None` where there is no history; the
-  default finds the git repository around it and asks the default builder
-  for its engine (`history_through`).
+  default looks for the git repository around it, asks the default builder
+  for the engine of what it found, and returns `None` where that engine
+  keeps no history (`history_through`).
 - Three operations are on `GitCliEngine` and on no port: `clone` and
   `runtime_version`, which need no repository, and `origin_address`. Only
   `RepoBootstrap` asks them, through the engine builder, and what it
@@ -8456,20 +8459,54 @@ reads no file.
 - **What follows from the ordinary answers.** `query.get_file_history` is
   empty because the engine has no history, the same answer a repository
   with no commit gives.
-- **What still reads the missing root itself.** These are unchanged, and
-  each is a later change of its own:
-  - `force_pull`, `force_push`, `head_sha` and `branch_name` run the git
-    command line in the vault's folder and let its failure out as
-    `CalledProcessError`, exit status and git's own message included. The
-    no-history engine cannot give that answer without imitating git, which
-    the north star rules out, so replacing it is a behaviour change.
-  - `PushScheduler` skips a push while no root is known; an injected push
-    callable takes the root as a path.
-  - `SubmoduleGuard`'s `history_of` returns `None` for a folder in no
-    repository, and the guard logs `submodule_guard_inactive`:
-    `NestingPort` carries no question to ask.
+- **A forced sync and a head read** (#2748; the account holder's answer of
+  9 December 2026 on #2516: "Your proposal is fine"). These ran the git
+  command line in the vault's folder and let its failure out as
+  `CalledProcessError`. A vault that keeps no history now answers, and no
+  command runs:
+  - `force_pull` returns `applied=False` with empty revisions and the reason
+    `no_history`, and `force_push` returns `applied=False` with the reason
+    `no_remote` and a hint that says the vault keeps no history. Neither is
+    evidence of an outage: the sync-health tracker ignores both, and neither
+    entry point records anything there, takes the lock or logs. A disabled
+    pull still answers `pull_disabled` first. The webhook answers a
+    `no_history` pull with 200 and logs `webhook_no_history` at WARNING, as
+    it does for a disabled pull: a retry would change nothing.
+  - `head_sha` and `branch_name` raise `NoHistoryError`
+    (`exceptions.py`): the vault is at no revision and on no line of
+    history. They keep returning `str`, so the `Syncer` protocol is
+    unchanged. `Vault.git_head` returns `None` for it and logs nothing;
+    `git_head_unreadable` stays the line for a history that could not be
+    read.
+  - The webhook handler is unchanged. A delivery to a vault with pulling
+    enabled and no history used to answer `503 {"error": "pull failed"}`
+    with a traceback at ERROR. It now answers what `no_remote` answers for a
+    repository without a remote: `503 {"error": "pull not applied",
+    "reason": "no_remote"}`, with `webhook_force_pull_not_applied` at
+    WARNING. A served vault reaches this with `GIT_TOKEN` set, no
+    `GIT_REPO_URL`, and a folder in no repository: config assembly enables
+    pulling for a token alone (`_resolve_git`). The host retries such a
+    delivery as it did before; answering it 200 is a change to the handler
+    and is not made here.
+- **The push scheduler and stored content.** `PushScheduler.do_push` and
+  `push_if_unpushed` ask the engine of the root the bootstrap found, and
+  `flush` leaves the question to `do_push`; `_lfs_pull` asks the same way.
+  A vault without history pushes nothing, fetches nothing and logs nothing,
+  as before. An injected push callable is still handed the root as a path.
+- **The submodule guard.** `history_through` asks the builder for the engine
+  of whatever root it found, and returns `None` where that engine says it
+  keeps no history, so the guard logs `submodule_guard_inactive
+  reason=no_repository` once and refuses nothing, as before. The guard
+  itself still takes "no history" as `None` from `history_of`: without one
+  it must neither walk the folder nor ask about a directory.
+- **What still reads the missing root itself.**
+  - `_engines.py`, which turns "no root" into the no-history engine.
+  - Root discovery: `_run._find_git_root`, `RepoBootstrap.ensure_git_root`
+    and `history_through`, which hand the builder what they found.
   - Managed mode refuses a folder that is neither empty nor a repository,
     because it requires one.
+  - `query._credentials` writes no credentials helper for a vault in no
+    repository.
   - Outside `git/`, `vault.py`, `managers/git_query.py`, the tool layer and
     the webhook still ask whether there is a store at all. Those checks go
     with the setting that names the engine.

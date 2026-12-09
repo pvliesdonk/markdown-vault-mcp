@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 PULL_REASON_FETCH_FAILED = "fetch_failed"
 PULL_REASON_PULL_DISABLED = "pull_disabled"
 PULL_REASON_NO_REMOTE = "no_remote"
+PULL_REASON_NO_HISTORY = "no_history"
 # No pull produces these two any more: a diverged pull merges and never
 # rebases.  They stay defined for code that imports them.
 PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS = "non_fast_forward_with_conflicts"
@@ -87,6 +88,8 @@ class PullResult:
               sync (unmanaged / commit-only mode), so no git command was
               run at all. Terminal: a caller that retries will get the
               same answer until the deployment is reconfigured (#1128).
+            * ``"no_history"`` — the vault keeps no history, so there
+              is nothing to receive; nothing ran.
             * ``"no_remote"`` — no remote-tracking ref
               (``origin/<branch>``, or ``origin/HEAD`` for a detached
               checkout) could be resolved on the local clone.

@@ -6,6 +6,7 @@ One module builds that engine, and no other names it (#2749).
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 import pytest
@@ -261,3 +262,10 @@ def test_only_the_builder_names_the_engine() -> None:
     helper = f"from {_ENGINE} import GitCliEngine, _plumb\n"
     assert "imports the engine's own helpers" in _findings(helper, _BUILDS_THE_ENGINE)
     assert "imports the engine's own helpers" not in _permitted(_BUILDS_THE_ENGINE)
+
+
+@pytest.mark.parametrize("module", ["git/strategy.py", "git/push_scheduler.py"])
+def test_the_store_asks_the_engine_and_never_tests_the_root(module: str) -> None:
+    """A vault in no history is the engine's to answer for, not a root of ``None``."""
+    source = (_PACKAGE / module).read_text(encoding="utf-8")
+    assert re.findall(r"root is (?:not )?None|or repo_path\b", source) == []

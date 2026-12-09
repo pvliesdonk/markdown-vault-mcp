@@ -9,11 +9,11 @@ a vault gets is therefore decided here and nowhere else.
 That includes a vault whose folder is in no history (#2748): the policy
 looks for the root once, hands the builder what it found, and for "none"
 gets :data:`~markdown_vault_mcp.git._no_history.NO_HISTORY`, the engine that
-records nothing and says so.  The history policy and the store's write,
-startup and periodic-sync paths do not branch on the missing root: where a
-vault without history has an answer of its own, they ask the engine
-:meth:`~markdown_vault_mcp.git._engine.Engine.keeps_history`.  What still
-reads the missing root itself is listed in ``docs/design/design.md``.
+records nothing and says so.  The history policy, the store, the push
+scheduler and the submodule guard's default do not branch on the missing
+root: where a vault without history has an answer of its own, they ask the
+engine :meth:`~markdown_vault_mcp.git._engine.Engine.keeps_history`.  What
+still reads the missing root itself is listed in ``docs/design/design.md``.
 
 :data:`GIT_COMMAND_LINE` is the builder every vault has today.  It is the
 only name outside :mod:`markdown_vault_mcp.git._cli_engine` that reaches
