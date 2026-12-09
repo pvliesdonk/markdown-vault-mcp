@@ -134,7 +134,7 @@ def test_a_revision_held_before_the_pull_still_reads_back(
     )
     assert (held.revision, held.content) == (ours[0], _NOTE.replace("top", "ours"))
     history = strategy.get_file_history(local, local / "note.md", None, 10)
-    assert {ours[0], theirs} <= {entry.sha for entry in history}
+    assert {ours[0], theirs} <= {entry.revision for entry in history}
 
 
 def test_nothing_reaches_the_served_folder_before_the_step_that_moves_it(

@@ -106,7 +106,7 @@ Look paths up with search or `list_documents` first rather than guessing them.
 |---|---|---|---|
 | `path` | `string` | required | Path in the vault, such as `"Journal/note.md"` or `"assets/diagram.pdf"`; case-sensitive. |
 | `section` | `string \| null` | `null` | A heading, such as the heading field of a search result; returns that section and its sub-sections instead of the whole note. Notes only. |
-| `revision` | `string \| null` | `null` | A commit SHA from `get_history` or from a write result's `previous_revision`; returns the note as it stood then, without an etag. Pass path as the note is named today. To restore that text, write it with the etag of a read without revision. |
+| `revision` | `string \| null` | `null` | A revision from `get_history` or a write result's `previous_revision`; returns the note as it stood then, without an etag. Pass path as the note is named today. To restore that text, write it with the etag of a read without revision. |
 | `include_content` | `boolean` | `true` | False returns only path, `size_bytes`, `modified_at` and etag, the SHA-256 of the whole file's raw bytes, at any file size. |
 
 **Returns**

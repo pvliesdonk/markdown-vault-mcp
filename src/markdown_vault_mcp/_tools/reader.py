@@ -186,7 +186,7 @@ def register(mcp: FastMCP) -> None:
                 case-sensitive.
             section: A heading, such as the heading field of a search result; returns that
                 section and its sub-sections instead of the whole note. Notes only.
-            revision: A commit SHA from get_history or from a write result's
+            revision: A revision from get_history or a write result's
                 previous_revision; returns the note as it stood then, without an etag.
                 Pass path as the note is named today. To restore that text, write it
                 with the etag of a read without revision.

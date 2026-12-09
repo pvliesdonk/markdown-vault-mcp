@@ -49,12 +49,12 @@ def test_rename_history_and_diffs_keep_the_notes_identity(
     strategy = GitWriteStrategy()
     history = strategy.get_file_history(repo, repo / new, None, 10)
     assert [entry.message for entry in history] == ["edit", "rename", "birth"]
-    diffs = strategy.get_file_diff(repo, repo / new, first, per_commit=True)
+    diffs = strategy.get_file_diff(repo, repo / new, first, per_revision=True)
     assert isinstance(diffs, list)
     assert [entry.message for entry in diffs] == ["edit", "rename"]
     assert "+update" in diffs[0].diff
     assert diffs[1].diff == f"{old} => {new} (renamed, no content change)\n"
-    combined = strategy.get_file_diff(repo, repo / new, first, per_commit=False)
+    combined = strategy.get_file_diff(repo, repo / new, first, per_revision=False)
     assert isinstance(combined, str)
     assert "+update" in combined
     assert "-line 0" not in combined

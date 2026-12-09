@@ -42,7 +42,7 @@ Dict with path (str) and created (bool: true if new file,
 false if overwrite). On a git-backed vault, an overwrite also
 carries '`previous_revision`': the commit holding the content this
 write just replaced. Read it back with
-read(path, revision=<that sha>), then write it again with `if_match`
+read(path, revision=<that value>), then write it again with `if_match`
 set to the etag from a plain read(path). The key is absent when no
 commit provably holds the replaced content: a create, no git, or
 content that was never committed (which git cannot recover at all).

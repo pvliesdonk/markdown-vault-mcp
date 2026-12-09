@@ -57,7 +57,7 @@ class DeclaredStore:
         repo_path: Path,
         path: Path,
         ref: str | None,
-        per_commit: bool,
+        per_revision: bool,
         since_timestamp: str | None = None,
         limit: int | None = None,
         *,

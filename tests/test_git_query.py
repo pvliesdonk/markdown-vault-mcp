@@ -1,7 +1,7 @@
 """Unit tests for GitQueryManager (#610).
 
 Covers a store that keeps no history, the get_diff argument validation
-branches (exactly-one-of since_sha/since_timestamp, SHA format) — previously
+branches (exactly-one-of since_revision/since_timestamp, SHA format) — previously
 only reachable via the MCP tool layer — and the forwarding contract, using a
 recording fake strategy so no real git repo is needed.
 
@@ -56,17 +56,17 @@ class _RecordingStrategy:
         source_dir: Path,
         abs_path: Path,
         ref: str | None,
-        per_commit: bool,
+        per_revision: bool,
         since_timestamp: str | None = None,
         limit: int | None = None,
         *,
         summarize_binary: bool = False,
     ) -> str | list[str]:
         self.diff_calls.append(
-            (source_dir, abs_path, ref, per_commit, since_timestamp, limit)
+            (source_dir, abs_path, ref, per_revision, since_timestamp, limit)
         )
         self.diff_kwargs.append({"summarize_binary": summarize_binary})
-        return ["CD"] if per_commit else "DIFF"
+        return ["CD"] if per_revision else "DIFF"
 
 
 def _no_history_store() -> GitWriteStrategy:
@@ -88,8 +88,8 @@ class TestNoGitStrategy:
 
     def test_get_diff_returns_empty(self, tmp_path: Path) -> None:
         mgr = GitQueryManager(_no_history_store(), tmp_path)
-        assert mgr.get_diff("note.md", since_sha="abcd1234") == ""
-        assert mgr.get_diff("note.md", since_timestamp="today", per_commit=True) == []
+        assert mgr.get_diff("note.md", since_revision="abcd1234") == ""
+        assert mgr.get_diff("note.md", since_timestamp="today", per_revision=True) == []
 
     def test_arguments_are_checked_before_the_empty_answer(
         self, tmp_path: Path
@@ -102,7 +102,7 @@ class TestNoGitStrategy:
         with pytest.raises(InvalidRequestError, match="not a supported date"):
             mgr.history_of_missing("gone.md", until="garbage")
         with pytest.raises(InvalidRequestError, match="Invalid SHA"):
-            mgr.diff_of_missing("gone.md", since_sha="zzzz")
+            mgr.diff_of_missing("gone.md", since_revision="zzzz")
 
 
 class TestGetDiffValidation:
@@ -114,33 +114,33 @@ class TestGetDiffValidation:
     def test_both_references_raise(self, tmp_path: Path) -> None:
         mgr = GitQueryManager(_RecordingStrategy(), tmp_path)  # type: ignore[arg-type]
         with pytest.raises(InvalidRequestError, match="Exactly one"):
-            mgr.get_diff("note.md", since_sha="abcd", since_timestamp="2026-01-01")
+            mgr.get_diff("note.md", since_revision="abcd", since_timestamp="2026-01-01")
 
     def test_malformed_sha_raises(self, tmp_path: Path) -> None:
         mgr = GitQueryManager(_RecordingStrategy(), tmp_path)  # type: ignore[arg-type]
         with pytest.raises(InvalidRequestError, match="Invalid SHA"):
-            mgr.get_diff("note.md", since_sha="XYZ!")
+            mgr.get_diff("note.md", since_revision="XYZ!")
 
     def test_sha256_length_sha_is_accepted(self, tmp_path: Path) -> None:
         """A 64-hex object ID reaches the strategy instead of being rejected (#1284)."""
         strat = _RecordingStrategy()
         mgr = GitQueryManager(strat, tmp_path)  # type: ignore[arg-type]
         sha = "a" * 64
-        assert mgr.get_diff("note.md", since_sha=sha) == "DIFF"
+        assert mgr.get_diff("note.md", since_revision=sha) == "DIFF"
         assert strat.diff_calls[0][2] == sha
 
     def test_sha_longer_than_any_object_id_raises(self, tmp_path: Path) -> None:
         """65 hex digits is not an object ID in either hash algorithm."""
         mgr = GitQueryManager(_RecordingStrategy(), tmp_path)  # type: ignore[arg-type]
         with pytest.raises(InvalidRequestError, match="Invalid SHA"):
-            mgr.get_diff("note.md", since_sha="a" * 65)
+            mgr.get_diff("note.md", since_revision="a" * 65)
 
     @pytest.mark.parametrize(
-        "since_sha",
+        "since_revision",
         ["HEAD~1", "@{upstream}", "--all", "-x", "ABCDEF", "abcd def", "main"],
     )
     def test_non_object_id_input_never_reaches_git(
-        self, tmp_path: Path, since_sha: str
+        self, tmp_path: Path, since_revision: str
     ) -> None:
         """Widening the bound to 64 keeps the shape check, not just the length.
 
@@ -151,7 +151,7 @@ class TestGetDiffValidation:
         strat = _RecordingStrategy()
         mgr = GitQueryManager(strat, tmp_path)  # type: ignore[arg-type]
         with pytest.raises(InvalidRequestError, match="Invalid SHA"):
-            mgr.get_diff("note.md", since_sha=since_sha)
+            mgr.get_diff("note.md", since_revision=since_revision)
         assert strat.diff_calls == []
 
 
@@ -202,9 +202,9 @@ class TestForwarding:
     def test_get_diff_limit_gated_on_per_commit(self, tmp_path: Path) -> None:
         strat = _RecordingStrategy()
         mgr = GitQueryManager(strat, tmp_path)  # type: ignore[arg-type]
-        # per_commit=False -> caller's limit is suppressed to None (no clamp here;
+        # per_revision=False -> caller's limit is suppressed to None (no clamp here;
         # the [1, 100] clamp lives downstream in GitWriteStrategy.get_file_diff)
-        mgr.get_diff("note.md", since_sha="abcd", limit=5)
+        mgr.get_diff("note.md", since_revision="abcd", limit=5)
         assert strat.diff_calls[0] == (
             tmp_path,
             tmp_path / "note.md",
@@ -213,8 +213,10 @@ class TestForwarding:
             None,
             None,
         )
-        # per_commit=True -> caller limit forwarded
-        mgr.get_diff("note.md", since_timestamp="2026-01-01", per_commit=True, limit=5)
+        # per_revision=True -> caller limit forwarded
+        mgr.get_diff(
+            "note.md", since_timestamp="2026-01-01", per_revision=True, limit=5
+        )
         assert strat.diff_calls[1] == (
             tmp_path,
             tmp_path / "note.md",
@@ -236,7 +238,7 @@ class TestAttachmentExtensions:
             attachment_extensions=["png"],
         )
         with pytest.raises(ValueError, match=r"\.md note or a configured attachment"):
-            mgr.get_diff("evil.exe", since_sha="abcd1234")
+            mgr.get_diff("evil.exe", since_revision="abcd1234")
 
     def test_get_diff_attachment_passes_summarize_binary_true(
         self, tmp_path: Path
@@ -248,7 +250,7 @@ class TestAttachmentExtensions:
             tmp_path,
             attachment_extensions=["png"],
         )
-        mgr.get_diff("assets/diagram.png", since_sha="abcd1234")
+        mgr.get_diff("assets/diagram.png", since_revision="abcd1234")
         assert strat.diff_kwargs[0]["summarize_binary"] is True
 
     def test_get_diff_md_passes_summarize_binary_false(self, tmp_path: Path) -> None:
@@ -259,7 +261,7 @@ class TestAttachmentExtensions:
             tmp_path,
             attachment_extensions=["png"],
         )
-        mgr.get_diff("note.md", since_sha="abcd1234")
+        mgr.get_diff("note.md", since_revision="abcd1234")
         assert strat.diff_kwargs[0]["summarize_binary"] is False
 
     def test_get_history_attachment_does_not_raise(self, tmp_path: Path) -> None:
@@ -281,7 +283,7 @@ class TestAttachmentExtensions:
             attachment_extensions=[],
         )
         with pytest.raises(ValueError, match=r"\.md note or a configured attachment"):
-            mgr.get_diff("image.png", since_sha="abcd1234")
+            mgr.get_diff("image.png", since_revision="abcd1234")
 
     def test_get_history_no_extensions_rejects_attachment(self, tmp_path: Path) -> None:
         """get_history with empty attachment_extensions must reject non-.md path."""
@@ -303,24 +305,21 @@ class TestHistoryQueryHelpers:
 
         assert _revision_info("") is None
         assert _revision_info("   \n  ") is None
-        # Header with fewer than five NUL-separated fields is malformed.
-        assert _revision_info("sha\x00short\x00ts\x00author") is None
+        # Header with fewer than four NUL-separated fields is malformed.
+        assert _revision_info("sha\x00ts\x00author") is None
 
     def test_parse_history_block_strips_vault_prefix(self) -> None:
         """collect_paths=True normalises path tokens to vault-relative form."""
         from markdown_vault_mcp.git._cli_engine import _revision_info
         from markdown_vault_mcp.git.query import _history_entry
 
-        # `git log -z` framing: five NUL-terminated header fields, then a
+        # `git log -z` framing: four NUL-terminated header fields, then a
         # single newline, then the NUL-terminated paths (#1282).
-        block = (
-            "sha\x00short\x00ts\x00An Author <a@b>\x00msg\x00"
-            "\nvault/note.md\x00other.md\x00"
-        )
+        block = "sha\x00ts\x00An Author <a@b>\x00msg\x00\nvault/note.md\x00other.md\x00"
         info = _revision_info(block)
         assert info is not None
         entry = _history_entry(info, "vault/", collect_paths=True)
-        assert entry.sha == "sha"
+        assert entry.revision == "sha"
         assert entry.author == "An Author <a@b>"
         assert entry.paths_changed == ["note.md", "other.md"]
 
@@ -445,7 +444,7 @@ class TestRenameThresholdAgreement:
         repo, created, edited, renamed = self._renamed_note_repo(tmp_path)
         mgr = GitQueryManager(GitWriteStrategy(), repo)
 
-        listed = [entry.sha for entry in mgr.get_history("b.md", limit=10)]
+        listed = [entry.revision for entry in mgr.get_history("b.md", limit=10)]
 
         assert listed == [renamed, edited, created]
         # Both pre-rename revisions read back as the same note, under the name
@@ -460,10 +459,10 @@ class TestRenameThresholdAgreement:
         repo, created, edited, renamed = self._renamed_note_repo(tmp_path)
         mgr = GitQueryManager(GitWriteStrategy(), repo)
 
-        diffs = mgr.get_diff("b.md", since_sha=created, per_commit=True)
+        diffs = mgr.get_diff("b.md", since_revision=created, per_revision=True)
 
         assert isinstance(diffs, list)
-        assert [diff.sha for diff in diffs] == [renamed, edited]
+        assert [diff.revision for diff in diffs] == [renamed, edited]
         # The older one is the edit made while the note was still a.md; it is
         # rendered from that name, not skipped for not matching b.md.
         assert "-Draft line" in diffs[1].diff
@@ -517,12 +516,12 @@ class TestSha256Repository:
 
         history = mgr.get_history("note.md", limit=2)
         assert len(history) == 2
-        oldest = history[-1].sha
+        oldest = history[-1].revision
         # The premise of the test: this repo really does mint 64-hex IDs, so a
         # 40-digit ceiling would reject every SHA the vault can offer a caller.
         assert len(oldest) == 64
 
-        diff = mgr.get_diff("note.md", since_sha=oldest)
+        diff = mgr.get_diff("note.md", since_revision=oldest)
         assert isinstance(diff, str)
         assert "-# v1" in diff
         assert "+# v2" in diff

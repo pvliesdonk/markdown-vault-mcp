@@ -332,7 +332,7 @@ class ReaderFacet:
 
         Args:
             path: Relative document path as it is named today.
-            revision: Commit SHA, from :meth:`get_history` or from an
+            revision: A revision, from :meth:`get_history` or from an
                 overwriting :meth:`WriterFacet.write`'s ``previous_revision``.
             section: When provided, return only that section of the historical
                 content, matched as :meth:`read` matches it on disk.
@@ -758,21 +758,21 @@ class ReaderFacet:
     def get_diff(
         self,
         path: str,
-        since_sha: str | None = None,
+        since_revision: str | None = None,
         since_timestamp: str | None = None,
-        per_commit: bool = False,
+        per_revision: bool = False,
         limit: int | None = None,
     ) -> str | list[CommitDiff]:
         """Return the diff of a note or attachment between a ref and HEAD.
 
-        Exactly one of *since_sha* or *since_timestamp* must be supplied.
+        Exactly one of *since_revision* or *since_timestamp* must be supplied.
 
         Args:
             path: A ``.md`` note or a configured attachment (e.g.
                 ``assets/x.png``) to diff.  Unsupported extensions raise
                 ``ValueError``.
-            since_sha: A commit SHA (full or abbreviated, at least 4 hex
-                digits) to diff from.  Mutually exclusive with
+            since_revision: The revision to diff from, as :meth:`get_history`
+                returns it (on a git-backed vault, 4-64 hex digits).  Mutually exclusive with
                 *since_timestamp*.
             since_timestamp: A supported date in the same forms as ``since`` in
                 :meth:`get_history`, resolved via
@@ -780,32 +780,32 @@ class ReaderFacet:
                 commit at or before that instant.  Boundary is
                 **inclusive**: a commit whose committer date equals
                 *since_timestamp* IS the resolved ref.  Mutually exclusive
-                with *since_sha*.
-            per_commit: When ``False`` (default), return a single unified diff
+                with *since_revision*.
+            per_revision: When ``False`` (default), return a single unified diff
                 string from the reference point to HEAD.  When ``True``,
                 return one :class:`~markdown_vault_mcp.types.CommitDiff` per
                 intervening commit.
-            limit: When *per_commit* is ``True``, cap the number of
+            limit: When *per_revision* is ``True``, cap the number of
                 intervening commits returned to the *limit* most recent ones.
                 Clamped to ``[1, 100]``.  ``None`` (the default) means
                 unbounded (still bounded by the underlying ``since..HEAD``
-                range).  Silently ignored when *per_commit* is ``False``.
+                range).  Silently ignored when *per_revision* is ``False``.
 
         Returns:
-            A unified diff string when *per_commit* is ``False``, or a list of
-            :class:`~markdown_vault_mcp.types.CommitDiff` when *per_commit* is
+            A unified diff string when *per_revision* is ``False``, or a list of
+            :class:`~markdown_vault_mcp.types.CommitDiff` when *per_revision* is
             ``True``.  For an attachment that git reports as binary, a
             ``--stat`` summary is returned instead of a unified patch; a text
             attachment returns a full unified diff, and ``.md`` notes are
             unchanged.  Returns an empty string / empty list when the file has
             no changes in the given range, or when the vault's source
             directory is not inside a git repository.  Per-commit
-            (``per_commit=True``) attachment diffs are rename-aware (a copied
+            (``per_revision=True``) attachment diffs are rename-aware (a copied
             file renders as an add).
 
         Raises:
-            InvalidRequestError: If not exactly one of *since_sha* /
-                *since_timestamp* is supplied, *since_sha* is not 4-64
+            InvalidRequestError: If not exactly one of *since_revision* /
+                *since_timestamp* is supplied, *since_revision* is not 4-64
                 lowercase hex digits or names no commit, or *path* has an
                 extension that is neither ``.md`` nor a configured attachment
                 type.
@@ -817,15 +817,15 @@ class ReaderFacet:
             # A closed path (#2602) gets a missing file's answer.
             return self._git_query_mgr.diff_of_missing(
                 canonical_vault_path(path),
-                since_sha=since_sha,
+                since_revision=since_revision,
                 since_timestamp=since_timestamp,
-                per_commit=per_commit,
+                per_revision=per_revision,
             )
         return self._git_query_mgr.get_diff(
             path,
-            since_sha=since_sha,
+            since_revision=since_revision,
             since_timestamp=since_timestamp,
-            per_commit=per_commit,
+            per_revision=per_revision,
             limit=limit,
         )
 

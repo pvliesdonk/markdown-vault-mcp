@@ -2025,7 +2025,7 @@ class GitWriteStrategy:
         repo_path: Path,
         path: Path,
         ref: str | None,
-        per_commit: bool,
+        per_revision: bool,
         since_timestamp: str | None = None,
         limit: int | None = None,
         *,
@@ -2044,22 +2044,22 @@ class GitWriteStrategy:
             path: Absolute path of the file to diff.
             ref: The git ref (SHA or expression) to diff from.  Mutually
                 exclusive with *since_timestamp*.
-            per_commit: When ``False``, return a single unified diff string.
+            per_revision: When ``False``, return a single unified diff string.
                 When ``True``, return one :class:`CommitDiff` per intervening
                 commit.
             since_timestamp: ISO 8601 datetime string resolved to a commit SHA
                 via ``git rev-list --before``.  Mutually exclusive with *ref*.
-            limit: When *per_commit* is ``True``, cap the number of commits
+            limit: When *per_revision* is ``True``, cap the number of commits
                 walked to the *limit* most recent ones (clamped to
-                ``[1, 100]``).  Ignored when *per_commit* is ``False``.
+                ``[1, 100]``).  Ignored when *per_revision* is ``False``.
                 ``None`` means unbounded (still capped by the underlying
                 ``ref..HEAD`` range).
             summarize_binary: When True and the file is binary, return a
                 ``--stat`` summary instead of a patch (#342).
 
         Returns:
-            A unified diff string when *per_commit* is ``False``, or a list of
-            :class:`CommitDiff` when *per_commit* is ``True``.
+            A unified diff string when *per_revision* is ``False``, or a list of
+            :class:`CommitDiff` when *per_revision* is ``True``.
 
         Raises:
             InvalidRequestError: If *ref* names no commit in this repository.
@@ -2070,7 +2070,7 @@ class GitWriteStrategy:
             self._ensure_git_root(repo_path),
             path,
             ref,
-            per_commit,
+            per_revision,
             since_timestamp,
             limit,
             token=self._token,

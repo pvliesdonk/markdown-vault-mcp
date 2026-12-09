@@ -154,22 +154,22 @@ _QUESTIONS: dict[str, Callable[[Vault], object]] = {
     "history, outside": lambda v: v.reader.get_history("../x.md"),
     "history, not a note": lambda v: v.reader.get_history("seed.exe"),
     "history, NUL": lambda v: v.reader.get_history("a\x00.md"),
-    "diff": lambda v: v.reader.get_diff("seed.md", since_sha="abcd1234"),
+    "diff": lambda v: v.reader.get_diff("seed.md", since_revision="abcd1234"),
     "diff per commit": lambda v: v.reader.get_diff(
-        "seed.md", since_timestamp="1 week ago", per_commit=True
+        "seed.md", since_timestamp="1 week ago", per_revision=True
     ),
     "diff of a missing note": lambda v: v.reader.get_diff(
-        "gone.md", since_sha="abcd1234"
+        "gone.md", since_revision="abcd1234"
     ),
     "diff, neither base": lambda v: v.reader.get_diff("seed.md"),
     "diff, both bases": lambda v: v.reader.get_diff(
-        "seed.md", since_sha="abcd1234", since_timestamp="today"
+        "seed.md", since_revision="abcd1234", since_timestamp="today"
     ),
-    "diff, bad revision": lambda v: v.reader.get_diff("seed.md", since_sha="zzzz"),
+    "diff, bad revision": lambda v: v.reader.get_diff("seed.md", since_revision="zzzz"),
     "diff, bad date": lambda v: v.reader.get_diff("seed.md", since_timestamp="x"),
-    "diff, outside": lambda v: v.reader.get_diff("../x.md", since_sha="abcd1234"),
+    "diff, outside": lambda v: v.reader.get_diff("../x.md", since_revision="abcd1234"),
     "diff of a missing note, bad revision": lambda v: v.reader.get_diff(
-        "gone.md", since_sha="zzzz"
+        "gone.md", since_revision="zzzz"
     ),
     "revision read": lambda v: v.reader.read_revision("seed.md", "abcd1234"),
     "revision read of a section": lambda v: v.reader.read_revision(
@@ -221,12 +221,12 @@ class TestWhatChangedForALibraryCaller:
     def test_diff_checks_its_arguments_before_answering_empty(
         self, library: Vault
     ) -> None:
-        assert library.reader.get_diff("seed.md", since_sha="abcd1234") == ""
+        assert library.reader.get_diff("seed.md", since_revision="abcd1234") == ""
         assert library.reader.get_diff("seed.md", since_timestamp="today") == ""
         with pytest.raises(InvalidRequestError, match="Exactly one of"):
             library.reader.get_diff("seed.md")
         with pytest.raises(InvalidRequestError, match="Invalid SHA 'zzzz'"):
-            library.reader.get_diff("gone.md", since_sha="zzzz")
+            library.reader.get_diff("gone.md", since_revision="zzzz")
 
     def test_a_revision_read_checks_its_arguments_then_says_there_is_no_history(
         self, library: Vault

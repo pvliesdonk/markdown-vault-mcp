@@ -873,24 +873,25 @@ class NoteContext:
 
 @dataclass
 class HistoryEntry:
-    """A commit that touched a note or the vault, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.get_history`.
+    """A revision that changed a note or the vault, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.get_history`.
 
     Attributes:
-        sha: Full commit SHA, in the repository's hash algorithm (40 hex
-            digits under SHA-1, 64 under SHA-256).
-        short_sha: Abbreviated 7-character SHA.
-        timestamp: ISO 8601 commit timestamp.
-        author: Commit author name and email.
-        message: First line of the commit message.
-        paths_changed: Files touched by the commit.  Populated for vault-wide
+        revision: The revision's identifier, opaque to the caller.  Pass it
+            as given to
+            :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.read_revision`
+            or as ``since_revision`` to
+            :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.get_diff`.
+        timestamp: ISO 8601 timestamp of the revision.
+        author: Name and email of who recorded the revision.
+        message: First line of the revision's message.
+        paths_changed: Files the revision changed.  Populated for vault-wide
             queries (``path=None``).  Always empty for single-note queries,
             since the path is already determined by the query arguments —
-            callers know which file the commit touched without needing it
+            callers know which file the revision changed without needing it
             echoed back.
     """
 
-    sha: str
-    short_sha: str
+    revision: str
     timestamp: str
     author: str
     message: str
@@ -899,19 +900,16 @@ class HistoryEntry:
 
 @dataclass
 class CommitDiff:
-    """A per-commit diff entry, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.get_diff` when ``per_commit=True``.
+    """One revision's diff, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.get_diff` when ``per_revision=True``.
 
     Attributes:
-        sha: Full commit SHA, in the repository's hash algorithm (40 hex
-            digits under SHA-1, 64 under SHA-256).
-        short_sha: Abbreviated 7-character SHA.
-        timestamp: ISO 8601 commit timestamp.
-        message: First line of the commit message.
-        diff: Unified diff text for the commit.
+        revision: The revision's identifier, opaque to the caller.
+        timestamp: ISO 8601 timestamp of the revision.
+        message: First line of the revision's message.
+        diff: Unified diff text for the revision.
     """
 
-    sha: str
-    short_sha: str
+    revision: str
     timestamp: str
     message: str
     diff: str

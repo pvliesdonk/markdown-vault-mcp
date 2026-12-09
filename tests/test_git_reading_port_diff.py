@@ -63,7 +63,6 @@ class TestGitCliEngineComparison:
         ]
         assert found[0] == RevisionInfo(
             made["edited"],
-            _run_git(git_repo, "rev-parse", "--short", made["edited"]).strip(),
             "2026-01-12T12:00:00+01:00",
             "",
             "edit",
@@ -192,9 +191,9 @@ class _DiffEngine:
     ) -> Sequence[RevisionInfo]:
         assert (path, revision) == (str(self._root / "new.md"), "base")
         listed = [
-            RevisionInfo("e", "e7", "day 3", "", "edit", ("new.md",)),
-            RevisionInfo("r", "r7", "day 2", "", "rename", ("new.md",)),
-            RevisionInfo("a", "a7", "day 1", "", "add", ("old.md",)),
+            RevisionInfo("e", "day 3", "", "edit", ("new.md",)),
+            RevisionInfo("r", "day 2", "", "rename", ("new.md",)),
+            RevisionInfo("a", "day 1", "", "add", ("old.md",)),
         ]
         return listed[:limit]
 
@@ -263,13 +262,13 @@ class TestComparisonPolicyOverAnotherEngine:
         self, tmp_path: Path
     ) -> None:
         engine = _DiffEngine(tmp_path)
-        diffs = query._per_commit_diffs(
+        diffs = query._per_revision_diffs(
             engine, tmp_path / "new.md", "base", None, summarize_binary=True
         )
-        assert [(d.sha, d.short_sha, d.timestamp, d.message) for d in diffs] == [
-            ("e", "e7", "day 3", "edit"),
-            ("r", "r7", "day 2", "rename"),
-            ("a", "a7", "day 1", "add"),
+        assert [(d.revision, d.timestamp, d.message) for d in diffs] == [
+            ("e", "day 3", "edit"),
+            ("r", "day 2", "rename"),
+            ("a", "day 1", "add"),
         ]
         assert [d.diff for d in diffs] == [
             "patch\n",
@@ -285,10 +284,10 @@ class TestComparisonPolicyOverAnotherEngine:
     def test_the_limit_is_clamped_and_a_binary_summarized(self, tmp_path: Path) -> None:
         engine = _DiffEngine(tmp_path)
         engine.binary = True
-        (diff,) = query._per_commit_diffs(
+        (diff,) = query._per_revision_diffs(
             engine, tmp_path / "new.md", "base", 0, summarize_binary=True
         )
-        assert diff.sha == "e"
+        assert diff.revision == "e"
         assert engine.rendered == [(Comparison("new.md", None, "e"), True)]
 
     def test_a_range_is_compared_across_the_rename(self, tmp_path: Path) -> None:
@@ -331,7 +330,9 @@ class TestComparisonPolicyOverAnotherEngine:
         with pytest.raises(
             ValueError, match=r"^Could not retrieve diff for commit 'e': boom$"
         ):
-            query._per_commit_diffs(engine, note, "base", None, summarize_binary=False)
+            query._per_revision_diffs(
+                engine, note, "base", None, summarize_binary=False
+            )
         with pytest.raises(
             ValueError, match=r"^Could not retrieve diff for commit 'a': nothing there$"
         ):
