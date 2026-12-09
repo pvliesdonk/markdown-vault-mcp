@@ -515,14 +515,16 @@ class TestBatchCommitsForReal:
 
     @staticmethod
     def _strategy(repo: Path, strategy_cls: Any = None):
-        from markdown_vault_mcp.git.strategy import GitWriteStrategy
+        from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 
         return (strategy_cls or GitWriteStrategy)(
-            token=None,
-            repo_url=None,
-            managed=False,
-            enable_pull=False,
-            enable_push=False,
+            GitWriteSettings(
+                token=None,
+                repo_url=None,
+                managed=False,
+                enable_pull=False,
+                enable_push=False,
+            ),
             repo_path=repo,
         )
 
@@ -1201,18 +1203,20 @@ class TestBatchCommitsForReal:
 
     def test_a_path_outside_any_repo_is_logged_not_raised(self, tmp_path: Path) -> None:
         """No git repository above the path: git is simply disabled."""
-        from markdown_vault_mcp.git.strategy import GitWriteStrategy
+        from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 
         outside = tmp_path / "not-a-repo"
         outside.mkdir()
         note = outside / "n.md"
         note.write_text("# N\n", encoding="utf-8")
         strategy = GitWriteStrategy(
-            token=None,
-            repo_url=None,
-            managed=False,
-            enable_pull=False,
-            enable_push=False,
+            GitWriteSettings(
+                token=None,
+                repo_url=None,
+                managed=False,
+                enable_pull=False,
+                enable_push=False,
+            ),
             repo_path=outside,
         )
 

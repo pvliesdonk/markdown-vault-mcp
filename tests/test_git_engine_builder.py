@@ -23,7 +23,7 @@ from markdown_vault_mcp.git._no_history import NO_HISTORY
 from markdown_vault_mcp.git.bootstrap import RepoBootstrap
 from markdown_vault_mcp.git.health import SyncHealthTracker
 from markdown_vault_mcp.git.push_scheduler import PushScheduler
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.submodules import SubmoduleGuard, history_through
 from markdown_vault_mcp.git.types import RevisionQuery
 
@@ -126,7 +126,7 @@ def no_git(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _strategy(root: Path, builder: _FakeBuilder, **settings: Any) -> GitWriteStrategy:
     """Return a strategy over *builder* whose root is already known."""
-    strategy = GitWriteStrategy(repo_path=None, **settings)
+    strategy = GitWriteStrategy(GitWriteSettings(**settings), repo_path=None)
     strategy._engines = builder
     strategy._repo_path = root
     strategy._bootstrap.git_root = root
@@ -158,7 +158,7 @@ class TestTheDefaultBuilder:
         assert GIT_COMMAND_LINE.runtime_version().startswith("git version ")
 
     def test_every_module_starts_from_it(self, tmp_path: Path) -> None:
-        strategy = GitWriteStrategy(git_lfs=False)
+        strategy = GitWriteStrategy(GitWriteSettings(git_lfs=False))
         try:
             assert strategy._engines is GIT_COMMAND_LINE
             assert strategy._bootstrap.engines is GIT_COMMAND_LINE

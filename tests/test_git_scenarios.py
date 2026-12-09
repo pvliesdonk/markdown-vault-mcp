@@ -11,7 +11,7 @@ import pytest
 
 from markdown_vault_mcp._commit_scope import bound_commit_scope
 from markdown_vault_mcp.git import strategy as strategy_module
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.types import (
     PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
     RevisionQuery,
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 @pytest.fixture
 def store() -> Iterator[GitWriteStrategy]:
     """Create the CLI store; add backends here when they exist."""
-    strategy = GitWriteStrategy(enable_push=False, git_lfs=False)
+    strategy = GitWriteStrategy(GitWriteSettings(enable_push=False, git_lfs=False))
     yield strategy
     strategy.close()
 
@@ -319,7 +319,9 @@ def test_subdirectory_vault_conflict_keeps_both_sides(
     _git_commit(local, "vault/note.md", "local\n", "local")
     remote = _git_commit(other, "vault/note.md", "remote\n", "remote")
     _run_git(other, "push")
-    strategy = GitWriteStrategy(enable_push=False, git_lfs=False, repo_path=vault)
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_push=False, git_lfs=False), repo_path=vault
+    )
     try:
         if entry == "force_pull":
             result = strategy.force_pull()
@@ -394,7 +396,8 @@ def test_write_commit_holds_the_note_when_the_next_call_lands_first(
     _git_commit(git_repo, "index.md", '---\nokf_version: "0.3"\n---\n# Bundle\n', "okf")
     _git_commit(git_repo, "proj/a/note.md", "---\ntitle: Note\n---\nnote\n", "seed")
     strategy = GitWriteStrategy(
-        enable_pull=False, enable_push=False, git_lfs=False, repo_path=git_repo
+        GitWriteSettings(enable_pull=False, enable_push=False, git_lfs=False),
+        repo_path=git_repo,
     )
     if held == "staging":
         hold = _Held(strategy.on_write_batch)
@@ -449,7 +452,9 @@ def test_forced_pull_leaves_out_a_conflict_sibling_outside_the_vault(
     _git_commit(local, "outside.md", "local\n", "local")
     _git_commit(other, "outside.md", "remote\n", "remote")
     _run_git(other, "push")
-    strategy = GitWriteStrategy(enable_push=False, git_lfs=False, repo_path=vault)
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_push=False, git_lfs=False), repo_path=vault
+    )
     try:
         with caplog.at_level("WARNING"):
             result = strategy.force_pull()

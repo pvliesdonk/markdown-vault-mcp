@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteStrategy, _cli_engine
+from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy, _cli_engine
 from markdown_vault_mcp.git import strategy as strategy_module
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import (
@@ -750,7 +750,9 @@ def no_git(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _strategy(engine: FakeExchange) -> GitWriteStrategy:
     """Return a sync policy that exchanges through *engine*."""
-    strategy = GitWriteStrategy(enable_pull=True, enable_push=True, git_lfs=False)
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_pull=True, enable_push=True, git_lfs=False)
+    )
     strategy._exchange = lambda _root, _env=None: engine  # type: ignore[method-assign]
     strategy._reading = lambda _root, _env=None: engine  # type: ignore[method-assign,return-value]
     return strategy

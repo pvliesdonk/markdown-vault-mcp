@@ -495,17 +495,19 @@ def test_force_pull_is_inert_without_remote_sync(tmp_path: Path) -> None:
     ``force_pull`` ran ``git fetch origin`` on a remoteless checkout and
     reported the retryable-looking ``fetch_failed``.
     """
-    from markdown_vault_mcp.git.strategy import GitWriteStrategy
+    from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 
     repo = tmp_path / "repo"
     repo.mkdir()
 
     strategy = GitWriteStrategy(
-        token=None,
-        repo_url=None,
-        managed=False,
-        enable_pull=False,
-        enable_push=False,
+        GitWriteSettings(
+            token=None,
+            repo_url=None,
+            managed=False,
+            enable_pull=False,
+            enable_push=False,
+        ),
         repo_path=repo,
     )
     try:
@@ -525,17 +527,19 @@ def test_force_pull_on_a_non_git_directory_does_not_raise(tmp_path: Path) -> Non
     ``_pull_pipeline``'s ``head_sha`` raised ``CalledProcessError`` here,
     which escaped the webhook handler as an unhandled 500.
     """
-    from markdown_vault_mcp.git.strategy import GitWriteStrategy
+    from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 
     plain = tmp_path / "plain"
     plain.mkdir()
 
     strategy = GitWriteStrategy(
-        token=None,
-        repo_url=None,
-        managed=False,
-        enable_pull=False,
-        enable_push=False,
+        GitWriteSettings(
+            token=None,
+            repo_url=None,
+            managed=False,
+            enable_pull=False,
+            enable_push=False,
+        ),
         repo_path=plain,
     )
     try:
@@ -556,11 +560,13 @@ def test_webhook_push_for_a_vault_in_no_repository_has_nothing_to_sync(
     delivery.  A vault with no history answers ``no_history`` (#2748), and the
     handler records the delivery.
     """
-    from markdown_vault_mcp.git.strategy import GitWriteStrategy
+    from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 
     plain = tmp_path / "plain"
     plain.mkdir()
-    strategy = GitWriteStrategy(token="t0k", push_delay_s=0, repo_path=plain)
+    strategy = GitWriteStrategy(
+        GitWriteSettings(token="t0k", push_delay_s=0), repo_path=plain
+    )
     col = Vault(source_dir=plain, git_strategy=strategy)
     client = _make_client()
     try:

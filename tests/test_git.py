@@ -20,9 +20,9 @@ if TYPE_CHECKING:
     from tests.fixtures.git import GitRepoPair
 
 from markdown_vault_mcp.git import (
+    GitWriteSettings,
     GitWriteStrategy,
     _find_git_root,
-    git_write_strategy,
 )
 
 
@@ -116,7 +116,7 @@ class TestGitWriteStrategy:
     def test_commit_on_write(self, git_repo: Path) -> None:
         """Strategy commits after a write operation."""
 
-        callback = git_write_strategy()
+        callback = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
         test_file = git_repo / "note.md"
         test_file.write_text("# Note\n")
 
@@ -133,7 +133,7 @@ class TestGitWriteStrategy:
     def test_commit_on_edit(self, git_repo: Path) -> None:
         """Strategy commits after an edit operation."""
 
-        callback = git_write_strategy()
+        callback = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
 
         # First create the file and commit it.
         test_file = git_repo / "note.md"
@@ -154,7 +154,7 @@ class TestGitWriteStrategy:
     def test_commit_on_delete(self, git_repo: Path) -> None:
         """Strategy stages deletion after a delete operation."""
 
-        callback = git_write_strategy()
+        callback = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
 
         # README.md is already tracked. Delete it.
         readme = git_repo / "README.md"
@@ -172,7 +172,7 @@ class TestGitWriteStrategy:
     def test_commit_on_rename(self, git_repo: Path) -> None:
         """Strategy stages both old deletion and new addition on rename."""
 
-        callback = git_write_strategy()
+        callback = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
 
         # First create and track a file.
         test_file = git_repo / "note.md"
@@ -202,7 +202,7 @@ class TestGitWriteStrategy:
     def test_commit_on_rename_of_untracked_file(self, git_repo: Path) -> None:
         """Rename of a never-committed file: only new path is committed."""
 
-        callback = git_write_strategy()
+        callback = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
 
         # Create file on disk without going through the callback.
         untracked = git_repo / "untracked.md"
@@ -236,7 +236,7 @@ class TestGitWriteStrategy:
         test_file = isolated / "note.md"
         test_file.write_text("# Note\n")
 
-        callback = git_write_strategy()
+        callback = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
 
         # Should not raise, just log a warning.
         callback(test_file, "# Note\n", "write")
@@ -244,7 +244,7 @@ class TestGitWriteStrategy:
     def test_no_op_write_skips_commit(self, git_repo: Path) -> None:
         """Writing identical content should not produce an error commit."""
 
-        callback = git_write_strategy()
+        callback = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
 
         # Create and commit the file.
         test_file = git_repo / "note.md"
@@ -264,7 +264,7 @@ class TestGitWriteStrategy:
 
     def test_push_failure_does_not_propagate(self, git_repo: Path) -> None:
         """Push failure is logged but does not raise."""
-        callback = git_write_strategy()
+        callback = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
         test_file = git_repo / "note.md"
         test_file.write_text("# Note\n")
 
@@ -273,7 +273,9 @@ class TestGitWriteStrategy:
 
     def test_callback_with_token(self, git_repo: Path) -> None:
         """Strategy accepts a token parameter without error."""
-        callback = git_write_strategy(token="ghp_test_token")
+        callback = GitWriteStrategy(
+            GitWriteSettings(token="ghp_test_token", push_delay_s=0)
+        )
         test_file = git_repo / "note.md"
         test_file.write_text("# Note\n")
 
@@ -291,7 +293,7 @@ class TestGitWriteStrategyClass:
 
         work, bare = git_repo_with_remote
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         md_file = work / "test.md"
         md_file.write_text("# Test\n")
         strategy(md_file, "# Test\n", "write")
@@ -319,7 +321,7 @@ class TestGitWriteStrategyClass:
 
         work, bare = git_repo_with_remote
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         md_file = work / "test.md"
         md_file.write_text("# Test\n")
         strategy(md_file, "# Test\n", "write")
@@ -350,7 +352,7 @@ class TestGitWriteStrategyClass:
 
         work, bare = git_repo_with_remote
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0.3)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0.3))
         md_file = work / "test.md"
         md_file.write_text("# Test\n")
         strategy(md_file, "# Test\n", "write")
@@ -407,7 +409,7 @@ class TestGitWriteStrategyClass:
 
         # 30 s delay: the idle timer cannot fire during the writes below, so
         # there is no timer race to lose.
-        strategy = GitWriteStrategy(token=None, push_delay_s=30.0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=30.0))
         try:
             for i in range(5):
                 md_file = work / f"note_{i}.md"
@@ -443,7 +445,9 @@ class TestGitWriteStrategyClass:
 
         work, bare = git_repo_with_remote
 
-        strategy = GitWriteStrategy(token="dummy_token", push_delay_s=0)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(token="dummy_token", push_delay_s=0)
+        )
         md_file = work / "test.md"
         md_file.write_text("# Test\n")
         strategy(md_file, "# Test\n", "write")
@@ -505,7 +509,9 @@ class TestGitWriteStrategyClass:
         )
 
         secret_token = "super_secret_pat_xyz"
-        strategy = GitWriteStrategy(token=secret_token, push_delay_s=0)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(token=secret_token, push_delay_s=0)
+        )
         md_file = work / "check.md"
         md_file.write_text("# Check\n")
 
@@ -522,7 +528,9 @@ class TestGitWriteStrategyClass:
     def test_git_env_askpass_uses_configured_username(self) -> None:
         """Askpass helper returns username for username prompts."""
 
-        strategy = GitWriteStrategy(token="topsecret", username="oauth2")
+        strategy = GitWriteStrategy(
+            GitWriteSettings(token="topsecret", username="oauth2")
+        )
         env = strategy._git_env()
         assert env is not None
         script = env["GIT_ASKPASS"]
@@ -735,7 +743,7 @@ class TestGitWriteStrategyClass:
         assert "local only" not in result.stdout
 
         # Create strategy and trigger first invocation.
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         md_file2 = work / "trigger.md"
         md_file2.write_text("# Trigger\n")
         strategy(md_file2, "# Trigger\n", "write")
@@ -754,7 +762,7 @@ class TestGitWriteStrategyClass:
         """A failed push leaves _push_pending set so the pull loop retries (#957)."""
         from unittest.mock import patch
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
 
@@ -773,7 +781,7 @@ class TestGitWriteStrategyClass:
         """A successful push clears _push_pending (#957)."""
         from unittest.mock import patch
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
 
@@ -913,7 +921,7 @@ class TestTokenRedactionInLogs:
         from unittest.mock import patch
 
         secret = "ghp_supersecret_token_xyz"
-        strategy = GitWriteStrategy(token=secret, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=secret, push_delay_s=0))
 
         # Force _git_root to the repo so we skip the init path.
         strategy._git_root = git_repo
@@ -948,7 +956,7 @@ class TestTokenRedactionInLogs:
         from unittest.mock import patch
 
         secret = "ghp_push_secret_abc123"
-        strategy = GitWriteStrategy(token=secret, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=secret, push_delay_s=0))
         strategy._git_root = git_repo
         strategy._push_pending = True
 
@@ -978,7 +986,7 @@ class TestTokenRedactionInLogs:
 
         from unittest.mock import patch
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = git_repo
         strategy._push_pending = True
 
@@ -1018,7 +1026,7 @@ class TestTokenRedactionInLogs:
         )
 
         secret = "ghp_startup_token_999"
-        strategy = GitWriteStrategy(token=secret, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=secret, push_delay_s=0))
         strategy._git_root = work
 
         fake_exc = subprocess.CalledProcessError(
@@ -1048,7 +1056,7 @@ class TestGitLfsSupport:
 
         from unittest.mock import patch
 
-        strategy = GitWriteStrategy(git_lfs=True)
+        strategy = GitWriteStrategy(GitWriteSettings(git_lfs=True))
         strategy._git_root = git_repo
         strategy._checked = True  # skip _find_git_root; trigger lfs directly
 
@@ -1085,7 +1093,7 @@ class TestGitLfsSupport:
         """When git_lfs=False, no git lfs commands are issued."""
         from unittest.mock import patch
 
-        strategy = GitWriteStrategy(git_lfs=False)
+        strategy = GitWriteStrategy(GitWriteSettings(git_lfs=False))
         strategy._git_root = git_repo
 
         recorded_cmds: list[list[str]] = []
@@ -1113,7 +1121,7 @@ class TestGitLfsSupport:
 
         from unittest.mock import patch
 
-        strategy = GitWriteStrategy(git_lfs=True)
+        strategy = GitWriteStrategy(GitWriteSettings(git_lfs=True))
         strategy._git_root = git_repo
 
         fake_exc = subprocess.CalledProcessError(
@@ -1138,7 +1146,7 @@ class TestGitLfsSupport:
 
         from unittest.mock import patch
 
-        strategy = GitWriteStrategy(git_lfs=True)
+        strategy = GitWriteStrategy(GitWriteSettings(git_lfs=True))
         strategy._git_root = git_repo
 
         with (
@@ -1158,16 +1166,11 @@ class TestGitLfsSupport:
         strategy = GitWriteStrategy()
         assert strategy._git_lfs is True
 
-    def test_git_write_strategy_factory_passes_git_lfs(self) -> None:
-        """git_write_strategy() passes git_lfs through to GitWriteStrategy."""
-        strategy = git_write_strategy(git_lfs=False)
-        assert strategy._git_lfs is False
-
     def test_lfs_pull_triggered_via_call(self, git_repo: Path) -> None:
         """__call__() triggers _lfs_pull() on first invocation when git_lfs=True."""
         from unittest.mock import MagicMock, patch
 
-        strategy = GitWriteStrategy(git_lfs=True, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(git_lfs=True, push_delay_s=0))
 
         lfs_pull_mock = MagicMock()
         commit_mock = MagicMock()
@@ -1214,7 +1217,7 @@ class TestStageAndCommitPathHandling:
             raise
         note = alias / "note.md"
         note.write_bytes(b"note\n")
-        strategy = GitWriteStrategy(enable_push=False, git_lfs=False)
+        strategy = GitWriteStrategy(GitWriteSettings(enable_push=False, git_lfs=False))
         try:
             strategy(note, "note\n", "write")
             assert (
@@ -1302,7 +1305,7 @@ class TestGlobMetacharactersInNoteNames:
 
     def test_delete_stages_only_the_notes_own_removal(self, git_repo: Path) -> None:
         """Deleting the note does not stage the sibling's pending edit."""
-        callback = git_write_strategy()
+        callback = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
         sibling = self._seed_sibling(git_repo)
         note = git_repo / "b[1].md"
         note.write_text("# bracket note\n")
@@ -1321,7 +1324,7 @@ class TestGlobMetacharactersInNoteNames:
         """The riskiest conversion: two pathspec lists, built beside raw compares."""
         from markdown_vault_mcp.git import _stage_and_commit
 
-        callback = git_write_strategy()
+        callback = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
         sibling = self._seed_sibling(git_repo)
         old_abs = git_repo / "b[1].md"
         old_abs.write_text("# bracket note\n")
@@ -1340,7 +1343,7 @@ class TestGlobMetacharactersInNoteNames:
         """#1303: the note reports its commits, not every match of its name."""
         from markdown_vault_mcp.managers.git_query import GitQueryManager
 
-        callback = git_write_strategy()
+        callback = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
         sibling = self._seed_sibling(git_repo)
         note = git_repo / "b[1].md"
         note.write_text("# bracket note\n")
@@ -1401,7 +1404,7 @@ class TestGitSyncOnce:
             capture_output=True,
         )
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         did_advance = strategy.sync_once(work)
         assert did_advance is True
         assert "Remote advance" in (work / "README.md").read_text()
@@ -1446,7 +1449,7 @@ class TestGitSyncOnce:
             capture_output=True,
         )
 
-        strategy = GitWriteStrategy(token="ghp_test", push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token="ghp_test", push_delay_s=0))
         captured: list[dict[str, str] | None] = []
 
         def fake_lfs_pull(env: dict[str, str] | None = None) -> None:
@@ -1523,7 +1526,7 @@ class TestGitSyncOnce:
             capture_output=True,
         )
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         did_advance = strategy.sync_once(work)
         assert did_advance is True
 
@@ -1611,7 +1614,7 @@ class TestGitSyncOnce:
             capture_output=True,
         )
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         did_advance = strategy.sync_once(work)
         assert did_advance is True
 
@@ -1697,7 +1700,7 @@ class TestGitSyncOnce:
                 )
             return real_run(args, **kwargs)  # type: ignore[call-overload]
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         head_before = subprocess.run(
             ["git", "-C", str(work), "rev-parse", "HEAD"],
             check=True,
@@ -1758,7 +1761,7 @@ class TestRebaseInProgress:
             ["git", "-C", str(local), "rebase", "origin/main"], capture_output=True
         )
         assert halted.returncode != 0
-        strategy = GitWriteStrategy(enable_push=False, git_lfs=False)
+        strategy = GitWriteStrategy(GitWriteSettings(enable_push=False, git_lfs=False))
         try:
             assert (local / ".git" / "rebase-merge").is_dir()
             halted_head = _git_head(local)
@@ -1795,7 +1798,7 @@ class TestGitPullLoop:
 
         calls: list[str] = []
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
 
         # Pretend tmp_path is a git repo with an upstream so start() launches the loop.
         monkeypatch.setattr(strategy, "_ensure_git_root", lambda _p: tmp_path)
@@ -1855,7 +1858,7 @@ class TestGitPullLoop:
 
         calls: list[str] = []
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
 
         monkeypatch.setattr(strategy, "_ensure_git_root", lambda _p: tmp_path)
         monkeypatch.setattr(
@@ -1897,7 +1900,7 @@ class TestGitPullLoop:
         import time
         from types import SimpleNamespace
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
 
         # Pretend tmp_path is a git repo with an upstream so start() launches the loop.
         monkeypatch.setattr(strategy, "_ensure_git_root", lambda _p: tmp_path)
@@ -1939,7 +1942,7 @@ class TestGitPullLoop:
         from types import SimpleNamespace
         from unittest.mock import patch
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
 
         # Mirror the existing TestGitPullLoop setup so start() launches the
         # loop: a fake git root and a subprocess.run stub for the tracking-ref
@@ -1980,7 +1983,7 @@ class TestGitPullLoop:
         from types import SimpleNamespace
         from unittest.mock import patch
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         monkeypatch.setattr(strategy, "_ensure_git_root", lambda _p: tmp_path)
         monkeypatch.setattr(
             "markdown_vault_mcp.git.subprocess.run",
@@ -2037,7 +2040,9 @@ class TestGitPullLoop:
         # there is something to push, set the pending flag (simulating a
         # deferred push that has not fired), then attempt the push -- it must
         # fail non-ff and leave the flag set (Task 1's invariant).
-        strategy = GitWriteStrategy(token=None, push_delay_s=0, repo_path=local)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(token=None, push_delay_s=0), repo_path=local
+        )
         (local / "local.md").write_text("local\n")
         _run_git(local, "add", "local.md")
         _run_git(local, "commit", "-m", "local commit")
@@ -2077,7 +2082,9 @@ class TestGitPullLoop:
         import time
         from types import SimpleNamespace
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0, enable_push=False)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(token=None, push_delay_s=0, enable_push=False)
+        )
 
         monkeypatch.setattr(strategy, "_ensure_git_root", lambda _p: tmp_path)
         monkeypatch.setattr(
@@ -2116,10 +2123,8 @@ class TestManagedGitMode:
         vault.mkdir()
 
         strategy = GitWriteStrategy(
-            repo_url=str(bare),
-            managed=True,
+            GitWriteSettings(repo_url=str(bare), managed=True, push_delay_s=0),
             repo_path=vault,
-            push_delay_s=0,
         )
 
         assert (vault / "README.md").exists()
@@ -2142,10 +2147,10 @@ class TestManagedGitMode:
 
         with pytest.raises(ConfigurationError, match="remote mismatch"):
             GitWriteStrategy(
-                repo_url=str(other_bare),
-                managed=True,
+                GitWriteSettings(
+                    repo_url=str(other_bare), managed=True, push_delay_s=0
+                ),
                 repo_path=work,
-                push_delay_s=0,
             )
 
     def test_managed_mode_non_git_non_empty_dir_raises(self, tmp_path: Path) -> None:
@@ -2158,8 +2163,9 @@ class TestManagedGitMode:
 
         with pytest.raises(ConfigurationError, match="empty or a git repository"):
             GitWriteStrategy(
-                repo_url="https://github.com/acme/vault.git",
-                managed=True,
+                GitWriteSettings(
+                    repo_url="https://github.com/acme/vault.git", managed=True
+                ),
                 repo_path=vault,
             )
 
@@ -2172,8 +2178,9 @@ class TestManagedGitMode:
 
         with pytest.raises(ConfigurationError, match="to be a directory"):
             GitWriteStrategy(
-                repo_url="https://github.com/acme/vault.git",
-                managed=True,
+                GitWriteSettings(
+                    repo_url="https://github.com/acme/vault.git", managed=True
+                ),
                 repo_path=target,
             )
 
@@ -2183,9 +2190,11 @@ class TestManagedGitMode:
 
         with pytest.raises(ConfigurationError, match="requires HTTPS"):
             GitWriteStrategy(
-                repo_url="git@github.com:owner/repo.git",
-                token="ghp_secret",
-                managed=True,
+                GitWriteSettings(
+                    repo_url="git@github.com:owner/repo.git",
+                    token="ghp_secret",
+                    managed=True,
+                ),
                 repo_path=tmp_path / "vault",
             )
 
@@ -2205,8 +2214,9 @@ class TestManagedGitMode:
 
         with pytest.raises(ConfigurationError, match="git is not installed"):
             GitWriteStrategy(
-                repo_url="https://github.com/acme/vault.git",
-                managed=True,
+                GitWriteSettings(
+                    repo_url="https://github.com/acme/vault.git", managed=True
+                ),
                 repo_path=vault,
             )
 
@@ -2238,8 +2248,9 @@ class TestManagedGitMode:
 
         with pytest.raises(ConfigurationError, match="requires an 'origin'"):
             GitWriteStrategy(
-                repo_url="https://github.com/acme/vault.git",
-                managed=True,
+                GitWriteSettings(
+                    repo_url="https://github.com/acme/vault.git", managed=True
+                ),
                 repo_path=vault,
             )
 
@@ -2251,11 +2262,10 @@ class TestManagedGitMode:
         work, bare = git_repo_with_remote
 
         strategy = GitWriteStrategy(
-            managed=False,
-            enable_pull=False,
-            enable_push=False,
+            GitWriteSettings(
+                managed=False, enable_pull=False, enable_push=False, push_delay_s=0
+            ),
             repo_path=work,
-            push_delay_s=0,
         )
         md_file = work / "local_only.md"
         md_file.write_text("# Local\n")
@@ -2297,7 +2307,7 @@ class TestCheckRemoteProtocol:
     ) -> None:
         from markdown_vault_mcp.exceptions import ConfigurationError
 
-        strategy = GitWriteStrategy(token="ghp_secret")
+        strategy = GitWriteStrategy(GitWriteSettings(token="ghp_secret"))
         strategy._git_root = tmp_path
 
         monkeypatch.setattr(
@@ -2315,7 +2325,7 @@ class TestCheckRemoteProtocol:
     def test_https_remote_does_not_raise(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        strategy = GitWriteStrategy(token="ghp_secret")
+        strategy = GitWriteStrategy(GitWriteSettings(token="ghp_secret"))
         strategy._git_root = tmp_path
 
         monkeypatch.setattr(
@@ -2328,7 +2338,7 @@ class TestCheckRemoteProtocol:
     def test_no_token_does_not_raise_for_ssh_remote(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        strategy = GitWriteStrategy(token=None)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None))
         strategy._git_root = tmp_path
 
         monkeypatch.setattr(
@@ -2353,7 +2363,7 @@ class TestCheckRemoteProtocol:
         )
 
         with pytest.raises(ConfigurationError) as exc_info:
-            GitWriteStrategy(token="ghp_secret", repo_path=tmp_path)
+            GitWriteStrategy(GitWriteSettings(token="ghp_secret"), repo_path=tmp_path)
 
         msg = str(exc_info.value)
         assert "SSH transport" in msg
@@ -3388,7 +3398,7 @@ class TestGetFileDiff:
     ) -> None:
         """A merged root yields its real add-form diff without a parent (#683)."""
         base, root = self._merged_orphan_root(git_repo, "note.md", b"hello\n")
-        strategy = GitWriteStrategy(enable_push=False, git_lfs=False)
+        strategy = GitWriteStrategy(GitWriteSettings(enable_push=False, git_lfs=False))
         try:
             out = strategy.get_file_diff(git_repo, git_repo / "note.md", base, True)
             assert isinstance(out, list)
@@ -3720,7 +3730,7 @@ class TestGetFileDiff:
     ) -> None:
         """A real parentless binary commit is summarized against the empty tree."""
         base, root = self._merged_orphan_root(git_repo, "z.bin", b"BIN\x00DATA")
-        strategy = GitWriteStrategy(enable_push=False, git_lfs=False)
+        strategy = GitWriteStrategy(GitWriteSettings(enable_push=False, git_lfs=False))
         try:
             out = strategy.get_file_diff(
                 git_repo, git_repo / "z.bin", base, True, summarize_binary=True
@@ -3830,7 +3840,7 @@ class TestGetFileDiff:
             check=True,
             capture_output=True,
         )
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         out = strategy.get_file_diff(
             repo,
             repo / "assets" / "copy.png",
@@ -4315,8 +4325,7 @@ class TestPrincipalGitIdentity:
         from markdown_vault_mcp._identity import Principal
 
         strategy = GitWriteStrategy(
-            commit_name="bot",
-            commit_email="bot@example.com",
+            GitWriteSettings(commit_name="bot", commit_email="bot@example.com")
         )
         test_file = git_repo / "note.md"
         test_file.write_text("# Note\n")
@@ -4335,8 +4344,7 @@ class TestPrincipalGitIdentity:
         from markdown_vault_mcp._identity import Principal
 
         strategy = GitWriteStrategy(
-            commit_name="bot",
-            commit_email="bot@example.com",
+            GitWriteSettings(commit_name="bot", commit_email="bot@example.com")
         )
         test_file = git_repo / "note.md"
         test_file.write_text("# Note\n")
@@ -4360,8 +4368,7 @@ class TestPrincipalGitIdentity:
         from markdown_vault_mcp._identity import Principal
 
         strategy = GitWriteStrategy(
-            commit_name="bot",
-            commit_email="bot@example.com",
+            GitWriteSettings(commit_name="bot", commit_email="bot@example.com")
         )
         test_file = git_repo / "note.md"
         test_file.write_text("# Note\n")
@@ -4381,8 +4388,7 @@ class TestPrincipalGitIdentity:
     def test_falls_back_to_configured_when_no_principal(self, git_repo: Path) -> None:
         """Without a principal, the configured static name and email are used."""
         strategy = GitWriteStrategy(
-            commit_name="bot",
-            commit_email="bot@example.com",
+            GitWriteSettings(commit_name="bot", commit_email="bot@example.com")
         )
         test_file = git_repo / "note.md"
         test_file.write_text("# Note\n")
@@ -4403,8 +4409,7 @@ class TestPrincipalGitIdentity:
         from markdown_vault_mcp._identity import Principal
 
         strategy = GitWriteStrategy(
-            commit_name="bot",
-            commit_email="bot@example.com",
+            GitWriteSettings(commit_name="bot", commit_email="bot@example.com")
         )
         test_file = git_repo / "note.md"
         test_file.write_text("# Note\n")
@@ -4421,8 +4426,7 @@ class TestPrincipalGitIdentity:
     def test_no_claim_config_is_backward_compatible(self, git_repo: Path) -> None:
         """Without claim config, strategy uses static name/email as before."""
         strategy = GitWriteStrategy(
-            commit_name="my-bot",
-            commit_email="mybot@example.com",
+            GitWriteSettings(commit_name="my-bot", commit_email="mybot@example.com")
         )
         test_file = git_repo / "note.md"
         test_file.write_text("# Note\n")
@@ -4757,9 +4761,9 @@ class TestOidcClaimAuthorCommitterSplit:
         from markdown_vault_mcp._identity import Principal
 
         strategy = GitWriteStrategy(
-            enable_push=False,
-            commit_name="bot",
-            commit_email="bot@srv.com",
+            GitWriteSettings(
+                enable_push=False, commit_name="bot", commit_email="bot@srv.com"
+            )
         )
         f = git_repo / "note.md"
         f.write_text("# hi\n")
@@ -4781,9 +4785,9 @@ class TestOidcClaimAuthorCommitterSplit:
     def test_no_principal_author_equals_committer(self, git_repo: Path) -> None:
         """Without a principal, author and committer are both the static identity."""
         strategy = GitWriteStrategy(
-            enable_push=False,
-            commit_name="bot",
-            commit_email="bot@srv.com",
+            GitWriteSettings(
+                enable_push=False, commit_name="bot", commit_email="bot@srv.com"
+            )
         )
         f = git_repo / "note.md"
         f.write_text("# hi\n")
@@ -4800,9 +4804,9 @@ class TestOidcClaimAuthorCommitterSplit:
         from markdown_vault_mcp._identity import Principal
 
         strategy = GitWriteStrategy(
-            enable_push=False,
-            commit_name="bot",
-            commit_email="bot@srv.com",
+            GitWriteSettings(
+                enable_push=False, commit_name="bot", commit_email="bot@srv.com"
+            )
         )
         f = git_repo / "note.md"
         f.write_text("# hi\n")
@@ -4819,9 +4823,9 @@ class TestOidcClaimAuthorCommitterSplit:
         from markdown_vault_mcp._identity import Principal
 
         strategy = GitWriteStrategy(
-            enable_push=False,
-            commit_name="bot",
-            commit_email="bot@srv.com",
+            GitWriteSettings(
+                enable_push=False, commit_name="bot", commit_email="bot@srv.com"
+            )
         )
         f = git_repo / "note.md"
         f.write_text("# hi\n")
@@ -4861,8 +4865,7 @@ class TestPrincipalThroughDispatcher:
         from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
 
         strategy = GitWriteStrategy(
-            commit_name="bot",
-            commit_email="bot@srv.com",
+            GitWriteSettings(commit_name="bot", commit_email="bot@srv.com")
         )
         dispatcher = WriteCallbackDispatcher(strategy)
         f = git_repo / "note.md"
@@ -4915,14 +4918,14 @@ class TestWriteQuiescer:
             events.append("drain")
             return True
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy.set_write_quiescer(pause_writes=fake_pause, drain_writes=fake_drain)
         with strategy._quiesce_writes():
             events.append("body")
         assert events == ["pause-enter", "drain", "body", "pause-exit"]
 
     def test_quiesce_writes_noop_when_unset(self) -> None:
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         ran: list[str] = []
         with strategy._quiesce_writes():
             ran.append("body")
@@ -4938,7 +4941,7 @@ class TestWriteQuiescer:
             events.append("pause")
             yield
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy.set_write_quiescer(
             pause_writes=fake_pause, drain_writes=lambda: events.append("drain") or True
         )
@@ -4958,7 +4961,7 @@ class TestWriteQuiescer:
         def fake_pause():
             yield
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy.set_write_quiescer(pause_writes=fake_pause, drain_writes=lambda: False)
         ran: list[str] = []
         with caplog.at_level(logging.WARNING), strategy._quiesce_writes():
@@ -5043,7 +5046,8 @@ class TestDrainBeforePull:
         (work / "local.md").write_text("# local mcp write\n")  # dirty (uncommitted)
 
         strategy = GitWriteStrategy(
-            token=None, enable_push=False, push_delay_s=0, repo_path=work
+            GitWriteSettings(token=None, enable_push=False, push_delay_s=0),
+            repo_path=work,
         )
         strategy.set_write_quiescer(
             pause_writes=contextlib.nullcontext,
@@ -5073,7 +5077,8 @@ class TestDrainBeforePull:
         (work / "local.md").write_text("# local mcp write\n")  # dirty (uncommitted)
 
         strategy = GitWriteStrategy(
-            token=None, enable_push=False, push_delay_s=0, repo_path=work
+            GitWriteSettings(token=None, enable_push=False, push_delay_s=0),
+            repo_path=work,
         )
         strategy.set_write_quiescer(
             pause_writes=contextlib.nullcontext,
@@ -5107,7 +5112,8 @@ class TestDrainBeforePull:
         self._advance_upstream(bare, work, "upstream.md", "# upstream\n")
 
         strategy = GitWriteStrategy(
-            token=None, enable_push=False, push_delay_s=0, repo_path=work
+            GitWriteSettings(token=None, enable_push=False, push_delay_s=0),
+            repo_path=work,
         )
         # The dispatcher's callback IS the strategy: the worker thread commits via
         # strategy.__call__ -> _stage_and_commit, which takes strategy._lock.
@@ -5147,7 +5153,8 @@ class TestDrainBeforePull:
         (work / "local.md").write_text("# local mcp write\n")  # dirty (uncommitted)
 
         strategy = GitWriteStrategy(
-            token=None, enable_push=False, push_delay_s=0, repo_path=work
+            GitWriteSettings(token=None, enable_push=False, push_delay_s=0),
+            repo_path=work,
         )
         strategy.set_write_quiescer(
             pause_writes=contextlib.nullcontext,
@@ -5183,7 +5190,8 @@ class TestDrainBeforePull:
             return True
 
         strategy = GitWriteStrategy(
-            token=None, enable_push=False, push_delay_s=0, repo_path=work
+            GitWriteSettings(token=None, enable_push=False, push_delay_s=0),
+            repo_path=work,
         )
         strategy.set_write_quiescer(
             pause_writes=counting_pause, drain_writes=counting_drain
@@ -5324,7 +5332,7 @@ class TestRenameStagingIsScoped:
 
     def test_strategy_forwards_old_path(self, git_repo: Path) -> None:
         """GitWriteStrategy threads ``old_path`` into the staging helper."""
-        from markdown_vault_mcp.git.strategy import GitWriteStrategy
+        from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 
         self._seed(git_repo)
         (git_repo / "bystander.md").write_text("# Dirty\n", encoding="utf-8")
@@ -5334,11 +5342,13 @@ class TestRenameStagingIsScoped:
         old_abs.rename(new_abs)
 
         strategy = GitWriteStrategy(
-            token=None,
-            repo_url=None,
-            managed=False,
-            enable_pull=False,
-            enable_push=False,
+            GitWriteSettings(
+                token=None,
+                repo_url=None,
+                managed=False,
+                enable_pull=False,
+                enable_push=False,
+            ),
             repo_path=git_repo,
         )
         try:
@@ -5394,16 +5404,18 @@ class TestRenameCommitEndToEnd:
         The rename's auto-commit must carry only the renamed paths, and the
         external edit must still be sitting uncommitted afterwards.
         """
-        from markdown_vault_mcp.git.strategy import GitWriteStrategy
+        from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
         from markdown_vault_mcp.vault import Vault
 
         vault = self._vault_repo(tmp_path)
         strategy = GitWriteStrategy(
-            token=None,
-            repo_url=None,
-            managed=False,
-            enable_pull=False,
-            enable_push=False,
+            GitWriteSettings(
+                token=None,
+                repo_url=None,
+                managed=False,
+                enable_pull=False,
+                enable_push=False,
+            ),
             repo_path=vault,
         )
         col = Vault(
@@ -5687,16 +5699,18 @@ class TestMoveFolderCommitsEveryFile:
         but never staged, leaving the repository with an unstaged delete and
         an untracked add that no later commit would pick up.
         """
-        from markdown_vault_mcp.git.strategy import GitWriteStrategy
+        from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
         from markdown_vault_mcp.vault import Vault
 
         vault = self._vault_repo(tmp_path)
         strategy = GitWriteStrategy(
-            token=None,
-            repo_url=None,
-            managed=False,
-            enable_pull=False,
-            enable_push=False,
+            GitWriteSettings(
+                token=None,
+                repo_url=None,
+                managed=False,
+                enable_pull=False,
+                enable_push=False,
+            ),
             repo_path=vault,
         )
         col = Vault(
@@ -5726,16 +5740,18 @@ class TestMoveFolderCommitsEveryFile:
 
     def test_the_move_leaves_no_unstaged_remnant(self, tmp_path: Path) -> None:
         """Nothing from the moved folder is left dirty or untracked."""
-        from markdown_vault_mcp.git.strategy import GitWriteStrategy
+        from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
         from markdown_vault_mcp.vault import Vault
 
         vault = self._vault_repo(tmp_path)
         strategy = GitWriteStrategy(
-            token=None,
-            repo_url=None,
-            managed=False,
-            enable_pull=False,
-            enable_push=False,
+            GitWriteSettings(
+                token=None,
+                repo_url=None,
+                managed=False,
+                enable_pull=False,
+                enable_push=False,
+            ),
             repo_path=vault,
         )
         col = Vault(
@@ -5842,11 +5858,13 @@ class TestCommitsAreScopedToTheOperation:
         import subprocess
 
         strategy = GitWriteStrategy(
-            token=None,
-            repo_url=None,
-            managed=False,
-            enable_pull=False,
-            enable_push=False,
+            GitWriteSettings(
+                token=None,
+                repo_url=None,
+                managed=False,
+                enable_pull=False,
+                enable_push=False,
+            ),
             repo_path=git_repo,
         )
         try:
@@ -6278,7 +6296,7 @@ class TestConflictPathsAreUsable:
             ["git", "-C", str(other), "push"], check=True, capture_output=True
         )
 
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
             assert strategy.sync_once(work) is True
 

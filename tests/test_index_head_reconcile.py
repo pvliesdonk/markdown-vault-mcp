@@ -14,7 +14,7 @@ from unittest.mock import patch
 import pytest
 
 from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
-from markdown_vault_mcp.git import GitWriteStrategy
+from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.strategy import _record_accepted
 from markdown_vault_mcp.vault import Vault
 from tests.fixtures.git import GitRepoPair, _run_git
@@ -48,7 +48,7 @@ def vault(git_repo_pair: GitRepoPair, tmp_path: Path) -> Iterator[Vault]:
     _run_git(local, "push", "origin", "main")
 
     strategy = GitWriteStrategy(
-        token=None, push_delay_s=0, git_lfs=False, repo_path=local
+        GitWriteSettings(token=None, push_delay_s=0, git_lfs=False), repo_path=local
     )
     (tmp_path / "state").mkdir()
     v = Vault(
@@ -130,7 +130,8 @@ def test_the_strategy_reports_its_own_commits(
 ) -> None:
     local = git_repo_pair.local_path
     strategy = GitWriteStrategy(
-        token=None, push_delay_s=0, git_lfs=False, enable_push=False, repo_path=local
+        GitWriteSettings(token=None, push_delay_s=0, git_lfs=False, enable_push=False),
+        repo_path=local,
     )
     seen: list[tuple[str, str]] = []
     strategy.set_commit_observer(lambda parent, new: seen.append((parent, new)))
@@ -171,10 +172,7 @@ def test_the_pull_loop_ticks_even_when_head_does_not_move(
     git_repo_pair: GitRepoPair,
 ) -> None:
     strategy = GitWriteStrategy(
-        token=None,
-        push_delay_s=0,
-        git_lfs=False,
-        enable_push=False,
+        GitWriteSettings(token=None, push_delay_s=0, git_lfs=False, enable_push=False),
         repo_path=git_repo_pair.local_path,
     )
     ticked = threading.Event()
@@ -222,7 +220,9 @@ def test_an_unreadable_head_reads_as_none(tmp_path: Path) -> None:
     not_a_repo = tmp_path / "plain"
     not_a_repo.mkdir()
     (tmp_path / "state").mkdir()
-    strategy = GitWriteStrategy(token=None, git_lfs=False, enable_push=False)
+    strategy = GitWriteStrategy(
+        GitWriteSettings(token=None, git_lfs=False, enable_push=False)
+    )
     v = Vault(
         source_dir=not_a_repo,
         settings=VaultSettings(index_path=tmp_path / "state" / "fts.db"),

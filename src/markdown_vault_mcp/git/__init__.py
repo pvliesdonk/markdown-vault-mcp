@@ -91,7 +91,6 @@ from markdown_vault_mcp.git.strategy import (  # noqa: F401 -- re-exported for t
     GitWriteSettings,
     GitWriteStrategy,
     _stage_and_commit,
-    git_write_strategy,
 )
 from markdown_vault_mcp.git.types import (
     PULL_REASON_CONFLICT_RESOLUTION_FAILED,
@@ -141,5 +140,4 @@ __all__ = [
     "Syncer",
     "VersionedStore",
     "Versioner",
-    "git_write_strategy",
 ]

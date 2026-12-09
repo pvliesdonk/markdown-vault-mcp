@@ -10,7 +10,7 @@ import pytest
 
 from markdown_vault_mcp.git import strategy as strategy_module
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.types import (
     PULL_REASON_CONFLICT_RESOLUTION_FAILED,
     PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
@@ -53,7 +53,9 @@ def other(git_repo_pair: GitRepoPair, local: Path, tmp_path: Path) -> Path:
 @pytest.fixture
 def strategy(local: Path) -> Iterator[GitWriteStrategy]:
     """The sync policy over the served clone."""
-    made = GitWriteStrategy(enable_push=False, git_lfs=False, repo_path=local)
+    made = GitWriteStrategy(
+        GitWriteSettings(enable_push=False, git_lfs=False), repo_path=local
+    )
     yield made
     made.close()
 

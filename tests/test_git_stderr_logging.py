@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteStrategy, _cli_engine
+from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy, _cli_engine
 from markdown_vault_mcp.git._engine import EngineCommandError
 from tests.fixtures.git import GitRepoPair, _git_clone, _git_commit, _run_git
 
@@ -19,7 +19,9 @@ def test_force_push_logs_one_line_but_preserves_hint(
     (repo / "pending.md").write_text("pending")
     _run_git(repo, "add", "pending.md")
     _run_git(repo, "commit", "-m", "pending")
-    strategy = GitWriteStrategy(repo_path=repo, enable_push=True, token="secret-token")
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_push=True, token="secret-token"), repo_path=repo
+    )
     original_git = _cli_engine.run_git
 
     def failing_push(root: Path, *args: str, **kwargs: object) -> str:
@@ -56,7 +58,9 @@ def test_failed_integration_logs_one_redacted_line(
     _git_commit(other, "theirs.md", "theirs\n", "theirs")
     _run_git(other, "push", "-q")
     _git_commit(repo, "ours.md", "ours\n", "ours")
-    strategy = GitWriteStrategy(repo_path=repo, enable_push=False, token="secret-token")
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_push=False, token="secret-token"), repo_path=repo
+    )
     failure = EngineCommandError(
         ("merge-tree",), 128, "fatal: secret-token\n  merge failed\t now\n"
     )

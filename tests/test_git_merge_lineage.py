@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from tests.fixtures.git import _git_head, _run_git
 
 if TYPE_CHECKING:
@@ -575,7 +575,9 @@ def test_a_merged_revision_dated_before_the_notes_creation_is_listed(
     ours = commit("2026-01-01T11:00:00Z", "ours")
     _run_git(git_repo, "merge", "-q", "--no-ff", "-m", "merge", "other")
 
-    strategy = GitWriteStrategy(enable_pull=False, enable_push=False, git_lfs=False)
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_pull=False, enable_push=False, git_lfs=False)
+    )
     try:
         history = strategy.get_file_history(git_repo, note, None, 10)
     finally:

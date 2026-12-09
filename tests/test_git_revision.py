@@ -19,7 +19,7 @@ from markdown_vault_mcp.exceptions import (
     InvalidRequestError,
     ReadOnlyError,
 )
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.types import RevisionQuery
 from markdown_vault_mcp.vault import Vault, VaultSettings
 
@@ -556,7 +556,7 @@ class TestReviewFindings:
             + ("filler line\n" * 200),
         )
         first = _commit(repo, "seed")
-        strategy = GitWriteStrategy(push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
         vault = Vault(
             source_dir=repo,
             git_strategy=strategy,
@@ -710,7 +710,7 @@ def git_vault(tmp_path: Path) -> Iterator[Vault]:
     _init(repo)
     _write(repo, "note.md", "---\ntitle: Original\n---\n\n# Head\n\nbody text\n")
     _commit(repo, "seed")
-    strategy = GitWriteStrategy(push_delay_s=0)
+    strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
     vault = Vault(
         source_dir=repo,
         git_strategy=strategy,
@@ -955,7 +955,7 @@ class TestHistoricalSections:
         _write(repo, "note.md", "---\ntitle: fine\n---\n\n# Head\n\nbody\n")
         _commit(repo, "fix the frontmatter")
 
-        strategy = GitWriteStrategy(push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
         vault = Vault(
             source_dir=repo,
             git_strategy=strategy,
@@ -980,7 +980,7 @@ class TestReadOnlyVault:
         _init(repo)
         _write(repo, "note.md", "# v1\n")
         _commit(repo, "seed")
-        strategy = GitWriteStrategy(push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
         vault = Vault(source_dir=repo, git_strategy=strategy, on_write=strategy)
         vault.index.build_index()
         calls: list[str] = []

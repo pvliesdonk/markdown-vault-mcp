@@ -14,12 +14,11 @@ The `git` module provides:
 
 ```python { .fragment }
 from pathlib import Path
-from markdown_vault_mcp.git import GitWriteStrategy
+from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.vault import Vault, VaultSettings
 
 strategy = GitWriteStrategy(
-    token="ghp_your_token",
-    push_delay_s=30,
+    GitWriteSettings(token="ghp_your_token", push_delay_s=30),
 )
 
 vault = Vault(
@@ -38,30 +37,40 @@ strategy.close()
 
 ## Settings object
 
-Group configuration in `GitWriteSettings` and pass the repository path separately:
+`GitWriteStrategy` takes its configuration as one `GitWriteSettings` object, positionally or as `settings=`. The repository path is a separate keyword:
 
 ```python { .fragment }
 from pathlib import Path
 from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
 settings = GitWriteSettings(token="ghp_your_token", push_delay_s=30)
-strategy = GitWriteStrategy(settings=settings, repo_path=Path("/path/to/vault"))
+strategy = GitWriteStrategy(settings, repo_path=Path("/path/to/vault"))
 ```
 
-Legacy flat arguments remain supported. With `settings`, flat arguments must have their default values. The settings object takes precedence over default-valued flat arguments.
+Omitting `settings` (or passing `None`) uses `GitWriteSettings()`. The settings object is frozen; use `dataclasses.replace` to derive a changed copy.
 
-## Migrating from 4.x
+## Migrating from 8.x
 
-`GitWriteStrategy` no longer accepts `commit_name_claim` or `commit_email_claim`. Remove these constructor arguments. The remaining `git_lfs` and `repo_path` options must now be passed by keyword, so old positional claim arguments cannot silently become LFS or repository settings:
+The configuration keywords on `GitWriteStrategy` have been removed: `token`, `username`, `repo_url`, `managed`, `enable_pull`, `enable_push`, `push_delay_s`, `commit_name`, `commit_email` and `git_lfs`. Move each value to the same-named field on `GitWriteSettings`. Replace `GitWriteStrategy(token=token, push_delay_s=30, repo_path=root)` with:
 
 ```python { .fragment }
 strategy = GitWriteStrategy(
-    commit_name="vault-service",
-    commit_email="vault-service@example.com",
-    git_lfs=False,
-    repo_path=Path("/path/to/vault"),
+    GitWriteSettings(token=token, push_delay_s=30),
+    repo_path=root,
 )
 ```
+
+Old keywords now raise `TypeError`, including when their values match the defaults or when `settings` is also supplied. The first positional argument is now the settings object, so a call that passed the token positionally must change too. `repo_path` remains a keyword on `GitWriteStrategy`. Defaults are unchanged.
+
+The `git_write_strategy()` helper has been removed. Its `push_delay_s` defaulted to `0`, not `30`, so replace `git_write_strategy(token=token)` with:
+
+```python { .fragment }
+strategy = GitWriteStrategy(GitWriteSettings(token=token, push_delay_s=0))
+```
+
+## Migrating from 4.x
+
+`GitWriteStrategy` no longer accepts `commit_name_claim` or `commit_email_claim`. Remove these constructor arguments.
 
 Author identity is supplied per write as a resolved `Principal`, through the callback's `principal=` argument. Integrations writing through `Vault` can use `markdown_vault_mcp._identity.bound_principal` around the write. Claim extraction belongs at the request boundary; the strategy does not read tokens.
 
@@ -75,8 +84,6 @@ The older startup warning about missing `git config user.email` is removed. The 
 ::: markdown_vault_mcp.git.GitWriteSettings
 
 ::: markdown_vault_mcp.git.GitWriteStrategy
-
-::: markdown_vault_mcp.git.git_write_strategy
 <!-- vale on -->
 
 `GitWriteStrategy` declares every flag of the store protocol below as true.
