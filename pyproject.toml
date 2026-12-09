@@ -68,7 +68,8 @@ dependencies = [
     # extension (#2292). 4.2.6 is the floor for fastmcp.skills.provider, the
     # SEP-2640 SkillsDirectoryProvider _skills.py serves the bundled skills
     # with (#1552); it first shipped in 4.2.0, and 4.2.6 is the version tested.
-    "fastmcp[tasks]>=4.2.6",
+    # The events extra supplies SEP-3415 note-save delivery (#2589).
+    "fastmcp[events,tasks]>=4.2.6",
     # _request_logging reads the ambient OpenTelemetry span to stamp trace_id /
     # span_id on its log lines (#2341). A guaranteed transitive through the mcp
     # SDK, declared because this project imports it directly; no floor, mcp

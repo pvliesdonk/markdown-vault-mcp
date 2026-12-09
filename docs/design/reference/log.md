@@ -2,6 +2,14 @@
 
 ## 2026-11-28
 
+- Updated: [MCP Events in fastmcp-events](mcp-events.md), for #2590. The
+  contract now covers `vault.note.deleted` and `vault.note.renamed`. No new
+  upstream reading, since the claims about the package hold per event type.
+- New: [MCP Events in fastmcp-events](mcp-events.md), for #2589. Read the
+  SEP-3415 Beta spec at ext-events c77b8439, the fastmcp-events 4.2.6 wheel,
+  mcp-types 2.3.0 and fastmcp 4.2.6's Streamable HTTP route. Two claims stay
+  `[unverified]`. No refute pass yet, so the page stays `draft`. Next review:
+  2027-05-28.
 - New: [Bounding a regular expression with a child process](regex-replacement-worker.md),
   for #2031. Read the published Python 3 documentation of `re`, `subprocess`
   and the command line, and observed the template check on CPython 3.14.8
