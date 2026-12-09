@@ -1111,7 +1111,9 @@ ACCEPTS_PRINCIPAL_ATTR = "accepts_principal"
 #: Deliberately narrower than the dispatcher's queue tuple, which also carries
 #: the written ``content``. Nothing on the batch path reads that content —
 #: staging reads the file from disk — so buffering it for the length of a tool
-#: call would retain every written file's text for no consumer.
+#: call would retain every written file's text for no consumer. The bytes a
+#: write stored travel beside the items, to a callback that opted in through
+#: :data:`ACCEPTS_WRITTEN_BYTES_ATTR`.
 WriteBatchItem = tuple[Path, "WriteOperation", "Path | None", "Principal | None"]
 
 #: Attribute a :data:`WriteCallback` sets to ``True`` to receive a whole tool
@@ -1172,6 +1174,74 @@ class PrimaryAwareBatchWriteCallback(Protocol):
             tool_name: Tool that produced the writes.
             primary_paths: Paths written outside secondary maintenance.
                 ``None`` means provenance was not supplied, not an empty set.
+        """
+        ...
+
+
+#: Attribute a :data:`WriteCallback` sets to ``True`` to receive the bytes a
+#: write put on disk (#2726): ``written_bytes=`` on a per-write call, and on
+#: ``on_write_batch`` a sequence with one entry per item, in the items' order.
+#:
+#: The ``content`` argument is text, and not what the file holds: an
+#: attachment passes ``""``, and a moved note passes text read back with its
+#: byte-order mark and carriage returns removed. ``written_bytes`` is exactly
+#: what the write stored. ``None`` means only that the write carries no
+#: bytes, and a callback that needs them reads the file. That is so for a
+#: delete, for a move that left the file's bytes as they were, and for any
+#: write whose bytes the dispatcher did not keep because it was already
+#: holding its limit of them. So ``None`` on a move is not proof that the
+#: file is unchanged. An empty ``bytes`` is an empty file, never a stand-in
+#: for ``None``.
+#:
+#: The bytes are held from the write until the callback returns, which for a
+#: batch is the end of the tool call. They are an opt-in, as
+#: :data:`ACCEPTS_PRIMARY_PATHS_ATTR` is, so :data:`WriteBatchItem` and the
+#: calls an existing callback receives keep their shape, and nothing is held
+#: for a callback that did not ask.
+ACCEPTS_WRITTEN_BYTES_ATTR = "accepts_written_bytes"
+
+
+class WrittenBytesAwareWriteCallback(Protocol):
+    """A :data:`WriteCallback` that also accepts the bytes a write stored.
+
+    Structural type for the per-write half of the opt-in described at
+    :data:`ACCEPTS_WRITTEN_BYTES_ATTR`. The dispatcher passes the keyword
+    only for a write that carries bytes, next to whichever of ``old_path``
+    and ``principal`` the callback also opted into.
+    """
+
+    accepts_written_bytes: bool
+
+    def __call__(
+        self,
+        path: Path,
+        content: str,
+        operation: WriteOperation,
+        *,
+        written_bytes: bytes | None = None,
+    ) -> None:
+        """Handle one write, optionally given the bytes it stored."""
+        ...
+
+
+class WrittenBytesAwareBatchWriteCallback(Protocol):
+    """A batch callback that also accepts the bytes each write stored."""
+
+    def on_write_batch(
+        self,
+        items: Sequence[WriteBatchItem],
+        tool_name: str,
+        *,
+        written_bytes: Sequence[bytes | None] | None = None,
+    ) -> None:
+        """Handle all writes, optionally given the bytes each one stored.
+
+        Args:
+            items: All writes, in the order they were fired.
+            tool_name: Tool that produced the writes.
+            written_bytes: One entry per item, in the same order: the bytes
+                that write stored, or ``None`` where it carries none. ``None``
+                for the whole argument means no bytes were supplied.
         """
         ...
 

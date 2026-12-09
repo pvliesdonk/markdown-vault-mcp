@@ -113,6 +113,8 @@ Arguments received by the callback:
 | `content` | `str` | New file content (empty string for binary attachments and deletes) |
 | `op` | `WriteOperation` | Which write operation fired (see `WriteOperation` above) |
 
+`content` is text, not the stored file: it is empty for an attachment, and a moved note's text is read back without its byte-order mark and carriage returns. A callback that needs the stored bytes sets `accepts_written_bytes = True` on itself. It then receives a `written_bytes` keyword on each call, and on `on_write_batch` a sequence with one entry per item. `None` means the write carries no bytes, so read the file if you need them. A delete and a move that did not change the file carry none. Neither does any write made while 64 MiB of bytes are already waiting for their callback. The `WrittenBytesAwareWriteCallback` and `WrittenBytesAwareBatchWriteCallback` protocols describe the two forms.
+
 ## Exact query types
 
 <!-- vale off -->

@@ -1339,6 +1339,7 @@ class GitCliEngine:
         Raises:
             EngineCommandError: If ``git add`` fails.
         """
+        # ``change.content`` is not read yet: staging takes the file (#2727).
         try:
             staged = _stage_one(str(self._root), change)
         except subprocess.CalledProcessError as exc:

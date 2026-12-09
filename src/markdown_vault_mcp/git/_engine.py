@@ -115,11 +115,19 @@ class PendingChange(NamedTuple):
             ``None`` on a move means the previous path is unknown: the engine
             then takes on every change it can see to a file it is already
             recording, together with the file at *path*.
+        content: The bytes the file at *path* holds, where the policy has
+            them: what a put stored, or what a move stored when it also
+            changed the file. ``None`` means the engine takes the file as it
+            finds it, and says nothing else: a remove has none, a move that
+            left the bytes as they were has none, and a change whose bytes
+            were not kept has none either. An empty ``bytes`` is an empty
+            file.
     """
 
     kind: Literal["put", "remove", "move"]
     path: Path
     previous_path: Path | None = None
+    content: bytes | None = None
 
 
 class Accepted(NamedTuple):
@@ -554,7 +562,8 @@ class RecordingPort(Protocol):
     def accept(self, change: PendingChange) -> Accepted | None:
         """Take on *change* for the next revision.
 
-        The engine reads the file as it is now.
+        Where *change* has no ``content``, the engine reads the file as it
+        is now.
 
         Returns:
             A receipt to hand to :meth:`differs` and :meth:`record`, or

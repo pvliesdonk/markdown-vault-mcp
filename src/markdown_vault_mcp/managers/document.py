@@ -146,6 +146,15 @@ _ATTACHMENT_UPDATE_LINKS_HINT = (
 )
 
 
+def _text_bytes(text: str) -> bytes:
+    """Encode *text* as a text-mode write stores it.
+
+    UTF-8, with each ``\\n`` as the platform's line ending. A content write
+    stores these bytes and reports the same ones (#2726).
+    """
+    return text.replace("\n", os.linesep).encode("utf-8")
+
+
 def _submodule_links_text(sources: list[str]) -> str:
     """Name backlinks left in submodules or nested repositories (#1564, #1949)."""
     names = ", ".join(repr(s) for s in sources)
@@ -566,7 +575,7 @@ class DocumentManager:
             target_attempted = False
             try:
                 retain_original(recovery, original, recovery_path=recovery_path)
-                self._notifier.fire(recovery, "", "write")
+                self._notifier.fire(recovery, "", "write", original)
                 check_if_match(abs_path, path, preview.etag)
                 repaired = (
                     original[: preview.removal_start] + original[preview.removal_end :]
@@ -575,7 +584,9 @@ class DocumentManager:
                 atomic_write(abs_path, repaired)
                 if self._mark_paths_dirty is not None:
                     self._mark_paths_dirty([path])
-                self._notifier.fire(abs_path, repaired.decode("utf-8"), "write")
+                self._notifier.fire(
+                    abs_path, repaired.decode("utf-8"), "write", repaired
+                )
             except LogRepairCollision:
                 raise
             except Exception as exc:
@@ -1192,10 +1203,13 @@ class DocumentManager:
                 path, content, stored=self._prior_text(abs_path, stored)
             )
         abs_path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write(abs_path, content)
+        # Encoded here, not by a text-mode write, so the callback is handed
+        # the very bytes that land on disk (#2726).
+        stored_bytes = _text_bytes(content)
+        atomic_write(abs_path, stored_bytes)
         if self._mark_paths_dirty is not None:
             self._mark_paths_dirty([path])
-        self._notifier.fire(abs_path, content, operation)
+        self._notifier.fire(abs_path, content, operation, stored_bytes)
         return list(missing) or None
 
     @staticmethod
@@ -1756,12 +1770,22 @@ class DocumentManager:
                 if update_links:
                     hint = _ATTACHMENT_UPDATE_LINKS_HINT
 
-            self._notifier.fire_rename(new_abs, callback_content, old_abs)
+            # A moved file carries bytes only when the move rewrote it, as a
+            # note's own links; otherwise its bytes are as they were.
+            rewritten = dict(backlink_callbacks)
+            self._notifier.fire_rename(
+                new_abs,
+                callback_content,
+                old_abs,
+                _text_bytes(rewritten[new_abs]) if new_abs in rewritten else None,
+            )
             with auxiliary_commit_writes():
                 for src_abs, src_content in backlink_callbacks:
                     if src_abs == new_abs:
                         continue
-                    self._notifier.fire(src_abs, src_content, "edit")
+                    self._notifier.fire(
+                        src_abs, src_content, "edit", _text_bytes(src_content)
+                    )
 
         return RenameResult(
             old_path=old_path,
@@ -1885,7 +1909,7 @@ class DocumentManager:
             return None
         # The bytes a text-mode write would produce, encoded here so the
         # ledger records the hash of exactly what landed.
-        encoded = content.replace("\n", os.linesep).encode("utf-8")
+        encoded = _text_bytes(content)
         atomic_write(source_abs, encoded)
         self._link_rewrites.record(
             source_path, compute_etag(raw), compute_etag(encoded)
@@ -2206,12 +2230,19 @@ class DocumentManager:
         """
         moved_note_paths = set(md_map.values())
         source_root = self._source_dir.resolve()
+        # A moved file carries bytes only when the move rewrote its links;
+        # every other moved file, a non-note included, holds what it held.
+        rewritten = {
+            src_abs.relative_to(source_root).as_posix(): src_content
+            for src_abs, src_content in pending_callbacks
+        }
         for old_path, new_path in md_map.items():
             new_note_abs = (self._source_dir / new_path).resolve()
             self._notifier.fire_rename(
                 new_note_abs,
                 _read_text_utf8(new_note_abs),
                 (self._source_dir / old_path).resolve(),
+                _text_bytes(rewritten[new_path]) if new_path in rewritten else None,
             )
         for dst_abs, _new_rel, src_abs_moved in non_note_moves:
             self._notifier.fire_rename(dst_abs, "", src_abs_moved)
@@ -2219,7 +2250,7 @@ class DocumentManager:
             src_rel = src_abs.relative_to(source_root).as_posix()
             if src_rel in moved_note_paths:
                 continue
-            self._notifier.fire(src_abs, src_content, "edit")
+            self._notifier.fire(src_abs, src_content, "edit", _text_bytes(src_content))
 
     def move_folder(self, old_dir: str, new_dir: str) -> MoveFolderResult:
         """Move an entire folder subtree to a new prefix, rewriting links.
