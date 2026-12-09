@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteStrategy, conflict
+from markdown_vault_mcp.git import GitWriteStrategy, _cli_engine, conflict
 from tests.fixtures.git import GitRepoPair, _run_git
 
 
@@ -19,7 +19,7 @@ def test_force_push_logs_one_line_but_preserves_hint(
     _run_git(repo, "add", "pending.md")
     _run_git(repo, "commit", "-m", "pending")
     strategy = GitWriteStrategy(repo_path=repo, enable_push=True, token="secret-token")
-    original_git = strategy._git
+    original_git = _cli_engine.run_git
 
     def failing_push(root: Path, *args: str, **kwargs: object) -> str:
         if args[0] == "push":
@@ -29,7 +29,7 @@ def test_force_push_logs_one_line_but_preserves_hint(
         return original_git(root, *args, **kwargs)  # type: ignore[arg-type]
 
     with (
-        patch.object(strategy, "_git", side_effect=failing_push),
+        patch.object(_cli_engine, "run_git", side_effect=failing_push),
         caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"),
     ):
         result = strategy.force_push()

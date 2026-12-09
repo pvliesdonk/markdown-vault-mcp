@@ -1,7 +1,8 @@
 """The git command line as a version-control engine.
 
-:class:`GitCliEngine` implements :class:`~markdown_vault_mcp.git._engine.ReadingPort`
-and :class:`~markdown_vault_mcp.git._engine.RecordingPort` by running ``git``.
+:class:`GitCliEngine` implements :class:`~markdown_vault_mcp.git._engine.ReadingPort`,
+:class:`~markdown_vault_mcp.git._engine.RecordingPort` and
+:class:`~markdown_vault_mcp.git._engine.ExchangePort` by running ``git``.
 It owns the argv and the output framing of every command it runs, so the
 policy above it never builds a git argument or parses git's output.
 
@@ -38,7 +39,12 @@ from markdown_vault_mcp.git._engine import (
     StoredEntry,
     Window,
 )
-from markdown_vault_mcp.git._run import literal_pathspec, run_git_capturing
+from markdown_vault_mcp.git._run import (
+    literal_pathspec,
+    resolve_tracking_ref,
+    run_git,
+    run_git_capturing,
+)
 from markdown_vault_mcp.git.health import log_git_stderr
 from markdown_vault_mcp.utils.fs import path_exists
 
@@ -942,7 +948,7 @@ def _failed(exc: subprocess.CalledProcessError) -> EngineCommandError:
 
 
 class GitCliEngine:
-    """Reads and records one git repository's history through the git command line.
+    """Reads, records and exchanges one git repository's history through the git CLI.
 
     An instance is bound to a repository root and to the environment its
     commands run in, and holds no other state.
@@ -952,7 +958,9 @@ class GitCliEngine:
         env: Environment for the git subprocesses, typically from
             :func:`~markdown_vault_mcp.git._run.git_env`; ``None`` inherits
             the server's.  The recording operations do not use it: they run
-            in the server's environment.
+            in the server's environment.  The exchange operations all do, so
+            the credentials :meth:`receive` and :meth:`publish` need reach
+            them through it.
     """
 
     def __init__(self, root: Path, env: dict[str, str] | None = None) -> None:
@@ -1680,3 +1688,109 @@ class GitCliEngine:
             raise _failed(exc) from exc
         except OSError as exc:
             raise EngineRefusal(f"not recorded: {exc}") from exc
+
+    def _checked(self, *args: str) -> str:
+        """Run ``git`` in the repository and return its output.
+
+        Raises:
+            EngineCommandError: If git exits non-zero.
+        """
+        try:
+            return run_git(self._root, *args, env=self._env)
+        except subprocess.CalledProcessError as exc:
+            raise _failed(exc) from None
+
+    def current_revision(self) -> str:
+        """Return the commit id ``rev-parse HEAD`` prints.
+
+        Raises:
+            EngineCommandError: If ``git rev-parse`` fails, as it does while
+                HEAD is unborn.
+        """
+        return self._checked("rev-parse", "HEAD").strip()
+
+    def receive(self) -> None:
+        """Run ``git fetch origin``.
+
+        Raises:
+            EngineCommandError: If the fetch fails.
+        """
+        self._checked("fetch", "origin")
+
+    def counterpart(self) -> str | None:
+        """Return the remote-tracking ref to exchange with, or ``None``.
+
+        ``origin/<current branch>``, then ``origin/HEAD``: see
+        :func:`~markdown_vault_mcp.git._run.resolve_tracking_ref`.
+        """
+        return resolve_tracking_ref(self._root, self._env)
+
+    def received_revision(self, counterpart: str) -> str | None:
+        """Return the commit id of the ref *counterpart*, or ``None``."""
+        try:
+            return self._checked("rev-parse", counterpart).strip()
+        except EngineCommandError:
+            return None
+
+    def descends(self, revision: str, ancestor: str) -> bool:
+        """Return whether *ancestor* is reachable from *revision*.
+
+        ``merge-base --is-ancestor`` answers by exit status: 0 yes, 1 no.
+
+        Raises:
+            EngineCommandError: On any other exit status.
+        """
+        args = ("merge-base", "--is-ancestor", ancestor, revision)
+        proc = run_git_capturing(self._root, *args, env=self._env)
+        if proc.returncode not in (0, 1):
+            raise EngineCommandError(proc.args, proc.returncode, proc.stderr)
+        return proc.returncode == 0
+
+    def revisions_beyond(self, revision: str, base: str) -> int:
+        """Return what ``rev-list --count <base>..<revision>`` prints.
+
+        Raises:
+            EngineCommandError: If ``git rev-list`` fails.
+            EngineError: If it printed no number; the text is what it printed.
+        """
+        raw = self._checked("rev-list", "--count", f"{base}..{revision}").strip()
+        try:
+            return int(raw)
+        except ValueError:
+            raise EngineError(raw) from None
+
+    def advance(self, revision: str) -> None:
+        """Run ``git merge --ff-only <revision>``.
+
+        Raises:
+            EngineCommandError: If git does not fast-forward, which includes
+                a working tree the merge would overwrite.
+        """
+        self._checked("merge", "--ff-only", revision)
+
+    def receive_content(self) -> str:
+        """Run ``git lfs pull`` and return what it printed.
+
+        Raises:
+            EngineCommandError: If the command fails.
+        """
+        return self._checked("lfs", "pull")
+
+    def has_unpublished(self, counterpart: str) -> bool:
+        """Return whether ``git log <counterpart>..HEAD`` lists any commit.
+
+        Raises:
+            EngineCommandError: If ``git log`` fails.
+        """
+        result = self._git("log", "--oneline", f"{counterpart}..HEAD")
+        if result.returncode != 0:
+            raise EngineCommandError(result.args, result.returncode, result.stderr)
+        return bool(result.stdout.strip())
+
+    def publish(self) -> None:
+        """Run ``git push origin``, which never forces.
+
+        Raises:
+            EngineCommandError: If the push fails, with git's stderr.
+        """
+        self._checked("push", "origin")

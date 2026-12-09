@@ -25,7 +25,7 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass, field, fields, replace
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
     from markdown_vault_mcp._identity import Principal
     from markdown_vault_mcp.exceptions import InvalidRequestError
-    from markdown_vault_mcp.git._engine import Accepted, RecordingPort
+    from markdown_vault_mcp.git._engine import Accepted, ExchangePort, RecordingPort
     from markdown_vault_mcp.git.types import RevisionQuery
     from markdown_vault_mcp.types import (
         CommitDiff,
@@ -56,9 +56,7 @@ from markdown_vault_mcp.git._run import (
     cleanup_git_env,
     git_env,
     redact,
-    resolve_tracking_ref,
     run_git,
-    run_git_capturing,
 )
 from markdown_vault_mcp.git.bootstrap import RepoBootstrap
 from markdown_vault_mcp.git.health import (
@@ -711,7 +709,7 @@ class GitWriteStrategy:
             )
 
     def _lfs_pull(self, env: dict[str, str] | None = None) -> None:
-        """Run ``git lfs pull`` to resolve LFS pointers, if LFS is enabled.
+        """Fetch the content LFS holds for the vault's files, if LFS is enabled.
 
         Called during lazy init and after successful ff-only pull ticks
         (:meth:`sync_once`) so LFS pointer files are resolved before reads,
@@ -721,17 +719,11 @@ class GitWriteStrategy:
         if not self._git_lfs or self._git_root is None:
             return
         try:
-            result = subprocess.run(
-                ["git", "-C", str(self._git_root), "lfs", "pull"],
-                capture_output=True,
-                text=True,
-                check=True,
-                env=env,
-            )
+            output = self._exchange(self._git_root, env).receive_content()
             logger.info("git_lfs_pull_succeeded")
-            if result.stdout.strip():
-                logger.debug("git_lfs_pull_output output=%s", result.stdout.strip())
-        except subprocess.CalledProcessError as exc:
+            if output.strip():
+                logger.debug("git_lfs_pull_output output=%s", output.strip())
+        except EngineCommandError as exc:
             logger.error(
                 "git_lfs_pull_failed command=%s returncode=%d error=%s",
                 exc.cmd,
@@ -827,8 +819,15 @@ class GitWriteStrategy:
 
         Returns:
             The full HEAD SHA.
+
+        Raises:
+            subprocess.CalledProcessError: When the engine cannot read it,
+                which is what this method's callers are written against.
         """
-        return self._git(git_root, "rev-parse", "HEAD").strip()
+        try:
+            return self._exchange(git_root).current_revision()
+        except EngineCommandError as exc:
+            raise _as_process_error(exc) from None
 
     def branch_name(self, git_root: Path) -> str:
         """Return the checked-out branch name of *git_root*.
@@ -853,43 +852,28 @@ class GitWriteStrategy:
     ) -> str:
         """Run ``git -C <git_root> <args>`` and return stdout.
 
-        Thin wrapper used by the ``force_*`` helpers — keeps subprocess
-        boilerplate (capture, text mode, check=True) in one place.
+        Thin wrapper for what still runs git outside the exchange engine:
+        the diverged path's rebase (until #2737) and :meth:`branch_name`.
 
         Raises:
             subprocess.CalledProcessError: If git exits non-zero.  Callers
                 handle this for branches that can legitimately fail
-                (e.g. ``merge --ff-only``).
+                (e.g. ``rebase``).
         """
         return run_git(git_root, *args, env=env)
 
-    def _run_git_capturing(
-        self,
-        git_root: Path,
-        *args: str,
-        env: dict[str, str] | None = None,
-    ) -> subprocess.CompletedProcess[str]:
-        """Run a git command and return the completed process without raising.
-
-        Sister of :meth:`_git` for paths that need to inspect ``returncode``
-        and ``stderr`` instead of letting :class:`subprocess.CalledProcessError`
-        propagate.  Used in :meth:`_force_pull_rebase_fallback` where we need
-        to make recovery decisions based on whether ``git rebase --abort``
-        succeeded, whether the working tree has an in-progress rebase, etc.
+    def _exchange(
+        self, git_root: Path, env: dict[str, str] | None = None
+    ) -> ExchangePort:
+        """Return the engine this vault exchanges history through.
 
         Args:
-            git_root: Working-tree root used for ``git -C``.
-            *args: Git subcommand and arguments (without the leading ``git``).
-            env: Optional environment, typically ``self._git_env()`` for
-                token-bearing operations.  ``None`` inherits the parent process
-                environment.
-
-        Returns:
-            :class:`subprocess.CompletedProcess` with ``returncode``, ``stdout``,
-            and ``stderr`` populated.  Stderr will need to be passed through
-            :meth:`_redact` before logging or surfacing to callers.
+            git_root: Working-tree root.
+            env: The environment the engine's commands run in, typically
+                ``self._git_env()`` for the ones that need credentials;
+                ``None`` is the server's own.
         """
-        return run_git_capturing(git_root, *args, env=env)
+        return GitCliEngine(git_root, env)
 
     def _is_ancestor(
         self,
@@ -901,11 +885,10 @@ class GitWriteStrategy:
     ) -> bool:
         """Report whether *ancestor* is reachable from *descendant*.
 
-        ``git merge-base --is-ancestor`` answers by exit status: ``0`` yes,
-        ``1`` no.  That is the fast-forward test the pull pipeline needs —
-        ``merge --ff-only <remote>`` succeeds exactly when HEAD is an
-        ancestor of the remote tip — so a dry run can classify the
-        divergence without attempting the merge (#1292).
+        That is the fast-forward test the pull pipeline needs — the vault
+        can advance to the remote tip exactly when HEAD is an ancestor of
+        it — so a dry run can classify the divergence without attempting
+        the merge (#1292).
 
         Args:
             git_root: Working-tree root used for git ``-C``.
@@ -917,22 +900,20 @@ class GitWriteStrategy:
         Returns:
             ``True`` when *ancestor* is reachable from *descendant* (a SHA
             is its own ancestor).  ``False`` when it is not, and also when
-            git answers with any other exit status — an unusable answer
-            must not read as "a fast-forward is available".
+            the engine cannot tell — an unusable answer must not read as
+            "a fast-forward is available".
         """
-        proc = self._run_git_capturing(
-            git_root, "merge-base", "--is-ancestor", ancestor, descendant, env=env
-        )
-        if proc.returncode not in (0, 1):
+        try:
+            return self._exchange(git_root, env).descends(descendant, ancestor)
+        except EngineCommandError as exc:
             logger.warning(
                 "git_merge_base_failed ancestor=%s descendant=%s exit=%d stderr=%s",
                 ancestor,
                 descendant,
-                proc.returncode,
-                log_git_stderr(proc.stderr or "", self._token),
+                exc.returncode,
+                log_git_stderr(exc.stderr or "", self._token),
             )
             return False
-        return proc.returncode == 0
 
     def _count_commits_behind(
         self,
@@ -962,25 +943,19 @@ class GitWriteStrategy:
             raised, so an unusable count does not fail an otherwise fine
             pull.
         """
-        commits_ahead = self._git(
-            git_root,
-            "rev-list",
-            "--count",
-            f"{from_sha}..{remote_sha}",
-            env=env,
-        ).strip()
         try:
-            return int(commits_ahead)
-        except ValueError:
-            # ``rev-list --count`` is documented to print a single
-            # integer; if parsing fails, the underlying git call is
-            # broken in a way we should surface rather than silently
-            # report 0 commits.  Fall back to 0 but log loudly.
+            return self._exchange(git_root, env).revisions_beyond(remote_sha, from_sha)
+        except EngineCommandError as exc:
+            raise _as_process_error(exc) from None
+        except EngineError as exc:
+            # The engine counted and answered with no number: it is broken
+            # in a way we should surface rather than silently report 0
+            # commits.  Fall back to 0 but log loudly.
             logger.warning(
                 "git_rev_list_count_parse_failed strategy=%s raw_count=%r "
                 "from_sha=%s to_sha=%s",
                 log_prefix,
-                commits_ahead,
+                str(exc),
                 from_sha,
                 remote_sha,
             )
@@ -989,15 +964,16 @@ class GitWriteStrategy:
     def _tracking_ref(
         self, git_root: Path, env: dict[str, str] | None = None
     ) -> str | None:
-        """Resolve the remote-tracking ref to sync against (``origin/<branch>``).
+        """Return the engine's name for the remote's line of this history.
 
-        Thin instance wrapper over :func:`resolve_tracking_ref`.  Returns the
-        verified ref name (e.g. ``"origin/main"``), falling back to
-        ``origin/HEAD`` for detached / non-tracking checkouts, or ``None`` when
-        neither resolves.  Used in place of ``@{upstream}`` so sync does not
-        depend on branch tracking being configured.
+        Thin instance wrapper over the exchange port's ``counterpart``.  On
+        the git command line that is the verified ref name (e.g.
+        ``"origin/main"``), falling back to ``origin/HEAD`` for detached /
+        non-tracking checkouts, or ``None`` when neither resolves, so sync
+        does not depend on branch tracking being configured.  Only the
+        diverged path reads the name, as its rebase target, until #2737.
         """
-        return resolve_tracking_ref(git_root, env)
+        return self._exchange(git_root, env).counterpart()
 
     def force_pull(self, *, dry_run: bool = False) -> PullResult:
         """Pull from ``origin`` synchronously and return a structured result.
@@ -1156,13 +1132,14 @@ class GitWriteStrategy:
             enumeration.
         """
         log_prefix = entry.log_prefix
+        engine = self._exchange(git_root, env)
         from_sha = self.head_sha(git_root)
 
         # Always fetch first — both dry-run and real-pull need the
         # remote-tracking ref refreshed before comparing SHAs.
         try:
-            self._git(git_root, "fetch", "origin", env=env)
-        except subprocess.CalledProcessError as exc:
+            engine.receive()
+        except EngineCommandError as exc:
             # Sanitise the token before logging — fetch is the
             # network-touching subprocess in this method, and git
             # error messages can echo the URL with credentials
@@ -1182,12 +1159,7 @@ class GitWriteStrategy:
         # detached checkout) and read its SHA.  An unresolvable or
         # unparseable ref is one outcome: no usable remote.
         ref = self._tracking_ref(git_root, env)
-        remote_sha: str | None = None
-        if ref is not None:
-            try:
-                remote_sha = self._git(git_root, "rev-parse", ref, env=env).strip()
-            except subprocess.CalledProcessError:
-                remote_sha = None
+        remote_sha = engine.received_revision(ref) if ref is not None else None
         if ref is None or remote_sha is None:
             return PullResult.head_unchanged_failure(from_sha, PULL_REASON_NO_REMOTE)
 
@@ -1250,8 +1222,8 @@ class GitWriteStrategy:
         # on a working tree the fetch's new commits would overwrite, which
         # falls through to the same rebase path.
         try:
-            self._git(git_root, "merge", "--ff-only", remote_sha, env=env)
-        except subprocess.CalledProcessError as ff_exc:
+            engine.advance(remote_sha)
+        except EngineCommandError as ff_exc:
             logger.debug(
                 "git_ff_only_failed strategy=%s error=%s",
                 log_prefix,
@@ -1562,6 +1534,7 @@ class GitWriteStrategy:
             :class:`PushResult` describing the operation.  See the
             ``reason`` field for the full enumeration of outcomes.
         """
+        engine = self._exchange(git_root)
         local_head = self.head_sha(git_root)
 
         # Resolve the remote-tracking SHA before the push.  Mirrors
@@ -1570,11 +1543,8 @@ class GitWriteStrategy:
         # ``origin/HEAD`` for a detached checkout, so the lookup does not
         # depend on ``@{upstream}`` tracking being configured.
         ref = self._tracking_ref(git_root)
-        try:
-            if ref is None:
-                raise subprocess.CalledProcessError(1, "git rev-parse")
-            remote_sha_before = self._git(git_root, "rev-parse", ref).strip()
-        except subprocess.CalledProcessError:
+        remote_sha_before = engine.received_revision(ref) if ref is not None else None
+        if remote_sha_before is None:
             return PushResult(
                 applied=False,
                 commits_pushed=0,
@@ -1619,19 +1589,15 @@ class GitWriteStrategy:
         # branch is strictly ahead this is the count `git push` will
         # send; when histories diverge `git push` would reject the
         # push as non-fast-forward and the count is best-effort.
-        commits_ahead_str = self._git(
-            git_root,
-            "rev-list",
-            "--count",
-            f"{remote_sha_before}..{local_head}",
-        ).strip()
         try:
-            commits_pushed = int(commits_ahead_str)
-        except ValueError:
+            commits_pushed = engine.revisions_beyond(local_head, remote_sha_before)
+        except EngineCommandError as exc:
+            raise _as_process_error(exc) from None
+        except EngineError as exc:
             logger.warning(
                 "git_rev_list_count_parse_failed strategy=force_push "
                 "raw_count=%r from_sha=%s to_sha=%s",
-                commits_ahead_str,
+                str(exc),
                 remote_sha_before,
                 local_head,
             )
@@ -1643,8 +1609,8 @@ class GitWriteStrategy:
         env = self._git_env()
         try:
             try:
-                self._git(git_root, "push", "origin", env=env)
-            except subprocess.CalledProcessError as exc:
+                self._exchange(git_root, env).publish()
+            except EngineCommandError as exc:
                 # Redact token if it leaked into stderr.  Mirrors the
                 # sanitisation in :meth:`_do_push_safe`.
                 stderr = self._redact((exc.stderr or "").strip())
@@ -2242,6 +2208,17 @@ def git_write_strategy(
 
 
 _GIT_IDENTITY_UNSAFE = re.compile(r"[\r\n<>]")
+
+
+def _as_process_error(exc: EngineCommandError) -> subprocess.CalledProcessError:
+    """Return *exc* as the error the sync entry points have always let out.
+
+    The callers of ``head_sha``, ``force_pull`` and ``force_push`` outside
+    this package catch :class:`subprocess.CalledProcessError`.
+    """
+    # The port types the command as whatever the engine ran.
+    cmd: Any = exc.cmd
+    return subprocess.CalledProcessError(exc.returncode, cmd, stderr=exc.stderr)
 
 
 def _sanitize_git_identity(value: str) -> str:

@@ -8,8 +8,8 @@ plus the push execution paths (:meth:`PushScheduler.do_push_safe`,
 :class:`~markdown_vault_mcp.git.strategy.GitWriteStrategy` — the same object,
 so the documented lock-ordering contracts of the pull/write paths still hold.
 
-The module-level :func:`_push` helper (GIT_ASKPASS-authenticated
-``git push origin``) also lives here; tests patch it as
+The module-level :func:`_push` helper (publishing through the exchange port
+with ``GIT_ASKPASS`` credentials) also lives here; tests patch it as
 ``markdown_vault_mcp.git.push_scheduler._push``.
 """
 
@@ -22,11 +22,9 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
-from markdown_vault_mcp.git._run import (
-    _build_askpass_env,
-    redact,
-    resolve_tracking_ref,
-)
+from markdown_vault_mcp.git._cli_engine import GitCliEngine
+from markdown_vault_mcp.git._engine import EngineCommandError
+from markdown_vault_mcp.git._run import _build_askpass_env, redact
 from markdown_vault_mcp.git.health import one_line, push_failure_reason
 from markdown_vault_mcp.git.types import PUSH_REASON_PUSH_FAILED
 
@@ -158,7 +156,7 @@ class PushScheduler:
         """
         try:
             self.do_push()
-        except subprocess.CalledProcessError as exc:
+        except (subprocess.CalledProcessError, EngineCommandError) as exc:
             logger.log(
                 logging.DEBUG if retry else logging.WARNING,
                 "git_push_failed cmd=%s returncode=%d stderr=%s",
@@ -198,7 +196,7 @@ class PushScheduler:
                 return
             try:
                 self._run_push(git_root)
-            except subprocess.CalledProcessError as exc:
+            except (subprocess.CalledProcessError, EngineCommandError) as exc:
                 # The stderr travels with the reason: ``push_failed`` is the
                 # bucket every unrecognised message lands in, so the reason
                 # alone names a state and not a cause (#1330).
@@ -241,7 +239,7 @@ class PushScheduler:
             logger.info("git_startup_push_pending")
             try:
                 self._run_push(git_root)
-            except subprocess.CalledProcessError as exc:
+            except (subprocess.CalledProcessError, EngineCommandError) as exc:
                 sanitized_stderr = self._redact(exc.stderr or "")
                 # WARNING for the same reason as the deferred-push leg
                 # (#1330): a startup push that cannot reach the remote is the
@@ -300,24 +298,20 @@ class PushScheduler:
 
 
 def _has_unpushed_commits(git_root: Path) -> bool:
-    """Check the CLI tracking ref for local commits to push."""
+    """Ask the git command line whether there are local commits to push."""
+    engine = GitCliEngine(git_root)
     try:
-        ref = resolve_tracking_ref(git_root)
-        if ref is None:
+        counterpart = engine.counterpart()
+        if counterpart is None:
             logger.debug("git_push_no_remote_ref")
             return False
-        result = subprocess.run(
-            ["git", "-C", str(git_root), "log", "--oneline", f"{ref}..HEAD"],
-            capture_output=True,
-            text=True,
-        )
+        return engine.has_unpublished(counterpart)
     except FileNotFoundError:
         logger.debug("git_push_skipped reason=git_not_found")
         return False
-    if result.returncode != 0:
+    except EngineCommandError:
         logger.debug("git_push_no_remote_ref")
         return False
-    return bool(result.stdout.strip())
 
 
 def _push(git_root: Path, token: str | None, username: str = "x-access-token") -> None:
@@ -335,31 +329,19 @@ def _push(git_root: Path, token: str | None, username: str = "x-access-token") -
         token: Optional PAT for HTTPS push.  If ``None``, relies on SSH
             keys or pre-configured git credentials.
         username: Username used for HTTPS auth prompts when *token* is set.
-    """
-    root = str(git_root)
 
-    # Always push to "origin".  If the remote is named differently,
-    # configure a git remote alias or adjust this constant.
+    Raises:
+        EngineCommandError: When the push fails, carrying git's stderr.
+    """
     if not token:
-        subprocess.run(
-            ["git", "-C", root, "push", "origin"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
+        GitCliEngine(git_root).publish()
         return
 
     env = _build_askpass_env(token, username)
     script_path_str = env["GIT_ASKPASS"]
     script_path = Path(script_path_str)
     try:
-        subprocess.run(
-            ["git", "-C", root, "push", "origin"],
-            capture_output=True,
-            text=True,
-            check=True,
-            env=env,
-        )
+        GitCliEngine(git_root, env).publish()
     finally:
         with contextlib.suppress(OSError):
             script_path.unlink()

@@ -96,17 +96,17 @@ def test_injected_startup_probe_avoids_git(
 def test_default_probe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    from markdown_vault_mcp.git import push_scheduler
+    from markdown_vault_mcp.git import _cli_engine, push_scheduler
 
     if case == "missing":
         monkeypatch.setattr(
-            push_scheduler, "resolve_tracking_ref", Mock(side_effect=FileNotFoundError)
+            _cli_engine, "resolve_tracking_ref", Mock(side_effect=FileNotFoundError)
         )
     else:
         monkeypatch.setattr(
-            push_scheduler,
+            _cli_engine,
             "resolve_tracking_ref",
-            lambda _: None if case == "no_ref" else "origin/main",
+            lambda *_: None if case == "no_ref" else "origin/main",
         )
         monkeypatch.setattr(
             subprocess,

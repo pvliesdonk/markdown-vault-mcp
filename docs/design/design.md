@@ -8283,6 +8283,44 @@ Recording takes absolute paths, as some reading operations do. The policy
 puts the bytes a write stored on `PendingChange.content` (#2726); `None`
 means the engine takes the file as it finds it.
 
+Exchange has the third port, `ExchangePort` (#2736), after the north star's
+"Exchange history with other copies". The sync policy stays where it was:
+`_pull_locked` and `_push_locked` in `git/strategy.py` and `PushScheduler`
+in `git/push_scheduler.py` decide when history is exchanged, what the two
+copies' states mean (nothing to bring in, only ahead, behind, diverged), what
+a dry run predicts, every `PullResult` and `PushResult`, every reason code
+and log line, health recording, write quiescing, the lock, when LFS content
+is fetched, and the push delay and retry. The port gives them `receive`
+(bring in what the other copy recorded), `counterpart` (the engine's name
+for the other copy's line of this history, or `None` when there is none)
+and `received_revision` (where that line stood when last received),
+`current_revision`, the two comparisons the classification is built from,
+`descends` and `revisions_beyond`, `advance` (move the vault forward to a
+received revision that descends from where it is), `receive_content` (the
+content kept apart from the history, which is Git LFS), `has_unpublished`
+and `publish`. `GitCliEngine` runs the commands the policy ran before, with
+the same arguments: `fetch origin`, the `origin/<branch>` then `origin/HEAD`
+resolution of `resolve_tracking_ref`, `rev-parse`, `merge-base
+--is-ancestor`, `rev-list --count`, `merge --ff-only`, `lfs pull`, `log
+--oneline <ref>..HEAD` and `push origin`. Credentials reach `receive` and
+`publish` through the environment the engine is constructed with: the
+policy builds and cleans up the `GIT_ASKPASS` environment exactly where it
+did, and constructs one engine per environment. A failed command is an
+`EngineCommandError` carrying git's stderr, which the policy redacts, logs
+and classifies (`push_failure_reason`) as before. `descends` raises when
+the engine cannot tell, which the policy logs (`git_merge_base_failed`) and
+counts as no fast-forward; `revisions_beyond` raises a plain `EngineError`
+whose text is the engine's answer when that answer is no number, which the
+policy logs and counts as zero. Three things are deliberately left as they
+were. The counterpart is a git ref name that the policy passes on unread,
+except to the diverged path. The diverged path
+(`_force_pull_rebase_fallback`, `git/conflict.py`) still runs `git rebase`
+and its conflict handling outside the engine, until integration by merge
+replaces it (#2737). And `head_sha`, `force_pull` and `force_push` still
+let a failed read of the current revision or a failed count out as
+`subprocess.CalledProcessError`, converted from the engine's error, because
+their callers outside `git/` catch that type.
+
 `GitWriteStrategy` remains the single object implementing all of them, and is
 still wired as both `git_strategy` and `on_write`; `VaultInstances.close()`
 compares the two by identity to avoid closing one object twice (#1765). Splitting into separate
@@ -8350,7 +8388,10 @@ interactive `git_sync(direction='pull')` tool (`force_pull`) are thin entry
 points over one implementation, `GitWriteStrategy._pull_pipeline` (quiesce +
 lock → `git fetch origin` → resolve tracking ref → classify divergence →
 ff-only merge → rebase →
-Syncthing-style sibling conflict resolution → LFS pull). `force_pull` returns
+Syncthing-style sibling conflict resolution → LFS pull). Every step up to and
+including the ff-only merge, and the LFS pull, runs through the exchange port
+(#2736); the rebase and the sibling resolution still run git from the policy
+until #2737. `force_pull` returns
 the pipeline's structured `PullResult`, with `conflict_files` renamed relative
 to the vault; like `sync_once`, it runs the pipeline from the repository root,
 so a vault below the root resolves a conflict as a root vault does (#2224);
