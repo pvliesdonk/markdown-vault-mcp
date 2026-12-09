@@ -51,10 +51,6 @@ sources:
     title: "TestPyramid (Martin Fowler, bliki, 2012-05-01)"
     resource: https://martinfowler.com/bliki/TestPyramid.html
     accessed: 2026-12-09
-  - id: fowler-unit-test
-    title: "UnitTest (Martin Fowler, bliki, 2014-05-05)"
-    resource: https://martinfowler.com/bliki/UnitTest.html
-    accessed: 2026-12-09
   - id: fowler-integration-test
     title: "IntegrationTest (Martin Fowler, bliki, 2018-01-16, revised 2021-06-03)"
     resource: https://martinfowler.com/bliki/IntegrationTest.html
