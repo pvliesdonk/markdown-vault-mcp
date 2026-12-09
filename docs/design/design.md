@@ -8515,16 +8515,11 @@ reads no file.
     unchanged. `Vault.git_head` returns `None` for it and logs nothing;
     `git_head_unreadable` stays the line for a history that could not be
     read.
-  - The webhook handler is unchanged. A delivery to a vault with pulling
-    enabled and no history used to answer `503 {"error": "pull failed"}`
-    with a traceback at ERROR. It now answers what `no_remote` answers for a
-    repository without a remote: `503 {"error": "pull not applied",
-    "reason": "no_remote"}`, with `webhook_force_pull_not_applied` at
-    WARNING. A served vault reaches this with `GIT_TOKEN` set, no
+  - A served vault reaches the webhook case with `GIT_TOKEN` set, no
     `GIT_REPO_URL`, and a folder in no repository: config assembly enables
-    pulling for a token alone (`_resolve_git`). The host retries such a
-    delivery as it did before; answering it 200 is a change to the handler
-    and is not made here.
+    pulling for a token alone. Such a delivery used to answer
+    `503 {"error": "pull failed"}` with a traceback at ERROR, and the host
+    retried it every time.
 - **The push scheduler and stored content.** `PushScheduler.do_push` and
   `push_if_unpushed` ask the engine of the root the bootstrap found, and
   `flush` leaves the question to `do_push`; `_lfs_pull` asks the same way.
