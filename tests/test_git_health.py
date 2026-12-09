@@ -17,14 +17,14 @@ from unittest.mock import patch
 from markdown_vault_mcp.git.health import SyncHealthTracker
 from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.types import (
-    PULL_REASON_CONFLICT_RESOLUTION_FAILED,
-    PULL_REASON_FETCH_FAILED,
-    PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS,
+    PULL_OUTCOME_NOT_COMBINED,
+    PULL_OUTCOME_REMOTE_UNREACHABLE,
+    PULL_OUTCOME_UNRELATED_HISTORY,
     PUSH_REASON_NON_FAST_FORWARD,
     PUSH_REASON_PUSH_FAILED,
     REMOTE_STATE_UNSYNCED,
 )
-from tests.fixtures.git import _run_git
+from tests.fixtures.git import _run_git, why_not_integrated
 
 if TYPE_CHECKING:
     import threading
@@ -110,16 +110,17 @@ class TestTrackerState:
         """Divergence the resolver gave up on is what pushes then break against."""
         tracker = SyncHealthTracker()
 
-        tracker.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED)
+        tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED)
 
         health = tracker.snapshot()
         assert health is not None
-        assert health.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
+        assert health.reason == "conflict_resolution_failed"
 
     def test_a_successful_pull_clears_an_unresolvable_pull(self) -> None:
         """The divergence is reconciled; the condition it raised is over."""
         tracker = SyncHealthTracker()
-        tracker.pull_failed(PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS)
+        tracker.pull_failed(PULL_OUTCOME_UNRELATED_HISTORY)
+        assert tracker.snapshot() is not None
 
         tracker.pull_succeeded()
 
@@ -156,7 +157,7 @@ class TestTrackerState:
     def test_a_push_failure_outranks_a_pull_failure_in_the_reason(self) -> None:
         """A caller's writes are stranded by the push; that is the actionable half."""
         tracker = SyncHealthTracker()
-        tracker.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED)
+        tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED)
 
         tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
 
@@ -167,14 +168,14 @@ class TestTrackerState:
     def test_both_conditions_must_clear_before_the_state_does(self) -> None:
         """Either condition alone is enough to keep the clone unsynced."""
         tracker = SyncHealthTracker()
-        tracker.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED)
+        tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED)
         tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
 
         tracker.push_succeeded()
 
         health = tracker.snapshot()
         assert health is not None
-        assert health.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
+        assert health.reason == "conflict_resolution_failed"
 
     def test_a_pull_that_could_not_reach_the_remote_changes_nothing(self) -> None:
         """A failed fetch is not evidence that commits are stranded.
@@ -184,7 +185,7 @@ class TestTrackerState:
         """
         tracker = SyncHealthTracker()
 
-        tracker.pull_failed(PULL_REASON_FETCH_FAILED)
+        tracker.pull_failed(PULL_OUTCOME_REMOTE_UNREACHABLE)
 
         assert tracker.snapshot() is None
 
@@ -409,12 +410,12 @@ class TestStrategyRecordsPullOutcomes:
 
         result = strategy.force_pull()
 
-        assert result.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
-        assert result.from_sha == result.to_sha == head
+        assert result.outcome == PULL_OUTCOME_NOT_COMBINED
+        assert result.revision_before == result.revision_after == head
         assert _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip() == head
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
+        assert health.reason == "conflict_resolution_failed"
 
     def test_a_clean_pull_clears_the_state(self, git_repo_pair: GitRepoPair) -> None:
         """Reconciling with the remote ends the condition the divergence raised."""
@@ -428,7 +429,7 @@ class TestStrategyRecordsPullOutcomes:
             GitWriteSettings(enable_pull=True, enable_push=False),
             repo_path=git_repo_pair.local_path,
         )
-        strategy._health.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED)
+        strategy._health.pull_failed(PULL_OUTCOME_NOT_COMBINED)
 
         result = strategy.force_pull()
 
@@ -441,7 +442,7 @@ class TestStrategyRecordsPullOutcomes:
             GitWriteSettings(enable_pull=True, enable_push=False),
             repo_path=git_repo_pair.local_path,
         )
-        strategy._health.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED)
+        strategy._health.pull_failed(PULL_OUTCOME_NOT_COMBINED)
 
         strategy.force_pull(dry_run=True)
 
@@ -459,7 +460,7 @@ class TestOutageStartSurvivesPartialRecovery:
         understated how long the writes had been stranded.
         """
         tracker = SyncHealthTracker()
-        tracker.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED)
+        tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED)
         first = tracker.snapshot()
         assert first is not None
         tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
@@ -501,9 +502,9 @@ class _LockObservingTracker(SyncHealthTracker):
         self.held.append(self._observed_lock.locked())
         super().push_succeeded()
 
-    def pull_failed(self, reason: str, detail: str | None = None) -> None:
+    def pull_failed(self, outcome: str, detail: str | None = None) -> None:
         self.held.append(self._observed_lock.locked())
-        super().pull_failed(reason, detail)
+        super().pull_failed(outcome, detail)
 
     def pull_succeeded(self) -> None:
         self.held.append(self._observed_lock.locked())
@@ -858,7 +859,7 @@ class TestPullFailureIsDiagnosable:
         tracker = SyncHealthTracker()
         stderr = "The pre-rebase hook refused to rebase.   \nhook says no"
         with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-            tracker.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED, stderr)
+            tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED, stderr)
 
         line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
         message = line.getMessage()
@@ -874,7 +875,7 @@ class TestPullFailureIsDiagnosable:
         """Outcomes that quote nothing still produce a readable line."""
         tracker = SyncHealthTracker()
         with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-            tracker.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED)
+            tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED)
 
         line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
         assert line.getMessage().endswith("cause=unavailable")
@@ -892,9 +893,8 @@ class TestPullFailureIsDiagnosable:
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
             result = strategy.force_pull()
 
-        assert result.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
-        assert result.detail is not None
-        assert "the operator said no" in result.detail
+        assert result.outcome == PULL_OUTCOME_NOT_COMBINED
+        assert "the operator said no" in why_not_integrated(caplog)
         (transition,) = [
             r for r in caplog.records if "git_remote_unsynced" in r.message
         ]

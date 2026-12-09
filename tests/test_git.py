@@ -5065,7 +5065,7 @@ class TestDrainBeforePull:
         try:
             result = strategy.force_pull()
             assert result.applied is True
-            assert result.reason != "conflict_resolution_failed"
+            assert result.outcome != "not_combined"
             assert (work / "local.md").read_text() == "# local mcp write\n"
             assert not list(work.glob("*.conflict-mcp-*.md"))
         finally:
@@ -5096,7 +5096,7 @@ class TestDrainBeforePull:
         try:
             result = strategy.force_pull()
             # NOT a dirty-tree abort (the pre-fix failure mode).
-            assert result.reason != "conflict_resolution_failed"
+            assert result.outcome != "not_combined"
             assert result.applied is True
             # The MCP write is preserved as a conflict sibling.
             siblings = list(work.glob("local.conflict-mcp-*.md"))

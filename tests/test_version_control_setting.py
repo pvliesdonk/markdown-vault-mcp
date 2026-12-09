@@ -32,7 +32,7 @@ from markdown_vault_mcp.git._engines import (
 )
 from markdown_vault_mcp.git._no_history import NO_HISTORY
 from markdown_vault_mcp.git.bootstrap import RepoBootstrap
-from markdown_vault_mcp.git.types import PULL_REASON_PULL_DISABLED
+from markdown_vault_mcp.git.types import PULL_OUTCOME_PULL_DISABLED
 from markdown_vault_mcp.vault import Vault
 from tests.fixtures.git import make_superproject
 
@@ -341,7 +341,7 @@ class TestAVaultInsideARepositoryWithNone:
         assert vault.git_head() is None
         pulled = vault.force_pull()
         assert pulled is not None
-        assert (pulled.applied, pulled.reason) == (False, PULL_REASON_PULL_DISABLED)
+        assert (pulled.applied, pulled.outcome) == (False, PULL_OUTCOME_PULL_DISABLED)
         pushed = store.force_push()
         assert (pushed.applied, pushed.reason) == (False, "no_remote")
         assert pushed.hint == (

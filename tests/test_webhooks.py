@@ -43,6 +43,8 @@ from starlette.testclient import TestClient
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from markdown_vault_mcp.git import PullOutcome
+
 from markdown_vault_mcp._webhooks import (
     GITLAB_TIMESTAMP_TOLERANCE_S,
     _verify_github_signature,
@@ -80,13 +82,14 @@ def _push_body() -> bytes:
 
 
 def _pull_result(*, from_sha: str, to_sha: str, applied: bool = True) -> PullResult:
+    moved = applied and from_sha != to_sha
+    outcome: PullOutcome = "advanced" if moved else "up_to_date"
     return PullResult(
         applied=applied,
-        fast_forward=applied,
-        commits_pulled=1 if (applied and from_sha != to_sha) else 0,
-        from_sha=from_sha,
-        to_sha=to_sha,
-        reason=None if applied else "fetch_failed",
+        revisions_received=1 if moved else 0,
+        revision_before=from_sha,
+        revision_after=to_sha,
+        outcome=outcome if applied else "remote_unreachable",
     )
 
 
@@ -308,6 +311,27 @@ def test_webhook_push_returns_503_when_pull_fails():
     col.reconcile_index_with_head.assert_called_once_with(source="github_webhook")
 
 
+def test_webhook_names_the_outcome_of_a_pull_that_was_not_applied(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The answer and the log line keep their keys; the value is the outcome."""
+    col = _mock_vault(
+        pull_result=PullResult.head_unchanged_failure("aaa", "unrelated_history")
+    )
+    with (
+        patch("markdown_vault_mcp._webhooks.get_vault_singleton", return_value=col),
+        caplog.at_level(logging.WARNING, logger="markdown_vault_mcp._webhooks"),
+    ):
+        resp = _post_push(_make_client())
+
+    assert resp.status_code == 503
+    assert resp.json() == {"error": "pull not applied", "reason": "unrelated_history"}
+    (line,) = [r for r in caplog.records if "not_applied" in r.msg]
+    assert line.getMessage().startswith(
+        "webhook_force_pull_not_applied kind=github_webhook reason=unrelated_history "
+    )
+
+
 def test_webhook_push_runs_pull_and_reconciles_when_not_queryable():
     """Cold start — force_pull runs (pure git, no FTS dependency); the reconcile
     itself defers on an unbuilt index, so the handler no longer gates on it."""
@@ -419,7 +443,7 @@ def test_vault_force_pull_returns_none_without_git_strategy(
     col = Vault(source_dir=vault)
     result = col.force_pull()
     col.close()
-    assert (result.applied, result.reason) == (False, "pull_disabled")
+    assert (result.applied, result.outcome) == (False, "pull_disabled")
 
 
 def test_vault_force_pull_delegates_to_strategy(tmp_path: Path) -> None:
@@ -429,10 +453,10 @@ def test_vault_force_pull_delegates_to_strategy(tmp_path: Path) -> None:
     vault.mkdir()
     expected = PullResult(
         applied=True,
-        fast_forward=True,
-        commits_pulled=3,
-        from_sha="abc",
-        to_sha="def",
+        revisions_received=3,
+        revision_before="abc",
+        revision_after="def",
+        outcome="advanced",
     )
     mock_strategy = MagicMock()
     mock_strategy.force_pull.return_value = expected
@@ -460,7 +484,11 @@ def test_vault_wires_pause_writes_into_git_strategy(tmp_path: Path) -> None:
 
     # The facade delegates straight to the strategy (no Vault-level pause wrap).
     pull_result = PullResult(
-        applied=True, fast_forward=True, commits_pulled=1, from_sha="aaa", to_sha="bbb"
+        applied=True,
+        revisions_received=1,
+        revision_before="aaa",
+        revision_after="bbb",
+        outcome="advanced",
     )
     mock_strategy.force_pull.return_value = pull_result
     assert col.force_pull() is pull_result
@@ -493,7 +521,7 @@ def test_force_pull_is_inert_without_remote_sync(tmp_path: Path) -> None:
 
     Before the fix ``enable_pull`` gated only the periodic loop, so
     ``force_pull`` ran ``git fetch origin`` on a remoteless checkout and
-    reported the retryable-looking ``fetch_failed``.
+    reported the retryable-looking failed fetch.
     """
     from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 
@@ -518,7 +546,7 @@ def test_force_pull_is_inert_without_remote_sync(tmp_path: Path) -> None:
         strategy.close()
 
     assert result.applied is False
-    assert result.reason == "pull_disabled"
+    assert result.outcome == "pull_disabled"
 
 
 def test_force_pull_on_a_non_git_directory_does_not_raise(tmp_path: Path) -> None:
@@ -547,7 +575,7 @@ def test_force_pull_on_a_non_git_directory_does_not_raise(tmp_path: Path) -> Non
     finally:
         strategy.close()
 
-    assert result.reason == "pull_disabled"
+    assert result.outcome == "pull_disabled"
 
 
 def test_webhook_push_for_a_vault_in_no_repository_has_nothing_to_sync(
@@ -598,11 +626,10 @@ def test_webhook_push_returns_200_when_pull_is_disabled() -> None:
     col = _mock_vault()
     col.force_pull.return_value = PullResult(
         applied=False,
-        fast_forward=False,
-        commits_pulled=0,
-        from_sha="",
-        to_sha="",
-        reason="pull_disabled",
+        revisions_received=0,
+        revision_before="",
+        revision_after="",
+        outcome="pull_disabled",
     )
     client = _make_client()
     with patch("markdown_vault_mcp._webhooks.get_vault_singleton", return_value=col):
@@ -628,7 +655,7 @@ def test_webhook_push_returns_503_when_force_pull_raises() -> None:
 
 
 def test_webhook_still_returns_503_for_retryable_pull_failures() -> None:
-    """The #1128 carve-out is narrow: fetch_failed still asks for a retry."""
+    """The #1128 carve-out is narrow: an unreachable remote still asks for a retry."""
     col = _mock_vault(
         pull_result=_pull_result(from_sha="aaa", to_sha="aaa", applied=False)
     )
@@ -637,7 +664,7 @@ def test_webhook_still_returns_503_for_retryable_pull_failures() -> None:
         resp = _post_push(client)
 
     assert resp.status_code == 503
-    assert resp.json()["reason"] == "fetch_failed"
+    assert resp.json() == {"error": "pull not applied", "reason": "remote_unreachable"}
 
 
 # ---------------------------------------------------------------------------
@@ -898,7 +925,7 @@ def test_gitlab_push_hook_pulls_and_reindexes() -> None:
         )
 
     assert response.status_code == 200
-    assert response.json()["commits_pulled"] == 1
+    assert response.json() == {"ok": True, "applied": True, "commits_pulled": 1}
     col.force_pull.assert_called_once()
     col.reconcile_index_with_head.assert_called_once_with(source="gitlab_webhook")
 

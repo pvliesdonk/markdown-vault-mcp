@@ -10,12 +10,18 @@ from __future__ import annotations
 
 import logging
 import subprocess
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, get_args
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy, _cli_engine
-from tests.fixtures.git import _run_git
+from markdown_vault_mcp.git import (
+    GitWriteSettings,
+    GitWriteStrategy,
+    PullOutcome,
+    PullResult,
+    _cli_engine,
+)
+from tests.fixtures.git import _run_git, why_not_integrated
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -44,6 +50,52 @@ def _seed_remote_commit(
     _run_git(sibling, "push", "origin", "main")
 
 
+class TestPullOutcomes:
+    """What a pull did is one of a closed set, and always said."""
+
+    def test_the_set_is_closed(self) -> None:
+        from markdown_vault_mcp.git import types
+
+        named = {
+            value
+            for name, value in vars(types).items()
+            if name.startswith("PULL_OUTCOME_")
+        }
+        assert named == set(get_args(PullOutcome))
+        assert sorted(named) == [
+            "advanced",
+            "conflicts_kept",
+            "merged",
+            "no_history",
+            "no_remote",
+            "not_combined",
+            "pull_disabled",
+            "remote_unreachable",
+            "unrelated_history",
+            "up_to_date",
+            "would_advance",
+            "would_merge",
+        ]
+
+    @pytest.mark.parametrize("outcome", get_args(PullOutcome))
+    def test_every_outcome_makes_a_result(self, outcome: PullOutcome) -> None:
+        assert PullResult.head_unchanged_failure("a", outcome).outcome == outcome
+
+    @pytest.mark.parametrize("outcome", ["conflict_resolution_failed", "", None])
+    def test_a_word_outside_the_set_is_refused(self, outcome: object) -> None:
+        with pytest.raises(ValueError, match="not a pull outcome"):
+            PullResult.head_unchanged_failure("a", outcome)  # type: ignore[arg-type]
+
+    def test_an_outcome_is_required(self) -> None:
+        with pytest.raises(TypeError, match="outcome"):
+            PullResult(  # type: ignore[call-arg]
+                applied=True,
+                revisions_received=0,
+                revision_before="a",
+                revision_after="a",
+            )
+
+
 class TestForcePull:
     """:meth:`GitWriteStrategy.force_pull` pulls from origin synchronously."""
 
@@ -67,10 +119,10 @@ class TestForcePull:
         result = strategy.force_pull()
 
         assert result.applied is True
-        assert result.fast_forward is True
-        assert result.commits_pulled == 1
+        assert result.outcome == "advanced"
+        assert result.revisions_received == 1
         assert (git_repo_pair.local_path / "new.md").exists()
-        assert result.from_sha != result.to_sha
+        assert result.revision_before != result.revision_after
 
     def test_already_up_to_date_returns_zero_commits(
         self, git_repo_pair: GitRepoPair
@@ -85,8 +137,8 @@ class TestForcePull:
         result = strategy.force_pull()
 
         assert result.applied is True
-        assert result.commits_pulled == 0
-        assert result.from_sha == result.to_sha
+        assert result.revisions_received == 0
+        assert result.revision_before == result.revision_after
 
     def test_dry_run_does_not_modify_head(self, git_repo_pair: GitRepoPair) -> None:
         """dry_run=True predicts the would-be pull without moving HEAD."""
@@ -109,7 +161,8 @@ class TestForcePull:
 
         assert head_before == head_after
         assert result.applied is False  # dry-run reports prediction only
-        assert result.commits_pulled == 1  # would pull 1 commit
+        assert result.outcome == "would_advance"
+        assert result.revisions_received == 1  # would pull 1 commit
         assert not (git_repo_pair.local_path / "drynew.md").exists()
 
 
@@ -153,14 +206,13 @@ class TestPullDivergenceClassification:
 
         result = strategy.force_pull(dry_run=True)
 
-        assert result.fast_forward is False
-        assert result.reason == "diverged"
+        assert result.outcome == "would_merge"
         assert result.applied is False
         # The remote-only commit is still counted: it is what the pull would
         # reconcile against, even though the real pull merges rather than
         # fast-forwarding it in.
-        assert result.commits_pulled == 1
-        assert result.to_sha != result.from_sha
+        assert result.revisions_received == 1
+        assert result.revision_after != result.revision_before
         assert (
             _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
             == head_before
@@ -175,12 +227,11 @@ class TestPullDivergenceClassification:
         predicted = strategy.force_pull(dry_run=True)
         actual = strategy.force_pull()
 
-        assert predicted.fast_forward is False
-        assert actual.fast_forward is predicted.fast_forward
+        assert predicted.outcome == "would_merge"
         # The real pull resolves the divergence rather than refusing it here;
         # what the dry run promised is only that it would not be a
         # fast-forward.
-        assert actual.reason == "conflicts_resolved_with_siblings"
+        assert actual.outcome == "conflicts_kept"
 
     def test_a_clone_that_is_only_ahead_pulls_nothing(
         self, git_repo_pair: GitRepoPair
@@ -202,10 +253,10 @@ class TestPullDivergenceClassification:
         result = strategy.force_pull()
 
         assert result.applied is True
-        assert result.fast_forward is True
-        assert result.commits_pulled == 0
-        assert result.from_sha == head
-        assert result.to_sha == head
+        assert result.outcome == "up_to_date"
+        assert result.revisions_received == 0
+        assert result.revision_before == head
+        assert result.revision_after == head
         assert _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip() == head
 
     def test_a_dry_run_on_a_clone_that_is_only_ahead_predicts_no_move(
@@ -220,10 +271,9 @@ class TestPullDivergenceClassification:
 
         result = strategy.force_pull(dry_run=True)
 
-        assert result.fast_forward is True
-        assert result.reason is None
-        assert result.commits_pulled == 0
-        assert result.from_sha == result.to_sha
+        assert (result.applied, result.outcome) == (True, "up_to_date")
+        assert result.revisions_received == 0
+        assert result.revision_before == result.revision_after
 
     def test_an_available_fast_forward_can_still_fail_on_a_dirty_tree(
         self, git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture
@@ -252,8 +302,8 @@ class TestPullDivergenceClassification:
             result = strategy.force_pull()
 
         assert result.applied is False
-        assert result.reason == "conflict_resolution_failed"
-        assert result.from_sha == result.to_sha == head
+        assert result.outcome == "not_combined"
+        assert result.revision_before == result.revision_after == head
         line = next(
             r for r in caplog.records if r.msg.startswith("git_integration_failed")
         )
@@ -305,8 +355,7 @@ class TestPullDivergenceClassification:
         with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
             result = strategy.force_pull(dry_run=True)
 
-        assert result.fast_forward is False
-        assert result.reason == "diverged"
+        assert result.outcome == "would_merge"
         line = next(
             r for r in caplog.records if r.msg.startswith("git_merge_base_failed")
         )
@@ -453,7 +502,7 @@ class TestUnparseableCommitCount:
             result = strategy.force_pull()
 
         assert result.applied is True
-        assert result.commits_pulled == 0
+        assert result.revisions_received == 0
         assert any(
             "git_rev_list_count_parse_failed" in r.message for r in caplog.records
         )
@@ -490,10 +539,10 @@ class TestForceMethodsErrorBranches:
     These tests target the branches the happy-path tests do not exercise:
 
     * ``resolve_force_repo`` raising when constructed without ``repo_path``
-    * ``force_pull`` ``fetch_failed`` (remote URL unreachable)
+    * ``force_pull`` ``remote_unreachable`` (remote URL unreachable)
     * ``force_pull`` ``no_remote`` (no upstream and no ``origin/HEAD``)
     * ``force_pull`` ``merged`` (divergent histories on different files)
-      and ``conflicts_resolved_with_siblings`` (on the same file)
+      and ``conflicts_kept`` (on the same file)
     * ``force_push`` ``no_remote`` (same upstream-resolution failure)
     * ``force_push`` ``push_failed`` (generic remote rejection, not non-ff)
 
@@ -523,9 +572,9 @@ class TestForceMethodsErrorBranches:
     def test_force_pull_fetch_failed_when_remote_unreachable(
         self, tmp_path: Path
     ) -> None:
-        """Unreachable origin URL → ``applied=False`` with ``reason='fetch_failed'``."""
+        """Unreachable origin URL → ``applied=False``, ``remote_unreachable``."""
         from markdown_vault_mcp.git import (
-            PULL_REASON_FETCH_FAILED,
+            PULL_OUTCOME_REMOTE_UNREACHABLE,
             GitWriteSettings,
             GitWriteStrategy,
         )
@@ -550,16 +599,16 @@ class TestForceMethodsErrorBranches:
         result = strategy.force_pull()
 
         assert result.applied is False
-        assert result.reason == PULL_REASON_FETCH_FAILED
-        assert result.commits_pulled == 0
+        assert result.outcome == PULL_OUTCOME_REMOTE_UNREACHABLE
+        assert result.revisions_received == 0
         # HEAD did not move on the failed fetch.
-        assert result.from_sha == head_before
-        assert result.to_sha == head_before
+        assert result.revision_before == head_before
+        assert result.revision_after == head_before
 
     def test_force_pull_no_remote_when_upstream_and_origin_head_missing(
         self, tmp_path: Path
     ) -> None:
-        """No tracking branch and no ``origin/HEAD`` → ``reason='no_remote'``.
+        """No tracking branch and no ``origin/HEAD`` → ``no_remote``.
 
         Builds a clone where:
 
@@ -574,7 +623,7 @@ class TestForceMethodsErrorBranches:
         ``force_pull`` (lines 1029-1042).
         """
         from markdown_vault_mcp.git import (
-            PULL_REASON_NO_REMOTE,
+            PULL_OUTCOME_NO_REMOTE,
             GitWriteSettings,
             GitWriteStrategy,
         )
@@ -601,20 +650,20 @@ class TestForceMethodsErrorBranches:
         result = strategy.force_pull()
 
         assert result.applied is False
-        assert result.reason == PULL_REASON_NO_REMOTE
-        assert result.commits_pulled == 0
+        assert result.outcome == PULL_OUTCOME_NO_REMOTE
+        assert result.revisions_received == 0
 
     def test_force_pull_no_remote_when_tracking_ref_unparseable(
         self, git_repo_pair: GitRepoPair, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A resolved ref that ``rev-parse`` cannot parse → ``reason='no_remote'``.
+        """A resolved ref that ``rev-parse`` cannot parse → ``no_remote``.
 
         Covers the second half of the pipeline's no-usable-remote guard:
         ``_tracking_ref`` returned a name, but reading its SHA fails (e.g.
         the remote-tracking ref was pruned between resolution and read).
         """
         from markdown_vault_mcp.git import (
-            PULL_REASON_NO_REMOTE,
+            PULL_OUTCOME_NO_REMOTE,
             GitWriteSettings,
             GitWriteStrategy,
         )
@@ -630,23 +679,23 @@ class TestForceMethodsErrorBranches:
         result = strategy.force_pull()
 
         assert result.applied is False
-        assert result.reason == PULL_REASON_NO_REMOTE
-        assert result.commits_pulled == 0
-        assert result.from_sha == head_before
-        assert result.to_sha == head_before
+        assert result.outcome == PULL_OUTCOME_NO_REMOTE
+        assert result.revisions_received == 0
+        assert result.revision_before == head_before
+        assert result.revision_after == head_before
 
     def test_force_pull_merged_when_divergent_on_different_files(
         self, git_repo_pair: GitRepoPair
     ) -> None:
         """Divergent commits touching different files → one merge revision.
 
-        Covers the ``PULL_REASON_MERGED`` success path, which is not
+        Covers the ``PULL_OUTCOME_MERGED`` success path, which is not
         exercised by the conflict-resolution test in ``test_git_sync.py``
         (that path edits the same file on both sides and ends up in the
         sibling-resolution branch).
         """
         from markdown_vault_mcp.git import (
-            PULL_REASON_MERGED,
+            PULL_OUTCOME_MERGED,
             GitWriteSettings,
             GitWriteStrategy,
         )
@@ -672,26 +721,25 @@ class TestForceMethodsErrorBranches:
         result = strategy.force_pull()
 
         assert result.applied is True
-        assert result.fast_forward is False
-        assert result.reason == PULL_REASON_MERGED
+        assert result.outcome == PULL_OUTCOME_MERGED
         # HEAD has moved past the original local commit, which is its parent.
-        assert result.from_sha == head_before
-        assert result.to_sha != head_before
+        assert result.revision_before == head_before
+        assert result.revision_after != head_before
         assert _run_git(
             git_repo_pair.local_path, "rev-parse", "HEAD", "HEAD^1"
-        ).split() == [result.to_sha, head_before]
+        ).split() == [result.revision_after, head_before]
         # Both files exist after the merge.
         assert (git_repo_pair.local_path / "remote_only.md").exists()
         assert (git_repo_pair.local_path / "local_only.md").exists()
 
     @pytest.mark.parametrize(
-        ("remote_file", "local_edits", "reason"),
+        ("remote_file", "local_edits", "outcome"),
         [
             ("remote_only.md", [("local_only.md", "local\n")], "merged"),
             (
                 "README.md",
                 [("README.md", "remote\n"), ("README.md", "local\n")],
-                "conflicts_resolved_with_siblings",
+                "conflicts_kept",
             ),
         ],
         ids=["merged", "conflicted"],
@@ -703,7 +751,7 @@ class TestForceMethodsErrorBranches:
         tmp_path: Path,
         remote_file: str,
         local_edits: list[tuple[str, str]],
-        reason: str,
+        outcome: str,
     ) -> None:
         """A divergent pull must integrate in a checkout with no git identity at all.
 
@@ -783,9 +831,9 @@ class TestForceMethodsErrorBranches:
         )
         result = strategy.force_pull()
 
-        assert result.reason == reason, result
+        assert result.outcome == outcome, result
         assert result.applied is True
-        assert result.to_sha != head_before
+        assert result.revision_after != head_before
         assert (git_repo_pair.local_path / remote_file).exists()
         name, body = local_edits[-1]
         kept = [git_repo_pair.local_path / kept for kept in result.conflict_files]
@@ -903,11 +951,14 @@ class TestForceMethodsErrorBranches:
         assert "git push -u" in result.hint
 
     def test_force_pull_conflict_commit_failure_surfaces_resolution_failed(
-        self, git_repo_pair: GitRepoPair, monkeypatch: pytest.MonkeyPatch
+        self,
+        git_repo_pair: GitRepoPair,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         """A merge revision that cannot be recorded fails the pull, nothing moved (#462)."""
         from markdown_vault_mcp.git import (
-            PULL_REASON_CONFLICT_RESOLUTION_FAILED,
+            PULL_OUTCOME_NOT_COMBINED,
             GitWriteSettings,
             GitWriteStrategy,
         )
@@ -944,9 +995,11 @@ class TestForceMethodsErrorBranches:
         head_after = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
 
         assert result.applied is False
-        assert result.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
-        assert result.detail == "fatal: the store refused the revision"
-        assert result.from_sha == result.to_sha == head_before == head_after
+        assert result.outcome == PULL_OUTCOME_NOT_COMBINED
+        assert why_not_integrated(caplog) == "fatal: the store refused the revision"
+        assert (
+            result.revision_before == result.revision_after == head_before == head_after
+        )
         assert result.conflict_files == ()
         assert (git_repo_pair.local_path / "README.md").read_text() == "# local\n"
         assert not list(git_repo_pair.local_path.glob("*.conflict-mcp-*"))

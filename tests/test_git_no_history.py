@@ -32,8 +32,8 @@ from markdown_vault_mcp.git._no_history import NO_HISTORY, NoHistory
 from markdown_vault_mcp.git.bootstrap import RepoBootstrap
 from markdown_vault_mcp.git.submodules import SubmoduleGuard, history_through
 from markdown_vault_mcp.git.types import (
-    PULL_REASON_NO_HISTORY,
-    PULL_REASON_PULL_DISABLED,
+    PULL_OUTCOME_NO_HISTORY,
+    PULL_OUTCOME_PULL_DISABLED,
     PUSH_REASON_NO_REMOTE,
     PullResult,
     PushResult,
@@ -375,8 +375,12 @@ class TestTheStorePolicy:
             pulled = made.force_pull()
         finally:
             made.close()
-        assert (pulled.applied, pulled.reason) == (False, PULL_REASON_PULL_DISABLED)
-        assert (pulled.from_sha, pulled.to_sha, pulled.commits_pulled) == ("", "", 0)
+        assert (pulled.applied, pulled.outcome) == (False, PULL_OUTCOME_PULL_DISABLED)
+        assert (
+            pulled.revision_before,
+            pulled.revision_after,
+            pulled.revisions_received,
+        ) == ("", "", 0)
 
 
 class TestTheForcedSyncAndTheHeadRead:
@@ -448,11 +452,10 @@ class TestTheForcedSyncAndTheHeadRead:
             pulled = strategy.force_pull(dry_run=dry_run)
         assert pulled == PullResult(
             applied=False,
-            fast_forward=False,
-            commits_pulled=0,
-            from_sha="",
-            to_sha="",
-            reason=PULL_REASON_NO_HISTORY,
+            revisions_received=0,
+            revision_before="",
+            revision_after="",
+            outcome=PULL_OUTCOME_NO_HISTORY,
         )
         assert caplog.records == []
         assert strategy.sync_health() is None

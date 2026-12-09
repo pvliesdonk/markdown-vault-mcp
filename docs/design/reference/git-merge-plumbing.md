@@ -138,6 +138,12 @@ depend on carry pins since #2741, and the conflict-resolution claims since
 - Histories with no common ancestor exit 128 with `fatal: refusing to merge
   unrelated histories`, unless `--allow-unrelated-histories` is given.
   [observed: scratch repository] [source: git-merge-tree]
+  With `--write-tree -z` nothing is written to standard output, and
+  `git merge-base <a> <b>` on the same two revisions exits 1 with nothing on
+  either stream, where a revision that does not resolve makes it exit 128;
+  the exit statuses tell the two apart without reading the message.
+  [observed: git 2.56.0]
+  [pins: tests/test_git_exchange_port.py::TestCliIntegration::test_histories_with_nothing_in_common_are_refused_as_unrelated]
 - `-z`: "Do not quote filenames in the <Conflicted file info> section, and
   end each filename with a NUL character rather than newline. Also begin the
   messages section with a NUL character instead of a newline."

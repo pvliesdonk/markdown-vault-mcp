@@ -131,8 +131,8 @@ class TestForcePullWithoutTracking:
         result = strategy.force_pull()
 
         assert result.applied is True
-        assert result.fast_forward is True
-        assert result.commits_pulled == 1
+        assert result.outcome == "advanced"
+        assert result.revisions_received == 1
         assert (git_repo_pair.local_path / "new.md").exists()
 
     def test_force_pull_merges_on_non_tracking_checkout(
@@ -146,7 +146,7 @@ class TestForcePullWithoutTracking:
         above never reaches.
         """
         from markdown_vault_mcp.git import (
-            PULL_REASON_MERGED,
+            PULL_OUTCOME_MERGED,
             GitWriteSettings,
             GitWriteStrategy,
         )
@@ -170,8 +170,7 @@ class TestForcePullWithoutTracking:
         result = strategy.force_pull()
 
         assert result.applied is True
-        assert result.fast_forward is False
-        assert result.reason == PULL_REASON_MERGED
+        assert result.outcome == PULL_OUTCOME_MERGED
         assert (git_repo_pair.local_path / "remote_only.md").exists()
         assert (git_repo_pair.local_path / "local_only.md").exists()
 
@@ -186,7 +185,7 @@ class TestForcePullWithoutTracking:
         exercised end-to-end on the non-tracking conflict path.
         """
         from markdown_vault_mcp.git import (
-            PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
+            PULL_OUTCOME_CONFLICTS_KEPT,
             GitWriteSettings,
             GitWriteStrategy,
         )
@@ -210,8 +209,7 @@ class TestForcePullWithoutTracking:
         result = strategy.force_pull()
 
         assert result.applied is True
-        assert result.fast_forward is False
-        assert result.reason == PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS
+        assert result.outcome == PULL_OUTCOME_CONFLICTS_KEPT
         assert result.conflict_files
         for rel in result.conflict_files:
             assert (git_repo_pair.local_path / rel).exists(), rel

@@ -20,7 +20,7 @@ from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.git import _engines
 from markdown_vault_mcp.git import strategy as strategy_module
 from markdown_vault_mcp.git.types import (
-    PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
+    PULL_OUTCOME_CONFLICTS_KEPT,
     RevisionQuery,
 )
 from markdown_vault_mcp.vault import Vault, VaultSettings
@@ -340,7 +340,7 @@ def test_subdirectory_vault_conflict_keeps_both_sides(
     strategy = make_store(vault)
     if entry == "force_pull":
         result = strategy.force_pull()
-        assert result.reason == PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS
+        assert result.outcome == PULL_OUTCOME_CONFLICTS_KEPT
         reported = [vault / name for name in result.conflict_files]
         assert reported == list(vault.glob("note.conflict-mcp-*.md"))
     else:
@@ -468,7 +468,7 @@ def test_forced_pull_leaves_out_a_conflict_sibling_outside_the_vault(
     _run_git(other, "push")
     with caplog.at_level("WARNING"):
         result = make_store(vault).force_pull()
-    assert result.reason == PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS
+    assert result.outcome == PULL_OUTCOME_CONFLICTS_KEPT
     assert result.conflict_files == ()
     assert len(list(local.glob("outside.conflict-mcp-*.md"))) == 1
     assert "git_conflict_siblings_outside_vault files=1" in caplog.text

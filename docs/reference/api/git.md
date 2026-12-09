@@ -82,6 +82,39 @@ History is named in revisions, the word the `read` tool's `revision` argument, `
 
 The abbreviated identifier has no replacement. A revision is opaque: pass it on as you received it, and shorten it yourself only for display. The old names are not accepted as aliases, so a library call that still passes one raises `TypeError`, and a tool call that does is refused as an unknown argument.
 
+### What a pull did
+
+`PullResult`, which `force_pull()` returns and the `git_sync` tool reports under `pull`, says what the pull did in one field, `outcome`. It is always present and takes one of the values of `PullOutcome`:
+
+| 8.x | Now |
+|---|---|
+| `PullResult.from_sha`, `PullResult.to_sha` | `revision_before`, `revision_after` |
+| `PullResult.commits_pulled` | `revisions_received` |
+| `PullResult.fast_forward`, `PullResult.reason` | `outcome` |
+| `PullResult.detail` | removed |
+| `PullResult.head_unchanged_failure(from_sha, reason, detail)` | `head_unchanged_failure(revision_before, outcome)` |
+| tool result key `would_apply` (dry run) | `would_change` |
+| no reason, nothing new | `outcome="up_to_date"`, `PULL_OUTCOME_UP_TO_DATE` |
+| no reason, `fast_forward=True` | `"advanced"`, `PULL_OUTCOME_ADVANCED` |
+| no reason, `fast_forward=True` on a dry run | `"would_advance"`, `PULL_OUTCOME_WOULD_ADVANCE` |
+| `PULL_REASON_DIVERGED`, `"diverged"` (dry run) | `PULL_OUTCOME_WOULD_MERGE`, `"would_merge"` |
+| `PULL_REASON_MERGED`, `"merged"` | `PULL_OUTCOME_MERGED`, `"merged"` |
+| `PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS`, `"conflicts_resolved_with_siblings"` | `PULL_OUTCOME_CONFLICTS_KEPT`, `"conflicts_kept"` |
+| `PULL_REASON_CONFLICT_RESOLUTION_FAILED`, `"conflict_resolution_failed"` | `PULL_OUTCOME_NOT_COMBINED`, `"not_combined"`; or `PULL_OUTCOME_UNRELATED_HISTORY`, `"unrelated_history"` |
+| `PULL_REASON_FETCH_FAILED`, `"fetch_failed"` | `PULL_OUTCOME_REMOTE_UNREACHABLE`, `"remote_unreachable"` |
+| `PULL_REASON_NO_REMOTE`, `PULL_REASON_NO_HISTORY`, `PULL_REASON_PULL_DISABLED` | `PULL_OUTCOME_NO_REMOTE`, `PULL_OUTCOME_NO_HISTORY`, `PULL_OUTCOME_PULL_DISABLED`; the values are unchanged |
+| `PULL_REASON_REBASED`, `PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS` | removed; no pull produced them |
+
+`outcome` is a required field, and constructing a `PullResult` with a word outside `PullOutcome` raises `ValueError`. A custom store that builds its own results must name one.
+
+`unrelated_history` is new. A remote whose history shares no revision with the vault's was already refused, as `conflict_resolution_failed`; it now has an outcome of its own. A dry run does not attempt the merge, so it reports `would_merge` for such a remote.
+
+`detail` carried what the engine said when a pull could not combine the two sides. Those words are in the server log, on the `git_integration_failed` line, and no longer on the result.
+
+A write result's `remote` block, and the `stats` tool's, keep their words: a pull that ends in `not_combined` or `unrelated_history` is still reported there as `conflict_resolution_failed`. The webhook endpoints keep their response keys; the value under `reason` in a 503 answer is now the outcome.
+
+`PushResult` and the `PUSH_REASON_*` constants are unchanged. As above, the old names are not accepted as aliases.
+
 ## Migrating from 4.x
 
 `GitWriteStrategy` no longer accepts `commit_name_claim` or `commit_email_claim`. Remove these constructor arguments.

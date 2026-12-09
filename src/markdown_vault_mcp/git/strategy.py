@@ -58,6 +58,7 @@ from markdown_vault_mcp.git._engine import (
     EngineError,
     PendingChange,
     Signatory,
+    UnrelatedHistory,
 )
 from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
 from markdown_vault_mcp.git._run import (
@@ -75,18 +76,23 @@ from markdown_vault_mcp.git.health import (
 from markdown_vault_mcp.git.push_scheduler import PushScheduler
 from markdown_vault_mcp.git.submodules import SubmoduleGuard, history_through
 from markdown_vault_mcp.git.types import (
-    PULL_REASON_CONFLICT_RESOLUTION_FAILED,
-    PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
-    PULL_REASON_DIVERGED,
-    PULL_REASON_FETCH_FAILED,
-    PULL_REASON_MERGED,
-    PULL_REASON_NO_HISTORY,
-    PULL_REASON_NO_REMOTE,
-    PULL_REASON_PULL_DISABLED,
+    PULL_OUTCOME_ADVANCED,
+    PULL_OUTCOME_CONFLICTS_KEPT,
+    PULL_OUTCOME_MERGED,
+    PULL_OUTCOME_NO_HISTORY,
+    PULL_OUTCOME_NO_REMOTE,
+    PULL_OUTCOME_NOT_COMBINED,
+    PULL_OUTCOME_PULL_DISABLED,
+    PULL_OUTCOME_REMOTE_UNREACHABLE,
+    PULL_OUTCOME_UNRELATED_HISTORY,
+    PULL_OUTCOME_UP_TO_DATE,
+    PULL_OUTCOME_WOULD_ADVANCE,
+    PULL_OUTCOME_WOULD_MERGE,
     PUSH_REASON_DRY_RUN_UNSUPPORTED,
     PUSH_REASON_NO_REMOTE,
     PUSH_REASON_NON_FAST_FORWARD,
     PUSH_REASON_PUSH_FAILED,
+    PullOutcome,
     PullResult,
     PushResult,
 )
@@ -118,11 +124,10 @@ _LOOP_PULL = _PullEntry("Git pull", timer_driven=True)
 #: other copy to receive from, so nothing was applied and no revision moved.
 _NOTHING_TO_PULL = PullResult(
     applied=False,
-    fast_forward=False,
-    commits_pulled=0,
-    from_sha="",
-    to_sha="",
-    reason=PULL_REASON_NO_HISTORY,
+    revisions_received=0,
+    revision_before="",
+    revision_after="",
+    outcome=PULL_OUTCOME_NO_HISTORY,
 )
 
 #: What a forced push answers that vault: there is no revision to publish.
@@ -1036,7 +1041,7 @@ class GitWriteStrategy:
         revision holds the remote's version at each conflicted path and the
         local version beside it as a ``.conflict-mcp-*`` sibling
         (:func:`~markdown_vault_mcp.git.conflict.resolve_conflicts`), and
-        the pull reports ``"conflicts_resolved_with_siblings"`` with
+        the pull reports ``"conflicts_kept"`` with
         :attr:`PullResult.applied` ``True``.  A working tree that refuses an
         otherwise available fast-forward fails the pull with nothing moved,
         and so does a copy on a detached ``HEAD`` or inside an unfinished
@@ -1049,16 +1054,16 @@ class GitWriteStrategy:
 
         A strategy built without remote sync — unmanaged / commit-only
         mode, where ``enable_pull`` is ``False`` — has no remote to pull
-        from, so this returns ``applied=False`` with reason
+        from, so this returns ``applied=False`` with outcome
         ``"pull_disabled"`` **before running any git command** (#1128).
         Without that gate the pipeline ran ``git fetch origin`` on a
-        remoteless checkout (answering ``"fetch_failed"``, which reads as
+        remoteless checkout (answering a failed fetch, which reads as
         retryable) and raised ``CalledProcessError`` out of ``head_sha``
         on a vault that is not a git repository at all. ``enable_pull``
         gated only the periodic loop before; it now gates every pull.
 
         A vault that keeps no history has no other copy to receive from
-        (#2748): the pull returns ``applied=False`` with reason
+        (#2748): the pull returns ``applied=False`` with outcome
         ``"no_history"`` and empty revisions.  It runs no command, takes no
         lock, records nothing with the sync-health tracker and logs nothing.
 
@@ -1066,13 +1071,13 @@ class GitWriteStrategy:
             dry_run: When ``True``, runs ``git fetch`` and computes the
                 would-be pull without modifying HEAD.  A projection that
                 predicts work returns ``applied=False`` with
-                ``commits_pulled`` set to the count that *would* have been
+                ``revisions_received`` set to the count that *would* have been
                 pulled; one that finds nothing to pull returns the same
                 ``applied=True`` the real call would.
 
         Returns:
             :class:`PullResult` describing the operation.  See the
-            ``reason`` field for the full enumeration of outcomes.
+            ``outcome`` field for the full enumeration of outcomes.
 
         Raises:
             RuntimeError: When the strategy was constructed without
@@ -1084,11 +1089,10 @@ class GitWriteStrategy:
             )
             return PullResult(
                 applied=False,
-                fast_forward=False,
-                commits_pulled=0,
-                from_sha="",
-                to_sha="",
-                reason=PULL_REASON_PULL_DISABLED,
+                revisions_received=0,
+                revision_before="",
+                revision_after="",
+                outcome=PULL_OUTCOME_PULL_DISABLED,
             )
         repo_path = self.resolve_force_repo()
         engine = self._history(repo_path)
@@ -1111,8 +1115,10 @@ class GitWriteStrategy:
     ) -> PullResult:
         """Run the pull pipeline and record what it says about the remote.
 
-        The one place both pull entry points meet, and so the one place pull
-        outcomes reach the sync-health tracker (#1287).  A dry run records
+        The one place both pull entry points meet, and so the one place a
+        pull that applied reaches the sync-health tracker (#1287); one that
+        could not reconcile is reported where it fails, inside this call
+        (:meth:`_integration_failed`).  A dry run records
         nothing: it predicts a pull rather than observing one.
 
         Owns the pull's write quiescing, the strategy-wide lock and the git
@@ -1194,7 +1200,9 @@ class GitWriteStrategy:
                 log_prefix,
                 log_git_stderr(stderr),
             )
-            return PullResult.head_unchanged_failure(from_sha, PULL_REASON_FETCH_FAILED)
+            return PullResult.head_unchanged_failure(
+                from_sha, PULL_OUTCOME_REMOTE_UNREACHABLE
+            )
 
         # Resolve the remote-tracking ref (``origin/<branch>``,
         # falling back to ``origin/HEAD`` for a non-tracking or
@@ -1203,7 +1211,7 @@ class GitWriteStrategy:
         ref = self._tracking_ref(git_root, env)
         remote_sha = engine.received_revision(ref) if ref is not None else None
         if ref is None or remote_sha is None:
-            return PullResult.head_unchanged_failure(from_sha, PULL_REASON_NO_REMOTE)
+            return PullResult.head_unchanged_failure(from_sha, PULL_OUTCOME_NO_REMOTE)
 
         # Nothing to bring in: either the remote tip *is* HEAD, or it is an
         # ancestor of HEAD because the clone carries unpushed local commits.
@@ -1217,10 +1225,10 @@ class GitWriteStrategy:
         ):
             return PullResult(
                 applied=True,
-                fast_forward=True,
-                commits_pulled=0,
-                from_sha=from_sha,
-                to_sha=from_sha,
+                revisions_received=0,
+                revision_before=from_sha,
+                revision_after=from_sha,
+                outcome=PULL_OUTCOME_UP_TO_DATE,
             )
 
         commits_pulled = self._count_commits_behind(
@@ -1237,11 +1245,12 @@ class GitWriteStrategy:
         if dry_run:
             return PullResult(
                 applied=False,
-                fast_forward=can_fast_forward,
-                commits_pulled=commits_pulled,
-                from_sha=from_sha,
-                to_sha=remote_sha,
-                reason=None if can_fast_forward else PULL_REASON_DIVERGED,
+                revisions_received=commits_pulled,
+                revision_before=from_sha,
+                revision_after=remote_sha,
+                outcome=PULL_OUTCOME_WOULD_ADVANCE
+                if can_fast_forward
+                else PULL_OUTCOME_WOULD_MERGE,
             )
 
         if not can_fast_forward:
@@ -1267,10 +1276,10 @@ class GitWriteStrategy:
         self._lfs_pull(env=env)
         return PullResult(
             applied=True,
-            fast_forward=True,
-            commits_pulled=commits_pulled,
-            from_sha=from_sha,
-            to_sha=remote_sha,
+            revisions_received=commits_pulled,
+            revision_before=from_sha,
+            revision_after=remote_sha,
+            outcome=PULL_OUTCOME_ADVANCED,
         )
 
     def _integrate_diverged(
@@ -1307,11 +1316,10 @@ class GitWriteStrategy:
                 line quoting a failure.
 
         Returns:
-            ``"merged"``, or ``"conflicts_resolved_with_siblings"`` with the
+            ``"merged"``, or ``"conflicts_kept"`` with the
             siblings as ``conflict_files``, each with ``applied=True`` and
-            the number of revisions received; or
-            ``"conflict_resolution_failed"`` with HEAD unchanged and the
-            engine's words as ``detail``.
+            the number of revisions received; or ``"not_combined"`` or
+            ``"unrelated_history"`` with HEAD unchanged.
         """
         engine = self._exchange(git_root, env)
         try:
@@ -1354,13 +1362,10 @@ class GitWriteStrategy:
         self._lfs_pull(env=env)
         return PullResult(
             applied=True,
-            fast_forward=False,
-            commits_pulled=diverged.received,
-            from_sha=diverged.here,
-            to_sha=merged,
-            reason=PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS
-            if siblings
-            else PULL_REASON_MERGED,
+            revisions_received=diverged.received,
+            revision_before=diverged.here,
+            revision_after=merged,
+            outcome=PULL_OUTCOME_CONFLICTS_KEPT if siblings else PULL_OUTCOME_MERGED,
             conflict_files=siblings,
         )
 
@@ -1401,8 +1406,8 @@ class GitWriteStrategy:
 
         The level follows what caused the pull: a loop tick repeats while the
         divergence stands and stays at DEBUG; the words reach the one-time
-        sync-health line as its cause either way, through the result's
-        ``detail``.
+        sync-health line as its cause either way, and no further: the result
+        carries the outcome alone.
 
         Args:
             entry: The calling entry point.
@@ -1417,9 +1422,13 @@ class GitWriteStrategy:
             entry.log_prefix,
             log_git_stderr(detail) or "(no stderr)",
         )
-        return PullResult.head_unchanged_failure(
-            here, PULL_REASON_CONFLICT_RESOLUTION_FAILED, detail or None
+        outcome: PullOutcome = (
+            PULL_OUTCOME_UNRELATED_HISTORY
+            if isinstance(exc, UnrelatedHistory)
+            else PULL_OUTCOME_NOT_COMBINED
         )
+        self._health.pull_failed(outcome, detail or None)
+        return PullResult.head_unchanged_failure(here, outcome)
 
     def force_push(self, *, dry_run: bool = False) -> PushResult:
         """Push local commits to ``origin``, recording what the remote said.
@@ -1479,12 +1488,12 @@ class GitWriteStrategy:
         """Report a pull outcome to the sync-health tracker.
 
         Called with the strategy-wide lock held, for the reason given on
-        :meth:`_record_push`.
+        :meth:`_record_push`.  A pull that could not reconcile was reported
+        where it failed (:meth:`_integration_failed`), with the engine's
+        words; no other failure says anything about the remote.
         """
         if result.applied:
             self._health.pull_succeeded()
-        elif result.reason is not None:
-            self._health.pull_failed(result.reason, result.detail)
 
     def sync_health(self) -> SyncHealth | None:
         """Report uncommitted startup work or known replication failure.
@@ -1727,7 +1736,7 @@ class GitWriteStrategy:
             )
             return False
 
-        return result.applied and result.to_sha != result.from_sha
+        return result.applied and result.revision_after != result.revision_before
 
     def set_commit_observer(self, observer: Callable[[str, str], None]) -> None:
         """Wire a callable told about every commit of the server's own writes.

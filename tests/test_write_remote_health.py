@@ -9,16 +9,18 @@ never left the host.  The write path now says so on its own result.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, cast, get_args
 
 import pytest
 from fastmcp import Client
 
 from markdown_vault_mcp._tools._common import attach_remote_health
 from markdown_vault_mcp._write_tools import WRITE_TOOL_NAMES
+from markdown_vault_mcp.git.health import SyncHealthTracker
 from markdown_vault_mcp.git.types import (
     PUSH_REASON_NON_FAST_FORWARD,
     REMOTE_STATE_UNSYNCED,
+    PullOutcome,
 )
 from tests.fixtures.git import _run_git
 from tests.fixtures.git_health import (
@@ -187,6 +189,49 @@ class TestAttachIsSafeOnAnyStore:
         vault = cast("Vault", SimpleNamespace(_git_strategy=None))
 
         assert attach_remote_health(vault, {"path": "note.md"}) == {"path": "note.md"}
+
+
+#: The pull outcomes that leave this copy unable to reconcile.
+_STRANDING = ("not_combined", "unrelated_history")
+
+
+def _after_a_pull(outcome: str) -> dict[str, Any]:
+    """Return a write result on a store whose last pull ended in *outcome*."""
+    tracker = SyncHealthTracker()
+    tracker.pull_failed(outcome, "what the engine said")
+    store = SimpleNamespace(sync_health=tracker.snapshot)
+    return attach_remote_health(cast("Vault", SimpleNamespace(_git_strategy=store)), {})
+
+
+class TestAPullOutcomeKeepsItsHealthWords:
+    """The ``remote`` block of a write result reads as it did before outcomes."""
+
+    @pytest.mark.parametrize("outcome", _STRANDING)
+    def test_a_stranding_pull_reports_the_block_it_always_did(
+        self, outcome: str
+    ) -> None:
+        data = _after_a_pull(outcome)
+        since = data["remote"]["since"]
+
+        assert list(data["remote"].items()) == [
+            ("state", "unsynced"),
+            ("reason", "conflict_resolution_failed"),
+            ("since", since),
+            (
+                "detail",
+                "This vault's git clone is not reaching its remote "
+                "(conflict_resolution_failed). A git health warning has been "
+                f"outstanding since {since}. Your content is committed locally "
+                "only and is not replicated — keep your own copy of anything "
+                "written meanwhile.",
+            ),
+        ]
+
+    @pytest.mark.parametrize(
+        "outcome", sorted(set(get_args(PullOutcome)) - set(_STRANDING))
+    )
+    def test_any_other_outcome_adds_no_block(self, outcome: str) -> None:
+        assert _after_a_pull(outcome) == {}
 
 
 class TestEveryWriteToolIsClassified:

@@ -180,7 +180,7 @@ def test_worktree_and_remote_recovery_are_reported_independently(
         dirty = tracker.snapshot()
         assert dirty is not None
         tracker.push_failed("push_failed")
-        tracker.pull_failed("conflict_resolution_failed")
+        tracker.pull_failed("not_combined")
         assert tracker.snapshot() == dirty
         if dirt_clears_first:
             tracker.worktree_observed(dirty=False)

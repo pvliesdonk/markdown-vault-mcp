@@ -82,6 +82,18 @@ def _git_head(repo: Path) -> str:
     return _run_git(repo, "rev-parse", "HEAD").strip()
 
 
+def why_not_integrated(caplog: pytest.LogCaptureFixture) -> str:
+    """Return what the log says of the latest pull that integrated nothing.
+
+    The engine's words stay in the log: a pull result carries its outcome
+    and none of them.
+    """
+    record = [r for r in caplog.records if r.msg.startswith("git_integration_failed")][
+        -1
+    ]
+    return record.getMessage().partition(" error=")[2]
+
+
 def _git_clone(pair: GitRepoPair, tmp_path: Path) -> Path:
     other = tmp_path / "other"
     _run_git(tmp_path, "clone", "-q", str(pair.remote_path), str(other))

@@ -84,7 +84,7 @@ def test_a_lost_reindex_after_a_pull_is_retried(
 
     pulled = vault.force_pull()
     assert pulled is not None and pulled.applied
-    assert pulled.from_sha != pulled.to_sha
+    assert pulled.revision_before != pulled.revision_after
 
     with patch.object(
         vault.index, "reindex", side_effect=RuntimeError("simulated loss")
@@ -95,7 +95,7 @@ def test_a_lost_reindex_after_a_pull_is_retried(
     assert "gone.md" not in _paths(vault)
 
     again = vault.force_pull()
-    assert again is not None and again.from_sha == again.to_sha
+    assert again is not None and again.revision_before == again.revision_after
 
     assert vault.reconcile_index_with_head(source="test") == "reindexed"
     assert _paths(vault) == {"README.md", "keep.md", "new-name.md"}

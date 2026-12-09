@@ -170,7 +170,8 @@ class TestGitSync:
         assert payload["direction"] == "pull"
         assert payload["pull"] is not None
         assert payload["pull"]["applied"] is True
-        assert payload["pull"]["commits_pulled"] == 1
+        assert payload["pull"]["outcome"] == "advanced"
+        assert payload["pull"]["revisions_received"] == 1
         assert payload["push"] is None  # push leg not invoked
 
     async def test_dry_run_pull_does_not_modify_head(
@@ -200,14 +201,15 @@ class TestGitSync:
         assert payload["pull"] is not None
         # In dry-run mode the response carries the projection, not actual.
         assert payload["pull"]["applied"] is False
-        assert payload["pull"]["would_apply"] is True
-        assert payload["pull"]["commits_pulled"] == 1
+        assert payload["pull"]["outcome"] == "would_advance"
+        assert payload["pull"]["would_change"] is True
+        assert payload["pull"]["revisions_received"] == 1
         assert not (git_repo_pair.local_path / "dryseed.md").exists()
 
-    async def test_dry_run_pull_already_up_to_date_would_apply_false(
+    async def test_dry_run_pull_already_up_to_date_would_change_false(
         self, _git_managed_env: Path
     ) -> None:
-        """Refs #467: dry-run pull on an up-to-date clone reports would_apply=False."""
+        """Refs #467: dry-run pull on an up-to-date clone reports would_change=False."""
         server = make_server()
         async with Client(server) as client:
             result = await client.call_tool(
@@ -219,12 +221,13 @@ class TestGitSync:
         assert payload["dry_run"] is True
         assert payload["pull"] is not None
         # force_pull early-returns applied=True for an already-up-to-date
-        # clone regardless of dry_run; would_apply must be False because
-        # from_sha == to_sha (no commits to apply).
+        # clone regardless of dry_run; would_change must be False because
+        # the revision stays (no revisions to apply).
         assert payload["pull"]["applied"] is True
-        assert payload["pull"]["would_apply"] is False
-        assert payload["pull"]["commits_pulled"] == 0
-        assert payload["pull"]["from_sha"] == payload["pull"]["to_sha"]
+        assert payload["pull"]["outcome"] == "up_to_date"
+        assert payload["pull"]["would_change"] is False
+        assert payload["pull"]["revisions_received"] == 0
+        assert payload["pull"]["revision_before"] == payload["pull"]["revision_after"]
 
     async def test_dry_run_both_reports_push_dry_run_unsupported(
         self, git_repo_pair: GitRepoPair, _git_managed_env: Path
@@ -262,9 +265,9 @@ class TestGitSync:
         assert payload["dry_run"] is True
         assert payload["pull"] is not None
         # Pull leg ran; ``applied`` is False because dry-run never moves HEAD
-        # (even though ``would_apply=True``).
+        # (even though ``would_change=True``).
         assert payload["pull"]["applied"] is False
-        assert payload["pull"]["would_apply"] is True
+        assert payload["pull"]["would_change"] is True
         # Push leg MUST surface even though the pull leg "failed" by the
         # applied=False signal — dry-run is special-cased.
         assert payload["push"] is not None, payload
@@ -276,7 +279,7 @@ class TestGitSync:
     ) -> None:
         """#1292: the preview names the divergence the real pull would meet.
 
-        It previously answered ``fast_forward=true`` for a clone the real
+        It previously answered a fast-forward for a clone the real
         pull could not fast-forward, so the reporter's stranded writes read
         as a healthy clone on first inspection.
         """
@@ -298,13 +301,12 @@ class TestGitSync:
 
         payload = _parse_tool_data(result)
 
-        assert payload["pull"]["fast_forward"] is False
-        assert payload["pull"]["reason"] == "diverged"
+        assert payload["pull"]["outcome"] == "would_merge"
         # The pull would still do work — it is the *kind* of work that the
-        # reason qualifies.
-        assert payload["pull"]["would_apply"] is True
+        # outcome names.
+        assert payload["pull"]["would_change"] is True
 
-    async def test_dry_run_pull_with_only_unpushed_commits_would_apply_false(
+    async def test_dry_run_pull_with_only_unpushed_commits_would_change_false(
         self, git_repo_pair: GitRepoPair, _git_managed_env: Path
     ) -> None:
         """A clone that is only ahead has nothing to pull (#1292)."""
@@ -320,9 +322,9 @@ class TestGitSync:
 
         payload = _parse_tool_data(result)
 
-        assert payload["pull"]["would_apply"] is False
-        assert payload["pull"]["commits_pulled"] == 0
-        assert payload["pull"]["from_sha"] == payload["pull"]["to_sha"]
+        assert payload["pull"]["would_change"] is False
+        assert payload["pull"]["revisions_received"] == 0
+        assert payload["pull"]["revision_before"] == payload["pull"]["revision_after"]
 
     async def test_pull_with_only_unpushed_commits_does_not_reindex(
         self,
@@ -332,7 +334,7 @@ class TestGitSync:
     ) -> None:
         """A pull that moves nothing must not trigger a reindex (#1292).
 
-        Naming the remote tip as ``to_sha`` on a clone that is only ahead
+        Naming the remote tip as the revision after on a clone that is only ahead
         made every such pull pause writes and rebuild the index for no new
         content.  The reconcile after the pull (#1532) compares HEAD with the
         head the boot reindex recorded, so it must find nothing to do.
@@ -353,7 +355,7 @@ class TestGitSync:
         payload = _parse_tool_data(result)
 
         assert payload["pull"]["applied"] is True
-        assert payload["pull"]["from_sha"] == payload["pull"]["to_sha"]
+        assert payload["pull"]["revision_before"] == payload["pull"]["revision_after"]
         assert calls == []
 
     async def test_pull_conflict_returns_conflict_files(
@@ -366,8 +368,8 @@ class TestGitSync:
         the tool reports the #232 conflict-resolution outcome:
 
         * ``applied=True``  — HEAD did move (to a merge of both histories)
-        * ``fast_forward=False`` — divergent history required a merge
-        * ``reason="conflicts_resolved_with_siblings"`` — local MCP version
+        * ``outcome="conflicts_kept"`` — divergent history required a
+          merge, and the local MCP version
           was preserved as a ``.conflict-mcp-<timestamp>.md`` sibling
           rather than discarded.
         * ``conflict_files`` — non-empty, contains the README-derived sibling
@@ -397,10 +399,7 @@ class TestGitSync:
         # and the local version is saved as a sibling — so the pull
         # IS applied, just not as a fast-forward.
         assert payload["pull"]["applied"] is True, payload["pull"]
-        assert payload["pull"]["fast_forward"] is False, payload["pull"]
-        assert payload["pull"]["reason"] == "conflicts_resolved_with_siblings", payload[
-            "pull"
-        ]
+        assert payload["pull"]["outcome"] == "conflicts_kept", payload["pull"]
 
         conflict_files = payload["pull"].get("conflict_files", [])
         # Sibling format is ``<stem>.conflict-mcp-<timestamp><ext>`` per
@@ -462,7 +461,7 @@ class TestGitSync:
         # Pull side-effect is real — HEAD moved, files on disk.
         assert payload["pull"] is not None, payload
         assert payload["pull"]["applied"] is True, payload["pull"]
-        assert payload["pull"]["commits_pulled"] == 1, payload["pull"]
+        assert payload["pull"]["revisions_received"] == 1, payload["pull"]
         # And the bookkeeping failure surfaces on the same payload.
         assert payload["pull"]["reindex_failed"] is True, payload["pull"]
         assert "reindex_hint" in payload["pull"], payload["pull"]
@@ -511,11 +510,10 @@ class TestGitSync:
                 head = strategy.head_sha(strategy.resolve_force_repo())
                 return PullResult(
                     applied=False,
-                    fast_forward=False,
-                    commits_pulled=0,
-                    from_sha=head,
-                    to_sha=head,
-                    reason="fetch_failed",
+                    revisions_received=0,
+                    revision_before=head,
+                    revision_after=head,
+                    outcome="remote_unreachable",
                 )
 
             def _spy_push(*_args: object, **_kwargs: object) -> object:
@@ -532,7 +530,7 @@ class TestGitSync:
         # Pull leg ran and failed.
         assert payload["pull"] is not None, payload
         assert payload["pull"]["applied"] is False, payload["pull"]
-        assert payload["pull"]["reason"] == "fetch_failed", payload["pull"]
+        assert payload["pull"]["outcome"] == "remote_unreachable", payload["pull"]
         # Push leg short-circuited — never reached the strategy.force_push call.
         assert payload["push"] is None, payload
         assert push_called["count"] == 0

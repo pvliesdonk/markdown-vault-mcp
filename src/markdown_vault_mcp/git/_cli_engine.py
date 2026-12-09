@@ -50,6 +50,7 @@ from markdown_vault_mcp.git._engine import (
     RevisionInfo,
     Stored,
     StoredEntry,
+    UnrelatedHistory,
     Window,
 )
 from markdown_vault_mcp.git._run import (
@@ -2102,9 +2103,12 @@ class GitCliEngine:
 
         It exits 0 for a clean merge and 1 for one with conflicts, printing
         the merged tree's id either way; exit 1 with no tree is a revision
-        it could not resolve.
+        it could not resolve.  Two revisions with no common ancestor exit
+        128 with no tree; ``git merge-base`` then tells them from any other
+        failure by exiting 1 and printing nothing.
 
         Raises:
+            UnrelatedHistory: If the two revisions share no history.
             EngineRefusal: If a rebase or a merge is in progress or ``HEAD``
                 is detached, or git is older than 2.38.
             EngineCommandError: If a git command fails.
@@ -2126,6 +2130,11 @@ class GitCliEngine:
             raise EngineRefusal(f"{_INTEGRATION_NEEDS}: {stderr.strip()}")
         tree, _, listing = os.fsdecode(done.stdout).partition("\0")
         if done.returncode not in (0, 1) or not tree:
+            base = run_git_capturing(
+                self._root, "merge-base", revision, other, env=self._env
+            )
+            if base.returncode == 1 and not base.stdout.strip():
+                raise UnrelatedHistory(stderr.strip())
             raise EngineCommandError(done.args, done.returncode, stderr)
         try:
             return Integration((tree, revision, other), _conflicts(listing))

@@ -251,11 +251,10 @@ class TestWhatChangedForALibraryCaller:
     def test_a_forced_pull_reports_that_pulling_is_off(self, library: Vault) -> None:
         assert library.force_pull() == PullResult(
             applied=False,
-            fast_forward=False,
-            commits_pulled=0,
-            from_sha="",
-            to_sha="",
-            reason="pull_disabled",
+            revisions_received=0,
+            revision_before="",
+            revision_after="",
+            outcome="pull_disabled",
         )
 
     def test_the_webhook_settles_the_delivery(

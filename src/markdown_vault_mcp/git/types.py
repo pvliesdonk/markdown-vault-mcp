@@ -3,26 +3,42 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final, Literal, get_args
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-# Reason codes returned in :class:`PullResult.reason` and
+#: What a pull did: the closed set :attr:`PullResult.outcome` takes.
+PullOutcome = Literal[
+    "up_to_date",
+    "advanced",
+    "merged",
+    "conflicts_kept",
+    "not_combined",
+    "unrelated_history",
+    "remote_unreachable",
+    "no_remote",
+    "no_history",
+    "pull_disabled",
+    "would_advance",
+    "would_merge",
+]
+
+# The values of :attr:`PullResult.outcome` and the reason codes of
 # :class:`PushResult.reason`.  Defined as module-level constants so callers
 # (and tests) can refer to them by name rather than re-typing string literals.
-PULL_REASON_FETCH_FAILED = "fetch_failed"
-PULL_REASON_PULL_DISABLED = "pull_disabled"
-PULL_REASON_NO_REMOTE = "no_remote"
-PULL_REASON_NO_HISTORY = "no_history"
-# No pull produces these two any more: a diverged pull merges and never
-# rebases.  They stay defined for code that imports them.
-PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS = "non_fast_forward_with_conflicts"
-PULL_REASON_REBASED = "rebased"
-PULL_REASON_MERGED = "merged"
-PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS = "conflicts_resolved_with_siblings"
-PULL_REASON_CONFLICT_RESOLUTION_FAILED = "conflict_resolution_failed"
-PULL_REASON_DIVERGED = "diverged"
+PULL_OUTCOME_UP_TO_DATE: Final = "up_to_date"
+PULL_OUTCOME_ADVANCED: Final = "advanced"
+PULL_OUTCOME_MERGED: Final = "merged"
+PULL_OUTCOME_CONFLICTS_KEPT: Final = "conflicts_kept"
+PULL_OUTCOME_NOT_COMBINED: Final = "not_combined"
+PULL_OUTCOME_UNRELATED_HISTORY: Final = "unrelated_history"
+PULL_OUTCOME_REMOTE_UNREACHABLE: Final = "remote_unreachable"
+PULL_OUTCOME_NO_REMOTE: Final = "no_remote"
+PULL_OUTCOME_NO_HISTORY: Final = "no_history"
+PULL_OUTCOME_PULL_DISABLED: Final = "pull_disabled"
+PULL_OUTCOME_WOULD_ADVANCE: Final = "would_advance"
+PULL_OUTCOME_WOULD_MERGE: Final = "would_merge"
 
 PUSH_REASON_DRY_RUN_UNSUPPORTED = "dry_run_unsupported"
 PUSH_REASON_NO_REMOTE = "no_remote"
@@ -55,34 +71,31 @@ class PullResult:
             ``False`` for failures that left HEAD unchanged, and for a
             ``dry_run`` predicting work: a dry run with nothing to pull
             reports ``True``, since that answer is the same either way.
-        fast_forward: ``True`` when the pull was (or would have been) a
-            clean fast-forward.  ``False`` when divergent history
-            required a merge, or when the operation
-            failed.  Inspect ``reason`` and ``conflict_files`` to
-            distinguish "applied via conflict resolution" from outright
-            failure.  A ``dry_run`` classifies the divergence before
-            predicting, so this is never ``True`` for a pull the real
-            call could not fast-forward (#1292).
-        commits_pulled: Count of commits brought in: on a fast-forward
-            the commits HEAD advanced over, and on ``"merged"`` and
-            ``"conflicts_resolved_with_siblings"`` the number of revisions
+        revisions_received: Count of revisions brought in: on
+            ``"advanced"`` the revisions HEAD advanced over, and on
+            ``"merged"`` and ``"conflicts_kept"`` the number of revisions
             the merge brought in from the remote.  In ``dry_run`` mode this
-            is the count of remote-only commits the pull would reconcile
+            is the count of remote-only revisions the pull would reconcile
             against, which is what the real pull then reports.
-        from_sha: HEAD SHA before the pull.
-        to_sha: HEAD SHA after the pull.  In ``dry_run`` mode this is the
-            SHA HEAD would have moved to — on the ``"diverged"``
-            prediction, the remote tip the pull would reconcile against
-            rather than the SHA HEAD ends at, since the real pull records
-            a revision of its own.  When the pull failed and HEAD did not move this
-            equals ``from_sha``, as it does when there is nothing to
-            pull.
-        reason: Diagnostic code describing the outcome.  ``None`` for
-            clean fast-forward pulls, for pulls with nothing to bring in,
-            and for dry-runs predicting a clean fast-forward.  Otherwise
-            one of:
+        revision_before: The vault's revision before the pull.
+        revision_after: The vault's revision after the pull.  In ``dry_run``
+            mode this is the revision it would have moved to — on the
+            ``"would_merge"`` prediction, the remote tip the pull would
+            reconcile against rather than the one HEAD ends at, since the
+            real pull records a revision of its own.  When the pull failed
+            and HEAD did not move this equals ``revision_before``, as it
+            does when there is nothing to pull.
+        outcome: What the pull did, always present.  One of:
 
-            * ``"fetch_failed"`` — ``git fetch origin`` exited non-zero
+            * ``"up_to_date"`` — there was nothing to bring in; a dry run
+              that finds nothing reports it too.
+            * ``"advanced"`` — the remote's revisions were brought in and
+              this copy had none of its own (a clean fast-forward).
+            * ``"would_advance"`` — **dry-run only**: the real call would
+              fast-forward.  A ``dry_run`` classifies the divergence before
+              predicting, so it never reports this for a pull the real
+              call could not fast-forward (#1292).
+            * ``"remote_unreachable"`` — ``git fetch origin`` exited non-zero
               (network error, auth failure, etc.); HEAD did not move.
             * ``"pull_disabled"`` — the strategy was built without remote
               sync (unmanaged / commit-only mode), so no git command was
@@ -98,14 +111,14 @@ class PullResult:
               recorded, and HEAD advanced to it.  The local revisions keep
               their identifiers.  ``applied`` is ``True``;
               ``conflict_files`` is empty.
-            * ``"conflicts_resolved_with_siblings"`` — local and remote
+            * ``"conflicts_kept"`` — local and remote
               histories diverged and changed the same files.  One merge
               revision with both as parents was recorded: at each
               conflicted path it holds the remote's version, and beside it
               the local version as a ``.conflict-mcp-*`` sibling (see
               #232).  HEAD advanced; ``applied`` is ``True`` and
               ``conflict_files`` is populated.
-            * ``"conflict_resolution_failed"`` — the two histories could
+            * ``"not_combined"`` — the two histories could
               not be integrated: the merge was refused or failed, a
               conflict was of a kind the pull does not resolve (a rename
               on both sides, a file against a directory), or a served
@@ -113,71 +126,70 @@ class PullResult:
               A pull that only had to fast-forward reports it too, for
               such a file, a detached ``HEAD`` or another process's
               unfinished rebase or merge (#2744).
-              HEAD did not move (``from_sha == to_sha``).
-            * ``"diverged"`` — **dry-run only**: local and remote
+              HEAD did not move (``revision_before == revision_after``).
+            * ``"unrelated_history"`` — the remote's history shares no
+              revision with this copy's, so the two are not integrated;
+              HEAD did not move.
+            * ``"would_merge"`` — **dry-run only**: local and remote
               histories have both moved on, so the pull being predicted
               cannot fast-forward.  The real call would merge, which
               may end in ``"merged"``,
-              ``"conflicts_resolved_with_siblings"`` or a failure — a dry
+              ``"conflicts_kept"`` or a failure — a dry
               run does not attempt the merge, so it reports the divergence
               rather than guessing which (#1292).
 
-            See module-level ``PULL_REASON_*`` constants for the
-            string values.
+            See module-level ``PULL_OUTCOME_*`` constants for the
+            string values, and :data:`PullOutcome` for the closed set.
         conflict_files: Vault-relative paths of the ``.conflict-mcp-*``
             siblings the pull's merge revision holds (see #232 and the
-            ``"conflicts_resolved_with_siblings"`` reason above).
+            ``"conflicts_kept"`` outcome above).
             Empty for clean fast-forwards, dry-runs, and failure paths.
-        detail: What was said when the pull could not reconcile — the
-            merge's stderr, token-redacted, or the account of a conflict the
-            pull does not resolve — or ``None`` when the outcome came with
-            nothing to quote.  It feeds the ``cause=`` field of the
-            sync-health transition line, so the one ERROR an operator sees
-            names why the clone stopped reconciling.  Not part of the
-            ``git_sync`` response.
+
+    Raises:
+        ValueError: When ``outcome`` is not one of :data:`PullOutcome`.
     """
 
     applied: bool
-    fast_forward: bool
-    commits_pulled: int
-    from_sha: str
-    to_sha: str
-    reason: str | None = None
+    revisions_received: int
+    revision_before: str
+    revision_after: str
+    outcome: PullOutcome
     conflict_files: tuple[str, ...] = field(default=())
-    detail: str | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse an outcome outside the closed set."""
+        if self.outcome not in get_args(PullOutcome):
+            raise ValueError(f"not a pull outcome: {self.outcome!r}")
 
     @classmethod
     def head_unchanged_failure(
-        cls, from_sha: str, reason: str, detail: str | None = None
+        cls, revision_before: str, outcome: PullOutcome
     ) -> PullResult:
         """Construct a ``PullResult`` for a failure path where HEAD did not move.
 
         The failure paths in :meth:`GitWriteStrategy.force_pull` and its
-        helpers that use this factory (``no_remote``, ``fetch_failed``
-        and ``conflict_resolution_failed``) all share the
-        same shape: ``applied=False``, ``fast_forward=False``,
-        ``commits_pulled=0``, and ``to_sha == from_sha`` (HEAD unchanged).
+        helpers that use this factory (``no_remote``, ``remote_unreachable``,
+        ``not_combined`` and ``unrelated_history``) all share the
+        same shape: ``applied=False``, ``revisions_received=0``, and
+        ``revision_after == revision_before`` (HEAD unchanged).
         This factory reduces the repetition.
 
         Args:
-            from_sha: HEAD SHA before the failed operation.  Used for both
-                ``from_sha`` and ``to_sha`` since HEAD did not move.
-            reason: One of the ``PULL_REASON_*`` constants.
-            detail: What git said, when the caller has it (see the
-                attribute).
+            revision_before: The revision before the failed operation.
+                Used for both ``revision_before`` and ``revision_after``
+                since HEAD did not move.
+            outcome: One of the ``PULL_OUTCOME_*`` constants.
 
         Returns:
             A ``PullResult`` with the failure-shape fields set and the
-            provided ``reason`` and ``detail``.
+            provided ``outcome``.
         """
         return cls(
             applied=False,
-            fast_forward=False,
-            commits_pulled=0,
-            from_sha=from_sha,
-            to_sha=from_sha,
-            reason=reason,
-            detail=detail,
+            revisions_received=0,
+            revision_before=revision_before,
+            revision_after=revision_before,
+            outcome=outcome,
         )
 
 

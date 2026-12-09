@@ -13,7 +13,7 @@ from hypothesis import strategies as st
 from markdown_vault_mcp.git._run import run_git_capturing
 from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.types import (
-    PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
+    PULL_OUTCOME_CONFLICTS_KEPT,
     RevisionQuery,
 )
 from tests.fixtures.git import GitRepoPair, _git_clone, _git_commit, _run_git
@@ -87,7 +87,7 @@ def test_conflict_resolution_preserves_the_conflicted_name(
     finally:
         strategy.close()
 
-    assert result.reason == PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS
+    assert result.outcome == PULL_OUTCOME_CONFLICTS_KEPT
     (sibling,) = result.conflict_files
     assert sibling.startswith(f"{marker}note.conflict-mcp-")
     assert (repo / name).read_bytes().rstrip().endswith(b"upstream")
