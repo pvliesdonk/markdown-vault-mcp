@@ -661,6 +661,10 @@ A git submodule or plain Git repository nested inside the vault is read-only. It
 - Plain repositories need no `gitlink` or `.gitmodules` registration. Both `.git` directories and valid `.git` files are detected, including ones created after startup or with working trees Git cannot open. An unreadable `.git` file up to Git's 1 MiB limit raises an I/O error. Larger markers are inert. The vault's own repository is allowed.
 - Bulk OKF link conversion skips protected notes. Index generation can link to their existing `index.md` but does not write it.
 
+`get_history`, `get_diff` and `read` with `revision` raise a separate-history diagnostic naming the nested repository root when the requested path is inside a submodule or nested repository. The server does not follow nested history yet; this also applies to an empty, uninitialised submodule. Inspect its history in its own repository instead. Follow-up work is tracked in [#2513](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2513).
+
+Whole-vault history, a containing folder's history and history of a registered submodule directory itself still describe the vault repository, including changes to its submodule pointers. A plain nested repository directory gets the same separate-history diagnostic as the files inside it. A vault rooted in the submodule itself reads that repository's history normally. Ordinary reads of the files on disk are unchanged.
+
 In no-git mode nothing is committed, so nothing is refused.
 
 ## Git LFS
