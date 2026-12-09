@@ -54,6 +54,7 @@ def wire_domain(mcp: FastMCP, config: ProjectConfig, transport: str) -> None:
 
     _register_transfer(mcp, config, transport)
     _hide_by_mode(mcp, config)
+    _withhold_sync_tool(mcp, config, transport)
     _register_jobs(mcp, config)
     _hide_by_feature(mcp, config)
 
@@ -253,20 +254,54 @@ def _hide_by_mode(mcp: FastMCP, config: ProjectConfig) -> None:
         mcp.disable(tags={"write"})
     _report_okf_grants(config)
 
-    # Hide git-managed tools (e.g. sync_now) when not in managed git mode.
-    # The two disable passes compose: a tool tagged {"write", "git-managed"}
-    # is hidden if either condition fires (set-union on disabled tags).
-    #
-    # Check the config directly rather than constructing a strategy via
-    # ``to_vault_instances(config)`` — that call builds an embedding
-    # provider (slow, GBs of memory) and may run ``git clone`` as a side
-    # effect.  The runtime check inside the ``sync_now`` tool body
-    # (``isinstance(strategy, Syncer) and strategy.is_managed``)
-    # stays aligned with this gate via the same ``config.git.repo_url``
-    # value: managed mode requires an explicit remote URL.  See #220 for
-    # the broader cleanup of duplicate assembly calls.
+
+def sync_tool_withheld(config: ProjectConfig, transport: str) -> str | None:
+    """Say why this deployment does not offer the sync tool, if it does not.
+
+    The tool is offered only where a caller is how the vault synchronises
+    (#2506): the vault has a managed remote, and no push webhook can deliver
+    to this server. The periodic pull does not count: with it alone the tool
+    stays.
+
+    Reads the configuration rather than building a store, which would load
+    an embedding provider and might clone the repository. The managed half
+    matches the tool's own check (``Syncer.is_managed``) through the same
+    ``config.git.repo_url``; the webhook half is
+    :func:`~markdown_vault_mcp._webhooks.webhook_routes_active`, the
+    predicate the routes mount on, and a managed vault always acts on a
+    delivery (``GitConfig.synchronises``).
+
+    Args:
+        config: The loaded server configuration.
+        transport: The transport ``make_server`` was called with.
+
+    Returns:
+        ``"no_managed_remote"``, ``"webhook_delivers"``, or ``None`` when
+        the tool is offered.
+    """
+    from markdown_vault_mcp._webhooks import webhook_routes_active
+
     if config.git.repo_url is None:
-        mcp.disable(tags={"git-managed"})
+        return "no_managed_remote"
+    if webhook_routes_active(config, transport):
+        return "webhook_delivers"
+    return None
+
+
+def _withhold_sync_tool(mcp: FastMCP, config: ProjectConfig, transport: str) -> None:
+    """Take the ``git-managed`` tools off a deployment that does not offer them.
+
+    Withdrawn rather than disabled by tag, so that an operator's allow-list
+    naming the tool does not bring it back. The ``write`` disable pass is
+    separate: on a read-only vault that offers the tool, it hides it.
+    """
+    from markdown_vault_mcp._tool_visibility import withdraw_tools_tagged
+
+    reason = sync_tool_withheld(config, transport)
+    if reason is None:
+        return
+    names = withdraw_tools_tagged(mcp, "git-managed")
+    logger.info("sync_tool_not_offered tools=%s reason=%s", ",".join(names), reason)
 
 
 def _register_jobs(mcp: FastMCP, config: ProjectConfig) -> None:
@@ -310,7 +345,7 @@ def _hide_by_feature(mcp: FastMCP, config: ProjectConfig) -> None:
     # the check lives on config.summarize, never referencing a specific
     # provider. Checked directly
     # (not via to_vault_instances(), which builds an embedding provider and may
-    # clone a git repo as a side effect — see the git-managed gate above).
+    # clone a git repo as a side effect — see sync_tool_withheld above).
     # The generic jobs poller stays visible either way: reindex and
     # build_embeddings produce job handles regardless of the summarize
     # backend.

@@ -6775,13 +6775,53 @@ The MCP-Apps UI tools ``browse_vault`` and ``show_context`` are tagged with
 ``tags={"apps-ui"}``. When ``MARKDOWN_VAULT_MCP_DISABLE_APPS_UI=true``, the
 server calls ``mcp.disable(tags={"apps-ui"})`` to hide them from the tool
 listing for clients that don't render MCP Apps panels. This composes as a
-set-union with the ``write`` and ``git-managed`` disable passes.
+set-union with the ``write`` disable pass.
+
+**The sync tool is offered only where a caller is how the vault syncs
+(#2506).** ``sync_now`` is tagged ``{"write", "git-managed"}``.
+``_server_wiring.sync_tool_withheld(config, transport)`` is the one place
+that decides, and returns the reason:
+
+| Deployment | Offered | Reason logged |
+|---|---|---|
+| No managed remote (``GIT_REPO_URL`` unset: no version control, commit-only, or the deprecated token-only mode) | no | ``no_managed_remote`` |
+| Managed remote, and a push webhook that can deliver (a credential for either host on an HTTP or SSE transport), with or without the periodic pull | no | ``webhook_delivers`` |
+| Managed remote, webhook credential under stdio (no route mounts) | yes | |
+| Managed remote, no webhook credential, with or without the periodic pull | yes | |
+
+The webhook half is ``webhook_routes_active``, the predicate the routes mount
+on and the file-watcher gate asks (#1263), so "a delivery can arrive" has one
+answer. A managed vault always acts on a delivery
+(``GitConfig.synchronises``), so no third condition is needed. The account
+holder chose hiding over describing (#2506, 9 December 2026: "Option 2"):
+a model called the tool from habit on a vault a webhook already kept in sync.
+
+Where the tool is withheld, ``_tool_visibility.withdraw_tools_tagged``
+removes the ``git-managed`` tools from the server and the wiring logs
+``sync_tool_not_offered tools=sync_now reason=<reason>`` once at INFO. It
+removes them, where the other gates disable a tag, because FastMCP resolves
+visibility transforms in call order and the operator's allow-list runs last:
+an allow-list naming a tag-disabled tool lists it again. A removed tool is
+not registered, so ``TOOLS_ALLOW=sync_now`` does not bring it back, a call
+ends as a call to any unknown tool does, and a deny-list naming it matches
+nothing. The ``write`` pass still hides the tool on a read-only vault that
+would otherwise offer it.
+
+What a caller of a webhook-synchronised vault no longer has is a push on
+request. Pushes there are the server's own: the idle timer after a write,
+the periodic pull's retry of a push left pending (#957), and the flush at a
+clean shutdown. A delivery pulls and does not push. With the periodic pull
+off (``GIT_PULL_INTERVAL_S=0``), a push the remote rejected as behind
+therefore stays pending after the delivery that merges the remote's commits,
+until the next write or a clean shutdown; sync health reports it on write
+results and ``stats`` meanwhile. The guide tells an operator to keep the
+periodic pull on beside a webhook for this reason.
 
 The LLM-backed ``summarize`` tool is tagged ``tags={"summarize"}``. When no
 summarization backend is configured — ``config.summarize.has_provider()`` is
 ``False`` (no API key and no explicit base URL) — the server calls
 ``mcp.disable(tags={"summarize"})`` to hide it, the same key-based gating shape
-as ``sync_now`` (which gates on ``GIT_REPO_URL``). The check is provider-neutral
+as ``sync_now`` (which gates on ``GIT_REPO_URL`` first). The check is provider-neutral
 (it never names a specific backend) and reads ``config.summarize`` directly, not
 ``to_vault_instances()`` (which builds an embedding provider and can clone a git
 repo as a side effect). The summarization backend sits behind a provider-neutral
@@ -8875,9 +8915,10 @@ the `cause=` of the sync-health transition, both unchanged. A rejected
 push's `cause=` is the operator's text, apart from the caller's hint, and it
 is written for someone reading a log (#2502): it says in git's words what is
 wrong and which pull brings the remote's commits in (the periodic pull, which
-then retries a push a write left pending; a webhook delivery or a client's
-`sync_now` where the periodic pull is off; a merge by hand where pulling is
-disabled). It names no tool call as the operator's to run, because an
+then retries a push a write left pending; where the periodic pull is off, a
+webhook delivery, after which the next write or a clean shutdown pushes, or
+a client's `sync_now` where it is offered (#2506); a merge by hand where
+pulling is disabled). It names no tool call as the operator's to run, because an
 operator cannot call the MCP surface. Sync health reports the two
 outcomes that strand a vault under the outcome's own word, and logs them as
 `push_failed` and `non_fast_forward`, as it does for a pull.

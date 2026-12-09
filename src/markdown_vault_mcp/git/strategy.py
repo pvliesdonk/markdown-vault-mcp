@@ -174,8 +174,9 @@ _REJECTED_CAUSE = (
     "The remote has commits this clone has not received, so it rejected "
     "the push. The periodic pull merges them in and retries a push a write "
     "left pending; with the periodic pull off they arrive on a webhook "
-    "delivery or when a client calls the sync_now tool, and with pulling "
-    "disabled only by a merge made in this clone by hand."
+    "delivery, after which the next write or a clean shutdown pushes, or "
+    "when a client calls the sync_now tool where it is offered, and with "
+    "pulling disabled only by a merge made in this clone by hand."
 )
 
 

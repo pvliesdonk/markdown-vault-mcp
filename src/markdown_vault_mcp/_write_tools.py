@@ -25,7 +25,7 @@ state, not the vault, and stay available on a read-only server.
 from __future__ import annotations
 
 #: Every tool registered with ``tags={"write"}``, in user-facing order.
-#: ``sync_now`` additionally requires managed git mode;
+#: ``sync_now`` additionally requires a managed remote no webhook delivers to;
 #: ``create_upload_link`` (registered by ``_transfer_links``)
 #: additionally requires an HTTP transport.
 WRITE_TOOL_NAMES: tuple[str, ...] = (

@@ -79,6 +79,31 @@ def _index_tools_by_name(mcp: FastMCP) -> dict[str, list[Tool]]:
     return tools_by_name
 
 
+def withdraw_tools_tagged(mcp: FastMCP, tag: str) -> tuple[str, ...]:
+    """Take every tool carrying *tag* off *mcp*, for a deployment it cannot serve.
+
+    A tag disabled with ``mcp.disable(tags=...)`` is hidden only until a
+    later transform enables the tool again, and an operator's allow-list is
+    such a transform. A tool that is withdrawn is not registered, so no list
+    offers it.
+
+    Args:
+        mcp: The server to take the tools off.
+        tag: The tag that marks them.
+
+    Returns:
+        The names withdrawn, sorted.
+    """
+    names = sorted(
+        name
+        for name, tools in _index_tools_by_name(mcp).items()
+        if any(tag in tool.tags for tool in tools)
+    )
+    for name in names:
+        mcp.local_provider.remove_tool(name)
+    return tuple(names)
+
+
 def _reject_both_lists(config: ServerConfig) -> None:
     """Raise if *config* sets both ``tools_allow`` and ``tools_deny``.
 

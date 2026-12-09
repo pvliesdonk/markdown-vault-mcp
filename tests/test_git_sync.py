@@ -660,9 +660,10 @@ class TestAPushHintIsTheServersOwn:
             "cause=The remote has commits this clone has not received, so it "
             "rejected the push. The periodic pull merges them in and retries "
             "a push a write left pending; with the periodic pull off they "
-            "arrive on a webhook delivery or when a client calls the sync_now "
-            "tool, and with pulling disabled only by a merge made in this "
-            "clone by hand."
+            "arrive on a webhook delivery, after which the next write or a "
+            "clean shutdown pushes, or when a client calls the sync_now tool "
+            "where it is offered, and with pulling disabled only by a merge "
+            "made in this clone by hand."
         ]
         push = _parse_tool_data(result)["push"]
         assert (push["applied"], push["outcome"]) == (False, "remote_has_newer")
@@ -681,10 +682,10 @@ class TestGitSyncVisibility:
     """Verify the ``sync_now`` tool is hidden when the deployment isn't managed.
 
     Composition contract: the tool is tagged ``{"write", "git-managed"}``.
-    ``make_server`` runs two independent ``mcp.disable`` passes — one for
-    ``"write"`` (hides on read-only) and one for ``"git-managed"`` (hides
-    when the strategy is unmanaged).  The tool surfaces only when *both*
-    conditions are absent (managed git mode + read-write).
+    ``make_server`` disables ``"write"`` on a read-only vault and withdraws
+    the ``"git-managed"`` tools where a caller is not how the vault
+    synchronises (``tests/test_sync_tool_offered.py`` has every case).  The
+    tool surfaces only when neither applies.
     """
 
     async def test_visible_in_managed_mode(self, _git_managed_env: Path) -> None:

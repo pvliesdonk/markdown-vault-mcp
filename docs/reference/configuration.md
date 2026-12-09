@@ -326,7 +326,9 @@ Token-authenticated remotes must use HTTPS.
 #### Change detection {#change-detection-interactions}
 
 A GitHub webhook can trigger an immediate pull and reindex in managed mode;
-periodic pull remains a fallback.
+periodic pull remains a fallback. A server that mounts a webhook endpoint
+does not offer the `sync_now` tool
+([when the tool is offered](../use/git-integration.md#when-the-tool-is-offered)).
 
 The filesystem watcher is enabled by default when neither periodic git pull nor
 a live webhook owns change detection. Those mechanisms disable the watcher to
