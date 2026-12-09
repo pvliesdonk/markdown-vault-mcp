@@ -15,7 +15,7 @@ import pytest
 
 from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
 from markdown_vault_mcp.git import GitWriteStrategy
-from markdown_vault_mcp.git.strategy import _commit_staged
+from markdown_vault_mcp.git.strategy import _record_accepted
 from markdown_vault_mcp.vault import Vault
 from tests.fixtures.git import GitRepoPair, _run_git
 
@@ -144,12 +144,12 @@ def test_the_strategy_reports_its_own_commits(
         if commit_fails:
             _run_git(local, "commit", "--allow-empty", "--only", "-m", "external")
             raise subprocess.CalledProcessError(128, "git commit")
-        _commit_staged(*args, **kwargs)
+        _record_accepted(*args, **kwargs)
 
     try:
         with (
             patch(
-                "markdown_vault_mcp.git.strategy._commit_staged",
+                "markdown_vault_mcp.git.strategy._record_accepted",
                 side_effect=commit_or_fail,
             ),
             patch.object(strategy, "_observe_worktree") as observe_worktree,

@@ -25,14 +25,15 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass, field, fields, replace
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
+    from pathlib import Path
 
     from markdown_vault_mcp._identity import Principal
     from markdown_vault_mcp.exceptions import InvalidRequestError
+    from markdown_vault_mcp.git._engine import Accepted, RecordingPort
     from markdown_vault_mcp.git.types import RevisionQuery
     from markdown_vault_mcp.types import (
         CommitDiff,
@@ -44,10 +45,16 @@ if TYPE_CHECKING:
 
 from markdown_vault_mcp._commit_scope import current_folder_move
 from markdown_vault_mcp.git import conflict, query
+from markdown_vault_mcp.git._cli_engine import GitCliEngine
+from markdown_vault_mcp.git._engine import (
+    EngineCommandError,
+    EngineError,
+    PendingChange,
+    Signatory,
+)
 from markdown_vault_mcp.git._run import (
     cleanup_git_env,
     git_env,
-    literal_pathspec,
     redact,
     resolve_tracking_ref,
     run_git,
@@ -514,7 +521,7 @@ class GitWriteStrategy:
     #: Opt into the dispatcher's batched dispatch (#1264), so every write from
     #: one tool call lands in a single commit instead of one commit per file.
     #: Ordinary single-file calls keep their path subject; folder moves name
-    #: their roots (see :func:`_stage_and_commit_batch`). See
+    #: their roots (see :func:`_record_batch`). See
     #: :data:`~markdown_vault_mcp.types.ACCEPTS_BATCH_ATTR`.
     accepts_batch: bool = True
     #: Preserve the note subject when secondary writes (OKF maintenance, a
@@ -532,7 +539,7 @@ class GitWriteStrategy:
 
         Mirrors :meth:`__call__`'s guards and push scheduling; only the commit
         boundary differs; an ordinary single-file call keeps its file subject,
-        while a folder move names its roots — see :func:`_stage_and_commit_batch`.
+        while a folder move names its roots — see :func:`_record_batch`.
         The author identity is taken from the first item's principal: one tool
         call has one acting principal, so the items cannot legitimately disagree.
 
@@ -564,8 +571,8 @@ class GitWriteStrategy:
         try:
             git_root = self._git_root
             with self._lock, self._observed_commit(git_root):
-                _stage_and_commit_batch(
-                    git_root,
+                _record_batch(
+                    GitCliEngine(git_root),
                     items,
                     tool_name,
                     _CommitIdentity(
@@ -580,7 +587,7 @@ class GitWriteStrategy:
                 )
             if self._enable_push:
                 self._push_scheduler.schedule_push()
-        except subprocess.CalledProcessError as exc:
+        except (subprocess.CalledProcessError, EngineCommandError) as exc:
             logger.error(
                 "git_batch_failed tool=%s files=%s error=%s",
                 tool_name,
@@ -656,7 +663,7 @@ class GitWriteStrategy:
                 )
             if self._enable_push:
                 self._push_scheduler.schedule_push()
-        except subprocess.CalledProcessError as exc:
+        except (subprocess.CalledProcessError, EngineCommandError) as exc:
             sanitized_stderr = self._redact(exc.stderr or "")
             logger.error(
                 "git_operation_failed path=%s operation=%s command=%s "
@@ -2251,253 +2258,6 @@ def _has_uncommitted_changes(status: bytes, git_root: Path) -> bool:
     return False
 
 
-def _is_tracked(root: str, path: Path) -> bool:
-    """Return whether git tracks *path* in the repository at *root*.
-
-    ``git ls-files`` lists the index, so a file staged or committed earlier
-    answers ``True`` even once it has been removed from the working tree —
-    which is exactly the state the old side of a rename is in by the time
-    staging runs.
-
-    Args:
-        root: Git repository root, as a string.
-        path: Absolute path to probe.
-
-    Returns:
-        ``True`` when the path is in the index.
-    """
-    result = subprocess.run(
-        ["git", "-C", root, "ls-files", "--", literal_pathspec(str(path))],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return bool(result.stdout.strip())
-
-
-def _ignored_paths(root: str, paths: Sequence[Path]) -> set[str]:
-    """Return which of *paths* git's exclude rules would refuse to add.
-
-    Asked once for every path rather than once per path (#1250):
-    :func:`_stage_rename` needs the answer for both sides of a rename, and
-    ``move_folder`` fires it once per moved file, so process spawn — not the
-    rule matching — dominates a large reorganization.
-
-    ``--no-index`` is deliberate. Without it ``git check-ignore`` answers
-    "not ignored" for anything already in the index, but ``git add`` refuses
-    a pathspec naming a file under an ignored directory *even when that file
-    is tracked* — so the default answer would not match the rule this probe
-    exists to predict.
-
-    The paths go over ``--stdin`` with ``-z`` rather than as arguments:
-    ``-z`` is accepted *only* with ``--stdin`` (``git`` exits with
-    ``fatal: -z only makes sense with --stdin`` otherwise), and the
-    newline-delimited reply it would otherwise produce is ambiguous for a
-    filename containing a newline. Git echoes each ignored path back
-    **verbatim**, so the strings returned here compare equal to the strings
-    that were sent.
-
-    Git defines exactly two answers: 0 for "some of them" and 1 for "none",
-    so 1 is an ordinary negative reply rather than a failure. Every other
-    code is a failure and is answered as "none excluded" — the negative code
-    POSIX reports for a signal included, which is why the guard tests
-    membership rather than ordering.
-
-    Args:
-        root: Git repository root, as a string.
-        paths: Absolute paths to probe.
-
-    Returns:
-        The subset of ``str(path)`` values matching an exclude rule.
-    """
-    if not paths:
-        return set()
-    result = run_git_capturing(
-        Path(root),
-        "check-ignore",
-        "--no-index",
-        "-z",
-        "--stdin",
-        input="".join(f"{path}\0" for path in paths),
-        preserve_newlines=True,
-    )
-    if result.returncode not in (0, 1):
-        # Warned rather than traced: when the paths turn out not to be excluded
-        # after all, the ``git add`` that follows succeeds and this line is the
-        # only record that the filter answered from a failure rather than from
-        # the exclude rules. See the docstring for why the test is membership.
-        logger.warning(
-            "git_check_ignore_failed rc=%s stderr=%s",
-            result.returncode,
-            log_git_stderr(result.stderr or ""),
-        )
-        return set()
-    return {entry for entry in result.stdout.split("\0") if entry}
-
-
-def _stage_rename(root: str, path: Path, old_path: Path | None) -> list[str] | None:
-    """Stage both sides of a rename without touching anything else (#894).
-
-    ``git add -A`` over an explicit pathspec records the old path's
-    disappearance and the new path's arrival while leaving every other
-    working-tree change alone, so a concurrent edit elsewhere in the vault is
-    not swept into this commit. ``-A`` rather than ``-u`` because ``-u``
-    would record no deletion for an old path git never tracked.
-
-    An untracked old path is omitted from the pathspec rather than passed and
-    tolerated: ``git add`` fails the *whole* invocation on a pathspec that
-    matches nothing, which would leave the new path unstaged too. A gitignored
-    path is omitted for the same reason — ``git add`` exits non-zero on an
-    explicitly named ignored pathspec, and force-adding it instead would
-    commit a file the operator deliberately excluded (#1238).
-
-    A **tracked** path that an exclude rule covers — committed before its
-    directory was ignored — is the one case that still has to be staged: its
-    deletion is real, and dropping it leaves git serving content the vault no
-    longer has there. ``git add -u`` records it, since ``-u`` acts on tracked
-    files only and the exclude rules never apply to those.
-
-    Args:
-        root: Git repository root, as a string.
-        path: Absolute path the file was renamed *to*.
-        old_path: Absolute path the file was renamed *from*, or ``None`` from
-            a caller predating #894 — which falls back to the historical
-            repository-wide staging, imprecise in exactly the two ways this
-            function fixes.
-
-    Returns:
-        The pathspec that was staged, in
-        :func:`~markdown_vault_mcp.git._run.literal_pathspec` form because that
-        is what its consumers pass back to git, or ``None`` when both sides
-        were ignored and untrackable — there is then nothing for this operation
-        to commit, and the caller must not fall through to a diff check at all.
-        An **empty** list is git's own spelling of "the whole repository" and
-        is returned only by the unscoped *old_path is None* branch, whose
-        staging really is repository-wide.
-    """
-    if old_path is None:
-        logger.debug("git_stage_rename_unscoped path=%s", path)
-        subprocess.run(
-            ["git", "-C", root, "add", "-u"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        subprocess.run(
-            ["git", "-C", root, "add", "--", literal_pathspec(str(path))],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return []
-
-    ignored = _ignored_paths(root, (old_path, path))
-    pathspec: list[str] = []
-    deletions: list[str] = []
-    if not _is_tracked(root, old_path):
-        logger.debug("git_stage_rename_old_untracked old_path=%s", old_path)
-    elif str(old_path) in ignored:
-        logger.debug("git_stage_rename_old_tracked_but_ignored old_path=%s", old_path)
-        deletions.append(literal_pathspec(str(old_path)))
-    else:
-        pathspec.append(literal_pathspec(str(old_path)))
-
-    if str(path) in ignored:
-        logger.debug("git_stage_rename_new_ignored path=%s", path)
-    else:
-        pathspec.append(literal_pathspec(str(path)))
-
-    for args, spec in (("-u", deletions), ("-A", pathspec)):
-        if spec:
-            subprocess.run(
-                ["git", "-C", root, "add", args, "--", *spec],
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-    staged = deletions + pathspec
-    if not staged:
-        return None
-    return staged
-
-
-def _stage_one(
-    root: str,
-    path: Path,
-    operation: WriteOperation,
-    old_path: Path | None,
-) -> list[str] | None:
-    """Stage one write's paths, scoped to what that operation touched.
-
-    Extracted so the single-write and batched commit paths stage identically;
-    duplicating the three branches would let them drift.
-
-    Args:
-        root: Git repository root, as a string for ``git -C``.
-        path: Absolute path the operation landed on; the *new* path on a rename.
-        operation: The kind of write that occurred.
-        old_path: For a rename, the absolute path the file moved from.
-
-    Returns:
-        The pathspec that was staged (literal form, as
-        :func:`_stage_rename` returns), for the caller to scope its
-        "did anything actually change" check to (#1249), or ``None`` when a
-        rename had nothing stageable — the caller must then bail out rather
-        than committing whatever else happened to be staged. An **empty**
-        list means the staging was repository-wide, which is git's own
-        spelling of the same pathspec.
-    """
-    if operation == "delete":
-        # File already removed from disk; stage the deletion.
-        subprocess.run(
-            ["git", "-C", root, "add", "-u", "--", literal_pathspec(str(path))],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    elif operation == "rename":
-        staged = _stage_rename(root, path, old_path)
-        if staged is None:
-            logger.debug("git_stage_rename_noop path=%s", path)
-        return staged
-    else:
-        subprocess.run(
-            ["git", "-C", root, "add", "--", literal_pathspec(str(path))],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    return [literal_pathspec(str(path))]
-
-
-def _index_matches_head(root: str, pathspec: Sequence[str]) -> bool:
-    """Return whether nothing is staged *within pathspec* (#1249).
-
-    The question a commit decision has to ask is "did this operation stage
-    anything", not "does the index differ from HEAD anywhere". Asking the
-    repository-wide form let an operation that staged nothing of its own —
-    writing byte-identical content is the clearest way in — see the
-    operator's deliberately-uncommitted staged work and commit it under the
-    operation's message.
-
-    Args:
-        root: Git repository root, as a string for ``git -C``.
-        pathspec: The pathspecs the operation staged, literal-form as the
-            staging helpers return them. **Empty means the whole
-            repository**, matching git's own reading of an empty pathspec;
-            only the unscoped legacy rename branch produces it.
-
-    Returns:
-        ``True`` when the index matches ``HEAD`` across *pathspec*, so there
-        is nothing for this operation to commit.
-    """
-    result = subprocess.run(
-        ["git", "-C", root, "diff", "--cached", "--quiet", "--", *pathspec],
-        capture_output=True,
-    )
-    return result.returncode == 0
-
-
 def _stage_and_commit(
     git_root: Path,
     path: Path,
@@ -2532,30 +2292,82 @@ def _stage_and_commit(
             ``<``, ``>`` stripped) before being interpolated into the
             ``--author`` string to prevent commit-object header injection.
     """
-    root = str(git_root)
+    _record_write(
+        GitCliEngine(git_root),
+        (path, operation, old_path),
+        _CommitIdentity(commit_name, commit_email, author_name, author_email),
+    )
 
-    scope = _stage_one(root, path, operation, old_path)
-    if scope is None:
-        # Nothing this operation touched is stageable, so there is no
-        # pathspec to ask about and nothing here to commit.
+
+def _accept(
+    engine: RecordingPort, path: Path, operation: WriteOperation, old_path: Path | None
+) -> Accepted | None:
+    """Hand one write to *engine* as a change, and say when a rename had nothing.
+
+    Args:
+        engine: The engine that records the change.
+        path: Absolute path the write landed on; the *new* path on a rename.
+        operation: The kind of write that occurred.
+        old_path: For a rename, the absolute path the file moved from.
+
+    Returns:
+        The engine's receipt, or ``None`` when it had nothing to record.
+
+    Raises:
+        EngineError: When the engine cannot take the change on.
+    """
+    if operation == "delete":
+        change = PendingChange("remove", path)
+    elif operation == "rename":
+        change = PendingChange("move", path, old_path)
+    else:
+        change = PendingChange("put", path)
+    accepted = engine.accept(change)
+    if accepted is None and operation == "rename":
+        logger.debug("git_stage_rename_noop path=%s", path)
+    return accepted
+
+
+def _record_write(
+    engine: RecordingPort,
+    write: tuple[Path, WriteOperation, Path | None],
+    identity: _CommitIdentity,
+) -> None:
+    """Record one write as a revision of its own, named after its path.
+
+    A write the engine has nothing to record for, and one that changes
+    nothing already recorded, record no revision.
+
+    Args:
+        engine: The engine that records the revision.
+        write: The absolute path the write landed on, its operation and, for
+            a rename, the absolute path the file moved from.
+        identity: Committer and author identity for the revision.
+
+    Raises:
+        EngineError: When the engine cannot take the write on or record it.
+    """
+    path, operation, old_path = write
+    git_root = engine.root
+    accepted = _accept(engine, path, operation, old_path)
+    if accepted is None:
         return
 
-    # Generate commit message from operation and relative path.
     try:
         rel_path = path.relative_to(git_root)
     except ValueError:
         rel_path = path
 
     # Skip commit if staging produced no diff (e.g. writing identical content).
-    if _index_matches_head(root, scope):
+    if not engine.differs([accepted]):
         logger.debug("git_nothing_staged path=%s operation=%s", rel_path, operation)
         return
 
-    _commit_staged(
-        root,
+    _record_accepted(
+        engine,
+        [accepted],
         _write_subject(git_root, path, operation, old_path),
-        _CommitIdentity(commit_name, commit_email, author_name, author_email),
-        scope,
+        identity,
     )
 
     logger.info("git_committed path=%s operation=%s", rel_path, operation)
@@ -2608,35 +2420,36 @@ class _CommitIdentity:
     author_email: str | None = None
 
 
-def _stage_and_commit_batch(
-    git_root: Path,
+def _record_batch(
+    engine: RecordingPort,
     items: Sequence[WriteBatchItem],
     tool_name: str,
     identity: _CommitIdentity,
     primary_paths: frozenset[Path] | None = None,
 ) -> None:
-    """Stage every write from one tool call and commit them together.
+    """Record every write from one tool call as one revision.
 
-    Staging is per item, using the same scoped rules as a single write, so a
-    batch never widens what gets swept in: a delete still stages only its own
-    path, and a rename still stages exactly its two. Only the commit is shared,
-    along with the no-diff check that guards it and the pathspec the commit is
-    scoped to, both taken from the union of what the items reported
-    (#1249, #1273).
+    Each item is handed to the engine on its own, as a single write is, so a
+    batch never widens what one write records.  An item the engine fails on
+    is logged and left out; the rest are still recorded.  Only the revision
+    is shared, along with the no-change check that guards it (#1249, #1273).
 
     A one-item batch without folder provenance delegates to
-    :func:`_stage_and_commit`, so the commit subject stays that file's own
+    :func:`_record_write`, so the commit subject stays that file's own
     path rather than becoming the pathless ``"write: 1 file"``; *tool_name*
     is unused on that branch.
 
     Args:
-        git_root: Git repository root.
+        engine: The engine that records the revision.
         items: The tool call's writes, in the order they were fired.
         tool_name: MCP tool that produced them, used as the commit subject
             when the batch holds more than one write without a single primary.
         identity: Committer and author identity for the commit.
         primary_paths: Optional primary-write provenance. A sole primary path
             with one staged item names the subject; all items enter the commit.
+
+    Raises:
+        EngineError: When the engine cannot record the revision.
     """
     folder_move = current_folder_move()
     if len(items) == 1 and folder_move is None:
@@ -2645,36 +2458,27 @@ def _stage_and_commit_batch(
         # its commit subject the path ("write: notes/one.md") rather than the
         # pathless "write: 1 file", and keeps one copy of that subject format.
         path, operation, old_path, _principal = items[0]
-        _stage_and_commit(
-            git_root,
-            path,
-            operation,
-            old_path=old_path,
-            commit_name=identity.commit_name,
-            commit_email=identity.commit_email,
-            author_name=identity.author_name,
-            author_email=identity.author_email,
-        )
+        _record_write(engine, (path, operation, old_path), identity)
         return
 
-    root = str(git_root)
+    git_root = engine.root
     staged = 0
     primary: list[tuple[Path, WriteOperation, Path | None]] = []
-    scope: list[str] = []
-    whole_repo = False
+    accepted: list[Accepted] = []
     for path, operation, old_path, _principal in items:
         try:
-            item_scope = _stage_one(root, path, operation, old_path)
-        except subprocess.CalledProcessError:
+            receipt = _accept(engine, path, operation, old_path)
+        except EngineError:
             # One unstageable path must not cost the rest of the batch its
             # commit — the files are already written to disk either way.
             logger.error(
                 "git_stage_failed path=%s op=%s", path, operation, exc_info=True
             )
             continue
-        if item_scope is None:
+        if receipt is None:
             continue
         staged += 1
+        accepted.append(receipt)
         # A path fired twice (a renamed note rewriting its own self-link) is
         # still one primary write; its first item, the rename, names it.
         if (
@@ -2683,17 +2487,12 @@ def _stage_and_commit_batch(
             and all(seen != path for seen, _op, _old in primary)
         ):
             primary.append((path, operation, old_path))
-        # An empty item scope is the unscoped legacy rename, which stages
-        # repository-wide; the batch's check can be no narrower than that.
-        whole_repo = whole_repo or not item_scope
-        scope.extend(item_scope)
     if staged == 0:
         logger.debug("git_batch_nothing_staged tool=%s count=%s", tool_name, len(items))
         return
 
     # Skip commit if staging produced no diff (e.g. rewriting identical bytes).
-    commit_scope = [] if whole_repo else scope
-    if _index_matches_head(root, commit_scope):
+    if not engine.differs(accepted):
         logger.debug("git_batch_no_diff tool=%s", tool_name)
         return
 
@@ -2707,52 +2506,30 @@ def _stage_and_commit_batch(
     elif primary_paths is not None and len(primary_paths) == len(primary) == 1:
         path, operation, old_path = primary[0]
         subject = _write_subject(git_root, path, operation, old_path)
-    _commit_staged(root, subject, identity, commit_scope)
+    _record_accepted(engine, accepted, subject, identity)
     logger.info("git_batch_committed tool=%s files=%s", tool_name, staged)
 
 
-def _commit_staged(
-    root: str,
-    commit_msg: str,
+def _record_accepted(
+    engine: RecordingPort,
+    accepted: Sequence[Accepted],
+    subject: str,
     identity: _CommitIdentity,
-    pathspec: Sequence[str],
 ) -> None:
-    """Commit the operation's own paths, under the resolved identity.
+    """Record the accepted changes as one revision, under the resolved identity.
 
     Extracted so the single-write and batched commit paths share one copy of
     the identity resolution; the sanitisation below is a commit-object header
     injection guard, and two copies could drift apart silently.
 
-    ``git commit`` without a pathspec commits the **whole index**, so a write
-    that had a diff of its own still carried an operator's unrelated staged
-    work into its commit and pushed it (#1273). Naming the operation's paths
-    makes it a *partial* commit, which leaves every other index entry alone.
-
-    Two consequences of a partial commit are deliberate:
-
-    - It records the named paths' **working-tree** content rather than what
-      was staged a moment ago. An external edit landing in that window is
-      committed instead of left dirty, and an external delete in that window
-      records a deletion — in both cases the repository ends up describing
-      what is actually on disk, which is what the vault is mirroring.
-    - Git refuses it outright while a merge is in progress
-      (``cannot do a partial commit during a merge``). That is the better
-      failure: the whole-index form would have swept the operator's entire
-      in-progress merge into a commit titled ``write: <note>``. The write is
-      on disk, the ``CalledProcessError`` is logged by the caller, and the
-      operator's own merge commit carries the staged file. A conflicted
-      *rebase* is not affected — a partial commit succeeds there, where the
-      whole-index form fails on "unmerged files".
-
     Args:
-        root: Git repository root, as a string for ``git -C``.
-        commit_msg: The commit subject.
-        identity: Committer and author identity for the commit.
-        pathspec: The pathspecs this operation staged, literal-form as the
-            staging helpers return them. **Empty commits the whole
-            index**, matching git's own reading of an empty pathspec; only
-            the unscoped legacy rename branch produces it, and it has no
-            narrower truth to offer.
+        engine: The engine that records the revision.
+        accepted: The engine's receipts for the changes the revision holds.
+        subject: The revision's message.
+        identity: Committer and author identity for the revision.
+
+    Raises:
+        EngineError: When the engine cannot record the revision.
     """
     commit_name = identity.commit_name
     commit_email = identity.commit_email
@@ -2783,30 +2560,7 @@ def _commit_staged(
             author_email,
             eff_author_email,
         )
-    author_args: list[str] = []
+    author: Signatory | None = None
     if eff_author_name != san_commit_name or eff_author_email != san_commit_email:
-        author_args = ["--author", f"{eff_author_name} <{eff_author_email}>"]
-
-    # ``--only`` with no paths is rejected outside ``--amend``, so the
-    # unscoped branch keeps the historic whole-index invocation.
-    scope_args = ["--only", "--", *pathspec] if pathspec else []
-
-    subprocess.run(
-        [
-            "git",
-            "-C",
-            root,
-            "-c",
-            f"user.name={commit_name}",
-            "-c",
-            f"user.email={commit_email}",
-            "commit",
-            "-m",
-            commit_msg,
-            *author_args,
-            *scope_args,
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+        author = Signatory(eff_author_name, eff_author_email)
+    engine.record(accepted, subject, Signatory(commit_name, commit_email), author)

@@ -4889,7 +4889,7 @@ reported no pathspec would be dropped from the check and its commit skipped.
 unscoped: `git commit` without a pathspec commits the **whole index**, so a
 write that *did* have a diff of its own still carried an operator's unrelated
 staged work into a commit titled after a vault write they never made.
-`_commit_staged` therefore takes the same pathspec and names it, making the
+`_commit` therefore takes the same pathspec and names it, making the
 commit *partial* — every other index entry is left where the operator put it.
 The unscoped legacy rename branch reports the empty pathspec and keeps the
 whole-index invocation, because `--only` with no paths is rejected outside
@@ -8201,6 +8201,35 @@ none. The rename similarity threshold is product policy and is stated once
 on the port, `RENAME_SIMILARITY_PERCENT` (30, #338, #1297); an engine
 applies it wherever it detects a rename, and the git engine derives
 `--find-renames=30` from it.
+
+Recording has a port of its own, `RecordingPort` (#2725), beside the reading
+one. The policy stays in `git/strategy.py`: `_record_write` and
+`_record_batch` decide which writes form one revision, that a batch item the
+engine fails on is logged (`git_stage_failed`) and left out while the rest
+are recorded, that a single write lets its failure out to the caller's
+handler, that a write with nothing to record or no change records nothing,
+and what the subject says; `_record_accepted` resolves the committer and the
+author, sanitises them and decides whether the author is named apart. The
+port has three operations. `accept` takes one `PendingChange` (a `put`, a
+`remove`, or a `move` with its previous path) and returns a receipt, or
+`None` when the engine has nothing to record for it; `differs` says whether
+the accepted changes differ from what is already recorded; `record` records
+them as one revision with a message, a committer and an optional author. A
+receipt (`Accepted`) is the engine's own and the policy hands it back
+unread. A `move` whose previous path is unknown, the callback form that
+predates #894, is the one change that widens a revision: the engine takes
+on every change it can see and the receipt says so. `GitCliEngine`
+implements the three with the commands the strategy ran before, unchanged:
+`git add` in its three forms, `ls-files`, `check-ignore`,
+`diff --cached --quiet` and `commit --only`; the staging and commit
+subsections of "Write + Git Integration" describe them, and the helpers
+they name now live in `git/_cli_engine.py`. A failed command surfaces as
+`EngineCommandError`, an `EngineError` that carries the command, its exit
+status and its stderr for the strategy's log lines, which are unchanged.
+Recording takes absolute paths, as some reading operations do. It still
+reads the working tree, at `accept` and again at `record`, so a write's
+revision holds what is on disk when the engine gets there (#2128) until
+content is carried to the engine (#2726, #2727).
 
 `GitWriteStrategy` remains the single object implementing all of them, and is
 still wired as both `git_strategy` and `on_write`; `VaultInstances.close()`

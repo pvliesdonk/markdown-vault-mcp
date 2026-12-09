@@ -1,9 +1,9 @@
 """The git command line as a version-control engine.
 
 :class:`GitCliEngine` implements :class:`~markdown_vault_mcp.git._engine.ReadingPort`
-by running ``git``.  It owns the argv and the output framing of every command
-it runs, so the history policy above it never builds a git argument or parses
-git's output.
+and :class:`~markdown_vault_mcp.git._engine.RecordingPort` by running ``git``.
+It owns the argv and the output framing of every command it runs, so the
+policy above it never builds a git argument or parses git's output.
 
 Subprocess calls are module-qualified (``subprocess.run``) so the test suite's
 global monkeypatch still intercepts them.
@@ -11,13 +11,17 @@ global monkeypatch still intercepts them.
 
 from __future__ import annotations
 
+import logging
 import subprocess
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from markdown_vault_mcp.git._engine import (
     RENAME_SIMILARITY_PERCENT,
+    Accepted,
     Change,
     Comparison,
+    EngineCommandError,
     EngineError,
     RevisionChanges,
     RevisionInfo,
@@ -25,10 +29,15 @@ from markdown_vault_mcp.git._engine import (
     Window,
 )
 from markdown_vault_mcp.git._run import literal_pathspec, run_git_capturing
+from markdown_vault_mcp.git.health import log_git_stderr
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
-    from pathlib import Path
+
+    from markdown_vault_mcp.git._engine import PendingChange, Signatory
+
+
+logger = logging.getLogger(__name__)
 
 # The port's rename threshold as git's flag, for every query that resolves a
 # note across a rename — the single-note walks and the two-rev resolution
@@ -341,8 +350,323 @@ def _iter_name_status(raw: str) -> Iterator[Change]:
         i += 1 + wanted
 
 
+def _is_tracked(root: str, path: Path) -> bool:
+    """Return whether git tracks *path* in the repository at *root*.
+
+    ``git ls-files`` lists the index, so a file staged or committed earlier
+    answers ``True`` even once it has been removed from the working tree —
+    which is exactly the state the old side of a rename is in by the time
+    staging runs.
+
+    Args:
+        root: Git repository root, as a string.
+        path: Absolute path to probe.
+
+    Returns:
+        ``True`` when the path is in the index.
+    """
+    result = subprocess.run(
+        ["git", "-C", root, "ls-files", "--", literal_pathspec(str(path))],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return bool(result.stdout.strip())
+
+
+def _ignored_paths(root: str, paths: Sequence[Path]) -> set[str]:
+    """Return which of *paths* git's exclude rules would refuse to add.
+
+    Asked once for every path rather than once per path (#1250):
+    :func:`_stage_rename` needs the answer for both sides of a rename, and
+    ``move_folder`` fires it once per moved file, so process spawn — not the
+    rule matching — dominates a large reorganization.
+
+    ``--no-index`` is deliberate. Without it ``git check-ignore`` answers
+    "not ignored" for anything already in the index, but ``git add`` refuses
+    a pathspec naming a file under an ignored directory *even when that file
+    is tracked* — so the default answer would not match the rule this probe
+    exists to predict.
+
+    The paths go over ``--stdin`` with ``-z`` rather than as arguments:
+    ``-z`` is accepted *only* with ``--stdin`` (``git`` exits with
+    ``fatal: -z only makes sense with --stdin`` otherwise), and the
+    newline-delimited reply it would otherwise produce is ambiguous for a
+    filename containing a newline. Git echoes each ignored path back
+    **verbatim**, so the strings returned here compare equal to the strings
+    that were sent.
+
+    Git defines exactly two answers: 0 for "some of them" and 1 for "none",
+    so 1 is an ordinary negative reply rather than a failure. Every other
+    code is a failure and is answered as "none excluded" — the negative code
+    POSIX reports for a signal included, which is why the guard tests
+    membership rather than ordering.
+
+    Args:
+        root: Git repository root, as a string.
+        paths: Absolute paths to probe.
+
+    Returns:
+        The subset of ``str(path)`` values matching an exclude rule.
+    """
+    if not paths:
+        return set()
+    result = run_git_capturing(
+        Path(root),
+        "check-ignore",
+        "--no-index",
+        "-z",
+        "--stdin",
+        input="".join(f"{path}\0" for path in paths),
+        preserve_newlines=True,
+    )
+    if result.returncode not in (0, 1):
+        # Warned rather than traced: when the paths turn out not to be excluded
+        # after all, the ``git add`` that follows succeeds and this line is the
+        # only record that the filter answered from a failure rather than from
+        # the exclude rules. See the docstring for why the test is membership.
+        logger.warning(
+            "git_check_ignore_failed rc=%s stderr=%s",
+            result.returncode,
+            log_git_stderr(result.stderr or ""),
+        )
+        return set()
+    return {entry for entry in result.stdout.split("\0") if entry}
+
+
+def _stage_rename(root: str, path: Path, old_path: Path | None) -> list[str] | None:
+    """Stage both sides of a rename without touching anything else (#894).
+
+    ``git add -A`` over an explicit pathspec records the old path's
+    disappearance and the new path's arrival while leaving every other
+    working-tree change alone, so a concurrent edit elsewhere in the vault is
+    not swept into this commit. ``-A`` rather than ``-u`` because ``-u``
+    would record no deletion for an old path git never tracked.
+
+    An untracked old path is omitted from the pathspec rather than passed and
+    tolerated: ``git add`` fails the *whole* invocation on a pathspec that
+    matches nothing, which would leave the new path unstaged too. A gitignored
+    path is omitted for the same reason — ``git add`` exits non-zero on an
+    explicitly named ignored pathspec, and force-adding it instead would
+    commit a file the operator deliberately excluded (#1238).
+
+    A **tracked** path that an exclude rule covers — committed before its
+    directory was ignored — is the one case that still has to be staged: its
+    deletion is real, and dropping it leaves git serving content the vault no
+    longer has there. ``git add -u`` records it, since ``-u`` acts on tracked
+    files only and the exclude rules never apply to those.
+
+    Args:
+        root: Git repository root, as a string.
+        path: Absolute path the file was renamed *to*.
+        old_path: Absolute path the file was renamed *from*, or ``None`` from
+            a caller predating #894 — which falls back to the historical
+            repository-wide staging, imprecise in exactly the two ways this
+            function fixes.
+
+    Returns:
+        The pathspec that was staged, in
+        :func:`~markdown_vault_mcp.git._run.literal_pathspec` form because that
+        is what its consumers pass back to git, or ``None`` when both sides
+        were ignored and untrackable — there is then nothing for this operation
+        to commit, and the caller must not fall through to a diff check at all.
+        An **empty** list is git's own spelling of "the whole repository" and
+        is returned only by the unscoped *old_path is None* branch, whose
+        staging really is repository-wide.
+    """
+    if old_path is None:
+        logger.debug("git_stage_rename_unscoped path=%s", path)
+        subprocess.run(
+            ["git", "-C", root, "add", "-u"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        subprocess.run(
+            ["git", "-C", root, "add", "--", literal_pathspec(str(path))],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return []
+
+    ignored = _ignored_paths(root, (old_path, path))
+    pathspec: list[str] = []
+    deletions: list[str] = []
+    if not _is_tracked(root, old_path):
+        logger.debug("git_stage_rename_old_untracked old_path=%s", old_path)
+    elif str(old_path) in ignored:
+        logger.debug("git_stage_rename_old_tracked_but_ignored old_path=%s", old_path)
+        deletions.append(literal_pathspec(str(old_path)))
+    else:
+        pathspec.append(literal_pathspec(str(old_path)))
+
+    if str(path) in ignored:
+        logger.debug("git_stage_rename_new_ignored path=%s", path)
+    else:
+        pathspec.append(literal_pathspec(str(path)))
+
+    for args, spec in (("-u", deletions), ("-A", pathspec)):
+        if spec:
+            subprocess.run(
+                ["git", "-C", root, "add", args, "--", *spec],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+    staged = deletions + pathspec
+    if not staged:
+        return None
+    return staged
+
+
+def _stage_one(root: str, change: PendingChange) -> list[str] | None:
+    """Stage one change's paths, scoped to what that change touched.
+
+    Args:
+        root: Git repository root, as a string for ``git -C``.
+        change: The change; its path is the *new* path on a move.
+
+    Returns:
+        The pathspec that was staged (literal form, as
+        :func:`_stage_rename` returns), for the caller to scope its
+        "did anything actually change" check to (#1249), or ``None`` when a
+        rename had nothing stageable — the caller must then bail out rather
+        than committing whatever else happened to be staged. An **empty**
+        list means the staging was repository-wide, which is git's own
+        spelling of the same pathspec.
+    """
+    path = change.path
+    if change.kind == "remove":
+        # File already removed from disk; stage the deletion.
+        subprocess.run(
+            ["git", "-C", root, "add", "-u", "--", literal_pathspec(str(path))],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    elif change.kind == "move":
+        return _stage_rename(root, path, change.previous_path)
+    else:
+        subprocess.run(
+            ["git", "-C", root, "add", "--", literal_pathspec(str(path))],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    return [literal_pathspec(str(path))]
+
+
+def _index_matches_head(root: str, pathspec: Sequence[str]) -> bool:
+    """Return whether nothing is staged *within pathspec* (#1249).
+
+    The question a commit decision has to ask is "did this operation stage
+    anything", not "does the index differ from HEAD anywhere". Asking the
+    repository-wide form let an operation that staged nothing of its own —
+    writing byte-identical content is the clearest way in — see the
+    operator's deliberately-uncommitted staged work and commit it under the
+    operation's message.
+
+    Args:
+        root: Git repository root, as a string for ``git -C``.
+        pathspec: The pathspecs the operation staged, literal-form as the
+            staging helpers return them. **Empty means the whole
+            repository**, matching git's own reading of an empty pathspec;
+            only the unscoped legacy rename branch produces it.
+
+    Returns:
+        ``True`` when the index matches ``HEAD`` across *pathspec*, so there
+        is nothing for this operation to commit.
+    """
+    result = subprocess.run(
+        ["git", "-C", root, "diff", "--cached", "--quiet", "--", *pathspec],
+        capture_output=True,
+    )
+    return result.returncode == 0
+
+
+def _commit(
+    root: str,
+    message: str,
+    signers: tuple[Signatory, Signatory | None],
+    pathspec: Sequence[str],
+) -> None:
+    """Commit the operation's own paths, as committer and author *signers*.
+
+    ``git commit`` without a pathspec commits the **whole index**, so a write
+    that had a diff of its own still carried an operator's unrelated staged
+    work into its commit and pushed it (#1273). Naming the operation's paths
+    makes it a *partial* commit, which leaves every other index entry alone.
+
+    Two consequences of a partial commit are deliberate:
+
+    - It records the named paths' **working-tree** content rather than what
+      was staged a moment ago. An external edit landing in that window is
+      committed instead of left dirty, and an external delete in that window
+      records a deletion — in both cases the repository ends up describing
+      what is actually on disk, which is what the vault is mirroring.
+    - Git refuses it outright while a merge is in progress
+      (``cannot do a partial commit during a merge``). That is the better
+      failure: the whole-index form would have swept the operator's entire
+      in-progress merge into a commit titled ``write: <note>``. The write is
+      on disk, the failure is logged by the caller, and the operator's own
+      merge commit carries the staged file. A conflicted *rebase* is not
+      affected — a partial commit succeeds there, where the whole-index form
+      fails on "unmerged files".
+
+    Args:
+        root: Git repository root, as a string for ``git -C``.
+        message: The commit subject.
+        signers: The committer, which overrides git config, and the author,
+            or ``None`` where that is the committer.
+        pathspec: The pathspecs this operation staged, literal-form as the
+            staging helpers return them. **Empty commits the whole
+            index**, matching git's own reading of an empty pathspec; only
+            the unscoped legacy rename branch produces it, and it has no
+            narrower truth to offer.
+
+    Raises:
+        subprocess.CalledProcessError: If ``git commit`` fails.
+    """
+    committer, author = signers
+    author_args = (
+        [] if author is None else ["--author", f"{author.name} <{author.email}>"]
+    )
+
+    # ``--only`` with no paths is rejected outside ``--amend``, so the
+    # unscoped branch keeps the historic whole-index invocation.
+    scope_args = ["--only", "--", *pathspec] if pathspec else []
+
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            root,
+            "-c",
+            f"user.name={committer.name}",
+            "-c",
+            f"user.email={committer.email}",
+            "commit",
+            "-m",
+            message,
+            *author_args,
+            *scope_args,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+def _pathspec(accepted: Sequence[Accepted]) -> list[str]:
+    """Return the pathspec *accepted* covers; empty is the whole repository."""
+    if any(receipt.everything for receipt in accepted):
+        return []
+    return [spec for receipt in accepted for spec in receipt.handle]
+
+
 class GitCliEngine:
-    """Reads one git repository's history through the git command line.
+    """Reads and records one git repository's history through the git command line.
 
     An instance is bound to a repository root and to the environment its
     commands run in, and holds no other state.
@@ -351,7 +675,8 @@ class GitCliEngine:
         root: The repository's top-level directory.
         env: Environment for the git subprocesses, typically from
             :func:`~markdown_vault_mcp.git._run.git_env`; ``None`` inherits
-            the server's.
+            the server's.  The recording operations do not use it: they run
+            in the server's environment.
     """
 
     def __init__(self, root: Path, env: dict[str, str] | None = None) -> None:
@@ -998,3 +1323,52 @@ class GitCliEngine:
             "--",
             literal_pathspec(path),
         )
+
+    def accept(self, change: PendingChange) -> Accepted | None:
+        """Stage *change* from the working tree with ``git add``.
+
+        A put adds the path and a remove stages its deletion.  A move stages
+        both of its paths, leaving out a side git does not track or an
+        exclude rule covers; one whose previous path is unknown stages every
+        tracked change in the repository, and the receipt says so.
+
+        Returns:
+            The staged pathspecs as a receipt, or ``None`` for a move with no
+            side left to stage.
+
+        Raises:
+            EngineCommandError: If ``git add`` fails.
+        """
+        try:
+            staged = _stage_one(str(self._root), change)
+        except subprocess.CalledProcessError as exc:
+            raise EngineCommandError(exc.cmd, exc.returncode, exc.stderr) from exc
+        if staged is None:
+            return None
+        return Accepted(tuple(staged), everything=not staged)
+
+    def differs(self, accepted: Sequence[Accepted]) -> bool:
+        """Return whether the index differs from ``HEAD`` across *accepted*.
+
+        Any exit of ``git diff --cached --quiet`` other than 0 reads as a
+        difference, a failure included.
+        """
+        return not _index_matches_head(str(self._root), _pathspec(accepted))
+
+    def record(
+        self,
+        accepted: Sequence[Accepted],
+        message: str,
+        committer: Signatory,
+        author: Signatory | None = None,
+    ) -> None:
+        """Commit *accepted* with ``git commit --only``; see :func:`_commit`.
+
+        Raises:
+            EngineCommandError: If ``git commit`` fails.
+        """
+        try:
+            signers = (committer, author)
+            _commit(str(self._root), message, signers, _pathspec(accepted))
+        except subprocess.CalledProcessError as exc:
+            raise EngineCommandError(exc.cmd, exc.returncode, exc.stderr) from exc
