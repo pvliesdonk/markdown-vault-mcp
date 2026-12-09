@@ -31,10 +31,13 @@ if TYPE_CHECKING:
     from tests.fixtures.git import GitRepoPair
 
 #: The words #2502 takes out of a caller's hearing, with their inflections.
+#: ``fetch`` and ``head`` are on #2502's list and not on this one: both are
+#: everyday words ("fetch a result", the ``fetch`` tool), and a pattern cannot
+#: tell those from git's.
 _OUTGOING = re.compile(
     r"(?<![A-Za-z0-9])("
-    r"git|shas?|commit(?:s|ted|ting)?|uncommitted|head|branch(?:es)?|"
-    r"fetch(?:es|ed|ing)?|fast[-_ ]forward(?:s|ed)?|rebas(?:e|es|ed|ing)|"
+    r"git|shas?|commit(?:s|ted|ting)?|uncommitted|branch(?:es)?|"
+    r"fast[-_ ]forward(?:s|ed)?|rebas(?:e|es|ed|ing)|"
     r"working tree|worktree|clon(?:e|es|ed|ing)"
     r")(?![A-Za-z0-9])",
     re.IGNORECASE,
@@ -42,11 +45,6 @@ _OUTGOING = re.compile(
 
 #: Where an outgoing word is still served, the word, and why it stays.
 _LISTING_EXCEPTIONS: dict[tuple[str, str], str] = {
-    # The tool downloads a URL into the vault: the word is the web's, not the
-    # engine's, and renaming a tool is not what #2502 settles.
-    ("fetch/name", "fetch"): "the tool's name",
-    ("fetch/title", "fetch"): "the tool's title, 'Fetch to Vault'",
-    ("fetch/annotations/title", "fetch"): "the same title, as an annotation",
     # "SHA-256" names the hash an etag is, which a caller may compute itself.
     ("read/inputSchema/properties/include_content/description", "sha"): "SHA-256",
     # The tag gates registration on a synchronising vault; it is metadata a
