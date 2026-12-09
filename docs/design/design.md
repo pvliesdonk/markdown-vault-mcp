@@ -4886,7 +4886,9 @@ the new commit's parent, under a tree built without it. That is detected
 afterwards, by comparing the new commit's first parent with the revision the
 index was built from, and logged at ERROR as `git_record_base_moved`; it is
 neither prevented nor repaired. When the live index cannot be updated after
-the commit, `git_record_index_stale` is logged and the revision stands.
+the commit, `git_record_index_stale` is logged and the revision stands. When the
+new commit's parent cannot be read for that comparison,
+`git_record_unverified` is logged and the revision stands.
 
 **Excluded paths (#1238).** Plumbing asks no exclude rule, so the engine
 asks. A path an exclude rule covers and git does not track is nothing to

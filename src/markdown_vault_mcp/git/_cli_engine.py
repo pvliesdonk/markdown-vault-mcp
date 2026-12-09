@@ -986,17 +986,7 @@ def _record_entries(
     finally:
         for leftover in (private, private.with_name(f"{private.name}.lock")):
             leftover.unlink(missing_ok=True)
-    revision, _, parents = (
-        _plumb(root, "log", "-1", "--format=%H %P").strip().partition(" ")
-    )
-    parent = parents.split(" ")[0] or None
-    if parent != base:
-        logger.error(
-            "git_record_base_moved base=%s parent=%s revision=%s",
-            base,
-            parent,
-            revision,
-        )
+    revision = _checked_against_base(root, base)
     try:
         _update_index(root, info)
     except subprocess.CalledProcessError as exc:
@@ -1007,6 +997,42 @@ def _record_entries(
             revision,
             log_git_stderr(os.fsdecode(exc.stderr or b"")),
         )
+
+
+def _checked_against_base(root: str, base: str | None) -> str:
+    """Return the revision just recorded, after checking what it was built on.
+
+    The revision exists by the time this runs, so nothing here may fail the
+    recording: a parent other than *base* is logged, and so is a check that
+    cannot be made.
+
+    Args:
+        root: Git repository root, as a string for ``git -C``.
+        base: The revision the recorded state was built from, or ``None``
+            when there was none.
+
+    Returns:
+        The new revision, or ``"unknown"`` when it could not be read.
+    """
+    try:
+        described = _plumb(root, "log", "-1", "--format=%H %P")
+    except subprocess.CalledProcessError as exc:
+        logger.error(
+            "git_record_unverified base=%s error=%s",
+            base,
+            log_git_stderr(os.fsdecode(exc.stderr or b"")),
+        )
+        return "unknown"
+    revision, _, parents = described.strip().partition(" ")
+    parent = parents.split(" ")[0] or None
+    if parent != base:
+        logger.error(
+            "git_record_base_moved base=%s parent=%s revision=%s",
+            base,
+            parent,
+            revision,
+        )
+    return revision
 
 
 def _conflict_kind(types: Sequence[str]) -> Literal["contents", "removed", "other"]:
