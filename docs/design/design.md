@@ -9267,7 +9267,7 @@ combined diff.
 
 The release model is trunk-based: `main` is trunk, every change merges
 there, and **merging is not releasing**. A merge rebuilds only the
-rolling `edge` channel; a release is a **reviewed release pull request**
+rolling `edge` channel, once its CI passes; a release is a **reviewed release pull request**
 (the knope release-PR flow — authoritative design in
 [`release-vision.md`](release-vision.md), migration record in
 [`release-migration.md`](release-migration.md)). Two workflows implement
@@ -9296,7 +9296,7 @@ Three channels, with distinct identities and promises:
 
 | Channel | Identity | Built from | Promise |
 |---|---|---|---|
-| **edge** | none — the commit is the identity | every push to `main` | newest merged code, rolling and disposable; no tag, release, version bump, or manifest change |
+| **edge** | none — the commit is the identity | each `main` commit whose `CI` push run passed | newest merged code that passed CI, rolling and disposable; no tag, release, version bump, or manifest change |
 | **rc** | `vX.Y.Z-rc.N`, target fixed at cut time | a `release/X.Y` branch, or quiescent trunk when the rc continues a reachable series of the target version | a stabilisation step toward exactly that version (a fresh series starts at `X.Y.0-rc.1`) |
 | **stable** | `vX.Y.Z` | quiescent `main` (default) or the promotion of an rc series | promotion of a verified build to every distribution surface |
 
@@ -9383,12 +9383,25 @@ repo-globally refuses with the remedy in its message (#1326), so a port
 that has not landed surfaces at prepare time, not at tag time.
 
 The `edge` channel is produced by a separate `Unstable channel`
-workflow (`.github/workflows/unstable.yml`), not `release.yml`: every
-push to `main` rebuilds `ghcr.io/pvliesdonk/markdown-vault-mcp:edge` and
-an `mcpb-bundle-edge` artifact at the constant version `0.0.0-dev`,
-leaving no tag or release behind (the image's
-`org.opencontainers.image.revision` label carries the exact commit). The
-docs site's rolling `unstable` version deploys from the same trigger.
+workflow (`.github/workflows/unstable.yml`), not `release.yml`. It
+publishes only a `main` commit whose `CI` push run concluded success
+(#2789): it triggers on the completed `CI` run (`workflow_run`), not on
+the push, so `edge` lags `main` by one CI run and a red `main` is never
+published. Each run rebuilds `ghcr.io/pvliesdonk/markdown-vault-mcp:edge`
+and an `mcpb-bundle-edge` artifact at the constant version `0.0.0-dev`
+from the newest first-parent `main` commit with a successful `CI` push
+run (`scripts/edge_commit.sh`), not from the commit that triggered it.
+CI runs on `main` can finish out of order, and a run that starts later
+always resolves the same commit or a newer one, so `edge` never moves
+backwards. Publishing runs share one concurrency group without
+cancellation; a CI run that did not pass joins a group of its own.
+Manual dispatch goes through the same resolver. The gate is the whole
+run's conclusion, so a failed job outside the `CI Success` check (the
+Dependency Audit) also holds `edge` back. The channel leaves no tag or
+release behind (the image's `org.opencontainers.image.revision` label,
+stamped explicitly from the resolved commit, carries the exact commit).
+The docs site's rolling `unstable` version still deploys on every push
+to `main` (`docs.yml`), without waiting for CI.
 
 The `build-mcpb` and `publish-mcpb` jobs run in both release modes:
 `build-mcpb` reads `needs.release.outputs.version` (carrying the rc
