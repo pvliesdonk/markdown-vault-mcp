@@ -1,12 +1,15 @@
-"""Conformance every embedding provider runs (#2783).
+"""What ``EmbeddingProvider`` promises its callers, as a conformance suite (#2783).
 
 Subclass :class:`EmbeddingProviderContract` in a provider's test module and
-provide ``provider``: a ready :class:`EmbeddingProvider`. The cases pin what
-``EmbeddingProvider`` promises its callers: one vector per text, in order,
-each of ``dimension`` finite floats, on both the document and the query side;
-a text embeds to the same vector alone and in a batch; and the identity the
-vector stores record is stable. Vectors are compared approximately, so a real
-provider whose service rounds differently between calls still passes.
+provide ``provider``: a ready :class:`EmbeddingProvider`. The cases pin one
+vector per text, in order, each of ``dimension`` finite floats, on both the
+document and the query side; a text embeds to the same vector alone and in a
+batch; and the identity the vector stores record is stable. Vectors are
+compared approximately, so a provider whose service rounds differently
+between calls can pass.
+
+Only the shared fake runs it today: every real provider needs a network
+service or a model download, so none runs offline.
 """
 
 from __future__ import annotations
