@@ -18,6 +18,17 @@ read its north star and classify the diff's choices as the
 
 A choice the north star does not mention is not a finding when the pull
 request states it; check that the stated reason holds instead.
+
+## Tests
+
+For a diff that adds or changes a test, fixture or conftest under `tests/`,
+report each departure from the `writing-tests` skill as a written-rule
+violation, citing the rule's section: a condition tested above the lowest
+level that observes it or repeated at a higher level, a test larger than its
+behaviour needs, another unit's private attributes asserted on or a unit's
+own helpers patched, a fake defined inside one test file, a `time.sleep` or a
+wall-clock assertion, a parametrized case that repeats another's branch, or a
+bug fix without a regression test.
 <!-- DOMAIN-REVIEW-END -->
 
 ## Don't reproduce CI
