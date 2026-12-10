@@ -126,9 +126,9 @@ async def _reconcile_after_pull(vault: Vault, pull_dict: dict[str, Any]) -> None
         pull_dict["reindex_hint"] = (
             "The search index could not be refreshed after the pull.  "
             "search / list_documents / get_context will serve stale data "
-            "until it is: the next pull refreshes it (the periodic pull, a "
-            "webhook delivery, another sync_now), and so does a call to the "
-            "reindex tool."
+            "until the search index is refreshed, by the next pull (the "
+            "periodic pull, a webhook delivery, another sync_now) or by a "
+            "call to the reindex tool."
         )
 
 
