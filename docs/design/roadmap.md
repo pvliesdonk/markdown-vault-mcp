@@ -1923,6 +1923,27 @@ remote cannot pull) and [#2801][2801] (a deny-list entry naming no tool is
 ignored, so a renamed tool is offered again). The last two are in the package
 and open; [#2801][2801] bears on the rename it ships.
 
+### 10 December 2026 — `028` fixes what it surfaced
+
+`stated` — Asked whether [#2771][2771] is fixed in `028` or later: "3 fix
+here"; and on a startup warning for [#2801][2801]: "2 your suggestion makes
+sense" (owner, 9 December 2026, on those issues). On states such as an empty
+remote: "Detecting/acting on it is a good idea, but not if it requires complex
+machinery to maintain; in that case just erroring-out is probably the better
+option" (owner, 10 December 2026, on [#2771][2771]).
+
+`derived` — Both are fixed in the package, so the entry above is out of date
+on that point: a vault cloned from an empty remote pulls and publishes
+([#2771][2771]), and an allow-list or deny-list entry that names no tool is
+reported at startup ([#2801][2801]). A webhook delivery retries a pending
+push, which the choice to not offer the sync tool beside a webhook
+([#2506][2506]) made necessary.
+
+`evidenced` — Filed by the package and left out of it: the first write in a
+vault with no revision logs an error about large files ([#2813][2813]); a
+push refused again on retry is visible only at debug level ([#2814][2814]);
+and a test reads a log record another test's timer leaked ([#2752][2752]).
+
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
 [1198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1198
@@ -2202,3 +2223,6 @@ and open; [#2801][2801] bears on the rename it ships.
 [2767]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2767
 [2771]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2771
 [2801]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2801
+[2813]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2813
+[2814]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2814
+[2752]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2752
