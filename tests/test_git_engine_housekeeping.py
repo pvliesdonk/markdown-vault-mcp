@@ -73,7 +73,6 @@ def test_clone_creates_the_repository(
     target = tmp_path / "cloned"
     GitCliEngine.clone(str(git_repo_pair.remote_path), target)
     assert GitCliEngine(target).origin_address() == str(git_repo_pair.remote_path)
-    assert GitCliEngine(target).line_name() == "main"
 
 
 def test_a_failed_clone_carries_gits_own_account(tmp_path: Path) -> None:
@@ -131,16 +130,6 @@ def test_the_unrecorded_check_is_bounded_and_lets_its_failure_out(
     with pytest.raises(subprocess.TimeoutExpired):
         GitCliEngine(tmp_path).has_unrecorded_changes(3)
     assert seen["timeout"] == 3
-
-
-def test_line_name(git_repo_pair: GitRepoPair, tmp_path: Path) -> None:
-    repo = git_repo_pair.local_path
-    assert GitCliEngine(repo).line_name() == "main"
-    _run_git(repo, "checkout", "-q", "--detach")
-    assert GitCliEngine(repo).line_name() == "HEAD"
-    _run_git(tmp_path, "init", "-q")
-    with pytest.raises(EngineCommandError):
-        GitCliEngine(tmp_path).line_name()
 
 
 # ---------------------------------------------------------------------------

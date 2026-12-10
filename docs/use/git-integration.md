@@ -186,7 +186,7 @@ MARKDOWN_VAULT_MCP_GIT_PUSH_DELAY_S=30
 Behavior:
 
 - If `SOURCE_DIR` is empty at startup, the server clones `GIT_REPO_URL` into it.
-- `GIT_REPO_URL` may name a repository that is still empty. The server clones it and starts with an empty vault, and the first write creates the remote's first commit when it is pushed. If another clone publishes that first commit instead, on the same branch, the next pull brings it in.
+- `GIT_REPO_URL` may name a repository that is still empty. The server clones it and starts with an empty vault, and the first write creates the remote's first commit when it is pushed. If another clone publishes that first commit instead, on the same branch, the next pull brings it in. A repository you made yourself with `git init` and `git remote add`, against a remote that is still empty, is not recognised as having a remote: `sync_now` reports `no_remote` for the pull and for the push until you have pushed its branch to the remote by hand.
 - If `SOURCE_DIR` is already a git repo, the server verifies `origin` matches `GIT_REPO_URL`.
 - Each write tool call is committed (see [What a commit covers](#what-a-commit-covers)); the accumulated commits are pushed after the configured idle delay.
 
@@ -694,10 +694,10 @@ In managed mode, a pull that finds new commits on both sides merges them
 with Git's own merge machinery, and Git applies the repository's merge
 attributes as it does in any other merge. It reads them from the
 `.gitattributes` in the vault folder as it is on disk, not from the incoming
-commits. An attribute that arrives in a pull does not apply to that pull:
-if the same pull also brings a conflicting change to the file it names, both
-versions are kept as for any conflict, and the attribute applies from the next
-pull on. A conflict that Git resolves there never reaches the server's
+commits. An attribute that arrives in a pull does not apply to that pull.
+If the same pull also brings a conflicting change to the file the attribute
+names, both versions are kept as for any conflict. The attribute applies
+from the next pull on. A conflict that Git resolves there never reaches the server's
 conflict handling.
 
 If Git still reports conflicting files, the server does not call merge

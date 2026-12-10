@@ -126,8 +126,9 @@ async def _reconcile_after_pull(vault: Vault, pull_dict: dict[str, Any]) -> None
         pull_dict["reindex_hint"] = (
             "The search index could not be refreshed after the pull.  "
             "search / list_documents / get_context will serve stale data "
-            "until the next reconcile (the periodic pull, a webhook "
-            "delivery, another sync_now) or a call to the reindex tool."
+            "until it is: the next pull refreshes it (the periodic pull, a "
+            "webhook delivery, another sync_now), and so does a call to the "
+            "reindex tool."
         )
 
 
@@ -347,7 +348,8 @@ def register(mcp: FastMCP) -> None:
             Dict with the following fields:
 
             - direction (str): The requested direction, echoed back.
-            - revision (str): The vault's revision after the call.
+            - revision (str): The vault's revision after the call; an empty
+              string means the vault has nothing recorded yet.
             - pull (dict | None): Payload from the pull leg, or `None`
               when direction is `"push"`. Contains:
 

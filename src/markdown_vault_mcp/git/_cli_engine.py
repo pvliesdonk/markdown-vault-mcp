@@ -2050,17 +2050,6 @@ class GitCliEngine:
                 raise
             return None
 
-    def line_name(self) -> str:
-        """Return what ``rev-parse --abbrev-ref HEAD`` prints.
-
-        The checked-out branch, or ``HEAD`` while it is detached.
-
-        Raises:
-            EngineCommandError: If ``git rev-parse`` fails, as it does while
-                HEAD is unborn.
-        """
-        return self._checked("rev-parse", "--abbrev-ref", "HEAD").strip()
-
     def receive(self) -> None:
         """Run ``git fetch origin``.
 

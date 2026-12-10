@@ -776,17 +776,6 @@ class ExchangePort(Protocol):
         """
         ...
 
-    def line_name(self) -> str:
-        """Return the name of the line of history the vault is on.
-
-        The engine's own name for it, which the policy reports and reads
-        nothing in.
-
-        Raises:
-            EngineError: When the engine fails, or nothing is recorded yet.
-        """
-        ...
-
     def receive(self) -> None:
         """Bring in what the other copy has recorded, leaving the vault as it is.
 

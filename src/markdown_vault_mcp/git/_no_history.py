@@ -248,14 +248,6 @@ class NoHistory:
         """
         raise _declined("the vault is at no revision")
 
-    def line_name(self) -> str:
-        """Decline: the vault is on no line of history.
-
-        Raises:
-            EngineRefusal: Always.
-        """
-        raise _declined("the vault is on no line of history")
-
     def receive(self) -> None:
         """Do nothing: no other copy has recorded anything for this one."""
 

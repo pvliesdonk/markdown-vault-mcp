@@ -133,7 +133,8 @@ the pull runs first, and a failed pull skips the push.
 Dict with the following fields:
 
 - direction (str): The requested direction, echoed back.
-- revision (str): The vault's revision after the call.
+- revision (str): The vault's revision after the call; an empty
+  string means the vault has nothing recorded yet.
 - pull (dict | None): Payload from the pull leg, or `None`
   when direction is `"push"`. Contains:
 
