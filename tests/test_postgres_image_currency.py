@@ -19,6 +19,8 @@ from scripts.check_postgres_images import (
     sync_issue,
 )
 
+from tests.fixtures.gh import FakeGh
+
 IMAGES = [
     "pgvector/pgvector:0.7.0-pg15",
     "pgvector/pgvector:0.7.4-pg17",
@@ -144,21 +146,6 @@ def test_hub_refuses_next_page_off_docker_hub(next_url: str) -> None:
     ):
         hub_tags("pgvector/pgvector")
     assert request.call_count == 1
-
-
-class FakeGh:
-    """Records gh calls; serves one canned ``issue list`` response."""
-
-    def __init__(self, open_issues: list[dict[str, object]]) -> None:
-        self.open_issues = open_issues
-        self.calls: list[tuple[list[str], str | None]] = []
-
-    def __call__(self, args: list[str], stdin: str | None) -> str:
-        self.calls.append((args, stdin))
-        return json.dumps(self.open_issues) if args[:2] == ["issue", "list"] else ""
-
-    def writes(self) -> list[list[str]]:
-        return [args[:2] for args, _ in self.calls if args[:2] != ["issue", "list"]]
 
 
 LAG = ["pgvector/pgvector:0.8.7-pg17 is behind 0.8.8-pg17"]

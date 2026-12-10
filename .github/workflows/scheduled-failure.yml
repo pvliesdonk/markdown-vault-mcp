@@ -1,0 +1,53 @@
+name: Scheduled failure
+
+# A failed scheduled run reaches someone (#2792): after a scheduled run of a
+# listed workflow completes, scripts/sync_scheduled_failure_issue.py opens that
+# workflow's tracking issue (label `ci`) on failure, comments on it when the
+# next scheduled run fails too, and closes it when one succeeds. Runs started
+# by any other event are ignored. A workflow added to the schedule is added to
+# the list below; tests/test_scheduled_failure_workflow.py checks that every
+# scheduled workflow is listed.
+#
+# workflow_run runs this file as it is on the default branch, so a change here
+# takes effect once it reaches main.
+on:
+  workflow_run:
+    workflows:
+      - CI
+      - CodeQL
+      - PostgreSQL range
+      - Python next
+      - Renovate
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  # One sync at a time per workflow, so two completions cannot open two issues.
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.name }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync the tracking issue
+    if: github.event.workflow_run.event == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write  # open, comment on or close the tracking issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - name: Open, refresh or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: >-
+          python3 scripts/sync_scheduled_failure_issue.py
+          --workflow "$WORKFLOW_NAME"
+          --conclusion "$CONCLUSION"
+          --run-url "$RUN_URL"
