@@ -9,6 +9,10 @@ name: PostgreSQL range
 # pgvector below MIN_PGVECTOR is refused with the SQL to run. The weekly
 # currency job keeps one tracking issue open, labelled `ci`, while newer
 # upstream images exist, and closes it once the pins are current (#1853).
+# A dependency change (pyproject.toml, uv.lock) runs the range after it merges
+# to main and on the weekly schedule, not on its pull request: lockfile PRs
+# are frequent, and running the range on each one filled the concurrent-job
+# limit (#2791).
 on:
   pull_request:
     branches: [main, "release/**", "integration/**"]
@@ -18,8 +22,6 @@ on:
       - "tests/conftest.py"
       - "tests/*postgres*.py"
       - "scripts/envelope/**"
-      - "pyproject.toml"
-      - "uv.lock"
       - ".github/workflows/postgres-range.yml"
   push:
     branches: [main]
