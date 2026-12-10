@@ -94,6 +94,7 @@ class ReaderFacet:
         okf_audit: Callable[[], OkfAuditReport] | None = None,
         okf_write_state: Callable[[], tuple[bool, bool]] | None = None,
         path_policy: PathPolicy | None = None,
+        settle_history: Callable[[], object] | None = None,
     ) -> None:
         """Hold the managers the read methods delegate to.
 
@@ -109,6 +110,10 @@ class ReaderFacet:
             okf_write_state: Configured and effective write-layer projection.
             path_policy: Admits every client path argument and returns its
                 canonical spelling (#2605); ``None`` builds a default policy.
+            settle_history: Blocks, bounded, until the revisions recorded for
+                writes that already returned have landed, so a history read
+                sees the caller's own writes (#2824); ``None`` when nothing
+                records asynchronously.
         """
         self._citation_mgr = citation_mgr
         self._search_mgr = search_mgr
@@ -118,6 +123,7 @@ class ReaderFacet:
         self._okf_audit = okf_audit
         self._okf_write_state = okf_write_state
         self._paths = path_policy or PathPolicy()
+        self._settle_history = settle_history
 
     def okf_validate(self) -> OkfAuditReport:
         """Run the OKF bundle-conformance audit (design §4; #962).
@@ -316,6 +322,11 @@ class ReaderFacet:
         except yaml.YAMLError as exc:
             raise DocumentUnreadableError(path, str(exc)) from exc
 
+    def _settle(self) -> None:
+        """Let the revisions of writes that already returned land first (#2824)."""
+        if self._settle_history is not None:
+            self._settle_history()
+
     def read_revision(
         self, path: str, revision: str, *, section: str | None = None
     ) -> RevisionContent:
@@ -352,6 +363,7 @@ class ReaderFacet:
                 or is a Git LFS pointer.
             ValueError: If git itself fails.
         """
+        self._settle()
         path = self._paths.admit_read(
             path,
             check=lambda p: self._git_query_mgr.check_revision_read(p, revision),
@@ -732,6 +744,7 @@ class ReaderFacet:
                 (a ``..`` segment, unsupported extension or path traversal), or
                 a date is unsupported.
         """
+        self._settle()
         if path is not None:
             try:
                 path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
@@ -811,6 +824,7 @@ class ReaderFacet:
                 type.
             ValueError: If a git subprocess fails for any other reason.
         """
+        self._settle()
         try:
             path = self._paths.admit_read(path, missing=DocumentNotFoundError.note)
         except DocumentNotFoundError:
