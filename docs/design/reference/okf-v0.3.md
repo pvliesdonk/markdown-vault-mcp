@@ -216,6 +216,10 @@ where the account holder ruled that a departure from the standard is a bug.
   frontmatter." *The no-frontmatter sentence is new in 0.3.*
   [source: spec] (§9)
   [pins: tests/test_okf.py::TestBuildLogMarkdown::test_groups_by_date_newest_first, tests/test_okf.py::TestLogFileAudit::test_log_frontmatter_is_a_log_finding, tests/test_okf.py::TestLogFileAudit::test_non_date_heading_is_reported]
+- "Log entries are prose. The bold word at the start (`**Update**`,
+  `**Creation**`, `**Deprecation**`) is a convention, not a requirement."
+  [source: spec] (§9)
+  [pins: tests/test_okf.py::TestBuildLogMarkdown::test_groups_by_date_newest_first, tests/test_okf.py::TestLogSeededBeforeRevisionsWereDropped::test_it_still_conforms]
 
 ### Conformance (§11)
 

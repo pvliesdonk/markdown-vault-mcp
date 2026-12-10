@@ -128,7 +128,7 @@ def test_a_rename_there_takes_the_edit_made_here(
     assert not (local / "note.md").exists()
     assert not list(local.glob("*.conflict-mcp-*"))
     history = store.get_file_history(local, local / "renamed.md", None, 10)
-    assert {edit, remote} <= {entry.sha for entry in history}
+    assert {edit, remote} <= {entry.revision for entry in history}
     assert _run_git(local, "status", "--porcelain") == ""
 
 

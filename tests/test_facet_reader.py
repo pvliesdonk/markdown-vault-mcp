@@ -102,7 +102,10 @@ class TestReaderFacetBehaviour:
 
     def test_get_diff_empty_without_git(self, built: Vault) -> None:
         # No history -> empty string, after the arguments are checked (#2504).
-        assert built.reader.get_diff("full_frontmatter.md", since_sha="abcd1234") == ""
+        assert (
+            built.reader.get_diff("full_frontmatter.md", since_revision="abcd1234")
+            == ""
+        )
         with pytest.raises(InvalidRequestError, match="Exactly one of"):
             built.reader.get_diff("full_frontmatter.md")
 

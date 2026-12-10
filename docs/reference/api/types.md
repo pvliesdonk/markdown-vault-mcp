@@ -81,6 +81,8 @@ from markdown_vault_mcp.types import NoteContent, GroupedResult, SectionHit, Not
 
 ## Git Types
 
+Both types name a revision in `revision`, the value `reader.read_revision()` and `reader.get_diff(since_revision=...)` take as given. The 8.x names are listed under [Migrating from 8.x](git.md#history-and-comparison-names).
+
 <!-- vale off -->
 ::: markdown_vault_mcp.types.HistoryEntry
 

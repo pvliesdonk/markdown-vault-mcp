@@ -335,7 +335,7 @@ class TestAVaultInsideARepositoryWithNone:
         head = _git(repository, "rev-parse", "HEAD").strip()
         assert vault.reader.get_history() == []
         assert vault.reader.get_history("seed.md") == []
-        assert vault.reader.get_diff("seed.md", since_sha=head) == ""
+        assert vault.reader.get_diff("seed.md", since_revision=head) == ""
         with pytest.raises(InvalidRequestError, match="requires a git-backed vault"):
             vault.reader.read_revision("seed.md", head)
         assert vault.git_head() is None

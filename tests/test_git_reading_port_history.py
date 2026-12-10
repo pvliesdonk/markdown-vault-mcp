@@ -73,7 +73,6 @@ class TestGitCliEngineListing:
         ]
         assert found[0] == RevisionInfo(
             second,
-            _run_git(git_repo, "rev-parse", "--short", second).strip(),
             "2026-01-20T12:00:00+01:00",
             "Test <test@test.com>",
             "day 20",
@@ -163,7 +162,7 @@ class TestGitCliEngineListing:
 
 def _info(revision: str, *paths: str) -> RevisionInfo:
     return RevisionInfo(
-        revision, revision[:1], f"date-{revision}", "A <a@b>", f"msg {revision}", paths
+        revision, f"date-{revision}", "A <a@b>", f"msg {revision}", paths
     )
 
 
@@ -273,10 +272,9 @@ class TestListingPolicyOverAnotherEngine:
         self, listing: _ListingEngine
     ) -> None:
         entries = _history(listing, "new.md", since="s", until="u", limit=500)
-        assert [e.sha for e in entries] == ["e", "m", "a"]
+        assert [e.revision for e in entries] == ["e", "m", "a"]
         first = entries[0]
-        assert (first.short_sha, first.timestamp, first.author, first.message) == (
-            "e",
+        assert (first.timestamp, first.author, first.message) == (
             "date-e",
             "A <a@b>",
             "msg e",
@@ -293,14 +291,14 @@ class TestListingPolicyOverAnotherEngine:
     def test_the_limit_caps_the_supplemented_listing(
         self, listing: _ListingEngine
     ) -> None:
-        assert [e.sha for e in _history(listing, "new.md", limit=2)] == ["e", "m"]
-        assert [e.sha for e in _history(listing, "new.md", limit=0)] == ["e"]
+        assert [e.revision for e in _history(listing, "new.md", limit=2)] == ["e", "m"]
+        assert [e.revision for e in _history(listing, "new.md", limit=0)] == ["e"]
 
     def test_a_directory_is_listed_with_vault_relative_paths(
         self, listing: _ListingEngine
     ) -> None:
         entries = _history(listing, "sub", is_dir=True)
-        assert [(e.sha, e.paths_changed) for e in entries] == [
+        assert [(e.revision, e.paths_changed) for e in entries] == [
             ("e", ["new.md", "outside.md"]),
             ("a", ["old.md"]),
         ]
@@ -316,7 +314,7 @@ class TestListingPolicyOverAnotherEngine:
         self, listing: _ListingEngine, operation: str
     ) -> None:
         listing.failing[operation] = EngineError("engine down")
-        assert [e.sha for e in _history(listing, "new.md")] == ["e"]
+        assert [e.revision for e in _history(listing, "new.md")] == ["e"]
 
     @pytest.mark.parametrize("operation", ["following", "touching", "describe"])
     def test_undecodable_output_is_a_fault(

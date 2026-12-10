@@ -68,6 +68,20 @@ The `git_write_strategy()` helper has been removed. Its `push_delay_s` defaulted
 strategy = GitWriteStrategy(GitWriteSettings(token=token, push_delay_s=0))
 ```
 
+### History and comparison names
+
+History is named in revisions, the word the `read` tool's `revision` argument, `reader.read_revision()` and the `previous_revision` of a write result already use. The rename covers the `get_history` and `get_diff` tools, `ReaderFacet`, `GitWriteStrategy` and the `HistorySource` protocol of a custom store:
+
+| 8.x | Now |
+|---|---|
+| `HistoryEntry.sha`, `CommitDiff.sha` | `revision` |
+| `HistoryEntry.short_sha`, `CommitDiff.short_sha` | removed |
+| `get_diff(since_sha=...)` | `get_diff(since_revision=...)` |
+| `get_diff(per_commit=...)`, `get_file_diff(per_commit=...)` | `per_revision` |
+| tool result key `commits` | `revisions` |
+
+The abbreviated identifier has no replacement. A revision is opaque: pass it on as you received it, and shorten it yourself only for display. The old names are not accepted as aliases, so a library call that still passes one raises `TypeError`, and a tool call that does is refused as an unknown argument.
+
 ## Migrating from 4.x
 
 `GitWriteStrategy` no longer accepts `commit_name_claim` or `commit_email_claim`. Remove these constructor arguments.

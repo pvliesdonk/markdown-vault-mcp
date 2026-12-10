@@ -562,7 +562,7 @@ def _with_earlier_names(
     the caller the commits it already had.
     """
     segments = _name_segments(engine, query.cur_rel)
-    known = {entry.sha for entry in entries}
+    known = {entry.revision for entry in entries}
     extra = set(_segment_shas(engine, segments, query.bounds)) - known
     if not extra:
         return entries
@@ -627,8 +627,7 @@ def _history_entry(
     if collect_paths:
         paths_changed = _vault_relative_paths(info.paths, vault_prefix)
     return HistoryEntry(
-        sha=info.revision,
-        short_sha=info.short_revision,
+        revision=info.revision,
         timestamp=info.date,
         author=info.author,
         message=info.subject,
@@ -780,7 +779,7 @@ def get_file_diff(
     git_root: Path | None,
     path: Path,
     ref: str | None,
-    per_commit: bool,
+    per_revision: bool,
     since_timestamp: str | None = None,
     limit: int | None = None,
     *,
@@ -804,14 +803,14 @@ def get_file_diff(
         path: Absolute path of the file to diff.
         ref: The git ref (SHA or expression) to diff from.  Mutually
             exclusive with *since_timestamp*.
-        per_commit: When ``False``, return a single unified diff string.
+        per_revision: When ``False``, return a single unified diff string.
             When ``True``, return one :class:`CommitDiff` per intervening
             commit.
         since_timestamp: ISO 8601 datetime string resolved to a commit SHA.
             Mutually exclusive with *ref*.
-        limit: When *per_commit* is ``True``, cap the number of commits
+        limit: When *per_revision* is ``True``, cap the number of commits
             walked to the *limit* most recent ones (clamped to
-            ``[1, 100]``).  Ignored when *per_commit* is ``False``.
+            ``[1, 100]``).  Ignored when *per_revision* is ``False``.
             ``None`` means unbounded (still capped by the underlying
             ``ref..HEAD`` range).
         token: Personal access token for authenticated git operations, or
@@ -825,8 +824,8 @@ def get_file_diff(
         engines: What builds the engine the comparison is read through.
 
     Returns:
-        A unified diff string when *per_commit* is ``False``, or a list of
-        :class:`CommitDiff` when *per_commit* is ``True``.
+        A unified diff string when *per_revision* is ``False``, or a list of
+        :class:`CommitDiff` when *per_revision* is ``True``.
 
     Raises:
         InvalidRequestError: If *ref* names no commit in this repository.
@@ -836,13 +835,13 @@ def get_file_diff(
     try:
         engine = engines.engine(git_root, env)
         if not engine.keeps_history():
-            return [] if per_commit else ""
+            return [] if per_revision else ""
         if since_timestamp is not None:
             if not engine.has_history():
-                return [] if per_commit else ""
+                return [] if per_revision else ""
             ref = engine.revision_before(since_timestamp)
             if ref is None:
-                return [] if per_commit else ""
+                return [] if per_revision else ""
 
         if ref is None:
             raise ValueError("Either 'ref' or 'since_timestamp' must be provided")
@@ -851,9 +850,9 @@ def get_file_diff(
             # is checked once here, so every later git failure is a fault.
             ref = _require_commit(engine, ref)
 
-        if not per_commit:
+        if not per_revision:
             return _range_diff(engine, path, ref, summarize_binary=summarize_binary)
-        return _per_commit_diffs(
+        return _per_revision_diffs(
             engine, path, ref, limit, summarize_binary=summarize_binary
         )
     finally:
@@ -929,14 +928,14 @@ def _root_commit_diff(
 
 
 def _row(info: RevisionInfo, fallback: str) -> tuple[str, ...]:
-    """Return ``(sha, short_sha, timestamp, message, commit_path)`` for *info*.
+    """Return ``(revision, timestamp, message, commit_path)`` for *info*.
 
     *commit_path* is the path the file had at that commit (the old name for
     pre-rename commits), falling back to *fallback* when the engine named
     none.
     """
     commit_path = info.paths[0] if info.paths else fallback
-    return info.revision, info.short_revision, info.date, info.subject, commit_path
+    return info.revision, info.date, info.subject, commit_path
 
 
 def _canonical_order(engine: ReadingPort, shas: set[str]) -> list[str]:
@@ -995,12 +994,12 @@ def _rows_with_earlier_names(
     return ordered[: bounds.limit] if bounds.limit is not None else ordered
 
 
-def _per_commit_rows(
+def _per_revision_rows(
     engine: ReadingPort, path: Path, ref: str, limit: int | None
 ) -> list[tuple[str, ...]]:
     """Enumerate the note's commits after *ref*, newest first.
 
-    Each row is ``(sha, short_sha, timestamp, message, commit_path)``, where
+    Each row is ``(revision, timestamp, message, commit_path)``, where
     *commit_path* is the name the note had at that commit — critical for
     correct diffs across renames (a commit that predates the rename shows
     nothing under the new name; the old name must be passed instead).
@@ -1041,7 +1040,7 @@ def _per_commit_rows(
     return _rows_with_earlier_names(engine, rows, cur_rel, bounds)
 
 
-def _per_commit_diffs(
+def _per_revision_diffs(
     engine: ReadingPort,
     path: Path,
     ref: str,
@@ -1052,13 +1051,13 @@ def _per_commit_diffs(
     """Return one :class:`CommitDiff` per commit in ``ref..HEAD``.
 
     The commits and the name the note had at each come from
-    :func:`_per_commit_rows`; this builds the diff for every one of them.
+    :func:`_per_revision_rows`; this builds the diff for every one of them.
 
     Raises :exc:`ValueError` when *ref* is not found or a per-commit diff
     fails for a commit that does have a parent.
     """
     diffs: list[CommitDiff] = []
-    for sha, short_sha, timestamp, message, commit_path in _per_commit_rows(
+    for sha, timestamp, message, commit_path in _per_revision_rows(
         engine, path, ref, limit
     ):
         # Build a rename-aware diff target for THIS commit vs its parent,
@@ -1097,8 +1096,7 @@ def _per_commit_diffs(
             )
         diffs.append(
             CommitDiff(
-                sha=sha,
-                short_sha=short_sha,
+                revision=sha,
                 timestamp=timestamp,
                 message=message,
                 diff=_truncate_diff(commit_diff),

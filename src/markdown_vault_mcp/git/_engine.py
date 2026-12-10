@@ -313,7 +313,6 @@ class RevisionInfo(NamedTuple):
 
     Attributes:
         revision: The revision's full identifier.
-        short_revision: The engine's abbreviation of that identifier.
         date: When the revision was authored, as an ISO 8601 timestamp.
         author: Who authored it, as ``Name <address>``; empty where the
             operation reports none.
@@ -323,7 +322,6 @@ class RevisionInfo(NamedTuple):
     """
 
     revision: str
-    short_revision: str
     date: str
     author: str
     subject: str

@@ -94,7 +94,7 @@ class HistorySource(Protocol):
         repo_path: Path,
         path: Path,
         ref: str | None,
-        per_commit: bool,
+        per_revision: bool,
         since_timestamp: str | None = None,
         limit: int | None = None,
         *,
@@ -107,7 +107,7 @@ class HistorySource(Protocol):
             path: The file to diff.
             ref: The revision to diff against, or ``None`` when
                 *since_timestamp* is supplied instead.
-            per_commit: Whether to return one diff per commit rather than a
+            per_revision: Whether to return one diff per revision rather than a
                 single aggregate diff.
             since_timestamp: Lower bound on commit time, used in place of
                 *ref*.
@@ -116,7 +116,7 @@ class HistorySource(Protocol):
                 line.
 
         Returns:
-            A unified diff when *per_commit* is false, else one entry per
+            A unified diff when *per_revision* is false, else one entry per
             commit.
         """
         ...

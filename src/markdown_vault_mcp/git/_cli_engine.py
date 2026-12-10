@@ -98,14 +98,12 @@ _RENAME_LIMIT = "diff.renameLimit=2000"
 # found without a marker of some kind.
 _HISTORY_SENTINEL = "\x1e"
 
-# What a listing asks git to print for each commit: the five header fields of
+# What a listing asks git to print for each commit: the four header fields of
 # a :class:`RevisionInfo`, NUL-separated behind the block marker.
-_REVISION_INFO_FORMAT = (
-    f"--format={_HISTORY_SENTINEL}%H%x00%h%x00%aI%x00%aN <%aE>%x00%s"
-)
+_REVISION_INFO_FORMAT = f"--format={_HISTORY_SENTINEL}%H%x00%aI%x00%aN <%aE>%x00%s"
 
 # The same listing without the author, for the walks a comparison is built on.
-_OUTLINE_FORMAT = f"--format={_HISTORY_SENTINEL}%H%x00%h%x00%aI%x00%s"
+_OUTLINE_FORMAT = f"--format={_HISTORY_SENTINEL}%H%x00%aI%x00%s"
 
 # Git's well-known empty-tree SHA: a real object in every repository.
 # Used to diff a parent-less (root/orphan) commit against "nothing".
@@ -348,12 +346,12 @@ def _revision_info(block: str) -> RevisionInfo | None:
         are the block's non-empty path tokens, otherwise byte-for-byte: in a
         ``-z`` stream leading and trailing whitespace is part of a filename.
     """
-    split = _split_z_block(block, 5)
+    split = _split_z_block(block, 4)
     if split is None:
         return None
-    (sha, short_sha, date, author, subject), path_tokens = split
+    (sha, date, author, subject), path_tokens = split
     paths = tuple(token for token in path_tokens if token)
-    return RevisionInfo(sha, short_sha, date, author, subject, paths)
+    return RevisionInfo(sha, date, author, subject, paths)
 
 
 def _outline(block: str) -> RevisionInfo | None:
@@ -365,12 +363,12 @@ def _outline(block: str) -> RevisionInfo | None:
         recorded rather than its quoted rendering of them, so one can be
         handed straight back as a pathspec (see :func:`_split_z_block`, #1290).
     """
-    split = _split_z_block(block, 4)
+    split = _split_z_block(block, 3)
     if split is None:
         return None
-    (sha, short_sha, date, subject), path_tokens = split
+    (sha, date, subject), path_tokens = split
     paths = tuple(token for token in path_tokens if token)
-    return RevisionInfo(sha, short_sha, date, "", subject, paths)
+    return RevisionInfo(sha, date, "", subject, paths)
 
 
 def _outlines(raw: str) -> list[RevisionInfo]:

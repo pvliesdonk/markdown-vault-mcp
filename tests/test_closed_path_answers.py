@@ -114,13 +114,15 @@ def _routes(v: Vault) -> dict[str, Callable[[str], Any]]:
         "get_similar": v.reader.get_similar,
         "inspect_citations": v.reader.inspect_citations,
         "get_history": v.reader.get_history,
-        "get_diff": lambda p: v.reader.get_diff(p, since_sha=sha),
+        "get_diff": lambda p: v.reader.get_diff(p, since_revision=sha),
         "get_diff per commit": lambda p: v.reader.get_diff(
-            p, since_sha=sha, per_commit=True
+            p, since_revision=sha, per_revision=True
         ),
-        "get_diff unknown sha": lambda p: v.reader.get_diff(p, since_sha=_NO_COMMIT),
+        "get_diff unknown sha": lambda p: v.reader.get_diff(
+            p, since_revision=_NO_COMMIT
+        ),
         "get_diff unknown sha per commit": lambda p: v.reader.get_diff(
-            p, since_sha=_NO_COMMIT, per_commit=True
+            p, since_revision=_NO_COMMIT, per_revision=True
         ),
         "okf_navigation": v.reader.okf_navigation,
         "list_served_content": lambda p: v.reader.list_served_content(folder=p),
@@ -322,7 +324,7 @@ async def _tool_answer(client: Client, tool: str, args: dict[str, Any]) -> str:
         ("get_history", {}),
         ("get_backlinks", {}),
         ("read", {"revision": _NO_COMMIT}),
-        ("get_diff", {"since_sha": _NO_COMMIT}),
+        ("get_diff", {"since_revision": _NO_COMMIT}),
     ],
 )
 @pytest.mark.parametrize(
@@ -452,7 +454,7 @@ def test_a_closed_centre_is_not_looked_up(
     "route",
     [
         lambda v, p: v.reader.read_revision(p, _NO_COMMIT),
-        lambda v, p: v.reader.get_diff(p, since_sha=_NO_COMMIT),
+        lambda v, p: v.reader.get_diff(p, since_revision=_NO_COMMIT),
     ],
     ids=["read revision", "get_diff"],
 )
@@ -493,7 +495,7 @@ def test_a_store_without_unrecorded_answers_is_not_asked(tmp_path: Path) -> None
     assert isinstance(store, RevisionReader)
     assert not isinstance(store, UnrecordedPathAnswers)
     manager = GitQueryManager(store, tmp_path)
-    assert manager.diff_of_missing(".obsidian/w.md", since_sha=_NO_COMMIT) == ""
+    assert manager.diff_of_missing(".obsidian/w.md", since_revision=_NO_COMMIT) == ""
     answer = manager.missing_at_revision(".obsidian/w.md", _NO_COMMIT)
     assert str(answer).startswith("Document not found: '.obsidian/w.md'")
 

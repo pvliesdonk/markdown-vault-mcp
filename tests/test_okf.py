@@ -1776,12 +1776,11 @@ class TestBuildIndexMarkdown:
 
 
 class TestBuildLogMarkdown:
-    def _entry(self, ts, short, msg):
+    def _entry(self, ts, revision, msg):
         from markdown_vault_mcp.types import HistoryEntry
 
         return HistoryEntry(
-            sha=short * 5,
-            short_sha=short,
+            revision=revision * 5,
             timestamp=ts,
             author="Tester <t@example.com>",
             message=msg,
@@ -1801,8 +1800,8 @@ class TestBuildLogMarkdown:
         assert dates == 2
         assert body == (
             "# Log\n\n"
-            "## 2026-08-07\n\n- **second** (aaaaaaa)\n- **first** (bbbbbbb)\n\n"
-            "## 2026-08-06\n\n- **older** (ccccccc)\n"
+            "## 2026-08-07\n\n- **second**\n- **first**\n\n"
+            "## 2026-08-06\n\n- **older**\n"
         )
 
     def test_empty_history(self) -> None:
@@ -1811,6 +1810,36 @@ class TestBuildLogMarkdown:
         body, commits, dates = build_log_markdown([])
         assert body == "# Log\n"
         assert commits == 0 and dates == 0
+
+
+class TestLogSeededBeforeRevisionsWereDropped:
+    """#2502: a log seeded earlier names an abbreviated id on every line.
+
+    OKF 0.3 §9: "Log entries are prose." Nothing reads the id back, so such a
+    log stays as it was written.
+    """
+
+    OLD = (
+        "# Log\n\n"
+        "## 2026-08-07\n\n- **second** (aaaaaaa)\n- **first** (bbbbbbb)\n\n"
+        "## 2026-08-06\n\n- **older** (ccccccc)\n"
+    )
+
+    def test_it_still_conforms(self, tmp_path: Path) -> None:
+        from markdown_vault_mcp.okf import audit_bundle
+
+        (tmp_path / "log.md").write_text(self.OLD, encoding="utf-8")
+        report = audit_bundle(tmp_path)
+        assert report.log_heading_shape.count == 0
+        assert report.log_frontmatter.count == 0
+
+    def test_a_later_entry_leaves_its_lines_as_written(self) -> None:
+        from markdown_vault_mcp.okf import append_okf_log_entry
+
+        out = append_okf_log_entry(self.OLD, date="2026-08-09", summary="new")
+        assert out == self.OLD.replace(
+            "# Log\n\n", "# Log\n\n## 2026-08-09\n\n- new\n\n", 1
+        )
 
 
 class TestAppendOkfLogEntry:

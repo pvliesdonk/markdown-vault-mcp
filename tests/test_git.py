@@ -2421,8 +2421,7 @@ class TestGetFileHistory:
         assert len(entries) == 2
         assert entries[0].message == "edit: note.md"
         assert entries[1].message == "write: note.md"
-        assert len(entries[0].sha) == 40
-        assert len(entries[0].short_sha) == 7
+        assert len(entries[0].revision) == 40
 
     def test_file_history(self, tmp_path: Path) -> None:
         """get_file_history with path filters to commits touching that file."""
@@ -2517,8 +2516,10 @@ class TestGetFileHistory:
         strategy = GitWriteStrategy()
         entries = strategy.get_file_history(repo, path=None, since=None, limit=1)
         entry = entries[0]
-        assert entry.sha
-        assert entry.short_sha
+        assert entry.revision
+        # The abbreviated form is gone from the library (#2502).
+        assert not hasattr(entry, "short_sha")
+        assert not hasattr(entry, "short_revision")
         assert entry.timestamp  # ISO 8601
         assert "Test" in entry.author
         assert entry.message
@@ -2635,7 +2636,7 @@ class TestGetFileDiff:
             repo,
             repo / "assets" / "x.png",
             ref=first_sha,
-            per_commit=False,
+            per_revision=False,
             summarize_binary=True,
         )
         assert isinstance(out, str)
@@ -2655,7 +2656,7 @@ class TestGetFileDiff:
             repo,
             repo / "assets" / "diagram.svg",
             ref=first_sha,
-            per_commit=False,
+            per_revision=False,
             summarize_binary=True,
         )
         assert isinstance(out, str)
@@ -2671,21 +2672,21 @@ class TestGetFileDiff:
             repo,
             repo / "note.md",
             ref=first_sha,
-            per_commit=False,
+            per_revision=False,
             summarize_binary=False,
         )
         assert isinstance(out, str)
         assert "@@" in out
 
     def test_get_file_diff_binary_per_commit_stat_lines(self, tmp_path: Path) -> None:
-        """per_commit=True + binary returns CommitDiffs whose diff is a --stat."""
+        """per_revision=True + binary returns CommitDiffs whose diff is a --stat."""
         repo, first_sha = self._make_repo_with_attachments(tmp_path)
         strategy = GitWriteStrategy()
         out = strategy.get_file_diff(
             repo,
             repo / "assets" / "x.png",
             ref=first_sha,
-            per_commit=True,
+            per_revision=True,
             summarize_binary=True,
         )
         assert isinstance(out, list) and out
@@ -2697,14 +2698,14 @@ class TestGetFileDiff:
     def test_get_file_diff_text_attachment_per_commit_returns_full_diff(
         self, tmp_path: Path
     ) -> None:
-        """Text attachments with per_commit=True return real patches, not --stat."""
+        """Text attachments with per_revision=True return real patches, not --stat."""
         repo, first_sha = self._make_repo_with_attachments(tmp_path)
         strategy = GitWriteStrategy()
         out = strategy.get_file_diff(
             repo,
             repo / "assets" / "diagram.svg",
             ref=first_sha,
-            per_commit=True,
+            per_revision=True,
             summarize_binary=True,
         )
         assert isinstance(out, list)
@@ -2727,29 +2728,29 @@ class TestGetFileDiff:
             repo,
             repo / "assets" / "x.png",
             ref=head_sha,
-            per_commit=False,
+            per_revision=False,
             summarize_binary=True,
         )
         assert out == ""
 
     def test_single_diff(self, tmp_path: Path) -> None:
-        """get_file_diff with per_commit=False returns a unified diff string."""
+        """get_file_diff with per_revision=False returns a unified diff string."""
         repo, first_sha = self._make_repo_with_commits(tmp_path)
         strategy = GitWriteStrategy()
         diff = strategy.get_file_diff(
-            repo, repo / "note.md", first_sha, per_commit=False
+            repo, repo / "note.md", first_sha, per_revision=False
         )
         assert isinstance(diff, str)
         assert "Note v1" in diff or "Note v2" in diff
 
     def test_per_commit_diff(self, tmp_path: Path) -> None:
-        """get_file_diff with per_commit=True returns a list of CommitDiff."""
+        """get_file_diff with per_revision=True returns a list of CommitDiff."""
         from markdown_vault_mcp.types import CommitDiff
 
         repo, first_sha = self._make_repo_with_commits(tmp_path)
         strategy = GitWriteStrategy()
         diffs = strategy.get_file_diff(
-            repo, repo / "note.md", first_sha, per_commit=True
+            repo, repo / "note.md", first_sha, per_revision=True
         )
         assert isinstance(diffs, list)
         assert len(diffs) == 1
@@ -2776,7 +2777,7 @@ class TestGetFileDiff:
         self._grow_note_past_truncation(repo)
         strategy = GitWriteStrategy()
         diff = strategy.get_file_diff(
-            repo, repo / "note.md", first_sha, per_commit=False
+            repo, repo / "note.md", first_sha, per_revision=False
         )
         assert isinstance(diff, str)
         assert "[diff truncated:" in diff
@@ -2790,7 +2791,7 @@ class TestGetFileDiff:
         self._grow_note_past_truncation(repo)
         strategy = GitWriteStrategy()
         diffs = strategy.get_file_diff(
-            repo, repo / "note.md", first_sha, per_commit=True
+            repo, repo / "note.md", first_sha, per_revision=True
         )
         assert isinstance(diffs, list)
         oversized = [d for d in diffs if "[diff truncated:" in d.diff]
@@ -2804,8 +2805,8 @@ class TestGetFileDiff:
 
         assert _outline("") is None
         assert _outline("   \n  ") is None
-        # Header with fewer than 4 NUL-separated fields is malformed.
-        assert _outline("sha\x00short\x00ts") is None
+        # Header with fewer than 3 NUL-separated fields is malformed.
+        assert _outline("sha\x00ts") is None
 
     def test_no_git_root_returns_empty(self, tmp_path: Path) -> None:
         """get_file_diff returns empty when not in a git repo."""
@@ -2813,20 +2814,20 @@ class TestGetFileDiff:
         non_repo.mkdir()
         strategy = GitWriteStrategy()
         result = strategy.get_file_diff(
-            non_repo, non_repo / "note.md", "abcd1234", per_commit=False
+            non_repo, non_repo / "note.md", "abcd1234", per_revision=False
         )
         assert result == ""
 
-    @pytest.mark.parametrize("per_commit", [False, True])
+    @pytest.mark.parametrize("per_revision", [False, True])
     def test_unknown_ref_is_an_invalid_request(
-        self, tmp_path: Path, per_commit: bool
+        self, tmp_path: Path, per_revision: bool
     ) -> None:
         """A SHA that names no commit is the caller's to fix (#1608)."""
         repo, _ = self._make_repo_with_commits(tmp_path)
         strategy = GitWriteStrategy()
         with pytest.raises(InvalidRequestError, match="deadbeef"):
             strategy.get_file_diff(
-                repo, repo / "note.md", "deadbeef", per_commit=per_commit
+                repo, repo / "note.md", "deadbeef", per_revision=per_revision
             )
 
     def test_ref_naming_a_tree_is_an_invalid_request(self, tmp_path: Path) -> None:
@@ -2839,7 +2840,7 @@ class TestGetFileDiff:
         ).stdout.strip()
         with pytest.raises(InvalidRequestError):
             GitWriteStrategy().get_file_diff(
-                repo, repo / "note.md", tree, per_commit=False
+                repo, repo / "note.md", tree, per_revision=False
             )
 
     def test_prefix_a_commit_shares_with_a_blob_resolves(
@@ -2880,13 +2881,13 @@ class TestGetFileDiff:
             check=True,
         )
         diff = GitWriteStrategy().get_file_diff(
-            repo, repo / "moved.md", prefix, per_commit=False
+            repo, repo / "moved.md", prefix, per_revision=False
         )
         # The rename is paired, not reported as a new file.
         assert isinstance(diff, str)
         assert "a/note.md b/moved.md" in diff
         assert GitWriteStrategy().get_file_diff(
-            repo, repo / "moved.md", prefix, per_commit=True
+            repo, repo / "moved.md", prefix, per_revision=True
         )
 
     def test_git_failure_after_a_valid_ref_is_a_fault(
@@ -2910,7 +2911,7 @@ class TestGetFileDiff:
         monkeypatch.setattr(subprocess, "run", failing_diff)
         with pytest.raises(ValueError, match="boom") as exc:
             GitWriteStrategy().get_file_diff(
-                repo, repo / "note.md", head, per_commit=False
+                repo, repo / "note.md", head, per_revision=False
             )
         assert not isinstance(exc.value, InvalidRequestError)
 
@@ -2930,7 +2931,7 @@ class TestGetFileDiff:
             repo,
             repo / "note.md",
             ref=None,
-            per_commit=False,
+            per_revision=False,
             since_timestamp=ts,
         )
         assert isinstance(diff, str)
@@ -2943,13 +2944,13 @@ class TestGetFileDiff:
             repo,
             repo / "note.md",
             ref=None,
-            per_commit=False,
+            per_revision=False,
             since_timestamp="1970-01-01T00:00:00+00:00",
         )
         assert result == ""
 
     def test_since_timestamp_per_commit(self, tmp_path: Path) -> None:
-        """since_timestamp with per_commit=True returns CommitDiff list."""
+        """since_timestamp with per_revision=True returns CommitDiff list."""
         from markdown_vault_mcp.types import CommitDiff
 
         repo, _ = self._make_repo_with_commits(tmp_path)
@@ -2959,18 +2960,18 @@ class TestGetFileDiff:
             repo,
             repo / "note.md",
             ref=None,
-            per_commit=True,
+            per_revision=True,
             since_timestamp="2099-01-01T00:00:00+00:00",
         )
         assert isinstance(diffs, list)
         assert all(isinstance(d, CommitDiff) for d in diffs)
 
     def test_per_commit_diff_no_leading_blank(self, tmp_path: Path) -> None:
-        """per_commit diff entries must not start with a blank line."""
+        """per_revision diff entries must not start with a blank line."""
         repo, first_sha = self._make_repo_with_commits(tmp_path)
         strategy = GitWriteStrategy()
         diffs = strategy.get_file_diff(
-            repo, repo / "note.md", first_sha, per_commit=True
+            repo, repo / "note.md", first_sha, per_revision=True
         )
         assert isinstance(diffs, list)
         assert len(diffs) >= 1
@@ -3036,7 +3037,7 @@ class TestGetFileDiff:
 
         strategy = GitWriteStrategy()
         diffs = strategy.get_file_diff(
-            repo, repo / "renamed.md", first_sha, per_commit=True
+            repo, repo / "renamed.md", first_sha, per_revision=True
         )
         assert isinstance(diffs, list)
         assert len(diffs) == 1
@@ -3096,7 +3097,7 @@ class TestGetFileDiff:
 
         strategy = GitWriteStrategy()
         diff = strategy.get_file_diff(
-            repo, repo / "renamed.md", first_sha, per_commit=False
+            repo, repo / "renamed.md", first_sha, per_revision=False
         )
         assert isinstance(diff, str)
         # True content delta: the "Original line" must appear as a removal,
@@ -3184,7 +3185,7 @@ class TestGetFileDiff:
             repo,
             repo / "assets" / "y.png",
             ref=first_sha,
-            per_commit=False,
+            per_revision=False,
             summarize_binary=True,
         )
         assert isinstance(out, str)
@@ -3254,7 +3255,7 @@ class TestGetFileDiff:
             repo,
             repo / "assets" / "y.png",
             ref=first,
-            per_commit=True,
+            per_revision=True,
             summarize_binary=True,
         )
         assert isinstance(out, list) and out
@@ -3312,7 +3313,7 @@ class TestGetFileDiff:
             repo,
             repo / "assets" / "f.dat",
             ref=first,
-            per_commit=True,
+            per_revision=True,
             summarize_binary=True,
         )
         assert isinstance(out, list)
@@ -3368,7 +3369,7 @@ class TestGetFileDiff:
             repo,
             repo / "assets" / "z.png",
             ref=first,
-            per_commit=True,
+            per_revision=True,
             summarize_binary=True,
         )
         assert isinstance(out, list) and out
@@ -3402,7 +3403,9 @@ class TestGetFileDiff:
         try:
             out = strategy.get_file_diff(git_repo, git_repo / "note.md", base, True)
             assert isinstance(out, list)
-            assert any(entry.sha == root and "+hello" in entry.diff for entry in out)
+            assert any(
+                entry.revision == root and "+hello" in entry.diff for entry in out
+            )
         finally:
             strategy.close()
 
@@ -3492,7 +3495,7 @@ class TestGetFileDiff:
                 repo,
                 repo / "note.md",
                 ref=first,
-                per_commit=True,
+                per_revision=True,
                 summarize_binary=False,
             )
 
@@ -3566,7 +3569,7 @@ class TestGetFileDiff:
                 repo,
                 repo / "note.md",
                 ref=first,
-                per_commit=True,
+                per_revision=True,
                 summarize_binary=False,
             )
 
@@ -3581,7 +3584,7 @@ class TestGetFileDiff:
                 repo,
                 repo / "assets" / "x.png",
                 ref="deadbeef",
-                per_commit=False,
+                per_revision=False,
                 summarize_binary=True,
             )
 
@@ -3717,7 +3720,7 @@ class TestGetFileDiff:
             repo,
             repo / "assets" / "b.txt",
             ref=first,
-            per_commit=True,
+            per_revision=True,
             summarize_binary=True,
         )
         assert isinstance(out, list) and out
@@ -3736,7 +3739,7 @@ class TestGetFileDiff:
                 git_repo, git_repo / "z.bin", base, True, summarize_binary=True
             )
             assert isinstance(out, list)
-            root_diff = next(entry.diff for entry in out if entry.sha == root)
+            root_diff = next(entry.diff for entry in out if entry.revision == root)
             assert "Bin 0 -> 8 bytes" in root_diff
             assert "Binary files" not in root_diff
         finally:
@@ -3845,7 +3848,7 @@ class TestGetFileDiff:
             repo,
             repo / "assets" / "copy.png",
             ref=first,
-            per_commit=True,
+            per_revision=True,
             summarize_binary=True,
         )
         assert isinstance(out, list) and out
@@ -4024,7 +4027,7 @@ class TestVaultGitHistoryMethods:
     ) -> None:
         """get_diff returns '' for a vault built without a store."""
         col = self._make_vault_no_git(tmp_path)
-        result = col.reader.get_diff("note.md", since_sha="abcd1234")
+        result = col.reader.get_diff("note.md", since_revision="abcd1234")
         assert result == ""
 
     def test_get_diff_no_git_strategy_per_commit_returns_empty_list(
@@ -4032,7 +4035,9 @@ class TestVaultGitHistoryMethods:
     ) -> None:
         """get_diff returns [] per commit for a vault built without a store."""
         col = self._make_vault_no_git(tmp_path)
-        result = col.reader.get_diff("note.md", since_sha="abcd1234", per_commit=True)
+        result = col.reader.get_diff(
+            "note.md", since_revision="abcd1234", per_revision=True
+        )
         assert result == []
 
     def test_get_history_with_since_filter(self, tmp_path: Path) -> None:
@@ -4043,12 +4048,12 @@ class TestVaultGitHistoryMethods:
         assert isinstance(entries, list)
 
     def test_get_file_diff_no_git_root_per_commit(self, tmp_path: Path) -> None:
-        """get_file_diff returns [] for per_commit=True when no git root."""
+        """get_file_diff returns [] for per_revision=True when no git root."""
         non_repo = tmp_path / "norepo"
         non_repo.mkdir()
         strategy = GitWriteStrategy()
         result = strategy.get_file_diff(
-            non_repo, non_repo / "note.md", ref="abcd", per_commit=True
+            non_repo, non_repo / "note.md", ref="abcd", per_revision=True
         )
         assert result == []
 
@@ -4169,7 +4174,7 @@ class TestVaultGitHistoryMethods:
         assert entries[0].message == "v0"
 
     # ------------------------------------------------------------------
-    # `limit` on get_diff per_commit (issue #339)
+    # `limit` on get_diff per_revision (issue #339)
     # ------------------------------------------------------------------
 
     def _make_vault_with_n_commits(self, tmp_path: Path, n: int):  # type: ignore[no-untyped-def]
@@ -4218,10 +4223,12 @@ class TestVaultGitHistoryMethods:
         return result.stdout.strip().splitlines()[0]
 
     def test_get_diff_per_commit_respects_limit(self, tmp_path: Path) -> None:
-        """get_diff(per_commit=True, limit=N) returns the N newest commits."""
+        """get_diff(per_revision=True, limit=N) returns the N newest commits."""
         col, vault = self._make_vault_with_n_commits(tmp_path, 5)
         oldest = self._oldest_sha(vault)
-        out = col.reader.get_diff("note.md", since_sha=oldest, per_commit=True, limit=2)
+        out = col.reader.get_diff(
+            "note.md", since_revision=oldest, per_revision=True, limit=2
+        )
         assert isinstance(out, list)
         assert len(out) == 2
         # Newest-first: the two most recent commit messages are v4 and v3.
@@ -4231,17 +4238,17 @@ class TestVaultGitHistoryMethods:
         """limit=None (default) walks all intervening commits."""
         col, vault = self._make_vault_with_n_commits(tmp_path, 4)
         oldest = self._oldest_sha(vault)
-        out = col.reader.get_diff("note.md", since_sha=oldest, per_commit=True)
+        out = col.reader.get_diff("note.md", since_revision=oldest, per_revision=True)
         assert isinstance(out, list)
         # oldest..HEAD spans 3 commits (the first is the `oldest` itself, excluded).
         assert len(out) == 3
 
     def test_get_diff_limit_ignored_when_not_per_commit(self, tmp_path: Path) -> None:
-        """`limit` has no effect when per_commit=False (single unified diff)."""
+        """`limit` has no effect when per_revision=False (single unified diff)."""
         col, vault = self._make_vault_with_n_commits(tmp_path, 4)
         oldest = self._oldest_sha(vault)
         result = col.reader.get_diff(
-            "note.md", since_sha=oldest, per_commit=False, limit=1
+            "note.md", since_revision=oldest, per_revision=False, limit=1
         )
         # Still a single unified-diff string.
         assert isinstance(result, str)
@@ -4251,7 +4258,9 @@ class TestVaultGitHistoryMethods:
         """limit <= 0 is clamped to 1."""
         col, vault = self._make_vault_with_n_commits(tmp_path, 3)
         oldest = self._oldest_sha(vault)
-        out = col.reader.get_diff("note.md", since_sha=oldest, per_commit=True, limit=0)
+        out = col.reader.get_diff(
+            "note.md", since_revision=oldest, per_revision=True, limit=0
+        )
         assert isinstance(out, list)
         assert len(out) == 1
 
@@ -4261,7 +4270,7 @@ class TestVaultGitHistoryMethods:
         oldest = self._oldest_sha(vault)
         # Only 2 intervening commits exist; clamp should not expand beyond reality.
         out = col.reader.get_diff(
-            "note.md", since_sha=oldest, per_commit=True, limit=500
+            "note.md", since_revision=oldest, per_revision=True, limit=500
         )
         assert isinstance(out, list)
         assert len(out) == 2
@@ -6228,7 +6237,9 @@ class TestQuotedPathsInLogReaders:
         _commit_all(repo, "rename+edit")
 
         strategy = GitWriteStrategy()
-        diffs = strategy.get_file_diff(repo, repo / "résumé.md", first, per_commit=True)
+        diffs = strategy.get_file_diff(
+            repo, repo / "résumé.md", first, per_revision=True
+        )
 
         assert len(diffs) == 1
         assert "+line two changed" in diffs[0].diff
@@ -6245,7 +6256,7 @@ class TestQuotedPathsInLogReaders:
         _commit_all(repo, "edit: café")
 
         strategy = GitWriteStrategy()
-        diff = strategy.get_file_diff(repo, repo / "café.md", first, per_commit=False)
+        diff = strategy.get_file_diff(repo, repo / "café.md", first, per_revision=False)
 
         assert "a/café.md" in diff
         assert "\\303\\251" not in diff

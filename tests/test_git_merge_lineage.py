@@ -209,7 +209,7 @@ def _edited_on_a_branch_then_merged(repo: Path) -> tuple[str, str, str, str]:
 def _history(repo: Path, name: str) -> list[str]:
     """Return the SHAs ``get_history`` reports for the note at *name*."""
     entries = GitWriteStrategy().get_file_history(repo, repo / name, None, 10)
-    return [e.sha for e in entries]
+    return [e.revision for e in entries]
 
 
 class TestRenameMadeWhileResolvingAMerge:
@@ -237,12 +237,12 @@ class TestRenameMadeWhileResolvingAMerge:
         assert _history(repo, "renamed.md") == [later, merge, side, birth]
 
     def test_per_commit_diff_reaches_the_notes_birth(self, tmp_path: Path) -> None:
-        """``get_diff(per_commit=True)`` crosses the same rename."""
+        """``get_diff(per_revision=True)`` crosses the same rename."""
         repo = tmp_path / "vault"
         birth, side, _trunk, merge = _renamed_while_resolving_a_merge(repo)
         diffs = GitWriteStrategy().get_file_diff(repo, repo / "renamed.md", birth, True)
         assert isinstance(diffs, list)
-        assert [d.sha for d in diffs] == [merge, side]
+        assert [d.revision for d in diffs] == [merge, side]
 
     def test_the_renaming_merge_reads_as_a_rename(self, tmp_path: Path) -> None:
         """The commit that renamed the note is diffed under the name it gave it.
@@ -257,7 +257,7 @@ class TestRenameMadeWhileResolvingAMerge:
         birth, _side, _trunk, merge = _renamed_while_resolving_a_merge(repo)
         diffs = GitWriteStrategy().get_file_diff(repo, repo / "renamed.md", birth, True)
         assert isinstance(diffs, list)
-        renaming = next(d for d in diffs if d.sha == merge)
+        renaming = next(d for d in diffs if d.revision == merge)
         assert "a/old.md b/renamed.md" in renaming.diff
         assert "+side change" in renaming.diff
 
@@ -268,7 +268,7 @@ class TestRenameMadeWhileResolvingAMerge:
         entries = GitWriteStrategy().get_file_history(
             repo, repo / "renamed.md", "2020-01-01T12:00:00+00:00", 10
         )
-        assert [e.sha for e in entries] == [merge, side]
+        assert [e.revision for e in entries] == [merge, side]
 
     def test_the_far_end_of_the_window_is_bounded_too(self, tmp_path: Path) -> None:
         """``--until`` reaches the recovered names as well as the current one."""
@@ -277,7 +277,7 @@ class TestRenameMadeWhileResolvingAMerge:
         entries = GitWriteStrategy().get_file_history(
             repo, repo / "renamed.md", None, 10, "2020-01-03T12:00:00+00:00"
         )
-        assert [e.sha for e in entries] == [side, birth]
+        assert [e.revision for e in entries] == [side, birth]
 
     def test_a_shallow_clone_reports_only_what_it_holds(self, tmp_path: Path) -> None:
         """A truncated history is answered truthfully, not extrapolated.
@@ -328,7 +328,7 @@ class TestANameThatLivedOnlyOnTheBranch:
         birth, rename, _edit, _merge = _renamed_on_a_branch_and_again_in_the_merge(repo)
         diffs = GitWriteStrategy().get_file_diff(repo, repo / "new.md", birth, True)
         assert isinstance(diffs, list)
-        renaming = next(d for d in diffs if d.sha == rename)
+        renaming = next(d for d in diffs if d.revision == rename)
         assert "old.md => middle.md" in renaming.diff
         assert "deleted file" not in renaming.diff
 
@@ -583,4 +583,4 @@ def test_a_merged_revision_dated_before_the_notes_creation_is_listed(
     finally:
         strategy.close()
 
-    assert {seed, theirs, ours} <= {entry.sha for entry in history}
+    assert {seed, theirs, ours} <= {entry.revision for entry in history}

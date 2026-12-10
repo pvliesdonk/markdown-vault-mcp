@@ -15,40 +15,39 @@ kind: reference
 
 **Note History.** Read-only. Idempotent.
 
-List the commits that touched a note, an attachment, a folder or the whole
+List the revisions that changed a note, an attachment, a folder or the whole
 vault, newest first.
 
-A vault without git history returns no commits.
+A vault that keeps no history returns no revisions.
 
 **Parameters**
 
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `path` | `string \| null` | `null` | A note or attachment path, such as `"notes/alpha.md"`, or a folder, such as `"guides"`; omit for the whole vault. Give a note's current name: history from before a rename is included. |
-| `since` | `string \| null` | `null` | Earliest commit date, inclusive: an ISO date or date-time within 1970-2099, such as `"2026-04-01T00:00:00Z"`; `"now"`, `"today"` or `"yesterday"`; or whole numbers of seconds, minutes, hours, days, weeks, months or years followed by `"ago"`, such as `"1 week ago"` or `"2 days 3 hours ago"`. Omit for all history. |
-| `until` | `string \| null` | `null` | Latest commit date, inclusive, in the same forms as since; omit for no upper bound. |
-| `limit` | `integer` | `20` | Maximum commits to return (default 20, at most 100). |
+| `since` | `string \| null` | `null` | Earliest revision date, inclusive: an ISO date or date-time within 1970-2099, such as `"2026-04-01T00:00:00Z"`; `"now"`, `"today"` or `"yesterday"`; or whole numbers of seconds, minutes, hours, days, weeks, months or years followed by `"ago"`, such as `"1 week ago"` or `"2 days 3 hours ago"`. Omit for all history. |
+| `until` | `string \| null` | `null` | Latest revision date, inclusive, in the same forms as since; omit for no upper bound. |
+| `limit` | `integer` | `20` | Maximum revisions to return (default 20, at most 100). |
 
 **Returns**
 
 Envelope dict with the following fields:
 
-- commits (list[dict]): Commit entries, newest-first. Each entry
-  contains:
-    - `sha` (str): Full commit SHA (40 hex digits, or 64 in a
-      SHA-256 repository).
-    - `short_sha` (str): 7-character abbreviated SHA.
-    - timestamp (str): ISO 8601 author timestamp.
-    - author (str): Author name and email, such as `"Name <email>"`.
-    - message (str): First line of the commit message.
-    - `paths_changed` (list[str]): Files touched by the commit.
+- revisions (list[dict]): One entry per revision, newest-first.
+  Each entry contains:
+    - revision (str): The revision's identifier. Pass it as given
+      to `read(revision=...)` or `get_diff(since_revision=...)`.
+    - timestamp (str): ISO 8601 timestamp of the revision.
+    - author (str): Who recorded it, such as `"Name <email>"`.
+    - message (str): First line of the revision's message.
+    - `paths_changed` (list[str]): Files the revision changed.
       Populated for vault-wide queries (path=None) and folder
-      queries (the subtree files the commit touched). Always empty
-      for single-note queries, since the path is already
+      queries (the subtree files the revision changed). Always
+      empty for single-note queries, since the path is already
       determined by the query arguments; callers know which
-      file the commit touched without needing it echoed back.
-- total (int): Count of entries in `commits` (always equals
-  `len(commits)`; does NOT indicate how many commits exist
+      file the revision changed without needing it echoed back.
+- total (int): Count of entries in `revisions` (always equals
+  `len(revisions)`; does NOT indicate how many revisions exist
   beyond the `limit` cap).
 
 **Outcomes and errors**
@@ -60,56 +59,55 @@ Envelope dict with the following fields:
 {"path": "notes/alpha.md", "since": "1 week ago", "limit": 5}
 ```
 
-Pass a returned `sha` to `read` as `revision` to read the note as it stood then.
+Pass a returned `revision` to `read` as `revision` to read the note as it stood then, or to `get_diff` as `since_revision` to see what changed since.
 <!-- DOMAIN-EXAMPLE-get_history-END -->
 
 ## `get_diff`
 
 **Note Diff.** Read-only. Idempotent.
 
-Return how a note or attachment changed from an earlier commit to now, as one
-unified diff or one per commit.
+Return how a note or attachment changed from an earlier revision to now, as
+one unified diff or one per revision.
 
-Pass exactly one of `since_sha` and `since_timestamp`; find commits with
-`get_history`. A vault without git history returns an empty diff.
+Pass exactly one of `since_revision` and `since_timestamp`; find revisions with
+`get_history`. A vault that keeps no history returns an empty diff.
 
 **Parameters**
 
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `path` | `string` | required | A note or attachment path, such as `"notes/alpha.md"`; a binary attachment returns a summary of size and renames instead of a patch. |
-| `since_sha` | `string \| null` | `null` | A commit SHA to diff from, such as from `get_history`; at least 4 hex digits. |
-| `since_timestamp` | `string \| null` | `null` | An ISO date or date-time within 1970-2099, such as `"2026-04-01T00:00:00Z"`; `"now"`, `"today"` or `"yesterday"`; or whole numbers of seconds, minutes, hours, days, weeks, months or years followed by `"ago"`, such as `"1 week ago"`. Diffs from the latest commit at or before that time. |
-| `per_commit` | `boolean` | `false` | True for one diff per commit since the starting point, newest first; default false for a single diff. |
-| `limit` | `integer \| null` | `null` | With `per_commit`, how many of the most recent commits to include, 1 to 100; omit for all. |
+| `since_revision` | `string \| null` | `null` | The revision to diff from: a `revision` value from `get_history`, passed as given. |
+| `since_timestamp` | `string \| null` | `null` | An ISO date or date-time within 1970-2099, such as `"2026-04-01T00:00:00Z"`; `"now"`, `"today"` or `"yesterday"`; or whole numbers of seconds, minutes, hours, days, weeks, months or years followed by `"ago"`, such as `"1 week ago"`. Diffs from the latest revision at or before that time. |
+| `per_revision` | `boolean` | `false` | True for one diff per revision since the starting point, newest first; default false for a single diff. |
+| `limit` | `integer \| null` | `null` | With `per_revision`, how many of the most recent revisions to include, 1 to 100; omit for all. |
 
 **Returns**
 
-Envelope dict whose shape depends on `per_commit`:
+Envelope dict whose shape depends on `per_revision`:
 
-- When `per_commit`=False:
-    - diff (str): Unified diff from the reference to HEAD. Empty
-      string when there are no changes. May include a truncation
-      notice if the diff exceeds 50 KB.
-- When `per_commit`=True:
-    - commits (list[dict]): Per-commit entries, newest-first.
-      Each contains:
-        - `sha` (str): Full commit SHA.
-        - `short_sha` (str): Abbreviated SHA.
-        - timestamp (str): ISO 8601 author timestamp.
-        - message (str): First line of commit message.
-        - diff (str): Unified diff for this commit.
-    - total (int): Count of entries in `commits` (always equals
-      `len(commits)`; does NOT indicate how many commits exist
+- When `per_revision`=False:
+    - diff (str): Unified diff from the starting point to the
+      note as it is now. Empty string when there are no changes.
+      May include a truncation notice if the diff exceeds 50 KB.
+- When `per_revision`=True:
+    - revisions (list[dict]): One entry per revision,
+      newest-first. Each contains:
+        - revision (str): The revision's identifier.
+        - timestamp (str): ISO 8601 timestamp of the revision.
+        - message (str): First line of the revision's message.
+        - diff (str): Unified diff for this revision.
+    - total (int): Count of entries in `revisions` (always equals
+      `len(revisions)`; does NOT indicate how many revisions exist
       beyond the `limit` cap).
 
 **Outcomes and errors**
 
-- ToolError: If the call does not give exactly one reference parameter or names a path with an unsupported extension, and when its SHA or date is invalid or matches no commit.
+- ToolError: If the call does not give exactly one starting point or names a path with an unsupported extension, and when its revision or date is invalid or matches no revision.
 
 <!-- DOMAIN-EXAMPLE-get_diff-START -->
 ```json
-{"path": "notes/alpha.md", "since_sha": "9f2c1ab", "per_commit": true, "limit": 3}
+{"path": "notes/alpha.md", "since_revision": "9f2c1ab04e6d7c1b8a35f0d2e4c6a8b0d1e2f3a4", "per_revision": true, "limit": 3}
 ```
 <!-- DOMAIN-EXAMPLE-get_diff-END -->
 

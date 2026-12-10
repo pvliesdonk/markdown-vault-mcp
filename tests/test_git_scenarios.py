@@ -168,16 +168,16 @@ def _assert_history(
     note, renamed = paths
     history = store.get_file_history(repo, renamed, None, 10)
     assert len(history) == 3
-    assert history[-1].sha == first
+    assert history[-1].revision == first
     combined = store.get_file_diff(repo, renamed, first, False)
-    per_commit = store.get_file_diff(repo, renamed, first, True)
+    per_revision = store.get_file_diff(repo, renamed, first, True)
     assert isinstance(combined, str) and "+updated" in combined
     assert "sibling-only" not in combined and "other-only" not in combined
-    assert isinstance(per_commit, list) and len(per_commit) == 2
-    assert any("+updated" in entry.diff for entry in per_commit)
+    assert isinstance(per_revision, list) and len(per_revision) == 2
+    assert any("+updated" in entry.diff for entry in per_revision)
     assert all(
         "sibling-only" not in entry.diff and "other-only" not in entry.diff
-        for entry in per_commit
+        for entry in per_revision
     )
     revision = store.get_file_at_ref(
         RevisionQuery(repo_path=repo, path=renamed, ref=first, max_bytes=0)
@@ -492,7 +492,7 @@ def test_a_note_does_not_inherit_a_removed_symbolic_link(
     born = _git_head(git_repo)
 
     history = store.get_file_history(git_repo, note, None, 10)
-    assert [entry.sha for entry in history] == [born]
+    assert [entry.revision for entry in history] == [born]
     with pytest.raises(InvalidRequestError, match="created after"):
         store.get_file_at_ref(
             RevisionQuery(repo_path=git_repo, path=note, ref=before, max_bytes=0)

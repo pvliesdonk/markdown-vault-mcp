@@ -31,15 +31,15 @@ def test_history_is_empty(unborn: Path, scope: str) -> None:
     assert entries == []
 
 
-@pytest.mark.parametrize(("per_commit", "empty"), [(False, ""), (True, [])])
+@pytest.mark.parametrize(("per_revision", "empty"), [(False, ""), (True, [])])
 def test_diff_since_a_timestamp_is_empty(
-    unborn: Path, per_commit: bool, empty: object
+    unborn: Path, per_revision: bool, empty: object
 ) -> None:
     diff = GitWriteStrategy().get_file_diff(
         unborn,
         unborn / "note.md",
         None,
-        per_commit=per_commit,
+        per_revision=per_revision,
         since_timestamp="2026-01-01T00:00:00Z",
     )
     assert diff == empty

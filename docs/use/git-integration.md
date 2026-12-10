@@ -139,7 +139,7 @@ Overwrite protection is enabled by default. Each replacement uses the etag
 from a current read of its target; a historical read supplies the old content,
 not an etag for replacing the current file.
 
-A SHA from `get_history` works the same way, which is also how a note
+A `revision` from `get_history` works the same way, which is also how a note
 deleted since is recovered: read it at a revision that still has it. Pass
 the name the note has today; a rename since that revision is followed.
 
