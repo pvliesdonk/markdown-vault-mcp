@@ -1,8 +1,13 @@
-"""A diverged pull that does not conflict, against two real clones (#2741)."""
+"""A diverged pull that does not conflict, against two real clones (#2741).
+
+And the pull that only fast-forwards, where it is refused as a diverged one
+is (#2744).
+"""
 
 from __future__ import annotations
 
 import logging
+import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
@@ -331,3 +336,165 @@ def test_an_unfinished_rebase_is_left_alone(
     assert result.detail is not None and "a rebase is in progress" in result.detail
     assert _git_head(local) == ours[-1]
     assert (local / ".git" / "rebase-merge").is_dir()
+
+
+def _fall_behind(local: Path, other: Path) -> tuple[str, str]:
+    """Record one revision there and none here, so a pull only fast-forwards.
+
+    Returns:
+        The revision this copy is at, and the one the other copy published.
+    """
+    remote = _git_commit(other, "remote.md", "remote\n", "remote")
+    _run_git(other, "push", "-q")
+    # A copy on no branch exchanges with the remote's default line, which a
+    # clone knows and this fixture's hand-made remote does not.
+    _run_git(local, "remote", "set-head", "origin", "main")
+    return _git_head(local), remote
+
+
+def _pull(strategy: GitWriteStrategy, local: Path, entry: str) -> str | None:
+    """Pull through *entry*, assert it was refused, and return the detail."""
+    if entry == "sync_once":
+        assert strategy.sync_once(local) is False
+        return None
+    result = strategy.force_pull()
+    assert (result.applied, result.reason) == (
+        False,
+        PULL_REASON_CONFLICT_RESOLUTION_FAILED,
+    )
+    assert result.from_sha == result.to_sha == _git_head(local)
+    assert result.detail is not None
+    return result.detail
+
+
+@pytest.mark.parametrize("entry", ["force_pull", "sync_once"])
+def test_a_fast_forward_is_refused_on_a_detached_head(
+    local: Path,
+    other: Path,
+    strategy: GitWriteStrategy,
+    caplog: pytest.LogCaptureFixture,
+    entry: str,
+) -> None:
+    """A copy on no line of its own is not moved, even straight forward."""
+    here, remote = _fall_behind(local, other)
+    _run_git(local, "checkout", "-q", "--detach")
+    before = _snapshot(local)
+
+    with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git.strategy"):
+        detail = _pull(strategy, local, entry)
+
+    assert detail is None or "not advanced: HEAD is detached" in detail
+    failures = [r for r in caplog.records if r.msg.startswith("git_integration_failed")]
+    assert len(failures) == 1 and "HEAD is detached" in failures[0].getMessage()
+    # The pull got as far as the other copy's revision, and knew it only
+    # had to move forward.
+    assert _run_git(local, "rev-parse", "origin/main").strip() == remote
+    assert _git_head(local) == here
+    assert _snapshot(local) == before
+    health = strategy.sync_health()
+    assert (
+        health is not None and health.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
+    )
+
+
+@pytest.mark.parametrize("entry", ["force_pull", "sync_once"])
+def test_a_fast_forward_is_refused_inside_a_stopped_rebase(
+    local: Path, other: Path, strategy: GitWriteStrategy, entry: str
+) -> None:
+    """An operator's rebase that stopped on a conflict is left exactly as it was."""
+    _git_commit(local, "note.md", _NOTE.replace("top", "ours"), "ours")
+    _git_commit(other, "note.md", _NOTE.replace("top", "theirs"), "theirs")
+    _run_git(other, "push", "-q")
+    _run_git(local, "fetch", "-q")
+    halted = subprocess.run(
+        ["git", "-C", str(local), "rebase", "origin/main"], capture_output=True
+    )
+    assert halted.returncode != 0 and (local / ".git" / "rebase-merge").is_dir()
+    # The rebase stands on the revision it fetched; one more over there puts
+    # this copy straight behind.
+    here, _remote = _fall_behind(local, other)
+    unmerged = _run_git(local, "ls-files", "-u")
+    assert unmerged
+    before = _snapshot(local)
+
+    detail = _pull(strategy, local, entry)
+
+    assert detail is None or "not advanced: a rebase is in progress" in detail
+    assert (local / ".git" / "rebase-merge").is_dir()
+    assert _git_head(local) == here
+    assert _run_git(local, "ls-files", "-u") == unmerged
+    assert _snapshot(local) == before
+    assert not (local / "remote.md").exists()
+
+
+@pytest.mark.parametrize("entry", ["force_pull", "sync_once"])
+def test_a_fast_forward_is_refused_inside_a_pending_merge(
+    local: Path, other: Path, strategy: GitWriteStrategy, entry: str
+) -> None:
+    """A merge someone started and has not concluded is not moved under them."""
+    _run_git(local, "checkout", "-q", "-b", "side")
+    _git_commit(local, "side.md", "side\n", "side")
+    _run_git(local, "checkout", "-q", "main")
+    _run_git(local, "merge", "-q", "--no-ff", "--no-commit", "side")
+    pending = (local / ".git" / "MERGE_HEAD").read_text()
+    here, _remote = _fall_behind(local, other)
+    staged = _run_git(local, "status", "--porcelain")
+    before = _snapshot(local)
+
+    detail = _pull(strategy, local, entry)
+
+    assert detail is None or "not advanced: a merge is in progress" in detail
+    assert (local / ".git" / "MERGE_HEAD").read_text() == pending
+    assert _git_head(local) == here
+    assert _run_git(local, "status", "--porcelain") == staged
+    assert _snapshot(local) == before
+
+
+@pytest.mark.parametrize("entry", ["force_pull", "sync_once"])
+def test_a_fast_forward_on_a_branch_moves_as_it_did(
+    local: Path, other: Path, strategy: GitWriteStrategy, entry: str
+) -> None:
+    """With nothing unfinished and a branch checked out, the pull advances."""
+    here, remote = _fall_behind(local, other)
+
+    if entry == "sync_once":
+        assert strategy.sync_once(local) is True
+    else:
+        result = strategy.force_pull()
+        assert (result.applied, result.fast_forward, result.reason) == (
+            True,
+            True,
+            None,
+        )
+        assert (result.from_sha, result.to_sha) == (here, remote)
+
+    assert _git_head(local) == remote
+    assert (local / "remote.md").read_text() == "remote\n"
+    assert strategy.sync_health() is None
+
+
+def test_a_detached_head_with_nothing_to_bring_in_is_not_refused(
+    local: Path, strategy: GitWriteStrategy
+) -> None:
+    """Nothing moves on a pull that is up to date, so nothing is refused."""
+    _run_git(local, "remote", "set-head", "origin", "main")
+    _run_git(local, "checkout", "-q", "--detach")
+
+    result = strategy.force_pull()
+
+    assert (result.applied, result.commits_pulled, result.reason) == (True, 0, None)
+    assert strategy.sync_health() is None
+
+
+def test_a_dry_run_on_a_detached_head_predicts_the_fast_forward(
+    local: Path, other: Path, strategy: GitWriteStrategy
+) -> None:
+    """A dry run reads history only, as it does for a divergence."""
+    here, remote = _fall_behind(local, other)
+    _run_git(local, "checkout", "-q", "--detach")
+
+    result = strategy.force_pull(dry_run=True)
+
+    assert (result.applied, result.fast_forward, result.reason) == (False, True, None)
+    assert (result.from_sha, result.to_sha) == (here, remote)
+    assert _git_head(local) == here

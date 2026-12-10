@@ -23,7 +23,7 @@ from markdown_vault_mcp.git._engine import (
     Stored,
 )
 from markdown_vault_mcp.git.health import push_failure_reason
-from markdown_vault_mcp.git.strategy import _LOOP_PULL
+from markdown_vault_mcp.git.strategy import _INTERACTIVE_PULL, _LOOP_PULL, _PullEntry
 from markdown_vault_mcp.git.types import PullResult
 from tests.fixtures.exchange import FakeExchange
 from tests.fixtures.git import _git_clone, _git_commit, _git_head, _run_git
@@ -186,6 +186,49 @@ class TestCliEngine:
         assert _git_head(local) == before
         assert (local / "README.md").read_text() == "unrecorded\n"
 
+    def test_advance_refuses_on_a_detached_head(self, local: Path, other: Path) -> None:
+        engine = GitCliEngine(local)
+        before = _git_head(local)
+        theirs = _publish_from(other, "theirs.md")
+        engine.receive()
+        _run_git(local, "checkout", "-q", "--detach")
+
+        with pytest.raises(EngineRefusal, match="not advanced: HEAD is detached"):
+            engine.advance(theirs)
+        assert _git_head(local) == before
+        assert not (local / "theirs.md").exists()
+
+    @pytest.mark.parametrize(
+        ("marker", "what"),
+        [
+            ("rebase-merge", "a rebase"),
+            ("rebase-apply", "a rebase"),
+            ("MERGE_HEAD", "a merge"),
+        ],
+    )
+    def test_advance_refuses_inside_an_unfinished_operation(
+        self, local: Path, other: Path, marker: str, what: str
+    ) -> None:
+        engine = GitCliEngine(local)
+        before = _git_head(local)
+        theirs = _publish_from(other, "theirs.md")
+        engine.receive()
+        (local / ".git" / marker).mkdir()
+
+        with pytest.raises(EngineRefusal, match=f"not advanced: {what} is in progress"):
+            engine.advance(theirs)
+        assert _git_head(local) == before
+        assert (local / ".git" / marker).is_dir()
+
+    def test_advance_outside_a_repository_fails_with_the_engines_account(
+        self, tmp_path: Path, isolated_git: None
+    ) -> None:
+        del isolated_git
+        with pytest.raises(EngineCommandError) as failure:
+            GitCliEngine(tmp_path).advance("a")
+        assert not isinstance(failure.value, EngineRefusal)
+        assert "not a git repository" in (failure.value.stderr or "")
+
     def test_has_unpublished_sees_a_revision_the_other_copy_lacks(
         self, local: Path
     ) -> None:
@@ -258,6 +301,12 @@ class TestCliEngine:
 
         engine = GitCliEngine(local, env)
         head = _git_head(local)
+        # The look for another process's unfinished operation reads the git
+        # directory in the server's own environment, as it does for a
+        # recording: it is no exchange command.
+        monkeypatch.setattr(
+            _cli_engine, "_recording_base", lambda *_a: (head, local, local)
+        )
         monkeypatch.setattr(subprocess, "run", run)
 
         engine.current_revision()
@@ -747,6 +796,59 @@ class TestPullPolicy:
         )
         assert (result.from_sha, result.to_sha, result.reason) == ("b", "d", None)
         assert engine.calls == ["receive", "advance d"]
+
+    @pytest.mark.parametrize(
+        ("entry", "level"),
+        [(_INTERACTIVE_PULL, logging.WARNING), (_LOOP_PULL, logging.DEBUG)],
+        ids=["caused", "timer"],
+    )
+    def test_behind_where_the_engine_refuses_to_advance_is_final(
+        self,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+        entry: _PullEntry,
+        level: int,
+    ) -> None:
+        engine = FakeExchange(_LINE, here="b", there="d")
+        engine.unfinished_operation = True
+
+        with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git"):
+            result = _strategy(engine)._pull_locked(tmp_path, None, entry=entry)
+
+        assert result == PullResult.head_unchanged_failure(
+            "b", "conflict_resolution_failed", "not advanced: a rebase is in progress"
+        )
+        assert engine.here == "b"
+        # Refused is final for this pull: the two lines are not integrated.
+        assert engine.calls == ["receive", "advance d"]
+        (line,) = [r for r in caplog.records if "git_integration_failed" in r.msg]
+        assert line.levelno == level
+        assert "not advanced: a rebase is in progress" in line.getMessage()
+
+    @pytest.mark.parametrize(("here", "there"), [("c", "c"), ("d", "b")])
+    def test_nothing_to_bring_in_asks_the_engine_to_move_nothing(
+        self, tmp_path: Path, here: str, there: str
+    ) -> None:
+        engine = FakeExchange(_LINE, here=here, there=there)
+        engine.unfinished_operation = True
+
+        result = _strategy(engine)._pull_locked(tmp_path, None)
+
+        assert (result.applied, result.commits_pulled) == (True, 0)
+        assert engine.calls == ["receive"]
+
+    def test_behind_in_a_dry_run_is_not_refused(self, tmp_path: Path) -> None:
+        engine = FakeExchange(_LINE, here="b", there="d")
+        engine.unfinished_operation = True
+
+        result = _strategy(engine)._pull_locked(tmp_path, None, dry_run=True)
+
+        assert (result.applied, result.fast_forward, result.reason) == (
+            False,
+            True,
+            None,
+        )
+        assert engine.calls == ["receive"]
 
     def test_behind_in_a_dry_run_predicts_and_moves_nothing(
         self, tmp_path: Path

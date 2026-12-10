@@ -232,7 +232,7 @@ def resolve_tracking_ref(
 
     Managed-git sync targets ``origin/<current-branch>`` rather than the
     branch's configured upstream (``@{upstream}``).  A managed clone is created
-    and maintained by the server, so it may be a detached or
+    and maintained by the server, so it may be a
     ``git clone --branch`` checkout that never had upstream tracking set; in
     that case ``@{upstream}`` does not resolve and fetch and merge silently
     skip.  Deriving the ref from the current branch name keeps sync working

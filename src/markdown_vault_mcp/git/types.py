@@ -110,6 +110,9 @@ class PullResult:
               conflict was of a kind the pull does not resolve (a rename
               on both sides, a file against a directory), or a served
               file holds unrecorded changes the pull would overwrite.
+              A pull that only had to fast-forward reports it too, for
+              such a file, a detached ``HEAD`` or another process's
+              unfinished rebase or merge (#2744).
               HEAD did not move (``from_sha == to_sha``).
             * ``"diverged"`` — **dry-run only**: local and remote
               histories have both moved on, so the pull being predicted

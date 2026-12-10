@@ -887,8 +887,8 @@ def _recording_base(
     private index concludes a pending merge, and a commit made mid-rebase is
     lost when the rebase is aborted (#2728).  The server's own pull runs no
     rebase and no merge that stops, so recording never meets one of its own.
-    Integrating refuses in the same states: moving the checkout there would
-    move another process's operation with it.
+    Integrating and advancing refuse in the same states: moving the checkout
+    there would move another process's operation with it (#2744).
 
     Args:
         root: Git repository root, as a string for ``git -C``.
@@ -2178,9 +2178,15 @@ class GitCliEngine:
         """Run ``git merge --ff-only <revision>``.
 
         Raises:
+            EngineRefusal: If a rebase or a merge is in progress or ``HEAD``
+                is detached; nothing moves.
             EngineCommandError: If git does not fast-forward, which includes
                 a working tree the merge would overwrite.
         """
+        try:
+            _recording_base(str(self._root), "advanced")
+        except subprocess.CalledProcessError as exc:
+            raise _failed(exc) from exc
         self._checked("merge", "--ff-only", revision)
 
     def receive_content(self) -> str:
