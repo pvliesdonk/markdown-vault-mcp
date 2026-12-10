@@ -1862,6 +1862,12 @@ def test_edge_waits_for_a_green_ci_run_on_main() -> None:
         "github.event.workflow_run.event == 'push'",
     ):
         assert clause in gate, f"the resolve gate lost: {clause}"
+    # A run that cannot publish must not share the queue: in one shared
+    # group it would displace a waiting green publish.
+    group = unstable["concurrency"]["group"]
+    assert "github.event.workflow_run.conclusion == 'success'" in group
+    assert "github.run_id" in group
+    assert unstable["concurrency"]["cancel-in-progress"] is False
 
 
 def test_edge_builds_the_resolved_commit_everywhere() -> None:

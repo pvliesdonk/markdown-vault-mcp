@@ -18,9 +18,10 @@ on:
   # lags main by one CI run and a red main is never published.
   # workflow_run runs the workflow file from the default branch, with
   # github.sha set to the default branch's tip, not the commit CI tested.
-  # The `branches` filter matches the triggering run's branch, which a pull
-  # request from a fork's own `main` also matches; the `resolve` job's
-  # event check keeps those out.
+  # The `branches` filter matches the triggering run's branch name alone,
+  # so the `resolve` job also checks that the run was a push to this
+  # repository: a pull request's run, whatever its branch is called, never
+  # publishes.
   workflow_run:
     workflows: [CI]
     types: [completed]

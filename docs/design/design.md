@@ -9291,7 +9291,7 @@ Three channels, with distinct identities and promises:
 
 | Channel | Identity | Built from | Promise |
 |---|---|---|---|
-| **edge** | none — the commit is the identity | every push to `main` | newest merged code, rolling and disposable; no tag, release, version bump, or manifest change |
+| **edge** | none — the commit is the identity | each `main` commit whose `CI` push run passed | newest merged code that passed CI, rolling and disposable; no tag, release, version bump, or manifest change |
 | **rc** | `vX.Y.Z-rc.N`, target fixed at cut time | a `release/X.Y` branch, or quiescent trunk when the rc continues a reachable series of the target version | a stabilisation step toward exactly that version (a fresh series starts at `X.Y.0-rc.1`) |
 | **stable** | `vX.Y.Z` | quiescent `main` (default) or the promotion of an rc series | promotion of a verified build to every distribution surface |
 
