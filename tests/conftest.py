@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pytest
 from fastmcp import Client, FastMCP
 
-from markdown_vault_mcp.providers import EmbeddingProvider
 from markdown_vault_mcp.server import make_server
 from markdown_vault_mcp.vault import VaultSettings
 from tests.fixtures.cli_discovery import discovery_source, stored_reader_index  # noqa: F401
@@ -24,6 +21,7 @@ from tests.fixtures.cli_graph import graph_source  # noqa: F401
 # F811 redefinition check on the parameter shadowing).
 from tests.fixtures.cli_http import cli_client_profile  # noqa: F401
 from tests.fixtures.cli_paths import path_source  # noqa: F401
+from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.git import (  # noqa: F401
     empty_repo_pair,
     git_repo,
@@ -136,58 +134,6 @@ def _meta_stale(result: Any) -> bool | None:
     """
     meta = getattr(result, "meta", None) or {}
     return meta.get("index_stale")
-
-
-class MockEmbeddingProvider(EmbeddingProvider):
-    """Deterministic provider for testing. Returns hash-based vectors."""
-
-    def __init__(self, dim: int = 32, model: str | None = None) -> None:
-        """Initialise with a fixed vector dimension.
-
-        Args:
-            dim: Embedding dimension. Defaults to 32.
-            model: The model name; ``None`` names it after the dimension.
-        """
-        self._dim = dim
-        self._model = model
-
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        """Return deterministic hash-based vectors for each text.
-
-        Args:
-            texts: List of strings to embed.
-
-        Returns:
-            List of embedding vectors, one per input text.
-        """
-        vectors = []
-        for text in texts:
-            seed = int(hashlib.md5(text.encode()).hexdigest(), 16) % 2**31
-            rng = np.random.RandomState(seed)
-            vec = rng.randn(self._dim).tolist()
-            vectors.append(vec)
-        return vectors
-
-    @property
-    def dimension(self) -> int:
-        """Embedding dimension size.
-
-        Returns:
-            Integer dimension of each embedding vector.
-        """
-        return self._dim
-
-    @property
-    def provider_name(self) -> str:
-        return "mock"
-
-    @property
-    def context_length(self) -> int | None:
-        return None
-
-    @property
-    def model_name(self) -> str:
-        return self._model or f"mock-dim-{self._dim}"
 
 
 _VAULT_FIXTURE_EXCLUDED = {"invalid_utf8.md"}

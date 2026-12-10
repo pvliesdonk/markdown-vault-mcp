@@ -21,7 +21,7 @@ import pytest
 
 from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.vault import Vault
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.vectors import metadata_by_path
 
 if TYPE_CHECKING:
