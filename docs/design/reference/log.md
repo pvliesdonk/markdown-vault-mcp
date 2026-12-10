@@ -1,5 +1,23 @@
 # Reference research log
 
+## 2026-12-09
+
+- New: six pages on testing and CI practice, researched as practice in
+  general rather than for a module:
+  [Test sizes and test levels](test-sizes-and-levels.md),
+  [Unit test design and test doubles](unit-test-design-and-doubles.md),
+  [pytest test design](pytest-test-design.md),
+  [Property-based testing, coverage and mutation testing in Python](python-property-and-coverage-testing.md),
+  [CI pipeline design](ci-pipeline-design.md) and
+  [GitHub Actions CI mechanics](github-actions-ci-mechanics.md).
+  Three research passes read the primary sources; three independent refute
+  passes re-fetched every cited source; a final pass checked the claims added
+  after the first refute. Kent Beck's "Test Desiderata" and "Programmer Test
+  Principles" and the Google Testing Blog's "Just Say No to More End-to-End
+  Tests" refuse automated fetches, so they were read from copies the
+  repository owner saved. Next review: 2027-06-09 for the tool and GitHub
+  pages, 2027-12-09 for the others.
+
 ## 2026-11-28
 
 - New: [Bounding a regular expression with a child process](regex-replacement-worker.md),
