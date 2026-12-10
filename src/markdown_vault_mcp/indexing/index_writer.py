@@ -319,17 +319,23 @@ class IndexWriter:
                 result = runner(job, self._ctx)
                 future.set_result(result)
             except Exception as exc:
-                future.set_exception(exc)
+                # Log before resolving the Future (#2823): a waiter that
+                # sees the failure, then stops capturing logs, must not
+                # miss the record the worker writes for it. The finally
+                # still resolves the Future if logging itself raises.
                 # Logging-handler failure (e.g. SocketHandler with
                 # dropped connection, custom handler bug) must not
-                # kill the worker.  The original exception is already
-                # on the Future; the log line is for observability
-                # only.  Without this guard the handler's exception
-                # escapes _run() — the worker exits without setting
-                # _closed or draining pending Futures, so every
-                # submit().result() hangs.
-                with contextlib.suppress(Exception):
-                    _log_job_failure(job.kind, exc)
+                # kill the worker, nor keep the exception off the
+                # Future; the log line is for observability only.
+                # Without this guard the handler's exception escapes
+                # _run() — the worker exits without setting _closed or
+                # draining pending Futures, so every submit().result()
+                # hangs.
+                try:
+                    with contextlib.suppress(Exception):
+                        _log_job_failure(job.kind, exc)
+                finally:
+                    future.set_exception(exc)
             except BaseException as exc:
                 # KeyboardInterrupt / SystemExit / asyncio.CancelledError —
                 # capture into the Future so waiters unblock, then re-raise
@@ -342,17 +348,21 @@ class IndexWriter:
                 # bubbled from a later statement): ``set_exception`` on a
                 # done Future raises ``RuntimeError`` and shadows the
                 # original BaseException.
-                if not future.done():
-                    future.set_exception(exc)
-                # Logging-handler failure must not shadow the
-                # BaseException nor skip the close-and-drain logic
-                # below.  Mirror the Exception branch's guard.
-                with contextlib.suppress(Exception):
-                    logger.error(
-                        "writer_job_basexception kind=%s",
-                        job.kind,
-                        exc_info=True,
-                    )
+                #
+                # Logged before the Future is resolved, as in the
+                # Exception branch (#2823). Logging-handler failure must
+                # not shadow the BaseException nor skip the
+                # close-and-drain logic below.
+                try:
+                    with contextlib.suppress(Exception):
+                        logger.error(
+                            "writer_job_basexception kind=%s",
+                            job.kind,
+                            exc_info=True,
+                        )
+                finally:
+                    if not future.done():
+                        future.set_exception(exc)
                 # Worker thread is terminating. Mark writer closed AND
                 # drain pending items atomically under _submit_lock so a
                 # concurrent submit() cannot pass the is_set() check and
