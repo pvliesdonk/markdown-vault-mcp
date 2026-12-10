@@ -1,5 +1,15 @@
 # Reference research log
 
+## 2026-12-10
+
+- New: [OpenSSF Best Practices criteria on tests](openssf-best-practices-testing.md),
+  for #2780. Read the criteria's text and categories from the badge
+  project's source files, pinned to commits (`criteria/criteria.yml` at
+  880f1cb, `config/locales/en.yml` at 5ea0f48), and cross-checked them with
+  the published criteria pages. The refute pass re-matched every quotation
+  against the source text and every level and category against
+  `criteria.yml`, and corrected one quotation. Next review: 2027-06-10.
+
 ## 2026-12-09
 
 - New: six pages on testing and CI practice, researched as practice in

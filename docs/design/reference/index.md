@@ -239,6 +239,10 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   stages, feedback-time evidence, presubmit and postsubmit at Google, test
   selection and its safety nets, version matrices and support policies, flaky
   tests in CI, and observed pipelines of well-known Python projects.
+- [OpenSSF Best Practices criteria on tests](openssf-best-practices-testing.md) —
+  what the badge's passing, silver and gold levels require of automated
+  tests, the test policy, CI, coverage, warnings and dynamic analysis, quoted
+  from the badge project's criteria files.
 - [GitHub Actions CI mechanics](github-actions-ci-mechanics.md) — events,
   path filters and skipped jobs against required checks, concurrency, runner
   sizes and job limits, caching, timeouts, reusable workflows, artifacts,
