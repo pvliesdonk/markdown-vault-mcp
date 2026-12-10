@@ -164,13 +164,12 @@ class GitQueryManager:
     surface on a separate ``isinstance`` check against ``RevisionReader``
     (#1229, #1137) — so it stays coupled to neither the commit nor the sync
     surface, and a backend offering only history is still a usable one.
-    ``GitWriteStrategy`` is the implementation the git-backed vault supplies.
+    ``GitWriteStrategy`` is the implementation every vault supplies: one
+    that keeps no history has a store too (#2504), and that store gives the
+    empty history, the empty diff and the revision-read refusal itself.
 
     Args:
-        git_strategy: The history source to query, or ``None`` when the vault's
-            source directory is not inside a git repository.  History and diff
-            queries then return empty results; :meth:`read_at_revision` raises
-            instead, for the reason given there.
+        git_strategy: The history source to query.
         source_dir: Absolute path to the vault root directory.
         attachment_extensions: Allowed attachment file extensions, in any
             case and with or without leading dots (e.g. ``["png", "pdf"]``).
@@ -185,7 +184,7 @@ class GitQueryManager:
 
     def __init__(
         self,
-        git_strategy: HistorySource | None,
+        git_strategy: HistorySource,
         source_dir: Path,
         attachment_extensions: Sequence[str] | None = None,
         max_note_read_bytes: int = 0,
@@ -252,8 +251,6 @@ class GitQueryManager:
                 validation (a file with an unknown extension, path traversal,
                 a NUL byte), or *since* / *until* is not a supported date.
         """
-        if self._git_strategy is None:
-            return []
         since = _validate_date("since", since)
         until = _validate_date("until", until)
         abs_path: Path | None = None
@@ -334,9 +331,6 @@ class GitQueryManager:
                 type, or *since_timestamp* is not a supported date.
             ValueError: If a git subprocess fails for any other reason.
         """
-        if self._git_strategy is None:
-            return [] if per_commit else ""
-
         since_timestamp = self._check_diff_request(path, since_sha, since_timestamp)
         abs_path = validate_history_path(
             path, self._source_dir, self._attachment_extensions
@@ -398,10 +392,9 @@ class GitQueryManager:
             InvalidRequestError: If a date is unsupported, or *path* holds a
                 NUL byte or is neither ``.md`` nor an allowed attachment.
         """
-        if self._git_strategy is not None:
-            _validate_date("since", since)
-            _validate_date("until", until)
-            check_history_path(path, self._attachment_extensions)
+        _validate_date("since", since)
+        _validate_date("until", until)
+        check_history_path(path, self._attachment_extensions)
         return []
 
     def diff_of_missing(
@@ -432,12 +425,13 @@ class GitQueryManager:
                 arguments and *path*'s spelling, or for a *since_sha* that
                 names no revision.
         """
-        if self._git_strategy is not None:
-            self._check_diff_request(path, since_sha, since_timestamp)
-            if since_sha is not None and isinstance(
-                self._git_strategy, UnrecordedPathAnswers
-            ):
-                self._git_strategy.require_diff_base(self._source_dir, since_sha)
+        self._check_diff_request(path, since_sha, since_timestamp)
+        # Optional by design: a store that does not answer for unrecorded
+        # paths has its diff base unchecked here.
+        if since_sha is not None and isinstance(
+            self._git_strategy, UnrecordedPathAnswers
+        ):
+            self._git_strategy.require_diff_base(self._source_dir, since_sha)
         return [] if per_commit else ""
 
     def missing_at_revision(self, path: str, revision: str) -> InvalidRequestError:

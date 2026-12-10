@@ -15,7 +15,7 @@ Failure modes covered:
 - push + vault not queryable → 200, pull runs, reconcile defers by itself
 - push + vault singleton not initialized → 503 retry
 - push + reconcile raises → 200 (failure is logged, not surfaced)
-- push + no git strategy → 200 graceful no-op
+- push + a vault built without a store → 200 "pull disabled", no reconcile
 - GitLab signing token: valid / tampered body / wrong id or timestamp /
   stale and future timestamps / multiple candidate signatures / missing headers
 - GitLab secret token: valid / wrong / absent, and rejected when only the
@@ -354,13 +354,18 @@ def test_webhook_push_returns_503_when_singleton_not_initialized():
     assert "error" in resp.json()
 
 
-def test_webhook_push_no_git_strategy_returns_200():
-    """Vault has no git strategy — force_pull returns None; graceful no-op."""
-    col = _mock_vault()
-    col.force_pull.return_value = None  # no git strategy
+def test_webhook_push_no_git_strategy_returns_200(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A vault built without a store has nothing to pull: 200, settled (#2504)."""
+    col = Vault(source_dir=tmp_path)
+    col.reconcile_index_with_head = MagicMock()  # type: ignore[method-assign]
     client = _make_client()
     body = _push_body()
-    with patch("markdown_vault_mcp._webhooks.get_vault_singleton", return_value=col):
+    with (
+        caplog.at_level(logging.INFO, logger="markdown_vault_mcp"),
+        patch("markdown_vault_mcp._webhooks.get_vault_singleton", return_value=col),
+    ):
         resp = client.post(
             "/github-webhook",
             content=body,
@@ -370,8 +375,13 @@ def test_webhook_push_no_git_strategy_returns_200():
                 "Content-Type": "application/json",
             },
         )
+    col.close()
     assert resp.status_code == 200
+    assert resp.json() == {"ok": True, "message": "pull disabled"}
     col.reconcile_index_with_head.assert_not_called()
+    events = [str(record.msg).split()[0] for record in caplog.records]
+    assert "webhook_pull_disabled" in events
+    assert "webhook_no_git_strategy" not in events
 
 
 def test_webhook_push_reindex_failure_does_not_propagate_to_github():
@@ -402,12 +412,14 @@ def test_webhook_push_reindex_failure_does_not_propagate_to_github():
 def test_vault_force_pull_returns_none_without_git_strategy(
     tmp_path: Path,
 ) -> None:
-    """Vault with no git strategy returns None."""
+    """A vault built without a store reports a pull it cannot make (#2504)."""
 
     vault = tmp_path / "vault"
     vault.mkdir()
     col = Vault(source_dir=vault)
-    assert col.force_pull() is None
+    result = col.force_pull()
+    col.close()
+    assert (result.applied, result.reason) == (False, "pull_disabled")
 
 
 def test_vault_force_pull_delegates_to_strategy(tmp_path: Path) -> None:

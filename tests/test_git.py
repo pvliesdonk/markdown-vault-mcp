@@ -4005,14 +4005,14 @@ class TestVaultGitHistoryMethods:
         return col, vault
 
     def test_get_history_no_git_strategy_returns_empty(self, tmp_path: Path) -> None:
-        """get_history returns [] when _git_strategy is None."""
+        """get_history returns [] for a vault built without a store."""
         col = self._make_vault_no_git(tmp_path)
         assert col.reader.get_history() == []
 
     def test_get_diff_no_git_strategy_returns_empty_string(
         self, tmp_path: Path
     ) -> None:
-        """get_diff returns '' when _git_strategy is None and per_commit=False."""
+        """get_diff returns '' for a vault built without a store."""
         col = self._make_vault_no_git(tmp_path)
         result = col.reader.get_diff("note.md", since_sha="abcd1234")
         assert result == ""
@@ -4020,7 +4020,7 @@ class TestVaultGitHistoryMethods:
     def test_get_diff_no_git_strategy_per_commit_returns_empty_list(
         self, tmp_path: Path
     ) -> None:
-        """get_diff returns [] when _git_strategy is None and per_commit=True."""
+        """get_diff returns [] per commit for a vault built without a store."""
         col = self._make_vault_no_git(tmp_path)
         result = col.reader.get_diff("note.md", since_sha="abcd1234", per_commit=True)
         assert result == []

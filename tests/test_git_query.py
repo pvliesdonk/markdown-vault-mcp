@@ -1,6 +1,6 @@
 """Unit tests for GitQueryManager (#610).
 
-Covers the git-strategy-None fallbacks, the get_diff argument validation
+Covers a store that keeps no history, the get_diff argument validation
 branches (exactly-one-of since_sha/since_timestamp, SHA format) — previously
 only reachable via the MCP tool layer — and the forwarding contract, using a
 recording fake strategy so no real git repo is needed.
@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from markdown_vault_mcp.exceptions import InvalidRequestError
+from markdown_vault_mcp.git import GitWriteSettings
+from markdown_vault_mcp.git._engines import NO_VERSION_CONTROL
 from markdown_vault_mcp.git.strategy import GitWriteStrategy
 from markdown_vault_mcp.managers.git_query import GitQueryManager
 
@@ -67,16 +69,40 @@ class _RecordingStrategy:
         return ["CD"] if per_commit else "DIFF"
 
 
+def _no_history_store() -> GitWriteStrategy:
+    """Return the store of a vault that keeps no history."""
+    return GitWriteStrategy(
+        settings=GitWriteSettings(
+            engines=NO_VERSION_CONTROL, enable_pull=False, enable_push=False
+        )
+    )
+
+
 class TestNoGitStrategy:
+    """A vault with no history has a store too, and the store answers (#2504)."""
+
     def test_get_history_returns_empty(self, tmp_path: Path) -> None:
-        mgr = GitQueryManager(None, tmp_path)
+        mgr = GitQueryManager(_no_history_store(), tmp_path)
         assert mgr.get_history() == []
         assert mgr.get_history("note.md") == []
 
     def test_get_diff_returns_empty(self, tmp_path: Path) -> None:
-        mgr = GitQueryManager(None, tmp_path)
-        assert mgr.get_diff("note.md") == ""
-        assert mgr.get_diff("note.md", per_commit=True) == []
+        mgr = GitQueryManager(_no_history_store(), tmp_path)
+        assert mgr.get_diff("note.md", since_sha="abcd1234") == ""
+        assert mgr.get_diff("note.md", since_timestamp="today", per_commit=True) == []
+
+    def test_arguments_are_checked_before_the_empty_answer(
+        self, tmp_path: Path
+    ) -> None:
+        mgr = GitQueryManager(_no_history_store(), tmp_path)
+        with pytest.raises(InvalidRequestError, match="Exactly one of"):
+            mgr.get_diff("note.md")
+        with pytest.raises(InvalidRequestError, match="not a supported date"):
+            mgr.get_history(since="garbage")
+        with pytest.raises(InvalidRequestError, match="not a supported date"):
+            mgr.history_of_missing("gone.md", until="garbage")
+        with pytest.raises(InvalidRequestError, match="Invalid SHA"):
+            mgr.diff_of_missing("gone.md", since_sha="zzzz")
 
 
 class TestGetDiffValidation:
