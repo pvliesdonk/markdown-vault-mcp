@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 
 from markdown_vault_mcp.git.bootstrap import RepoBootstrap
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -31,11 +31,13 @@ def test_startup_reports_actual_git_version_once(
     ).stdout.strip()
     with caplog.at_level(logging.INFO):
         strategy = GitWriteStrategy(
+            GitWriteSettings(
+                repo_url=str(git_repo_pair.remote_path) if managed else None,
+                managed=managed,
+                enable_push=False,
+                git_lfs=False,
+            ),
             repo_path=git_repo_pair.local_path,
-            repo_url=str(git_repo_pair.remote_path) if managed else None,
-            managed=managed,
-            enable_push=False,
-            git_lfs=False,
         )
         try:
             strategy.start(repo_path=git_repo_pair.local_path, pull_interval_s=0)

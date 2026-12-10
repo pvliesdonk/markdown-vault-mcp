@@ -4794,8 +4794,8 @@ WriteCallback = Callable[[Path, str, WriteOperation], None]
 **Contract**: the callback fires **outside** the write lock. It must not raise;
 unhandled exceptions are logged at `ERROR` but not propagated to the caller.
 
-Default: `None` (no callback). Built-in option: `GitWriteStrategy` (or the
-legacy factory `git_write_strategy(token=...)`) that auto-commits and pushes.
+Default: `None` (no callback). Built-in option: `GitWriteStrategy`, which
+auto-commits and pushes.
 
 **Every pathspec the git layer passes is literal (#1303, #1304).** (Git's
 pathspec rules: [`reference/git-staging-and-commits.md`](reference/git-staging-and-commits.md) § Pathspecs.) A note may
@@ -5006,17 +5006,13 @@ Background paths without an acting person — the pull-loop conflict commits,
 the webhook, the transfer-route uploads — carry no Principal and use the
 static identity / tool actor, as before.
 
-**Deprecation note**: `git_write_strategy()` factory function is preserved for
-backward compatibility. Prefer constructing `GitWriteStrategy` directly for
-access to `flush()` and `close()` methods.
-
 **Claim-key removal (#1236)**: `GitWriteStrategy` no longer accepts
 `commit_name_claim` / `commit_email_claim`; author identity arrives in the
 resolved per-write `Principal`. Claim registration remains in
 `to_vault_instances`, independently of strategy construction. Server config
-fields and environment variables retain their meaning. The trailing `git_lfs`
-and `repo_path` constructor arguments are keyword-only so removed positional
-claim values fail rather than silently binding to different settings.
+fields and environment variables retain their meaning. The removed claim
+keywords are a `TypeError`, as every keyword but `settings` and `repo_path`
+is since #1569.
 
 The strategy's `_check_identity` probe and warning are deliberately removed.
 The write path supplies the configured committer (or its static defaults)
@@ -8120,10 +8116,13 @@ route). `tests/test_write_remote_health.py` partitions
 Whether a warning should ever escalate to refusing the write is left to
 [#1299](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1299).
 
-`GitWriteStrategy` accepts configuration through `GitWriteSettings`; legacy flat
-parameters remain supported at their present set, and non-default flat values
-cannot be mixed with settings. `repo_path` and collaborators stay direct
-keywords. Settings exclude the token from `repr`.
+`GitWriteStrategy` is built from one `GitWriteSettings` object, positional or
+`settings=`, and `None` means `GitWriteSettings()` (#1569). The constructor
+has no parameter per setting, so a new setting is a new settings field and
+never widens the signature; a former flat keyword such as `token=` is an
+ordinary `TypeError`. `repo_path` stays a direct keyword. The
+`git_write_strategy()` factory is removed. Settings exclude the token from
+`repr`.
 
 **Strategy collaborators (#893)**: `GitWriteStrategy` composes the
 collaborators extracted from the class, following the Versioner/Syncer

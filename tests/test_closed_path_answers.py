@@ -17,7 +17,7 @@ from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
 from markdown_vault_mcp.exceptions import DocumentNotFoundError
 from markdown_vault_mcp.git import RevisionReader
 from markdown_vault_mcp.git.interfaces import UnrecordedPathAnswers
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.managers.git_query import GitQueryManager
 from markdown_vault_mcp.vault import Vault
 from tests.server_factory import make_server
@@ -77,7 +77,7 @@ def _seed(root: Path) -> str:
 def vault(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[Vault]:
     root = tmp_path / "vault"
     _seed(root)
-    strategy = GitWriteStrategy(push_delay_s=0)
+    strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
     v = Vault(
         source_dir=root,
         settings=VaultSettings(
@@ -413,7 +413,7 @@ def test_a_revision_read_below_the_git_root_answers_as_for_a_missing_note(
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "outer")
     sha = _git(repo, "rev-parse", "HEAD") if revision == "head" else revision
-    strategy = GitWriteStrategy(push_delay_s=0)
+    strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
     v = Vault(source_dir=repo / "vault", git_strategy=strategy, on_write=strategy)
     lead = f"{repo / 'vault'}/" if spelling == "absolute" else ""
     try:
@@ -462,7 +462,7 @@ def test_a_store_outside_any_repository_answers_as_for_a_missing_path(
     root = tmp_path / "plain"
     (root / ".obsidian").mkdir(parents=True)
     (root / ".obsidian" / "w.md").write_text("# W\n", encoding="utf-8")
-    strategy = GitWriteStrategy(push_delay_s=0)
+    strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
     v = Vault(source_dir=root, git_strategy=strategy, on_write=strategy)
     try:
         missing = _answer(lambda p: route(v, p), "nope/w.md", "nope")

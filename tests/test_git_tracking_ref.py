@@ -87,18 +87,22 @@ class TestNoRemoteRefGuards:
 
     def test_sync_once_skips_without_remote_ref(self, tmp_path: Path) -> None:
         """:meth:`sync_once` returns ``False`` when ``origin/<branch>`` is absent."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         repo = _no_remote_repo(tmp_path)
-        strategy = GitWriteStrategy(enable_pull=True, enable_push=False, repo_path=repo)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(enable_pull=True, enable_push=False), repo_path=repo
+        )
         assert strategy.sync_once(repo) is False
 
     def test_start_disables_loop_without_remote_ref(self, tmp_path: Path) -> None:
         """:meth:`start` does not spin up the pull thread without a remote ref."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         repo = _no_remote_repo(tmp_path)
-        strategy = GitWriteStrategy(enable_pull=True, enable_push=False, repo_path=repo)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(enable_pull=True, enable_push=False), repo_path=repo
+        )
         strategy.start(repo_path=repo, pull_interval_s=600)
         assert strategy._pull_thread is None
 
@@ -110,7 +114,7 @@ class TestForcePullWithoutTracking:
         self, git_repo_pair: GitRepoPair
     ) -> None:
         """A clean ff pull succeeds even after the upstream tracking is unset."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         _seed_remote_commit(
             git_repo_pair,
@@ -121,8 +125,7 @@ class TestForcePullWithoutTracking:
         _run_git(git_repo_pair.local_path, "branch", "--unset-upstream")
 
         strategy = GitWriteStrategy(
-            enable_pull=True,
-            enable_push=False,
+            GitWriteSettings(enable_pull=True, enable_push=False),
             repo_path=git_repo_pair.local_path,
         )
         result = strategy.force_pull()
@@ -144,6 +147,7 @@ class TestForcePullWithoutTracking:
         """
         from markdown_vault_mcp.git import (
             PULL_REASON_MERGED,
+            GitWriteSettings,
             GitWriteStrategy,
         )
 
@@ -160,8 +164,7 @@ class TestForcePullWithoutTracking:
         _run_git(git_repo_pair.local_path, "branch", "--unset-upstream")
 
         strategy = GitWriteStrategy(
-            enable_pull=True,
-            enable_push=False,
+            GitWriteSettings(enable_pull=True, enable_push=False),
             repo_path=git_repo_pair.local_path,
         )
         result = strategy.force_pull()
@@ -184,6 +187,7 @@ class TestForcePullWithoutTracking:
         """
         from markdown_vault_mcp.git import (
             PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
+            GitWriteSettings,
             GitWriteStrategy,
         )
 
@@ -200,8 +204,7 @@ class TestForcePullWithoutTracking:
         _run_git(git_repo_pair.local_path, "branch", "--unset-upstream")
 
         strategy = GitWriteStrategy(
-            enable_pull=True,
-            enable_push=False,
+            GitWriteSettings(enable_pull=True, enable_push=False),
             repo_path=git_repo_pair.local_path,
         )
         result = strategy.force_pull()

@@ -14,7 +14,7 @@ import pytest
 
 from markdown_vault_mcp.git import _cli_engine
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.types import (
     PULL_REASON_CONFLICT_RESOLUTION_FAILED,
     PULL_REASON_MERGED,
@@ -51,7 +51,9 @@ def other(git_repo_pair: GitRepoPair, local: Path, tmp_path: Path) -> Path:
 @pytest.fixture
 def strategy(local: Path) -> Iterator[GitWriteStrategy]:
     """The sync policy over the served clone."""
-    made = GitWriteStrategy(enable_push=False, git_lfs=False, repo_path=local)
+    made = GitWriteStrategy(
+        GitWriteSettings(enable_push=False, git_lfs=False), repo_path=local
+    )
     yield made
     made.close()
 
@@ -208,7 +210,9 @@ def test_a_vault_below_the_repository_root_is_merged(
     ours = _git_commit(local, "vault/ours.md", "ours\n", "ours")
     remote = _git_commit(other, "vault/theirs.md", "theirs\n", "theirs")
     _run_git(other, "push", "-q")
-    strategy = GitWriteStrategy(enable_push=False, git_lfs=False, repo_path=vault)
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_push=False, git_lfs=False), repo_path=vault
+    )
     try:
         result = strategy.force_pull()
     finally:

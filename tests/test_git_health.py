@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 from markdown_vault_mcp.git.health import SyncHealthTracker
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.types import (
     PULL_REASON_CONFLICT_RESOLUTION_FAILED,
     PULL_REASON_FETCH_FAILED,
@@ -274,7 +274,7 @@ class TestStrategyRecordsPushOutcomes:
         self, tmp_path: Path
     ) -> None:
         """The deferred push is the path that strands ordinary MCP writes."""
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
         rejected = subprocess.CalledProcessError(
@@ -294,7 +294,7 @@ class TestStrategyRecordsPushOutcomes:
         self, tmp_path: Path
     ) -> None:
         """Auth and network failures strand commits just as effectively."""
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
 
@@ -310,7 +310,7 @@ class TestStrategyRecordsPushOutcomes:
 
     def test_a_later_successful_push_clears_the_state(self, tmp_path: Path) -> None:
         """Recovery is observable, so a caller stops being warned."""
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
         rejected = subprocess.CalledProcessError(
@@ -333,7 +333,8 @@ class TestStrategyRecordsPushOutcomes:
         _run_git(git_repo_pair.local_path, "add", "unpushed.md")
         _run_git(git_repo_pair.local_path, "commit", "-m", "unpushed")
         strategy = GitWriteStrategy(
-            token=None, push_delay_s=0, repo_path=git_repo_pair.local_path
+            GitWriteSettings(token=None, push_delay_s=0),
+            repo_path=git_repo_pair.local_path,
         )
         strategy._git_root = git_repo_pair.local_path
         rejected = subprocess.CalledProcessError(
@@ -361,7 +362,8 @@ class TestStrategyRecordsPushOutcomes:
         _run_git(git_repo_pair.local_path, "add", "local.md")
         _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=True, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=True),
+            repo_path=git_repo_pair.local_path,
         )
         _run_git(git_repo_pair.local_path, "fetch", "origin")
 
@@ -377,7 +379,8 @@ class TestStrategyRecordsPushOutcomes:
     ) -> None:
         """Pushing successfully is the proof the commits left the host."""
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=True, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=True),
+            repo_path=git_repo_pair.local_path,
         )
         strategy._health.push_failed(PUSH_REASON_PUSH_FAILED)
         (git_repo_pair.local_path / "local.md").write_text("# local\n")
@@ -400,7 +403,8 @@ class TestStrategyRecordsPullOutcomes:
         _diverge_behind_a_refusing_signer(git_repo_pair)
         head = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
 
         result = strategy.force_pull()
@@ -421,7 +425,8 @@ class TestStrategyRecordsPullOutcomes:
             body="seeded\n",
         )
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
         strategy._health.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED)
 
@@ -433,7 +438,8 @@ class TestStrategyRecordsPullOutcomes:
     def test_a_dry_run_pull_records_nothing(self, git_repo_pair: GitRepoPair) -> None:
         """A prediction is not an observation of the clone's health."""
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
         strategy._health.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED)
 
@@ -526,7 +532,7 @@ class TestOutcomesAreRecordedUnderTheStrategyLock:
         self, tmp_path: Path
     ) -> None:
         """The path ordinary MCP writes take."""
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
         tracker = _observe_health(strategy)
@@ -553,7 +559,8 @@ class TestOutcomesAreRecordedUnderTheStrategyLock:
         _run_git(git_repo_pair.local_path, "add", "local.md")
         _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=True, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=True),
+            repo_path=git_repo_pair.local_path,
         )
         tracker = _observe_health(strategy)
 
@@ -572,7 +579,8 @@ class TestOutcomesAreRecordedUnderTheStrategyLock:
             body="seeded\n",
         )
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
         tracker = _observe_health(strategy)
 
@@ -609,7 +617,7 @@ class TestPushFailureIsDiagnosable:
     def test_the_per_attempt_line_carries_git_stderr_at_warning(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
 
@@ -630,7 +638,7 @@ class TestPushFailureIsDiagnosable:
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         """A line-oriented collector must not see continuation lines."""
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
         exc = subprocess.CalledProcessError(
@@ -655,7 +663,7 @@ class TestPushFailureIsDiagnosable:
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         """The transition line fires once; the attempts are what repeat."""
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
 
         with (
@@ -675,7 +683,7 @@ class TestPushFailureIsDiagnosable:
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         """A retry fires on the pull timer, so warning per tick is #1287 again."""
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
 
@@ -706,7 +714,7 @@ class TestPushFailureIsDiagnosable:
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         """``push_failed`` is the bucket every unrecognised stderr lands in."""
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
 
@@ -752,7 +760,7 @@ class TestPushFailureIsDiagnosable:
         ``OSError()`` with no message makes ``str(exc)`` empty, which is the
         shape ``_push_locked`` turns into a missing detail.
         """
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
 
@@ -787,7 +795,8 @@ class TestPushFailureIsDiagnosable:
         _run_git(git_repo_pair.local_path, "add", "unpushed.md")
         _run_git(git_repo_pair.local_path, "commit", "-m", "unpushed")
         strategy = GitWriteStrategy(
-            token=None, push_delay_s=0, repo_path=git_repo_pair.local_path
+            GitWriteSettings(token=None, push_delay_s=0),
+            repo_path=git_repo_pair.local_path,
         )
         strategy._git_root = git_repo_pair.local_path
 
@@ -814,7 +823,7 @@ class TestPushFailureIsDiagnosable:
     ) -> None:
         """Raising the level must not raise a secret with it."""
         secret = "glpat_secret_abc123"
-        strategy = GitWriteStrategy(token=secret, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=secret, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
         exc = subprocess.CalledProcessError(
@@ -876,7 +885,8 @@ class TestPullFailureIsDiagnosable:
         """An integration stopped by something other than a conflict is named once."""
         _diverge_behind_a_refusing_signer(git_repo_pair)
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
 
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
@@ -905,7 +915,8 @@ class TestPullFailureIsDiagnosable:
         """
         _diverge_behind_a_refusing_signer(git_repo_pair)
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
 
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):

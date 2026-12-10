@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteStrategy
+from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git import _cli_engine as engine_module
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import (
@@ -357,7 +357,9 @@ class TestHooks:
         note = git_repo / "note.md"
         note.write_bytes(b"written\n")
         seen = git_repo.parent / "seen"
-        strategy = GitWriteStrategy(enable_pull=False, enable_push=False)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(enable_pull=False, enable_push=False)
+        )
         try:
             with pytest.MonkeyPatch.context() as patch:
                 patch.setenv("SEEN", str(seen))
@@ -443,7 +445,9 @@ class TestRefusals:
         head = _git_head(git_repo)
         note = git_repo / "note.md"
         note.write_bytes(b"written\n")
-        strategy = GitWriteStrategy(enable_pull=False, enable_push=False)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(enable_pull=False, enable_push=False)
+        )
         try:
             with caplog.at_level(logging.ERROR):
                 strategy.on_write_batch(
@@ -555,7 +559,7 @@ def test_the_private_index_is_removed_when_the_commit_fails(git_repo: Path) -> N
 def test_committed_revision_answers_the_new_commit(git_repo: Path) -> None:
     note = git_repo / "note.md"
     note.write_bytes(b"written\n")
-    strategy = GitWriteStrategy(enable_pull=False, enable_push=False)
+    strategy = GitWriteStrategy(GitWriteSettings(enable_pull=False, enable_push=False))
     try:
         strategy(note, "written\n", "write", written_bytes=b"written\n")
         assert strategy.committed_revision(git_repo, note) == _git_head(git_repo)

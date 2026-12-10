@@ -15,7 +15,7 @@ from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
 from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.managers.text_replace import ReplaceRequest
 from markdown_vault_mcp.types import SubtreeToc
 from markdown_vault_mcp.vault import Vault
@@ -53,7 +53,7 @@ def vault(tmp_path: Path) -> Iterator[Vault]:
     _git(root, "init", "-q")
     _git(root, "add", "-A")
     _git(root, "commit", "-qm", "seed")
-    strategy = GitWriteStrategy(push_delay_s=0)
+    strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
     col = Vault(
         source_dir=root,
         settings=VaultSettings(read_only=False, write_protect_existing=False),

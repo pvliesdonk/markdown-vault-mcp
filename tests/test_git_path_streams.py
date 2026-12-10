@@ -11,7 +11,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from markdown_vault_mcp.git._run import run_git_capturing
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.types import (
     PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
     RevisionQuery,
@@ -79,7 +79,9 @@ def test_conflict_resolution_preserves_the_conflicted_name(
     _git_commit(other, name, "upstream\n", "upstream edit")
     _run_git(other, "push", "-q")
     _git_commit(repo, name, "local\n", "local edit")
-    strategy = GitWriteStrategy(enable_push=False, git_lfs=False, repo_path=repo)
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_push=False, git_lfs=False), repo_path=repo
+    )
     try:
         result = strategy.force_pull()
     finally:

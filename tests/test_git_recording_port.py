@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from markdown_vault_mcp._commit_scope import bound_folder_move
-from markdown_vault_mcp.git import GitWriteStrategy
+from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git import strategy as strategy_module
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import (
@@ -389,7 +389,9 @@ class TestStrategyReportsAnEngineFailure:
 
         monkeypatch.setattr(strategy_module, "_record_batch", fail)
         strategy = GitWriteStrategy(
-            token="s3cret", enable_pull=False, enable_push=False, git_lfs=False
+            GitWriteSettings(
+                token="s3cret", enable_pull=False, enable_push=False, git_lfs=False
+            )
         )
         try:
             strategy.on_write_batch([(git_repo / "a.md", "write", None, None)], "tool")
@@ -409,7 +411,9 @@ class TestStrategyReportsAnEngineFailure:
 
         monkeypatch.setattr(strategy_module, "_stage_and_commit", fail)
         strategy = GitWriteStrategy(
-            token="s3cret", enable_pull=False, enable_push=False, git_lfs=False
+            GitWriteSettings(
+                token="s3cret", enable_pull=False, enable_push=False, git_lfs=False
+            )
         )
         try:
             strategy(git_repo / "a.md", "", "write")

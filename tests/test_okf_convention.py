@@ -25,7 +25,7 @@ import pytest
 from markdown_vault_mcp._okf_convention import ConventionMaintainer
 from markdown_vault_mcp._okf_write import okf_write_suppressed
 from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.okf import ReservedFrontmatterPolicy
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
@@ -777,7 +777,8 @@ class TestMaintainerFolderWalks:
             source_dir=source,
             settings=VaultSettings(read_only=False),
             git_strategy=GitWriteStrategy(
-                enable_pull=False, enable_push=False, git_lfs=False, repo_path=source
+                GitWriteSettings(enable_pull=False, enable_push=False, git_lfs=False),
+                repo_path=source,
             ),
         )
         try:

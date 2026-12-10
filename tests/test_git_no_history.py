@@ -15,7 +15,7 @@ from markdown_vault_mcp.exceptions import (
     InvalidRequestError,
     NoHistoryError,
 )
-from markdown_vault_mcp.git import GitWriteStrategy, query
+from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy, query
 from markdown_vault_mcp.git import _engines as engines_module
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import (
@@ -79,7 +79,9 @@ def looked(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
 def strategy(tmp_path: Path, looked: list[Path]) -> Iterator[GitWriteStrategy]:
     """Return a syncing strategy with a token, over a folder in no repository."""
     del looked
-    made = GitWriteStrategy(token="t0k", push_delay_s=0, repo_path=tmp_path)
+    made = GitWriteStrategy(
+        GitWriteSettings(token="t0k", push_delay_s=0), repo_path=tmp_path
+    )
     yield made
     made.close()
 
@@ -207,7 +209,7 @@ class TestTheBuilderDecides:
     def test_the_root_is_looked_for_once_from_the_first_written_file(
         self, tmp_path: Path, looked: list[Path]
     ) -> None:
-        strategy = GitWriteStrategy(token="t0k", push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token="t0k", push_delay_s=0))
         first = tmp_path / "deep" / "a.md"
         try:
             strategy(first, "", "write")
@@ -368,7 +370,7 @@ class TestTheStorePolicy:
         self, tmp_path: Path, looked: list[Path]
     ) -> None:
         del looked
-        made = GitWriteStrategy(enable_pull=False, repo_path=tmp_path)
+        made = GitWriteStrategy(GitWriteSettings(enable_pull=False), repo_path=tmp_path)
         try:
             pulled = made.force_pull()
         finally:
@@ -479,7 +481,7 @@ class TestTheForcedSyncAndTheHeadRead:
     def test_a_forced_sync_still_needs_the_folder_it_was_built_with(
         self, looked: list[Path]
     ) -> None:
-        made = GitWriteStrategy(token="t0k", push_delay_s=0)
+        made = GitWriteStrategy(GitWriteSettings(token="t0k", push_delay_s=0))
         try:
             for ask in (made.force_pull, made.force_push):
                 with pytest.raises(RuntimeError, match="requires repo_path"):

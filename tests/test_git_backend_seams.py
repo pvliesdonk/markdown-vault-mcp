@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteStrategy
+from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.bootstrap import RepoBootstrap
 from markdown_vault_mcp.git.health import SyncHealthTracker
 from markdown_vault_mcp.git.push_scheduler import PushBackendError, PushScheduler
@@ -187,7 +187,9 @@ def test_startup_failure_preserves_scoped_write(
         "markdown_vault_mcp.git.strategy.PushScheduler",
         partial(PushScheduler, push=push, has_unpushed=lambda _: True),
     )
-    strategy = GitWriteStrategy(enable_push=True, push_delay_s=0, git_lfs=False)
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_push=True, push_delay_s=0, git_lfs=False)
+    )
     dispatcher = WriteCallbackDispatcher(strategy)
     try:
         note = git_repo / "new.md"

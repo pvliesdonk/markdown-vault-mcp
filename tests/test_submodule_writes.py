@@ -23,7 +23,7 @@ from hypothesis import strategies as st
 
 from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.exceptions import SubmodulePathError
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.submodules import SubmoduleGuard
 from markdown_vault_mcp.vault import Vault
 from tests.fixtures.git import make_nested_repository, make_superproject
@@ -583,7 +583,8 @@ def vault_of(tmp_path: Path) -> Iterator[Callable[[Path], Vault]]:
     def build(source: Path, *, git: bool = True) -> Vault:
         strategy = (
             GitWriteStrategy(
-                enable_pull=False, enable_push=False, git_lfs=False, repo_path=source
+                GitWriteSettings(enable_pull=False, enable_push=False, git_lfs=False),
+                repo_path=source,
             )
             if git
             else None

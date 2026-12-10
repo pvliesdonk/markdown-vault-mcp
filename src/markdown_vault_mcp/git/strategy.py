@@ -1,8 +1,8 @@
 """Git write strategy for auto-commit and push on write operations.
 
 Provides :class:`GitWriteStrategy`, a stateful callback that commits
-per-write and defers pushes to a background timer.  Also retains the
-legacy :func:`git_write_strategy` factory for backward compatibility.
+per-write and defers pushes to a background timer, and
+:class:`GitWriteSettings`, the configuration it is built from.
 
 Two collaborators are composed in (#893): repository discovery, managed
 cloning, and startup validation live in
@@ -23,7 +23,7 @@ import re
 import subprocess
 import threading
 import time
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 if TYPE_CHECKING:
@@ -193,12 +193,12 @@ def _with_vault_relative_conflicts(result: PullResult, prefix: str) -> PullResul
 
 @dataclass(frozen=True, kw_only=True)
 class GitWriteSettings:
-    """Grouped configuration for a :class:`GitWriteStrategy`.
+    """The configuration a :class:`GitWriteStrategy` is built from.
 
-    Each field but ``engines`` mirrors the :class:`GitWriteStrategy`
-    constructor argument of the same name and has the same default;
-    ``engines`` has no flat argument. The instance is frozen and its ``repr``
-    omits ``token``.
+    It is the only way to configure the strategy: the constructor takes one
+    instance and the repository path (#1569).  Every field has a default, so
+    ``GitWriteSettings()`` is the strategy's default configuration.  The
+    instance is frozen and its ``repr`` omits ``token`` and ``engines``.
 
     Attributes:
         token: PAT for HTTPS push via ``GIT_ASKPASS``.  ``None`` uses SSH or
@@ -215,7 +215,10 @@ class GitWriteSettings:
             :attr:`GitWriteStrategy.DEFAULT_COMMIT_NAME`.
         commit_email: Git committer email; ``None`` or empty falls back to
             :attr:`GitWriteStrategy.DEFAULT_COMMIT_EMAIL`.
-        git_lfs: Run ``git lfs pull`` during lazy initialisation.
+        git_lfs: Run ``git lfs pull`` during lazy initialisation, so LFS
+            pointers are resolved before the first write is committed.
+            Requires ``git-lfs`` on ``PATH``; a failure is logged at ERROR
+            and never propagated.
         engines: What builds the vault's engine, in place before the store
             asks its first question about the repository (#2516).  The
             default runs the git command line;
@@ -260,53 +263,38 @@ class GitWriteStrategy:
     pushed immediately.
 
     Args:
-        token: PAT for HTTPS push via ``GIT_ASKPASS``.  ``None`` uses
-            SSH or pre-configured credentials.
-        username: Username used with token auth. Defaults to
-            ``"x-access-token"`` (GitHub-compatible).
-        repo_url: Remote URL expected in managed mode.
-        managed: When ``True``, ensure the repo exists under ``repo_path``:
-            clone into an empty directory or validate ``origin`` on existing repos.
-        enable_pull: Enable fetch + ff-only sync methods.
-        enable_push: Enable deferred push behavior.
-        push_delay_s: Seconds of idle before pushing.  ``0`` disables
-            the timer (push only on :meth:`close`).
-        commit_name: Git committer name; defaults to
-            :attr:`DEFAULT_COMMIT_NAME`.
-        commit_email: Git committer email; defaults to
-            :attr:`DEFAULT_COMMIT_EMAIL`.
-        git_lfs: When ``True`` (default), run ``git lfs pull`` during
-            lazy initialisation so LFS pointers are resolved before the
-            first write is committed.  Requires ``git-lfs`` to be on
-            ``PATH``; failures are logged at ERROR and never propagated.
+        settings: The strategy's configuration; ``None`` means
+            ``GitWriteSettings()``.  It may be passed positionally or by
+            keyword.  :class:`GitWriteSettings` documents each field.
         repo_path: Optional repository path used for startup validation and
-            reporting uncommitted files without modifying them. When set together with ``token``, startup raises
+            reporting uncommitted files without modifying them. When set
+            together with a ``token`` in ``settings``, startup raises
             :class:`~markdown_vault_mcp.exceptions.ConfigurationError`
             if ``origin`` uses SSH transport instead of HTTPS.
-        settings: Preferred grouped configuration.  When given, it replaces
-            every flat configuration argument above except ``repo_path``,
-            and those flat arguments must stay at their defaults.
 
-    Raises:
-        ValueError: ``settings`` is given together with a flat configuration
-            argument that differs from its default; the message names the
-            arguments, not their values.
-
-    Prefer ``settings`` for configuration. Flat parameters remain for compatibility;
-    future settings are added only to :class:`GitWriteSettings`. Non-default flat
-    parameters cannot be combined with ``settings``.
+    Configuration arrives only through ``settings`` (#1569): the constructor
+    has no parameter per setting, so a keyword such as ``token=`` raises
+    :exc:`TypeError`.  A new setting is a new :class:`GitWriteSettings`
+    field.
 
     Author identity arrives per write as a resolved ``principal``. OIDC
     claim-key registration belongs to
     :func:`markdown_vault_mcp._identity.configure_identity_claims`, not this
-    constructor. The removed claim keywords raise :exc:`TypeError`;
-    ``git_lfs`` and ``repo_path`` must be passed by keyword (#1236).
+    constructor (#1236).
+
+    Whoever builds the strategy owns it: retain a reference and call
+    :meth:`close` after ``Vault.close()``, so the final push flushes behind
+    the drained commits. ``Vault.close()`` stops the pull loop it started
+    but never closes the strategy (#1765).
 
     Example::
 
-        strategy = GitWriteStrategy(token="ghp_...", push_delay_s=30)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(token="ghp_...", push_delay_s=30)
+        )
         vault = Vault(on_write=strategy, ...)
         # ... writes happen, push deferred ...
+        vault.close()
         strategy.close()  # final flush
     """
 
@@ -317,45 +305,11 @@ class GitWriteStrategy:
 
     def __init__(
         self,
-        token: str | None = None,
-        username: str = "x-access-token",
-        repo_url: str | None = None,
-        managed: bool = False,
-        enable_pull: bool = True,
-        enable_push: bool = True,
-        push_delay_s: float = 30.0,
-        commit_name: str | None = None,
-        commit_email: str | None = None,
-        *,
-        git_lfs: bool = True,
-        repo_path: Path | None = None,
         settings: GitWriteSettings | None = None,
+        *,
+        repo_path: Path | None = None,
     ) -> None:
-        legacy = GitWriteSettings(
-            token=token,
-            username=username,
-            repo_url=repo_url,
-            managed=managed,
-            enable_pull=enable_pull,
-            enable_push=enable_push,
-            push_delay_s=push_delay_s,
-            commit_name=commit_name,
-            commit_email=commit_email,
-            git_lfs=git_lfs,
-        )
-        if settings is not None:
-            defaults = GitWriteSettings()
-            conflicts = [
-                f.name
-                for f in fields(legacy)
-                if getattr(legacy, f.name) != getattr(defaults, f.name)
-            ]
-            if conflicts:
-                raise ValueError(
-                    "settings cannot be combined with non-default arguments: "
-                    + ", ".join(conflicts)
-                )
-        resolved = settings if settings is not None else legacy
+        resolved = settings if settings is not None else GitWriteSettings()
         # Token is retained for GIT_ASKPASS credential forwarding in subprocesses.
         # This pattern is intentionally accepted and suppressed in CodeQL config.
         self._token = resolved.token
@@ -2222,44 +2176,6 @@ class GitWriteStrategy:
             username=self._username,
             engines=self._engines,
         )
-
-
-def git_write_strategy(
-    token: str | None = None,
-    push_delay_s: float = 0,
-    git_lfs: bool = True,
-) -> GitWriteStrategy:
-    """Create a :class:`GitWriteStrategy` callback.
-
-    Convenience wrapper around :class:`GitWriteStrategy`.  With the
-    default ``push_delay_s=0``, commits happen per-write but push only
-    fires when :meth:`~GitWriteStrategy.close` or
-    :meth:`~GitWriteStrategy.flush` is called.
-
-    Whoever builds the strategy owns it: retain a reference and call
-    ``close()`` after ``Vault.close()``, so the final push flushes behind
-    the drained commits. ``Vault.close()`` stops the pull loop it started
-    but never closes the strategy (#1765).
-
-    .. deprecated::
-        Prefer :class:`GitWriteStrategy` directly for access to
-        :meth:`~GitWriteStrategy.flush` and :meth:`~GitWriteStrategy.close`.
-
-    .. note::
-        The default ``push_delay_s=0`` here differs from
-        :class:`GitWriteStrategy`'s default of ``30.0``.  This preserves
-        backward compatibility (push on close/flush only).
-
-    Args:
-        token: PAT for HTTPS push.
-        push_delay_s: Push delay in seconds (default 0 = push on close only).
-        git_lfs: When ``True`` (default), run ``git lfs pull`` during init.
-
-    Returns:
-        A :class:`GitWriteStrategy` instance (also satisfies
-        :data:`~markdown_vault_mcp.types.WriteCallback`).
-    """
-    return GitWriteStrategy(token=token, push_delay_s=push_delay_s, git_lfs=git_lfs)
 
 
 _GIT_IDENTITY_UNSAFE = re.compile(r"[\r\n<>]")

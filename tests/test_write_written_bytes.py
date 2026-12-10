@@ -13,6 +13,7 @@ from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import Accepted, PendingChange, Signatory
 from markdown_vault_mcp.git._engines import GitCommandLine
 from markdown_vault_mcp.git.strategy import (
+    GitWriteSettings,
     GitWriteStrategy,
     _CommitIdentity,
     _record_batch,
@@ -436,7 +437,8 @@ class TestStrategyHandsBytesToThePort:
             GitCommandLine, "engine", lambda _self, _root, _env=None: engine
         )
         strategy = GitWriteStrategy(
-            enable_pull=False, enable_push=False, git_lfs=False, repo_path=git_repo
+            GitWriteSettings(enable_pull=False, enable_push=False, git_lfs=False),
+            repo_path=git_repo,
         )
         one, two = git_repo / "one.md", git_repo / "two.png"
         try:
@@ -471,7 +473,8 @@ class TestStrategyHandsBytesToThePort:
                 super().on_write_batch(items, tool_name)
 
         strategy = Older(
-            enable_pull=False, enable_push=False, git_lfs=False, repo_path=git_repo
+            GitWriteSettings(enable_pull=False, enable_push=False, git_lfs=False),
+            repo_path=git_repo,
         )
         try:
             assert strategy.accepts_written_bytes is False
@@ -503,7 +506,8 @@ def test_the_vault_hands_the_strategy_the_bytes_on_disk(
         GitCommandLine, "engine", lambda _self, root, env=None: Watching(root, env)
     )
     strategy = GitWriteStrategy(
-        enable_pull=False, enable_push=False, git_lfs=False, repo_path=git_repo
+        GitWriteSettings(enable_pull=False, enable_push=False, git_lfs=False),
+        repo_path=git_repo,
     )
     vault = Vault(
         source_dir=git_repo,

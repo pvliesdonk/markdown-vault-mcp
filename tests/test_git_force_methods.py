@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteStrategy, _cli_engine
+from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy, _cli_engine
 from tests.fixtures.git import _run_git
 
 if TYPE_CHECKING:
@@ -51,7 +51,7 @@ class TestForcePull:
         self, git_repo_pair: GitRepoPair
     ) -> None:
         """A simple ff-only pull reports applied=True with the new commit count."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         _seed_remote_commit(
             git_repo_pair,
@@ -61,8 +61,7 @@ class TestForcePull:
         )
 
         strategy = GitWriteStrategy(
-            enable_pull=True,
-            enable_push=False,
+            GitWriteSettings(enable_pull=True, enable_push=False),
             repo_path=git_repo_pair.local_path,
         )
         result = strategy.force_pull()
@@ -77,11 +76,10 @@ class TestForcePull:
         self, git_repo_pair: GitRepoPair
     ) -> None:
         """No upstream changes → applied=True, commits_pulled=0, no SHA move."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         strategy = GitWriteStrategy(
-            enable_pull=True,
-            enable_push=False,
+            GitWriteSettings(enable_pull=True, enable_push=False),
             repo_path=git_repo_pair.local_path,
         )
         result = strategy.force_pull()
@@ -92,7 +90,7 @@ class TestForcePull:
 
     def test_dry_run_does_not_modify_head(self, git_repo_pair: GitRepoPair) -> None:
         """dry_run=True predicts the would-be pull without moving HEAD."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         _seed_remote_commit(
             git_repo_pair,
@@ -102,8 +100,7 @@ class TestForcePull:
         )
 
         strategy = GitWriteStrategy(
-            enable_pull=True,
-            enable_push=False,
+            GitWriteSettings(enable_pull=True, enable_push=False),
             repo_path=git_repo_pair.local_path,
         )
         head_before = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
@@ -143,7 +140,8 @@ class TestPullDivergenceClassification:
         )
         self._local_commit(pair.local_path, "shared.md", "from local\n")
         return GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=pair.local_path,
         )
 
     def test_dry_run_on_a_diverged_clone_says_diverged(
@@ -196,7 +194,8 @@ class TestPullDivergenceClassification:
         """
         self._local_commit(git_repo_pair.local_path, "unpushed.md", "local\n")
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
         head = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
 
@@ -215,7 +214,8 @@ class TestPullDivergenceClassification:
         """Same clone, projected: nothing to pull, so no SHA move to report."""
         self._local_commit(git_repo_pair.local_path, "unpushed.md", "local\n")
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
 
         result = strategy.force_pull(dry_run=True)
@@ -243,7 +243,8 @@ class TestPullDivergenceClassification:
         )
         (git_repo_pair.local_path / "README.md").write_text("uncommitted local\n")
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
         head = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
 
@@ -282,7 +283,8 @@ class TestPullDivergenceClassification:
             body="seeded\n",
         )
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
         real_capturing = _cli_engine.run_git_capturing
 
@@ -316,7 +318,7 @@ class TestForcePush:
 
     def test_clean_push_returns_applied(self, git_repo_pair: GitRepoPair) -> None:
         """One local commit ahead → push → applied=True, commits_pushed=1."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         # Create a local commit not yet on origin.
         (git_repo_pair.local_path / "local.md").write_text("local change\n")
@@ -330,8 +332,7 @@ class TestForcePush:
         assert local_head != remote_before
 
         strategy = GitWriteStrategy(
-            enable_pull=False,
-            enable_push=True,
+            GitWriteSettings(enable_pull=False, enable_push=True),
             repo_path=git_repo_pair.local_path,
         )
         result = strategy.force_push()
@@ -343,11 +344,10 @@ class TestForcePush:
 
     def test_nothing_to_push_returns_zero(self, git_repo_pair: GitRepoPair) -> None:
         """No local commits ahead → applied=True, commits_pushed=0."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         strategy = GitWriteStrategy(
-            enable_pull=False,
-            enable_push=True,
+            GitWriteSettings(enable_pull=False, enable_push=True),
             repo_path=git_repo_pair.local_path,
         )
         result = strategy.force_push()
@@ -358,7 +358,7 @@ class TestForcePush:
 
     def test_non_fast_forward_returns_hint(self, git_repo_pair: GitRepoPair) -> None:
         """Remote moves ahead + local diverges → push fails non-fast-forward."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         # Sibling clone advances the remote so origin/main has a commit
         # the local clone has never seen.
@@ -375,8 +375,7 @@ class TestForcePush:
         _run_git(git_repo_pair.local_path, "commit", "-m", "local divergent")
 
         strategy = GitWriteStrategy(
-            enable_pull=False,
-            enable_push=True,
+            GitWriteSettings(enable_pull=False, enable_push=True),
             repo_path=git_repo_pair.local_path,
         )
         result = strategy.force_push()
@@ -390,7 +389,7 @@ class TestForcePush:
 
     def test_dry_run_returns_unsupported(self, git_repo_pair: GitRepoPair) -> None:
         """``dry_run=True`` is a no-op — git has no safe remote-acceptance probe."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         # Stage a local commit so we know there's something that *would* push.
         (git_repo_pair.local_path / "dryrun.md").write_text("dry-run\n")
@@ -398,8 +397,7 @@ class TestForcePush:
         _run_git(git_repo_pair.local_path, "commit", "-m", "dry-run commit")
 
         strategy = GitWriteStrategy(
-            enable_pull=False,
-            enable_push=True,
+            GitWriteSettings(enable_pull=False, enable_push=True),
             repo_path=git_repo_pair.local_path,
         )
         result = strategy.force_push(dry_run=True)
@@ -446,7 +444,8 @@ class TestUnparseableCommitCount:
             body="seeded\n",
         )
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
         self._garbled_counts(monkeypatch)
 
@@ -470,7 +469,8 @@ class TestUnparseableCommitCount:
         _run_git(git_repo_pair.local_path, "add", "local.md")
         _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=True, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=True),
+            repo_path=git_repo_pair.local_path,
         )
         self._garbled_counts(monkeypatch)
 
@@ -502,17 +502,21 @@ class TestForceMethodsErrorBranches:
 
     def test_force_pull_without_repo_path_raises_runtime_error(self) -> None:
         """``force_pull`` requires ``repo_path`` set at construction time."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
-        strategy = GitWriteStrategy(enable_pull=True, enable_push=False)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(enable_pull=True, enable_push=False)
+        )
         with pytest.raises(RuntimeError, match="repo_path"):
             strategy.force_pull()
 
     def test_force_push_without_repo_path_raises_runtime_error(self) -> None:
         """``force_push`` requires ``repo_path`` set at construction time."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
-        strategy = GitWriteStrategy(enable_pull=False, enable_push=True)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(enable_pull=False, enable_push=True)
+        )
         with pytest.raises(RuntimeError, match="repo_path"):
             strategy.force_push()
 
@@ -522,6 +526,7 @@ class TestForceMethodsErrorBranches:
         """Unreachable origin URL → ``applied=False`` with ``reason='fetch_failed'``."""
         from markdown_vault_mcp.git import (
             PULL_REASON_FETCH_FAILED,
+            GitWriteSettings,
             GitWriteStrategy,
         )
 
@@ -538,7 +543,9 @@ class TestForceMethodsErrorBranches:
         _run_git(repo, "add", "f.md")
         _run_git(repo, "commit", "-m", "initial")
 
-        strategy = GitWriteStrategy(enable_pull=True, enable_push=False, repo_path=repo)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(enable_pull=True, enable_push=False), repo_path=repo
+        )
         head_before = _run_git(repo, "rev-parse", "HEAD").strip()
         result = strategy.force_pull()
 
@@ -568,6 +575,7 @@ class TestForceMethodsErrorBranches:
         """
         from markdown_vault_mcp.git import (
             PULL_REASON_NO_REMOTE,
+            GitWriteSettings,
             GitWriteStrategy,
         )
 
@@ -587,7 +595,9 @@ class TestForceMethodsErrorBranches:
         _run_git(repo, "commit", "-m", "initial")
         # Note: no ``git push -u`` — upstream tracking is intentionally absent.
 
-        strategy = GitWriteStrategy(enable_pull=True, enable_push=False, repo_path=repo)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(enable_pull=True, enable_push=False), repo_path=repo
+        )
         result = strategy.force_pull()
 
         assert result.applied is False
@@ -605,12 +615,12 @@ class TestForceMethodsErrorBranches:
         """
         from markdown_vault_mcp.git import (
             PULL_REASON_NO_REMOTE,
+            GitWriteSettings,
             GitWriteStrategy,
         )
 
         strategy = GitWriteStrategy(
-            enable_pull=True,
-            enable_push=False,
+            GitWriteSettings(enable_pull=True, enable_push=False),
             repo_path=git_repo_pair.local_path,
         )
         monkeypatch.setattr(
@@ -637,6 +647,7 @@ class TestForceMethodsErrorBranches:
         """
         from markdown_vault_mcp.git import (
             PULL_REASON_MERGED,
+            GitWriteSettings,
             GitWriteStrategy,
         )
 
@@ -655,8 +666,7 @@ class TestForceMethodsErrorBranches:
 
         head_before = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
         strategy = GitWriteStrategy(
-            enable_pull=True,
-            enable_push=False,
+            GitWriteSettings(enable_pull=True, enable_push=False),
             repo_path=git_repo_pair.local_path,
         )
         result = strategy.force_pull()
@@ -713,7 +723,7 @@ class TestForceMethodsErrorBranches:
         end states conflict, so the merge revision holds the remote's file
         and keeps the local one beside it.
         """
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         _seed_remote_commit(
             git_repo_pair,
@@ -768,8 +778,7 @@ class TestForceMethodsErrorBranches:
 
         head_before = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
         strategy = GitWriteStrategy(
-            enable_pull=True,
-            enable_push=False,
+            GitWriteSettings(enable_pull=True, enable_push=False),
             repo_path=git_repo_pair.local_path,
         )
         result = strategy.force_pull()
@@ -863,6 +872,7 @@ class TestForceMethodsErrorBranches:
         """
         from markdown_vault_mcp.git import (
             PUSH_REASON_NO_REMOTE,
+            GitWriteSettings,
             GitWriteStrategy,
         )
 
@@ -881,7 +891,9 @@ class TestForceMethodsErrorBranches:
         _run_git(repo, "commit", "-m", "initial")
         # No ``git push -u`` — upstream tracking is intentionally absent.
 
-        strategy = GitWriteStrategy(enable_pull=False, enable_push=True, repo_path=repo)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(enable_pull=False, enable_push=True), repo_path=repo
+        )
         result = strategy.force_push()
 
         assert result.applied is False
@@ -896,6 +908,7 @@ class TestForceMethodsErrorBranches:
         """A merge revision that cannot be recorded fails the pull, nothing moved (#462)."""
         from markdown_vault_mcp.git import (
             PULL_REASON_CONFLICT_RESOLUTION_FAILED,
+            GitWriteSettings,
             GitWriteStrategy,
         )
 
@@ -910,8 +923,7 @@ class TestForceMethodsErrorBranches:
         _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
 
         strategy = GitWriteStrategy(
-            enable_pull=True,
-            enable_push=False,
+            GitWriteSettings(enable_pull=True, enable_push=False),
             repo_path=git_repo_pair.local_path,
         )
 
@@ -952,6 +964,7 @@ class TestForceMethodsErrorBranches:
         """
         from markdown_vault_mcp.git import (
             PUSH_REASON_PUSH_FAILED,
+            GitWriteSettings,
             GitWriteStrategy,
         )
 
@@ -971,8 +984,7 @@ class TestForceMethodsErrorBranches:
         )
 
         strategy = GitWriteStrategy(
-            enable_pull=False,
-            enable_push=True,
+            GitWriteSettings(enable_pull=False, enable_push=True),
             repo_path=git_repo_pair.local_path,
         )
         result = strategy.force_push()

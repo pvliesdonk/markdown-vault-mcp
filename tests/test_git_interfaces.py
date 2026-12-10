@@ -18,6 +18,7 @@ import pytest
 
 from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.git import (
+    GitWriteSettings,
     GitWriteStrategy,
     HistorySource,
     Syncer,
@@ -70,8 +71,8 @@ class TestPromotedPublicSurface:
 
     def test_is_managed_reflects_construction(self) -> None:
         """``is_managed`` replaces the private ``_managed`` read."""
-        assert GitWriteStrategy(managed=True).is_managed is True
-        assert GitWriteStrategy(managed=False).is_managed is False
+        assert GitWriteStrategy(GitWriteSettings(managed=True)).is_managed is True
+        assert GitWriteStrategy(GitWriteSettings(managed=False)).is_managed is False
 
     def test_resolve_force_repo_returns_configured_path(
         self, git_repo_pair: GitRepoPair
