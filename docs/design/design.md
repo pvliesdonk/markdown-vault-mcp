@@ -9480,6 +9480,116 @@ real release runs. No committed manifest bump is needed for the bundle.
 
 ## Testing Strategy
 
+This section records the project's decisions about the shape of its tests. The
+practice they rest on, read from primary sources, is in
+[test sizes and levels](reference/test-sizes-and-levels.md),
+[unit test design and test doubles](reference/unit-test-design-and-doubles.md),
+[pytest test design](reference/pytest-test-design.md) and
+[property-based testing, coverage and mutation testing](reference/python-property-and-coverage-testing.md).
+The policy also follows the test, coverage and warnings criteria of the
+OpenSSF Best Practices badge, recorded in
+[OpenSSF Best Practices criteria on tests](reference/openssf-best-practices-testing.md).
+The account holder's decisions are quoted verbatim on
+[#2778](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2778).
+
+Each new or changed test follows the rules below. The existing suite predates
+them: in December 2026, 30% of its tests were small by these definitions, and
+MCP-client and CLI tests took half the run time while repeating conditions
+already checked lower down. It is migrated subsystem by subsystem under
+[#2797](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2797).
+
+### Test sizes
+
+A test's size is defined by the resources it uses, as Google defines it, not
+by how much code it covers.
+
+- **Small:** one process and one thread. It may not sleep, start a
+  subprocess, open a socket, or touch the disk except through a hermetic
+  in-memory stand-in. Whatever does I/O is replaced by a test double.
+- **Medium:** one machine. It may start subprocesses (git), threads (a
+  `Vault` starts its writer thread), localhost servers and real files.
+- **Large:** anything else, including the Docker PostgreSQL fixture and a
+  browser.
+
+A test declares its size with the pytest marker `small`, `medium` or `large`,
+registered in `pyproject.toml` under `--strict-markers`, so `-m small` or
+`-m "not large"` selects by size. During the setup and call phases of a test
+marked `small`, the plugin `tests/fixtures/size_guard.py` fails the test when
+it starts a subprocess, creates or connects an `AF_INET` or `AF_INET6` socket,
+starts a `threading.Thread` or calls `time.sleep`. Unix-domain sockets stay
+allowed, because asyncio's event loop opens a socket pair. Disk access is not
+guarded yet; that waits for the in-memory filesystem fake. A test without a
+size marker is not checked until its subsystem is migrated under
+[#2797](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2797).
+
+### The level a behaviour is tested at
+
+- Each condition of a behaviour is tested once, at the lowest level that can
+  observe it, normally a small test of the unit that owns it.
+- A test through the `Vault` facade checks that the units are wired together,
+  not the conditions they already check.
+- MCP-level and CLI-level tests check only what exists at that layer: that
+  the tool or command is registered and reachable, its argument validation,
+  the shape of its payload or output, and how outcomes map to results and
+  errors.
+- When a higher-level test finds a fault that no lower-level test caught, a
+  lower-level test is added for it.
+
+### Interfaces
+
+- The package's export surface is strict: it is guarded by
+  `tests/public_import_surface.txt`, and the library north star called for in
+  [#2464](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2464)
+  defines it.
+- Internal units are tested too, including modules with a leading
+  underscore. Each unit is tested through the interface it offers its
+  callers, never through another unit's internals, and never by patching
+  the unit's own private helpers.
+
+### Test doubles
+
+- A collaborator that runs in-process without I/O is used as it is. A real
+  store opened in memory, such as the SQLite keyword index on `:memory:` or
+  the numpy vector store with no file, counts as one: it runs in the test's
+  process and thread and touches no disk (account holder, #2783).
+- A collaborator that does I/O and has no in-memory form (the filesystem,
+  git, the clock, the embedding provider) is replaced by a shared fake in
+  `tests/fixtures/`.
+- Each shared fake passes the same contract suite as the real
+  implementations, so it stays faithful: for example the store and vector
+  conformance suites, and the scenarios that run against every registered
+  version-control engine.
+- A stub or an interaction assertion is used only where no fake fits, or
+  where the interaction itself is the behaviour under test.
+
+### Test policy
+
+- Each new or changed behaviour gets a small test that would fail if the
+  behaviour broke.
+- Each bug fix adds a regression test that fails without the fix, at the
+  lowest level that reproduces the bug.
+- This policy is part of the contribution instructions in `CONTRIBUTING.md`.
+  The OpenSSF badge's silver level requires a written test policy there
+  (`test_policy_mandated`, `tests_documented_added`), and regression tests
+  for at least half of recent bug fixes (`regression_tests_added50`).
+
+### Coverage
+
+- Coverage is a floor, not a target. The total gate (`fail_under = 80`) and
+  the 80% patch gate in CI stop coverage from decreasing. The quality aim is
+  that each behaviour is checked by a test, not that each line runs.
+- The total is measured over the whole suite, because the OpenSSF badge's
+  coverage criteria measure the test suites as a whole: 80% statement
+  coverage for silver, and 90% statement plus 80% branch coverage for gold.
+- Once a subsystem is migrated, its patch coverage is measured from small
+  tests only, so that a medium or large test no longer counts towards it.
+- Mutation testing on changed lines, as a measure of whether tests check
+  behaviour, is being trialled on one subsystem
+  ([#2784](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2784)).
+  Whether to extend it is recorded there.
+
+### PostgreSQL test containers
+
 The PostgreSQL fixture normally removes its own disposable container at teardown.
 After a killed pytest process (#1952), the next `start_container` also reclaims
 version-labeled containers only when native Linux initial PID/user namespaces,
@@ -9490,25 +9600,6 @@ IDs, has a shared ten-second budget, and never runs on the external-DSN path.
 See [container ownership evidence and limits](reference/test-postgres-container-ownership.md).
 `tests/test_postgres_cleanup.py` covers the guards and a real SIGKILL regression
 in the existing PostgreSQL-range CI; normal startup failure logs remain available.
-
-- **Fixtures**: `tests/fixtures/` directory with sample vault documents in
-  several shapes: no frontmatter, minimal frontmatter, full frontmatter,
-  malformed YAML, deeply nested headings, unicode, empty files, invalid UTF-8.
-- **Unit tests**: scanner (frontmatter parsing, chunking, required_frontmatter
-  filtering, UTF-8 fault tolerance), FTS index (CRUD, search, tag filtering,
-  RRF hybrid), change tracker (detect changes, update state), vector index
-  (add, search, save/load, metadata consistency).
-- **Integration tests**: Vault end-to-end (scan -> index -> search ->
-  reindex), write + reindex roundtrip (write makes content searchable),
-  MCP server tool invocations via FastMCP test client.
-- **Regression tests**: hybrid score ordering (search for a query that matches
-  in both FTS5 and semantic; verify RRF merges ranks so neither signal
-  dominates), document identity (same filename in different folders produces
-  distinct results), frontmatter-less documents indexed correctly.
-- **API validation**: Phase 1 includes a test that configures `Vault`
-  with ifcraftcorpus settings and verifies search + tag filtering work.
-- **Coverage**: enforce with `coverage.py` `fail_under` (same pattern as
-  ifcraftcorpus).
 
 ## Risks and Mitigations
 
@@ -9609,3 +9700,4 @@ Later decisions (2026-10-22, #1505):
 | 37 | Default embedding store | With no store set the vectors live in the SQLite store; an unset search mode is the store's own, streamed for SQLite and PostgreSQL and resident for numpy, resolved by `store_default_search` in both the server config and the library; a 5.x install upgrades into it through the released-sidecar donor (#1900) | #1899 measured a one-note edit at about 0.27 MB against numpy's whole-store rewrite (106 MB to 1.06 GB) and 20–25 MB of search memory against numpy's 165 MB to 2.1 GB, at the cost of p95 latency (about 150 ms deployed, 1 s at growth); resident speed stays one setting away. Rejected: SQLite resident as the default (it holds every vector in memory, as numpy does, and #1899 did not measure it); PostgreSQL (it needs a service the built-in default must not) |
 | 38 | Outline source | The outline (`get_toc`, `toc://vault/{path}`, folder mode included) reads `note_headings`, filled at index time by `parse_note` with the same heading scan `read(path, section=...)` uses, never the chunk table; `INDEX_SEMANTICS_VERSION` 11 fills it on existing vaults. A read-only open of an index without the table (built by an older version) falls back to chunk headings and logs WARNING `toc_heading_table_missing` once. `schema_version` stays 1: the table is additive and an older version reads an index that has it (#2033). | `get_toc` read `sections` from its start (#97), so every heading the chunker gives no chunk was missing: all of a note of 30 lines or fewer, H3+ inside a section within budget, a heading with no body, and a parent re-split at its sub-headings with no text between. Outline and search chunks answer different questions, and tying one to the other let a chunker change silently change the outline. Storing the headings keeps folder mode one query over up to 200 notes. **Rejected:** parsing headings from disk per call, as `read(section=)` does (#741): no schema change, but folder mode would read up to 200 files per call. **Rejected:** making the chunker keep every heading: chunk boundaries serve search, and a row per heading would change ranking and embeddings. **Rejected:** bumping `schema_version`: an older version would then refuse an index it can read. |
 | 39 | Text replacement across notes | One literal or regex replacement covers note bodies only; a preview returns a plan token, per-note counts and bounded diffs and writes nothing; the token seals the arguments and holds a path tag and a path-and-etag tag per changed note; an apply refuses the whole call when the seal does not match its arguments, and otherwise writes each planned note still at its previewed etag through `edit`'s write path and upkeep, reporting it applied, skipped (changed since the preview, or not in it) or refused (#2592); fixed bounds refuse rather than truncate; a regex runs in an isolated process with a 3 s deadline; folder walks skip dot and excluded paths, named paths reach what `edit` reaches; the `replace_text` tool defaults to `dry_run=true` and writes only with a dry run's `plan` (#2031). | The account holder chose body-only matching and per-note outcomes on #2031. The plan digest, the isolated regex process and the refusing bounds come from the contributed #2187. The plan is stateless: the account holder selected "Go, lean rebuild (Recommended)" on [#2031](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2031#issuecomment-7241060214), then "Per-note skip, follow-up PR" on [#2031](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2031#issuecomment-7243916494), which needs the per-note entries the token now carries; 16 bytes a note keeps the echo to 4,292 characters at the 200-note bound. **Rejected:** a cache of previewed plans, which makes an apply depend on server state; an all-or-nothing apply, which #2582 built and #2592 replaced; one `log.md` entry per apply (#2381's editorial event); a token carrying each note's path, which names a deleted note but more than doubles the echo; writing a note that newly matches, whose diff nobody saw; diffing with `difflib`, whose cost grows with how far apart the matches are. |
+| 40 | Test shape | Tests are sized by the resources they use, using Google's definitions strictly; each condition is tested once at the lowest level that can observe it; MCP- and CLI-level tests check only that layer; units are tested through their own interface, with the export surface kept strict; I/O is replaced by shared fakes that pass the real implementations' contract suites; each bug fix adds a regression test; coverage is a floor, with the total measured over the whole suite and patch coverage measured from small tests once a subsystem is migrated; the policy follows the OpenSSF Best Practices test criteria (#2778) | Agents turned small tests into integration-scale tests against live data: MCP-client and CLI tests were 9% of tests and half the run time, and repeated conditions already checked lower down |

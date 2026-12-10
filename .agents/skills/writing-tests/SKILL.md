@@ -1,0 +1,133 @@
+---
+name: writing-tests
+description: >-
+  Use before writing, changing or deleting a test, fixture or conftest under tests/: the level at which to test a behaviour, what a small test may use and which shared fake replaces each kind of I/O, test doubles, time, parametrize and property tests, regression tests for bug fixes, test isolation, and what the coverage gate is for. Applies alongside any test-first workflow: that workflow decides when you write a test, this skill decides its shape.
+---
+
+# Writing tests
+
+Write the smallest test that checks one behaviour: at the lowest level that
+can observe it, in one process and one thread, with shared fakes in place of
+I/O. The decisions behind these rules are in `docs/design/design.md`
+§ Testing Strategy; the external practice is in
+`docs/design/reference/test-sizes-and-levels.md` and
+`docs/design/reference/unit-test-design-and-doubles.md`.
+
+## 1. Choose the level
+
+- Test each condition of a behaviour once, at the lowest level that can
+  observe it: normally the module, class or function that owns the
+  behaviour.
+- Before adding a test, search `tests/` for one that already asserts the same
+  condition at a lower level. If one exists, do not add a higher-level copy.
+- Test a unit through the interface it offers its callers, including units in
+  modules whose names start with `_`. Never assert on another unit's private
+  attributes (such as `vault._coordinator._fts`), and never patch the unit's
+  own private helpers.
+- A test that builds a `Vault` checks wiring between units: one test per
+  wiring path, not one per condition.
+- An MCP tool test (through the fastmcp `Client`) or a CLI test checks only
+  what exists at that layer: the tool or command is registered and reachable,
+  its argument validation, the shape of its payload or output, and how each
+  outcome maps to a result or an error.
+
+## 2. Make the test small
+
+A small test runs in one process and one thread. It does not sleep, start a
+subprocess, open a socket, or touch the disk except through an in-memory
+stand-in. Write a small test unless the behaviour under test is itself the
+I/O.
+
+- Mark every test you add or change with its size: `@pytest.mark.small`,
+  `@pytest.mark.medium` or `@pytest.mark.large`.
+- A test marked `small` fails when it starts a subprocess, opens a network
+  socket, starts a thread or calls `time.sleep`. When it fails, replace the
+  I/O with a double, or mark the test `medium` if the I/O is the behaviour.
+- Pass the unit content, not paths: a unit that parses or transforms text
+  takes `str` or `bytes` in its test.
+- Replace each kind of I/O with the shared double in `tests/fixtures/`:
+
+  | I/O | Shared double |
+  |-----|---------------|
+  | git and version-control engines | the in-memory exchange engine, `tests/fixtures/exchange.py` |
+  | a document store (the keyword index) | the real index in memory, `SqliteKeywordBackend().open(None)` from `markdown_vault_mcp.stores.sqlite_keyword`; its class passes `tests/fixtures/store_contract.py` |
+  | a vector store | the real store in memory, `NumpySidecarBackend().open(None, identity)` from `markdown_vault_mcp.stores.numpy_sidecar`, which passes `tests/fixtures/vector_store_contract.py` |
+  | an embedding provider | `tests.fixtures.embedding_provider.MockEmbeddingProvider`, which passes `tests/fixtures/embedding_provider_contract.py` |
+  | the clock or a wait | an injected clock, or a `threading.Event` the test sets |
+
+- When the shared fake does not exist yet, add it to `tests/fixtures/` and run
+  it through the real implementation's contract suite in the same PR. Never
+  define a fake inside a single test file.
+- Do not build a `Vault` to test a unit: a `Vault` starts its writer thread,
+  which makes the test medium.
+- When the unit reaches I/O directly, give it a seam (a constructor argument
+  or parameter for the collaborator) and pass the double through it. When the
+  seam is more than a local change, write the test at medium size and name
+  the missing seam in the PR body.
+- A small test finishes in under 100 ms. A slower one is doing hidden I/O or
+  work that belongs in a different test.
+
+Write a medium test only when the behaviour is the I/O itself: git commands,
+a real SQLite file, the writer thread's concurrency, a localhost server.
+Tests that need the Docker PostgreSQL fixture or a browser are large.
+
+## 3. Test doubles
+
+Use the first that fits:
+
+1. The real collaborator, when it runs in-process without I/O.
+2. The shared fake from `tests/fixtures/`.
+3. A stub that returns canned values, when no fake fits.
+4. An interaction assertion (`assert_called_once_with` and the like), only
+   when the call itself is the behaviour under test.
+
+Pass doubles in through the unit's constructor or parameters. Use
+`monkeypatch.setattr` on project code only when no seam exists, and then name
+the missing seam in the PR body.
+
+## 4. Time
+
+- Never call `time.sleep` in a test. Wait on an `Event`, a future or a
+  condition with a timeout.
+- Never assert on elapsed wall-clock time. Assert on the observable outcome,
+  or inject a clock and assert on what it was asked.
+
+## 5. Cases: parametrize and property tests
+
+- Give each parametrized case a different branch or class of input to reach.
+  Drop a case that repeats another case's branch.
+- Parametrize independent axes separately. Stack `parametrize` decorators
+  only for axes that interact, and say how they interact in a comment.
+- Use a Hypothesis property test when the behaviour holds over a whole input
+  space: a round-trip, idempotence, or agreement with a reference
+  implementation. Keep `max_examples` at Hypothesis's default unless the test
+  breaks the speed budget, and add each failing input Hypothesis finds as an
+  `@example(...)` on that test.
+
+## 6. Bug fixes
+
+- Every bug fix adds a regression test, at the lowest level that reproduces
+  the bug. Run it once against the unfixed code and see it fail.
+- When a higher-level test exposes a bug that no lower-level test caught, add
+  the lower-level test.
+
+## 7. Isolation
+
+- Leave no state behind: set environment variables with `monkeypatch`, and
+  write files under `tmp_path` in medium tests only. Never change module-level
+  globals, the working directory or logging configuration without restoring
+  them in the fixture's teardown.
+- Write every test to pass in any order and on parallel workers
+  (`uv run pytest -n logical`).
+- Put a fixture used by more than one test module in `tests/fixtures/`.
+
+## 8. Coverage
+
+The 80% patch-coverage gate is a floor. Meet it with tests that would fail if
+the behaviour broke, never with tests that only execute lines. When changed
+lines stay uncovered, say why in the PR body.
+
+## 9. Existing tests
+
+Most of the existing suite predates these rules. Bring every test you add or
+change to them. Leave untouched tests to the migration batches of #2797.

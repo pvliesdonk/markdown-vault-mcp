@@ -27,6 +27,7 @@ from markdown_vault_mcp.config_sections._assembly import (
     to_vault_settings,
 )
 from markdown_vault_mcp.exceptions import ConfigurationError
+from tests.fixtures.embedding_provider import MockEmbeddingProvider
 
 
 def test_search_ranking_config_defaults(
@@ -396,10 +397,7 @@ class TestVaultAssembly:
         # relied on a live FastEmbed model download and was flaky-xfail).
         import markdown_vault_mcp.providers as providers_mod
 
-        class _FakeProvider:
-            context_length = 512
-
-        fake = _FakeProvider()
+        fake = MockEmbeddingProvider(context_length=512)
         monkeypatch.setattr(
             providers_mod, "get_embedding_provider", lambda _config: fake
         )
@@ -514,10 +512,7 @@ class TestVaultInstancesProvider:
         """A configured provider turns semantic search on by itself (#1708)."""
         import markdown_vault_mcp.providers as providers_mod
 
-        class _FakeProvider:
-            context_length = 512
-
-        fake = _FakeProvider()
+        fake = MockEmbeddingProvider(context_length=512)
         monkeypatch.setattr(
             providers_mod, "get_embedding_provider", lambda _config: fake
         )
@@ -584,11 +579,10 @@ class TestVaultInstancesProvider:
         """A database keeps the vectors as well as a file does (#1504)."""
         import markdown_vault_mcp.providers as providers_mod
 
-        class _Fake:
-            context_length = 512
-
         monkeypatch.setattr(
-            providers_mod, "get_embedding_provider", lambda _config: _Fake()
+            providers_mod,
+            "get_embedding_provider",
+            lambda _config: MockEmbeddingProvider(context_length=512),
         )
         config = ProjectConfig(
             source_dir=tmp_path,
@@ -600,7 +594,9 @@ class TestVaultInstancesProvider:
             embedding_postgres_schema="vault_a",
         )
         assert config.indexing.vector_storage_configured
-        assert isinstance(to_vault_instances(config).embedding_provider, _Fake)
+        assert isinstance(
+            to_vault_instances(config).embedding_provider, MockEmbeddingProvider
+        )
 
     def test_postgres_has_no_embeddings_file(self, tmp_path) -> None:
         from markdown_vault_mcp.config_sections import VaultSettings
@@ -622,10 +618,7 @@ class TestVaultInstancesProvider:
         """A successfully resolved provider is threaded into the instances."""
         import markdown_vault_mcp.providers as providers_mod
 
-        class _FakeProvider:
-            context_length = 512
-
-        fake = _FakeProvider()
+        fake = MockEmbeddingProvider(context_length=512)
         monkeypatch.setattr(
             providers_mod, "get_embedding_provider", lambda _config: fake
         )

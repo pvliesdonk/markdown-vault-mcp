@@ -218,5 +218,35 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   directory's lifecycle. Read before `.claude-plugin/plugin/.mcp.json` or
   `plugin.json`.
 
+- [Test sizes and test levels](test-sizes-and-levels.md) — Google's test
+  sizes (what a test may use) and scopes (how much code it exercises), Bazel's
+  size-to-timeout mapping, the test pyramid and its rivals (trophy, honeycomb)
+  with their suggested mixes, the level at which to test a behaviour, larger
+  and contract tests, and where the sources disagree.
+- [Unit test design and test doubles](unit-test-design-and-doubles.md) —
+  what a unit test is (solitary and sociable), Kent Beck's test properties and
+  programmer-test principles, testing behaviour through public APIs, the test
+  double taxonomy and when to prefer real implementations, and flaky tests.
+- [pytest test design](pytest-test-design.md) — layout and import modes,
+  fixtures and scopes, parametrize, markers, skip and xfail, isolation and
+  order independence, pytest-xdist and pytest-randomly, timeouts, warnings and
+  the built-in fixtures, as pytest 9 documents them.
+- [Property-based testing, coverage and mutation testing in Python](python-property-and-coverage-testing.md) —
+  what Hypothesis is for, its settings and CI profile, stateful testing, what
+  branch and patch coverage do and do not measure, coverage at Google, and
+  mutation testing as a measure of test quality.
+- [CI pipeline design](ci-pipeline-design.md) — commit stage and later
+  stages, feedback-time evidence, presubmit and postsubmit at Google, test
+  selection and its safety nets, version matrices and support policies, flaky
+  tests in CI, and observed pipelines of well-known Python projects.
+- [OpenSSF Best Practices criteria on tests](openssf-best-practices-testing.md) —
+  what the badge's passing, silver and gold levels require of automated
+  tests, the test policy, CI, coverage, warnings and dynamic analysis, quoted
+  from the badge project's criteria files.
+- [GitHub Actions CI mechanics](github-actions-ci-mechanics.md) — events,
+  path filters and skipped jobs against required checks, concurrency, runner
+  sizes and job limits, caching, timeouts, reusable workflows, artifacts,
+  schedules and merge-queue availability, as documented on 2026-12-09.
+
 See the [research log](log.md) for completed research passes. Add project
 references here as they are written.

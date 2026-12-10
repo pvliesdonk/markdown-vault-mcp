@@ -82,6 +82,15 @@ breaking-change policy, and fill every section of
 `.github/PULL_REQUEST_TEMPLATE.md`. Squash-merge issue and feature PRs;
 merge an integration branch's final PR with a merge commit.
 
+### Tests
+
+- A pull request that adds or changes behaviour adds or changes tests in the
+  automated test suite under `tests/` that fail if that behaviour breaks.
+- A bug fix adds a regression test that fails without the fix.
+- Run the suite with `uv run pytest -n logical -x -q`.
+- How tests are written: the `writing-tests` skill and
+  `docs/design/design.md` § Testing Strategy.
+
 ## Releases
 
 Merging is not releasing. When and from where to cut: the `releasing` skill.

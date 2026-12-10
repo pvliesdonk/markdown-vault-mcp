@@ -27,7 +27,7 @@ from markdown_vault_mcp.indexing.embedding_reconciler import (
 )
 from markdown_vault_mcp.scanner import HeadingChunker
 from markdown_vault_mcp.types import EmbeddingIdentity, ParsedNote, SourceState
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import MockEmbeddingProvider
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterator

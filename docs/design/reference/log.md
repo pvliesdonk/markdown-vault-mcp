@@ -1,7 +1,32 @@
 # Reference research log
 
+## 2026-12-10
+
+- New: [OpenSSF Best Practices criteria on tests](openssf-best-practices-testing.md),
+  for #2780. Read the criteria's text and categories from the badge
+  project's source files, pinned to commits (`criteria/criteria.yml` at
+  880f1cb, `config/locales/en.yml` at 5ea0f48), and cross-checked them with
+  the published criteria pages. The refute pass re-matched every quotation
+  against the source text and every level and category against
+  `criteria.yml`, and corrected one quotation. Next review: 2027-06-10.
+
 ## 2026-12-09
 
+- New: six pages on testing and CI practice, researched as practice in
+  general rather than for a module:
+  [Test sizes and test levels](test-sizes-and-levels.md),
+  [Unit test design and test doubles](unit-test-design-and-doubles.md),
+  [pytest test design](pytest-test-design.md),
+  [Property-based testing, coverage and mutation testing in Python](python-property-and-coverage-testing.md),
+  [CI pipeline design](ci-pipeline-design.md) and
+  [GitHub Actions CI mechanics](github-actions-ci-mechanics.md).
+  Three research passes read the primary sources; three independent refute
+  passes re-fetched every cited source; a final pass checked the claims added
+  after the first refute. Kent Beck's "Test Desiderata" and "Programmer Test
+  Principles" and the Google Testing Blog's "Just Say No to More End-to-End
+  Tests" refuse automated fetches, so they were read from copies the
+  repository owner saved. Next review: 2027-06-09 for the tool and GitHub
+  pages, 2027-12-09 for the others.
 - [Git plumbing for a merge computed away from the working tree](git-merge-plumbing.md) and [Git push, credentials and remotes](git-push-and-remotes.md): claims added for #2771 about a branch with no commit yet and a remote with no branch yet — what `rev-parse HEAD`, `merge --ff-only`, `fetch` and the first `push` do there, and that two root commits are unrelated histories. Observed on git 2.56.0 with a clone of an empty bare repository, and pinned by tests; no existing claim changed.
 - [Git plumbing for a merge computed away from the working tree](git-merge-plumbing.md): the unrelated-histories claim extended for #2502 and #1313 — `merge-tree --write-tree -z` writes no tree and exits 128, and `merge-base` on the same two revisions exits 1 and prints nothing. Observed on git 2.56.0 and pinned by a test; the engine tells an unrelated history from any other failed merge by those exit statuses.
 - [Open Knowledge Format v0.3](okf-v0.3.md): a claim added for #2502, quoting §9's "Log entries are prose" from the pinned `SPEC.md` and pinned by the tests of the seeded change log, which no longer writes a revision identifier on each line.
