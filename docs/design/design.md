@@ -9541,9 +9541,12 @@ subprocess, opens a socket, starts a thread or sleeps, are being added in
 
 ### Test doubles
 
-- A collaborator that runs in-process without I/O is used as it is.
-- A collaborator that does I/O (the document store, the filesystem, git, the
-  clock, the embedding provider) is replaced by a shared fake in
+- A collaborator that runs in-process without I/O is used as it is. A real
+  store opened in memory, such as the SQLite keyword index on `:memory:` or
+  the numpy vector store with no file, counts as one: it runs in the test's
+  process and thread and touches no disk (account holder, #2783).
+- A collaborator that does I/O and has no in-memory form (the filesystem,
+  git, the clock, the embedding provider) is replaced by a shared fake in
   `tests/fixtures/`.
 - Each shared fake passes the same contract suite as the real
   implementations, so it stays faithful: for example the store and vector
