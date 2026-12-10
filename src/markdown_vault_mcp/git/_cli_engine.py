@@ -213,6 +213,13 @@ def _follow_records_args(pathspec: str, revs: str | None) -> list[str]:
     and reports each commit by git's own choice of diff, which is the walk the
     history listing runs and so the one its lineage boundary has to match.
 
+    ``--topo-order`` is load-bearing: the reader stops at the record that
+    creates the note, so that record has to come after every commit that
+    descends from it.  Git's default order is by commit date, which prints a
+    commit on a merged line *after* the creation it descends from whenever
+    that commit is not dated later, as two writers with disagreeing clocks
+    produce, and the reader then never sees it (#2767).
+
     Args:
         pathspec: The path to follow.
         revs: What to walk: a range (``"<ref>..HEAD"``), a single revision to
@@ -223,6 +230,7 @@ def _follow_records_args(pathspec: str, revs: str | None) -> list[str]:
         _RENAME_LIMIT,
         "log",
         "-z",
+        "--topo-order",
         "--follow",
         "--name-status",
         _RENAME_THRESHOLD,

@@ -1,5 +1,9 @@
 # Reference research log
 
+## 2026-12-09
+
+- `git-history-queries.md`: a claim added for #2767 — `log`'s default order can print a file's creation before an older commit on a merged line; `--topo-order` does not. Observed on git 2.56.0 and pinned by a test.
+
 ## 2026-12-08
 
 - [Git staging, commits and rebase state](git-staging-and-commits.md): the
