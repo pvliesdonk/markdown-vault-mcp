@@ -120,6 +120,10 @@ the missing seam in the PR body.
 - Write every test to pass in any order and on parallel workers
   (`uv run pytest -n logical`).
 - Put a fixture used by more than one test module in `tests/fixtures/`.
+- When a test proves flaky, file a bug for it and mark it
+  `@pytest.mark.quarantine(issue=<number>)`: runs leave it out, and CI's
+  weekly scheduled run still runs it. Fix the test or delete it to close that
+  issue; until then its behaviour is unchecked on pull requests.
 
 ## 8. Coverage
 

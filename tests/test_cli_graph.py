@@ -27,7 +27,12 @@ def _data(output: str, command: str, mode: str) -> Any:
 
 
 @pytest.mark.usefixtures("graph_source")
-@pytest.mark.parametrize("remote", [False, True], ids=["local", "http"])
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    "remote",
+    [False, pytest.param(True, marks=pytest.mark.quarantine(issue=2836))],
+    ids=["local", "http"],
+)
 @pytest.mark.parametrize("mode", ["json", "text", "agent"])
 @pytest.mark.parametrize(
     ("arguments", "key", "expected"),

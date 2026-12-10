@@ -265,6 +265,30 @@ jobs:
               target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
             });
 
+  quarantine:
+    name: Quarantined tests
+    # Flaky tests marked `quarantine(issue=N)` are left out of every other run
+    # by pyproject.toml's `-m "not quarantine"` (#2793). This job runs only them,
+    # on the weekly schedule and on a manual dispatch, so a quarantined test
+    # still has a record. It is not in CI Success: a flaky test never blocks a
+    # merge, but a failure here fails the scheduled run, which opens a tracking
+    # issue (scheduled-failure.yml). Exit status 5 means nothing is quarantined.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+
+      - name: Set up project environment
+        uses: ./.github/actions/setup-project-env
+        with:
+          python-version: "3.14"
+
+      - name: Run the quarantined tests
+        run: uv run --no-sync --no-build pytest -n logical -m quarantine --durations=20 || [ $? -eq 5 ]
+
   sonar:
     name: SonarQube
     # CI-based SonarQube Cloud analysis with the coverage report of the
