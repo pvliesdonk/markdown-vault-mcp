@@ -3123,13 +3123,11 @@ there is not. Verify on a pull request that touches nothing the check
 cares about: the context must still appear, and pass.</p>
 </div>
 <h3 id="coveragepatch-if-you-require-it"><code>coverage/patch</code>, if you require it<a class="headerlink" href="#coveragepatch-if-you-require-it" title="Permanent link">&para;</a></h3>
-<p>CI runs the full test suite in two stages. The first runs it on Python 3.14.
-On a pull request, the second runs it on Python 3.11 only after the first
-passed, so <code>CI Success</code> requires both. On a push to <code>main</code>, <code>release/**</code> or
-<code>integration/**</code>, a manual dispatch and a weekly scheduled run, the second
-stage runs Python 3.11, 3.12 and 3.13 whatever the first concluded, so a
-failure that only 3.12 or 3.13 shows appears after merge, and is
-fixed forward.
+<p>On a pull request, CI runs the full test suite on Python 3.11 and 3.14 in
+parallel, and <code>CI Success</code> requires both. On a push to <code>main</code>, <code>release/**</code>
+or <code>integration/**</code>, a manual dispatch and a weekly scheduled run, it runs
+the suite on Python 3.11 through 3.14 in parallel, so a failure that only
+3.12 or 3.13 shows appears after merge, and is fixed forward.
 The scheduled <code>Python next</code> workflow runs the suite on Python 3.15 each week,
 outside pull requests.
 Each job runs the suite on one
