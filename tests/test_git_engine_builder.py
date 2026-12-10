@@ -21,6 +21,7 @@ from markdown_vault_mcp.git._engines import (
     EngineBuilder,
     GitCommandLine,
 )
+from markdown_vault_mcp.git._no_history import NO_HISTORY
 from markdown_vault_mcp.git.bootstrap import RepoBootstrap
 from markdown_vault_mcp.git.health import SyncHealthTracker
 from markdown_vault_mcp.git.push_scheduler import PushScheduler
@@ -336,14 +337,26 @@ class TestEveryModuleAsksTheBuilder:
         assert builder.asked[:2] == ["nesting_record", "nested_histories"]
         assert "is_history_root" in builder.asked
 
-    def test_a_folder_in_no_repository_builds_no_engine(
+    def test_a_folder_in_no_repository_is_the_builders_to_answer(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(submodules_module, "_find_git_root", lambda _path: None)
-        builder = _FakeBuilder()
+        roots: list[Path | None] = []
+
+        class _Builder(_FakeBuilder):
+            def engine(
+                self, root: Path | None, env: dict[str, str] | None = None
+            ) -> Any:
+                del env
+                roots.append(root)
+                return NO_HISTORY
+
+        builder = _Builder()
         guard = SubmoduleGuard(tmp_path, history_of=history_through(builder))
         assert guard.submodule_of(tmp_path / "x.md") is None
-        assert builder.engines == []
+        assert guard.submodule_of(tmp_path / "y.md") is None
+        assert roots == [None]
+        assert builder.asked == []
 
 
 def test_a_direct_single_write_defaults_to_the_package_builder(

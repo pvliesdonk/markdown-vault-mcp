@@ -33,11 +33,13 @@ but ``_engines`` builds the engine: the others ask its builder (#2749).
 A vault whose folder is in no repository has an engine as well:
 ``_no_history`` holds the one that records nothing, has no history and says
 so, and the builder hands it out for a root that was not found (#2748).
-The history policy and the store's write, startup and periodic-sync paths
-ask that engine ``keeps_history()`` where such a vault has an answer of its
-own.  The forced sync, the head read, the push scheduler, the submodule
-guard and managed mode still read the missing root themselves;
-``docs/design/design.md`` says why.
+The history policy, the store's write, startup and sync paths, the push
+scheduler and the submodule guard's default ask that engine
+``keeps_history()`` where such a vault has an answer of its own: a forced
+sync has nothing to sync with, and a head read raises
+:class:`~markdown_vault_mcp.exceptions.NoHistoryError`.  Root discovery,
+managed mode and the query credentials still read the missing root
+themselves; ``docs/design/design.md`` says why.
 
 Consult the relevant page before matching a new stderr string or adding a git
 invocation; a behaviour the reference does not settle is research first, not
@@ -96,6 +98,7 @@ from markdown_vault_mcp.git.types import (
     PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
     PULL_REASON_FETCH_FAILED,
     PULL_REASON_MERGED,
+    PULL_REASON_NO_HISTORY,
     PULL_REASON_NO_REMOTE,
     PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS,
     PULL_REASON_REBASED,
@@ -115,6 +118,7 @@ __all__ = [
     "PULL_REASON_FETCH_FAILED",
     "PULL_REASON_MERGED",
     "PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS",
+    "PULL_REASON_NO_HISTORY",
     "PULL_REASON_NO_REMOTE",
     "PULL_REASON_REBASED",
     "PUSH_REASON_DRY_RUN_UNSUPPORTED",

@@ -173,6 +173,12 @@ def test_a_failed_listing_keeps_the_last_one_and_warns(
     with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git.submodules"):
         assert guard.submodule_of(source / "sub" / "note.md") == ("sub", True)
     assert [r.msg.split()[0] for r in caplog.records] == ["submodule_list_failed"]
+    # The engine's own account of the failure, not the process error's (#2748).
+    assert caplog.records[0].getMessage() == (
+        f"submodule_list_failed root={source} err=Command "
+        f"['git', '-C', '{source}', 'ls-files', '--stage', '-z'] "
+        "returned non-zero exit status 128."
+    )
     listings: list[None] = []
 
     def counting(args: list[str], **kw: Any) -> Any:
@@ -205,6 +211,11 @@ def test_an_index_git_will_not_name_is_listed_on_every_call(
     with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git.submodules"):
         assert guard.submodule_of(source / "sub" / "note.md") == ("sub", True)
     assert [r.msg.split()[0] for r in caplog.records] == ["submodule_index_unknown"]
+    assert caplog.records[0].getMessage() == (
+        f"submodule_index_unknown root={source} err=Command "
+        f"['git', '-C', '{source}', 'rev-parse', '--absolute-git-dir'] "
+        "returned non-zero exit status 128."
+    )
     _git(
         source,
         *("-c", "protocol.file.allow=always", "submodule", "add", "-q"),

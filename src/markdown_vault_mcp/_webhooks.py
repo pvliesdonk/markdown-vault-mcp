@@ -48,7 +48,10 @@ from starlette.responses import JSONResponse
 
 from markdown_vault_mcp.domain import get_vault_singleton
 from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.git.types import PULL_REASON_PULL_DISABLED
+from markdown_vault_mcp.git.types import (
+    PULL_REASON_NO_HISTORY,
+    PULL_REASON_PULL_DISABLED,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -485,6 +488,13 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse
             "webhook_pull_disabled kind=%s delivery_id=%s", name, delivery_id
         )
         return JSONResponse({"ok": True, "message": "pull disabled"})
+
+    if pull_result.reason == PULL_REASON_NO_HISTORY:
+        # A webhook credential and a token on a vault that keeps no history
+        # (#2748). There is nothing to receive and a retry changes nothing:
+        # answer 200 so the host records the delivery.
+        logger.warning("webhook_no_history kind=%s delivery_id=%s", name, delivery_id)
+        return JSONResponse({"ok": True, "message": "no history"})
 
     await asyncio.to_thread(_reconcile_after_pull, vault, name)
 

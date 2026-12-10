@@ -36,7 +36,7 @@ from markdown_vault_mcp.config_sections.vault_settings import (
 )
 from markdown_vault_mcp.conventions import ConventionsResolver
 from markdown_vault_mcp.embed_text import EmbedTextBuilder
-from markdown_vault_mcp.exceptions import ConfigurationError
+from markdown_vault_mcp.exceptions import ConfigurationError, NoHistoryError
 from markdown_vault_mcp.facets import (
     GraphFacet,
     IndexFacet,
@@ -1161,13 +1161,16 @@ class Vault:
         """Return the working tree's current git HEAD.
 
         Returns:
-            The HEAD revision, or ``None`` without a git strategy or when git
-            cannot read one.
+            The HEAD revision, or ``None`` without a git strategy, for a
+            vault that keeps no history, or when git cannot read one.
         """
         if self._git_strategy is None:
             return None
         try:
             return self._git_strategy.head_sha(self._source_dir)
+        except NoHistoryError:
+            # Not a failed read: there is no revision, and nothing to log.
+            return None
         except (subprocess.CalledProcessError, FileNotFoundError, OSError):
             logger.debug("git_head_unreadable path=%s", self._source_dir, exc_info=True)
             return None

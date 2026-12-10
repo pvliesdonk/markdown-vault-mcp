@@ -360,6 +360,10 @@ class Syncer(Protocol):
 
         Returns:
             The full revision identifier.
+
+        Raises:
+            NoHistoryError: When the vault keeps no history, and so is at
+                no revision.
         """
         ...
 
@@ -371,6 +375,10 @@ class Syncer(Protocol):
 
         Returns:
             The branch name; a detached head yields ``"HEAD"``.
+
+        Raises:
+            NoHistoryError: When the vault keeps no history, and so is on
+                no line of history.
         """
         ...
 

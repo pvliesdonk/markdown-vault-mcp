@@ -65,8 +65,9 @@ class SubmoduleGuard:
     Args:
         source_dir: The vault root.
         history_of: Returns the engine of the history that holds a
-            directory, or ``None`` where there is none. The default finds
-            the git repository around it (:func:`history_through`).
+            directory, or ``None`` where there is none. The default asks
+            the engine builder, which answers a vault in no repository with
+            the engine that keeps no history (:func:`history_through`).
     """
 
     def __init__(
@@ -233,13 +234,16 @@ def history_through(engines: EngineBuilder) -> Callable[[Path], NestingPort | No
         engines: What builds the engine of a history root.
 
     Returns:
-        A callable that finds the repository around a directory and returns
-        its engine, or ``None`` where the directory is in no repository.
+        A callable that looks for the history around a directory, asks
+        *engines* for the engine of what it found, and returns that engine,
+        or ``None`` where the engine says it keeps no history: such a vault
+        has no nested history to guard.
     """
 
     def history_of(source_dir: Path) -> NestingPort | None:
         found = _find_git_root(source_dir)
-        return None if found is None else engines.engine(found.resolve())
+        engine = engines.engine(None if found is None else found.resolve())
+        return engine if engine.keeps_history() else None
 
     return history_of
 

@@ -598,17 +598,6 @@ def _commit(
     )
 
 
-def _failed_as_said(exc: subprocess.CalledProcessError) -> EngineCommandError:
-    """Return *exc* as the engine's own failure, described in *exc*'s words.
-
-    The nesting guard's warnings quote the failure itself, and what they
-    quoted before the engine ran these commands was this text (#2503).
-    """
-    failure = _failed(exc)
-    failure.args = (str(exc),)
-    return failure
-
-
 class _Entry(NamedTuple):
     """One path of a receipt, and what the revision is to hold there.
 
@@ -2239,7 +2228,7 @@ class GitCliEngine:
                 check=True,
             )
         except subprocess.CalledProcessError as exc:
-            raise _failed_as_said(exc) from exc
+            raise _failed(exc) from exc
         names = []
         for entry in result.stdout.split(b"\0"):
             meta, _, name = entry.partition(b"\t")
@@ -2266,7 +2255,7 @@ class GitCliEngine:
                 check=True,
             )
         except subprocess.CalledProcessError as exc:
-            raise _failed_as_said(exc) from exc
+            raise _failed(exc) from exc
         return Path(result.stdout.strip()) / "index"
 
     def is_history_root(self, directory: Path) -> bool:
