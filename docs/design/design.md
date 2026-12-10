@@ -5644,7 +5644,10 @@ declared drivers on the lowest supported Python. That run found psycopg
 3.3.0's broken named-cursor iteration, so the floor is 3.3.1; the bug was
 latent, because only a search with a `predicate` reads through a named
 cursor and the server passes none. A third job checks on a real pgvector
-0.6.2 that the store refuses it. PostgreSQL 14 and older are neither tested
+0.6.2 that the store refuses it. The workflow runs on pull requests that
+change the store or its tests; a dependency change (`pyproject.toml`,
+`uv.lock`) runs it after merging to `main` and weekly, not on its pull
+request (#2791). PostgreSQL 14 and older are neither tested
 nor refused. It finds the
 extension's schema in `pg_extension`, sets `search_path` to the vault
 schema and that one itself, and checks the vault schema exists in

@@ -196,20 +196,28 @@ def test_the_refusal_job_runs_on_a_pgvector_below_the_minimum() -> None:
     assert 'grep -q "1 passed"' in run
 
 
+@pytest.mark.medium
 def test_the_workflow_runs_when_the_store_or_its_tests_change() -> None:
     on = _workflow()[True]  # YAML 1.1 reads the bare key `on` as True
-    wanted = {
+    store_and_tests = {
         "src/markdown_vault_mcp/stores/**",
         "tests/fixtures/postgres.py",
         "tests/conftest.py",
         "tests/*postgres*.py",
-        "pyproject.toml",
-        "uv.lock",
         ".github/workflows/postgres-range.yml",
     }
-    assert wanted <= set(on["pull_request"]["paths"])
-    assert wanted <= set(on["push"]["paths"])
+    dependencies = {"pyproject.toml", "uv.lock"}
+    assert store_and_tests <= set(on["pull_request"]["paths"])
+    assert store_and_tests | dependencies <= set(on["push"]["paths"])
     assert {"schedule", "workflow_dispatch"} <= set(on)
+
+
+@pytest.mark.medium
+def test_a_dependency_change_runs_the_range_after_merge_not_on_its_pull_request() -> (
+    None
+):
+    on = _workflow()[True]
+    assert not {"pyproject.toml", "uv.lock"} & set(on["pull_request"]["paths"])
 
 
 def test_runs_of_different_events_do_not_cancel_each_other() -> None:
