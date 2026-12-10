@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import multiprocessing.process
 import os
 import socket
 import subprocess
@@ -12,8 +13,6 @@ import tomllib
 from pathlib import Path
 
 import pytest
-
-pytest_plugins = ["pytester"]
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 # pytest-playwright keeps a process-global assertion scope, which an
@@ -29,6 +28,9 @@ _ORIGINALS = {
     "threading.Thread.start": threading.Thread.start,
     "time.sleep": time.sleep,
     "os.system": os.system,
+    "multiprocessing.process.BaseProcess.start": (
+        multiprocessing.process.BaseProcess.start
+    ),
 }
 
 
@@ -41,6 +43,9 @@ def _current() -> dict[str, object]:
         "threading.Thread.start": threading.Thread.start,
         "time.sleep": time.sleep,
         "os.system": os.system,
+        "multiprocessing.process.BaseProcess.start": (
+            multiprocessing.process.BaseProcess.start
+        ),
     }
 
 
@@ -75,9 +80,17 @@ _PROHIBITED = {
         "started a thread (threading.Thread.start)",
     ),
     "sleep": ("time.sleep(0)", "slept (time.sleep)"),
+    # Under the forkserver start method (Linux default from Python 3.14) a
+    # process starts without os.fork, so the guard must refuse it itself.
+    "multiprocessing": (
+        "p = multiprocessing.Process(target=print); p.start(); p.join()",
+        "started a subprocess (multiprocessing.Process.start)",
+    ),
 }
 
-_IMPORTS = "import os, socket, subprocess, threading, time\nimport pytest\n"
+_IMPORTS = (
+    "import multiprocessing, os, socket, subprocess, threading, time\nimport pytest\n"
+)
 
 
 @pytest.mark.medium

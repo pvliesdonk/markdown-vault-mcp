@@ -8,8 +8,10 @@ the prohibited action. Everything is restored when the phase ends, whether
 the test passed or failed. Tests without the marker are not affected.
 
 The guard patches class attributes where it can (``subprocess.Popen.__init__``,
-``threading.Thread.start``, ``socket.socket.__init__``), so it also catches
-callers that imported the name directly. It does not see:
+``threading.Thread.start``, ``socket.socket.__init__``,
+``multiprocessing.process.BaseProcess.start``), so it also catches callers
+that imported the name directly. ``os.spawn*`` is covered on POSIX, where it
+starts its process through the patched ``os.fork``. It does not see:
 
 - disk access, which waits for the in-memory filesystem fake;
 - ``time.sleep`` bound by ``from time import sleep`` before the test ran;
@@ -24,6 +26,7 @@ so a small async test keeps working.
 
 from __future__ import annotations
 
+import multiprocessing.process
 import os
 import socket
 import subprocess
@@ -140,6 +143,13 @@ def _install(patcher: pytest.MonkeyPatch) -> None:
         (subprocess.Popen, "__init__", "started a subprocess (subprocess.Popen)"),
         (threading.Thread, "start", "started a thread (threading.Thread.start)"),
         (time, "sleep", "slept (time.sleep)"),
+        # Every start method goes through BaseProcess.start; forkserver, the
+        # Linux default from Python 3.14, starts a process without os.fork.
+        (
+            multiprocessing.process.BaseProcess,
+            "start",
+            "started a subprocess (multiprocessing.Process.start)",
+        ),
     ]
     targets += [
         (os, name, f"started a subprocess (os.{name})")

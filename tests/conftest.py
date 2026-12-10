@@ -40,7 +40,7 @@ from tests.fixtures.permissions import (  # noqa: F401
 )
 from tests.fixtures.postgres import postgres_schema, postgres_server  # noqa: F401
 
-pytest_plugins = ["tests.fixtures.size_guard"]
+pytest_plugins = ["pytester", "tests.fixtures.size_guard"]
 
 
 @pytest.fixture(autouse=True)
