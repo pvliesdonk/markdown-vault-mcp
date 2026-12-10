@@ -644,7 +644,9 @@ there has to stop.
 
 !!! warning "The tool was called `git_sync` through 8.x"
     `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` and `MARKDOWN_VAULT_MCP_TOOLS_DENY`
-    match tool names and ignore a name that matches no tool. Change
+    match tool names, and a name that matches no tool only logs a
+    `tool_denylist_unmatched` or `tool_allowlist_unmatched` warning at
+    startup. Change
     `git_sync` to `sync_now` in both: a deny-list that still names
     `git_sync` no longer hides the tool, and an allow-list that still names
     it no longer offers it. The result's `head_sha` is now `revision`, and

@@ -406,7 +406,10 @@ class ServerConfig:
             "help": (
                 "Comma-separated explicit tool names this instance exposes; "
                 "every other tool is hidden from listings and cannot be "
-                "invoked. Names matching no registered tool are inert. "
+                "invoked. The list narrows what the instance offers: a tool "
+                "the server hides itself stays hidden. A name that is no "
+                "tool of this server is reported in a startup warning, "
+                "``tool_allowlist_unmatched``. "
                 "Mutually exclusive with ``tools_deny``. Takes effect through "
                 "``apply_tool_visibility``."
             ),
@@ -419,8 +422,10 @@ class ServerConfig:
         metadata={
             "help": (
                 "Comma-separated explicit tool names hidden from this "
-                "instance (absent from listings, cannot be invoked). Names "
-                "matching no registered tool are inert. Mutually exclusive "
+                "instance (absent from listings, cannot be invoked). A name "
+                "that is no tool of this server hides nothing and is "
+                "reported in a startup warning, ``tool_denylist_unmatched``. "
+                "Mutually exclusive "
                 "with ``tools_allow``. Takes effect through "
                 "``apply_tool_visibility``."
             ),

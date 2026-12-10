@@ -16,12 +16,19 @@ The env vars are operator-side configuration; the semantics are fixed:
   listed tools are hidden.
 - Setting both is a ``ConfigurationError``
   (an allowlist already expresses every exclusion).
-- Individual names matching no registered tool are inert: neither an
-  error nor a warning, so one operator config survives
-  releases that add or remove tools. The degenerate case is different:
-  an allowlist that leaves *zero* tools exposed logs a ``WARNING`` (the
-  server still boots), because a fully mistyped or fully stale
+- A name matching no tool this server registers in any configuration is
+  not an error, so one operator config survives a release that renames or
+  removes a tool, but it is reported: one ``WARNING`` per list names the
+  unmatched entries (#2801). A deny-list entry that matches nothing hides
+  nothing, so a renamed tool would otherwise come back unannounced. A name
+  that is a tool in another configuration (``sync_now`` on a vault with no
+  managed remote) does not warn.
+- An allowlist that leaves *zero* tools exposed logs a second ``WARNING``
+  (the server still boots), because a fully mistyped or fully stale
   ``TOOLS_ALLOW`` would otherwise present as a silent total tool outage.
+- The allow-list narrows what the server offers and never widens it: a tool
+  the server hid itself (``write`` on a read-only vault) stays hidden when
+  the list names it.
 - Only tools are affected; resources, resource templates, and prompts
   stay untouched.
 """
@@ -30,19 +37,30 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from fastmcp.server.context import reset_transport, set_transport
+from fastmcp.server.transforms.visibility import Visibility
 
 from markdown_vault_mcp.exceptions import ConfigurationError
 
 if TYPE_CHECKING:
+    from collections.abc import Collection, Mapping, Sequence
+
     from fastmcp import FastMCP
+    from fastmcp.server.transforms import GetToolNext
     from fastmcp.tools.base import Tool
+    from fastmcp.utilities.versions import VersionSpec
 
     from markdown_vault_mcp.config_sections.server import ServerConfig
 
 logger = logging.getLogger(__name__)
+
+#: Tools a release renamed, old name to new name. Record every rename here.
+#: Read only to name the new tool in the unmatched-entry warning; a list
+#: entry is never re-mapped, because the old name is not an alias (#2502).
+RENAMED_TOOLS: Mapping[str, str] = MappingProxyType({"git_sync": "sync_now"})
 
 
 def _index_tools_by_name(mcp: FastMCP) -> dict[str, list[Tool]]:
@@ -83,9 +101,9 @@ def withdraw_tools_tagged(mcp: FastMCP, tag: str) -> tuple[str, ...]:
     """Take every tool carrying *tag* off *mcp*, for a deployment it cannot serve.
 
     A tag disabled with ``mcp.disable(tags=...)`` is hidden only until a
-    later transform enables the tool again, and an operator's allow-list is
-    such a transform. A tool that is withdrawn is not registered, so no list
-    offers it.
+    later transform enables the tool again. A tool that is withdrawn is not
+    registered, so nothing offers it and a call to it ends as a call to an
+    unknown tool does.
 
     Args:
         mcp: The server to take the tools off.
@@ -117,18 +135,75 @@ def _reject_both_lists(config: ServerConfig) -> None:
         )
 
 
-def apply_tool_visibility(mcp: FastMCP, config: ServerConfig) -> None:
+class _HideUnlisted(Visibility):
+    """Disable every tool an allow-list does not name, and enable none.
+
+    ``mcp.disable(components={"tool"})`` followed by ``mcp.enable(names=...)``
+    would enable a listed tool that an earlier pass disabled by tag, so the
+    allow-list would widen what the server offers (#2801). A tool the list
+    names passes through this transform with whatever mark it already carries.
+    """
+
+    def __init__(self, allow: Collection[str]) -> None:
+        super().__init__(False, components={"tool"})
+        self._allow = frozenset(allow)
+
+    async def list_tools(self, tools: Sequence[Tool]) -> Sequence[Tool]:
+        """Mark the unlisted tools disabled; pass the listed ones through."""
+        marked = await super().list_tools(tools)
+        return [
+            tool if tool.name in self._allow else hidden
+            for tool, hidden in zip(tools, marked, strict=True)
+        ]
+
+    async def get_tool(
+        self, name: str, call_next: GetToolNext, *, version: VersionSpec | None = None
+    ) -> Tool | None:
+        """Mark an unlisted tool disabled; pass a listed one through."""
+        if name in self._allow:
+            return await call_next(name, version=version)
+        return await super().get_tool(name, call_next, version=version)
+
+
+def _unmatched_fields(
+    names: Collection[str], known: Collection[str]
+) -> tuple[str, str] | None:
+    """Return the fields of the unmatched-entry warning, or ``None``.
+
+    Args:
+        names: The entries of one list.
+        known: Every tool name this server registers in any configuration.
+
+    Returns:
+        The unmatched entries, and the known renames among them as
+        ``old->new`` (``none`` without one), each sorted and joined;
+        ``None`` when every entry names a tool.
+    """
+    unmatched = sorted(set(names) - set(known))
+    if not unmatched:
+        return None
+    renamed = [f"{n}->{RENAMED_TOOLS[n]}" for n in unmatched if n in RENAMED_TOOLS]
+    return ", ".join(unmatched), ", ".join(renamed) or "none"
+
+
+def apply_tool_visibility(
+    mcp: FastMCP, config: ServerConfig, registered_elsewhere: Collection[str] = ()
+) -> None:
     """Apply the operator's tool allow-/denylist to *mcp*.
 
     Call once while building the server, as the *last* step after tools
     are registered and after any visibility calls the server makes
-    itself: fastmcp resolves visibility transforms in call order with
-    later calls overriding earlier ones, so applying the operator's
-    lists last is what makes operator configuration win — and the
-    zero-tools-exposed diagnostic below is only meaningful once the
-    tools it judges are registered. The filtering itself is
-    order-independent: transforms are evaluated at listing/call time and
-    cover tools registered (or mounted) afterwards.
+    itself: the unmatched-entry and zero-tools-exposed diagnostics below
+    are only meaningful once the tools they judge are registered. The
+    filtering itself is order-independent: both lists only ever disable,
+    and transforms are evaluated at listing/call time, so they cover tools
+    registered (or mounted) afterwards.
+
+    An entry that names no tool is reported, not refused: one ``WARNING``
+    per list, ``tool_denylist_unmatched`` or ``tool_allowlist_unmatched``,
+    names the entries and any known rename (:data:`RENAMED_TOOLS`). An
+    entry is unmatched when it is neither registered on *mcp* nor in
+    *registered_elsewhere*.
 
     Both parameters are wiring, not hooks: *config* carries the
     operator-side ``tools_allow`` / ``tools_deny`` values (env-driven via
@@ -139,6 +214,9 @@ def apply_tool_visibility(mcp: FastMCP, config: ServerConfig) -> None:
         mcp: The server instance to filter.
         config: Universal server config; only ``tools_allow`` and
             ``tools_deny`` are read. With neither set this is a no-op.
+        registered_elsewhere: Names of tools this server registers in
+            another configuration and not in this one (withdrawn, or behind
+            a transport), so that naming one is not reported as unmatched.
 
     Raises:
         ConfigurationError: If ``tools_allow`` and ``tools_deny`` are both
@@ -149,21 +227,35 @@ def apply_tool_visibility(mcp: FastMCP, config: ServerConfig) -> None:
     _reject_both_lists(config)
     allow = config.tools_allow
     deny = config.tools_deny
+    known = registered_tool_names(mcp) | frozenset(registered_elsewhere)
     if allow:
-        mcp.disable(components={"tool"})
-        mcp.enable(names=set(allow), components={"tool"})
+        mcp.add_transform(_HideUnlisted(allow))
         logger.info("tool_allowlist_active names=%s", ", ".join(sorted(allow)))
+        unmatched = _unmatched_fields(allow, known)
+        if unmatched:
+            logger.warning(
+                "tool_allowlist_unmatched names=%s renamed=%s detail=offers_no_tool",
+                unmatched[0],
+                unmatched[1],
+            )
         _warn_if_no_tools_exposed(mcp, allow)
     elif deny:
         mcp.disable(names=set(deny), components={"tool"})
         logger.info("tool_denylist_active names=%s", ", ".join(sorted(deny)))
+        unmatched = _unmatched_fields(deny, known)
+        if unmatched:
+            logger.warning(
+                "tool_denylist_unmatched names=%s renamed=%s detail=hides_no_tool",
+                unmatched[0],
+                unmatched[1],
+            )
 
 
 def _warn_if_no_tools_exposed(mcp: FastMCP, allow: tuple[str, ...]) -> None:
     """Warn when the applied allowlist leaves zero tools exposed.
 
-    A partially matching allowlist stays silent by design, but a fully
-    mistyped (or fully stale) ``TOOLS_ALLOW`` turns the instance into a
+    A partially matching allowlist gets the unmatched-entry warning alone,
+    but a fully mistyped (or fully stale) ``TOOLS_ALLOW`` turns the instance into a
     silent total tool outage that an operator can only detect from a
     connected client seeing no tools. Warning — not raising — keeps the
     forward-compat tolerance: a deployment must not be taken down by a

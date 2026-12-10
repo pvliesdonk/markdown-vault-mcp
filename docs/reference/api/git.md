@@ -155,7 +155,7 @@ The tool that pulls and pushes on request is `sync_now`, and its result names th
 
 `git_sync` is not kept as an alias: a call to it is answered as a call to any unknown tool is. A client finds the new name when it next lists the server's tools; a prompt or a script that names `git_sync` has to be changed by hand.
 
-**Operators: change `git_sync` to `sync_now` in `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` and `MARKDOWN_VAULT_MCP_TOOLS_DENY`.** Both settings match tool names, and a name that matches no tool is ignored without a warning. An allow-list that still says `git_sync` hides the sync tool; a deny-list that still says `git_sync` no longer hides it, so `sync_now` is offered where the tool had been turned off.
+**Operators: change `git_sync` to `sync_now` in `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` and `MARKDOWN_VAULT_MCP_TOOLS_DENY`.** Both settings match tool names, and the server does not rename an entry. A name that matches no tool only logs a warning at startup, `tool_denylist_unmatched` or `tool_allowlist_unmatched`, with `renamed=git_sync->sync_now`. An allow-list that still says `git_sync` hides the sync tool; a deny-list that still says `git_sync` no longer hides it, so `sync_now` is offered where the tool had been turned off.
 
 `branch` and `branch_name` go without a replacement. Which line of history the engine keeps the vault on is the engine's own term, and nothing a caller does with a vault depends on it. A custom store written against `Syncer` renames `head_sha` to `current_revision` and drops `branch_name`. A store that still has only `head_sha` no longer passes `isinstance(store, Syncer)`, and `Vault` calls `current_revision` on it when it reads the vault's revision.
 
