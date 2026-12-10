@@ -1,36 +1,98 @@
-# Rolling unstable channel (#351): every merge to `main` rebuilds the
-# container image under the fixed `edge` tag and packs an mcpb bundle as a
-# workflow artifact. No git tag, no GitHub release, no version bump, no
-# manifest churn — this channel answers "let me run the latest merged code"
-# without release machinery. Version-numbered pre-releases (rc) remain
-# release.yml's job, cut from short-lived release/X.Y stabilisation branches
-# and published under their immutable vX.Y.Z-rc.N image tags plus the
-# rolling `rc` tag that follows the newest candidate. The two rolling
-# unstable tags answer different questions and have exactly one producer
-# each: `edge` is the newest commit on main (here), `rc` is the newest
-# release candidate (release.yml). Neither writes the other's tag.
+# Rolling unstable channel (#351): every main commit whose CI passed
+# rebuilds the container image under the fixed `edge` tag and packs an mcpb
+# bundle as a workflow artifact. No git tag, no GitHub release, no version
+# bump, no manifest churn — this channel answers "let me run the latest
+# merged code that passed CI" without release machinery. Version-numbered
+# pre-releases (rc) remain release.yml's job, cut from short-lived
+# release/X.Y stabilisation branches and published under their immutable
+# vX.Y.Z-rc.N image tags plus the rolling `rc` tag that follows the newest
+# candidate. The two rolling unstable tags answer different questions and
+# have exactly one producer each: `edge` is the newest green commit on main
+# (here), `rc` is the newest release candidate (release.yml). Neither writes
+# the other's tag.
 name: Unstable channel
 
 on:
-  push:
+  # Publish only after CI has passed on main (#2789): this workflow waits
+  # for the `CI` run of each push to main instead of racing it, so `edge`
+  # lags main by one CI run and a red main is never published.
+  # workflow_run runs the workflow file from the default branch, with
+  # github.sha set to the default branch's tip, not the commit CI tested.
+  # The `branches` filter matches the triggering run's branch, which a pull
+  # request from a fork's own `main` also matches; the `resolve` job's
+  # event check keeps those out.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
-  # Manual dispatch seeds or refreshes the channel without waiting for a
-  # merge (first-time setup, registry hiccup recovery).
+  # Manual dispatch re-publishes the newest green main commit (first-time
+  # setup, registry hiccup recovery). It goes through the same resolver, so
+  # it can never publish a commit whose CI did not pass.
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Only the newest commit matters for a rolling tag: superseded runs are
-# cancelled so an older build cannot finish after a newer one and leave
-# `edge` pointing at stale code.
+# One queue for every run that may publish: at most one runs and at most one
+# waits, and a newer waiting run replaces an older one. Runs are not
+# cancelled mid-build, and none needs to be: each run publishes the newest
+# green commit it can see when it starts (scripts/edge_commit.sh), never its
+# own trigger's commit, so a run that starts later publishes the same commit
+# or a newer one even when CI runs finish out of order. A CI run that did not
+# pass gets a group of its own, so it can neither cancel nor displace a
+# waiting publish.
 concurrency:
-  group: unstable-channel
-  cancel-in-progress: true
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch'
+    || (github.event.workflow_run.conclusion == 'success'
+    && github.event.workflow_run.event == 'push'))
+    && 'unstable-channel'
+    || format('unstable-channel-skip-{0}', github.run_id) }}
+  cancel-in-progress: false
 
 jobs:
-  docker-edge:
+  resolve:
+    # Decides the one commit all three jobs build. Runs for a manual dispatch,
+    # or for a CI run on a push to main of this repository that concluded
+    # success (the run's whole conclusion, so a job outside the CI Success
+    # gate, such as Dependency Audit, holds `edge` back too).
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.pick.outputs.sha }}
+    steps:
+      - name: Checkout main history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: main
+          fetch-depth: 200
+
+      - name: Pick the newest green main commit
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          sha="$(bash scripts/edge_commit.sh HEAD "$TRIGGER_SHA")"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "edge publishes ${sha} (triggered by ${TRIGGER_SHA:-workflow_dispatch})" >> "$GITHUB_STEP_SUMMARY"
+
+  docker-edge:
+    needs: resolve
+    runs-on: ubuntu-latest
+    # workflow_run runs may only read the default branch's Actions cache;
+    # this job builds a main commit that passed CI, so it keeps writing the
+    # layer cache the way the push-triggered build did.
+    cache-mode: write
 
     permissions:
       contents: read
@@ -43,6 +105,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          # The resolved commit, never github.sha (the default branch's tip
+          # under workflow_run).
+          ref: ${{ needs.resolve.outputs.sha }}
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4
@@ -62,10 +128,12 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          # A single fixed tag. metadata-action stamps
-          # org.opencontainers.image.revision with the commit sha, so the
-          # exact commit behind `edge` is always readable from the image
-          # despite the channel carrying no version.
+          # A single fixed tag. The revision label carries the commit the
+          # image was built from, so the exact commit behind `edge` is
+          # always readable from the image despite the channel carrying no
+          # version. It is set explicitly: metadata-action's own value is
+          # github.sha, the default branch's tip under workflow_run, and a
+          # custom label overrides the generated one.
           tags: |
             type=raw,value=edge
           labels: |
@@ -73,10 +141,13 @@ jobs:
             org.opencontainers.image.description=Generic markdown vault MCP with hybrid search
             org.opencontainers.image.vendor=pvliesdonk
             io.modelcontextprotocol.server.name=io.github.pvliesdonk/markdown-vault-mcp
+            org.opencontainers.image.revision=${{ needs.resolve.outputs.sha }}
 
       - name: Build and push Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7
         with:
+          # A path context builds the checked-out commit; the default git
+          # context would build github.sha instead.
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
@@ -88,10 +159,15 @@ jobs:
           cache-to: type=gha,mode=max,ignore-error=true
 
   mcpb-bundle:
+    needs: resolve
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          # The resolved commit, never github.sha (the default branch's tip
+          # under workflow_run).
+          ref: ${{ needs.resolve.outputs.sha }}
 
       # Render/validate/pack/smoke live in the shared composite action
       # (.github/actions/build-mcpb) — the same steps release.yml and the
@@ -122,10 +198,15 @@ jobs:
   #
   # which loads it for one session and leaves no install record behind.
   plugin-zip-edge:
+    needs: resolve
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          # The resolved commit, never github.sha (the default branch's tip
+          # under workflow_run).
+          ref: ${{ needs.resolve.outputs.sha }}
 
       - name: Build and smoke-test plugin zip
         id: build
