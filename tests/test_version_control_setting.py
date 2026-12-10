@@ -343,7 +343,7 @@ class TestAVaultInsideARepositoryWithNone:
         assert pulled is not None
         assert (pulled.applied, pulled.outcome) == (False, PULL_OUTCOME_PULL_DISABLED)
         pushed = store.force_push()
-        assert (pushed.applied, pushed.reason) == (False, "no_remote")
+        assert (pushed.applied, pushed.outcome) == (False, "no_history")
         assert pushed.hint == (
             "This vault keeps no history, so there is nothing to publish."
         )

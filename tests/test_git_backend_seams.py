@@ -13,7 +13,7 @@ from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.bootstrap import RepoBootstrap
 from markdown_vault_mcp.git.health import SyncHealthTracker
 from markdown_vault_mcp.git.push_scheduler import PushBackendError, PushScheduler
-from markdown_vault_mcp.git.types import PUSH_REASON_PUSH_FAILED
+from markdown_vault_mcp.git.types import PUSH_OUTCOME_FAILED
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -51,7 +51,7 @@ def make_scheduler(
 def test_injected_push_and_flush(tmp_path: Path) -> None:
     calls: list[Path] = []
     scheduler, health = make_scheduler(tmp_path, push=calls.append)
-    health.push_failed(PUSH_REASON_PUSH_FAILED)
+    health.push_failed(PUSH_OUTCOME_FAILED)
     scheduler.schedule_push()
     scheduler.do_push()
     assert calls == [tmp_path]
@@ -70,7 +70,7 @@ def test_failed_injected_push_remains_pending(tmp_path: Path) -> None:
     with pytest.raises(PushBackendError, match="failure"):
         scheduler.do_push()
     assert health.snapshot() is not None
-    assert health.snapshot().reason == PUSH_REASON_PUSH_FAILED  # type: ignore[union-attr]
+    assert health.snapshot().reason == "push_failed"  # type: ignore[union-attr]
     push.side_effect = None
     scheduler.flush()
     assert push.call_count == 2
@@ -143,7 +143,7 @@ def test_startup_failure_does_not_schedule_push(
     if site == "probe":
         assert snapshot is None
     else:
-        assert snapshot is not None and snapshot.reason == PUSH_REASON_PUSH_FAILED
+        assert snapshot is not None and snapshot.reason == "push_failed"
     assert secret not in caplog.text and "***" in caplog.text
     before = push.call_count
     push.side_effect = None
@@ -166,7 +166,7 @@ def test_probe_failure_preserves_existing_pending_work(
     scheduler, health = make_scheduler(tmp_path, push=push, has_unpushed=fail)
     scheduler.schedule_push()
     if unhealthy:
-        health.push_failed(PUSH_REASON_PUSH_FAILED)
+        health.push_failed(PUSH_OUTCOME_FAILED)
     before = health.snapshot()
     scheduler.push_if_unpushed()
     assert health.snapshot() == before
@@ -366,4 +366,4 @@ def test_sanitized_backend_exception_inside_exception_handler(
     assert "***" in caplog.text
     assert "git_remote_unsynced" in caplog.text
     snapshot = health.snapshot()
-    assert snapshot is not None and snapshot.reason == PUSH_REASON_PUSH_FAILED
+    assert snapshot is not None and snapshot.reason == "push_failed"

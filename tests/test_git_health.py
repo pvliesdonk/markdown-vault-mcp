@@ -20,8 +20,8 @@ from markdown_vault_mcp.git.types import (
     PULL_OUTCOME_NOT_COMBINED,
     PULL_OUTCOME_REMOTE_UNREACHABLE,
     PULL_OUTCOME_UNRELATED_HISTORY,
-    PUSH_REASON_NON_FAST_FORWARD,
-    PUSH_REASON_PUSH_FAILED,
+    PUSH_OUTCOME_FAILED,
+    PUSH_OUTCOME_REMOTE_HAS_NEWER,
     REMOTE_STATE_UNSYNCED,
 )
 from tests.fixtures.git import _run_git, why_not_integrated
@@ -89,18 +89,18 @@ class TestTrackerState:
         """The push failure is what strands the commits, so it is the signal."""
         tracker = SyncHealthTracker()
 
-        tracker.push_failed(PUSH_REASON_PUSH_FAILED)
+        tracker.push_failed(PUSH_OUTCOME_FAILED)
 
         health = tracker.snapshot()
         assert health is not None
         assert health.state == REMOTE_STATE_UNSYNCED
-        assert health.reason == PUSH_REASON_PUSH_FAILED
+        assert health.reason == "push_failed"
         assert health.since.tzinfo is not None
 
     def test_a_successful_push_clears_the_state(self) -> None:
         """The commits reached origin, so there is nothing left to warn about."""
         tracker = SyncHealthTracker()
-        tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
+        tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
 
         tracker.push_succeeded()
 
@@ -133,22 +133,22 @@ class TestTrackerState:
         being rejected, and every write still lands only on the host.
         """
         tracker = SyncHealthTracker()
-        tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
+        tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
 
         tracker.pull_succeeded()
 
         health = tracker.snapshot()
         assert health is not None
-        assert health.reason == PUSH_REASON_NON_FAST_FORWARD
+        assert health.reason == "non_fast_forward"
 
     def test_the_start_of_the_outage_is_kept_across_repeats(self) -> None:
         """``since`` dates the outage, not the most recent failed attempt."""
         tracker = SyncHealthTracker()
-        tracker.push_failed(PUSH_REASON_PUSH_FAILED)
+        tracker.push_failed(PUSH_OUTCOME_FAILED)
         first = tracker.snapshot()
         assert first is not None
 
-        tracker.push_failed(PUSH_REASON_PUSH_FAILED)
+        tracker.push_failed(PUSH_OUTCOME_FAILED)
 
         second = tracker.snapshot()
         assert second is not None
@@ -159,17 +159,17 @@ class TestTrackerState:
         tracker = SyncHealthTracker()
         tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED)
 
-        tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
+        tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
 
         health = tracker.snapshot()
         assert health is not None
-        assert health.reason == PUSH_REASON_NON_FAST_FORWARD
+        assert health.reason == "non_fast_forward"
 
     def test_both_conditions_must_clear_before_the_state_does(self) -> None:
         """Either condition alone is enough to keep the clone unsynced."""
         tracker = SyncHealthTracker()
         tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED)
-        tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
+        tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
 
         tracker.push_succeeded()
 
@@ -196,14 +196,14 @@ class TestTrackerPayload:
     def test_the_payload_carries_state_reason_since_and_advice(self) -> None:
         """A caller reacts to ``state``; a human reads ``detail``."""
         tracker = SyncHealthTracker()
-        tracker.push_failed(PUSH_REASON_PUSH_FAILED)
+        tracker.push_failed(PUSH_OUTCOME_FAILED)
         health = tracker.snapshot()
         assert health is not None
 
         payload = health.as_payload()
 
         assert payload["state"] == REMOTE_STATE_UNSYNCED
-        assert payload["reason"] == PUSH_REASON_PUSH_FAILED
+        assert payload["reason"] == "push_failed"
         assert payload["since"].endswith("+00:00")
         assert "committed locally" in payload["detail"]
 
@@ -218,7 +218,7 @@ class TestTransitionLogging:
         tracker = SyncHealthTracker()
 
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git.health"):
-            tracker.push_failed(PUSH_REASON_PUSH_FAILED)
+            tracker.push_failed(PUSH_OUTCOME_FAILED)
 
         errors = [r for r in caplog.records if r.levelno == logging.ERROR]
         assert len(errors) == 1
@@ -229,19 +229,19 @@ class TestTransitionLogging:
     ) -> None:
         """The repeating per-cycle warning is what hid the incident for hours."""
         tracker = SyncHealthTracker()
-        tracker.push_failed(PUSH_REASON_PUSH_FAILED)
+        tracker.push_failed(PUSH_OUTCOME_FAILED)
         caplog.clear()
 
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git.health"):
-            tracker.push_failed(PUSH_REASON_PUSH_FAILED)
-            tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
+            tracker.push_failed(PUSH_OUTCOME_FAILED)
+            tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
 
         assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
 
     def test_recovery_logs_once_at_info(self, caplog: pytest.LogCaptureFixture) -> None:
         """The clone reaching origin again closes the incident in the log."""
         tracker = SyncHealthTracker()
-        tracker.push_failed(PUSH_REASON_PUSH_FAILED)
+        tracker.push_failed(PUSH_OUTCOME_FAILED)
         caplog.clear()
 
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git.health"):
@@ -289,7 +289,7 @@ class TestStrategyRecordsPushOutcomes:
 
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == PUSH_REASON_NON_FAST_FORWARD
+        assert health.reason == "non_fast_forward"
 
     def test_an_unclassifiable_push_failure_is_recorded_as_push_failed(
         self, tmp_path: Path
@@ -307,7 +307,7 @@ class TestStrategyRecordsPushOutcomes:
 
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == PUSH_REASON_PUSH_FAILED
+        assert health.reason == "push_failed"
 
     def test_a_later_successful_push_clears_the_state(self, tmp_path: Path) -> None:
         """Recovery is observable, so a caller stops being warned."""
@@ -347,7 +347,7 @@ class TestStrategyRecordsPushOutcomes:
 
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == PUSH_REASON_NON_FAST_FORWARD
+        assert health.reason == "non_fast_forward"
 
     def test_a_rejected_force_push_marks_the_clone_unsynced(
         self, git_repo_pair: GitRepoPair
@@ -370,10 +370,10 @@ class TestStrategyRecordsPushOutcomes:
 
         result = strategy.force_push()
 
-        assert result.reason == PUSH_REASON_NON_FAST_FORWARD
+        assert result.outcome == PUSH_OUTCOME_REMOTE_HAS_NEWER
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == PUSH_REASON_NON_FAST_FORWARD
+        assert health.reason == "non_fast_forward"
 
     def test_a_clean_force_push_clears_the_state(
         self, git_repo_pair: GitRepoPair
@@ -383,7 +383,7 @@ class TestStrategyRecordsPushOutcomes:
             GitWriteSettings(enable_pull=True, enable_push=True),
             repo_path=git_repo_pair.local_path,
         )
-        strategy._health.push_failed(PUSH_REASON_PUSH_FAILED)
+        strategy._health.push_failed(PUSH_OUTCOME_FAILED)
         (git_repo_pair.local_path / "local.md").write_text("# local\n")
         _run_git(git_repo_pair.local_path, "add", "local.md")
         _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
@@ -463,7 +463,7 @@ class TestOutageStartSurvivesPartialRecovery:
         tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED)
         first = tracker.snapshot()
         assert first is not None
-        tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
+        tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
 
         tracker.pull_succeeded()
 
@@ -474,12 +474,12 @@ class TestOutageStartSurvivesPartialRecovery:
     def test_a_new_outage_after_recovery_gets_a_new_start(self) -> None:
         """A clone that recovered and broke again is a second outage."""
         tracker = SyncHealthTracker()
-        tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
+        tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
         first = tracker.snapshot()
         assert first is not None
         tracker.push_succeeded()
 
-        tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
+        tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
 
         health = tracker.snapshot()
         assert health is not None
@@ -494,9 +494,9 @@ class _LockObservingTracker(SyncHealthTracker):
         self._observed_lock = lock
         self.held: list[bool] = []
 
-    def push_failed(self, reason: str, detail: str | None = None) -> None:
+    def push_failed(self, outcome: str, detail: str | None = None) -> None:
         self.held.append(self._observed_lock.locked())
-        super().push_failed(reason, detail)
+        super().push_failed(outcome, detail)
 
     def push_succeeded(self) -> None:
         self.held.append(self._observed_lock.locked())
@@ -706,7 +706,7 @@ class TestPushFailureIsDiagnosable:
     ) -> None:
         tracker = SyncHealthTracker()
         with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-            tracker.push_failed(PUSH_REASON_PUSH_FAILED, "  \n ")
+            tracker.push_failed(PUSH_OUTCOME_FAILED, "  \n ")
 
         line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
         assert line.getMessage().endswith("cause=unavailable")
@@ -742,7 +742,7 @@ class TestPushFailureIsDiagnosable:
             " ! [remote rejected] main -> main (pre-receive hook declined)"
         )
         with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-            tracker.push_failed(PUSH_REASON_PUSH_FAILED, stderr)
+            tracker.push_failed(PUSH_OUTCOME_FAILED, stderr)
 
         line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
         message = line.getMessage()
@@ -780,10 +780,10 @@ class TestPushFailureIsDiagnosable:
     def test_a_push_result_without_a_hint_reads_as_unavailable(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """The interactive path forwards ``PushResult.hint``, which may be None."""
+        """A caller with nothing to quote passes no cause at all."""
         tracker = SyncHealthTracker()
         with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-            tracker.push_failed(PUSH_REASON_PUSH_FAILED, None)
+            tracker.push_failed(PUSH_OUTCOME_FAILED, None)
 
         line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
         assert "cause=unavailable" in line.getMessage()

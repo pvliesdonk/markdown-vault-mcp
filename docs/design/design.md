@@ -8052,10 +8052,13 @@ trace in it.
   (also PR #1300). A successful pull does not clear a failed push: reading from the
   remote is no evidence that anything reached it, and that combination is the
   incident shape #1287 reports. Only outcomes that prove the clone cannot
-  send (`push_failed`, `non_fast_forward`) or cannot reconcile (the pull
+  send (the push outcomes `failed` and `remote_has_newer`, reported under
+  the health reasons `push_failed` and `non_fast_forward`) or cannot
+  reconcile (the pull
   outcomes `not_combined` and `unrelated_history`, both reported under the
   health reason `conflict_resolution_failed`) count;
-  `remote_unreachable` and `no_remote` are not evidence of stranded commits.
+  `remote_unreachable`, `no_remote`, `no_history` and `not_previewable` are
+  not evidence of stranded commits.
   Startup `uncommitted_changes` takes precedence over remote reasons and uses
   distinct diagnostic prose that never claims the files were committed.
   Clearing it reveals any remote failure still outstanding.
@@ -8070,8 +8073,11 @@ trace in it.
   unrecognised message lands in and names a state rather than a problem
   (#1330). `SyncHealthTracker.push_failed` takes that detail as a second
   argument, and every call site passes it: the two in `PushScheduler`
-  (deferred and startup) and `GitWriteStrategy._record_push`, which forwards
-  `PushResult.hint`. The pull side has the same field for the same reason
+  (deferred and startup) and `GitWriteStrategy._push_locked`, which reports
+  the failure where it logs it: git's redacted stderr, cut at 200
+  characters, for a failed push, and its own recovery sentence for a
+  rejected one. Neither text is on the `PushResult`, whose `hint` the server
+  writes (#2502). The pull side has the same field for the same reason
   (#1362): `conflict_resolution_failed` names a state, and the integration
   behind it can stop for a missing committer identity, a signing failure or
   a lock as readily as for a conflict the policy does not decide.
@@ -8328,7 +8334,7 @@ Exchange has the third port, `ExchangePort` (#2736), after the north star's
 `_pull_locked` and `_push_locked` in `git/strategy.py` and `PushScheduler`
 in `git/push_scheduler.py` decide when history is exchanged, what the two
 copies' states mean (nothing to bring in, only ahead, behind, diverged), what
-a dry run predicts, every `PullResult` and `PushResult`, every reason code
+a dry run predicts, every `PullResult` and `PushResult`, every outcome
 and log line, health recording, write quiescing, the lock, when LFS content
 is fetched, and the push delay and retry. The port gives them `receive`
 (bring in what the other copy recorded), `counterpart` (the engine's name
@@ -8554,8 +8560,9 @@ reads no file.
   `CalledProcessError`. A vault that keeps no history now answers, and no
   command runs:
   - `force_pull` returns `applied=False` with empty revisions and the outcome
-    `no_history`, and `force_push` returns `applied=False` with the reason
-    `no_remote` and a hint that says the vault keeps no history. Neither is
+    `no_history`, and `force_push` returns `applied=False` with the outcome
+    `no_history` too (#2502; it was `no_remote`) and a hint that says the
+    vault keeps no history. Neither is
     evidence of an outage: the sync-health tracker ignores both, and neither
     entry point records anything there, takes the lock or logs. A disabled
     pull still answers `pull_disabled` first. The webhook answers a
@@ -8840,7 +8847,25 @@ as the yes or no. The fields beside it name revisions, not git's terms:
 `revision_before`, `revision_after`, `revisions_received`, and the tool's
 dry-run `would_change`. The words are the account holder's choice of a
 vocabulary that names no engine (version-control north star, "What callers
-see"). `PushResult` keeps `reason` until its own change.
+see").
+
+**What a push did is one field too, and its hint is the server's (#2502)**:
+`PushResult.outcome` is always present and takes one of a closed set,
+`PushOutcome`: `published`, `nothing_to_publish`, `remote_has_newer`,
+`failed`, `no_remote`, `no_history`, and for a dry run `not_previewable`.
+Construction refuses any other word. It replaces the optional `reason`;
+`applied` stays as the yes or no, beside `revisions_published`,
+`remote_revision_before` and `remote_revision_after`. `hint` is a sentence
+the server wrote, in the caller's words, saying what to do next: it names no
+branch, no address and no git command. It never carries git's output, which
+on a failed push it used to (the first 200 characters of stderr, the remote's
+address among them): an engine's output stays inside the server (north star,
+"What callers see"). That output goes to the `git_push_failed` line and to
+the `cause=` of the sync-health transition, both unchanged. A rejected
+push's `cause=` is the recovery sentence it always was, kept as the
+operator's text apart from the caller's hint. Sync health keeps its own
+words for the two outcomes that strand a vault (`push_failed`,
+`non_fast_forward`), as it does for a pull.
 
 **`enable_pull` gates every pull, not just the loop (#1128)**: the flag is
 `False` in unmanaged / commit-only mode, where the strategy exists only to

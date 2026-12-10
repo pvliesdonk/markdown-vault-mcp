@@ -19,6 +19,8 @@ from markdown_vault_mcp.git import (
     GitWriteStrategy,
     PullOutcome,
     PullResult,
+    PushOutcome,
+    PushResult,
     _cli_engine,
 )
 from tests.fixtures.git import _run_git, why_not_integrated
@@ -94,6 +96,63 @@ class TestPullOutcomes:
                 revision_before="a",
                 revision_after="a",
             )
+
+
+def _pushed(outcome: object) -> PushResult:
+    """Return a push result that says *outcome*."""
+    return PushResult(
+        applied=False,
+        revisions_published=0,
+        remote_revision_before="a",
+        remote_revision_after="a",
+        outcome=outcome,  # type: ignore[arg-type]
+    )
+
+
+class TestPushOutcomes:
+    """What a push did is one of a closed set, and always said."""
+
+    def test_the_set_is_closed(self) -> None:
+        from markdown_vault_mcp.git import types
+
+        named = {
+            value
+            for name, value in vars(types).items()
+            if name.startswith("PUSH_OUTCOME_")
+        }
+        assert named == set(get_args(PushOutcome))
+        assert sorted(named) == [
+            "failed",
+            "no_history",
+            "no_remote",
+            "not_previewable",
+            "nothing_to_publish",
+            "published",
+            "remote_has_newer",
+        ]
+
+    @pytest.mark.parametrize("outcome", get_args(PushOutcome))
+    def test_every_outcome_makes_a_result(self, outcome: PushOutcome) -> None:
+        assert _pushed(outcome).outcome == outcome
+
+    @pytest.mark.parametrize("outcome", ["push_failed", "non_fast_forward", "", None])
+    def test_a_word_outside_the_set_is_refused(self, outcome: object) -> None:
+        with pytest.raises(ValueError, match="not a push outcome"):
+            _pushed(outcome)
+
+    def test_an_outcome_is_required(self) -> None:
+        with pytest.raises(TypeError, match="outcome"):
+            PushResult(  # type: ignore[call-arg]
+                applied=True,
+                revisions_published=0,
+                remote_revision_before="a",
+                remote_revision_after="a",
+            )
+
+    def test_the_old_names_are_gone(self) -> None:
+        import markdown_vault_mcp.git as git
+
+        assert not [name for name in vars(git) if name.startswith("PUSH_REASON_")]
 
 
 class TestForcePull:
@@ -366,7 +425,7 @@ class TestForcePush:
     """:meth:`GitWriteStrategy.force_push` pushes to origin synchronously."""
 
     def test_clean_push_returns_applied(self, git_repo_pair: GitRepoPair) -> None:
-        """One local commit ahead → push → applied=True, commits_pushed=1."""
+        """One local commit ahead → push → applied=True, revisions_published=1."""
         from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         # Create a local commit not yet on origin.
@@ -387,12 +446,12 @@ class TestForcePush:
         result = strategy.force_push()
 
         assert result.applied is True
-        assert result.commits_pushed == 1
-        assert result.remote_sha_before == remote_before
-        assert result.remote_sha_after == local_head
+        assert result.revisions_published == 1
+        assert result.remote_revision_before == remote_before
+        assert result.remote_revision_after == local_head
 
     def test_nothing_to_push_returns_zero(self, git_repo_pair: GitRepoPair) -> None:
-        """No local commits ahead → applied=True, commits_pushed=0."""
+        """No local commits ahead → applied=True, revisions_published=0."""
         from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         strategy = GitWriteStrategy(
@@ -402,11 +461,11 @@ class TestForcePush:
         result = strategy.force_push()
 
         assert result.applied is True
-        assert result.commits_pushed == 0
-        assert result.remote_sha_before == result.remote_sha_after
+        assert result.revisions_published == 0
+        assert result.remote_revision_before == result.remote_revision_after
 
-    def test_non_fast_forward_returns_hint(self, git_repo_pair: GitRepoPair) -> None:
-        """Remote moves ahead + local diverges → push fails non-fast-forward."""
+    def test_remote_has_newer_returns_hint(self, git_repo_pair: GitRepoPair) -> None:
+        """Remote moves ahead + local diverges → the push is rejected as behind."""
         from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         # Sibling clone advances the remote so origin/main has a commit
@@ -430,13 +489,13 @@ class TestForcePush:
         result = strategy.force_push()
 
         assert result.applied is False
-        assert result.reason == "non_fast_forward"
+        assert result.outcome == "remote_has_newer"
         assert result.hint is not None
-        assert "git_sync" in result.hint
+        assert "git_sync with direction 'both'" in result.hint
         # HEAD on remote did not move.
-        assert result.remote_sha_before == result.remote_sha_after
+        assert result.remote_revision_before == result.remote_revision_after
 
-    def test_dry_run_returns_unsupported(self, git_repo_pair: GitRepoPair) -> None:
+    def test_dry_run_is_not_previewable(self, git_repo_pair: GitRepoPair) -> None:
         """``dry_run=True`` is a no-op — git has no safe remote-acceptance probe."""
         from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
@@ -452,11 +511,12 @@ class TestForcePush:
         result = strategy.force_push(dry_run=True)
 
         assert result.applied is False
-        assert result.commits_pushed == 0
-        assert result.reason == "dry_run_unsupported"
+        assert result.revisions_published == 0
+        assert result.outcome == "not_previewable"
         assert result.hint is not None
+        assert "dry_run false" in result.hint
         # Dry-run must not touch the remote.
-        assert result.remote_sha_before == result.remote_sha_after
+        assert result.remote_revision_before == result.remote_revision_after
 
 
 class TestUnparseableCommitCount:
@@ -527,7 +587,7 @@ class TestUnparseableCommitCount:
             result = strategy.force_push()
 
         assert result.applied is True
-        assert result.commits_pushed == 0
+        assert result.revisions_published == 0
         assert any(
             "git_rev_list_count_parse_failed" in r.message for r in caplog.records
         )
@@ -912,14 +972,14 @@ class TestForceMethodsErrorBranches:
     def test_force_push_no_remote_when_upstream_and_origin_head_missing(
         self, tmp_path: Path
     ) -> None:
-        """No tracking branch and no ``origin/HEAD`` → ``reason='no_remote'``.
+        """No tracking branch and no ``origin/HEAD`` → ``outcome='no_remote'``.
 
         Mirrors the ``force_pull`` ``no_remote`` test for the push side
         (lines 1334-1351).  ``force_push`` does not call ``git fetch``, so
         an empty bare remote is enough to make both upstream lookups fail.
         """
         from markdown_vault_mcp.git import (
-            PUSH_REASON_NO_REMOTE,
+            PUSH_OUTCOME_NO_REMOTE,
             GitWriteSettings,
             GitWriteStrategy,
         )
@@ -945,10 +1005,10 @@ class TestForceMethodsErrorBranches:
         result = strategy.force_push()
 
         assert result.applied is False
-        assert result.reason == PUSH_REASON_NO_REMOTE
-        assert result.commits_pushed == 0
+        assert result.outcome == PUSH_OUTCOME_NO_REMOTE
+        assert result.revisions_published == 0
         assert result.hint is not None
-        assert "git push -u" in result.hint
+        assert "Tell the user" in result.hint
 
     def test_force_pull_conflict_commit_failure_surfaces_resolution_failed(
         self,
@@ -1005,10 +1065,10 @@ class TestForceMethodsErrorBranches:
         assert not list(git_repo_pair.local_path.glob("*.conflict-mcp-*"))
         assert _run_git(git_repo_pair.local_path, "status", "--porcelain") == ""
 
-    def test_force_push_to_unreachable_remote_returns_push_failed(
+    def test_force_push_to_unreachable_remote_returns_failed(
         self, git_repo_pair: GitRepoPair
     ) -> None:
-        """Generic push failure (not non-ff) → ``reason='push_failed'`` + truncated hint.
+        """Generic push failure (not non-ff) → ``outcome='failed'`` + the server's hint.
 
         Repoint origin at a non-existent path so ``git push`` fails with a
         connection / lookup error rather than the well-known non-fast-forward
@@ -1016,7 +1076,7 @@ class TestForceMethodsErrorBranches:
         1441-1453).
         """
         from markdown_vault_mcp.git import (
-            PUSH_REASON_PUSH_FAILED,
+            PUSH_OUTCOME_FAILED,
             GitWriteSettings,
             GitWriteStrategy,
         )
@@ -1043,11 +1103,9 @@ class TestForceMethodsErrorBranches:
         result = strategy.force_push()
 
         assert result.applied is False
-        assert result.reason == PUSH_REASON_PUSH_FAILED
-        assert result.commits_pushed == 0
-        # Hint is a (truncated) excerpt of git's stderr — non-empty.
+        assert result.outcome == PUSH_OUTCOME_FAILED
+        assert result.revisions_published == 0
+        # The hint is the server's sentence; what git said is not in it.
         assert result.hint is not None
-        assert len(result.hint) > 0
-        # Hint must not contain the full original (non-truncated) marker if stderr
-        # was longer than the cap, but we accept a short stderr too.
-        assert len(result.hint) <= 200
+        assert result.hint.startswith("The remote did not accept the push")
+        assert "definitely-not-a-repo" not in result.hint

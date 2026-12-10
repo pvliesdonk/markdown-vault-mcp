@@ -241,7 +241,7 @@ class TestEveryModuleAsksTheBuilder:
         finally:
             strategy.close()
         assert (pulled.applied, pulled.outcome) == (True, "up_to_date")
-        assert (pushed.applied, pushed.reason) == (True, None)
+        assert (pushed.applied, pushed.outcome) == (True, "nothing_to_publish")
         assert {"receive", "current_revision", "received_revision"} <= set(
             builder.asked
         )

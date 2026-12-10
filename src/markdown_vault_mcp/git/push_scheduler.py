@@ -26,7 +26,7 @@ from markdown_vault_mcp.git._engine import EngineCommandError
 from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
 from markdown_vault_mcp.git._run import _build_askpass_env, redact
 from markdown_vault_mcp.git.health import one_line, push_failure_reason
-from markdown_vault_mcp.git.types import PUSH_REASON_PUSH_FAILED
+from markdown_vault_mcp.git.types import PUSH_OUTCOME_FAILED
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -225,7 +225,7 @@ class PushScheduler:
                 # Redacted like the stderr arm: an exception raised while
                 # building the push command can echo the remote URL.
                 self._health.push_failed(
-                    PUSH_REASON_PUSH_FAILED, self._redact(str(exc)) or None
+                    PUSH_OUTCOME_FAILED, self._redact(str(exc)) or None
                 )
                 raise
             self._push_pending = False

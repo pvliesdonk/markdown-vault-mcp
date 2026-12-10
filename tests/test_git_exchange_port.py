@@ -266,7 +266,7 @@ class TestCliEngine:
 
         with pytest.raises(EngineCommandError) as failure:
             GitCliEngine(local).publish()
-        assert push_failure_reason(failure.value.stderr or "") == "non_fast_forward"
+        assert push_failure_reason(failure.value.stderr or "") == "remote_has_newer"
 
     def test_receive_content_returns_what_the_engine_said(
         self, local: Path, monkeypatch: pytest.MonkeyPatch
@@ -948,8 +948,11 @@ class TestPushPolicy:
 
         result = _strategy(engine)._push_locked(tmp_path)
 
-        assert (result.applied, result.commits_pushed) == (True, 2)
-        assert (result.remote_sha_before, result.remote_sha_after) == ("b", "d")
+        assert (result.applied, result.revisions_published) == (True, 2)
+        assert (result.remote_revision_before, result.remote_revision_after) == (
+            "b",
+            "d",
+        )
         assert engine.there == "d"
 
     def test_a_count_the_engine_fails_leaves_as_it_always_did(
@@ -968,17 +971,17 @@ class TestPushPolicy:
 
         result = _strategy(engine)._push_locked(tmp_path)
 
-        assert (result.applied, result.commits_pushed) == (True, 0)
+        assert (result.applied, result.revisions_published) == (True, 0)
         assert engine.calls == []
 
-    def test_a_copy_that_has_more_is_reported_as_non_fast_forward(
+    def test_a_copy_that_has_more_is_reported_as_remote_has_newer(
         self, tmp_path: Path
     ) -> None:
         engine = FakeExchange(_LINE, here="x", there="d")
 
         result = _strategy(engine)._push_locked(tmp_path)
 
-        assert (result.applied, result.reason) == (False, "non_fast_forward")
+        assert (result.applied, result.outcome) == (False, "remote_has_newer")
         assert engine.there == "d"
 
     def test_no_line_to_exchange_with_is_no_remote(self, tmp_path: Path) -> None:
@@ -986,7 +989,7 @@ class TestPushPolicy:
 
         result = _strategy(engine)._push_locked(tmp_path)
 
-        assert (result.applied, result.reason) == (False, "no_remote")
+        assert (result.applied, result.outcome) == (False, "no_remote")
 
 
 @pytest.mark.usefixtures("no_git")

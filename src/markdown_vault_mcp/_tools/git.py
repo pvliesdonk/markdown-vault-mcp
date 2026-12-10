@@ -102,17 +102,16 @@ def _format_pull_dict(result: PullResult, dry_run: bool) -> dict[str, Any]:
 def _format_push_dict(result: PushResult) -> dict[str, Any]:
     """Project a :class:`PushResult` into the response dict shape.
 
-    Pure transformation — no side effects.  Adds optional ``reason``
-    and ``hint`` fields when present.
+    Pure transformation — no side effects.  Adds the optional
+    ``hint`` field when present.
     """
     push_dict: dict[str, Any] = {
         "applied": result.applied,
-        "commits_pushed": result.commits_pushed,
-        "remote_sha_before": result.remote_sha_before,
-        "remote_sha_after": result.remote_sha_after,
+        "outcome": result.outcome,
+        "revisions_published": result.revisions_published,
+        "remote_revision_before": result.remote_revision_before,
+        "remote_revision_after": result.remote_revision_after,
     }
-    if result.reason is not None:
-        push_dict["reason"] = result.reason
     if result.hint is not None:
         push_dict["hint"] = result.hint
     return push_dict
@@ -409,10 +408,22 @@ def register(mcp: FastMCP) -> None:
 
             - push (dict | None): Payload from the push leg, or `None`
               when direction is `"pull"` or when the pull leg failed with
-              direction `"both"`. Contains applied, commits_pushed,
-              remote_sha_before, remote_sha_after, and an optional reason
-              (`"dry_run_unsupported"`, `"no_remote"`, `"non_fast_forward"` or
-              `"push_failed"`) and hint.
+              direction `"both"`. Contains:
+
+              - applied (bool): true when the remote took the revisions or
+                there was nothing to publish.
+              - outcome (str): what the push did. `"published"`,
+                `"nothing_to_publish"` (the remote already had every
+                revision), `"remote_has_newer"` (the remote holds revisions
+                this vault has not received; nothing was published),
+                `"failed"` (the remote did not accept the push),
+                `"no_remote"` or `"no_history"` (there was nothing to
+                publish to, or from), or, on a dry run, `"not_previewable"`.
+              - revisions_published (int): revisions the remote took.
+              - remote_revision_before (str), remote_revision_after (str):
+                the remote's revision before and after the push.
+              - hint (str, optional): what to do next, present when nothing
+                was published.
             - dry_run (bool): Only present when dry_run was true.
 
         Raises:
@@ -440,7 +451,7 @@ def register(mcp: FastMCP) -> None:
             # so we don't push on top of an unreconciled local clone.
             # Excludes ``dry_run``: a projection reports ``applied=False``
             # whenever it predicts work, so falling through is correct — the
-            # push leg's ``dry_run_unsupported`` reason then surfaces in the
+            # push leg's ``not_previewable`` outcome then surfaces in the
             # response, distinguishing a preview from a
             # real-pull-failed-push-skipped result.
             if direction == "both" and not pull_dict["applied"] and not dry_run:

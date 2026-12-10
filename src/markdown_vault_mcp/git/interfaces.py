@@ -272,7 +272,7 @@ class Syncer(Protocol):
                 remote.
 
         Returns:
-            The structured outcome, including a reason code when no push ran.
+            The structured result, whose ``outcome`` names what the push did.
         """
         ...
 

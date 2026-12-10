@@ -416,11 +416,31 @@ Beside it are `applied`, `revisions_received`, and `revision_before` and
 `revision_after`, the vault's revision on either side of the pull. A dry run
 adds `would_change`.
 
-**`git_sync(direction="push")` is how you see why a push was refused.** It
-runs a real push and returns the remote's own words in `push.hint`:
+The `push` part says what the push did, in `outcome` too:
+
+| `push.outcome` | What happened |
+|---|---|
+| `published` | The remote took this vault's revisions. |
+| `nothing_to_publish` | The remote already had every revision. |
+| `remote_has_newer` | The remote holds revisions this vault has not received. Nothing was published; a sync in both directions brings them in first. |
+| `failed` | The remote did not accept the push. Nothing was published. |
+| `no_remote` | The remote has no line of history for this vault to publish to. |
+| `no_history` | This vault keeps no history, so it has nothing to publish. |
+| `not_previewable` | Dry run only: a push cannot be previewed. |
+
+Beside it are `applied`, `revisions_published`, and
+`remote_revision_before` and `remote_revision_after`, the remote's revision
+on either side of the push. When nothing was published, `hint` says what the
+caller can do next. The server writes that sentence: it names no branch and
+no address, and it never quotes the remote.
+
+**The server log is where you see why a push was refused.** Run
+`git_sync(direction="push")` for a real push. When it answers
+`outcome="failed"`, the remote's own words are on the `git_push_failed` line
+it logged:
 
 ```
-remote: GitLab: You are not allowed to push code to protected branches on this project.
+ERROR markdown_vault_mcp.git.strategy: git_push_failed strategy=force_push error=remote: GitLab: You are not allowed to push code to protected branches on this project. ...
 ```
 
 That is the fastest route from "the vault is not replicating" to the sentence
@@ -431,7 +451,7 @@ Do not substitute `git push --dry-run` for it. A dry-run push negotiates with
 the remote but never runs its pre-receive hooks, which is where a protected
 branch does its rejecting, so it reports success against a remote that would
 refuse the real push. This is also why a `dry_run=true` `git_sync` returns
-`applied=false` with `reason="dry_run_unsupported"` on the push leg rather
+`applied=false` with `outcome="not_previewable"` on the push leg rather
 than a prediction: there is no honest local answer to give.
 
 `dry_run=true` previews what a pull *would* do (useful for "is there
@@ -445,7 +465,7 @@ so it reports `would_merge` for an unrelated remote history too.
 A clone with nothing to pull (up to date, or carrying only unpushed local
 commits) reports `would_change=false`. The push leg has no safe local
 "would this be accepted" probe, so a dry-run push always returns
-`applied=false` with `reason="dry_run_unsupported"`.
+`applied=false` with `outcome="not_previewable"`.
 
 ### When both sides have new commits
 
@@ -558,7 +578,7 @@ warning until a branch is checked out.
     committed on the next opportunity, at worst reverting to the pre-#571
     behavior (a non-fast-forward push that the next reconcile resolves).
 
-The full enumeration of `pull.outcome` and `push.reason` values lives in
+The full enumeration of `pull.outcome` and `push.outcome` values lives in
 the [`git_sync` tool reference](../reference/tools/git.md#git_sync).
 
 `git_sync` is hidden when the deployment isn't in managed git mode (no

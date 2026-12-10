@@ -113,7 +113,32 @@ The abbreviated identifier has no replacement. A revision is opaque: pass it on 
 
 A write result's `remote` block, and the `stats` tool's, keep their words: a pull that ends in `not_combined` or `unrelated_history` is still reported there as `conflict_resolution_failed`. The webhook endpoints keep their response keys; the value under `reason` in a 503 answer is now the outcome.
 
-`PushResult` and the `PUSH_REASON_*` constants are unchanged. As above, the old names are not accepted as aliases.
+As above, the old names are not accepted as aliases.
+
+### What a push did
+
+`PushResult`, which `force_push()` returns and the `git_sync` tool reports under `push`, says what the push did in one field, `outcome`. It is always present and takes one of the values of `PushOutcome`:
+
+| 8.x | Now |
+|---|---|
+| `PushResult.commits_pushed` | `revisions_published` |
+| `PushResult.remote_sha_before`, `PushResult.remote_sha_after` | `remote_revision_before`, `remote_revision_after` |
+| `PushResult.reason` | `outcome` |
+| no reason, pushed | `outcome="published"`, `PUSH_OUTCOME_PUBLISHED` |
+| no reason, nothing to push | `"nothing_to_publish"`, `PUSH_OUTCOME_NOTHING_TO_PUBLISH` |
+| `PUSH_REASON_NON_FAST_FORWARD`, `"non_fast_forward"` | `PUSH_OUTCOME_REMOTE_HAS_NEWER`, `"remote_has_newer"` |
+| `PUSH_REASON_PUSH_FAILED`, `"push_failed"` | `PUSH_OUTCOME_FAILED`, `"failed"` |
+| `PUSH_REASON_NO_REMOTE`, `"no_remote"` | `PUSH_OUTCOME_NO_REMOTE`, `"no_remote"`; or, on a vault that keeps no history, `PUSH_OUTCOME_NO_HISTORY`, `"no_history"` |
+| `PUSH_REASON_DRY_RUN_UNSUPPORTED`, `"dry_run_unsupported"` | `PUSH_OUTCOME_NOT_PREVIEWABLE`, `"not_previewable"` |
+| `SyncHealthTracker.push_failed(reason, detail)` | `push_failed(outcome, detail)` |
+
+`outcome` is a required field, and constructing a `PushResult` with a word outside `PushOutcome` raises `ValueError`. A custom store that builds its own results must name one. `health.push_failure_reason()` keeps its name and now returns a `PushOutcome`.
+
+`no_history` is new for a push. A vault that keeps no history answered a push with `no_remote`; it now gives the answer its pull gives.
+
+`hint` stays, and the server writes every one. On a failed push it held the first 200 characters of what git printed, which could include the remote's address. Those words are in the server log, on the `git_push_failed` line and as the `cause=` of the `git_remote_unsynced` line, and no longer on the result. The other hints are reworded: they name no branch and no git command.
+
+A write result's `remote` block, and the `stats` tool's, keep their words: a push that ends in `failed` is still reported there as `push_failed`, and one that ends in `remote_has_newer` as `non_fast_forward`.
 
 ## Migrating from 4.x
 

@@ -9,6 +9,8 @@ verify both the registered shape and the wire-level response.
 from __future__ import annotations
 
 import json
+import logging
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -33,6 +35,7 @@ async def _wait_for_boot_reconcile(vault: Any, timeout_s: float = 10.0) -> None:
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from markdown_vault_mcp.git import PushResult
     from tests.fixtures.git import GitRepoPair
 
 
@@ -146,7 +149,7 @@ class TestGitSync:
         assert payload["pull"]["applied"] is True
         assert payload["push"] is not None
         assert payload["push"]["applied"] is True
-        assert payload["push"]["commits_pushed"] == 1
+        assert payload["push"]["revisions_published"] == 1
         # dry_run key is only present when the caller passed dry_run=True.
         assert "dry_run" not in payload
 
@@ -229,10 +232,10 @@ class TestGitSync:
         assert payload["pull"]["revisions_received"] == 0
         assert payload["pull"]["revision_before"] == payload["pull"]["revision_after"]
 
-    async def test_dry_run_both_reports_push_dry_run_unsupported(
+    async def test_dry_run_both_reports_push_not_previewable(
         self, git_repo_pair: GitRepoPair, _git_managed_env: Path
     ) -> None:
-        """direction='both' + dry_run=True reports push.reason='dry_run_unsupported'.
+        """direction='both' + dry_run=True reports push.outcome='not_previewable'.
 
         Regression for the local-circus finding: in dry-run mode the pull
         leg returns ``applied=False`` (HEAD didn't move) which used to fire
@@ -240,7 +243,7 @@ class TestGitSync:
         ``push: null``.  That made a healthy dry-run preview indistinguishable
         from a real-pull-failed-push-skipped result.  The fix excludes
         dry-run from the short-circuit so the push leg's
-        ``dry_run_unsupported`` reason is preserved in the response.
+        ``not_previewable`` outcome is preserved in the response.
         """
         # Seed one remote commit so the dry-run pull projection produces
         # ``applied=False`` for a non-trivial reason (HEAD would move on a
@@ -272,7 +275,7 @@ class TestGitSync:
         # applied=False signal — dry-run is special-cased.
         assert payload["push"] is not None, payload
         assert payload["push"]["applied"] is False
-        assert payload["push"]["reason"] == "dry_run_unsupported", payload["push"]
+        assert payload["push"]["outcome"] == "not_previewable", payload["push"]
 
     async def test_dry_run_pull_on_a_diverged_clone_reports_diverged(
         self, git_repo_pair: GitRepoPair, _git_managed_env: Path
@@ -536,6 +539,113 @@ class TestGitSync:
         assert push_called["count"] == 0
         # head_sha refreshed at the short-circuit, not at the function tail.
         assert "head_sha" in payload and len(payload["head_sha"]) == 40
+
+
+#: What the remote's hook prints when it turns a push away.
+_HOOK_WORDS = "policy-7f3a says no"
+
+
+class TestAPushHintIsTheServersOwn:
+    """What the remote said about a push reaches the log, never the caller (#2502)."""
+
+    async def test_a_hook_that_rejects_is_quoted_in_the_log_only(
+        self,
+        git_repo_pair: GitRepoPair,
+        _git_managed_env: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        hook = git_repo_pair.remote_path / "hooks" / "pre-receive"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text(f"#!/bin/sh\necho '{_HOOK_WORDS}' >&2\nexit 1\n")
+        hook.chmod(0o755)
+        (git_repo_pair.local_path / "local.md").write_text("# local\n")
+        _run_git(git_repo_pair.local_path, "add", "local.md")
+        _run_git(git_repo_pair.local_path, "commit", "-m", "local")
+
+        server = make_server()
+        async with Client(server) as client:
+            store = domain.get_vault_singleton()._git_strategy
+            pushed: list[PushResult] = []
+            force_push = store.force_push
+
+            def recording(*, dry_run: bool = False) -> PushResult:
+                pushed.append(force_push(dry_run=dry_run))
+                return pushed[-1]
+
+            store.force_push = recording  # type: ignore[method-assign]
+            with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+                result = await client.call_tool("git_sync", {"direction": "push"})
+
+        logged = [r.getMessage() for r in caplog.records]
+        failed = next(m for m in logged if m.startswith("git_push_failed "))
+        unsynced = next(m for m in logged if m.startswith("git_remote_unsynced "))
+        assert f"error=remote: {_HOOK_WORDS} To " in failed
+        assert (
+            f"reason=push_failed {_UNSYNCED} cause=remote: {_HOOK_WORDS} " in unsynced
+        )
+
+        payload = _parse_tool_data(result)
+        assert payload["push"] == {
+            "applied": False,
+            "outcome": "failed",
+            "revisions_published": 0,
+            "remote_revision_before": payload["push"]["remote_revision_before"],
+            "remote_revision_after": payload["push"]["remote_revision_before"],
+            "hint": (
+                "The remote did not accept the push, so this vault's new "
+                "revisions are recorded here only. The request was fine: call "
+                "git_sync again later, and tell the user if it keeps failing."
+            ),
+        }
+        said = [
+            json.dumps(payload),
+            json.dumps(result.structured_content),
+            *(getattr(block, "text", "") for block in result.content),
+            json.dumps(asdict(pushed[0])),
+        ]
+        for words in (_HOOK_WORDS, "pre-receive", str(git_repo_pair.remote_path)):
+            assert [text for text in said if words in text] == []
+
+    async def test_a_rejected_push_keeps_the_operators_cause(
+        self,
+        git_repo_pair: GitRepoPair,
+        _git_managed_env: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        _seed_remote_commit(
+            git_repo_pair, clone_name="ahead", file_name="theirs.md", body="t\n"
+        )
+        (git_repo_pair.local_path / "local.md").write_text("# local\n")
+        _run_git(git_repo_pair.local_path, "add", "local.md")
+        _run_git(git_repo_pair.local_path, "commit", "-m", "local")
+
+        server = make_server()
+        async with Client(server) as client:
+            with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+                result = await client.call_tool("git_sync", {"direction": "push"})
+
+        assert [
+            r.getMessage()
+            for r in caplog.records
+            if r.msg.startswith("git_remote_unsynced")
+        ] == [
+            f"git_remote_unsynced kind=push reason=non_fast_forward {_UNSYNCED} "
+            "cause=Remote has commits the local clone has not seen. Run "
+            "git_sync(direction='pull') to reconcile (fast-forward when "
+            "possible, Syncthing-style siblings on real conflict), then retry "
+            "git_sync(direction='push')."
+        ]
+        push = _parse_tool_data(result)["push"]
+        assert (push["applied"], push["outcome"]) == (False, "remote_has_newer")
+        assert push["hint"] == (
+            "The remote holds revisions this vault has not received, so "
+            "nothing was published. Call git_sync with direction 'both' to "
+            "bring them in and then publish."
+        )
+
+
+#: The fixed middle of the sync-health transition line.
+_UNSYNCED = "detail=writes_not_reaching_remote"
 
 
 class TestGitSyncVisibility:

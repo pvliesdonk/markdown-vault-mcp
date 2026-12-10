@@ -24,8 +24,19 @@ PullOutcome = Literal[
     "would_merge",
 ]
 
-# The values of :attr:`PullResult.outcome` and the reason codes of
-# :class:`PushResult.reason`.  Defined as module-level constants so callers
+#: What a push did: the closed set :attr:`PushResult.outcome` takes.
+PushOutcome = Literal[
+    "published",
+    "nothing_to_publish",
+    "remote_has_newer",
+    "failed",
+    "no_remote",
+    "no_history",
+    "not_previewable",
+]
+
+# The values of :attr:`PullResult.outcome` and of
+# :attr:`PushResult.outcome`.  Defined as module-level constants so callers
 # (and tests) can refer to them by name rather than re-typing string literals.
 PULL_OUTCOME_UP_TO_DATE: Final = "up_to_date"
 PULL_OUTCOME_ADVANCED: Final = "advanced"
@@ -40,10 +51,13 @@ PULL_OUTCOME_PULL_DISABLED: Final = "pull_disabled"
 PULL_OUTCOME_WOULD_ADVANCE: Final = "would_advance"
 PULL_OUTCOME_WOULD_MERGE: Final = "would_merge"
 
-PUSH_REASON_DRY_RUN_UNSUPPORTED = "dry_run_unsupported"
-PUSH_REASON_NO_REMOTE = "no_remote"
-PUSH_REASON_NON_FAST_FORWARD = "non_fast_forward"
-PUSH_REASON_PUSH_FAILED = "push_failed"
+PUSH_OUTCOME_PUBLISHED: Final = "published"
+PUSH_OUTCOME_NOTHING_TO_PUBLISH: Final = "nothing_to_publish"
+PUSH_OUTCOME_REMOTE_HAS_NEWER: Final = "remote_has_newer"
+PUSH_OUTCOME_FAILED: Final = "failed"
+PUSH_OUTCOME_NO_REMOTE: Final = "no_remote"
+PUSH_OUTCOME_NO_HISTORY: Final = "no_history"
+PUSH_OUTCOME_NOT_PREVIEWABLE: Final = "not_previewable"
 
 # Reason a write tool reports while the working tree holds changes the server
 # has not committed (#1678).  Outranks every remote reason.
@@ -202,45 +216,57 @@ class PushResult:
             the remote already had every local commit).  ``False`` for
             ``dry_run`` calls and for push attempts that were rejected or
             failed.
-        commits_pushed: Count of commits sent to the remote.  ``0`` when
-            there was nothing to push.
-        remote_sha_before: Remote ref SHA before the push.  Equals
-            ``remote_sha_after`` on no-op and on failure.
-        remote_sha_after: Remote ref SHA after the push.  Equals the local
-            HEAD on success and ``remote_sha_before`` on failure.
-        reason: Diagnostic code describing the outcome.  ``None`` for
-            successful pushes (including the no-op already-up-to-date
-            case).  Otherwise one of:
+        revisions_published: Count of revisions sent to the remote.  ``0``
+            when there was nothing to push.
+        remote_revision_before: The remote's revision before the push.
+            Equals ``remote_revision_after`` on no-op and on failure.
+        remote_revision_after: The remote's revision after the push.  Equals
+            the local HEAD on success and ``remote_revision_before`` on
+            failure.
+        outcome: What the push did, always present.  One of:
 
-            * ``"dry_run_unsupported"`` — the caller passed
+            * ``"published"`` — the remote took this copy's revisions.
+            * ``"nothing_to_publish"`` — the remote already had every
+              local revision; ``applied`` is ``True``.
+            * ``"not_previewable"`` — the caller passed
               ``dry_run=True``; git has no safe local probe for "would
               this push be accepted by the remote", so the call is a
-              no-op that sets this code.  HEAD and the remote are not
+              no-op that reports this.  HEAD and the remote are not
               touched.
             * ``"no_remote"`` — no remote-tracking ref could be resolved
               (no ``origin/<branch>`` and no ``origin/HEAD``); the push
               was not attempted.
-            * ``"non_fast_forward"`` — the remote rejected the push
+            * ``"no_history"`` — the vault keeps no history, so it has no
+              revision to publish (#2748); nothing was attempted.
+            * ``"remote_has_newer"`` — the remote rejected the push
               because the local branch is not a strict descendant of
-              the remote tip.  ``hint`` points the caller at
-              ``git_sync(direction='pull')`` to reconcile first.
-            * ``"push_failed"`` — ``git push origin`` exited non-zero
+              the remote tip.  ``hint`` points the caller at a sync in
+              both directions, which pulls first.
+            * ``"failed"`` — ``git push origin`` exited non-zero
               for any other reason (network error, auth failure, hook
-              rejection).  ``hint`` carries the truncated stderr.
+              rejection).  What git said goes to the log, never here.
 
-            See module-level ``PUSH_REASON_*`` constants for the
-            string values.
-        hint: Operator-facing remediation suggestion when ``applied=False``.
-            Surfaced verbatim in the MCP tool response so the caller can
-            see exactly what to do next.
+            See module-level ``PUSH_OUTCOME_*`` constants for the
+            string values, and :data:`PushOutcome` for the closed set.
+        hint: What the caller can do next when ``applied=False``: a
+            sentence the server wrote, never an engine's output.
+            Surfaced verbatim in the MCP tool response.
+
+    Raises:
+        ValueError: When ``outcome`` is not one of :data:`PushOutcome`.
     """
 
     applied: bool
-    commits_pushed: int
-    remote_sha_before: str
-    remote_sha_after: str
-    reason: str | None = None
+    revisions_published: int
+    remote_revision_before: str
+    remote_revision_after: str
+    outcome: PushOutcome
     hint: str | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse an outcome outside the closed set."""
+        if self.outcome not in get_args(PushOutcome):
+            raise ValueError(f"not a push outcome: {self.outcome!r}")
 
 
 @dataclass(frozen=True)
