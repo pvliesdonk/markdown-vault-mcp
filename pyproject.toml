@@ -447,6 +447,9 @@ markers = [
     "browser: end-to-end test that drives a headless browser (requires the 'browser' dependency group + 'playwright install chromium')",
     # PROJECT-MARKERS-START — this project's pytest markers; kept across
     # copier update.  --strict-markers rejects any marker not declared here.
+    "small: one process and one thread; no sleep, subprocess, socket, or disk except an in-memory stand-in (tests/fixtures/size_guard.py fails a violation)",
+    "medium: one machine; may start subprocesses and threads, use localhost servers and real files",
+    "large: anything beyond one machine, such as the Docker PostgreSQL fixture or a browser",
     # PROJECT-MARKERS-END
 ]
 

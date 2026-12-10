@@ -40,6 +40,8 @@ from tests.fixtures.permissions import (  # noqa: F401
 )
 from tests.fixtures.postgres import postgres_schema, postgres_server  # noqa: F401
 
+pytest_plugins = ["tests.fixtures.size_guard"]
+
 
 @pytest.fixture(autouse=True)
 def _clear_env(monkeypatch: pytest.MonkeyPatch) -> None:
