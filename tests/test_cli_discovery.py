@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 from markdown_vault_mcp.cli import app
 from tests.fixtures.cli_discovery import reader_backend
 from tests.fixtures.git import _run_git
+from tests.fixtures.hypothesis_budget import examples
 
 
 @pytest.mark.usefixtures("discovery_source")
@@ -136,7 +137,7 @@ def test_missing_or_disallowed_reads_fail(
 
 
 @given(st.text())
-@settings(max_examples=20, deadline=None)
+@settings(max_examples=examples(20), deadline=None)
 def test_note_json_round_trip_preserves_unicode(body: str) -> None:
     """JSON read output preserves arbitrary note text under native newline normalization."""
     with TemporaryDirectory() as directory, pytest.MonkeyPatch.context() as monkeypatch:
@@ -597,7 +598,7 @@ def test_remote_failures_never_construct_local_vault(
 
 
 @given(st.dates())
-@settings(max_examples=20, deadline=None)
+@settings(max_examples=examples(20), deadline=None)
 def test_yaml_date_wire_roundtrip(value: Any) -> None:
     """The full Python date domain survives local note JSON as an ISO date string."""
     with TemporaryDirectory() as directory, pytest.MonkeyPatch.context() as monkeypatch:
@@ -626,7 +627,7 @@ def test_yaml_date_wire_roundtrip(value: Any) -> None:
     ),
     st.sampled_from(["text", "json", "agent"]),
 )
-@settings(max_examples=30, deadline=None)
+@settings(max_examples=examples(30), deadline=None)
 def test_attachment_wrong_size_is_always_refused(size: Any, output: str) -> None:
     """Every noninteger/negative attachment size fails before any output mode writes."""
     from markdown_vault_mcp._cli_remote import RemoteReply
@@ -657,7 +658,7 @@ def test_attachment_wrong_size_is_always_refused(size: Any, output: str) -> None
 
 
 @given(st.text())
-@settings(max_examples=30, deadline=None)
+@settings(max_examples=examples(30), deadline=None)
 def test_native_diagnostic_is_terminal_safe(path: str) -> None:
     """All Unicode path values retain the failure meaning without emitting controls."""
     import unicodedata

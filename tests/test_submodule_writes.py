@@ -27,6 +27,7 @@ from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.submodules import SubmoduleGuard
 from markdown_vault_mcp.vault import Vault
 from tests.fixtures.git import make_nested_repository, make_superproject
+from tests.fixtures.hypothesis_budget import examples
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -549,7 +550,7 @@ def test_denied_boundary_inspection_is_a_fault(
 
 
 @example(parts=["0"])
-@settings(max_examples=30, deadline=None)
+@settings(max_examples=examples(30), deadline=None)
 @given(
     st.lists(
         st.text(

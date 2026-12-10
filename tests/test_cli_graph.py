@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 
 from markdown_vault_mcp.cli import app
 from tests.fixtures.cli_discovery import reader_backend
+from tests.fixtures.hypothesis_budget import examples
 
 
 def _data(output: str, command: str, mode: str) -> Any:
@@ -217,7 +218,7 @@ def _invoke_local(directory: str, *args: str) -> Any:
 
 
 @given(_EDGES, st.integers(0, 3))
-@settings(max_examples=24, deadline=None)
+@settings(max_examples=examples(24), deadline=None)
 def test_graph_directed_edge_property(edges: set[tuple[int, int]], source: int) -> None:
     """Backlink and outlink adapters preserve the fixture's exact directed edges."""
     with TemporaryDirectory() as directory:
@@ -233,7 +234,7 @@ def test_graph_directed_edge_property(edges: set[tuple[int, int]], source: int) 
 
 
 @given(_EDGES, st.integers(0, 3), st.integers(0, 3))
-@settings(max_examples=24, deadline=None)
+@settings(max_examples=examples(24), deadline=None)
 def test_graph_connection_property(
     edges: set[tuple[int, int]], source: int, target: int
 ) -> None:
@@ -396,7 +397,7 @@ def test_graph_preserves_link_rows_and_distinct_hub_sources(
 
 
 @given(st.one_of(st.none(), st.integers(-(2**63), 2**63 - 1)))
-@settings(max_examples=16, deadline=None)
+@settings(max_examples=examples(16), deadline=None)
 def test_graph_limit_property(limit: int | None) -> None:
     """Native link limits allow zero/negative values and have no hidden ten-row default."""
     with TemporaryDirectory() as directory:

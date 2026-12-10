@@ -17,6 +17,7 @@ from hypothesis import strategies as st
 from markdown_vault_mcp._cli_client import ClientOptions, ClientSettings
 from markdown_vault_mcp._cli_remote import RemoteReply, run_read
 from markdown_vault_mcp.exceptions import ConfigurationError
+from tests.fixtures.hypothesis_budget import examples
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -109,7 +110,7 @@ def test_natural_read_logs(
     st.sampled_from([None, ConfigurationError, RuntimeError, KeyboardInterrupt]),
 )
 @example(20, 0, None)
-@settings(max_examples=80)
+@settings(max_examples=examples(80))
 def test_local_read_restores_logging(level: int, previous: int, fault: Any) -> None:
     """Every callback outcome retains stricter policy and restores the prior state."""
     root = logging.getLogger()

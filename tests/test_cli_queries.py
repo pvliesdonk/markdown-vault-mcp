@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 from markdown_vault_mcp.cli import app
 from tests.fixtures.cli_queries import query_index as query_index
 from tests.fixtures.cli_queries import query_notes as query_notes
+from tests.fixtures.hypothesis_budget import examples
 
 
 @pytest.mark.parametrize(
@@ -228,7 +229,7 @@ def test_malformed_remote_query_is_refused(
 @example(
     records=[(False, True, False, "𐀀")], scope="body", filter_first=True, size=1000
 )
-@settings(max_examples=8, deadline=None)
+@settings(max_examples=examples(8), deadline=None)
 def test_generated_corpora_preserve_exact_cli_populations(
     records: list[tuple[bool, bool, bool, str | None]],
     scope: str,

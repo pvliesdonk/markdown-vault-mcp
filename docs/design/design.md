@@ -9587,6 +9587,12 @@ size marker is not checked until its subsystem is migrated under
   connections and files are fixed (#2839); pytest's `strict` mode is on; and
   pytest-timeout fails a test, fixtures included, after 300 seconds with
   every thread's stack printed.
+- Property tests run deterministically on every change, under Hypothesis's
+  built-in `ci` profile, and with ten times the examples and fresh inputs
+  daily, under the `nightly` profile in the `Property tests` workflow
+  (#2795). A test's own example cap goes through `examples(n)` in
+  `tests/fixtures/hypothesis_budget.py`, which scales it by the loaded
+  profile, because a test's own settings take precedence over a profile.
 
 ### Coverage
 

@@ -16,6 +16,7 @@ on:
       - CI
       - CodeQL
       - PostgreSQL range
+      - Property tests
       - Python next
       - Renovate
     types: [completed]
