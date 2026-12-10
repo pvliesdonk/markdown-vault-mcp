@@ -54,7 +54,8 @@ class MockEmbeddingProvider(EmbeddingProvider):
         """
         vectors = []
         for text in texts:
-            seed = int(hashlib.md5(text.encode()).hexdigest(), 16) % 2**31
+            digest = hashlib.md5(text.encode(), usedforsecurity=False).hexdigest()
+            seed = int(digest, 16) % 2**31
             rng = np.random.RandomState(seed)
             vec = rng.randn(self._dim).tolist()
             vectors.append(vec)
