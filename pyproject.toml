@@ -441,7 +441,9 @@ max-statements = 50
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--strict-markers", "-ra"]
+# `-m "not quarantine"` keeps quarantined (flaky) tests out of every run that
+# names no -m of its own; a later -m on the command line replaces it (#2793).
+addopts = ["--strict-markers", "-ra", "-m", "not quarantine"]
 asyncio_mode = "auto"
 markers = [
     "browser: end-to-end test that drives a headless browser (requires the 'browser' dependency group + 'playwright install chromium')",
@@ -450,6 +452,7 @@ markers = [
     "small: one process and one thread; no sleep, subprocess, socket, or disk except an in-memory stand-in (tests/fixtures/size_guard.py fails a violation)",
     "medium: one machine; may start subprocesses and threads, use localhost servers and real files",
     "large: anything beyond one machine, such as the Docker PostgreSQL fixture or a browser",
+    "quarantine(issue): a flaky test, left out of runs by default and run on CI's weekly schedule; issue is the number of its tracking issue (tests/fixtures/quarantine.py requires it)",
     # PROJECT-MARKERS-END
 ]
 

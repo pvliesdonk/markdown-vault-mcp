@@ -9575,6 +9575,12 @@ size marker is not checked until its subsystem is migrated under
   The OpenSSF badge's silver level requires a written test policy there
   (`test_policy_mandated`, `tests_documented_added`), and regression tests
   for at least half of recent bug fixes (`regression_tests_added50`).
+- A test found flaky is quarantined, not retried: it gets a bug issue and
+  the mark `quarantine(issue=<number>)`, which `tests/fixtures/quarantine.py`
+  requires. `pyproject.toml` leaves quarantined tests out of every run that
+  names no `-m` of its own, and CI runs them only on its weekly schedule, in
+  a job outside `CI Success`. Fixing or deleting the test closes its issue
+  (#2793).
 
 ### Coverage
 

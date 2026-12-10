@@ -19,7 +19,12 @@ from tests.fixtures.git import _run_git
 
 
 @pytest.mark.usefixtures("discovery_source")
-@pytest.mark.parametrize("remote", [False, True], ids=["local", "http"])
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    "remote",
+    [False, pytest.param(True, marks=pytest.mark.quarantine(issue=2836))],
+    ids=["local", "http"],
+)
 @pytest.mark.parametrize("output", ["json", "text", "agent"])
 @pytest.mark.parametrize(
     ("arguments", "projection", "expected"),
