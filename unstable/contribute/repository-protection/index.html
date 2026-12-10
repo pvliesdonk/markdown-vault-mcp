@@ -3126,9 +3126,12 @@ cares about: the context must still appear, and pass.</p>
 <p>CI requires the full test suite to pass on Python 3.11 through 3.14.
 The scheduled <code>Python next</code> workflow runs it on Python 3.15 each week,
 outside pull requests.
+Each job runs the suite on one
+<a href="https://pytest-xdist.readthedocs.io/en/stable/distribution.html">pytest-xdist</a>
+worker per logical CPU.
 Only the Python 3.14 job collects branch coverage, using
-<code>uv run pytest --cov --cov-report=xml --durations=20</code>. The other interpreters
-run <code>uv run pytest --durations=20</code>. The coverage job retains the 80% total
+<code>uv run pytest -n logical --cov --cov-report=xml --durations=20</code>. The other
+interpreters run <code>uv run pytest -n logical --durations=20</code>. The coverage job retains the 80% total
 and patch thresholds. Each job has a 20-minute timeout and reports its
 <a href="https://docs.pytest.org/en/stable/how-to/usage.html#profiling-test-execution-duration">slowest test durations</a>
 when <code>pytest</code> finishes.</p>
