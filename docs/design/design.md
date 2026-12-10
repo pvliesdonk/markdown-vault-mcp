@@ -9581,6 +9581,12 @@ size marker is not checked until its subsystem is migrated under
   names no `-m` of its own, and CI runs them only on its weekly schedule, in
   a job outside `CI Success`. Fixing or deleting the test closes its issue
   (#2793).
+- Every run is strict (#2794): pytest-randomly shuffles test order, with the
+  seed in the run's header; every warning is an error except
+  `ResourceWarning`, which is ignored until the suite's unclosed SQLite
+  connections and files are fixed (#2839); pytest's `strict` mode is on; and
+  pytest-timeout fails a test, fixtures included, after 300 seconds with
+  every thread's stack printed.
 
 ### Coverage
 

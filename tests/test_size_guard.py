@@ -17,7 +17,16 @@ import pytest
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 # pytest-playwright keeps a process-global assertion scope, which an
 # in-process inner run would nest; the inner runs need no browser.
-_GUARD = ("-p", "tests.fixtures.size_guard", "-p", "no:playwright")
+# pytest-randomly would shuffle the inner runs, whose collection order the
+# selection test asserts.
+_GUARD = (
+    "-p",
+    "tests.fixtures.size_guard",
+    "-p",
+    "no:playwright",
+    "-p",
+    "no:randomly",
+)
 
 # Captured at import, before any guarded phase runs.
 _ORIGINALS = {

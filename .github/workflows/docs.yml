@@ -56,8 +56,11 @@ jobs:
       - name: Build documentation
         run: uv run --no-sync --no-build mkdocs build --strict
 
+      # `dev` brings the suite's pytest plugins (asyncio, randomly, timeout):
+      # pyproject.toml runs pytest in strict mode, which refuses a config
+      # option whose plugin is missing (#2794).
       - name: Install browser test deps
-        run: uv sync --no-default-groups --all-extras --group docs --group browser --frozen  # NOSONAR(githubactions:S8541): installs this project, which --no-build refuses (#694)
+        run: uv sync --no-default-groups --all-extras --group dev --group docs --group browser --frozen  # NOSONAR(githubactions:S8541): installs this project, which --no-build refuses (#694)
 
       # Playwright's browser archives only change when the pinned version
       # does, so cache them rather than pulling ~300 MB from the CDN each run.
