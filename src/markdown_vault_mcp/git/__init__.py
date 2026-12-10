@@ -94,6 +94,7 @@ from markdown_vault_mcp.git.strategy import (  # noqa: F401 -- re-exported for t
 )
 from markdown_vault_mcp.git.types import (
     PULL_OUTCOME_ADVANCED,
+    PULL_OUTCOME_BLOCKED_BY_UNRECORDED_CHANGES,
     PULL_OUTCOME_CONFLICTS_KEPT,
     PULL_OUTCOME_MERGED,
     PULL_OUTCOME_NO_HISTORY,
@@ -122,6 +123,7 @@ from markdown_vault_mcp.git.types import (
 
 __all__ = [
     "PULL_OUTCOME_ADVANCED",
+    "PULL_OUTCOME_BLOCKED_BY_UNRECORDED_CHANGES",
     "PULL_OUTCOME_CONFLICTS_KEPT",
     "PULL_OUTCOME_MERGED",
     "PULL_OUTCOME_NOT_COMBINED",

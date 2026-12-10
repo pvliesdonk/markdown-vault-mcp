@@ -56,6 +56,7 @@ from markdown_vault_mcp.git import conflict, query
 from markdown_vault_mcp.git._engine import (
     EngineCommandError,
     EngineError,
+    EngineRefusal,
     PendingChange,
     Signatory,
     UnrelatedHistory,
@@ -77,6 +78,7 @@ from markdown_vault_mcp.git.push_scheduler import PushScheduler
 from markdown_vault_mcp.git.submodules import SubmoduleGuard, history_through
 from markdown_vault_mcp.git.types import (
     PULL_OUTCOME_ADVANCED,
+    PULL_OUTCOME_BLOCKED_BY_UNRECORDED_CHANGES,
     PULL_OUTCOME_CONFLICTS_KEPT,
     PULL_OUTCOME_MERGED,
     PULL_OUTCOME_NO_HISTORY,
@@ -1062,8 +1064,9 @@ class GitWriteStrategy:
         the pull reports ``"conflicts_kept"`` with
         :attr:`PullResult.applied` ``True``.  A working tree that refuses an
         otherwise available fast-forward fails the pull with nothing moved,
-        and so does a copy on a detached ``HEAD`` or inside an unfinished
-        rebase or merge, as it does for a divergence (#2744).
+        as ``"blocked_by_unrecorded_changes"`` (#2502), and so does a copy
+        on a detached ``HEAD`` or inside an unfinished rebase or merge, as
+        ``"not_combined"``, which it is for a divergence too (#2744).
 
         After a successful HEAD advance — fast-forward, merge or sibling
         resolution — :meth:`_lfs_pull` runs so any LFS pointers in the
@@ -1295,12 +1298,18 @@ class GitWriteStrategy:
             )
 
         # Fast-forward is available on the history; the advance can still be
-        # refused: by a working tree the new revisions would overwrite, or
-        # by a copy inside another process's unfinished operation (#2744).
+        # refused: by a copy inside another process's unfinished operation
+        # (#2744), or by a working tree the new revisions would overwrite.
+        # Nothing was being combined in the second case, which is every
+        # failure of the advance itself, so it has a word of its own (#2502).
         try:
             engine.advance(remote_sha)
+        except EngineRefusal as refused:
+            return self._integration_failed(entry, from_sha, refused)
         except EngineCommandError as ff_exc:
-            return self._integration_failed(entry, from_sha, ff_exc)
+            return self._integration_failed(
+                entry, from_sha, ff_exc, PULL_OUTCOME_BLOCKED_BY_UNRECORDED_CHANGES
+            )
 
         # Fast-forward succeeded.  ``remote_sha`` is the new HEAD —
         # no need to re-read it via ``current_revision``.
@@ -1431,7 +1440,11 @@ class GitWriteStrategy:
         )
 
     def _integration_failed(
-        self, entry: _PullEntry, here: str, exc: ValueError
+        self,
+        entry: _PullEntry,
+        here: str,
+        exc: ValueError,
+        outcome: PullOutcome | None = None,
     ) -> PullResult:
         """Log why two lines were not integrated, and report nothing moved.
 
@@ -1444,6 +1457,9 @@ class GitWriteStrategy:
             entry: The calling entry point.
             here: The revision the vault is at, and stays at.
             exc: The engine's failure or refusal, or the policy's.
+            outcome: What the pull reports, where the caller knows better
+                than ``"unrelated_history"`` for that refusal and
+                ``"not_combined"`` for every other.
         """
         stderr = exc.stderr if isinstance(exc, EngineCommandError) else str(exc)
         detail = self._redact((stderr or "").strip())
@@ -1453,11 +1469,12 @@ class GitWriteStrategy:
             entry.log_prefix,
             log_git_stderr(detail) or "(no stderr)",
         )
-        outcome: PullOutcome = (
-            PULL_OUTCOME_UNRELATED_HISTORY
-            if isinstance(exc, UnrelatedHistory)
-            else PULL_OUTCOME_NOT_COMBINED
-        )
+        if outcome is None:
+            outcome = (
+                PULL_OUTCOME_UNRELATED_HISTORY
+                if isinstance(exc, UnrelatedHistory)
+                else PULL_OUTCOME_NOT_COMBINED
+            )
         self._health.pull_failed(outcome, detail or None)
         return PullResult.head_unchanged_failure(here, outcome)
 

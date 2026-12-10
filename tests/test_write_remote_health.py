@@ -192,7 +192,7 @@ class TestAttachIsSafeOnAnyStore:
 
 
 #: The pull outcomes that leave this copy unable to reconcile.
-_STRANDING = ("not_combined", "unrelated_history")
+_STRANDING = ("blocked_by_unrecorded_changes", "not_combined", "unrelated_history")
 
 
 def _after_a_pull(outcome: str) -> dict[str, Any]:

@@ -445,6 +445,7 @@ The `pull` part of the result always says what the pull did, in `outcome`:
 | `advanced` | The remote's revisions were brought in; this copy had none of its own. |
 | `merged` | Both sides had new revisions, and they were combined without conflict. |
 | `conflicts_kept` | Both sides changed the same files. The remote's version stands, and `conflict_files` lists the local versions kept beside it. |
+| `blocked_by_unrecorded_changes` | This copy had no revisions of its own, and a file with changes that are not recorded yet is where the remote's revisions would go. Nothing moved. Record that file's changes or remove the file, then sync again. |
 | `not_combined` | The two sides could not be combined. Nothing moved. |
 | `unrelated_history` | The remote's history shares nothing with this vault's. Nothing moved. |
 | `remote_unreachable` | The remote could not be reached. Nothing moved. |
@@ -587,7 +588,11 @@ The server refuses the pull, changing nothing, in five situations:
   branches by hand and pushing the result. The next pull then succeeds.
 
 Each refusal reports `pull.outcome="not_combined"`, and the log
-names the cause.
+names the cause. The first two have a word of their own,
+`pull.outcome="blocked_by_unrecorded_changes"`, when the vault had no
+commits of its own to merge and the pull only had to move it forward to the
+remote's. When both sides have new commits they report `not_combined` like
+the rest.
 
 A remote whose history shares nothing with the vault's is refused too, as
 `pull.outcome="unrelated_history"`. This happens when the remote was
@@ -735,6 +740,7 @@ for:
 |---|---|---|
 | `failed` | A push did not reach the remote. | `push_failed` |
 | `remote_has_newer` | The remote holds changes this copy has not received, so it rejected the push. | `non_fast_forward` |
+| `blocked_by_unrecorded_changes` | A pull had only the remote's revisions to bring in, and a file with unrecorded changes is where they would go. | `conflict_resolution_failed` |
 | `not_combined` | A pull could not combine the two histories. | `conflict_resolution_failed` |
 | `unrelated_history` | The remote's history shares nothing with this copy's. | `conflict_resolution_failed` |
 | `unrecorded_changes` | The vault's folder holds changes the server did not record. | `uncommitted_changes` |
@@ -763,7 +769,8 @@ That sets three limits:
   changes shows again only once a new attempt runs into it, typically the
   next write or, where the tool is offered, a `sync_now` call.
 - A failure to receive changes is reported only when the server cannot
-  integrate what the other copy holds (`not_combined` or `unrelated_history`). A
+  bring in or integrate what the other copy holds
+  (`blocked_by_unrecorded_changes`, `not_combined` or `unrelated_history`). A
   copy that cannot be reached to
   receive from (a pull that ends in `remote_unreachable`) is not reported, so a vault that makes no
   writes can lose contact with the other copies while `stats` shows nothing.

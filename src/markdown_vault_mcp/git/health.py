@@ -42,6 +42,7 @@ from typing import Literal
 from markdown_vault_mcp.git._run import redact
 from markdown_vault_mcp.git.types import (
     HEALTH_REASON_UNRECORDED_CHANGES,
+    PULL_OUTCOME_BLOCKED_BY_UNRECORDED_CHANGES,
     PULL_OUTCOME_NOT_COMBINED,
     PULL_OUTCOME_UNRELATED_HISTORY,
     PUSH_OUTCOME_FAILED,
@@ -69,7 +70,11 @@ _PUSH_CONDITIONS: dict[str, str] = {
 #: the log carries for it.  ``remote_unreachable`` is absent: a
 #: failed fetch is a network event, not evidence that anything is stranded.
 _PULL_CONDITIONS: dict[str, str] = dict.fromkeys(
-    (PULL_OUTCOME_NOT_COMBINED, PULL_OUTCOME_UNRELATED_HISTORY),
+    (
+        PULL_OUTCOME_BLOCKED_BY_UNRECORDED_CHANGES,
+        PULL_OUTCOME_NOT_COMBINED,
+        PULL_OUTCOME_UNRELATED_HISTORY,
+    ),
     "conflict_resolution_failed",
 )
 
@@ -146,9 +151,10 @@ class SyncHealth:
             Present so a caller can branch on a field rather than on the key's
             existence.
         reason: The push outcome (``failed``, ``remote_has_newer``) or the
-            pull outcome (``not_combined``, ``unrelated_history``)
-            that opened the condition still in force.  A push failure outranks
-            a pull failure. ``unrecorded_changes`` outranks both: those
+            pull outcome (``blocked_by_unrecorded_changes``,
+            ``not_combined``, ``unrelated_history``) that opened the
+            condition still in force.  A push failure outranks a pull
+            failure. ``unrecorded_changes`` outranks both: those
             files are not safely recorded in the first place.
         since: When the first outstanding condition was observed, in UTC.
             Dates the outage: it does not move when a second condition

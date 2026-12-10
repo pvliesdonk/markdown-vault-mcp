@@ -146,7 +146,10 @@ Dict with the following fields:
     without conflict), `"conflicts_kept"`
     (both sides changed the same files: the remote's version
     stands and `conflict_files` lists the local versions kept
-    beside them), `"not_combined"` (the two
+    beside them), `"blocked_by_unrecorded_changes"` (this copy
+    had no revisions of its own, and a file with changes that
+    are not recorded yet is where the remote's revisions would
+    go; nothing moved), `"not_combined"` (the two
     sides could not be combined and nothing moved),
     `"unrelated_history"` (the remote's history shares nothing
     with this vault's; nothing moved), `"remote_unreachable"`,

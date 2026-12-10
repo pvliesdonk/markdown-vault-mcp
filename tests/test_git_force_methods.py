@@ -66,6 +66,7 @@ class TestPullOutcomes:
         assert named == set(get_args(PullOutcome))
         assert sorted(named) == [
             "advanced",
+            "blocked_by_unrecorded_changes",
             "conflicts_kept",
             "merged",
             "no_history",
@@ -342,7 +343,8 @@ class TestPullDivergenceClassification:
         The classification only reads history, so the ``merge --ff-only``
         attempt stays wrapped: an uncommitted edit to a file the incoming
         commit also touches makes git refuse, and the pull fails with HEAD
-        where it was.
+        where it was.  Nothing was being combined, so the outcome says what
+        blocked it (#2502); the operator's log word is the one it was.
         """
         _seed_remote_commit(
             git_repo_pair,
@@ -361,13 +363,23 @@ class TestPullDivergenceClassification:
             result = strategy.force_pull()
 
         assert result.applied is False
-        assert result.outcome == "not_combined"
+        assert result.outcome == "blocked_by_unrecorded_changes"
         assert result.revision_before == result.revision_after == head
         line = next(
             r for r in caplog.records if r.msg.startswith("git_integration_failed")
         )
         assert "local changes" in line.getMessage()
         assert "\n" not in line.getMessage()
+        # The edit in the way is itself an unrecorded change, which outranks
+        # the pull's own condition as the reason a caller reads.
+        health = strategy.sync_health()
+        assert health is not None and health.reason == "unrecorded_changes"
+        opened = next(
+            r for r in caplog.records if r.msg.startswith("git_remote_unsynced")
+        )
+        assert opened.getMessage().startswith(
+            "git_remote_unsynced kind=pull reason=conflict_resolution_failed "
+        )
         # The uncommitted edit is still on disk — nothing was thrown away.
         assert (
             git_repo_pair.local_path / "README.md"
