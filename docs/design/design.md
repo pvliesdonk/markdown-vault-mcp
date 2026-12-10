@@ -8132,7 +8132,7 @@ trace in it.
   orders concurrent pushes (interactive against deferred) and concurrent
   pulls (the loop against `sync_now` or a webhook), so recording after
   releasing it let an earlier operation publish over a later one — an older
-  push'"'"'s success clearing the failure of the push that ran after it, which
+  push's success clearing the failure of the push that ran after it, which
   put a caller back to being told nothing while its commits were stranded.
   Reported on PR #1300; `tests/test_git_health.py` asserts the lock is held
   at each recording.
@@ -8522,9 +8522,10 @@ moved last each got an operation named for what the policy asks:
   `_observe_worktree` keeps the 10-second bound, the back-off and its log
   lines, and reads any failure as "not known"; the engine lets out what its
   mechanism raised, so the logged error type is the one it was.
-- `ExchangePort.line_name()` names the line of history the vault is on.
-  Nothing above the engine asks for it since `sync_now` stopped returning
-  a `branch` (#2502): a caller is not told what the engine calls the line.
+- `ExchangePort.line_name()` named the line of history the vault is on.
+  Nothing above the engine asked for it once `sync_now` stopped returning
+  a `branch` (#2502), since a caller is not told what the engine calls the
+  line, so the operation was removed.
 - `NestingPort` is the fourth port, after the north star's "Each path
   belongs to exactly one history, and the model answers which one".
   `nested_histories()` lists the paths the history records as nested
@@ -8628,7 +8629,7 @@ one instance, `NO_HISTORY`. It implements the four ports with the answers
 that follow from having no history: no name is a revision, nothing is
 recorded, there is no line to exchange with, nothing to receive or publish,
 and no nested history. Where an operation needs a revision it cannot have
-(`current_revision`, `line_name`, `record`, `integrate`, `advance`, reading
+(`current_revision`, `record`, `integrate`, `advance`, reading
 stored content, rendering a comparison, its `root`) it declines with an
 `EngineRefusal` that says so in the model's terms. It runs no process and
 reads no file.
@@ -9024,7 +9025,7 @@ the `cause=` of the sync-health transition, both unchanged. A rejected
 push's `cause=` is the operator's text, apart from the caller's hint, and it
 is written for someone reading a log (#2502): it says in git's words what is
 wrong and which pull brings the remote's commits in (the periodic pull, which
-then retries a push a write left pending, or a webhook delivery, which does
+then retries a push that a write left pending, or a webhook delivery, which does
 the same (#2506); with neither, a client's `sync_now`; a merge by hand where
 pulling is disabled). It names no tool call as the operator's to run, because an
 operator cannot call the MCP surface. Sync health reports the two

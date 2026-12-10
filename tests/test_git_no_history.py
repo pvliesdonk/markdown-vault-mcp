@@ -164,7 +164,6 @@ class TestTheEngine:
                 "it records no revision",
             ),
             (lambda e: e.current_revision(), "the vault is at no revision"),
-            (lambda e: e.line_name(), "the vault is on no line of history"),
             (lambda e: e.integrate("a", "b"), "it has nothing to integrate"),
             (
                 lambda e: e.record_integration(Integration(("h",)), "m", _WHO),

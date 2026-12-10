@@ -36,7 +36,6 @@ _ANSWERS: dict[str, Any] = {
     "current_revision": "rev",
     "received_revision": "rev",
     "counterpart": "origin/main",
-    "line_name": "main",
     "has_unpublished": True,
     "has_unrecorded_changes": False,
     "has_history": False,

@@ -719,7 +719,7 @@ class TestAPushHintIsTheServersOwn:
             f"git_remote_unsynced kind=push reason=non_fast_forward {_UNSYNCED} "
             "cause=The remote has commits this clone has not received, so it "
             "rejected the push. The periodic pull merges them in and then "
-            "retries a push a write left pending, and so does a webhook "
+            "retries a push that a write left pending, and so does a webhook "
             "delivery; with neither, they arrive when a client calls the "
             "sync_now tool, and with pulling disabled only by a merge made "
             "in this clone by hand."

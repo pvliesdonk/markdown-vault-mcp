@@ -174,8 +174,8 @@ _HINT_FAILED = (
 #: :data:`_HINT_REMOTE_HAS_NEWER`.
 _REJECTED_CAUSE = (
     "The remote has commits this clone has not received, so it rejected "
-    "the push. The periodic pull merges them in and then retries a push a "
-    "write left pending, and so does a webhook delivery; with neither, "
+    "the push. The periodic pull merges them in and then retries a push that "
+    "a write left pending, and so does a webhook delivery; with neither, "
     "they arrive when a client calls the sync_now tool, and with pulling "
     "disabled only by a merge made in this clone by hand."
 )
