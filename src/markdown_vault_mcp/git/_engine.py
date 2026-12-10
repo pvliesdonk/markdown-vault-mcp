@@ -764,11 +764,15 @@ class ExchangePort(Protocol):
         """The directory the history's paths are relative to."""
         ...
 
-    def current_revision(self) -> str:
+    def current_revision(self) -> str | None:
         """Return the identifier of the revision the vault is at.
 
+        Returns:
+            The identifier, or ``None`` while the history holds no revision
+            yet.
+
         Raises:
-            EngineError: When the engine fails, or nothing is recorded yet.
+            EngineError: When the engine fails.
         """
         ...
 
@@ -794,7 +798,9 @@ class ExchangePort(Protocol):
     def counterpart(self) -> str | None:
         """Return the engine's name for the other copy's line of this history.
 
-        It answers from what was last received, and contacts nobody.
+        It answers from what was last received, and contacts nobody.  The
+        other copy's line has a name before it holds a revision:
+        :meth:`received_revision` then answers ``None`` for it.
 
         Returns:
             The name, or ``None`` when there is no line to exchange with.
@@ -805,7 +811,8 @@ class ExchangePort(Protocol):
         """Return the revision *counterpart* was at when last received.
 
         Returns:
-            The identifier, or ``None`` when the engine cannot name one.
+            The identifier, or ``None`` when the engine cannot name one,
+            which includes a line that holds no revision yet.
         """
         ...
 
@@ -819,8 +826,10 @@ class ExchangePort(Protocol):
         """
         ...
 
-    def revisions_beyond(self, revision: str, base: str) -> int:
+    def revisions_beyond(self, revision: str, base: str | None) -> int:
         """Return how many revisions *revision* has that *base* lacks.
+
+        A *base* of ``None`` is no revision, which lacks them all.
 
         Raises:
             EngineCommandError: When the engine fails.
@@ -884,6 +893,9 @@ class ExchangePort(Protocol):
     def advance(self, revision: str) -> None:
         """Move the vault forward to *revision*, which descends from where it is.
 
+        A vault at no revision yet moves to any: every revision descends
+        from none.
+
         Raises:
             EngineRefusal: When the store is in a state the engine does not
                 move the vault in; nothing moves.
@@ -909,7 +921,8 @@ class ExchangePort(Protocol):
     def has_unpublished(self, counterpart: str) -> bool:
         """Return whether the vault holds revisions *counterpart* lacks.
 
-        It answers from what was last received, and contacts nobody.
+        It answers from what was last received, and contacts nobody.  A
+        counterpart that holds no revision yet lacks every one the vault has.
 
         Raises:
             EngineError: When the engine fails.

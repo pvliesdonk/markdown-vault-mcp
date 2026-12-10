@@ -2028,14 +2028,27 @@ class GitCliEngine:
         except subprocess.CalledProcessError as exc:
             raise _failed(exc) from None
 
-    def current_revision(self) -> str:
-        """Return the commit id ``rev-parse HEAD`` prints.
+    def current_revision(self) -> str | None:
+        """Return the commit id ``rev-parse HEAD`` prints, or ``None``.
+
+        ``rev-parse HEAD`` exits 128 while HEAD is unborn, and for every
+        other HEAD it cannot read; :meth:`has_history` is asked only then,
+        and only its plain "no commit yet" makes the answer ``None``.
 
         Raises:
-            EngineCommandError: If ``git rev-parse`` fails, as it does while
-                HEAD is unborn.
+            EngineCommandError: If ``git rev-parse`` fails on a HEAD that is
+                not merely unborn.
         """
-        return self._checked("rev-parse", "HEAD").strip()
+        try:
+            return self._checked("rev-parse", "HEAD").strip()
+        except EngineCommandError:
+            try:
+                unborn = not self.has_history()
+            except EngineError:
+                unborn = False
+            if not unborn:
+                raise
+            return None
 
     def line_name(self) -> str:
         """Return what ``rev-parse --abbrev-ref HEAD`` prints.
@@ -2060,12 +2073,34 @@ class GitCliEngine:
         """Return the remote-tracking ref to exchange with, or ``None``.
 
         ``origin/<current branch>``, then ``origin/HEAD``: see
-        :func:`~markdown_vault_mcp.git._run.resolve_tracking_ref`.
+        :func:`~markdown_vault_mcp.git._run.resolve_tracking_ref`.  Where
+        neither exists, the answer is ``origin/<current branch>`` all the
+        same in the one state ``git clone`` of an empty repository leaves
+        (#2771): the branch's upstream is ``origin``, which is what lets
+        ``git push origin`` create it there, and nothing has been received
+        from ``origin`` under any name.  That is the ref the first push or
+        the next fetch creates
+        (docs/design/reference/git-push-and-remotes.md).  Only a lookup that
+        found neither ref runs a command beyond the two lookups.
         """
-        return resolve_tracking_ref(self._root, self._env)
+        found = resolve_tracking_ref(self._root, self._env)
+        if found is not None or self.origin_address() is None:
+            return found
+        branch = self._git("symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
+        upstream = self._git("config", "--get", f"branch.{branch}.remote")
+        if not branch or upstream.stdout.strip() != "origin":
+            return None
+        received = self._git("for-each-ref", "--count=1", "refs/remotes/origin/")
+        if received.returncode or received.stdout.strip():
+            return None
+        return f"origin/{branch}"
 
     def received_revision(self, counterpart: str) -> str | None:
-        """Return the commit id of the ref *counterpart*, or ``None``."""
+        """Return the commit id of the ref *counterpart*, or ``None``.
+
+        ``None`` is a ref that does not exist, which is what the counterpart
+        of a remote with no branch yet is.
+        """
         try:
             return self._checked("rev-parse", counterpart).strip()
         except EngineCommandError:
@@ -2085,14 +2120,17 @@ class GitCliEngine:
             raise EngineCommandError(proc.args, proc.returncode, proc.stderr)
         return proc.returncode == 0
 
-    def revisions_beyond(self, revision: str, base: str) -> int:
+    def revisions_beyond(self, revision: str, base: str | None) -> int:
         """Return what ``rev-list --count <base>..<revision>`` prints.
+
+        With no *base*, what ``rev-list --count <revision>`` prints.
 
         Raises:
             EngineCommandError: If ``git rev-list`` fails.
             EngineError: If it printed no number; the text is what it printed.
         """
-        raw = self._checked("rev-list", "--count", f"{base}..{revision}").strip()
+        span = revision if base is None else f"{base}..{revision}"
+        raw = self._checked("rev-list", "--count", span).strip()
         try:
             return int(raw)
         except ValueError:
@@ -2192,6 +2230,10 @@ class GitCliEngine:
     def advance(self, revision: str) -> None:
         """Run ``git merge --ff-only <revision>``.
 
+        On an unborn HEAD that checks *revision* out and points the branch at
+        it, under the same protection of the files in its way
+        (docs/design/reference/git-merge-plumbing.md).
+
         Raises:
             EngineRefusal: If a rebase or a merge is in progress or ``HEAD``
                 is detached; nothing moves.
@@ -2215,11 +2257,15 @@ class GitCliEngine:
     def has_unpublished(self, counterpart: str) -> bool:
         """Return whether ``git log <counterpart>..HEAD`` lists any commit.
 
+        A *counterpart* that does not exist yet lacks every commit HEAD has.
+
         Raises:
-            EngineCommandError: If ``git log`` fails.
+            EngineCommandError: If ``git log`` fails for another reason.
         """
         result = self._git("log", "--oneline", f"{counterpart}..HEAD")
         if result.returncode != 0:
+            if self.received_revision(counterpart) is None:
+                return self.current_revision() is not None
             raise EngineCommandError(result.args, result.returncode, result.stderr)
         return bool(result.stdout.strip())
 

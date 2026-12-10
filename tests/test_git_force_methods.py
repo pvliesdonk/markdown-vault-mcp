@@ -713,17 +713,17 @@ class TestForceMethodsErrorBranches:
         assert result.outcome == PULL_OUTCOME_NO_REMOTE
         assert result.revisions_received == 0
 
-    def test_force_pull_no_remote_when_tracking_ref_unparseable(
+    def test_force_pull_brings_nothing_from_a_line_with_no_revision(
         self, git_repo_pair: GitRepoPair, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A resolved ref that ``rev-parse`` cannot parse → ``no_remote``.
+        """A named line whose revision cannot be read holds none yet (#2771).
 
-        Covers the second half of the pipeline's no-usable-remote guard:
-        ``_tracking_ref`` returned a name, but reading its SHA fails (e.g.
-        the remote-tracking ref was pruned between resolution and read).
+        That is the line of a remote that is still empty; it was
+        ``no_remote`` before a pull could tell the two apart.  The remote
+        was reached and there is nothing to bring in.
         """
         from markdown_vault_mcp.git import (
-            PULL_OUTCOME_NO_REMOTE,
+            PULL_OUTCOME_UP_TO_DATE,
             GitWriteSettings,
             GitWriteStrategy,
         )
@@ -738,8 +738,8 @@ class TestForceMethodsErrorBranches:
         head_before = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
         result = strategy.force_pull()
 
-        assert result.applied is False
-        assert result.outcome == PULL_OUTCOME_NO_REMOTE
+        assert result.applied is True
+        assert result.outcome == PULL_OUTCOME_UP_TO_DATE
         assert result.revisions_received == 0
         assert result.revision_before == head_before
         assert result.revision_after == head_before

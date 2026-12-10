@@ -856,7 +856,8 @@ class GitWriteStrategy:
             git_root: The working tree to read.
 
         Returns:
-            The full revision identifier.
+            The full revision identifier, or an empty string while the
+            history holds no revision yet (#2771).
 
         Raises:
             NoHistoryError: When the vault keeps no history: it is at no
@@ -872,12 +873,14 @@ class GitWriteStrategy:
 
         What :meth:`current_revision` answers once the vault is known to keep a
         history; the pull and push pipelines, which run only then, ask here.
+        A history with no revision yet answers an empty string, which is how
+        a result names no revision.
 
         Raises:
             subprocess.CalledProcessError: When the engine cannot read it.
         """
         try:
-            return self._exchange(git_root).current_revision()
+            return self._exchange(git_root).current_revision() or ""
         except EngineCommandError as exc:
             raise _as_process_error(exc) from None
 
@@ -984,7 +987,8 @@ class GitWriteStrategy:
 
         Args:
             git_root: Working-tree root used for git ``-C``.
-            from_sha: Local HEAD SHA.
+            from_sha: Local HEAD SHA; empty while there is none, and then
+                every commit of *remote_sha* counts.
             remote_sha: Remote-tracking tip SHA.
             env: Optional GIT_ASKPASS environment.
             log_prefix: Message prefix identifying the calling entry point.
@@ -996,7 +1000,8 @@ class GitWriteStrategy:
             pull.
         """
         try:
-            return self._exchange(git_root, env).revisions_beyond(remote_sha, from_sha)
+            engine = self._exchange(git_root, env)
+            return engine.revisions_beyond(remote_sha, from_sha or None)
         except EngineCommandError as exc:
             raise _as_process_error(exc) from None
         except EngineError as exc:
@@ -1074,6 +1079,11 @@ class GitWriteStrategy:
         retryable) and raised ``CalledProcessError`` out of ``current_revision``
         on a vault that is not a git repository at all. ``enable_pull``
         gated only the periodic loop before; it now gates every pull.
+
+        A copy with no revision yet, cloned from a remote that was empty,
+        pulls like any other (#2771): ``"up_to_date"`` while the remote
+        holds none either, and ``"advanced"`` from an empty
+        ``revision_before`` once it does.
 
         A vault that keeps no history has no other copy to receive from
         (#2748): the pull returns ``applied=False`` with outcome
@@ -1219,22 +1229,26 @@ class GitWriteStrategy:
 
         # Resolve the remote-tracking ref (``origin/<branch>``,
         # falling back to ``origin/HEAD`` for a non-tracking or
-        # detached checkout) and read its SHA.  An unresolvable or
-        # unparseable ref is one outcome: no usable remote.
+        # detached checkout) and read its SHA.  An unresolvable ref is no
+        # usable remote.
         ref = self._tracking_ref(git_root, env)
-        remote_sha = engine.received_revision(ref) if ref is not None else None
-        if ref is None or remote_sha is None:
+        if ref is None:
             return PullResult.head_unchanged_failure(from_sha, PULL_OUTCOME_NO_REMOTE)
+        remote_sha = engine.received_revision(ref)
 
-        # Nothing to bring in: either the remote tip *is* HEAD, or it is an
-        # ancestor of HEAD because the clone carries unpushed local commits.
+        # Nothing to bring in: the remote holds no revision yet (#2771), its
+        # tip *is* HEAD, or it is an ancestor of HEAD because the clone
+        # carries unpushed local commits.
         # ``merge --ff-only`` is a no-op success on both, so report HEAD as
         # the SHA it stayed at — naming ``remote_sha`` there made a pull that
         # moved nothing read as a pull that moved HEAD backwards, and made
         # ``sync_now`` reindex for it (#1292).  The SHA equality short-circuit
         # keeps the common case free of a subprocess.
-        if remote_sha == from_sha or self._is_ancestor(
-            git_root, remote_sha, from_sha, env=env
+        # A copy with no revision yet has no ancestor to ask about (#2771).
+        if (
+            remote_sha is None
+            or remote_sha == from_sha
+            or (from_sha and self._is_ancestor(git_root, remote_sha, from_sha, env=env))
         ):
             return PullResult(
                 applied=True,
@@ -1253,7 +1267,11 @@ class GitWriteStrategy:
         # A dry run that assumed fast-forward reported one for divergences the
         # real pull then refused, which read as benign while writes stranded
         # locally (#1292).
-        can_fast_forward = self._is_ancestor(git_root, from_sha, remote_sha, env=env)
+        # Every revision descends from none, so a copy with no revision yet
+        # can always advance (#2771).
+        can_fast_forward = not from_sha or self._is_ancestor(
+            git_root, from_sha, remote_sha, env=env
+        )
 
         if dry_run:
             return PullResult(
@@ -1542,6 +1560,10 @@ class GitWriteStrategy:
         network round-trip; that is acceptable for the interactive
         ``sync_now`` tool and mirrors :meth:`force_pull`.
 
+        A remote that holds no revision yet takes the first ones like any
+        others, with an empty ``remote_revision_before`` (#2771); a copy
+        with none to send has nothing to publish.
+
         ``dry_run`` is a no-op.  Git has no safe local probe for "would
         this push be accepted by the remote": the only authoritative
         check is to actually attempt the push.  Rather than silently
@@ -1567,8 +1589,7 @@ class GitWriteStrategy:
         # ``origin/HEAD`` for a detached checkout, so the lookup does not
         # depend on ``@{upstream}`` tracking being configured.
         ref = self._tracking_ref(git_root)
-        remote_sha_before = engine.received_revision(ref) if ref is not None else None
-        if remote_sha_before is None:
+        if ref is None:
             return PushResult(
                 applied=False,
                 revisions_published=0,
@@ -1577,6 +1598,8 @@ class GitWriteStrategy:
                 outcome=PUSH_OUTCOME_NO_REMOTE,
                 hint=_HINT_NO_REMOTE,
             )
+        # Empty for a remote that holds no revision yet (#2771).
+        remote_sha_before = engine.received_revision(ref) or ""
 
         if dry_run:
             # Document the limitation rather than fake a result.
@@ -1589,10 +1612,11 @@ class GitWriteStrategy:
                 hint=_HINT_NOT_PREVIEWABLE,
             )
 
-        # No-op: local already matches the remote-tracking SHA.  We
-        # could let `git push` short-circuit on its own, but returning
-        # early avoids a subprocess + reads more clearly in logs.
-        if remote_sha_before == local_head:
+        # No-op: local already matches the remote-tracking SHA, or holds no
+        # revision to send (#2771).  We could let `git push` short-circuit
+        # on its own, but returning early avoids a subprocess + reads more
+        # clearly in logs.
+        if not local_head or remote_sha_before == local_head:
             return PushResult(
                 applied=True,
                 revisions_published=0,
@@ -1606,7 +1630,9 @@ class GitWriteStrategy:
         # send; when histories diverge `git push` would reject the
         # push as non-fast-forward and the count is best-effort.
         try:
-            commits_pushed = engine.revisions_beyond(local_head, remote_sha_before)
+            commits_pushed = engine.revisions_beyond(
+                local_head, remote_sha_before or None
+            )
         except EngineCommandError as exc:
             raise _as_process_error(exc) from None
         except EngineError as exc:
@@ -1782,7 +1808,7 @@ class GitWriteStrategy:
     def _try_head_sha(self, git_root: Path) -> str | None:
         """Return HEAD, or ``None`` when git cannot read it (e.g. no commit)."""
         try:
-            return self._current_revision(git_root)
+            return self._current_revision(git_root) or None
         except (subprocess.CalledProcessError, OSError):
             return None
 

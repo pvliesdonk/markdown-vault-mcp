@@ -72,14 +72,12 @@ class TestCliEngine:
     def test_current_revision_is_where_the_vault_is(self, local: Path) -> None:
         assert GitCliEngine(local).current_revision() == _git_head(local)
 
-    def test_current_revision_fails_before_anything_is_recorded(
+    def test_current_revision_is_none_before_anything_is_recorded(
         self, tmp_path: Path, isolated_git: None
     ) -> None:
         del isolated_git
         _run_git(tmp_path, "init", "-q")
-        with pytest.raises(EngineCommandError) as failure:
-            GitCliEngine(tmp_path).current_revision()
-        assert failure.value.returncode != 0
+        assert GitCliEngine(tmp_path).current_revision() is None
 
     def test_receive_brings_in_what_the_other_copy_recorded(
         self, local: Path, other: Path
@@ -245,9 +243,10 @@ class TestCliEngine:
         _git_commit(local, "ours.md", "ours\n", "ours")
         assert engine.has_unpublished("origin/main") is True
 
-    def test_has_unpublished_fails_for_a_line_it_cannot_name(self, local: Path) -> None:
-        with pytest.raises(EngineCommandError):
-            GitCliEngine(local).has_unpublished("origin/absent")
+    def test_a_line_with_no_revision_yet_lacks_every_revision(
+        self, local: Path
+    ) -> None:
+        assert GitCliEngine(local).has_unpublished("origin/absent") is True
 
     def test_publish_sends_this_copys_revisions(
         self, local: Path, git_repo_pair: GitRepoPair

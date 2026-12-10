@@ -240,7 +240,7 @@ class NoHistory:
 
     # -- exchange --------------------------------------------------------
 
-    def current_revision(self) -> str:
+    def current_revision(self) -> str | None:
         """Decline: nothing is recorded, so the vault is at no revision.
 
         Raises:
@@ -271,7 +271,7 @@ class NoHistory:
         """Return ``False``: neither names a revision."""
         return False
 
-    def revisions_beyond(self, revision: str, base: str) -> int:
+    def revisions_beyond(self, revision: str, base: str | None) -> int:
         """Return ``0``."""
         return 0
 
