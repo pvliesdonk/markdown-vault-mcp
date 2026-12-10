@@ -118,7 +118,13 @@ the missing seam in the PR body.
   globals, the working directory or logging configuration without restoring
   them in the fixture's teardown.
 - Write every test to pass in any order and on parallel workers
-  (`uv run pytest -n logical`).
+  (`uv run pytest -n logical`). Runs shuffle test order: reproduce an
+  order-dependent failure with `--randomly-seed=<n>`, the seed printed in the
+  header of a run without `-q`. Pass `-p no:randomly` only to an inner pytest
+  run whose order the test itself asserts.
+- Every warning fails a run, except `ResourceWarning` until #2839 is fixed.
+  Fix the cause of a warning; filter one only with a `filterwarnings` mark
+  that names its reason.
 - Put a fixture used by more than one test module in `tests/fixtures/`.
 - When a test proves flaky, file a bug for it and mark it
   `@pytest.mark.quarantine(issue=<number>)`: runs leave it out, and CI's

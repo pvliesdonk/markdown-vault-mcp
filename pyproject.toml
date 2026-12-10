@@ -142,6 +142,10 @@ dev = [
     "opentelemetry-sdk",
     # Runs the suite on parallel workers, in CI and in the local gate (#2787).
     "pytest-xdist>=3.8",
+    # Shuffles test order to expose tests that depend on each other, and
+    # bounds a hanging test with a stack dump (#2794).
+    "pytest-randomly>=5.1",
+    "pytest-timeout>=2.4",
     # PROJECT-DEV-DEPS-END
 ]
 docs = [
@@ -444,7 +448,19 @@ testpaths = ["tests"]
 # `-m "not quarantine"` keeps quarantined (flaky) tests out of every run that
 # names no -m of its own; a later -m on the command line replaces it (#2793).
 addopts = ["--strict-markers", "-ra", "-m", "not quarantine"]
+# strict: strict_config, strict_markers, strict_parametrization_ids and
+# strict_xfail (#2794).
+strict = true
+# Every warning fails the run. ResourceWarning alone is ignored until the
+# suite's unclosed SQLite connections and files are fixed (#2839).
+filterwarnings = ["error", "ignore::ResourceWarning"]
+# A test, with its fixtures, that runs longer than this fails with every
+# thread's stack printed: generous, because it bounds hangs, not speed (#2794).
+timeout = 300
 asyncio_mode = "auto"
+# The two async fixtures are function-scoped; setting the scope explicitly
+# silences pytest-asyncio's configuration warning (#2794).
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "browser: end-to-end test that drives a headless browser (requires the 'browser' dependency group + 'playwright install chromium')",
     # PROJECT-MARKERS-START — this project's pytest markers; kept across

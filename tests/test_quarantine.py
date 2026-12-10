@@ -20,6 +20,8 @@ _PLUGIN = (
     "no:playwright",
     "-p",
     "no:asyncio",
+    "-p",
+    "no:randomly",
 )
 _MARKER = ("-o", "markers=quarantine(issue): flaky")
 

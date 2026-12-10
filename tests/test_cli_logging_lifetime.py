@@ -103,6 +103,7 @@ def test_later_capture(backend):
 """
 
 
+@pytest.mark.medium
 def test_reader_logging_survives_capture_teardown(tmp_path: Path) -> None:
     """A predecessor's closed capture cannot contaminate a later real CLI read."""
     case = tmp_path / "test_lifetime_case.py"
@@ -110,7 +111,8 @@ def test_reader_logging_survives_capture_teardown(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[1]
     env = {**os.environ, "PYTHONPATH": str(root)}
     result = subprocess.run(
-        [sys.executable, "-m", "pytest", str(case), "-q"],
+        # The case's second test must run after its first: keep their order.
+        [sys.executable, "-m", "pytest", str(case), "-q", "-p", "no:randomly"],
         cwd=root,
         env=env,
         capture_output=True,

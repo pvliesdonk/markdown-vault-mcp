@@ -585,6 +585,7 @@ def test_tilde_fence_info_string_may_contain_backticks(tmp_path: Path) -> None:
     assert "## v9.9.9" in promoted
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
@@ -626,6 +627,17 @@ def test_tilde_fence_info_string_may_contain_backticks(tmp_path: Path) -> None:
             "must not be empty",
         ),
     ],
+    ids=[
+        "no-start-heading",
+        "second-start-heading",
+        "no-watermark",
+        "second-watermark",
+        "no-summary-start",
+        "second-summary-start",
+        "no-summary-end",
+        "second-summary-end",
+        "empty-summary",
+    ],
 )
 def test_malformed_next_refuses_without_changes(
     tmp_path: Path,
@@ -642,6 +654,7 @@ def test_malformed_next_refuses_without_changes(
     assert snapshot(tmp_path) == before
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("mutate", "message"),
     [
@@ -669,6 +682,16 @@ def test_malformed_next_refuses_without_changes(
         (lambda text: text + "\n<!-- PATCH-RELEASES-START -->\n", "patch start"),
         (lambda text: text.replace("<!-- PATCH-RELEASES-END -->", "", 1), "patch end"),
         (lambda text: text + "\n<!-- PATCH-RELEASES-END -->\n", "patch end"),
+    ],
+    ids=[
+        "renamed-version-heading",
+        "second-version-heading",
+        "no-watermark",
+        "second-watermark",
+        "no-patch-start",
+        "second-patch-start",
+        "no-patch-end",
+        "second-patch-end",
     ],
 )
 def test_malformed_canonical_page_refuses_without_changes(
