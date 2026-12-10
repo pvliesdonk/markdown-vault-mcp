@@ -5945,7 +5945,7 @@ is how a deleted note is recovered.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Commit SHA, from :meth:<code>get_history</code> or from an
+                <p>A revision, from :meth:<code>get_history</code> or from an
 overwriting :meth:<code>WriterFacet.write</code>'s <code>previous_revision</code>.</p>
               </div>
             </td>
@@ -7545,7 +7545,7 @@ in the result.</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(sha, short_sha, timestamp, author, message, paths_changed)
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(revision, timestamp, author, message, paths_changed)
 
   
       dataclass
@@ -7559,7 +7559,7 @@ in the result.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(sha, short_sha, timestamp, author, message, paths_changed)
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(revision, timestamp, author, message, paths_changed)
 
   
       dataclass
@@ -7573,7 +7573,7 @@ in the result.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(sha, short_sha, timestamp, author, message, paths_changed)
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(revision, timestamp, author, message, paths_changed)
 
   
       dataclass
@@ -7587,7 +7587,7 @@ in the result.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(sha, short_sha, timestamp, author, message, paths_changed)
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(revision, timestamp, author, message, paths_changed)
 
   
       dataclass
@@ -7601,7 +7601,7 @@ in the result.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(sha, short_sha, timestamp, author, message, paths_changed)
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(revision, timestamp, author, message, paths_changed)
 
   
       dataclass
@@ -7615,7 +7615,7 @@ in the result.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(sha, short_sha, timestamp, author, message, paths_changed)
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(revision, timestamp, author, message, paths_changed)
 
   
       dataclass
@@ -7629,7 +7629,7 @@ in the result.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(sha, short_sha, timestamp, author, message, paths_changed)
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(revision, timestamp, author, message, paths_changed)
 
   
       dataclass
@@ -7643,7 +7643,7 @@ in the result.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(sha, short_sha, timestamp, author, message, paths_changed)
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(revision, timestamp, author, message, paths_changed)
 
   
       dataclass
@@ -7657,7 +7657,7 @@ in the result.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(sha, short_sha, timestamp, author, message, paths_changed)
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(revision, timestamp, author, message, paths_changed)
 
   
       dataclass
@@ -7671,7 +7671,7 @@ in the result.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(sha, short_sha, timestamp, author, message, paths_changed)
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(revision, timestamp, author, message, paths_changed)
 
   
       dataclass
@@ -7685,7 +7685,7 @@ in the result.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(sha, short_sha, timestamp, author, message, paths_changed)
+                  <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="HistoryEntry(revision, timestamp, author, message, paths_changed)
 
   
       dataclass
@@ -7734,7 +7734,7 @@ a date is unsupported.</p>
 
 
 <h3 id="markdown_vault_mcp.facets.reader.ReaderFacet.get_diff" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">get_diff</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">since_sha</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">since_timestamp</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">per_commit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+            <code class="highlight language-python"><span class="n">get_diff</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">since_revision</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">since_timestamp</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">per_revision</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 <a href="#markdown_vault_mcp.facets.reader.ReaderFacet.get_diff" class="headerlink" title="Permanent link">&para;</a></h3>
 
@@ -7742,7 +7742,7 @@ a date is unsupported.</p>
     <div class="doc doc-contents ">
 
         <p>Return the diff of a note or attachment between a ref and HEAD.</p>
-<p>Exactly one of <em>since_sha</em> or <em>since_timestamp</em> must be supplied.</p>
+<p>Exactly one of <em>since_revision</em> or <em>since_timestamp</em> must be supplied.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -7776,15 +7776,15 @@ a date is unsupported.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>since_sha</code>
+                <code>since_revision</code>
             </td>
             <td>
                   <code><span title="str">str</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>A commit SHA (full or abbreviated, at least 4 hex
-digits) to diff from.  Mutually exclusive with
+                <p>The revision to diff from, as :meth:<code>get_history</code>
+returns it (on a git-backed vault, 4-64 hex digits).  Mutually exclusive with
 <em>since_timestamp</em>.</p>
               </div>
             </td>
@@ -7807,7 +7807,7 @@ digits) to diff from.  Mutually exclusive with
 commit at or before that instant.  Boundary is
 <strong>inclusive</strong>: a commit whose committer date equals
 <em>since_timestamp</em> IS the resolved ref.  Mutually exclusive
-with <em>since_sha</em>.</p>
+with <em>since_revision</em>.</p>
               </div>
             </td>
             <td>
@@ -7816,7 +7816,7 @@ with <em>since_sha</em>.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>per_commit</code>
+                <code>per_revision</code>
             </td>
             <td>
                   <code><span title="bool">bool</span></code>
@@ -7825,7 +7825,7 @@ with <em>since_sha</em>.</p>
               <div class="doc-md-description">
                 <p>When <code>False</code> (default), return a single unified diff
 string from the reference point to HEAD.  When <code>True</code>,
-return one :class:<code>~markdown_vault_mcp.types.CommitDiff</code> per
+return one :class:<code>~markdown_vault_mcp.types.RevisionDiff</code> per
 intervening commit.</p>
               </div>
             </td>
@@ -7842,11 +7842,11 @@ intervening commit.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>When <em>per_commit</em> is <code>True</code>, cap the number of
+                <p>When <em>per_revision</em> is <code>True</code>, cap the number of
 intervening commits returned to the <em>limit</em> most recent ones.
 Clamped to <code>[1, 100]</code>.  <code>None</code> (the default) means
 unbounded (still bounded by the underlying <code>since..HEAD</code>
-range).  Silently ignored when <em>per_commit</em> is <code>False</code>.</p>
+range).  Silently ignored when <em>per_revision</em> is <code>False</code>.</p>
               </div>
             </td>
             <td>
@@ -7868,39 +7868,39 @@ range).  Silently ignored when <em>per_commit</em> is <code>False</code>.</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="CommitDiff(sha, short_sha, timestamp, message, diff)
+                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="RevisionDiff(revision, timestamp, message, diff)
 
   
       dataclass
-   (markdown_vault_mcp.types.CommitDiff)" href="../types/#markdown_vault_mcp.types.CommitDiff">CommitDiff</a>]</code>
+   (markdown_vault_mcp.types.RevisionDiff)" href="../types/#markdown_vault_mcp.types.RevisionDiff">RevisionDiff</a>]</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>A unified diff string when <em>per_commit</em> is <code>False</code>, or a list of</p>
+                <p>A unified diff string when <em>per_revision</em> is <code>False</code>, or a list of</p>
               </div>
             </td>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="CommitDiff(sha, short_sha, timestamp, message, diff)
+                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="RevisionDiff(revision, timestamp, message, diff)
 
   
       dataclass
-   (markdown_vault_mcp.types.CommitDiff)" href="../types/#markdown_vault_mcp.types.CommitDiff">CommitDiff</a>]</code>
+   (markdown_vault_mcp.types.RevisionDiff)" href="../types/#markdown_vault_mcp.types.RevisionDiff">RevisionDiff</a>]</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>class:<code>~markdown_vault_mcp.types.CommitDiff</code> when <em>per_commit</em> is</p>
+                <p>class:<code>~markdown_vault_mcp.types.RevisionDiff</code> when <em>per_revision</em> is</p>
               </div>
             </td>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="CommitDiff(sha, short_sha, timestamp, message, diff)
+                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="RevisionDiff(revision, timestamp, message, diff)
 
   
       dataclass
-   (markdown_vault_mcp.types.CommitDiff)" href="../types/#markdown_vault_mcp.types.CommitDiff">CommitDiff</a>]</code>
+   (markdown_vault_mcp.types.RevisionDiff)" href="../types/#markdown_vault_mcp.types.RevisionDiff">RevisionDiff</a>]</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -7910,11 +7910,11 @@ range).  Silently ignored when <em>per_commit</em> is <code>False</code>.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="CommitDiff(sha, short_sha, timestamp, message, diff)
+                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="RevisionDiff(revision, timestamp, message, diff)
 
   
       dataclass
-   (markdown_vault_mcp.types.CommitDiff)" href="../types/#markdown_vault_mcp.types.CommitDiff">CommitDiff</a>]</code>
+   (markdown_vault_mcp.types.RevisionDiff)" href="../types/#markdown_vault_mcp.types.RevisionDiff">RevisionDiff</a>]</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -7924,11 +7924,11 @@ range).  Silently ignored when <em>per_commit</em> is <code>False</code>.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="CommitDiff(sha, short_sha, timestamp, message, diff)
+                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="RevisionDiff(revision, timestamp, message, diff)
 
   
       dataclass
-   (markdown_vault_mcp.types.CommitDiff)" href="../types/#markdown_vault_mcp.types.CommitDiff">CommitDiff</a>]</code>
+   (markdown_vault_mcp.types.RevisionDiff)" href="../types/#markdown_vault_mcp.types.RevisionDiff">RevisionDiff</a>]</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -7938,11 +7938,11 @@ range).  Silently ignored when <em>per_commit</em> is <code>False</code>.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="CommitDiff(sha, short_sha, timestamp, message, diff)
+                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="RevisionDiff(revision, timestamp, message, diff)
 
   
       dataclass
-   (markdown_vault_mcp.types.CommitDiff)" href="../types/#markdown_vault_mcp.types.CommitDiff">CommitDiff</a>]</code>
+   (markdown_vault_mcp.types.RevisionDiff)" href="../types/#markdown_vault_mcp.types.RevisionDiff">RevisionDiff</a>]</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -7952,11 +7952,11 @@ range).  Silently ignored when <em>per_commit</em> is <code>False</code>.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="CommitDiff(sha, short_sha, timestamp, message, diff)
+                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="RevisionDiff(revision, timestamp, message, diff)
 
   
       dataclass
-   (markdown_vault_mcp.types.CommitDiff)" href="../types/#markdown_vault_mcp.types.CommitDiff">CommitDiff</a>]</code>
+   (markdown_vault_mcp.types.RevisionDiff)" href="../types/#markdown_vault_mcp.types.RevisionDiff">RevisionDiff</a>]</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -7966,11 +7966,11 @@ range).  Silently ignored when <em>per_commit</em> is <code>False</code>.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="CommitDiff(sha, short_sha, timestamp, message, diff)
+                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="RevisionDiff(revision, timestamp, message, diff)
 
   
       dataclass
-   (markdown_vault_mcp.types.CommitDiff)" href="../types/#markdown_vault_mcp.types.CommitDiff">CommitDiff</a>]</code>
+   (markdown_vault_mcp.types.RevisionDiff)" href="../types/#markdown_vault_mcp.types.RevisionDiff">RevisionDiff</a>]</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -7980,25 +7980,25 @@ range).  Silently ignored when <em>per_commit</em> is <code>False</code>.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="CommitDiff(sha, short_sha, timestamp, message, diff)
+                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="RevisionDiff(revision, timestamp, message, diff)
 
   
       dataclass
-   (markdown_vault_mcp.types.CommitDiff)" href="../types/#markdown_vault_mcp.types.CommitDiff">CommitDiff</a>]</code>
+   (markdown_vault_mcp.types.RevisionDiff)" href="../types/#markdown_vault_mcp.types.RevisionDiff">RevisionDiff</a>]</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>(<code>per_commit=True</code>) attachment diffs are rename-aware (a copied</p>
+                <p>(<code>per_revision=True</code>) attachment diffs are rename-aware (a copied</p>
               </div>
             </td>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="CommitDiff(sha, short_sha, timestamp, message, diff)
+                  <code><span title="str">str</span> | <span title="list">list</span>[<a class="autorefs autorefs-internal" title="RevisionDiff(revision, timestamp, message, diff)
 
   
       dataclass
-   (markdown_vault_mcp.types.CommitDiff)" href="../types/#markdown_vault_mcp.types.CommitDiff">CommitDiff</a>]</code>
+   (markdown_vault_mcp.types.RevisionDiff)" href="../types/#markdown_vault_mcp.types.RevisionDiff">RevisionDiff</a>]</code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -8025,8 +8025,8 @@ range).  Silently ignored when <em>per_commit</em> is <code>False</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>If not exactly one of <em>since_sha</em> /
-<em>since_timestamp</em> is supplied, <em>since_sha</em> is not 4-64
+                <p>If not exactly one of <em>since_revision</em> /
+<em>since_timestamp</em> is supplied, <em>since_revision</em> is not 4-64
 lowercase hex digits or names no commit, or <em>path</em> has an
 extension that is neither <code>.md</code> nor a configured attachment
 type.</p>

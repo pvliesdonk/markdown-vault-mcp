@@ -44,6 +44,18 @@ vault.close()
 
 `close()` releases what the vault opened: its index, its writer thread and the write-callback queue. The collaborators you pass in (`embedding_provider`, `summarizer`, `git_strategy`, `on_write`) stay yours. Close them after the vault, so a git push flush follows the drained commits.
 
+## A vault without a store
+
+Leave `git_strategy` out and the vault keeps no history. It builds its own store for that, the one a served vault has with `MARKDOWN_VAULT_MCP_VERSION_CONTROL=none`, and `close()` closes it. The store looks for no repository and runs no git command, even when the folder is inside one. Such a vault answers as that served vault does:
+
+- `reader.get_history()` and `reader.get_diff()` check their arguments, then return nothing. A bad date, a bad revision, a path outside the vault, or both or neither of the diff bases raises `InvalidRequestError`.
+- `reader.read_revision()` checks its arguments, then raises `InvalidRequestError`, because there is no revision to read.
+- A write result carries no `previous_revision`.
+- `current_revision()` returns `None`, and `reconcile_index_with_revision()` never reindexes: it returns `"current"`, or `"deferred"` while a reindex you handed to `adopt_boot_reindex()` is still running.
+- `force_pull()` returns a `PullResult` with `applied=False` and the outcome `pull_disabled`.
+
+To record writes, pass a `GitWriteStrategy` as both `git_strategy` and `on_write`.
+
 Pass `vector_store=` to use a vector store you opened (the vault never closes or rebuilds it) or `vector_backend=` to choose the backend the vault opens and closes its store with.
 
 ## Migrating from 4.x
@@ -135,7 +147,7 @@ Attributes:
 
 Map a served :class:`ProjectConfig` onto vault settings.
 
-Maps server configuration names onto library setting names (`searchable_frontmatter` → `searchable_frontmatter_fields`, `default_mode` → `default_search_mode`) and the weight-map tuple → dict conversions (#639). The git pull interval resolves the same way the git-strategy assembly does: `config.git.pull_interval_s` only when a remote is configured (repo URL or token), else `0`.
+Maps server configuration names onto library setting names (`searchable_frontmatter` → `searchable_frontmatter_fields`, `default_mode` → `default_search_mode`) and the weight-map tuple → dict conversions (#639). The git pull interval resolves the same way the git-strategy assembly does: `config.git.pull_interval_s` only when the vault synchronises (`GitConfig.synchronises`), else `0`.
 
 Parameters:
 
@@ -231,17 +243,17 @@ Callers must invoke :meth:`IndexFacet.build_index` before bucket-3 relational/FT
 
 Parameters:
 
-| Name                 | Type                | Description                           | Default                                                                                                                                                                                                                                                                                             |
-| -------------------- | ------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `source_dir`         | `Path`              | Root directory of the markdown vault. | *required*                                                                                                                                                                                                                                                                                          |
-| `settings`           | \`VaultSettings     | None\`                                | Configuration settings. None uses VaultSettings().                                                                                                                                                                                                                                                  |
-| `embedding_provider` | \`EmbeddingProvider | None\`                                | Provider used to generate embeddings; semantic search is on whenever one is given. Its vectors persist beside the index, or at settings.embeddings_path, or in the PostgreSQL schema settings.embedding_postgres_schema names (embedding_store="postgres"), and stay in memory without any of them. |
-| `summarizer`         | \`Summarizer        | None\`                                | Optional summarization backend. Without one the :attr:summarizer accessor raises.                                                                                                                                                                                                                   |
-| `git_strategy`       | \`VersionedStore    | None\`                                | Optional strategy for background Git tasks, started via :meth:start and stopped via :meth:stop. Injected, so :meth:close leaves closing it to the caller (#1765).                                                                                                                                   |
-| `on_write`           | \`WriteCallback     | None\`                                | Callback invoked after successful writes; see :obj:~markdown_vault_mcp.types.WriteCallback. Injected, so :meth:close leaves closing it to the caller (#1765).                                                                                                                                       |
-| `chunk_strategy`     | \`str               | ChunkStrategy\`                       | "heading" (default), "whole", or a custom :class:~markdown_vault_mcp.scanner.ChunkStrategy instance.                                                                                                                                                                                                |
-| `vector_store`       | \`EmbeddingStore    | None\`                                | An open vector store to use instead of opening one; the caller owns it: the vault never rebuilds or closes it.                                                                                                                                                                                      |
-| `vector_backend`     | \`VectorBackend     | None\`                                | The backend the vault opens its vector store with, instead of the one settings.embedding_store names; the vault owns and closes the store it opens.                                                                                                                                                 |
+| Name                 | Type                | Description                           | Default                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------- | ------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `source_dir`         | `Path`              | Root directory of the markdown vault. | *required*                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `settings`           | \`VaultSettings     | None\`                                | Configuration settings. None uses VaultSettings().                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `embedding_provider` | \`EmbeddingProvider | None\`                                | Provider used to generate embeddings; semantic search is on whenever one is given. Its vectors persist beside the index, or at settings.embeddings_path, or in the PostgreSQL schema settings.embedding_postgres_schema names (embedding_store="postgres"), and stay in memory without any of them.                                                                                                                                                                                                                           |
+| `summarizer`         | \`Summarizer        | None\`                                | Optional summarization backend. Without one the :attr:summarizer accessor raises.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `git_strategy`       | \`VersionedStore    | None\`                                | The store that keeps the vault's history, started via :meth:start and stopped via :meth:stop. Injected, so :meth:close leaves closing it to the caller (#1765). None gives the vault a store that keeps no history, the one a served vault has with MARKDOWN_VAULT_MCP_VERSION_CONTROL=none (#2504): history and diff validate their arguments and answer empty, a revision read is refused, :meth:current_revision is None and :meth:force_pull reports pull_disabled. The vault built that store, so :meth:close closes it. |
+| `on_write`           | \`WriteCallback     | None\`                                | Callback invoked after successful writes; see :obj:~markdown_vault_mcp.types.WriteCallback. Injected, so :meth:close leaves closing it to the caller (#1765).                                                                                                                                                                                                                                                                                                                                                                 |
+| `chunk_strategy`     | \`str               | ChunkStrategy\`                       | "heading" (default), "whole", or a custom :class:~markdown_vault_mcp.scanner.ChunkStrategy instance.                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `vector_store`       | \`EmbeddingStore    | None\`                                | An open vector store to use instead of opening one; the caller owns it: the vault never rebuilds or closes it.                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `vector_backend`     | \`VectorBackend     | None\`                                | The backend the vault opens its vector store with, instead of the one settings.embedding_store names; the vault owns and closes the store it opens.                                                                                                                                                                                                                                                                                                                                                                           |
 
 Raises:
 
@@ -378,11 +390,11 @@ Intended to run during server startup before the initial index build. No reindex
 
 Start background tasks for this Vault (e.g. git pull loop).
 
-Call :meth:`IndexFacet.build_index` (or submit it) **before** :meth:`start`. The git pull loop reconciles the index with HEAD after every tick through :meth:`reconcile_index_with_head` (#1532); a tick that finds the index still unbuilt defers to the next one.
+Call :meth:`IndexFacet.build_index` (or submit it) **before** :meth:`start`. The git pull loop reconciles the index with HEAD after every tick through :meth:`reconcile_index_with_revision` (#1532); a tick that finds the index still unbuilt defers to the next one.
 
-### `git_head()`
+### `current_revision()`
 
-Return the working tree's current git HEAD.
+Return the vault's current revision.
 
 Returns:
 
@@ -391,11 +403,11 @@ Returns:
 | \`str | None\`      |
 | \`str | None\`      |
 
-### `reconcile_index_with_head(*, source)`
+### `reconcile_index_with_revision(*, source)`
 
-Reindex when the index does not yet reflect the current git HEAD.
+Reindex when the index does not yet reflect the current revision.
 
-Level-triggered (#1532): a reindex lost after a pull (the index still building, a writer error, a pull reported as not applied although HEAD advanced) is retried by the next call instead of waiting for the next pull that moves HEAD. Called by the pull loop on every tick, by webhook deliveries and by the `git_sync` tool.
+Level-triggered (#1532): a reindex lost after a pull (the index still building, a writer error, a pull reported as not applied although HEAD advanced) is retried by the next call instead of waiting for the next pull that moves HEAD. Called by the pull loop on every tick, by webhook deliveries and by the `sync_now` tool.
 
 Parameters:
 
@@ -405,9 +417,11 @@ Parameters:
 
 Returns:
 
-| Type               | Description                                      |
-| ------------------ | ------------------------------------------------ |
-| `ReconcileOutcome` | What happened; "current" without a git strategy. |
+| Type               | Description                                        |
+| ------------------ | -------------------------------------------------- |
+| `ReconcileOutcome` | What happened; for a vault that keeps no history,  |
+| `ReconcileOutcome` | "current", or "deferred" while a reindex handed to |
+| `ReconcileOutcome` | meth:adopt_boot_reindex is still running.          |
 
 ### `adopt_boot_reindex(pending, head)`
 
@@ -444,10 +458,17 @@ The strategy self-quiesces around its own merge: it pauses new writes (via the :
 
 Returns:
 
-| Type         | Description |
-| ------------ | ----------- |
-| \`PullResult | None\`      |
-| \`PullResult | None\`      |
+| Type         | Description                                                      |
+| ------------ | ---------------------------------------------------------------- |
+| `PullResult` | class:~markdown_vault_mcp.git.PullResult from the strategy. A    |
+| `PullResult` | vault built without a store has no copy to pull from: its result |
+| `PullResult` | is not applied and carries the outcome "pull_disabled".          |
+
+### `retry_pending_push()`
+
+Push what a write left pending, after a webhook delivery's pull.
+
+Thin public facade over :meth:`~markdown_vault_mcp.git.Syncer.retry_pending_push`, called by the webhook handler after :meth:`force_pull` (#2506). A vault that syncs by webhook with the periodic pull off has no other moment at which a push the remote rejected as behind is tried again before the next write. It does nothing when no push is pending, when pushing is off, or when the vault keeps no history.
 
 ### `stop()`
 
@@ -471,4 +492,4 @@ Parameters:
 
 Release what the vault opened.
 
-Stops the pull loop :meth:`start` started, drains the index writer (deferred embeddings included) and the pending write callbacks, then closes the stores. A writer job still running after the drain timeout keeps the keyword index and the vector store open: closing either would cut the job's writes short (#1896). They then keep their connections and writer locks until the job ends and they are collected, or the process exits, and `index_close_skipped` is logged. A later `close()` closes them once the job has ended. The collaborators passed to the constructor (`git_strategy`, `on_write`, `embedding_provider`, `summarizer`) belong to whoever built them and are not closed here (#1765): close them after the vault, so a flushed push follows the drained commits.
+Stops the pull loop :meth:`start` started, drains the index writer (deferred embeddings included) and the pending write callbacks, then closes the stores. A writer job still running after the drain timeout keeps the keyword index and the vector store open: closing either would cut the job's writes short (#1896). They then keep their connections and writer locks until the job ends and they are collected, or the process exits, and `index_close_skipped` is logged. A later `close()` closes them once the job has ended. The collaborators passed to the constructor (`git_strategy`, `on_write`, `embedding_provider`, `summarizer`) belong to whoever built them and are not closed here (#1765): close them after the vault, so a flushed push follows the drained commits. The store a vault built for itself, having been given none, is the vault's and is closed here (#2504).

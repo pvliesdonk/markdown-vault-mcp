@@ -4,15 +4,21 @@ Use this guide to choose and configure the right git mode for your deployment.
 
 ## Modes
 
+`MARKDOWN_VAULT_MCP_VERSION_CONTROL` names what keeps the vault's history. With `git`, the default, the mode follows from the other settings and from where the vault folder is:
+
 1. **Managed** (`GIT_REPO_URL` + `GIT_TOKEN`) The server owns clone, periodic pull, commit, and deferred push.
 1. **Unmanaged / commit-only** (no `GIT_REPO_URL`, existing git repo) The server commits writes (one commit per tool call), but never pulls or pushes.
-1. **No-git** (default) The vault is treated as a plain directory with no git operations.
+1. **No-git** (no `GIT_REPO_URL`, folder in no git repository) The vault is treated as a plain directory with no git operations.
+
+With `none`, the server keeps no history and runs no git command, wherever the folder is: see [Turning version control off](#turning-version-control-off).
 
 ## Runtime Git version
 
 For a Git-backed vault, startup logs `git_runtime_version` at INFO with the output of `git --version`. This identifies the Git executable on the server's `PATH`, not Git on your MCP client's computer. Include that value when reporting a Git problem. A container uses Git inside the container, so do not substitute the host's version.
 
 The diagnostic does not enforce a minimum version or certify compatibility. A failed version probe is logged at DEBUG and does not block startup. A plain-directory vault does not emit this diagnostic.
+
+One operation does have a minimum: a pull that finds new commits on both sides needs Git 2.38 or later (see [When both sides have new commits](#when-both-sides-have-new-commits)). With an older Git, that pull fails with a message naming the version and nothing moves. Commits, pushes and fast-forward pulls are not affected.
 
 ## Filenames from outside the server
 
@@ -24,9 +30,13 @@ In both git modes, the commit boundary is the MCP tool call, not the file. A cal
 
 No setting changes this. In managed mode, the deferred push sends whatever commits accumulated during the idle delay, however many calls produced them.
 
+A commit holds what the call wrote, even when a later call has already moved, renamed or deleted the file by the time the commit is made. An edit another program makes to the same file in that interval stays an uncommitted change. The repository's commit hooks run on each of these commits, and its signing configuration applies; a hook that rejects a commit leaves the write on disk, uncommitted, with the failure in the log.
+
+The server does not commit into another program's unfinished Git operation. While a rebase or a merge is in progress in the working tree, or `HEAD` is detached, each write still lands on disk, and the log records `git_operation_failed` or `git_batch_failed` with the reason. Finish or abort the operation, or check out a branch, and later writes commit again; commit the files written meanwhile yourself.
+
 ## Uncommitted files at startup
 
-Startup inspects the repository's working tree and staging area in both git modes, even with periodic pulls disabled. If it finds changes, it logs `git_worktree_dirty`. `sync_health()` reports `reason=uncommitted_changes`, which also appears in the `remote` diagnostic on write-tool results and in `stats`. Ignored files do not trigger this warning; files Git reports as `untracked` do. Changes inside submodules and plain repositories nested in the vault do not, because the server never writes into them.
+Startup inspects the repository's working tree and staging area in both git modes, even with periodic pulls disabled. If it finds changes, it logs `git_worktree_dirty`. `sync_health()` reports the reason `unrecorded_changes`, which also appears in the `remote` diagnostic on write-tool results and in `stats`. Ignored files do not trigger this warning; files Git reports as `untracked` do. Changes inside submodules and plain repositories nested in the vault do not, because the server never writes into them.
 
 The server cannot tell whether a crash or an operator left those changes. It does not automatically commit or discard them. Inspect `git status` in the repository, preserve the files you need, and commit or resolve the changes yourself. If the vault is a subdirectory, the check covers its whole repository, since git sync acts on that repository.
 
@@ -48,7 +58,7 @@ write(path, content=<replaced content>, if_match=<current etag>)
 
 Overwrite protection is enabled by default. Each replacement uses the etag from a current read of its target; a historical read supplies the old content, not an etag for replacing the current file.
 
-A SHA from `get_history` works the same way, which is also how a note deleted since is recovered: read it at a revision that still has it. Pass the name the note has today; a rename since that revision is followed.
+A `revision` from `get_history` works the same way, which is also how a note deleted since is recovered: read it at a revision that still has it. Pass the name the note has today; a rename since that revision is followed.
 
 Two limits. `previous_revision` is absent when no commit provably holds the replaced content: a newly created note, or two writes in quick succession where the first never reached a commit. Content that never reached a commit is not recoverable from git at all. Separately, `read` resolves the note, not the path: pass the name the note has today, and a rename since that revision is followed, with `historical_path` reporting the name it carried. Where git's records do not connect the revision to today's note, `read` fails rather than returning content, because the next thing a caller does with the result is write it back. It fails when:
 
@@ -82,6 +92,7 @@ MARKDOWN_VAULT_MCP_GIT_PUSH_DELAY_S=30
 Behavior:
 
 - If `SOURCE_DIR` is empty at startup, the server clones `GIT_REPO_URL` into it.
+- `GIT_REPO_URL` may name a repository that is still empty. The server clones it and starts with an empty vault, and the first write creates the remote's first commit when it is pushed. If another clone publishes that first commit instead, on the same branch, the next pull brings it in. A repository you made yourself with `git init` and `git remote add`, against a remote that is still empty, is not recognised as having a remote: `sync_now` reports `no_remote` for the pull and for the push until you have pushed its branch to the remote by hand.
 - If `SOURCE_DIR` is already a git repo, the server verifies `origin` matches `GIT_REPO_URL`.
 - Each write tool call is committed (see [What a commit covers](#what-a-commit-covers)); the accumulated commits are pushed after the configured idle delay.
 
@@ -91,17 +102,19 @@ Behavior:
 
 **The token needs push access to the branch the vault tracks.** A read-only token clones and pulls without complaint, so a vault can run for hours, committing locally, before anything reveals that nothing is replicating.
 
+**A branch that requires linear history refuses the server's pushes.** When the server and another writer both commit before a pull, the server joins the two with a merge commit (see [When both sides have new commits](#when-both-sides-have-new-commits)). A remote that forbids merge commits on the branch rejects the push that carries one. Remove that requirement from the branch the vault tracks.
+
 **A protected default branch refuses the push.** GitLab protected branches, GitHub branch protection, and GitHub rulesets all reject a push that does not meet their conditions, whatever the token's own scopes say. Either grant the token's identity permission to push to that branch, or point the vault at a branch it may write:
 
 - GitLab: Settings → Repository → Protected branches, or use a token whose role is listed under **Allowed to push and merge**.
 - GitHub: Settings → Branches (or Rules → Rulesets); a bypass entry for the app or account behind the token.
 
-The symptom is the same either way: writes succeed, `read` serves them back, and the commits accumulate in the clone without reaching the remote. See [When the clone stops reaching its remote](#when-the-clone-stops-reaching-its-remote) for what that looks like, and [Manual sync](#manual-sync-git_sync-tool) for the one call that returns the remote's actual refusal message.
+The symptom is the same either way: writes succeed, `read` serves them back, and the commits accumulate in the clone without reaching the remote. See [When the clone stops reaching its remote](#when-the-clone-stops-reaching-its-remote) for what that looks like, and [Manual sync](#manual-sync-sync_now-tool) for the one call that returns the remote's actual refusal message.
 
-- Periodic pull uses fast-forward-only updates.
+- Periodic pull fast-forwards when only the remote has new commits, and merges when both sides do (see [When both sides have new commits](#when-both-sides-have-new-commits)).
 - After every periodic tick, the index is brought up to the current HEAD when the two differ. A reindex that failed after an earlier pull is retried on the next tick, and a commit that reached the clone some other way is picked up too.
 
-Two mechanisms sit alongside the periodic loop, both described below: a push webhook that pulls the moment someone pushes, and the `git_sync` tool for pulling or pushing on demand from inside a conversation.
+Two mechanisms sit alongside the periodic loop, both described below: a push webhook that pulls the moment someone pushes, and the `sync_now` tool for pulling or pushing on demand from inside a conversation. A deployment has one or the other: where a webhook can deliver, the server does not offer the tool.
 
 ## Push-Triggered Pull: Webhooks
 
@@ -153,8 +166,9 @@ GitLab has no handshake event. Its **Test** button sends a real `Push Hook`, so 
 
 - An invalid or missing credential returns 401 and no git operation runs.
 - A push event pulls first, then reindexes when HEAD differs from the revision the index last reflected. A push to a branch the vault does not track leaves HEAD where it was, so it costs a fetch and nothing more. A reindex that an earlier delivery or pull failed to complete is retried here rather than lost.
+- After the pull, a push that a write left pending is retried, as it is after every periodic pull. A push the remote rejected because it was behind goes out once the delivery's pull has merged the remote's commits. The delivery's answer reports the pull alone: a push the remote refuses again does not turn a 200 into a 503, and shows in the log and in [remote health](#when-the-clone-stops-reaching-its-remote) instead.
 - `ping`, GitHub's handshake delivery, answers `pong`; every other event returns 200 and does nothing.
-- A delivery whose pull did not apply returns 503, so the host retries it instead of marking it delivered. A pull that keeps failing, such as an unresolved conflict, exhausts the retries and waits for the next periodic tick. Divergent history is not a failure: it flows through the Syncthing-style sibling resolution described under [`git_sync`](#manual-sync-git_sync-tool) below.
+- A delivery whose pull did not apply returns 503, so the host retries it instead of marking it delivered. A pull that keeps failing, such as an unresolved conflict, exhausts the retries and waits for the next periodic tick. Divergent history is not a failure: it is merged as described under [`sync_now`](#manual-sync-sync_now-tool) below.
 - A delivery to a server with no managed remote returns 200, not 503. No remote exists to pull from and a retry cannot change that, so the delivery is recorded rather than retried. Each one logs a warning naming the problem, and the server logs the same warning once at startup.
 - A delivery arriving while the initial index build is still running is handled, not dropped. The pull is a pure git operation and runs regardless of index state; only the reindex waits. The boot reconciliation pass that follows the build picks the pulled changes up when `MARKDOWN_VAULT_MCP_BOOT_REINDEX` is left at its default. With it off, the next periodic tick or delivery after the build reindexes them.
 
@@ -164,7 +178,19 @@ Set these only where the server owns the remote. Outside managed mode the endpoi
 
 This is a no-op rather than a failure as of 4.1. Before that the pull path ignored the sync switch unmanaged mode turns off and ran `git fetch origin` anyway: a checkout with no reachable `origin` failed that fetch and answered 503, burning the host's retries on every push, and against a vault that was not a git repository at all the pull raised out of the handler.
 
-Keep `GIT_PULL_INTERVAL_S` enabled. The webhook narrows the staleness window; the loop is what catches the deliveries the webhook loses.
+Keep `GIT_PULL_INTERVAL_S` enabled. The webhook narrows the staleness window; the loop is what catches the deliveries the webhook loses. With the loop off, a push the remote rejected as behind goes through only once a delivery has pulled the remote's commits in.
+
+No `sync_now` tool where a webhook delivers
+
+A server that mounts a webhook endpoint does not offer `sync_now`. The vault already follows its remote there, and a model that is offered the tool calls it anyway ([#2506](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2506)). The startup log says so once:
+
+```
+INFO markdown_vault_mcp._server_wiring: sync_tool_not_offered tools=sync_now reason=webhook_delivers
+```
+
+Naming `sync_now` in `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` does not bring it back. To have the tool, unset the webhook credentials. Under `--transport stdio` no endpoint mounts, so the tool stays.
+
+The server still pushes without the tool: after a write, at a clean shutdown, and after every periodic pull and every webhook delivery when a push is left pending. A push the remote rejected as behind is therefore retried by the delivery that merges the remote's commits, also with `GIT_PULL_INTERVAL_S=0`. Write responses and `stats` report the vault as not reaching its remote until that push goes through ([Remote health](#when-the-clone-stops-reaching-its-remote)).
 
 The file watcher steps aside
 
@@ -174,46 +200,132 @@ The endpoints exist only on those transports. Under `--transport stdio` the cred
 
 The variables themselves are listed under [Change detection](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/configuration/#change-detection) in the configuration reference.
 
-## Manual sync: `git_sync` tool
+## Manual sync: `sync_now` tool
 
-The periodic loops are time-based: pull every `MARKDOWN_VAULT_MCP_GIT_PULL_INTERVAL_S` seconds (default 600), push `MARKDOWN_VAULT_MCP_GIT_PUSH_DELAY_S` seconds after the last write (default 30). For workflows where the LLM needs to confirm "your changes are now on the remote" before telling the user to check another device, or wants to pull in remote edits *right now* before continuing the conversation, call `git_sync` directly:
-
-```
-git_sync(direction="both")
-```
-
-Use `direction="pull"` or `direction="push"` to skip a leg. In `direction="both"` mode the push leg only runs when the pull leg succeeded; otherwise `push` stays `null` and the LLM should inspect `pull.reason` (and `pull.conflict_files`) before retrying.
-
-**`git_sync(direction="push")` is how you see why a push was refused.** It runs a real push and returns the remote's own words in `push.hint`:
+The periodic loops are time-based: pull every `MARKDOWN_VAULT_MCP_GIT_PULL_INTERVAL_S` seconds (default 600), push `MARKDOWN_VAULT_MCP_GIT_PUSH_DELAY_S` seconds after the last write (default 30). For workflows where the LLM needs to confirm "your changes are now on the remote" before telling the user to check another device, or wants to pull in remote edits *right now* before continuing the conversation, call `sync_now` directly. The server offers the tool on a managed vault that no webhook delivers to ([when it is hidden](#when-the-tool-is-offered)); with only the periodic pull, it stays:
 
 ```
-remote: GitLab: You are not allowed to push code to protected branches on this project.
+sync_now(direction="both")
+```
+
+Use `direction="pull"` or `direction="push"` to skip a leg. In `direction="both"` mode the push leg only runs when the pull leg succeeded; otherwise `push` stays `null` and the LLM should inspect `pull.outcome` (and `pull.conflict_files`) before retrying.
+
+The result's `revision` is the vault's revision after the call, in the form `get_history` returns and `read(revision=...)` takes.
+
+The `pull` part of the result always says what the pull did, in `outcome`:
+
+| `pull.outcome`                  | What happened                                                                                                                                                                                                     |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `up_to_date`                    | Nothing to bring in.                                                                                                                                                                                              |
+| `advanced`                      | The remote's revisions were brought in; this copy had none of its own.                                                                                                                                            |
+| `merged`                        | Both sides had new revisions, and they were combined without conflict.                                                                                                                                            |
+| `conflicts_kept`                | Both sides changed the same files. The remote's version stands, and `conflict_files` lists the local versions kept beside it.                                                                                     |
+| `blocked_by_unrecorded_changes` | This copy had no revisions of its own, and a file with changes that are not recorded yet is where the remote's revisions would go. Nothing moved. Record that file's changes or remove the file, then sync again. |
+| `not_combined`                  | The two sides could not be combined. Nothing moved.                                                                                                                                                               |
+| `unrelated_history`             | The remote's history shares nothing with this vault's. Nothing moved.                                                                                                                                             |
+| `remote_unreachable`            | The remote could not be reached. Nothing moved.                                                                                                                                                                   |
+| `no_remote`                     | The remote has no line of history for this vault to pull from.                                                                                                                                                    |
+| `no_history`, `pull_disabled`   | This vault receives nothing: it keeps no history, or pulling is off.                                                                                                                                              |
+| `would_advance`, `would_merge`  | Dry run only: what a real pull would start as.                                                                                                                                                                    |
+
+Beside it are `applied`, `revisions_received`, and `revision_before` and `revision_after`, the vault's revision on either side of the pull. A dry run adds `would_change`.
+
+The `push` part says what the push did, in `outcome` too:
+
+| `push.outcome`       | What happened                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `published`          | The remote took this vault's revisions.                                                                                        |
+| `nothing_to_publish` | The remote already had every revision.                                                                                         |
+| `remote_has_newer`   | The remote holds revisions this vault has not received. Nothing was published; a sync in both directions brings them in first. |
+| `failed`             | The remote did not accept the push. Nothing was published.                                                                     |
+| `no_remote`          | The remote has no line of history for this vault to publish to.                                                                |
+| `no_history`         | This vault keeps no history, so it has nothing to publish.                                                                     |
+| `not_previewable`    | Dry run only: a push cannot be previewed.                                                                                      |
+
+Beside it are `applied`, `revisions_published`, and `remote_revision_before` and `remote_revision_after`, the remote's revision on either side of the push. When the push was not applied, `hint` says what the caller can do next. The server writes that sentence: it names no branch and no address, and it never quotes the remote.
+
+**The server log is where you see why a push was refused.** Where the tool is offered, have a connected client call `sync_now(direction="push")` for a real push; where a webhook delivers, the push after the next write logs the same words at `WARNING` ([Remote health](#when-the-clone-stops-reaching-its-remote)). When the call answers `outcome="failed"`, the remote's own words are on the `git_push_failed` line it logged:
+
+```
+ERROR markdown_vault_mcp.git.strategy: git_push_failed strategy=force_push error=remote: GitLab: You are not allowed to push code to protected branches on this project. ...
 ```
 
 That is the fastest route from "the vault is not replicating" to the sentence that names the cause, and it is worth reaching for before inspecting the container or reproducing the push by hand.
 
-Do not substitute `git push --dry-run` for it. A dry-run push negotiates with the remote but never runs its pre-receive hooks, which is where a protected branch does its rejecting, so it reports success against a remote that would refuse the real push. This is also why a `dry_run=true` `git_sync` returns `applied=false` with `reason="dry_run_unsupported"` on the push leg rather than a prediction: there is no honest local answer to give.
+Do not substitute `git push --dry-run` for it. A dry-run push negotiates with the remote but never runs its pre-receive hooks, which is where a protected branch does its rejecting, so it reports success against a remote that would refuse the real push. This is also why a `dry_run=true` `sync_now` returns `applied=false` with `outcome="not_previewable"` on the push leg rather than a prediction: there is no honest local answer to give.
 
-`dry_run=true` previews what a pull *would* do (useful for "is there anything new on origin?") without risking an in-conversation conflict. The preview classifies the clone against the remote before predicting. A history that has moved on both locally and on the remote reports `fast_forward=false` with `reason="diverged"`, which is the signal that the real pull would rebase and may end in sibling resolution or fail outright. A clone with nothing to pull (up to date, or carrying only unpushed local commits) reports `would_apply=false`. The push leg has no safe local "would this be accepted" probe, so a dry-run push always returns `applied=false` with `reason="dry_run_unsupported"`.
+`dry_run=true` previews what a pull *would* do (useful for "is there anything new on origin?") without risking an in-conversation conflict. The preview classifies the clone against the remote before predicting. A history that has moved on both locally and on the remote reports `outcome="would_merge"`, which is the signal that the real pull would merge. That merge may keep local versions of conflicting files beside the remote's, or fail outright: a dry run does not attempt it, so it reports `would_merge` for an unrelated remote history too. A clone with nothing to pull (up to date, or carrying only unpushed local commits) reports `would_change=false`. The push leg has no safe local "would this be accepted" probe, so a dry-run push always returns `applied=false` with `outcome="not_previewable"`.
 
-Conflict outcome: Syncthing-style sibling resolution
+### When both sides have new commits
 
-When the pull would otherwise need an interactive merge, the server follows the [#232](https://github.com/pvliesdonk/markdown-vault-mcp/issues/232) Syncthing-style flow:
+If the clone and the remote have both gained commits since the last pull, the server merges them. It works the merge out without touching the files it serves:
 
-- The pull **succeeds** (`pull.applied=true`, `pull.reason="conflicts_resolved_with_siblings"`).
-- HEAD advances to the remote tip, so the canonical path now reflects the remote (remote wins).
-- The local versions that conflicted are preserved as `<basename>.conflict-mcp-<timestamp>.md` siblings on the same path; their vault-relative paths are listed in `pull.conflict_files`.
-- `pull.commits_pulled` is `0` on this path because the rebase replays your local commits *on top of* the remote tip — the counting model only reports linear-history catch-ups.
+- The pull records one merge commit with both sides as its parents. `pull.revisions_received` counts the commits that came from the remote.
+- Local commits keep their identifiers. A revision you got earlier from `get_history`, or from a write that replaced a note, still reads back. History is no longer a single line.
+- Nothing changes in the vault folder until the merge is recorded. One step then updates the files, the same step a fast-forward pull uses, so conflict markers and half-applied commits never appear there. Files that are not part of the merge are left alone.
+- No commit hooks run for this pull: the merge commit is made without `pre-commit`, `commit-msg` or `pre-merge-commit`. The server never rebases, so `pre-rebase` and the hooks of a rebase's commits do not run either. `post-merge` still runs, as it does on a fast-forward pull. The merge commit is signed when `commit.gpgsign` is set.
 
-The LLM (or a downstream agent) is expected to read the listed sibling(s), reconcile the local content against the remote, and `delete` the sibling once merged.
+When the two sides do not conflict, the pull reports `pull.outcome="merged"`.
+
+### When both sides changed the same file
+
+A file that both sides changed in ways Git cannot combine is a conflict. The same merge commit settles it, following the Syncthing-style flow of [#232](https://github.com/pvliesdonk/markdown-vault-mcp/issues/232):
+
+- The pull succeeds: `pull.applied=true` and `pull.outcome="conflicts_kept"`.
+- The remote's version stands at the file's path.
+- The local version is kept beside it as `<name>.conflict-mcp-<timestamp><extension>`, and `pull.conflict_files` lists those files by their vault-relative paths. Each pull makes one such file per conflicting path, holding the local version as it was when the pull ran, however many local commits changed it.
+- For a Markdown note, both files get two frontmatter keys: `x-markdown-vault-mcp-conflict-with` names the other file of the pair, and `x-markdown-vault-mcp-conflict-date` holds the time of the pull.
+- Any other file is kept byte for byte, with nothing added to either copy. That covers images and other attachments, and a Markdown note that is not valid UTF-8.
+- If a file already has the name the kept copy would get, the kept copy gets `-2` after the timestamp, then `-3`, and nothing is overwritten.
+
+A conflict where one side deleted the file follows the remote too:
+
+- The remote deleted a file that was changed locally: the file is gone, and the local version is kept under the `.conflict-mcp-` name.
+- The file was deleted locally and the remote changed it: the file is back as the remote has it, and no copy is kept. The pull reports `pull.outcome="merged"` when this was its only conflict.
+
+The LLM (or a downstream agent) is expected to read each listed file, reconcile the local content against the remote, and `delete` the kept copy once merged.
+
+### When the pull changes nothing
+
+The server refuses the pull, changing nothing, in five situations:
+
+- A file the merge would change has uncommitted edits. Commit or discard them and pull again.
+- A file that Git neither tracks nor ignores sits where the pull would write a file. Move it, or commit it, and pull again.
+- Another program's rebase or merge is unfinished in the working tree. Finish or abort it.
+- `HEAD` is detached. Check out a branch.
+- A conflict is not two versions of one file. Renames cause most of these, when both sides renamed the same file or one side renamed a file the other deleted. A file meeting a directory of the same name is another, and so is a file on one side meeting a symbolic link on the other. Resolve it in another clone of the repository by merging the two branches by hand and pushing the result. The next pull then succeeds.
+
+Each refusal reports `pull.outcome="not_combined"`, and the log names the cause. The first two have a word of their own, `pull.outcome="blocked_by_unrecorded_changes"`, when the vault had no commits of its own to merge and the pull only had to move it forward to the remote's. When both sides have new commits they report `not_combined` like the rest.
+
+A remote whose history shares nothing with the vault's is refused too, as `pull.outcome="unrelated_history"`. This happens when the remote was replaced by a repository started from scratch. The server does not merge the two: point the vault at the right remote, or start it from a fresh clone.
+
+A local file that Git ignores does not stop a pull. Where it has the same name as a tracked file the pull brings in, the pull replaces it with the remote's file, as Git does.
+
+The unfinished operation and the detached `HEAD` refuse every pull that would move the vault, including one that only has to fast-forward. A pull with nothing to bring in still succeeds there. A server that runs on a detached checkout, such as a clone checked out at a tag or a commit, no longer follows its remote: every periodic pull and webhook delivery is refused once the remote moves, and write responses carry the git health warning until a branch is checked out.
 
 Writes landing during a pull
 
-A write whose deferred git commit has not yet run when a pull starts is never lost. Before every real (non-dry-run) pull (periodic or `git_sync`), the server pauses new writes and drains the deferred-commit queue (a `dry_run` preview only fetches and never quiesces), so in the normal case the just-written file is committed first and the merge runs on a clean tree ([#571](https://github.com/pvliesdonk/markdown-vault-mcp/issues/571)). If that write and the remote touched the same file, it flows through the Syncthing-style sibling resolution above rather than failing. The drain is best-effort and time-bounded: if it cannot finish in time, the pull logs a warning and proceeds anyway; the write is still safely on disk and is committed on the next opportunity, at worst reverting to the pre-#571 behavior (a non-fast-forward push that the next reconcile resolves).
+A write whose deferred git commit has not yet run when a pull starts is never lost. Before every real (non-dry-run) pull (periodic or `sync_now`), the server pauses new writes and drains the deferred-commit queue (a `dry_run` preview only fetches and never quiesces), so in the normal case the just-written file is committed first and the merge runs on a clean tree ([#571](https://github.com/pvliesdonk/markdown-vault-mcp/issues/571)). If that write and the remote touched the same file, the pull keeps both versions instead of failing. The drain is best-effort and time-bounded: if it cannot finish in time, the pull logs a warning and proceeds anyway; the write is still safely on disk and is committed on the next opportunity, at worst reverting to the pre-#571 behavior (a non-fast-forward push that the next reconcile resolves).
 
-The full enumeration of `pull.reason` and `push.reason` values lives in the [`git_sync` tool reference](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/git/#git_sync).
+The full enumeration of `pull.outcome` and `push.outcome` values lives in the [`sync_now` tool reference](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/tools/git/#sync_now).
 
-`git_sync` is hidden when the deployment isn't in managed git mode (no `MARKDOWN_VAULT_MCP_GIT_REPO_URL` set) or when `MARKDOWN_VAULT_MCP_READ_ONLY=true`.
+### When the tool is offered
+
+`sync_now` is offered where a caller is how the vault syncs, and nowhere else:
+
+| Deployment                                                               | `sync_now`                        | Startup log                                          |
+| ------------------------------------------------------------------------ | --------------------------------- | ---------------------------------------------------- |
+| No managed remote (`MARKDOWN_VAULT_MCP_GIT_REPO_URL` unset)              | not offered                       | `sync_tool_not_offered ... reason=no_managed_remote` |
+| Managed remote, and a webhook credential on an HTTP or SSE transport     | not offered                       | `sync_tool_not_offered ... reason=webhook_delivers`  |
+| Managed remote, webhook credential under `--transport stdio`             | offered                           | `webhook_transport_inert`                            |
+| Managed remote, no webhook credential, with or without the periodic pull | offered                           |                                                      |
+| Any of the offered rows with `MARKDOWN_VAULT_MCP_READ_ONLY=true`         | hidden with the other write tools |                                                      |
+
+Where the tool is not offered, `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` cannot bring it back: an allow-list that names it offers the other names only, and a call to it is answered as a call to any unknown tool is. Through 8.x a webhook vault offered the tool, as `git_sync`; a prompt or script that calls it there has to stop.
+
+The tool was called `git_sync` through 8.x
+
+`MARKDOWN_VAULT_MCP_TOOLS_ALLOW` and `MARKDOWN_VAULT_MCP_TOOLS_DENY` match tool names, and a name that matches no tool only logs a `tool_denylist_unmatched` or `tool_allowlist_unmatched` warning at startup. Change `git_sync` to `sync_now` in both: a deny-list that still names `git_sync` no longer hides the tool, and an allow-list that still names it no longer offers it. The result's `head_sha` is now `revision`, and `branch` is gone; the [migration notes](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/api/git/#the-sync-tool) list every name.
 
 ## Recurring conflicts on append-heavy notes
 
@@ -231,33 +343,44 @@ Commit and share that file through your normal Git workflow before concurrent ed
 
 ### Where merge drivers apply
 
-In managed mode, a diverged pull first runs native `git rebase`, and Git applies the repository's merge attributes during that rebase as it does in any other merge. A conflict that Git resolves there never reaches the server's sibling resolver.
+In managed mode, a pull that finds new commits on both sides merges them with Git's own merge machinery, and Git applies the repository's merge attributes as it does in any other merge. It reads them from the `.gitattributes` in the vault folder as it is on disk, not from the incoming commits. An attribute that arrives in a pull does not apply to that pull. If the same pull also brings a conflicting change to the file the attribute names, both versions are kept as for any conflict. The attribute applies from the next pull on. A conflict that Git resolves there never reaches the server's conflict handling.
 
-If Git still reports paths with unresolved conflicts, the server's resolver does not call merge drivers again: it preserves the local versions as siblings and takes the upstream versions at the original paths, as described under [Manual sync](#manual-sync-git_sync-tool). An attribute is not a repair for existing siblings or a guarantee that every conflict will disappear.
+If Git still reports conflicting files, the server does not call merge drivers again. It keeps the local versions beside the remote's ([Manual sync](#manual-sync-sync_now-tool) has the details). An attribute does not repair copies that were already kept.
 
 In commit-only mode the server never pulls; the client that performs the merge decides whether the attribute is used. Check every writer: a Git client implemented without native Git need not support `.gitattributes`. Custom merge drivers also need their command configured on each participating host; committing the attribute alone does not install a driver. The built-in `union` driver needs no custom command.
 
 ## When the clone stops reaching its remote
 
-A clone can end up unable to send its commits: another writer pushed first and the rejection stands, or the histories diverged in a way the conflict resolver gave up on. Writes keep working (the commit lands, `read` serves it back), but nothing reaches the remote.
+A clone can end up unable to send its commits: another writer pushed first and the rejection stands, or the histories diverged in a way the server could not merge. Writes keep working (the commit lands, `read` serves it back), but nothing reaches the remote.
 
 Three things make that visible.
 
-**Every write tool says so.** While the clone is not reaching its remote, each write result carries a `remote` object with `state`, `reason`, `since`, and a `detail` sentence for the caller to act on. It appears once a push has failed or been rejected, or once a divergence has defeated the conflict resolver:
+**Every write tool says so.** While the clone is not reaching its remote, each write result carries a `remote` object with `state`, `reason`, `since`, and a `detail` sentence for the caller to act on. It appears once a push has failed or been rejected, or once a pull could not merge a divergence:
 
 ```
-{"state": "unsynced", "reason": "non_fast_forward",
+{"state": "unsynced", "reason": "remote_has_newer",
  "since": "2026-09-04T07:12:33+00:00",
- "detail": "This vault's git clone has not reached its remote since ..."}
+ "detail": "This vault is not reaching its remote copy (remote_has_newer). ..."}
 ```
 
-The key is absent, not null, when there is nothing to report: no git, no remote, or a clone that is reaching it. It reports the sync state known when the response was built, never the fate of that particular write: the commit runs off the request thread and the push is deferred, so the first write after a break can still answer clean and the next one warns. `git_sync` carries no such key, because it reports the sync outcome directly. This is the signal for a client whose only route to the repository is this server: it says the content is committed locally only, so the client can keep its own copy instead of treating the note as saved.
+`reason` names what opened the condition, in words that name no engine. The log line for the same condition keeps the word an operator already searches for:
+
+| `reason` in a result            | What happened                                                                                                  | `reason=` in the log         |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| `failed`                        | A push did not reach the remote.                                                                               | `push_failed`                |
+| `remote_has_newer`              | The remote holds changes this copy has not received, so it rejected the push.                                  | `non_fast_forward`           |
+| `blocked_by_unrecorded_changes` | A pull had only the remote's revisions to bring in, and a file with unrecorded changes is where they would go. | `conflict_resolution_failed` |
+| `not_combined`                  | A pull could not combine the two histories.                                                                    | `conflict_resolution_failed` |
+| `unrelated_history`             | The remote's history shares nothing with this copy's.                                                          | `conflict_resolution_failed` |
+| `unrecorded_changes`            | The vault's folder holds changes the server did not record.                                                    | `uncommitted_changes`        |
+
+The key is absent, not null, when there is nothing to report: no git, no remote, or a clone that is reaching it. It reports the sync state known when the response was built, never the fate of that particular write: the commit runs off the request thread and the push is deferred, so the first write after a break can still answer clean and the next one warns. `sync_now` carries no such key, because it reports the sync outcome directly. This is the signal for a client whose only route to the repository is this server: it says the content is recorded in this copy only, so the client can keep its own copy instead of treating the note as saved.
 
 **`stats` says so without a write.** The read-only `stats` tool and the `stats://vault` resource carry the same `remote` object, so a monitor or a client can check for a problem without changing the vault. Reading it starts no sync of its own: it returns what the server last observed. That sets three limits:
 
 - An absent `remote` is not an all-clear. It means the server knows of no problem it tracks, not that the other copies hold this vault's changes. The server learns of a problem only when it tries to send or receive changes, so nothing is known before the first such attempt.
-- What the server observed resets when it restarts, because it is held in memory. Changes left unrecorded are checked again at startup. A problem sending changes shows again only once a new attempt runs into it, typically the next write or a `git_sync` call.
-- A failure to receive changes is reported only when the server cannot integrate what the other copy holds (`conflict_resolution_failed`, `non_fast_forward_with_conflicts`). A copy that cannot be reached to receive from (`fetch_failed`) is not reported, so a vault that makes no writes can lose contact with the other copies while `stats` shows nothing.
+- What the server observed resets when it restarts, because it is held in memory. Changes left unrecorded are checked again at startup. A problem sending changes shows again only once a new attempt runs into it, typically the next write or, where the tool is offered, a `sync_now` call.
+- A failure to receive changes is reported only when the server cannot bring in or integrate what the other copy holds (`blocked_by_unrecorded_changes`, `not_combined` or `unrelated_history`). A copy that cannot be reached to receive from (a pull that ends in `remote_unreachable`) is not reported, so a vault that makes no writes can lose contact with the other copies while `stats` shows nothing.
 
 **The log records the transition, not the cycle.** Entering that state logs once at `ERROR`:
 
@@ -273,7 +396,7 @@ That line carries the cause alongside the reason code, because `push_failed` is 
 WARNING markdown_vault_mcp.git.push_scheduler: git_push_failed cmd=... returncode=1 stderr=remote: GitLab: You are not allowed to push code to protected branches on this project.
 ```
 
-Credentials are redacted. These lines were at `DEBUG` until [#1330](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1330), which meant a deployment running at `INFO` saw the transition and nothing else. Because every retry was equally silent, it could not tell a clone that was still retrying from one that had stopped. The level follows what caused the attempt: a push that a write, a `git_sync` flush, or startup caused warns, so the line repeats once per burst of writes and is the evidence the retries are happening. The pull loop's own retry of a still-pending push fires on its timer, and that one stays at `DEBUG` (a warning per tick, indefinitely, is the line #1287 removed), as do the per-cycle details of a divergence the resolver is working through. A pull that `git_sync` caused is the exception on that side too: when its rebase stops, git's words log at `WARNING`. Whichever entry point ran the pull, those words reach the transition line as its `cause=`, so a rebase that stopped for something other than a conflict is named once at `ERROR`. In [#1362](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1362) that something was a missing committer identity, and the only trace had been a line about a conflict-resolution loop. Two kinds of failure stay loud for their own reasons: an unexpected exception on the push or resolve path, and a failure that can leave the working tree inconsistent (a rebase that would not abort, an upstream file that would not restore).
+Credentials are redacted. These lines were at `DEBUG` until [#1330](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1330), which meant a deployment running at `INFO` saw the transition and nothing else. Because every retry was equally silent, it could not tell a clone that was still retrying from one that had stopped. The level follows what caused the attempt: a push that a write, a `sync_now` flush, or startup caused warns, so the line repeats once per burst of writes and is the evidence the retries are happening. The pull loop's own retry of a still-pending push fires on its timer, and that one stays at `DEBUG` (a warning per tick, indefinitely, is the line #1287 removed), as does a pull-loop tick that finds a divergence it cannot merge. The retry a webhook delivery makes after its pull logs at `DEBUG` too. A pull that `sync_now` caused is the exception on that side too: when its merge is refused or fails, git's words log at `WARNING`. Whichever entry point ran the pull, those words reach the transition line as its `cause=`, so a pull that stopped for something other than a conflict is named once at `ERROR`. In [#1362](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1362) that something was a missing committer identity, and the only trace had been a line about a conflict-resolution loop. An unexpected exception on the push path stays loud for its own reason.
 
 Alert on the transition lines rather than the per-attempt ones: a warning every sync cycle is easy to scroll past, which is how the incident behind [#1287](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1287) ran for hours before anyone noticed.
 
@@ -306,7 +429,7 @@ The server's promises about commits hold when it is the only process that uses g
 - The other process can take a write the server has not committed yet into its own commit, or discard it with a reset or a stash.
 - If the other process switches branch, the server's commits follow it there.
 
-These come from sharing one git checkout between processes, not from the server. If the server shares a working tree with another process that commits changes, choose which one makes commits there. To keep the existing process in charge, run the server read-only on that checkout and leave both `GIT_REPO_URL` and `GIT_TOKEN` unset. If both need to commit, give the server its own managed clone, so that each writer pushes and pulls through the same remote.
+These come from sharing one git checkout between processes, not from the server. If the server shares a working tree with another process that commits changes, choose which one makes commits there. To keep the existing process in charge, [turn version control off](#turning-version-control-off) in the server, or run the server read-only on that checkout and leave both `GIT_REPO_URL` and `GIT_TOKEN` unset. If both need to commit, give the server its own managed clone, so that each writer pushes and pulls through the same remote.
 
 ## No-Git Mode
 
@@ -322,6 +445,28 @@ Behavior:
 
 - Files are written to disk.
 - No staging, commits, pulls, or pushes.
+
+A folder that is in no git repository is in this mode without any setting.
+
+### Turning version control off
+
+A vault folder inside a git repository gets commit-only mode by default. To serve such a folder with writes on while something else makes every commit there (a scheduled job, a sync tool, your own shell), set:
+
+```
+MARKDOWN_VAULT_MCP_SOURCE_DIR=/data/vault
+MARKDOWN_VAULT_MCP_READ_ONLY=false
+MARKDOWN_VAULT_MCP_VERSION_CONTROL=none
+```
+
+Behavior:
+
+- The server runs no git command: it does not look for a repository, commit, pull or push, and it logs no Git version at startup.
+- A write lands on disk as an ordinary uncommitted change for the other process to commit.
+- `get_history` and `get_diff` return nothing, a read at a revision is refused, and a write returns no `previous_revision`.
+- `sync_now` isn't offered, and a webhook delivery pulls nothing.
+- A write into a submodule or nested repository is no longer refused: the server records nothing anywhere, so there is no commit for it to miss.
+
+`none` cannot be combined with `GIT_REPO_URL`: a repository URL asks the server to clone that repository and synchronise with it, so the server refuses to start with both set. `GIT_TOKEN` and the commit identity settings are ignored.
 
 ## Provider Username Reference
 

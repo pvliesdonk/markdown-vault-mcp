@@ -1852,10 +1852,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#git_sync" class="md-nav__link">
+  <a href="#sync_now" class="md-nav__link">
     <span class="md-ellipsis">
       
-        git_sync
+        sync_now
       
     </span>
   </a>
@@ -2766,10 +2766,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#git_sync" class="md-nav__link">
+  <a href="#sync_now" class="md-nav__link">
     <span class="md-ellipsis">
       
-        git_sync
+        sync_now
       
     </span>
   </a>
@@ -2805,9 +2805,9 @@
 
 <h2 id="get_history"><code>get_history</code><a class="headerlink" href="#get_history" title="Permanent link">&para;</a></h2>
 <p><strong>Note History.</strong> Read-only. Idempotent.</p>
-<p>List the commits that touched a note, an attachment, a folder or the whole
+<p>List the revisions that changed a note, an attachment, a folder or the whole
 vault, newest first.</p>
-<p>A vault without git history returns no commits.</p>
+<p>A vault that keeps no history returns no revisions.</p>
 <p><strong>Parameters</strong></p>
 <table>
 <thead>
@@ -2829,43 +2829,42 @@ vault, newest first.</p>
 <td><code>since</code></td>
 <td><code>string \| null</code></td>
 <td><code>null</code></td>
-<td>Earliest commit date, inclusive: an ISO date or date-time within 1970-2099, such as <code>"2026-04-01T00:00:00Z"</code>; <code>"now"</code>, <code>"today"</code> or <code>"yesterday"</code>; or whole numbers of seconds, minutes, hours, days, weeks, months or years followed by <code>"ago"</code>, such as <code>"1 week ago"</code> or <code>"2 days 3 hours ago"</code>. Omit for all history.</td>
+<td>Earliest revision date, inclusive: an ISO date or date-time within 1970-2099, such as <code>"2026-04-01T00:00:00Z"</code>; <code>"now"</code>, <code>"today"</code> or <code>"yesterday"</code>; or whole numbers of seconds, minutes, hours, days, weeks, months or years followed by <code>"ago"</code>, such as <code>"1 week ago"</code> or <code>"2 days 3 hours ago"</code>. Omit for all history.</td>
 </tr>
 <tr>
 <td><code>until</code></td>
 <td><code>string \| null</code></td>
 <td><code>null</code></td>
-<td>Latest commit date, inclusive, in the same forms as since; omit for no upper bound.</td>
+<td>Latest revision date, inclusive, in the same forms as since; omit for no upper bound.</td>
 </tr>
 <tr>
 <td><code>limit</code></td>
 <td><code>integer</code></td>
 <td><code>20</code></td>
-<td>Maximum commits to return (default 20, at most 100).</td>
+<td>Maximum revisions to return (default 20, at most 100).</td>
 </tr>
 </tbody>
 </table>
 <p><strong>Returns</strong></p>
 <p>Envelope dict with the following fields:</p>
 <ul>
-<li>commits (list[dict]): Commit entries, newest-first. Each entry
-  contains:<ul>
-<li><code>sha</code> (str): Full commit SHA (40 hex digits, or 64 in a
-  SHA-256 repository).</li>
-<li><code>short_sha</code> (str): 7-character abbreviated SHA.</li>
-<li>timestamp (str): ISO 8601 author timestamp.</li>
-<li>author (str): Author name and email, such as <code>"Name &lt;email&gt;"</code>.</li>
-<li>message (str): First line of the commit message.</li>
-<li><code>paths_changed</code> (list[str]): Files touched by the commit.
+<li>revisions (list[dict]): One entry per revision, newest-first.
+  Each entry contains:<ul>
+<li>revision (str): The revision's identifier. Pass it as given
+  to <code>read(revision=...)</code> or <code>get_diff(since_revision=...)</code>.</li>
+<li>timestamp (str): ISO 8601 timestamp of the revision.</li>
+<li>author (str): Who recorded it, such as <code>"Name &lt;email&gt;"</code>.</li>
+<li>message (str): First line of the revision's message.</li>
+<li><code>paths_changed</code> (list[str]): Files the revision changed.
   Populated for vault-wide queries (path=None) and folder
-  queries (the subtree files the commit touched). Always empty
-  for single-note queries, since the path is already
+  queries (the subtree files the revision changed). Always
+  empty for single-note queries, since the path is already
   determined by the query arguments; callers know which
-  file the commit touched without needing it echoed back.</li>
+  file the revision changed without needing it echoed back.</li>
 </ul>
 </li>
-<li>total (int): Count of entries in <code>commits</code> (always equals
-  <code>len(commits)</code>; does NOT indicate how many commits exist
+<li>total (int): Count of entries in <code>revisions</code> (always equals
+  <code>len(revisions)</code>; does NOT indicate how many revisions exist
   beyond the <code>limit</code> cap).</li>
 </ul>
 <p><strong>Outcomes and errors</strong></p>
@@ -2875,15 +2874,15 @@ vault, newest first.</p>
 <!-- DOMAIN-EXAMPLE-get_history-START -->
 <div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"path"</span><span class="p">:</span><span class="w"> </span><span class="s2">"notes/alpha.md"</span><span class="p">,</span><span class="w"> </span><span class="nt">"since"</span><span class="p">:</span><span class="w"> </span><span class="s2">"1 week ago"</span><span class="p">,</span><span class="w"> </span><span class="nt">"limit"</span><span class="p">:</span><span class="w"> </span><span class="mi">5</span><span class="p">}</span>
 </code></pre></div>
-<p>Pass a returned <code>sha</code> to <code>read</code> as <code>revision</code> to read the note as it stood then.</p>
+<p>Pass a returned <code>revision</code> to <code>read</code> as <code>revision</code> to read the note as it stood then, or to <code>get_diff</code> as <code>since_revision</code> to see what changed since.</p>
 <!-- DOMAIN-EXAMPLE-get_history-END -->
 
 <h2 id="get_diff"><code>get_diff</code><a class="headerlink" href="#get_diff" title="Permanent link">&para;</a></h2>
 <p><strong>Note Diff.</strong> Read-only. Idempotent.</p>
-<p>Return how a note or attachment changed from an earlier commit to now, as one
-unified diff or one per commit.</p>
-<p>Pass exactly one of <code>since_sha</code> and <code>since_timestamp</code>; find commits with
-<code>get_history</code>. A vault without git history returns an empty diff.</p>
+<p>Return how a note or attachment changed from an earlier revision to now, as
+one unified diff or one per revision.</p>
+<p>Pass exactly one of <code>since_revision</code> and <code>since_timestamp</code>; find revisions with
+<code>get_history</code>. A vault that keeps no history returns an empty diff.</p>
 <p><strong>Parameters</strong></p>
 <table>
 <thead>
@@ -2902,69 +2901,70 @@ unified diff or one per commit.</p>
 <td>A note or attachment path, such as <code>"notes/alpha.md"</code>; a binary attachment returns a summary of size and renames instead of a patch.</td>
 </tr>
 <tr>
-<td><code>since_sha</code></td>
+<td><code>since_revision</code></td>
 <td><code>string \| null</code></td>
 <td><code>null</code></td>
-<td>A commit SHA to diff from, such as from <code>get_history</code>; at least 4 hex digits.</td>
+<td>The revision to diff from: a <code>revision</code> value from <code>get_history</code>, passed as given.</td>
 </tr>
 <tr>
 <td><code>since_timestamp</code></td>
 <td><code>string \| null</code></td>
 <td><code>null</code></td>
-<td>An ISO date or date-time within 1970-2099, such as <code>"2026-04-01T00:00:00Z"</code>; <code>"now"</code>, <code>"today"</code> or <code>"yesterday"</code>; or whole numbers of seconds, minutes, hours, days, weeks, months or years followed by <code>"ago"</code>, such as <code>"1 week ago"</code>. Diffs from the latest commit at or before that time.</td>
+<td>An ISO date or date-time within 1970-2099, such as <code>"2026-04-01T00:00:00Z"</code>; <code>"now"</code>, <code>"today"</code> or <code>"yesterday"</code>; or whole numbers of seconds, minutes, hours, days, weeks, months or years followed by <code>"ago"</code>, such as <code>"1 week ago"</code>. Diffs from the latest revision at or before that time.</td>
 </tr>
 <tr>
-<td><code>per_commit</code></td>
+<td><code>per_revision</code></td>
 <td><code>boolean</code></td>
 <td><code>false</code></td>
-<td>True for one diff per commit since the starting point, newest first; default false for a single diff.</td>
+<td>True for one diff per revision since the starting point, newest first; default false for a single diff.</td>
 </tr>
 <tr>
 <td><code>limit</code></td>
 <td><code>integer \| null</code></td>
 <td><code>null</code></td>
-<td>With <code>per_commit</code>, how many of the most recent commits to include, 1 to 100; omit for all.</td>
+<td>With <code>per_revision</code>, how many of the most recent revisions to include, 1 to 100; omit for all.</td>
 </tr>
 </tbody>
 </table>
 <p><strong>Returns</strong></p>
-<p>Envelope dict whose shape depends on <code>per_commit</code>:</p>
+<p>Envelope dict whose shape depends on <code>per_revision</code>:</p>
 <ul>
-<li>When <code>per_commit</code>=False:<ul>
-<li>diff (str): Unified diff from the reference to HEAD. Empty
-  string when there are no changes. May include a truncation
-  notice if the diff exceeds 50 KB.</li>
+<li>When <code>per_revision</code>=False:<ul>
+<li>diff (str): Unified diff from the starting point to the
+  note as it is now. Empty string when there are no changes.
+  May include a truncation notice if the diff exceeds 50 KB.</li>
 </ul>
 </li>
-<li>When <code>per_commit</code>=True:<ul>
-<li>commits (list[dict]): Per-commit entries, newest-first.
-  Each contains:<ul>
-<li><code>sha</code> (str): Full commit SHA.</li>
-<li><code>short_sha</code> (str): Abbreviated SHA.</li>
-<li>timestamp (str): ISO 8601 author timestamp.</li>
-<li>message (str): First line of commit message.</li>
-<li>diff (str): Unified diff for this commit.</li>
+<li>When <code>per_revision</code>=True:<ul>
+<li>revisions (list[dict]): One entry per revision,
+  newest-first. Each contains:<ul>
+<li>revision (str): The revision's identifier.</li>
+<li>timestamp (str): ISO 8601 timestamp of the revision.</li>
+<li>message (str): First line of the revision's message.</li>
+<li>diff (str): Unified diff for this revision.</li>
 </ul>
 </li>
-<li>total (int): Count of entries in <code>commits</code> (always equals
-  <code>len(commits)</code>; does NOT indicate how many commits exist
+<li>total (int): Count of entries in <code>revisions</code> (always equals
+  <code>len(revisions)</code>; does NOT indicate how many revisions exist
   beyond the <code>limit</code> cap).</li>
 </ul>
 </li>
 </ul>
 <p><strong>Outcomes and errors</strong></p>
 <ul>
-<li>ToolError: If the call does not give exactly one reference parameter or names a path with an unsupported extension, and when its SHA or date is invalid or matches no commit.</li>
+<li>ToolError: If the call does not give exactly one starting point or names a path with an unsupported extension, and when its revision or date is invalid or matches no revision.</li>
 </ul>
 <!-- DOMAIN-EXAMPLE-get_diff-START -->
-<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"path"</span><span class="p">:</span><span class="w"> </span><span class="s2">"notes/alpha.md"</span><span class="p">,</span><span class="w"> </span><span class="nt">"since_sha"</span><span class="p">:</span><span class="w"> </span><span class="s2">"9f2c1ab"</span><span class="p">,</span><span class="w"> </span><span class="nt">"per_commit"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"limit"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">}</span>
+<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"path"</span><span class="p">:</span><span class="w"> </span><span class="s2">"notes/alpha.md"</span><span class="p">,</span><span class="w"> </span><span class="nt">"since_revision"</span><span class="p">:</span><span class="w"> </span><span class="s2">"9f2c1ab04e6d7c1b8a35f0d2e4c6a8b0d1e2f3a4"</span><span class="p">,</span><span class="w"> </span><span class="nt">"per_revision"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"limit"</span><span class="p">:</span><span class="w"> </span><span class="mi">3</span><span class="p">}</span>
 </code></pre></div>
 <!-- DOMAIN-EXAMPLE-get_diff-END -->
 
-<h2 id="git_sync"><code>git_sync</code><a class="headerlink" href="#git_sync" title="Permanent link">&para;</a></h2>
-<p><strong>Sync with Git.</strong> Changes state, not destructive. Tags: <code>git-managed</code>, <code>write</code>.</p>
-<p>Pull from and push to the vault's git remote now; returns what each leg did.</p>
-<p>With direction "both" the pull runs first, and a failed pull skips the push.</p>
+<h2 id="sync_now"><code>sync_now</code><a class="headerlink" href="#sync_now" title="Permanent link">&para;</a></h2>
+<p><strong>Sync with Remote.</strong> Changes state, not destructive. Tags: <code>git-managed</code>, <code>write</code>.</p>
+<p>Pull from and push to the vault's remote now; returns what each leg did.</p>
+<p>Call it when the user asks to sync, or after a result reports the vault is
+not reaching its remote: a write is saved without it. With direction "both"
+the pull runs first, and a failed pull skips the push.</p>
 <p><strong>Parameters</strong></p>
 <table>
 <thead>
@@ -2994,11 +2994,8 @@ unified diff or one per commit.</p>
 <p>Dict with the following fields:</p>
 <ul>
 <li>direction (str): The requested direction, echoed back.</li>
-<li><code>head_sha</code> (str): Local HEAD SHA after the operation. May
-  differ from the pre-call HEAD when the pull leg advanced
-  the branch.</li>
-<li>branch (str): Current branch name, or <code>"HEAD"</code> when the
-  checkout is detached.</li>
+<li>revision (str): The vault's revision after the call; an empty
+  string means the vault has nothing recorded yet.</li>
 <li>
 <p>pull (dict | None): Payload from the pull leg, or <code>None</code>
   when direction is <code>"push"</code>. Contains:</p>
@@ -3007,22 +3004,31 @@ unified diff or one per commit.</p>
 <p>applied (bool): true when the pull ran or there was nothing
     to bring in.</p>
 </li>
-<li><code>fast_forward</code> (bool): true for a clean fast-forward.</li>
-<li><code>commits_pulled</code> (int): commits brought in. It is 0 when the
-    pull rebased or resolved conflicts with sibling files, even
-    though HEAD moved; compare <code>from_sha</code> and <code>to_sha</code> to see that.</li>
-<li><code>from_sha</code> (str), <code>to_sha</code> (str): HEAD before and after the pull.</li>
-<li>reason (str, optional): <code>"fetch_failed"</code>, <code>"no_remote"</code>,
-    <code>"non_fast_forward_with_conflicts"</code>, <code>"rebased"</code>,
-    <code>"conflicts_resolved_with_siblings"</code> (<code>conflict_files</code> lists the
-    sibling files), <code>"conflict_resolution_failed"</code> (either HEAD
-    did not move, or the rebase completed and HEAD moved but
-    committing the sibling files failed), or, on a dry run only,
-    <code>"diverged"</code>.</li>
+<li>outcome (str): what the pull did. <code>"up_to_date"</code> (nothing
+    to bring in), <code>"advanced"</code> (the remote's revisions were
+    brought in; this copy had none of its own),
+    <code>"merged"</code> (both sides had new revisions and were combined
+    without conflict), <code>"conflicts_kept"</code>
+    (both sides changed the same files: the remote's version
+    stands and <code>conflict_files</code> lists the local versions kept
+    beside them), <code>"blocked_by_unrecorded_changes"</code> (this copy
+    had no revisions of its own, and a file with changes that
+    are not recorded yet is where the remote's revisions would
+    go; nothing moved), <code>"not_combined"</code> (the two
+    sides could not be combined and nothing moved),
+    <code>"unrelated_history"</code> (the remote's history shares nothing
+    with this vault's; nothing moved), <code>"remote_unreachable"</code>,
+    <code>"no_remote"</code>, <code>"no_history"</code> or <code>"pull_disabled"</code> (nothing
+    was received), or, on a dry run only, <code>"would_advance"</code> or
+    <code>"would_merge"</code>.</li>
+<li><code>revisions_received</code> (int): revisions brought in.</li>
+<li><code>revision_before</code> (str), <code>revision_after</code> (str): the vault's
+    revision before and after the pull.</li>
 <li><code>conflict_files</code> (list[str], optional): the <code>.conflict-mcp-*</code>
-    sibling files written when the pull resolved conflicts.</li>
-<li><code>would_apply</code> (bool, dry run only): true when a real pull
-    would change HEAD.</li>
+    files holding the local version of each file both sides
+    changed.</li>
+<li><code>would_change</code> (bool, dry run only): true when a real pull
+    would move the vault to another revision.</li>
 <li>
 <p><code>reindex_failed</code> (bool, optional) and <code>reindex_hint</code> (str,
     optional): present when the search index could not be
@@ -3032,29 +3038,41 @@ unified diff or one per commit.</p>
 <li>
 <p>push (dict | None): Payload from the push leg, or <code>None</code>
   when direction is <code>"pull"</code> or when the pull leg failed with
-  direction <code>"both"</code>. Contains applied, <code>commits_pushed</code>,
-  <code>remote_sha_before</code>, <code>remote_sha_after</code>, and an optional reason
-  (<code>"dry_run_unsupported"</code>, <code>"no_remote"</code>, <code>"non_fast_forward"</code> or
-  <code>"push_failed"</code>) and hint.</p>
+  direction <code>"both"</code>. Contains:</p>
 </li>
+<li>
+<p>applied (bool): true when the remote took the revisions or
+    there was nothing to publish.</p>
+</li>
+<li>outcome (str): what the push did. <code>"published"</code>,
+    <code>"nothing_to_publish"</code> (the remote already had every
+    revision), <code>"remote_has_newer"</code> (the remote holds revisions
+    this vault has not received; nothing was published),
+    <code>"failed"</code> (the remote did not accept the push),
+    <code>"no_remote"</code> or <code>"no_history"</code> (there was nothing to
+    publish to, or from), or, on a dry run, <code>"not_previewable"</code>.</li>
+<li><code>revisions_published</code> (int): revisions the remote took.</li>
+<li><code>remote_revision_before</code> (str), <code>remote_revision_after</code> (str):
+    the remote's revision before and after the push.</li>
+<li>hint (str, optional): what to do next, present when the
+    push was not applied.</li>
 <li><code>dry_run</code> (bool): Only present when <code>dry_run</code> was true.</li>
 </ul>
 <p><strong>Outcomes and errors</strong></p>
 <ul>
-<li>InvalidRequestError: If the vault is not synced with a remote, so <code>git_sync</code> has nothing to do.</li>
+<li>InvalidRequestError: If the vault is not synced with a remote, so <code>sync_now</code> has nothing to do.</li>
 </ul>
-<!-- DOMAIN-EXAMPLE-git_sync-START -->
+<!-- DOMAIN-EXAMPLE-sync_now-START -->
 <p>A pull that met a real conflict and resolved it by keeping both versions:</p>
-<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"direction"</span><span class="p">:</span><span class="w"> </span><span class="s2">"pull"</span><span class="p">,</span><span class="w"> </span><span class="nt">"head_sha"</span><span class="p">:</span><span class="w"> </span><span class="s2">"4f1c2a9e0b7d3c5f8a6e2d1b9c0a7f3e5d4b2c1a"</span><span class="p">,</span><span class="w"> </span><span class="nt">"branch"</span><span class="p">:</span><span class="w"> </span><span class="s2">"main"</span><span class="p">,</span>
-<span class="w"> </span><span class="nt">"pull"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"applied"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"fast_forward"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"commits_pulled"</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
-<span class="w">          </span><span class="nt">"from_sha"</span><span class="p">:</span><span class="w"> </span><span class="s2">"9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c"</span><span class="p">,</span>
-<span class="w">          </span><span class="nt">"to_sha"</span><span class="p">:</span><span class="w"> </span><span class="s2">"4f1c2a9e0b7d3c5f8a6e2d1b9c0a7f3e5d4b2c1a"</span><span class="p">,</span>
-<span class="w">          </span><span class="nt">"reason"</span><span class="p">:</span><span class="w"> </span><span class="s2">"conflicts_resolved_with_siblings"</span><span class="p">,</span>
+<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"direction"</span><span class="p">:</span><span class="w"> </span><span class="s2">"pull"</span><span class="p">,</span><span class="w"> </span><span class="nt">"revision"</span><span class="p">:</span><span class="w"> </span><span class="s2">"4f1c2a9e0b7d3c5f8a6e2d1b9c0a7f3e5d4b2c1a"</span><span class="p">,</span>
+<span class="w"> </span><span class="nt">"pull"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"applied"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"outcome"</span><span class="p">:</span><span class="w"> </span><span class="s2">"conflicts_kept"</span><span class="p">,</span><span class="w"> </span><span class="nt">"revisions_received"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"revision_before"</span><span class="p">:</span><span class="w"> </span><span class="s2">"9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c"</span><span class="p">,</span>
+<span class="w">          </span><span class="nt">"revision_after"</span><span class="p">:</span><span class="w"> </span><span class="s2">"4f1c2a9e0b7d3c5f8a6e2d1b9c0a7f3e5d4b2c1a"</span><span class="p">,</span>
 <span class="w">          </span><span class="nt">"conflict_files"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"Notes/2026-05-09.conflict-mcp-20260511-114203.md"</span><span class="p">]},</span>
 <span class="w"> </span><span class="nt">"push"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">}</span>
 </code></pre></div>
 <p>The remote's version keeps the note's path. Read the sibling file, merge what it adds, then delete it. <a href="../../../use/git-integration/">Git integration</a> covers the sync modes.</p>
-<!-- DOMAIN-EXAMPLE-git_sync-END -->
+<!-- DOMAIN-EXAMPLE-sync_now-END -->
 
 
 

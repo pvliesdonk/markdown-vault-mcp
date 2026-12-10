@@ -1436,13 +1436,63 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#manual-sync-git_sync-tool" class="md-nav__link">
+  <a href="#manual-sync-sync_now-tool" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Manual sync: git_sync tool
+        Manual sync: sync_now tool
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Manual sync: sync_now tool">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-both-sides-have-new-commits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When both sides have new commits
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-both-sides-changed-the-same-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When both sides changed the same file
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-the-pull-changes-nothing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the pull changes nothing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-the-tool-is-offered" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the tool is offered
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1521,6 +1571,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="No-Git Mode">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#turning-version-control-off" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Turning version control off
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -3126,13 +3193,63 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#manual-sync-git_sync-tool" class="md-nav__link">
+  <a href="#manual-sync-sync_now-tool" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Manual sync: git_sync tool
+        Manual sync: sync_now tool
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Manual sync: sync_now tool">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#when-both-sides-have-new-commits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When both sides have new commits
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-both-sides-changed-the-same-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When both sides changed the same file
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-the-pull-changes-nothing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the pull changes nothing
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#when-the-tool-is-offered" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When the tool is offered
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -3212,6 +3329,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="No-Git Mode">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#turning-version-control-off" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Turning version control off
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -3281,14 +3415,19 @@
 <h1 id="git-integration">Git Integration<a class="headerlink" href="#git-integration" title="Permanent link">&para;</a></h1>
 <p>Use this guide to choose and configure the right git mode for your deployment.</p>
 <h2 id="modes">Modes<a class="headerlink" href="#modes" title="Permanent link">&para;</a></h2>
+<p><code>MARKDOWN_VAULT_MCP_VERSION_CONTROL</code> names what keeps the vault's history. With
+<code>git</code>, the default, the mode follows from the other settings and from where
+the vault folder is:</p>
 <ol>
 <li><strong>Managed</strong> (<code>GIT_REPO_URL</code> + <code>GIT_TOKEN</code>)
    The server owns clone, periodic pull, commit, and deferred push.</li>
 <li><strong>Unmanaged / commit-only</strong> (no <code>GIT_REPO_URL</code>, existing git repo)
    The server commits writes (one commit per tool call), but never pulls or pushes.</li>
-<li><strong>No-git</strong> (default)
+<li><strong>No-git</strong> (no <code>GIT_REPO_URL</code>, folder in no git repository)
    The vault is treated as a plain directory with no git operations.</li>
 </ol>
+<p>With <code>none</code>, the server keeps no history and runs no git command, wherever
+the folder is: see <a href="#turning-version-control-off">Turning version control off</a>.</p>
 <h2 id="runtime-git-version">Runtime Git version<a class="headerlink" href="#runtime-git-version" title="Permanent link">&para;</a></h2>
 <p>For a Git-backed vault, startup logs <code>git_runtime_version</code> at INFO with the
 output of <code>git --version</code>. This identifies the Git executable on the server's
@@ -3298,6 +3437,11 @@ substitute the host's version.</p>
 <p>The diagnostic does not enforce a minimum version or certify compatibility.
 A failed version probe is logged at DEBUG and does not block startup. A
 plain-directory vault does not emit this diagnostic.</p>
+<p>One operation does have a minimum: a pull that finds new commits on both
+sides needs Git 2.38 or later (see
+<a href="#when-both-sides-have-new-commits">When both sides have new commits</a>). With
+an older Git, that pull fails with a message naming the version and nothing
+moves. Commits, pushes and fast-forward pulls are not affected.</p>
 <h2 id="filenames-from-outside-the-server">Filenames from outside the server<a class="headerlink" href="#filenames-from-outside-the-server" title="Permanent link">&para;</a></h2>
 <p>Notes created through Git or directly on disk can carry carriage returns
 (<code>CR</code>) or carriage-return/newline pairs (<code>CRLF</code>) in their filenames.
@@ -3329,10 +3473,22 @@ to keep the subject identifiable on one line.</p>
 <p>No setting changes this. In managed mode, the deferred push sends
 whatever commits accumulated during the idle delay, however many calls
 produced them.</p>
+<p>A commit holds what the call wrote, even when a later call has already moved,
+renamed or deleted the file by the time the commit is made. An edit another
+program makes to the same file in that interval stays an uncommitted change.
+The repository's commit hooks run on each of these commits, and its signing
+configuration applies; a hook that rejects a commit leaves the write on disk,
+uncommitted, with the failure in the log.</p>
+<p>The server does not commit into another program's unfinished Git operation.
+While a rebase or a merge is in progress in the working tree, or <code>HEAD</code> is
+detached, each write still lands on disk, and the log records
+<code>git_operation_failed</code> or <code>git_batch_failed</code> with the reason. Finish or abort
+the operation, or check out a branch, and later writes commit again; commit
+the files written meanwhile yourself.</p>
 <h2 id="uncommitted-files-at-startup">Uncommitted files at startup<a class="headerlink" href="#uncommitted-files-at-startup" title="Permanent link">&para;</a></h2>
 <p>Startup inspects the repository's working tree and staging area in both git
 modes, even with periodic pulls disabled. If it finds changes, it logs
-<code>git_worktree_dirty</code>. <code>sync_health()</code> reports <code>reason=uncommitted_changes</code>,
+<code>git_worktree_dirty</code>. <code>sync_health()</code> reports the reason <code>unrecorded_changes</code>,
 which also appears in the <code>remote</code> diagnostic on write-tool results and in
 <code>stats</code>.
 Ignored files do not trigger this warning; files Git reports as <code>untracked</code> do.
@@ -3366,7 +3522,7 @@ write(path, content=&lt;replaced content&gt;, if_match=&lt;current etag&gt;)
 <p>Overwrite protection is enabled by default. Each replacement uses the etag
 from a current read of its target; a historical read supplies the old content,
 not an etag for replacing the current file.</p>
-<p>A SHA from <code>get_history</code> works the same way, which is also how a note
+<p>A <code>revision</code> from <code>get_history</code> works the same way, which is also how a note
 deleted since is recovered: read it at a revision that still has it. Pass
 the name the note has today; a rename since that revision is followed.</p>
 <p>Two limits. <code>previous_revision</code> is absent when no commit provably holds the
@@ -3406,6 +3562,7 @@ recovered.</p>
 <p>Behavior:</p>
 <ul>
 <li>If <code>SOURCE_DIR</code> is empty at startup, the server clones <code>GIT_REPO_URL</code> into it.</li>
+<li><code>GIT_REPO_URL</code> may name a repository that is still empty. The server clones it and starts with an empty vault, and the first write creates the remote's first commit when it is pushed. If another clone publishes that first commit instead, on the same branch, the next pull brings it in. A repository you made yourself with <code>git init</code> and <code>git remote add</code>, against a remote that is still empty, is not recognised as having a remote: <code>sync_now</code> reports <code>no_remote</code> for the pull and for the push until you have pushed its branch to the remote by hand.</li>
 <li>If <code>SOURCE_DIR</code> is already a git repo, the server verifies <code>origin</code> matches <code>GIT_REPO_URL</code>.</li>
 <li>Each write tool call is committed (see <a href="#what-a-commit-covers">What a commit covers</a>); the accumulated commits are pushed after the configured idle delay.</li>
 </ul>
@@ -3418,6 +3575,12 @@ is visible from the credentials.</p>
 <p><strong>The token needs push access to the branch the vault tracks.</strong> A read-only
 token clones and pulls without complaint, so a vault can run for hours,
 committing locally, before anything reveals that nothing is replicating.</p>
+<p><strong>A branch that requires linear history refuses the server's pushes.</strong> When
+the server and another writer both commit before a pull, the server joins
+the two with a merge commit (see
+<a href="#when-both-sides-have-new-commits">When both sides have new commits</a>). A
+remote that forbids merge commits on the branch rejects the push that
+carries one. Remove that requirement from the branch the vault tracks.</p>
 <p><strong>A protected default branch refuses the push.</strong> GitLab protected branches,
 GitHub branch protection, and GitHub rulesets all reject a push that does not
 meet their conditions, whatever the token's own scopes say. Either grant the
@@ -3433,16 +3596,20 @@ branch it may write:</p>
 and the commits accumulate in the clone without reaching the remote. See
 <a href="#when-the-clone-stops-reaching-its-remote">When the clone stops reaching its remote</a>
 for what that looks like, and
-<a href="#manual-sync-git_sync-tool">Manual sync</a> for the one call that returns the
+<a href="#manual-sync-sync_now-tool">Manual sync</a> for the one call that returns the
 remote's actual refusal message.
-- Periodic pull uses fast-forward-only updates.
+- Periodic pull fast-forwards when only the remote has new commits, and
+  merges when both sides do (see
+  <a href="#when-both-sides-have-new-commits">When both sides have new commits</a>).
 - After every periodic tick, the index is brought up to the current HEAD when
   the two differ. A reindex that failed after an earlier pull is retried on
   the next tick, and a commit that reached the clone some other way is
   picked up too.</p>
 <p>Two mechanisms sit alongside the periodic loop, both described below: a
-push webhook that pulls the moment someone pushes, and the <code>git_sync</code>
-tool for pulling or pushing on demand from inside a conversation.</p>
+push webhook that pulls the moment someone pushes, and the <code>sync_now</code>
+tool for pulling or pushing on demand from inside a conversation. A
+deployment has one or the other: where a webhook can deliver, the server
+does not offer the tool.</p>
 <h2 id="push-triggered-pull-webhooks">Push-Triggered Pull: Webhooks<a class="headerlink" href="#push-triggered-pull-webhooks" title="Permanent link">&para;</a></h2>
 <p>The periodic loop leaves reads up to <code>GIT_PULL_INTERVAL_S</code> seconds behind
 the remote (default 600). In a multi-author vault, where a teammate or
@@ -3509,14 +3676,19 @@ so a test delivery pulls exactly as a push does.</p>
   track leaves HEAD where it was, so it costs a fetch and nothing more. A
   reindex that an earlier delivery or pull failed to complete is retried
   here rather than lost.</li>
+<li>After the pull, a push that a write left pending is retried, as it is
+  after every periodic pull. A push the remote rejected because it was
+  behind goes out once the delivery's pull has merged the remote's commits.
+  The delivery's answer reports the pull alone: a push the remote refuses
+  again does not turn a 200 into a 503, and shows in the log and in
+  <a href="#when-the-clone-stops-reaching-its-remote">remote health</a> instead.</li>
 <li><code>ping</code>, GitHub's handshake delivery, answers <code>pong</code>; every other event
   returns 200 and does nothing.</li>
 <li>A delivery whose pull did not apply returns 503, so the host retries it
   instead of marking it delivered. A pull that keeps failing, such as an
   unresolved conflict, exhausts the retries and waits for the next
-  periodic tick. Divergent history is not a failure: it flows through the
-  Syncthing-style sibling resolution described under
-  <a href="#manual-sync-git_sync-tool"><code>git_sync</code></a> below.</li>
+  periodic tick. Divergent history is not a failure: it is merged as
+  described under <a href="#manual-sync-sync_now-tool"><code>sync_now</code></a> below.</li>
 <li>A delivery to a server with no managed remote returns 200, not 503. No
   remote exists to pull from and a retry cannot change that, so the delivery is
   recorded rather than retried. Each one logs a warning naming the
@@ -3543,7 +3715,29 @@ push, and against a vault that was not a git repository at all the
 pull raised out of the handler.</p>
 </div>
 <p>Keep <code>GIT_PULL_INTERVAL_S</code> enabled. The webhook narrows the staleness
-window; the loop is what catches the deliveries the webhook loses.</p>
+window; the loop is what catches the deliveries the webhook loses. With the
+loop off, a push the remote rejected as behind goes through only once a
+delivery has pulled the remote's commits in.</p>
+<div class="admonition note">
+<p class="admonition-title">No <code>sync_now</code> tool where a webhook delivers</p>
+<p>A server that mounts a webhook endpoint does not offer <code>sync_now</code>. The
+vault already follows its remote there, and a model that is offered the
+tool calls it anyway
+(<a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/2506">#2506</a>).
+The startup log says so once:</p>
+<div class="highlight"><pre><span></span><code>INFO markdown_vault_mcp._server_wiring: sync_tool_not_offered tools=sync_now reason=webhook_delivers
+</code></pre></div>
+<p>Naming <code>sync_now</code> in <code>MARKDOWN_VAULT_MCP_TOOLS_ALLOW</code> does not bring it
+back. To have the tool, unset the webhook credentials. Under
+<code>--transport stdio</code> no endpoint mounts, so the tool stays.</p>
+<p>The server still pushes without the tool: after a write, at a clean
+shutdown, and after every periodic pull and every webhook delivery when
+a push is left pending. A push the remote rejected as behind is
+therefore retried by the delivery that merges the remote's commits, also
+with <code>GIT_PULL_INTERVAL_S=0</code>. Write responses and <code>stats</code> report the
+vault as not reaching its remote until that push goes through
+(<a href="#when-the-clone-stops-reaching-its-remote">Remote health</a>).</p>
+</div>
 <div class="admonition note">
 <p class="admonition-title">The file watcher steps aside</p>
 <p>A webhook credential on an HTTP or SSE transport disables the filesystem
@@ -3560,23 +3754,135 @@ visible.</p>
 <p>The variables themselves are listed under
 <a href="../../reference/configuration/#change-detection">Change detection</a> in the
 configuration reference.</p>
-<h2 id="manual-sync-git_sync-tool">Manual sync: <code>git_sync</code> tool<a class="headerlink" href="#manual-sync-git_sync-tool" title="Permanent link">&para;</a></h2>
+<h2 id="manual-sync-sync_now-tool">Manual sync: <code>sync_now</code> tool<a class="headerlink" href="#manual-sync-sync_now-tool" title="Permanent link">&para;</a></h2>
 <p>The periodic loops are time-based: pull every
 <code>MARKDOWN_VAULT_MCP_GIT_PULL_INTERVAL_S</code> seconds (default 600), push
 <code>MARKDOWN_VAULT_MCP_GIT_PUSH_DELAY_S</code> seconds after the last write
 (default 30). For workflows where the LLM needs to confirm "your changes
 are now on the remote" before telling the user to check another device,
 or wants to pull in remote edits <em>right now</em> before continuing the
-conversation, call <code>git_sync</code> directly:</p>
-<div class="highlight"><pre><span></span><code>git_sync(direction="both")
+conversation, call <code>sync_now</code> directly. The server offers the tool on a
+managed vault that no webhook delivers to
+(<a href="#when-the-tool-is-offered">when it is hidden</a>); with only the periodic
+pull, it stays:</p>
+<div class="highlight"><pre><span></span><code>sync_now(direction="both")
 </code></pre></div>
 <p>Use <code>direction="pull"</code> or <code>direction="push"</code> to skip a leg. In
 <code>direction="both"</code> mode the push leg only runs when the pull leg
 succeeded; otherwise <code>push</code> stays <code>null</code> and the LLM should inspect
-<code>pull.reason</code> (and <code>pull.conflict_files</code>) before retrying.</p>
-<p><strong><code>git_sync(direction="push")</code> is how you see why a push was refused.</strong> It
-runs a real push and returns the remote's own words in <code>push.hint</code>:</p>
-<div class="highlight"><pre><span></span><code>remote: GitLab: You are not allowed to push code to protected branches on this project.
+<code>pull.outcome</code> (and <code>pull.conflict_files</code>) before retrying.</p>
+<p>The result's <code>revision</code> is the vault's revision after the call, in the form
+<code>get_history</code> returns and <code>read(revision=...)</code> takes.</p>
+<p>The <code>pull</code> part of the result always says what the pull did, in <code>outcome</code>:</p>
+<table>
+<thead>
+<tr>
+<th><code>pull.outcome</code></th>
+<th>What happened</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>up_to_date</code></td>
+<td>Nothing to bring in.</td>
+</tr>
+<tr>
+<td><code>advanced</code></td>
+<td>The remote's revisions were brought in; this copy had none of its own.</td>
+</tr>
+<tr>
+<td><code>merged</code></td>
+<td>Both sides had new revisions, and they were combined without conflict.</td>
+</tr>
+<tr>
+<td><code>conflicts_kept</code></td>
+<td>Both sides changed the same files. The remote's version stands, and <code>conflict_files</code> lists the local versions kept beside it.</td>
+</tr>
+<tr>
+<td><code>blocked_by_unrecorded_changes</code></td>
+<td>This copy had no revisions of its own, and a file with changes that are not recorded yet is where the remote's revisions would go. Nothing moved. Record that file's changes or remove the file, then sync again.</td>
+</tr>
+<tr>
+<td><code>not_combined</code></td>
+<td>The two sides could not be combined. Nothing moved.</td>
+</tr>
+<tr>
+<td><code>unrelated_history</code></td>
+<td>The remote's history shares nothing with this vault's. Nothing moved.</td>
+</tr>
+<tr>
+<td><code>remote_unreachable</code></td>
+<td>The remote could not be reached. Nothing moved.</td>
+</tr>
+<tr>
+<td><code>no_remote</code></td>
+<td>The remote has no line of history for this vault to pull from.</td>
+</tr>
+<tr>
+<td><code>no_history</code>, <code>pull_disabled</code></td>
+<td>This vault receives nothing: it keeps no history, or pulling is off.</td>
+</tr>
+<tr>
+<td><code>would_advance</code>, <code>would_merge</code></td>
+<td>Dry run only: what a real pull would start as.</td>
+</tr>
+</tbody>
+</table>
+<p>Beside it are <code>applied</code>, <code>revisions_received</code>, and <code>revision_before</code> and
+<code>revision_after</code>, the vault's revision on either side of the pull. A dry run
+adds <code>would_change</code>.</p>
+<p>The <code>push</code> part says what the push did, in <code>outcome</code> too:</p>
+<table>
+<thead>
+<tr>
+<th><code>push.outcome</code></th>
+<th>What happened</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>published</code></td>
+<td>The remote took this vault's revisions.</td>
+</tr>
+<tr>
+<td><code>nothing_to_publish</code></td>
+<td>The remote already had every revision.</td>
+</tr>
+<tr>
+<td><code>remote_has_newer</code></td>
+<td>The remote holds revisions this vault has not received. Nothing was published; a sync in both directions brings them in first.</td>
+</tr>
+<tr>
+<td><code>failed</code></td>
+<td>The remote did not accept the push. Nothing was published.</td>
+</tr>
+<tr>
+<td><code>no_remote</code></td>
+<td>The remote has no line of history for this vault to publish to.</td>
+</tr>
+<tr>
+<td><code>no_history</code></td>
+<td>This vault keeps no history, so it has nothing to publish.</td>
+</tr>
+<tr>
+<td><code>not_previewable</code></td>
+<td>Dry run only: a push cannot be previewed.</td>
+</tr>
+</tbody>
+</table>
+<p>Beside it are <code>applied</code>, <code>revisions_published</code>, and
+<code>remote_revision_before</code> and <code>remote_revision_after</code>, the remote's revision
+on either side of the push. When the push was not applied, <code>hint</code> says what the
+caller can do next. The server writes that sentence: it names no branch and
+no address, and it never quotes the remote.</p>
+<p><strong>The server log is where you see why a push was refused.</strong> Where the tool
+is offered, have a connected client call <code>sync_now(direction="push")</code> for a
+real push; where a webhook delivers, the push after the next write logs the
+same words at <code>WARNING</code>
+(<a href="#when-the-clone-stops-reaching-its-remote">Remote health</a>). When the call
+answers <code>outcome="failed"</code>, the remote's own words are on the
+<code>git_push_failed</code> line it logged:</p>
+<div class="highlight"><pre><span></span><code>ERROR markdown_vault_mcp.git.strategy: git_push_failed strategy=force_push error=remote: GitLab: You are not allowed to push code to protected branches on this project. ...
 </code></pre></div>
 <p>That is the fastest route from "the vault is not replicating" to the sentence
 that names the cause, and it is worth reaching for before inspecting the
@@ -3584,61 +3890,186 @@ container or reproducing the push by hand.</p>
 <p>Do not substitute <code>git push --dry-run</code> for it. A dry-run push negotiates with
 the remote but never runs its pre-receive hooks, which is where a protected
 branch does its rejecting, so it reports success against a remote that would
-refuse the real push. This is also why a <code>dry_run=true</code> <code>git_sync</code> returns
-<code>applied=false</code> with <code>reason="dry_run_unsupported"</code> on the push leg rather
+refuse the real push. This is also why a <code>dry_run=true</code> <code>sync_now</code> returns
+<code>applied=false</code> with <code>outcome="not_previewable"</code> on the push leg rather
 than a prediction: there is no honest local answer to give.</p>
 <p><code>dry_run=true</code> previews what a pull <em>would</em> do (useful for "is there
 anything new on origin?") without risking an in-conversation conflict.
 The preview classifies the clone against the remote before predicting. A
 history that has moved on both locally and on the remote reports
-<code>fast_forward=false</code> with <code>reason="diverged"</code>, which is the signal that the
-real pull would rebase and may end in sibling resolution or fail outright.
+<code>outcome="would_merge"</code>, which is the signal that the
+real pull would merge. That merge may keep local versions of conflicting
+files beside the remote's, or fail outright: a dry run does not attempt it,
+so it reports <code>would_merge</code> for an unrelated remote history too.
 A clone with nothing to pull (up to date, or carrying only unpushed local
-commits) reports <code>would_apply=false</code>. The push leg has no safe local
+commits) reports <code>would_change=false</code>. The push leg has no safe local
 "would this be accepted" probe, so a dry-run push always returns
-<code>applied=false</code> with <code>reason="dry_run_unsupported"</code>.</p>
-<div class="admonition info">
-<p class="admonition-title">Conflict outcome: Syncthing-style sibling resolution</p>
-<p>When the pull would otherwise need an interactive merge, the server
-follows the <a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/232">#232</a>
-Syncthing-style flow:</p>
+<code>applied=false</code> with <code>outcome="not_previewable"</code>.</p>
+<h3 id="when-both-sides-have-new-commits">When both sides have new commits<a class="headerlink" href="#when-both-sides-have-new-commits" title="Permanent link">&para;</a></h3>
+<p>If the clone and the remote have both gained commits since the last pull, the
+server merges them. It works the merge out without touching the files it
+serves:</p>
 <ul>
-<li>The pull <strong>succeeds</strong> (<code>pull.applied=true</code>,
-  <code>pull.reason="conflicts_resolved_with_siblings"</code>).</li>
-<li>HEAD advances to the remote tip, so the canonical path now reflects
-  the remote (remote wins).</li>
-<li>The local versions that conflicted are preserved as
-  <code>&lt;basename&gt;.conflict-mcp-&lt;timestamp&gt;.md</code> siblings on the same
-  path; their vault-relative paths are listed in
-  <code>pull.conflict_files</code>.</li>
-<li><code>pull.commits_pulled</code> is <code>0</code> on this path because the rebase
-  replays your local commits <em>on top of</em> the remote tip — the
-  counting model only reports linear-history catch-ups.</li>
+<li>The pull records one merge commit with both sides as its parents.
+  <code>pull.revisions_received</code> counts the commits that came from the remote.</li>
+<li>Local commits keep their identifiers. A revision you got earlier from
+  <code>get_history</code>, or from a write that replaced a note, still reads back.
+  History is no longer a single line.</li>
+<li>Nothing changes in the vault folder until the merge is recorded. One
+  step then updates the files, the same step a fast-forward pull uses, so
+  conflict markers and half-applied commits never appear there. Files that
+  are not part of the merge are left alone.</li>
+<li>No commit hooks run for this pull: the merge commit is made without
+  <code>pre-commit</code>, <code>commit-msg</code> or <code>pre-merge-commit</code>. The server never
+  rebases, so <code>pre-rebase</code> and the hooks of a rebase's commits do not run
+  either. <code>post-merge</code> still runs, as it does on a fast-forward pull. The
+  merge commit is signed when <code>commit.gpgsign</code> is set.</li>
 </ul>
-<p>The LLM (or a downstream agent) is expected to read the listed
-sibling(s), reconcile the local content against the remote, and
-<code>delete</code> the sibling once merged.</p>
-</div>
+<p>When the two sides do not conflict, the pull reports <code>pull.outcome="merged"</code>.</p>
+<h3 id="when-both-sides-changed-the-same-file">When both sides changed the same file<a class="headerlink" href="#when-both-sides-changed-the-same-file" title="Permanent link">&para;</a></h3>
+<p>A file that both sides changed in ways Git cannot combine is a conflict. The
+same merge commit settles it, following the Syncthing-style flow of
+<a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/232">#232</a>:</p>
+<ul>
+<li>The pull succeeds: <code>pull.applied=true</code> and
+  <code>pull.outcome="conflicts_kept"</code>.</li>
+<li>The remote's version stands at the file's path.</li>
+<li>The local version is kept beside it as
+  <code>&lt;name&gt;.conflict-mcp-&lt;timestamp&gt;&lt;extension&gt;</code>, and <code>pull.conflict_files</code>
+  lists those files by their vault-relative paths. Each pull makes one such
+  file per conflicting path, holding the local version as it was when the
+  pull ran, however many local commits changed it.</li>
+<li>For a Markdown note, both files get two frontmatter keys:
+  <code>x-markdown-vault-mcp-conflict-with</code> names the other file of the pair, and
+  <code>x-markdown-vault-mcp-conflict-date</code> holds the time of the pull.</li>
+<li>Any other file is kept byte for byte, with nothing added to either copy.
+  That covers images and other attachments, and a Markdown note that is not
+  valid UTF-8.</li>
+<li>If a file already has the name the kept copy would get, the kept copy gets
+  <code>-2</code> after the timestamp, then <code>-3</code>, and nothing is overwritten.</li>
+</ul>
+<p>A conflict where one side deleted the file follows the remote too:</p>
+<ul>
+<li>The remote deleted a file that was changed locally: the file is gone, and
+  the local version is kept under the <code>.conflict-mcp-</code> name.</li>
+<li>The file was deleted locally and the remote changed it: the file is back
+  as the remote has it, and no copy is kept. The pull reports
+  <code>pull.outcome="merged"</code> when this was its only conflict.</li>
+</ul>
+<p>The LLM (or a downstream agent) is expected to read each listed file,
+reconcile the local content against the remote, and <code>delete</code> the kept copy
+once merged.</p>
+<h3 id="when-the-pull-changes-nothing">When the pull changes nothing<a class="headerlink" href="#when-the-pull-changes-nothing" title="Permanent link">&para;</a></h3>
+<p>The server refuses the pull, changing nothing, in five situations:</p>
+<ul>
+<li>A file the merge would change has uncommitted edits. Commit or discard
+  them and pull again.</li>
+<li>A file that Git neither tracks nor ignores sits where the pull would
+  write a file. Move it, or commit it, and pull again.</li>
+<li>Another program's rebase or merge is unfinished in the working tree.
+  Finish or abort it.</li>
+<li><code>HEAD</code> is detached. Check out a branch.</li>
+<li>A conflict is not two versions of one file. Renames cause most of these,
+  when both sides renamed the same file or one side renamed a file the
+  other deleted. A file meeting a directory of the same name is another,
+  and so is a file on one side meeting a symbolic link on the other.
+  Resolve it in another clone of the repository by merging the two
+  branches by hand and pushing the result. The next pull then succeeds.</li>
+</ul>
+<p>Each refusal reports <code>pull.outcome="not_combined"</code>, and the log
+names the cause. The first two have a word of their own,
+<code>pull.outcome="blocked_by_unrecorded_changes"</code>, when the vault had no
+commits of its own to merge and the pull only had to move it forward to the
+remote's. When both sides have new commits they report <code>not_combined</code> like
+the rest.</p>
+<p>A remote whose history shares nothing with the vault's is refused too, as
+<code>pull.outcome="unrelated_history"</code>. This happens when the remote was
+replaced by a repository started from scratch. The server does not merge
+the two: point the vault at the right remote, or start it from a fresh
+clone.</p>
+<p>A local file that Git ignores does not stop a pull. Where it has the same
+name as a tracked file the pull brings in, the pull replaces it with the
+remote's file, as Git does.</p>
+<p>The unfinished operation and the detached <code>HEAD</code> refuse every pull that
+would move the vault, including one that only has to fast-forward. A pull
+with nothing to bring in still succeeds there. A server that runs on a
+detached checkout, such as a clone checked out at a tag or a commit, no
+longer follows its remote: every periodic pull and webhook delivery is
+refused once the remote moves, and write responses carry the git health
+warning until a branch is checked out.</p>
 <div class="admonition note">
 <p class="admonition-title">Writes landing during a pull</p>
 <p>A write whose deferred git commit has not yet run when a pull starts is
-never lost. Before every real (non-dry-run) pull (periodic or <code>git_sync</code>),
+never lost. Before every real (non-dry-run) pull (periodic or <code>sync_now</code>),
 the server pauses new writes and drains the deferred-commit queue (a
 <code>dry_run</code> preview only fetches and never quiesces), so in the normal case the
 just-written file is committed first and the merge runs on a clean tree
 (<a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/571">#571</a>). If
-that write and the remote touched the same file, it flows through the
-Syncthing-style sibling resolution above rather than failing. The drain is
+that write and the remote touched the same file, the pull keeps both
+versions instead of failing. The drain is
 best-effort and time-bounded: if it cannot finish in time, the pull logs a
 warning and proceeds anyway; the write is still safely on disk and is
 committed on the next opportunity, at worst reverting to the pre-#571
 behavior (a non-fast-forward push that the next reconcile resolves).</p>
 </div>
-<p>The full enumeration of <code>pull.reason</code> and <code>push.reason</code> values lives in
-the <a href="../../reference/tools/git/#git_sync"><code>git_sync</code> tool reference</a>.</p>
-<p><code>git_sync</code> is hidden when the deployment isn't in managed git mode (no
-<code>MARKDOWN_VAULT_MCP_GIT_REPO_URL</code> set) or when
-<code>MARKDOWN_VAULT_MCP_READ_ONLY=true</code>.</p>
+<p>The full enumeration of <code>pull.outcome</code> and <code>push.outcome</code> values lives in
+the <a href="../../reference/tools/git/#sync_now"><code>sync_now</code> tool reference</a>.</p>
+<h3 id="when-the-tool-is-offered">When the tool is offered<a class="headerlink" href="#when-the-tool-is-offered" title="Permanent link">&para;</a></h3>
+<p><code>sync_now</code> is offered where a caller is how the vault syncs, and nowhere
+else:</p>
+<table>
+<thead>
+<tr>
+<th>Deployment</th>
+<th><code>sync_now</code></th>
+<th>Startup log</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No managed remote (<code>MARKDOWN_VAULT_MCP_GIT_REPO_URL</code> unset)</td>
+<td>not offered</td>
+<td><code>sync_tool_not_offered ... reason=no_managed_remote</code></td>
+</tr>
+<tr>
+<td>Managed remote, and a webhook credential on an HTTP or SSE transport</td>
+<td>not offered</td>
+<td><code>sync_tool_not_offered ... reason=webhook_delivers</code></td>
+</tr>
+<tr>
+<td>Managed remote, webhook credential under <code>--transport stdio</code></td>
+<td>offered</td>
+<td><code>webhook_transport_inert</code></td>
+</tr>
+<tr>
+<td>Managed remote, no webhook credential, with or without the periodic pull</td>
+<td>offered</td>
+<td></td>
+</tr>
+<tr>
+<td>Any of the offered rows with <code>MARKDOWN_VAULT_MCP_READ_ONLY=true</code></td>
+<td>hidden with the other write tools</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>Where the tool is not offered, <code>MARKDOWN_VAULT_MCP_TOOLS_ALLOW</code> cannot bring
+it back: an allow-list that names it offers the other names only, and a call
+to it is answered as a call to any unknown tool is. Through 8.x a webhook
+vault offered the tool, as <code>git_sync</code>; a prompt or script that calls it
+there has to stop.</p>
+<div class="admonition warning">
+<p class="admonition-title">The tool was called <code>git_sync</code> through 8.x</p>
+<p><code>MARKDOWN_VAULT_MCP_TOOLS_ALLOW</code> and <code>MARKDOWN_VAULT_MCP_TOOLS_DENY</code>
+match tool names, and a name that matches no tool only logs a
+<code>tool_denylist_unmatched</code> or <code>tool_allowlist_unmatched</code> warning at
+startup. Change
+<code>git_sync</code> to <code>sync_now</code> in both: a deny-list that still names
+<code>git_sync</code> no longer hides the tool, and an allow-list that still names
+it no longer offers it. The result's <code>head_sha</code> is now <code>revision</code>, and
+<code>branch</code> is gone; the
+<a href="../../reference/api/git/#the-sync-tool">migration notes</a> list every name.</p>
+</div>
 <h2 id="recurring-conflicts-on-append-heavy-notes">Recurring conflicts on append-heavy notes<a class="headerlink" href="#recurring-conflicts-on-append-heavy-notes" title="Permanent link">&para;</a></h2>
 <p>If several writers keep appending to the same note, first agree whether its
 entries can appear in any order. Prefer separate notes or coordinate writers
@@ -3662,15 +4093,19 @@ the whole file, including frontmatter, not just its appended section. Test it
 on disposable copies with the same clients and Git settings before adopting
 it for a shared vault. The server does not add this attribute for you.</p>
 <h3 id="where-merge-drivers-apply">Where merge drivers apply<a class="headerlink" href="#where-merge-drivers-apply" title="Permanent link">&para;</a></h3>
-<p>In managed mode, a diverged pull first runs native <code>git rebase</code>, and Git
-applies the repository's merge attributes during that rebase as it does in
-any other merge. A conflict that Git resolves there never reaches the
-server's sibling resolver.</p>
-<p>If Git still reports paths with unresolved conflicts, the server's resolver
-does not call merge drivers again: it preserves the local versions as siblings
-and takes the upstream versions at the original paths, as described under
-<a href="#manual-sync-git_sync-tool">Manual sync</a>. An attribute is not a repair for
-existing siblings or a guarantee that every conflict will disappear.</p>
+<p>In managed mode, a pull that finds new commits on both sides merges them
+with Git's own merge machinery, and Git applies the repository's merge
+attributes as it does in any other merge. It reads them from the
+<code>.gitattributes</code> in the vault folder as it is on disk, not from the incoming
+commits. An attribute that arrives in a pull does not apply to that pull.
+If the same pull also brings a conflicting change to the file the attribute
+names, both versions are kept as for any conflict. The attribute applies
+from the next pull on. A conflict that Git resolves there never reaches the server's
+conflict handling.</p>
+<p>If Git still reports conflicting files, the server does not call merge
+drivers again. It keeps the local versions beside the remote's
+(<a href="#manual-sync-sync_now-tool">Manual sync</a> has the details). An attribute
+does not repair copies that were already kept.</p>
 <p>In commit-only mode the server never pulls; the client that performs the
 merge decides whether the attribute is used. Check every writer: a Git client
 implemented without native Git need not support <code>.gitattributes</code>. Custom
@@ -3679,26 +4114,69 @@ committing the attribute alone does not install a driver. The built-in
 <code>union</code> driver needs no custom command.</p>
 <h2 id="when-the-clone-stops-reaching-its-remote">When the clone stops reaching its remote<a class="headerlink" href="#when-the-clone-stops-reaching-its-remote" title="Permanent link">&para;</a></h2>
 <p>A clone can end up unable to send its commits: another writer pushed first
-and the rejection stands, or the histories diverged in a way the conflict
-resolver gave up on. Writes keep working (the commit lands, <code>read</code> serves it
+and the rejection stands, or the histories diverged in a way the server
+could not merge. Writes keep working (the commit lands, <code>read</code> serves it
 back), but nothing reaches the remote.</p>
 <p>Three things make that visible.</p>
 <p><strong>Every write tool says so.</strong> While the clone is not reaching its remote,
 each write result carries a <code>remote</code> object with <code>state</code>, <code>reason</code>, <code>since</code>,
 and a <code>detail</code> sentence for the caller to act on. It appears once a push has
-failed or been rejected, or once a divergence has defeated the conflict
-resolver:</p>
-<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"unsynced"</span><span class="p">,</span><span class="w"> </span><span class="nt">"reason"</span><span class="p">:</span><span class="w"> </span><span class="s2">"non_fast_forward"</span><span class="p">,</span>
+failed or been rejected, or once a pull could not merge a divergence:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"state"</span><span class="p">:</span><span class="w"> </span><span class="s2">"unsynced"</span><span class="p">,</span><span class="w"> </span><span class="nt">"reason"</span><span class="p">:</span><span class="w"> </span><span class="s2">"remote_has_newer"</span><span class="p">,</span>
 <span class="w"> </span><span class="nt">"since"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-09-04T07:12:33+00:00"</span><span class="p">,</span>
-<span class="w"> </span><span class="nt">"detail"</span><span class="p">:</span><span class="w"> </span><span class="s2">"This vault's git clone has not reached its remote since ..."</span><span class="p">}</span>
+<span class="w"> </span><span class="nt">"detail"</span><span class="p">:</span><span class="w"> </span><span class="s2">"This vault is not reaching its remote copy (remote_has_newer). ..."</span><span class="p">}</span>
 </code></pre></div>
+<p><code>reason</code> names what opened the condition, in words that name no engine. The
+log line for the same condition keeps the word an operator already searches
+for:</p>
+<table>
+<thead>
+<tr>
+<th><code>reason</code> in a result</th>
+<th>What happened</th>
+<th><code>reason=</code> in the log</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>failed</code></td>
+<td>A push did not reach the remote.</td>
+<td><code>push_failed</code></td>
+</tr>
+<tr>
+<td><code>remote_has_newer</code></td>
+<td>The remote holds changes this copy has not received, so it rejected the push.</td>
+<td><code>non_fast_forward</code></td>
+</tr>
+<tr>
+<td><code>blocked_by_unrecorded_changes</code></td>
+<td>A pull had only the remote's revisions to bring in, and a file with unrecorded changes is where they would go.</td>
+<td><code>conflict_resolution_failed</code></td>
+</tr>
+<tr>
+<td><code>not_combined</code></td>
+<td>A pull could not combine the two histories.</td>
+<td><code>conflict_resolution_failed</code></td>
+</tr>
+<tr>
+<td><code>unrelated_history</code></td>
+<td>The remote's history shares nothing with this copy's.</td>
+<td><code>conflict_resolution_failed</code></td>
+</tr>
+<tr>
+<td><code>unrecorded_changes</code></td>
+<td>The vault's folder holds changes the server did not record.</td>
+<td><code>uncommitted_changes</code></td>
+</tr>
+</tbody>
+</table>
 <p>The key is absent, not null, when there is nothing to report: no git, no
 remote, or a clone that is reaching it. It reports the sync state known when
 the response was built, never the fate of that particular write: the commit
 runs off the request thread and the push is deferred, so the first write
-after a break can still answer clean and the next one warns. <code>git_sync</code>
+after a break can still answer clean and the next one warns. <code>sync_now</code>
 carries no such key, because it reports the sync outcome directly. This is the signal for a client whose only route to the
-repository is this server: it says the content is committed locally only, so
+repository is this server: it says the content is recorded in this copy only, so
 the client can keep its own copy instead of treating the note as saved.</p>
 <p><strong><code>stats</code> says so without a write.</strong> The read-only <code>stats</code> tool and the
 <code>stats://vault</code> resource carry the same <code>remote</code> object, so a monitor or a
@@ -3713,11 +4191,12 @@ That sets three limits:</p>
 <li>What the server observed resets when it restarts, because it is held in
   memory. Changes left unrecorded are checked again at startup. A problem sending
   changes shows again only once a new attempt runs into it, typically the
-  next write or a <code>git_sync</code> call.</li>
+  next write or, where the tool is offered, a <code>sync_now</code> call.</li>
 <li>A failure to receive changes is reported only when the server cannot
-  integrate what the other copy holds (<code>conflict_resolution_failed</code>,
-  <code>non_fast_forward_with_conflicts</code>). A copy that cannot be reached to
-  receive from (<code>fetch_failed</code>) is not reported, so a vault that makes no
+  bring in or integrate what the other copy holds
+  (<code>blocked_by_unrecorded_changes</code>, <code>not_combined</code> or <code>unrelated_history</code>). A
+  copy that cannot be reached to
+  receive from (a pull that ends in <code>remote_unreachable</code>) is not reported, so a vault that makes no
   writes can lose contact with the other copies while <code>stats</code> shows nothing.</li>
 </ul>
 <p><strong>The log records the transition, not the cycle.</strong> Entering that state logs
@@ -3738,23 +4217,21 @@ startup path alike, as does a fetch that could not reach the remote:</p>
 meant a deployment running at <code>INFO</code> saw the transition and nothing else.
 Because every retry was equally silent, it could not tell a clone that was
 still retrying from one that had stopped. The level follows what caused the
-attempt: a push that a write, a <code>git_sync</code> flush, or startup caused warns,
+attempt: a push that a write, a <code>sync_now</code> flush, or startup caused warns,
 so the line repeats once per burst of writes and is the evidence the
 retries are happening. The pull loop's own retry of a still-pending push
 fires on its timer, and that one stays at <code>DEBUG</code> (a warning per tick,
-indefinitely, is the line #1287 removed), as do the per-cycle details of a
-divergence the resolver is working through. A pull that <code>git_sync</code> caused is
-the exception on that side too: when its rebase stops, git's words log at
-<code>WARNING</code>. Whichever entry point ran the pull, those words reach the
-transition line as its <code>cause=</code>, so a rebase that stopped for something
+indefinitely, is the line #1287 removed), as does a pull-loop tick that
+finds a divergence it cannot merge. The retry a webhook delivery makes after
+its pull logs at <code>DEBUG</code> too. A pull that <code>sync_now</code> caused is
+the exception on that side too: when its merge is refused or fails, git's
+words log at <code>WARNING</code>. Whichever entry point ran the pull, those words reach
+the transition line as its <code>cause=</code>, so a pull that stopped for something
 other than a conflict is named once at <code>ERROR</code>. In
 <a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/1362">#1362</a> that
 something was a missing committer identity, and the only trace had been a
-line about a conflict-resolution loop. Two kinds of failure stay loud
-for their own reasons: an unexpected
-exception on the push or resolve path, and a failure that can leave the
-working tree inconsistent (a rebase that would not abort, an upstream file
-that would not restore).</p>
+line about a conflict-resolution loop. An unexpected exception on the push
+path stays loud for its own reason.</p>
 <p>Alert on the transition lines rather than the per-attempt ones: a warning
 every sync cycle is easy to scroll past, which is how the incident behind
 <a href="https://github.com/pvliesdonk/markdown-vault-mcp/issues/1287">#1287</a> ran for
@@ -3793,7 +4270,8 @@ shell, keeps working, with no guarantee:</p>
 <p>These come from sharing one git checkout between processes, not from the
 server. If the server shares a working tree with another process that commits
 changes, choose which one makes commits there. To keep the existing process in
-charge, run the server read-only on that checkout and leave both
+charge, <a href="#turning-version-control-off">turn version control off</a> in the
+server, or run the server read-only on that checkout and leave both
 <code>GIT_REPO_URL</code> and <code>GIT_TOKEN</code> unset. If both need to commit, give the server
 its own managed clone, so that each writer pushes and pulls through the same
 remote.</p>
@@ -3808,6 +4286,31 @@ remote.</p>
 <li>Files are written to disk.</li>
 <li>No staging, commits, pulls, or pushes.</li>
 </ul>
+<p>A folder that is in no git repository is in this mode without any setting.</p>
+<h3 id="turning-version-control-off">Turning version control off<a class="headerlink" href="#turning-version-control-off" title="Permanent link">&para;</a></h3>
+<p>A vault folder inside a git repository gets commit-only mode by default. To
+serve such a folder with writes on while something else makes every commit
+there (a scheduled job, a sync tool, your own shell), set:</p>
+<div class="config highlight" data-expect="version_control='none',read_only=False"><pre><span></span><code><span class="nv">MARKDOWN_VAULT_MCP_SOURCE_DIR</span><span class="o">=</span>/data/vault
+<span class="nv">MARKDOWN_VAULT_MCP_READ_ONLY</span><span class="o">=</span><span class="nb">false</span>
+<span class="nv">MARKDOWN_VAULT_MCP_VERSION_CONTROL</span><span class="o">=</span>none
+</code></pre></div>
+<p>Behavior:</p>
+<ul>
+<li>The server runs no git command: it does not look for a repository, commit,
+  pull or push, and it logs no Git version at startup.</li>
+<li>A write lands on disk as an ordinary uncommitted change for the other
+  process to commit.</li>
+<li><code>get_history</code> and <code>get_diff</code> return nothing, a read at a revision is
+  refused, and a write returns no <code>previous_revision</code>.</li>
+<li><code>sync_now</code> isn't offered, and a webhook delivery pulls nothing.</li>
+<li>A write into a submodule or nested repository is no longer refused: the
+  server records nothing anywhere, so there is no commit for it to miss.</li>
+</ul>
+<p><code>none</code> cannot be combined with <code>GIT_REPO_URL</code>: a repository URL asks the
+server to clone that repository and synchronise with it, so the server refuses
+to start with both set. <code>GIT_TOKEN</code> and the commit identity settings are
+ignored.</p>
 <h2 id="provider-username-reference">Provider Username Reference<a class="headerlink" href="#provider-username-reference" title="Permanent link">&para;</a></h2>
 <p><code>MARKDOWN_VAULT_MCP_GIT_USERNAME</code> controls the HTTPS username prompt:</p>
 <ul>

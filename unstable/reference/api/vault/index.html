@@ -2169,6 +2169,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#a-vault-without-a-store" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A vault without a store
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#migrating-from-4x" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2495,10 +2506,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#markdown_vault_mcp.vault.Vault.git_head" class="md-nav__link">
+  <a href="#markdown_vault_mcp.vault.Vault.current_revision" class="md-nav__link">
     <span class="md-ellipsis">
       
-        git_head
+        current_revision
       
     </span>
   </a>
@@ -2506,10 +2517,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#markdown_vault_mcp.vault.Vault.reconcile_index_with_head" class="md-nav__link">
+  <a href="#markdown_vault_mcp.vault.Vault.reconcile_index_with_revision" class="md-nav__link">
     <span class="md-ellipsis">
       
-        reconcile_index_with_head
+        reconcile_index_with_revision
       
     </span>
   </a>
@@ -2543,6 +2554,17 @@
     <span class="md-ellipsis">
       
         force_pull
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.vault.Vault.retry_pending_push" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        retry_pending_push
       
     </span>
   </a>
@@ -3174,6 +3196,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#a-vault-without-a-store" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        A vault without a store
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#migrating-from-4x" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3500,10 +3533,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#markdown_vault_mcp.vault.Vault.git_head" class="md-nav__link">
+  <a href="#markdown_vault_mcp.vault.Vault.current_revision" class="md-nav__link">
     <span class="md-ellipsis">
       
-        git_head
+        current_revision
       
     </span>
   </a>
@@ -3511,10 +3544,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#markdown_vault_mcp.vault.Vault.reconcile_index_with_head" class="md-nav__link">
+  <a href="#markdown_vault_mcp.vault.Vault.reconcile_index_with_revision" class="md-nav__link">
     <span class="md-ellipsis">
       
-        reconcile_index_with_head
+        reconcile_index_with_revision
       
     </span>
   </a>
@@ -3548,6 +3581,17 @@
     <span class="md-ellipsis">
       
         force_pull
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.vault.Vault.retry_pending_push" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        retry_pending_push
       
     </span>
   </a>
@@ -3650,6 +3694,16 @@
 </code></pre></div>
 <h2 id="ownership">Ownership<a class="headerlink" href="#ownership" title="Permanent link">&para;</a></h2>
 <p><code>close()</code> releases what the vault opened: its index, its writer thread and the write-callback queue. The collaborators you pass in (<code>embedding_provider</code>, <code>summarizer</code>, <code>git_strategy</code>, <code>on_write</code>) stay yours. Close them after the vault, so a git push flush follows the drained commits.</p>
+<h2 id="a-vault-without-a-store">A vault without a store<a class="headerlink" href="#a-vault-without-a-store" title="Permanent link">&para;</a></h2>
+<p>Leave <code>git_strategy</code> out and the vault keeps no history. It builds its own store for that, the one a served vault has with <code>MARKDOWN_VAULT_MCP_VERSION_CONTROL=none</code>, and <code>close()</code> closes it. The store looks for no repository and runs no git command, even when the folder is inside one. Such a vault answers as that served vault does:</p>
+<ul>
+<li><code>reader.get_history()</code> and <code>reader.get_diff()</code> check their arguments, then return nothing. A bad date, a bad revision, a path outside the vault, or both or neither of the diff bases raises <code>InvalidRequestError</code>.</li>
+<li><code>reader.read_revision()</code> checks its arguments, then raises <code>InvalidRequestError</code>, because there is no revision to read.</li>
+<li>A write result carries no <code>previous_revision</code>.</li>
+<li><code>current_revision()</code> returns <code>None</code>, and <code>reconcile_index_with_revision()</code> never reindexes: it returns <code>"current"</code>, or <code>"deferred"</code> while a reindex you handed to <code>adopt_boot_reindex()</code> is still running.</li>
+<li><code>force_pull()</code> returns a <code>PullResult</code> with <code>applied=False</code> and the outcome <code>pull_disabled</code>.</li>
+</ul>
+<p>To record writes, pass a <code>GitWriteStrategy</code> as both <code>git_strategy</code> and <code>on_write</code>.</p>
 <p>Pass <code>vector_store=</code> to use a vector store you opened (the vault never closes or rebuilds it) or <code>vector_backend=</code> to choose the backend the vault opens and closes its store with.</p>
 <h2 id="migrating-from-4x">Migrating from 4.x<a class="headerlink" href="#migrating-from-4x" title="Permanent link">&para;</a></h2>
 <p>The 31 configuration keywords on <code>Vault</code> have been removed. Move each value to the same-named field on <code>VaultSettings</code>. Replace <code>Vault(source_dir=root, read_only=False, index_path=index)</code> with:</p>
@@ -4390,7 +4444,8 @@ for :meth:<code>~markdown_vault_mcp.vault.Vault.okf_capabilities</code>.</p>
 <code>default_mode</code> → <code>default_search_mode</code>) and the weight-map
 tuple → dict conversions (#639).  The git pull interval resolves the
 same way the git-strategy assembly does: <code>config.git.pull_interval_s</code>
-only when a remote is configured (repo URL or token), else <code>0</code>.</p>
+only when the vault synchronises (<code>GitConfig.synchronises</code>), else
+<code>0</code>.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -4409,7 +4464,7 @@ only when a remote is configured (repo URL or token), else <code>0</code>.</p>
                 <code>config</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-internal" title="ProjectConfig(server=ServerConfig(), server_name=_default_server_name(), source_dir=DEFAULT_SOURCE_DIR, read_only=False, write_protect_existing=True, no_access=None, report_unresolved_links=False, disable_apps_ui=False, index_path=None, state_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_mb=1, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, indexed_fields=None, required_fields=None, index_exclude=None, exclude=None, title_field='title', searchable_fields=None, templates_folder='_templates', prompts_folder=None, conventions_file='.conventions.md', okf_mode='auto', okf_write=False, okf_maintain_index=False, okf_maintain_log=False, okf_generated_indexes=None, okf_verify='elicit', service_subjects=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, default_search_mode='auto', chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, max_chunk_words=400, max_chunk_chars=None, chunk_overlap_words=40, folder_weights=None, fts_weights=None, embedding_provider=None, ollama_host='http://localhost:11434', openai_api_key=None, voyage_api_key=None, voyage_model='voyage-4', ollama_model='nomic-embed-text', ollama_cpu_only=False, openai_base_url='https://api.openai.com/v1', openai_embedding_model='text-embedding-3-small', fastembed_model='BAAI/bge-small-en-v1.5', fastembed_cache_dir=None, embed_input=None, embed_context=None, embed_timeout_s=30.0, embedding_batch_size=4, git_repo_url=None, git_token=None, git_username='x-access-token', git_pull_interval_s=600, git_push_delay_s=30.0, git_commit_name='markdown-vault-mcp', git_commit_email='noreply@markdown-vault-mcp', git_commit_name_claim=None, git_commit_email_claim=None, git_lfs=True, file_watcher=True, file_watcher_debounce_s=2.0, file_watcher_root_floor=True, boot_reindex=True, github_webhook_secret=None, gitlab_webhook_signing_token=None, gitlab_webhook_secret_token=None, summarize_provider=None, summarize_openai_api_key=None, summarize_openai_base_url=None, summarize_openai_model='gpt-5-mini', summarize_max_tokens=8192, summarize_max_notes=50, summarize_max_input_chars=200000, summarize_timeout=120.0, transfer=TransferConfig(), jobs=JobsConfig())
+                  <code><a class="autorefs autorefs-internal" title="ProjectConfig(server=ServerConfig(), server_name=_default_server_name(), source_dir=DEFAULT_SOURCE_DIR, read_only=False, write_protect_existing=True, no_access=None, report_unresolved_links=False, disable_apps_ui=False, index_path=None, state_path=None, embeddings_path=None, embedding_store='sqlite', embedding_search='', embedding_search_workspace_mb=1, embedding_postgres_dsn=None, embedding_postgres_schema=None, embedding_postgres_pool_size=4, embedding_postgres_statement_timeout_s=30.0, indexed_fields=None, required_fields=None, index_exclude=None, exclude=None, title_field='title', searchable_fields=None, templates_folder='_templates', prompts_folder=None, conventions_file='.conventions.md', okf_mode='auto', okf_write=False, okf_maintain_index=False, okf_maintain_log=False, okf_generated_indexes=None, okf_verify='elicit', service_subjects=None, attachment_extensions=None, max_attachment_size_mb=1.0, max_note_read_bytes=262144, default_search_mode='auto', chunks_per_file=2, snippet_words=200, length_downweight_alpha=0.25, max_chunk_words=400, max_chunk_chars=None, chunk_overlap_words=40, folder_weights=None, fts_weights=None, embedding_provider=None, ollama_host='http://localhost:11434', openai_api_key=None, voyage_api_key=None, voyage_model='voyage-4', ollama_model='nomic-embed-text', ollama_cpu_only=False, openai_base_url='https://api.openai.com/v1', openai_embedding_model='text-embedding-3-small', fastembed_model='BAAI/bge-small-en-v1.5', fastembed_cache_dir=None, embed_input=None, embed_context=None, embed_timeout_s=30.0, embedding_batch_size=4, version_control='git', git_repo_url=None, git_token=None, git_username='x-access-token', git_pull_interval_s=600, git_push_delay_s=30.0, git_commit_name='markdown-vault-mcp', git_commit_email='noreply@markdown-vault-mcp', git_commit_name_claim=None, git_commit_email_claim=None, git_lfs=True, file_watcher=True, file_watcher_debounce_s=2.0, file_watcher_root_floor=True, boot_reindex=True, github_webhook_secret=None, gitlab_webhook_signing_token=None, gitlab_webhook_secret_token=None, summarize_provider=None, summarize_openai_api_key=None, summarize_openai_base_url=None, summarize_openai_model='gpt-5-mini', summarize_max_tokens=8192, summarize_max_notes=50, summarize_max_input_chars=200000, summarize_timeout=120.0, transfer=TransferConfig(), jobs=JobsConfig())
 
   
       dataclass
@@ -4964,9 +5019,15 @@ any of them.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Optional strategy for background Git tasks, started
-via :meth:<code>start</code> and stopped via :meth:<code>stop</code>. Injected, so
-:meth:<code>close</code> leaves closing it to the caller (#1765).</p>
+                <p>The store that keeps the vault's history, started via
+:meth:<code>start</code> and stopped via :meth:<code>stop</code>. Injected, so
+:meth:<code>close</code> leaves closing it to the caller (#1765). <code>None</code>
+gives the vault a store that keeps no history, the one a served
+vault has with <code>MARKDOWN_VAULT_MCP_VERSION_CONTROL=none</code>
+(#2504): history and diff validate their arguments and answer
+empty, a revision read is refused, :meth:<code>current_revision</code> is <code>None</code>
+and :meth:<code>force_pull</code> reports <code>pull_disabled</code>. The vault
+built that store, so :meth:<code>close</code> closes it.</p>
               </div>
             </td>
             <td>
@@ -5693,7 +5754,7 @@ index at the resulting HEAD and only reindexes once HEAD moves on.</p>
         <p>Start background tasks for this Vault (e.g. git pull loop).</p>
 <p>Call :meth:<code>IndexFacet.build_index</code> (or submit it) <strong>before</strong>
 :meth:<code>start</code>. The git pull loop reconciles the index with HEAD after
-every tick through :meth:<code>reconcile_index_with_head</code> (#1532); a tick
+every tick through :meth:<code>reconcile_index_with_revision</code> (#1532); a tick
 that finds the index still unbuilt defers to the next one.</p>
 
 
@@ -5704,15 +5765,15 @@ that finds the index still unbuilt defers to the next one.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="markdown_vault_mcp.vault.Vault.git_head" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">git_head</span><span class="p">()</span></code>
+<h3 id="markdown_vault_mcp.vault.Vault.current_revision" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">current_revision</span><span class="p">()</span></code>
 
-<a href="#markdown_vault_mcp.vault.Vault.git_head" class="headerlink" title="Permanent link">&para;</a></h3>
+<a href="#markdown_vault_mcp.vault.Vault.current_revision" class="headerlink" title="Permanent link">&para;</a></h3>
 
 
     <div class="doc doc-contents ">
 
-        <p>Return the working tree's current git HEAD.</p>
+        <p>Return the vault's current revision.</p>
 
 
     <p><span class="doc-section-title">Returns:</span></p>
@@ -5730,7 +5791,7 @@ that finds the index still unbuilt defers to the next one.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The HEAD revision, or <code>None</code> without a git strategy or when git</p>
+                <p>The revision, or <code>None</code> for a vault that keeps no</p>
               </div>
             </td>
           </tr>
@@ -5740,7 +5801,7 @@ that finds the index still unbuilt defers to the next one.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>cannot read one.</p>
+                <p>history or holds no revision yet, or when it cannot be read.</p>
               </div>
             </td>
           </tr>
@@ -5755,20 +5816,20 @@ that finds the index still unbuilt defers to the next one.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="markdown_vault_mcp.vault.Vault.reconcile_index_with_head" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">reconcile_index_with_head</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">source</span><span class="p">)</span></code>
+<h3 id="markdown_vault_mcp.vault.Vault.reconcile_index_with_revision" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">reconcile_index_with_revision</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">source</span><span class="p">)</span></code>
 
-<a href="#markdown_vault_mcp.vault.Vault.reconcile_index_with_head" class="headerlink" title="Permanent link">&para;</a></h3>
+<a href="#markdown_vault_mcp.vault.Vault.reconcile_index_with_revision" class="headerlink" title="Permanent link">&para;</a></h3>
 
 
     <div class="doc doc-contents ">
 
-        <p>Reindex when the index does not yet reflect the current git HEAD.</p>
+        <p>Reindex when the index does not yet reflect the current revision.</p>
 <p>Level-triggered (#1532): a reindex lost after a pull (the index still
 building, a writer error, a pull reported as not applied although
 HEAD advanced) is retried by the next call instead of waiting for the
 next pull that moves HEAD.  Called by the pull loop on every tick, by
-webhook deliveries and by the <code>git_sync</code> tool.</p>
+webhook deliveries and by the <code>sync_now</code> tool.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -5817,7 +5878,27 @@ webhook deliveries and by the <code>git_sync</code> tool.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>What happened; <code>"current"</code> without a git strategy.</p>
+                <p>What happened; for a vault that keeps no history,</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="markdown_vault_mcp.indexing.head_reconciler.ReconcileOutcome">ReconcileOutcome</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>"current"</code>, or <code>"deferred"</code> while a reindex handed to</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="markdown_vault_mcp.indexing.head_reconciler.ReconcileOutcome">ReconcileOutcome</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>meth:<code>adopt_boot_reindex</code> is still running.</p>
               </div>
             </td>
           </tr>
@@ -5981,26 +6062,61 @@ longer wraps <code>pause_writes</code> itself.</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="markdown_vault_mcp.git.PullResult">PullResult</span> | None</code>
+                  <code><span title="markdown_vault_mcp.git.PullResult">PullResult</span></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>class:<code>~markdown_vault_mcp.git.PullResult</code> from the strategy, or</p>
+                <p>class:<code>~markdown_vault_mcp.git.PullResult</code> from the strategy. A</p>
               </div>
             </td>
           </tr>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="markdown_vault_mcp.git.PullResult">PullResult</span> | None</code>
+                  <code><span title="markdown_vault_mcp.git.PullResult">PullResult</span></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>None</code> when no git strategy is configured.</p>
+                <p>vault built without a store has no copy to pull from: its result</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="markdown_vault_mcp.git.PullResult">PullResult</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>is not applied and carries the outcome <code>"pull_disabled"</code>.</p>
               </div>
             </td>
           </tr>
       </tbody>
     </table>
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="markdown_vault_mcp.vault.Vault.retry_pending_push" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">retry_pending_push</span><span class="p">()</span></code>
+
+<a href="#markdown_vault_mcp.vault.Vault.retry_pending_push" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Push what a write left pending, after a webhook delivery's pull.</p>
+<p>Thin public facade over
+:meth:<code>~markdown_vault_mcp.git.Syncer.retry_pending_push</code>, called by
+the webhook handler after :meth:<code>force_pull</code> (#2506).  A vault that
+syncs by webhook with the periodic pull off has no other moment at
+which a push the remote rejected as behind is tried again before
+the next write.  It does nothing when no push is pending, when
+pushing is off, or when the vault keeps no history.</p>
 
 
     </div>
@@ -6104,7 +6220,9 @@ logged. A later <code>close()</code> closes them once the job has ended. The
 collaborators passed to the constructor (<code>git_strategy</code>,
 <code>on_write</code>, <code>embedding_provider</code>, <code>summarizer</code>) belong to
 whoever built them and are not closed here (#1765): close them
-after the vault, so a flushed push follows the drained commits.</p>
+after the vault, so a flushed push follows the drained commits. The
+store a vault built for itself, having been given none, is the
+vault's and is closed here (#2504).</p>
 
 
     </div>

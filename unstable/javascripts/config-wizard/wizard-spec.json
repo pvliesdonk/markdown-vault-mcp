@@ -512,7 +512,7 @@
       "label": "Read Only",
       "type": "bool",
       "var": "MARKDOWN_VAULT_MCP_READ_ONLY",
-      "help": "Set to true to hide the write tools (write, edit, append, replace_text, delete, rename, move_folder, fetch, git_sync, the okf_* tools, create_upload_link) and serve a search-only vault."
+      "help": "Set to true to hide the write tools (write, edit, append, replace_text, delete, rename, move_folder, fetch, sync_now, the okf_* tools, create_upload_link) and serve a search-only vault."
     },
     {
       "id": "write_protect_existing",
@@ -926,6 +926,14 @@
       "var": "MARKDOWN_VAULT_MCP_EMBEDDING_BATCH_SIZE",
       "help": "Number of chunks sent per embedding request. Smaller batches shorten each request (useful under a tight timeout on slow models) at the cost of more round-trips.",
       "advancedGroup": "Embeddings"
+    },
+    {
+      "id": "version_control",
+      "label": "Version Control",
+      "type": "text",
+      "var": "MARKDOWN_VAULT_MCP_VERSION_CONTROL",
+      "help": "What keeps the vault's history. git (the default) records each write in the repository the vault folder is in, if it is in one. none keeps no history and runs no git command, even when the folder is inside a repository; it cannot be combined with GIT_REPO_URL.",
+      "advancedGroup": "Git sync"
     },
     {
       "id": "git_token",

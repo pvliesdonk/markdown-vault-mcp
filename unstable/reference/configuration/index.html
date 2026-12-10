@@ -3531,9 +3531,19 @@ not truncate the instructions.</p>
 <p><code>MARKDOWN_VAULT_MCP_TOOLS_ALLOW</code> and <code>MARKDOWN_VAULT_MCP_TOOLS_DENY</code> trim which
 tools an instance exposes. Hidden tools disappear from <code>tools/list</code> and are
 rejected on <code>tools/call</code>; resources and prompts are unaffected. Setting both
-variables, or setting one to a value with no names in it, is a startup error.
-A name matching no registered tool is ignored, but an allowlist that matches
-nothing logs a startup warning, since the instance then exposes zero tools.</p>
+variables, or setting one to a value with no names in it, is a startup error.</p>
+<p>A name that is no tool of this server does not stop startup. A deny-list entry
+like that hides nothing. Each list logs one startup warning with its unmatched
+entries and the new name of any tool a release renamed:</p>
+<div class="highlight"><pre><span></span><code>WARNING markdown_vault_mcp._tool_visibility: tool_denylist_unmatched names=git_sync renamed=git_sync-&gt;sync_now detail=hides_no_tool
+</code></pre></div>
+<p>The allow-list's event is <code>tool_allowlist_unmatched</code>. A name is matched
+against every tool the server registers in any configuration, so naming a
+tool this instance does not offer, such as <code>sync_now</code> on a vault without a
+managed remote, logs nothing. An allow-list that matches nothing logs a second
+warning, since the instance then exposes zero tools. An allow-list only
+narrows: a tool the server hides itself, such as <code>write</code> on a read-only vault,
+stays hidden when the list names it.</p>
 <p><code>MARKDOWN_VAULT_MCP_HEALTH_DETAIL</code> decides how much the unauthenticated <code>/health</code>
 and <code>/health/ready</code> bodies say, since anyone who can reach the port can read
 them: <code>status</code> alone, the default <code>standard</code> with the server name, version and
@@ -3578,12 +3588,12 @@ routes themselves.</p>
 <tr>
 <td><code>MARKDOWN_VAULT_MCP_TOOLS_ALLOW</code></td>
 <td>(none)</td>
-<td>Comma-separated explicit tool names this instance exposes; every other tool is hidden from listings and cannot be invoked. Names matching no registered tool are inert. Mutually exclusive with <code>tools_deny</code>. Takes effect through <code>apply_tool_visibility</code>.</td>
+<td>Comma-separated explicit tool names this instance exposes; every other tool is hidden from listings and cannot be invoked. The list narrows what the instance offers: a tool the server hides itself stays hidden. A name that is no tool of this server is reported in a startup warning, <code>tool_allowlist_unmatched</code>. Mutually exclusive with <code>tools_deny</code>. Takes effect through <code>apply_tool_visibility</code>.</td>
 </tr>
 <tr>
 <td><code>MARKDOWN_VAULT_MCP_TOOLS_DENY</code></td>
 <td>(none)</td>
-<td>Comma-separated explicit tool names hidden from this instance (absent from listings, cannot be invoked). Names matching no registered tool are inert. Mutually exclusive with <code>tools_allow</code>. Takes effect through <code>apply_tool_visibility</code>.</td>
+<td>Comma-separated explicit tool names hidden from this instance (absent from listings, cannot be invoked). A name that is no tool of this server hides nothing and is reported in a startup warning, <code>tool_denylist_unmatched</code>. Mutually exclusive with <code>tools_allow</code>. Takes effect through <code>apply_tool_visibility</code>.</td>
 </tr>
 <tr>
 <td><code>MARKDOWN_VAULT_MCP_SERVER_NAME</code></td>
@@ -4027,7 +4037,9 @@ when the source directory is already a repository, and plain filesystem mode.
 Token-authenticated remotes must use HTTPS.</p>
 <h4 id="change-detection-interactions">Change detection<a class="headerlink" href="#change-detection-interactions" title="Permanent link">&para;</a></h4>
 <p>A GitHub webhook can trigger an immediate pull and reindex in managed mode;
-periodic pull remains a fallback.</p>
+periodic pull remains a fallback. A server that mounts a webhook endpoint
+does not offer the <code>sync_now</code> tool
+(<a href="../../use/git-integration/#when-the-tool-is-offered">when the tool is offered</a>).</p>
 <p>The filesystem watcher is enabled by default when neither periodic git pull nor
 a live webhook owns change detection. Those mechanisms disable the watcher to
 avoid scanning a partially updated checkout. A webhook credential counts only
@@ -4115,7 +4127,7 @@ explains how <code>READ_ONLY</code> and <code>WRITE_PROTECT_EXISTING</code> comb
 <td><code>MARKDOWN_VAULT_MCP_READ_ONLY</code></td>
 <td><code>false</code></td>
 <td>No</td>
-<td>Set to true to hide the write tools (write, edit, append, replace_text, delete, rename, move_folder, fetch, git_sync, the okf_* tools, create_upload_link) and serve a search-only vault.</td>
+<td>Set to true to hide the write tools (write, edit, append, replace_text, delete, rename, move_folder, fetch, sync_now, the okf_* tools, create_upload_link) and serve a search-only vault.</td>
 </tr>
 <tr>
 <td><code>MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING</code></td>
@@ -4605,6 +4617,12 @@ explains how <code>READ_ONLY</code> and <code>WRITE_PROTECT_EXISTING</code> comb
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>MARKDOWN_VAULT_MCP_VERSION_CONTROL</code></td>
+<td><code>git</code></td>
+<td>No</td>
+<td>What keeps the vault's history. git (the default) records each write in the repository the vault folder is in, if it is in one. none keeps no history and runs no git command, even when the folder is inside a repository; it cannot be combined with GIT_REPO_URL.</td>
+</tr>
 <tr>
 <td><code>MARKDOWN_VAULT_MCP_GIT_TOKEN</code></td>
 <td>(none)</td>

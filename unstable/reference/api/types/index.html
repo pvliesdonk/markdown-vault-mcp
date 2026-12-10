@@ -2684,10 +2684,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#markdown_vault_mcp.types.CommitDiff" class="md-nav__link">
+  <a href="#markdown_vault_mcp.types.RevisionDiff" class="md-nav__link">
     <span class="md-ellipsis">
       
-        CommitDiff
+        RevisionDiff
       
     </span>
   </a>
@@ -3603,10 +3603,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#markdown_vault_mcp.types.CommitDiff" class="md-nav__link">
+  <a href="#markdown_vault_mcp.types.RevisionDiff" class="md-nav__link">
     <span class="md-ellipsis">
       
-        CommitDiff
+        RevisionDiff
       
     </span>
   </a>
@@ -6060,13 +6060,13 @@ exactly one section (chunks_per_file=1 by default).</p>
 :meth:<code>~markdown_vault_mcp.facets.writer.WriterFacet.write</code>; every
 other producer of this result — <code>append</code>, <code>write_attachment</code>,
 and direct <code>DocumentManager</code> writes — leaves it <code>None</code>.  On a
-git-backed vault it names the commit holding the content the write
+vault that keeps a history it names the revision holding the content the write
 replaced, the route back to it via
 :meth:<code>~markdown_vault_mcp.facets.reader.ReaderFacet.read_revision</code>.
-<code>None</code> whenever no commit <em>provably</em> holds it: a create, a vault
-without git, a note not committed yet, or a working copy that had
-already moved on from its newest commit. Content that never
-reached a commit is not recoverable from git, and a breadcrumb is
+<code>None</code> whenever no revision <em>provably</em> holds it: a create, a vault
+without history, a note not recorded yet, or a folder that had
+already moved on from its newest revision. Content that never
+reached a revision is not recoverable from history, and a breadcrumb is
 withheld rather than pointing at an older revision that would look
 like the replaced content without being it.</p>
 <p>The probe and the write share the vault's write lock, so no other
@@ -7291,6 +7291,7 @@ notes indexed under it were kept as they were (#1625).</p>
 </div><!-- vale on -->
 
 <h2 id="git-types">Git Types<a class="headerlink" href="#git-types" title="Permanent link">&para;</a></h2>
+<p>Both types name a revision in <code>revision</code>, the value <code>reader.read_revision()</code> and <code>reader.get_diff(since_revision=...)</code> take as given. The 8.x names are listed under <a href="../git/#history-and-comparison-names">Migrating from 8.x</a>.</p>
 <!-- vale off -->
 
 
@@ -7299,7 +7300,7 @@ notes indexed under it were kept as they were (#1625).</p>
 
 
 <h2 id="markdown_vault_mcp.types.HistoryEntry" class="doc doc-heading">
-              <code class="highlight language-python"><span class="n">HistoryEntry</span><span class="p">(</span><span class="n">sha</span><span class="p">,</span> <span class="n">short_sha</span><span class="p">,</span> <span class="n">timestamp</span><span class="p">,</span> <span class="n">author</span><span class="p">,</span> <span class="n">message</span><span class="p">,</span> <span class="n">paths_changed</span><span class="p">)</span></code>
+              <code class="highlight language-python"><span class="n">HistoryEntry</span><span class="p">(</span><span class="n">revision</span><span class="p">,</span> <span class="n">timestamp</span><span class="p">,</span> <span class="n">author</span><span class="p">,</span> <span class="n">message</span><span class="p">,</span> <span class="n">paths_changed</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
@@ -7312,7 +7313,7 @@ notes indexed under it were kept as they were (#1625).</p>
 
 
 
-        <p>A commit that touched a note or the vault, returned by :meth:<code>~markdown_vault_mcp.facets.reader.ReaderFacet.get_history</code>.</p>
+        <p>A revision that changed a note or the vault, returned by :meth:<code>~markdown_vault_mcp.facets.reader.ReaderFacet.get_history</code>.</p>
 
 
 <p><span class="doc-section-title">Attributes:</span></p>
@@ -7326,25 +7327,17 @@ notes indexed under it were kept as they were (#1625).</p>
       </thead>
       <tbody>
           <tr class="doc-section-item">
-            <td><code><span title="markdown_vault_mcp.types.HistoryEntry.sha">sha</span></code></td>
+            <td><code><span title="markdown_vault_mcp.types.HistoryEntry.revision">revision</span></code></td>
             <td>
                   <code><span title="str">str</span></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Full commit SHA, in the repository's hash algorithm (40 hex
-digits under SHA-1, 64 under SHA-256).</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td><code><span title="markdown_vault_mcp.types.HistoryEntry.short_sha">short_sha</span></code></td>
-            <td>
-                  <code><span title="str">str</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Abbreviated 7-character SHA.</p>
+                <p>The revision's identifier, opaque to the caller.  Pass it
+as given to
+:meth:<code>~markdown_vault_mcp.facets.reader.ReaderFacet.read_revision</code>
+or as <code>since_revision</code> to
+:meth:<code>~markdown_vault_mcp.facets.reader.ReaderFacet.get_diff</code>.</p>
               </div>
             </td>
           </tr>
@@ -7355,7 +7348,7 @@ digits under SHA-1, 64 under SHA-256).</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>ISO 8601 commit timestamp.</p>
+                <p>ISO 8601 timestamp of the revision.</p>
               </div>
             </td>
           </tr>
@@ -7366,7 +7359,7 @@ digits under SHA-1, 64 under SHA-256).</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Commit author name and email.</p>
+                <p>Name and email of who recorded the revision.</p>
               </div>
             </td>
           </tr>
@@ -7377,7 +7370,7 @@ digits under SHA-1, 64 under SHA-256).</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>First line of the commit message.</p>
+                <p>First line of the revision's message.</p>
               </div>
             </td>
           </tr>
@@ -7388,10 +7381,10 @@ digits under SHA-1, 64 under SHA-256).</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Files touched by the commit.  Populated for vault-wide
+                <p>Files the revision changed.  Populated for vault-wide
 queries (<code>path=None</code>).  Always empty for single-note queries,
 since the path is already determined by the query arguments —
-callers know which file the commit touched without needing it
+callers know which file the revision changed without needing it
 echoed back.</p>
               </div>
             </td>
@@ -7432,21 +7425,21 @@ echoed back.</p>
 
 
 
-<h2 id="markdown_vault_mcp.types.CommitDiff" class="doc doc-heading">
-              <code class="highlight language-python"><span class="n">CommitDiff</span><span class="p">(</span><span class="n">sha</span><span class="p">,</span> <span class="n">short_sha</span><span class="p">,</span> <span class="n">timestamp</span><span class="p">,</span> <span class="n">message</span><span class="p">,</span> <span class="n">diff</span><span class="p">)</span></code>
+<h2 id="markdown_vault_mcp.types.RevisionDiff" class="doc doc-heading">
+              <code class="highlight language-python"><span class="n">RevisionDiff</span><span class="p">(</span><span class="n">revision</span><span class="p">,</span> <span class="n">timestamp</span><span class="p">,</span> <span class="n">message</span><span class="p">,</span> <span class="n">diff</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
   </span>
 
-<a href="#markdown_vault_mcp.types.CommitDiff" class="headerlink" title="Permanent link">&para;</a></h2>
+<a href="#markdown_vault_mcp.types.RevisionDiff" class="headerlink" title="Permanent link">&para;</a></h2>
 
 
     <div class="doc doc-contents first">
 
 
 
-        <p>A per-commit diff entry, returned by :meth:<code>~markdown_vault_mcp.facets.reader.ReaderFacet.get_diff</code> when <code>per_commit=True</code>.</p>
+        <p>One revision's diff, returned by :meth:<code>~markdown_vault_mcp.facets.reader.ReaderFacet.get_diff</code> when <code>per_revision=True</code>.</p>
 
 
 <p><span class="doc-section-title">Attributes:</span></p>
@@ -7460,58 +7453,46 @@ echoed back.</p>
       </thead>
       <tbody>
           <tr class="doc-section-item">
-            <td><code><span title="markdown_vault_mcp.types.CommitDiff.sha">sha</span></code></td>
+            <td><code><span title="markdown_vault_mcp.types.RevisionDiff.revision">revision</span></code></td>
             <td>
                   <code><span title="str">str</span></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Full commit SHA, in the repository's hash algorithm (40 hex
-digits under SHA-1, 64 under SHA-256).</p>
+                <p>The revision's identifier, opaque to the caller.</p>
               </div>
             </td>
           </tr>
           <tr class="doc-section-item">
-            <td><code><span title="markdown_vault_mcp.types.CommitDiff.short_sha">short_sha</span></code></td>
+            <td><code><span title="markdown_vault_mcp.types.RevisionDiff.timestamp">timestamp</span></code></td>
             <td>
                   <code><span title="str">str</span></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Abbreviated 7-character SHA.</p>
+                <p>ISO 8601 timestamp of the revision.</p>
               </div>
             </td>
           </tr>
           <tr class="doc-section-item">
-            <td><code><span title="markdown_vault_mcp.types.CommitDiff.timestamp">timestamp</span></code></td>
+            <td><code><span title="markdown_vault_mcp.types.RevisionDiff.message">message</span></code></td>
             <td>
                   <code><span title="str">str</span></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>ISO 8601 commit timestamp.</p>
+                <p>First line of the revision's message.</p>
               </div>
             </td>
           </tr>
           <tr class="doc-section-item">
-            <td><code><span title="markdown_vault_mcp.types.CommitDiff.message">message</span></code></td>
+            <td><code><span title="markdown_vault_mcp.types.RevisionDiff.diff">diff</span></code></td>
             <td>
                   <code><span title="str">str</span></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>First line of the commit message.</p>
-              </div>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td><code><span title="markdown_vault_mcp.types.CommitDiff.diff">diff</span></code></td>
-            <td>
-                  <code><span title="str">str</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Unified diff text for the commit.</p>
+                <p>Unified diff text for the revision.</p>
               </div>
             </td>
           </tr>
@@ -7583,6 +7564,39 @@ digits under SHA-1, 64 under SHA-256).</p>
 </tr>
 </tbody>
 </table>
+<p>A callback is any callable with those three parameters, and it opts into more by setting attributes on itself. Each attribute is optional, and a callback that sets none is called as the table shows, once per write.</p>
+<table>
+<thead>
+<tr>
+<th>Attribute set to <code>True</code></th>
+<th>What the callback then receives</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>accepts_old_path</code></td>
+<td>An <code>old_path</code> keyword on a rename: the path the file moved from</td>
+</tr>
+<tr>
+<td><code>accepts_principal</code></td>
+<td>A <code>principal</code> keyword: the identity that made the write</td>
+</tr>
+<tr>
+<td><code>accepts_batch</code></td>
+<td>One <code>on_write_batch(items, tool_name)</code> call for the writes of one tool call. The callback has to define that method</td>
+</tr>
+<tr>
+<td><code>accepts_primary_paths</code></td>
+<td>A <code>primary_paths</code> keyword on <code>on_write_batch</code></td>
+</tr>
+<tr>
+<td><code>accepts_written_bytes</code></td>
+<td>A <code>written_bytes</code> keyword on both calls, described below</td>
+</tr>
+</tbody>
+</table>
+<p>A store is different. A <code>VersionedStore</code> object declares all five names and <code>on_write_batch</code>, because the protocol requires them. See <a href="../git/#implementing-a-store">Implementing a store</a>.</p>
+<p><code>content</code> is text, not the stored file: it is empty for an attachment, and a moved note's text is read back without its byte-order mark and carriage returns. A callback that needs the stored bytes sets <code>accepts_written_bytes = True</code> on itself. It then receives a <code>written_bytes</code> keyword on each call, and on <code>on_write_batch</code> a sequence with one entry per item. <code>None</code> means the write carries no bytes, so read the file if you need them. A delete and a move that did not change the file carry none. Neither does any write made while 64 MiB of bytes are already waiting for their callback. The <code>WrittenBytesAwareWriteCallback</code> and <code>WrittenBytesAwareBatchWriteCallback</code> protocols describe the two forms.</p>
 <h2 id="exact-query-types">Exact query types<a class="headerlink" href="#exact-query-types" title="Permanent link">&para;</a></h2>
 <!-- vale off -->
 

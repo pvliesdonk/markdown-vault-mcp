@@ -2761,7 +2761,7 @@
 
 <h2 id="get_job_result"><code>get_job_result</code><a class="headerlink" href="#get_job_result" title="Permanent link">&para;</a></h2>
 <p><strong>Get Job Result.</strong> Read-only. Tags: <code>jobs</code>.</p>
-<p>Get the status of a background job started by a long-running tool on this server; returns status (working, completed or failed) with the result or error once it finishes. Job records expire, so fetch a finished job's result promptly. On this server, background jobs come from slow summarize, reindex, and <code>build_embeddings</code> calls.</p>
+<p>Get the status of a background job started by a long-running tool on this server; returns status (working, completed or failed) with the result or error once it finishes. Job records expire, so read a finished job's result promptly. On this server, background jobs come from slow summarize, reindex, and <code>build_embeddings</code> calls.</p>
 <p><strong>Parameters</strong></p>
 <table>
 <thead>

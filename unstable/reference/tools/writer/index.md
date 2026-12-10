@@ -26,11 +26,11 @@ Use edit for targeted changes and append to add to the end. Parent folders are c
 
 **Returns**
 
-Dict with path (str) and created (bool: true if new file, false if overwrite). On a git-backed vault, an overwrite also carries '`previous_revision`': the commit holding the content this write just replaced. Read it back with read(path, revision=), then write it again with `if_match` set to the etag from a plain read(path). The key is absent when no commit provably holds the replaced content: a create, no git, or content that was never committed (which git cannot recover at all). For .md files, may include 'conventions': the user's authoring conventions for the target folder (root-first list of {folder, path, content}). When present, verify the note you just wrote complies, such as with self-containment or linking-direction rules, and issue a follow-up 'edit' if it does not. To check conventions *before* writing, call '`get_conventions`(path)'.
+Dict with path (str) and created (bool: true if new file, false if overwrite). On a vault that keeps a history, an overwrite also carries '`previous_revision`': the revision holding the content this write just replaced. Read it back with read(path, revision=), then write it again with `if_match` set to the etag from a plain read(path). The key is absent when no revision provably holds the replaced content: a create, no history, or content that was never recorded (which no history can recover). For .md files, may include 'conventions': the user's authoring conventions for the target folder (root-first list of {folder, path, content}). When present, verify the note you just wrote complies, such as with self-containment or linking-direction rules, and issue a follow-up 'edit' if it does not. To check conventions *before* writing, call '`get_conventions`(path)'.
 
 - `unresolved_links` (list[str] or null, optional): present only for a .md path, when the server runs with `MARKDOWN_VAULT_MCP_REPORT_UNRESOLVED_LINKS=true`. The target, as written, of each link this write added that `get_broken_links` reports; links the note already held are left out. An empty list means every new link resolves; null means the index could not be checked this time.
 - `missing_required_fields` (list[str], optional): present only for a .md path when the server runs with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS`, and this write created the note without some of those frontmatter fields or removed some it had. The write landed; the index leaves the note out until the fields are added, so add them with a follow-up 'edit' or 'write'.
-- remote (dict, optional): present only while the vault's git clone cannot reach its remote, with state, reason, since and detail; the change is committed locally only.
+- remote (dict, optional): present only while the vault cannot reach its remote, with state, reason, since and detail; the change is recorded in this copy only.
 
 **Outcomes and errors**
 
@@ -64,7 +64,7 @@ Read the note first for its current text. When `old_text` has no exact match, a 
 - **conventions** (list, optional): the user's authoring conventions for the note's folder (root-first list of {folder, path, content}). When present, verify the edited note complies and issue a follow-up 'edit' if it does not.
 - **`unresolved_links`** (list[str] or null, optional): present only when the server runs with `MARKDOWN_VAULT_MCP_REPORT_UNRESOLVED_LINKS=true`. The target, as written, of each link this edit added that `get_broken_links` reports; links the note already held are left out. An empty list means every new link resolves; null means the index could not be checked this time.
 - **`missing_required_fields`** (list[str], optional): present only when the server runs with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` and this edit removed some of those frontmatter fields from the note. The edit landed; the index leaves the note out until the fields are added, so add them with a follow-up 'edit'.
-- **remote** (dict, optional): present only while the vault's git clone cannot reach its remote, with state, reason, since and detail; the change is committed locally only.
+- **remote** (dict, optional): present only while the vault cannot reach its remote, with state, reason, since and detail; the change is recorded in this copy only.
 
 **Outcomes and errors**
 
@@ -97,7 +97,7 @@ Prefer it over edit when the change only adds at the end, such as a log entry. T
 - **conventions** (list, optional): the user's authoring conventions for the note's folder (root-first list of {folder, path, content}). When present, verify the appended content complies and issue a follow-up 'edit' if it does not.
 - **`unresolved_links`** (list[str] or null, optional): present only when the server runs with `MARKDOWN_VAULT_MCP_REPORT_UNRESOLVED_LINKS=true`. The target, as written, of each link this append added that `get_broken_links` reports; links the note already held are left out. An empty list means every new link resolves; null means the index could not be checked this time.
 - **`missing_required_fields`** (list[str], optional): present only when the server runs with `MARKDOWN_VAULT_MCP_REQUIRED_FIELDS` and this append created the note without some of those frontmatter fields. The append landed; the index leaves the note out until the fields are added, so add them with a follow-up 'edit'.
-- **remote** (dict, optional): present only while the vault's git clone cannot reach its remote, with state, reason, since and detail; the change is committed locally only.
+- **remote** (dict, optional): present only while the vault cannot reach its remote, with state, reason, since and detail; the change is recorded in this copy only.
 
 **Outcomes and errors**
 
@@ -109,7 +109,7 @@ Prefer it over edit when the change only adds at the end, such as a log entry. T
 
 **Delete Note.** Destructive. Idempotent. Tags: `write`.
 
-Permanently delete a note or attachment; only git history can bring it back.
+Permanently delete a note or attachment; only the vault's history can bring it back.
 
 **Parameters**
 
@@ -122,7 +122,7 @@ Permanently delete a note or attachment; only git history can bring it back.
 
 Dict with path (str) of the deleted file.
 
-- remote (dict, optional): present only while the vault's git clone cannot reach its remote, with state, reason, since and detail; the change is committed locally only.
+- remote (dict, optional): present only while the vault cannot reach its remote, with state, reason, since and detail; the change is recorded in this copy only.
 
 **Outcomes and errors**
 
@@ -151,7 +151,7 @@ For a note, always pass `update_links`=True. Parent folders are created as neede
 Dict with `old_path` (str), `new_path` (str), and `updated_links` (int) counting the number of source documents whose links were updated. Carries hint (str) when `update_links` was requested for an attachment or when the moved note's links could not be rewritten.
 
 - `link_rewrites_since_etag` (int, optional): present only when `if_match` was accepted although the server had since rewritten links in the note; counts those rewrites, which the rename kept.
-- remote (dict, optional): present only while the vault's git clone cannot reach its remote, with state, reason, since and detail; the change is committed locally only.
+- remote (dict, optional): present only while the vault cannot reach its remote, with state, reason, since and detail; the change is recorded in this copy only.
 
 **Outcomes and errors**
 
@@ -193,7 +193,7 @@ Notes whose links could not be rewritten are listed in `failed_links`.
 Dict with `old_dir` (str), `new_dir` (str), `files_moved` (int) and `updated_links` (int), plus:
 
 - `failed_links` (list[str]): paths of notes whose links could not be rewritten; the move itself stands.
-- remote (dict, optional): present only while the vault's git clone cannot reach its remote, with state, reason, since and detail; the change is committed locally only.
+- remote (dict, optional): present only while the vault cannot reach its remote, with state, reason, since and detail; the change is recorded in this copy only.
 
 **Outcomes and errors**
 
@@ -228,7 +228,7 @@ Use edit for one change in one note. Frontmatter is never matched. A call with `
 
 A dry run returns `dry_run` (true), plan (str), replacements (int), scanned (int), notes (list of {path, replacements, diff, `diff_truncated`}; diff is null after the first 10 notes) and refused (list of {path, reason}: notes it will not write).
 
-A write returns `dry_run` (false), the applied, skipped, refused and missing counts (int), and notes (list of {path, status, reason}). Status is `applied`; `skipped`, for a note that changed since the dry run or that the dry run did not list, which is left as it is while the others are written; or `refused`. `missing` counts the dry run's notes no longer covered, such as deleted ones. While the vault's git clone cannot reach its remote, `remote` (dict) is present too, and the change is committed locally only.
+A write returns `dry_run` (false), the applied, skipped, refused and missing counts (int), and notes (list of {path, status, reason}). Status is `applied`; `skipped`, for a note that changed since the dry run or that the dry run did not list, which is left as it is while the others are written; or `refused`. `missing` counts the dry run's notes no longer covered, such as deleted ones. While the vault cannot reach its remote, `remote` (dict) is present too, and the change is recorded in this copy only.
 
 **Outcomes and errors**
 
@@ -242,7 +242,7 @@ Change every `DD/MM/YYYY` date under `Journal/` to `YYYY-MM-DD`. First the dry r
 {"pattern": "(\\d{2})/(\\d{2})/(\\d{4})", "replacement": "\\3-\\2-\\1", "regex": true, "folders": ["Journal"]}
 ```
 
-It returns the plan, each note it would change with its count and diff, and the notes it would leave alone. Nothing is written. After reviewing the diffs, send the same arguments with `"dry_run": false` and the returned `"plan"`. Each note still as the dry run showed it is written as `edit` writes it. A note that changed in between, or that the dry run did not list, is reported `skipped` and left alone; a new dry run covers it. Changed arguments write nothing and ask for a new dry run. The call makes one commit on a git-backed vault.
+It returns the plan, each note it would change with its count and diff, and the notes it would leave alone. Nothing is written. After reviewing the diffs, send the same arguments with `"dry_run": false` and the returned `"plan"`. Each note still as the dry run showed it is written as `edit` writes it. A note that changed in between, or that the dry run did not list, is reported `skipped` and left alone; a new dry run covers it. Changed arguments write nothing and ask for a new dry run. On a vault that keeps a history, the call records one revision.
 
 ## `fetch`
 
@@ -273,7 +273,7 @@ Dict with:
 - `final_url` (str): the URL the bytes actually came from: equal to `url` when nothing redirected, otherwise the last hop. A user name or password in the URL is stripped; the query string is not, so do not log it verbatim
 - conventions (list, optional; .md only): the user's authoring conventions for the target folder (root-first list of {folder, path, content}). When present, verify the saved note complies and issue a follow-up 'edit' if it does not.
 - `missing_required_fields` (list[str], optional; .md only): as on 'write'.
-- remote (dict, optional): present only while the vault's git clone cannot reach its remote, with state, reason, since and detail; the change is committed locally only.
+- remote (dict, optional): present only while the vault cannot reach its remote, with state, reason, since and detail; the change is recorded in this copy only.
 
 **Outcomes and errors**
 
@@ -313,7 +313,7 @@ Dict with:
 - `links_converted` (int): wikilinks turned into Markdown links.
 - `links_skipped` (int): wikilinks left as they are because the target is not in the vault.
 - `notes_scanned` (int): notes examined.
-- remote (dict, optional): present only while the vault's git clone cannot reach its remote, with state, reason, since and detail; the change is committed locally only.
+- remote (dict, optional): present only while the vault cannot reach its remote, with state, reason, since and detail; the change is recorded in this copy only.
 
 An attachment embed such as `![[pic.png]]` is not a link, so it is left as it is and not counted.
 
@@ -359,7 +359,7 @@ Dict with:
 - entries (int): notes and subfolder links listed.
 - `frontmatter_preserved` (bool): true when the file already had frontmatter, which is kept; false when it had none, though the fields the vault requires are still added.
 - created (list[str]): index.md files written for subfolders that had none, outermost first.
-- remote (dict, optional): present only while the vault's git clone cannot reach its remote, with state, reason, since and detail; the change is committed locally only.
+- remote (dict, optional): present only while the vault cannot reach its remote, with state, reason, since and detail; the change is recorded in this copy only.
 
 **Outcomes and errors**
 
@@ -381,9 +381,9 @@ Dict with:
 
 **OKF: Seed log.md.** Changes state, not destructive. Tags: `okf`, `write`.
 
-Create a folder's Open Knowledge Format log.md from the git history of the notes under it, one dated section per day, newest first.
+Create a folder's Open Knowledge Format log.md from the history of the notes under it, one dated section per day, newest first.
 
-It never replaces an existing log.md. It covers the 100 most recent commits. A vault without git history gets an empty log.
+It never replaces an existing log.md. It covers the 100 most recent revisions. A vault that keeps no history gets an empty log.
 
 **Parameters**
 
@@ -393,16 +393,16 @@ It never replaces an existing log.md. It covers the 100 most recent commits. A v
 
 **Returns**
 
-Dict with path (str), commits (int) and dates (int, the number of distinct days), plus:
+Dict with path (str), revisions (int) and dates (int, the number of distinct days), plus:
 
-- remote (dict, optional): present only while the vault's git clone cannot reach its remote, with state, reason, since and detail; the change is committed locally only.
+- remote (dict, optional): present only while the vault cannot reach its remote, with state, reason, since and detail; the change is recorded in this copy only.
 
 **Outcomes and errors**
 
 - ToolError: If log.md already exists in the folder; nothing is written.
 - DocumentUnreadableError: If log.md exists but cannot be read; it is left untouched.
 
-`okf_seed_log(folder="guides")` writes `guides/log.md` and returns `{"path": "guides/log.md", "commits": 3, "dates": 2}`:
+`okf_seed_log(folder="guides")` writes `guides/log.md` and returns `{"path": "guides/log.md", "revisions": 3, "dates": 2}`:
 
 ```
 # Log
@@ -438,7 +438,7 @@ On the modern protocol's first round, an input request asking the client for hum
 - `path`: the verified note.
 - `verifier`: the `human:<subject>` actor recorded.
 - `verified_count`: the number of verification entries after the append.
-- remote (dict, optional): present only while the vault's git clone cannot reach its remote, with state, reason, since and detail; the change is committed locally only.
+- remote (dict, optional): present only while the vault cannot reach its remote, with state, reason, since and detail; the change is recorded in this copy only.
 
 **Outcomes and errors**
 

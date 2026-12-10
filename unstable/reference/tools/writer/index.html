@@ -3055,13 +3055,13 @@ created as needed.</p>
 </table>
 <p><strong>Returns</strong></p>
 <p>Dict with path (str) and created (bool: true if new file,
-false if overwrite). On a git-backed vault, an overwrite also
-carries '<code>previous_revision</code>': the commit holding the content this
+false if overwrite). On a vault that keeps a history, an overwrite also
+carries '<code>previous_revision</code>': the revision holding the content this
 write just replaced. Read it back with
-read(path, revision=<that sha>), then write it again with <code>if_match</code>
+read(path, revision=<that value>), then write it again with <code>if_match</code>
 set to the etag from a plain read(path). The key is absent when no
-commit provably holds the replaced content: a create, no git, or
-content that was never committed (which git cannot recover at all).
+revision provably holds the replaced content: a create, no history, or
+content that was never recorded (which no history can recover).
 For .md files, may include 'conventions':
 the user's authoring conventions for the target folder
 (root-first list of {folder, path, content}). When present,
@@ -3083,9 +3083,9 @@ does not. To check conventions <em>before</em> writing, call
   note without some of those frontmatter fields or removed some it
   had. The write landed; the index leaves the note out until the
   fields are added, so add them with a follow-up 'edit' or 'write'.</li>
-<li>remote (dict, optional): present only while the vault's git clone
+<li>remote (dict, optional): present only while the vault
   cannot reach its remote, with state, reason, since and detail; the
-  change is committed locally only.</li>
+  change is recorded in this copy only.</li>
 </ul>
 <p><strong>Outcomes and errors</strong></p>
 <ul>
@@ -3173,9 +3173,9 @@ whitespace is used and reported as <code>match_type</code> <code>"normalized"</c
   edit removed some of those frontmatter fields from the note. The edit
   landed; the index leaves the note out until the fields are added, so
   add them with a follow-up 'edit'.</li>
-<li><strong>remote</strong> (dict, optional): present only while the vault's git clone
+<li><strong>remote</strong> (dict, optional): present only while the vault
   cannot reach its remote, with state, reason, since and detail; the
-  change is committed locally only.</li>
+  change is recorded in this copy only.</li>
 </ul>
 <p><strong>Outcomes and errors</strong></p>
 <ul>
@@ -3252,9 +3252,9 @@ a paragraph or section.</p>
   append created the note without some of those frontmatter fields. The
   append landed; the index leaves the note out until the fields are
   added, so add them with a follow-up 'edit'.</li>
-<li><strong>remote</strong> (dict, optional): present only while the vault's git clone
+<li><strong>remote</strong> (dict, optional): present only while the vault
   cannot reach its remote, with state, reason, since and detail; the
-  change is committed locally only.</li>
+  change is recorded in this copy only.</li>
 </ul>
 <p><strong>Outcomes and errors</strong></p>
 <ul>
@@ -3268,7 +3268,7 @@ a paragraph or section.</p>
 
 <h2 id="delete"><code>delete</code><a class="headerlink" href="#delete" title="Permanent link">&para;</a></h2>
 <p><strong>Delete Note.</strong> Destructive. Idempotent. Tags: <code>write</code>.</p>
-<p>Permanently delete a note or attachment; only git history can bring it back.</p>
+<p>Permanently delete a note or attachment; only the vault's history can bring it back.</p>
 <p><strong>Parameters</strong></p>
 <table>
 <thead>
@@ -3297,9 +3297,9 @@ a paragraph or section.</p>
 <p><strong>Returns</strong></p>
 <p>Dict with path (str) of the deleted file.</p>
 <ul>
-<li>remote (dict, optional): present only while the vault's git clone
+<li>remote (dict, optional): present only while the vault
   cannot reach its remote, with state, reason, since and detail; the
-  change is committed locally only.</li>
+  change is recorded in this copy only.</li>
 </ul>
 <p><strong>Outcomes and errors</strong></p>
 <ul>
@@ -3364,9 +3364,9 @@ or when the moved note's links could not be rewritten.</p>
   in the note; counts those rewrites, which the rename kept.</p>
 </li>
 <li>
-<p>remote (dict, optional): present only while the vault's git clone
+<p>remote (dict, optional): present only while the vault
   cannot reach its remote, with state, reason, since and detail; the
-  change is committed locally only.</p>
+  change is recorded in this copy only.</p>
 </li>
 </ul>
 <p><strong>Outcomes and errors</strong></p>
@@ -3424,9 +3424,9 @@ into it across the vault: rename for a whole folder.</p>
 <ul>
 <li><code>failed_links</code> (list[str]): paths of notes whose links could not be
   rewritten; the move itself stands.</li>
-<li>remote (dict, optional): present only while the vault's git clone
+<li>remote (dict, optional): present only while the vault
   cannot reach its remote, with state, reason, since and detail; the
-  change is committed locally only.</li>
+  change is recorded in this copy only.</li>
 </ul>
 <p><strong>Outcomes and errors</strong></p>
 <ul>
@@ -3514,9 +3514,9 @@ reason}). Status is <code>applied</code>; <code>skipped</code>, for a note that 
 since the dry run or that the dry run did not list, which is left
 as it is while the others are written; or <code>refused</code>. <code>missing</code>
 counts the dry run's notes no longer covered, such as deleted
-ones. While the vault's git clone cannot reach its remote,
-<code>remote</code> (dict) is present too, and the change is committed
-locally only.</p>
+ones. While the vault cannot reach its remote,
+<code>remote</code> (dict) is present too, and the change is recorded
+in this copy only.</p>
 <p><strong>Outcomes and errors</strong></p>
 <ul>
 <li>ValueError: If the request is malformed or past a fixed bound, or a path is not a note inside the vault.</li>
@@ -3527,7 +3527,7 @@ locally only.</p>
 <p>Change every <code>DD/MM/YYYY</code> date under <code>Journal/</code> to <code>YYYY-MM-DD</code>. First the dry run:</p>
 <div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"pattern"</span><span class="p">:</span><span class="w"> </span><span class="s2">"(\\d{2})/(\\d{2})/(\\d{4})"</span><span class="p">,</span><span class="w"> </span><span class="nt">"replacement"</span><span class="p">:</span><span class="w"> </span><span class="s2">"\\3-\\2-\\1"</span><span class="p">,</span><span class="w"> </span><span class="nt">"regex"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">"folders"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"Journal"</span><span class="p">]}</span>
 </code></pre></div>
-<p>It returns the plan, each note it would change with its count and diff, and the notes it would leave alone. Nothing is written. After reviewing the diffs, send the same arguments with <code>"dry_run": false</code> and the returned <code>"plan"</code>. Each note still as the dry run showed it is written as <code>edit</code> writes it. A note that changed in between, or that the dry run did not list, is reported <code>skipped</code> and left alone; a new dry run covers it. Changed arguments write nothing and ask for a new dry run. The call makes one commit on a git-backed vault.</p>
+<p>It returns the plan, each note it would change with its count and diff, and the notes it would leave alone. Nothing is written. After reviewing the diffs, send the same arguments with <code>"dry_run": false</code> and the returned <code>"plan"</code>. Each note still as the dry run showed it is written as <code>edit</code> writes it. A note that changed in between, or that the dry run did not list, is reported <code>skipped</code> and left alone; a new dry run covers it. Changed arguments write nothing and ask for a new dry run. On a vault that keeps a history, the call records one revision.</p>
 <!-- DOMAIN-EXAMPLE-replace_text-END -->
 
 <h2 id="fetch"><code>fetch</code><a class="headerlink" href="#fetch" title="Permanent link">&para;</a></h2>
@@ -3596,9 +3596,9 @@ then pass the path to other tools.</p>
   complies and issue a follow-up 'edit' if it does not.</li>
 <li><code>missing_required_fields</code> (list[str], optional; .md only): as on
   'write'.</li>
-<li>remote (dict, optional): present only while the vault's git clone
+<li>remote (dict, optional): present only while the vault
   cannot reach its remote, with state, reason, since and detail; the
-  change is committed locally only.</li>
+  change is recorded in this copy only.</li>
 </ul>
 <p><strong>Outcomes and errors</strong></p>
 <ul>
@@ -3648,9 +3648,9 @@ changes nothing already converted.</p>
 <li><code>links_skipped</code> (int): wikilinks left as they are because the target
   is not in the vault.</li>
 <li><code>notes_scanned</code> (int): notes examined.</li>
-<li>remote (dict, optional): present only while the vault's git clone
+<li>remote (dict, optional): present only while the vault
   cannot reach its remote, with state, reason, since and detail; the
-  change is committed locally only.</li>
+  change is recorded in this copy only.</li>
 </ul>
 <p>An attachment embed such as <code>![[pic.png]]</code> is not a link, so it is
 left as it is and not counted.</p>
@@ -3705,9 +3705,9 @@ the old listing and keeping its frontmatter.</p>
   fields the vault requires are still added.</li>
 <li>created (list[str]): index.md files written for subfolders that
   had none, outermost first.</li>
-<li>remote (dict, optional): present only while the vault's git clone
+<li>remote (dict, optional): present only while the vault
   cannot reach its remote, with state, reason, since and detail; the
-  change is committed locally only.</li>
+  change is recorded in this copy only.</li>
 </ul>
 <p><strong>Outcomes and errors</strong></p>
 <ul>
@@ -3727,10 +3727,10 @@ the old listing and keeping its frontmatter.</p>
 
 <h2 id="okf_seed_log"><code>okf_seed_log</code><a class="headerlink" href="#okf_seed_log" title="Permanent link">&para;</a></h2>
 <p><strong>OKF: Seed log.md.</strong> Changes state, not destructive. Tags: <code>okf</code>, <code>write</code>.</p>
-<p>Create a folder's Open Knowledge Format log.md from the git history of the
+<p>Create a folder's Open Knowledge Format log.md from the history of the
 notes under it, one dated section per day, newest first.</p>
-<p>It never replaces an existing log.md. It covers the 100 most recent commits. A
-vault without git history gets an empty log.</p>
+<p>It never replaces an existing log.md. It covers the 100 most recent revisions. A
+vault that keeps no history gets an empty log.</p>
 <p><strong>Parameters</strong></p>
 <table>
 <thead>
@@ -3751,12 +3751,12 @@ vault without git history gets an empty log.</p>
 </tbody>
 </table>
 <p><strong>Returns</strong></p>
-<p>Dict with path (str), commits (int) and dates (int, the number of
+<p>Dict with path (str), revisions (int) and dates (int, the number of
 distinct days), plus:</p>
 <ul>
-<li>remote (dict, optional): present only while the vault's git clone
+<li>remote (dict, optional): present only while the vault
   cannot reach its remote, with state, reason, since and detail; the
-  change is committed locally only.</li>
+  change is recorded in this copy only.</li>
 </ul>
 <p><strong>Outcomes and errors</strong></p>
 <ul>
@@ -3764,7 +3764,7 @@ distinct days), plus:</p>
 <li>DocumentUnreadableError: If log.md exists but cannot be read; it is left untouched.</li>
 </ul>
 <!-- DOMAIN-EXAMPLE-okf_seed_log-START -->
-<p><code>okf_seed_log(folder="guides")</code> writes <code>guides/log.md</code> and returns <code>{"path": "guides/log.md", "commits": 3, "dates": 2}</code>:</p>
+<p><code>okf_seed_log(folder="guides")</code> writes <code>guides/log.md</code> and returns <code>{"path": "guides/log.md", "revisions": 3, "dates": 2}</code>:</p>
 <div class="highlight"><pre><span></span><code><span class="gh"># Log</span>
 
 <span class="gu">## 2026-09-30</span>
@@ -3811,9 +3811,9 @@ client for human confirmation. After confirmation, a dict with:</p>
 <li><code>verifier</code>: the <code>human:&lt;subject&gt;</code> actor recorded.</li>
 <li><code>verified_count</code>: the number of verification entries after the
   append.</li>
-<li>remote (dict, optional): present only while the vault's git clone
+<li>remote (dict, optional): present only while the vault
   cannot reach its remote, with state, reason, since and detail; the
-  change is committed locally only.</li>
+  change is recorded in this copy only.</li>
 </ul>
 <p><strong>Outcomes and errors</strong></p>
 <ul>

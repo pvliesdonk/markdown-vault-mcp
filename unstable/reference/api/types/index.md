@@ -412,34 +412,34 @@ Attributes:
 
 ## Git Types
 
-## `HistoryEntry(sha, short_sha, timestamp, author, message, paths_changed)`
+Both types name a revision in `revision`, the value `reader.read_revision()` and `reader.get_diff(since_revision=...)` take as given. The 8.x names are listed under [Migrating from 8.x](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/api/git/#history-and-comparison-names).
 
-A commit that touched a note or the vault, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.get_history`.
+## `HistoryEntry(revision, timestamp, author, message, paths_changed)`
 
-Attributes:
-
-| Name            | Type        | Description                                                                                                                                                                                                                                               |
-| --------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sha`           | `str`       | Full commit SHA, in the repository's hash algorithm (40 hex digits under SHA-1, 64 under SHA-256).                                                                                                                                                        |
-| `short_sha`     | `str`       | Abbreviated 7-character SHA.                                                                                                                                                                                                                              |
-| `timestamp`     | `str`       | ISO 8601 commit timestamp.                                                                                                                                                                                                                                |
-| `author`        | `str`       | Commit author name and email.                                                                                                                                                                                                                             |
-| `message`       | `str`       | First line of the commit message.                                                                                                                                                                                                                         |
-| `paths_changed` | `list[str]` | Files touched by the commit. Populated for vault-wide queries (path=None). Always empty for single-note queries, since the path is already determined by the query arguments — callers know which file the commit touched without needing it echoed back. |
-
-## `CommitDiff(sha, short_sha, timestamp, message, diff)`
-
-A per-commit diff entry, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.get_diff` when `per_commit=True`.
+A revision that changed a note or the vault, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.get_history`.
 
 Attributes:
 
-| Name        | Type  | Description                                                                                        |
-| ----------- | ----- | -------------------------------------------------------------------------------------------------- |
-| `sha`       | `str` | Full commit SHA, in the repository's hash algorithm (40 hex digits under SHA-1, 64 under SHA-256). |
-| `short_sha` | `str` | Abbreviated 7-character SHA.                                                                       |
-| `timestamp` | `str` | ISO 8601 commit timestamp.                                                                         |
-| `message`   | `str` | First line of the commit message.                                                                  |
-| `diff`      | `str` | Unified diff text for the commit.                                                                  |
+| Name            | Type        | Description                                                                                                                                                                                                                                                |
+| --------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `revision`      | `str`       | The revision's identifier, opaque to the caller. Pass it as given to :meth:~markdown_vault_mcp.facets.reader.ReaderFacet.read_revision or as since_revision to :meth:~markdown_vault_mcp.facets.reader.ReaderFacet.get_diff.                               |
+| `timestamp`     | `str`       | ISO 8601 timestamp of the revision.                                                                                                                                                                                                                        |
+| `author`        | `str`       | Name and email of who recorded the revision.                                                                                                                                                                                                               |
+| `message`       | `str`       | First line of the revision's message.                                                                                                                                                                                                                      |
+| `paths_changed` | `list[str]` | Files the revision changed. Populated for vault-wide queries (path=None). Always empty for single-note queries, since the path is already determined by the query arguments — callers know which file the revision changed without needing it echoed back. |
+
+## `RevisionDiff(revision, timestamp, message, diff)`
+
+One revision's diff, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.get_diff` when `per_revision=True`.
+
+Attributes:
+
+| Name        | Type  | Description                                      |
+| ----------- | ----- | ------------------------------------------------ |
+| `revision`  | `str` | The revision's identifier, opaque to the caller. |
+| `timestamp` | `str` | ISO 8601 timestamp of the revision.              |
+| `message`   | `str` | First line of the revision's message.            |
+| `diff`      | `str` | Unified diff text for the revision.              |
 
 ## Callbacks
 
@@ -466,6 +466,20 @@ Arguments received by the callback:
 | `path`    | `Path`           | Absolute path of the modified file                                 |
 | `content` | `str`            | New file content (empty string for binary attachments and deletes) |
 | `op`      | `WriteOperation` | Which write operation fired (see `WriteOperation` above)           |
+
+A callback is any callable with those three parameters, and it opts into more by setting attributes on itself. Each attribute is optional, and a callback that sets none is called as the table shows, once per write.
+
+| Attribute set to `True` | What the callback then receives                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `accepts_old_path`      | An `old_path` keyword on a rename: the path the file moved from                                                     |
+| `accepts_principal`     | A `principal` keyword: the identity that made the write                                                             |
+| `accepts_batch`         | One `on_write_batch(items, tool_name)` call for the writes of one tool call. The callback has to define that method |
+| `accepts_primary_paths` | A `primary_paths` keyword on `on_write_batch`                                                                       |
+| `accepts_written_bytes` | A `written_bytes` keyword on both calls, described below                                                            |
+
+A store is different. A `VersionedStore` object declares all five names and `on_write_batch`, because the protocol requires them. See [Implementing a store](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/reference/api/git/#implementing-a-store).
+
+`content` is text, not the stored file: it is empty for an attachment, and a moved note's text is read back without its byte-order mark and carriage returns. A callback that needs the stored bytes sets `accepts_written_bytes = True` on itself. It then receives a `written_bytes` keyword on each call, and on `on_write_batch` a sequence with one entry per item. `None` means the write carries no bytes, so read the file if you need them. A delete and a move that did not change the file carry none. Neither does any write made while 64 MiB of bytes are already waiting for their callback. The `WrittenBytesAwareWriteCallback` and `WrittenBytesAwareBatchWriteCallback` protocols describe the two forms.
 
 ## Exact query types
 

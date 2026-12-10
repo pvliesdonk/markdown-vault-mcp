@@ -2693,7 +2693,7 @@
 <ul>
 <li>A <code>folder</code> argument selects that folder and its sub-folders; <code>""</code> is the top level, and <code>Journal</code>, <code>Journal/</code> and <code>/Journal/</code> name the same folder.</li>
 <li>Read tools that query the index report freshness in the response's <code>_meta.index_stale</code>. Pass <code>wait_for_pending_writes=true</code> to wait for recent writes first.</li>
-<li>Some tools appear only under a setting: the write tools are hidden when <code>MARKDOWN_VAULT_MCP_READ_ONLY=true</code>, <code>git_sync</code> needs a git remote, the <code>okf_*</code> tools need Open Knowledge Format support on, <code>summarize</code> needs a language model, and the transfer-link tools need HTTP with a base URL. The <a href="../configuration/">configuration reference</a> has each setting.</li>
+<li>Some tools appear only under a setting: the write tools are hidden when <code>MARKDOWN_VAULT_MCP_READ_ONLY=true</code>, <code>sync_now</code> needs a git remote that no webhook delivers to, the <code>okf_*</code> tools need Open Knowledge Format support on, <code>summarize</code> needs a language model, and the transfer-link tools need HTTP with a base URL. The <a href="../configuration/">configuration reference</a> has each setting.</li>
 </ul>
 <!-- DOMAIN-INTRO-END -->
 
@@ -2808,7 +2808,7 @@
 <td>Reader</td>
 <td><a href="reader/#count_documents"><code>count_documents</code></a></td>
 <td>Count Notes</td>
-<td>Count every matching indexed note without fetching content.</td>
+<td>Count every matching indexed note without returning content.</td>
 </tr>
 <tr>
 <td>Reader</td>
@@ -2904,7 +2904,7 @@
 <td>Writer</td>
 <td><a href="writer/#delete"><code>delete</code></a></td>
 <td>Delete Note</td>
-<td>Permanently delete a note or attachment; only git history can bring it back.</td>
+<td>Permanently delete a note or attachment; only the vault's history can bring it back.</td>
 </tr>
 <tr>
 <td>Writer</td>
@@ -2946,7 +2946,7 @@
 <td>Writer</td>
 <td><a href="writer/#okf_seed_log"><code>okf_seed_log</code></a></td>
 <td>OKF: Seed log.md</td>
-<td>Create a folder's Open Knowledge Format log.md from the git history of the notes under it, one dated section per day, newest first.</td>
+<td>Create a folder's Open Knowledge Format log.md from the history of the notes under it, one dated section per day, newest first.</td>
 </tr>
 <tr>
 <td>Writer</td>
@@ -2958,19 +2958,19 @@
 <td>Git</td>
 <td><a href="git/#get_history"><code>get_history</code></a></td>
 <td>Note History</td>
-<td>List the commits that touched a note, an attachment, a folder or the whole vault, newest first.</td>
+<td>List the revisions that changed a note, an attachment, a folder or the whole vault, newest first.</td>
 </tr>
 <tr>
 <td>Git</td>
 <td><a href="git/#get_diff"><code>get_diff</code></a></td>
 <td>Note Diff</td>
-<td>Return how a note or attachment changed from an earlier commit to now, as one unified diff or one per commit.</td>
+<td>Return how a note or attachment changed from an earlier revision to now, as one unified diff or one per revision.</td>
 </tr>
 <tr>
 <td>Git</td>
-<td><a href="git/#git_sync"><code>git_sync</code></a></td>
-<td>Sync with Git</td>
-<td>Pull from and push to the vault's git remote now; returns what each leg did.</td>
+<td><a href="git/#sync_now"><code>sync_now</code></a></td>
+<td>Sync with Remote</td>
+<td>Pull from and push to the vault's remote now; returns what each leg did.</td>
 </tr>
 <tr>
 <td>Vault app tools</td>

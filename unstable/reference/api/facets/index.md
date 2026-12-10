@@ -268,7 +268,7 @@ Parameters:
 | Name       | Type  | Description                                                                                            | Default                                                                                                      |
 | ---------- | ----- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
 | `path`     | `str` | Relative document path as it is named today.                                                           | *required*                                                                                                   |
-| `revision` | `str` | Commit SHA, from :meth:get_history or from an overwriting :meth:WriterFacet.write's previous_revision. | *required*                                                                                                   |
+| `revision` | `str` | A revision, from :meth:get_history or from an overwriting :meth:WriterFacet.write's previous_revision. | *required*                                                                                                   |
 | `section`  | \`str | None\`                                                                                                 | When provided, return only that section of the historical content, matched as :meth:read matches it on disk. |
 
 Returns:
@@ -560,43 +560,43 @@ Raises:
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `InvalidRequestError` | If path is provided but fails path validation (a .. segment, unsupported extension or path traversal), or a date is unsupported. |
 
-### `get_diff(path, since_sha=None, since_timestamp=None, per_commit=False, limit=None)`
+### `get_diff(path, since_revision=None, since_timestamp=None, per_revision=False, limit=None)`
 
 Return the diff of a note or attachment between a ref and HEAD.
 
-Exactly one of *since_sha* or *since_timestamp* must be supplied.
+Exactly one of *since_revision* or *since_timestamp* must be supplied.
 
 Parameters:
 
-| Name              | Type   | Description                                                                                                                                                                           | Default                                                                                                                                                                                                                                                                                                    |
-| ----------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `path`            | `str`  | A .md note or a configured attachment (e.g. assets/x.png) to diff. Unsupported extensions raise ValueError.                                                                           | *required*                                                                                                                                                                                                                                                                                                 |
-| `since_sha`       | \`str  | None\`                                                                                                                                                                                | A commit SHA (full or abbreviated, at least 4 hex digits) to diff from. Mutually exclusive with since_timestamp.                                                                                                                                                                                           |
-| `since_timestamp` | \`str  | None\`                                                                                                                                                                                | A supported date in the same forms as since in :meth:get_history, resolved via git rev-list --before=<ts> -1 HEAD to the most recent commit at or before that instant. Boundary is inclusive: a commit whose committer date equals since_timestamp IS the resolved ref. Mutually exclusive with since_sha. |
-| `per_commit`      | `bool` | When False (default), return a single unified diff string from the reference point to HEAD. When True, return one :class:~markdown_vault_mcp.types.CommitDiff per intervening commit. | `False`                                                                                                                                                                                                                                                                                                    |
-| `limit`           | \`int  | None\`                                                                                                                                                                                | When per_commit is True, cap the number of intervening commits returned to the limit most recent ones. Clamped to [1, 100]. None (the default) means unbounded (still bounded by the underlying since..HEAD range). Silently ignored when per_commit is False.                                             |
+| Name              | Type   | Description                                                                                                                                                                             | Default                                                                                                                                                                                                                                                                                                         |
+| ----------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `path`            | `str`  | A .md note or a configured attachment (e.g. assets/x.png) to diff. Unsupported extensions raise ValueError.                                                                             | *required*                                                                                                                                                                                                                                                                                                      |
+| `since_revision`  | \`str  | None\`                                                                                                                                                                                  | The revision to diff from, as :meth:get_history returns it (on a git-backed vault, 4-64 hex digits). Mutually exclusive with since_timestamp.                                                                                                                                                                   |
+| `since_timestamp` | \`str  | None\`                                                                                                                                                                                  | A supported date in the same forms as since in :meth:get_history, resolved via git rev-list --before=<ts> -1 HEAD to the most recent commit at or before that instant. Boundary is inclusive: a commit whose committer date equals since_timestamp IS the resolved ref. Mutually exclusive with since_revision. |
+| `per_revision`    | `bool` | When False (default), return a single unified diff string from the reference point to HEAD. When True, return one :class:~markdown_vault_mcp.types.RevisionDiff per intervening commit. | `False`                                                                                                                                                                                                                                                                                                         |
+| `limit`           | \`int  | None\`                                                                                                                                                                                  | When per_revision is True, cap the number of intervening commits returned to the limit most recent ones. Clamped to [1, 100]. None (the default) means unbounded (still bounded by the underlying since..HEAD range). Silently ignored when per_revision is False.                                              |
 
 Returns:
 
-| Type  | Description        |
-| ----- | ------------------ |
-| \`str | list[CommitDiff]\` |
-| \`str | list[CommitDiff]\` |
-| \`str | list[CommitDiff]\` |
-| \`str | list[CommitDiff]\` |
-| \`str | list[CommitDiff]\` |
-| \`str | list[CommitDiff]\` |
-| \`str | list[CommitDiff]\` |
-| \`str | list[CommitDiff]\` |
-| \`str | list[CommitDiff]\` |
-| \`str | list[CommitDiff]\` |
+| Type  | Description          |
+| ----- | -------------------- |
+| \`str | list[RevisionDiff]\` |
+| \`str | list[RevisionDiff]\` |
+| \`str | list[RevisionDiff]\` |
+| \`str | list[RevisionDiff]\` |
+| \`str | list[RevisionDiff]\` |
+| \`str | list[RevisionDiff]\` |
+| \`str | list[RevisionDiff]\` |
+| \`str | list[RevisionDiff]\` |
+| \`str | list[RevisionDiff]\` |
+| \`str | list[RevisionDiff]\` |
 
 Raises:
 
-| Type                  | Description                                                                                                                                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `InvalidRequestError` | If not exactly one of since_sha / since_timestamp is supplied, since_sha is not 4-64 lowercase hex digits or names no commit, or path has an extension that is neither .md nor a configured attachment type. |
-| `ValueError`          | If a git subprocess fails for any other reason.                                                                                                                                                              |
+| Type                  | Description                                                                                                                                                                                                            |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `InvalidRequestError` | If not exactly one of since_revision / since_timestamp is supplied, since_revision is not 4-64 lowercase hex digits or names no commit, or path has an extension that is neither .md nor a configured attachment type. |
+| `ValueError`          | If a git subprocess fails for any other reason.                                                                                                                                                                        |
 
 ### `stats()`
 

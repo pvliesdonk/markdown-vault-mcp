@@ -3307,7 +3307,7 @@ base64.</p>
 <td><code>revision</code></td>
 <td><code>string \| null</code></td>
 <td><code>null</code></td>
-<td>A commit SHA from <code>get_history</code> or from a write result's <code>previous_revision</code>; returns the note as it stood then, without an etag. Pass path as the note is named today. To restore that text, write it with the etag of a read without revision.</td>
+<td>A revision from <code>get_history</code> or a write result's <code>previous_revision</code>; returns the note as it stood then, without an etag. Pass path as the note is named today. To restore that text, write it with the etag of a read without revision.</td>
 </tr>
 <tr>
 <td><code>include_content</code></td>
@@ -3354,8 +3354,8 @@ etag and no <code>modified_at</code> (both describe the note as it is now), and
 no 'okf' block for the same reason.</p>
 <p><strong>Outcomes and errors</strong></p>
 <ul>
-<li>ValueError: If no file exists at the given path, the extension is not in the attachment allowlist, the file exceeds <code>MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB</code>, or the requested section heading is not found. A whole note over the size limit this server returns in one read (<code>MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES</code>) is refused; read it by <code>section</code>. With <code>revision</code>: if the vault is not git-backed, the revision is unusable, the path is an attachment, or git's records do not show the note existing at that revision (a name later reused by a different note is refused rather than answered with the other note's content). With <code>include_content=False</code>: if <code>section</code> or <code>revision</code> is also given.</li>
-<li>DocumentUnreadableError: If the file cannot be read or decoded, its frontmatter does not parse, or git stores it in LFS at that revision.</li>
+<li>ValueError: If no file exists at the given path, the extension is not in the attachment allowlist, the file exceeds <code>MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB</code>, or the requested section heading is not found. A whole note over the size limit this server returns in one read (<code>MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES</code>) is refused; read it by <code>section</code>. With <code>revision</code>: if the vault keeps no history or the revision is unusable; if the path is an attachment; or if the history does not show the note existing at that revision (a name later reused by a different note is refused rather than answered with the other note's content). With <code>include_content=False</code>: if <code>section</code> or <code>revision</code> is also given.</li>
+<li>DocumentUnreadableError: If the file cannot be read or decoded, its frontmatter does not parse, or it is stored in Git LFS at that revision.</li>
 </ul>
 <!-- DOMAIN-EXAMPLE-read-START -->
 <p>Read a note:</p>
@@ -4330,7 +4330,7 @@ bundles annotate each item. <code>index_stale</code> mirrors response _meta.</p>
 
 <h2 id="count_documents"><code>count_documents</code><a class="headerlink" href="#count_documents" title="Permanent link">&para;</a></h2>
 <p><strong>Count Notes.</strong> Read-only. Idempotent.</p>
-<p>Count every matching indexed note without fetching content.</p>
+<p>Count every matching indexed note without returning content.</p>
 <p>The exact total is independent of search result caps and counts each note once.</p>
 <p><strong>Parameters</strong></p>
 <table>
