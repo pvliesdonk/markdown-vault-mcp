@@ -3,7 +3,7 @@
 Two things are pinned here.  First, that ``GitWriteStrategy`` really does
 satisfy each facet, so the annotations the consumers now carry are not merely
 decorative.  Second — the point of the seam — that the consumers accept *any*
-object of the right shape, not only that one class: the ``git_sync`` gate used
+object of the right shape, not only that one class: the ``sync_now`` gate used
 to run ``isinstance(strategy, GitWriteStrategy)`` and read a private
 attribute, so a fake proves the coupling is genuinely gone.
 """
@@ -86,20 +86,20 @@ class TestPromotedPublicSurface:
         with pytest.raises(RuntimeError, match="repo_path"):
             GitWriteStrategy().resolve_force_repo()
 
-    def test_head_sha_returns_current_revision(
+    def test_current_revision_reads_the_checked_out_revision(
         self, git_repo_pair: GitRepoPair
     ) -> None:
-        """``head_sha`` reads the checked-out revision of the given tree."""
+        """``current_revision`` reads the revision the given tree is at."""
         strategy = GitWriteStrategy(repo_path=git_repo_pair.local_path)
-        sha = strategy.head_sha(git_repo_pair.local_path)
+        sha = strategy.current_revision(git_repo_pair.local_path)
         assert re.fullmatch(r"[0-9a-f]{40}", sha)
 
-    def test_branch_name_returns_checked_out_branch(
-        self, git_repo_pair: GitRepoPair
-    ) -> None:
-        """``branch_name`` holds the body the git_sync tool used to inline."""
-        strategy = GitWriteStrategy(repo_path=git_repo_pair.local_path)
-        assert strategy.branch_name(git_repo_pair.local_path) == "main"
+    def test_the_seam_names_no_line_of_history(self) -> None:
+        """Nothing above the engine asks which line of history a vault is on."""
+        assert not hasattr(Syncer, "branch_name")
+        assert not hasattr(GitWriteStrategy, "branch_name")
+        assert not hasattr(Syncer, "head_sha")
+        assert not hasattr(GitWriteStrategy, "head_sha")
 
 
 class _FakeSyncer:
@@ -126,12 +126,11 @@ class _FakeSyncer:
     def set_write_quiescer(self, *args: Any) -> None: ...
     def set_commit_observer(self, observer: Any) -> None: ...
     def resolve_force_repo(self) -> Path: ...
-    def head_sha(self, git_root: Path) -> str: ...
-    def branch_name(self, git_root: Path) -> str: ...
+    def current_revision(self, git_root: Path) -> str: ...
 
 
 class TestManagedGateAcceptsAnySyncer:
-    """The ``git_sync`` gate depends on the seam, not on the class."""
+    """The ``sync_now`` gate depends on the seam, not on the class."""
 
     def test_fake_syncer_passes_the_managed_gate(self) -> None:
         """A non-GitWriteStrategy store in managed mode is accepted.

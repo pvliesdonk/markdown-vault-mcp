@@ -111,11 +111,11 @@ Envelope dict whose shape depends on `per_revision`:
 ```
 <!-- DOMAIN-EXAMPLE-get_diff-END -->
 
-## `git_sync`
+## `sync_now`
 
-**Sync with Git.** Changes state, not destructive. Tags: `git-managed`, `write`.
+**Sync with Remote.** Changes state, not destructive. Tags: `git-managed`, `write`.
 
-Pull from and push to the vault's git remote now; returns what each leg did.
+Pull from and push to the vault's remote now; returns what each leg did.
 
 With direction "both" the pull runs first, and a failed pull skips the push.
 
@@ -131,11 +131,7 @@ With direction "both" the pull runs first, and a failed pull skips the push.
 Dict with the following fields:
 
 - direction (str): The requested direction, echoed back.
-- `head_sha` (str): Local HEAD SHA after the operation. May
-  differ from the pre-call HEAD when the pull leg advanced
-  the branch.
-- branch (str): Current branch name, or `"HEAD"` when the
-  checkout is detached.
+- revision (str): The vault's revision after the call.
 - pull (dict | None): Payload from the pull leg, or `None`
   when direction is `"push"`. Contains:
 
@@ -184,19 +180,19 @@ Dict with the following fields:
   - `revisions_published` (int): revisions the remote took.
   - `remote_revision_before` (str), `remote_revision_after` (str):
     the remote's revision before and after the push.
-  - hint (str, optional): what to do next, present when nothing
-    was published.
+  - hint (str, optional): what to do next, present when the
+    push was not applied.
 - `dry_run` (bool): Only present when `dry_run` was true.
 
 **Outcomes and errors**
 
-- InvalidRequestError: If the vault is not synced with a remote, so `git_sync` has nothing to do.
+- InvalidRequestError: If the vault is not synced with a remote, so `sync_now` has nothing to do.
 
-<!-- DOMAIN-EXAMPLE-git_sync-START -->
+<!-- DOMAIN-EXAMPLE-sync_now-START -->
 A pull that met a real conflict and resolved it by keeping both versions:
 
 ```json
-{"direction": "pull", "head_sha": "4f1c2a9e0b7d3c5f8a6e2d1b9c0a7f3e5d4b2c1a", "branch": "main",
+{"direction": "pull", "revision": "4f1c2a9e0b7d3c5f8a6e2d1b9c0a7f3e5d4b2c1a",
  "pull": {"applied": true, "outcome": "conflicts_kept", "revisions_received": 1,
           "revision_before": "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c",
           "revision_after": "4f1c2a9e0b7d3c5f8a6e2d1b9c0a7f3e5d4b2c1a",
@@ -205,4 +201,4 @@ A pull that met a real conflict and resolved it by keeping both versions:
 ```
 
 The remote's version keeps the note's path. Read the sibling file, merge what it adds, then delete it. [Git integration](../../use/git-integration.md) covers the sync modes.
-<!-- DOMAIN-EXAMPLE-git_sync-END -->
+<!-- DOMAIN-EXAMPLE-sync_now-END -->

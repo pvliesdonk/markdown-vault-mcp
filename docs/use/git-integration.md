@@ -223,7 +223,7 @@ The symptom is the same either way: writes succeed, `read` serves them back,
 and the commits accumulate in the clone without reaching the remote. See
 [When the clone stops reaching its remote](#when-the-clone-stops-reaching-its-remote)
 for what that looks like, and
-[Manual sync](#manual-sync-git_sync-tool) for the one call that returns the
+[Manual sync](#manual-sync-sync_now-tool) for the one call that returns the
 remote's actual refusal message.
 - Periodic pull fast-forwards when only the remote has new commits, and
   merges when both sides do (see
@@ -234,7 +234,7 @@ remote's actual refusal message.
   picked up too.
 
 Two mechanisms sit alongside the periodic loop, both described below: a
-push webhook that pulls the moment someone pushes, and the `git_sync`
+push webhook that pulls the moment someone pushes, and the `sync_now`
 tool for pulling or pushing on demand from inside a conversation.
 
 ## Push-Triggered Pull: Webhooks
@@ -332,7 +332,7 @@ so a test delivery pulls exactly as a push does.
   instead of marking it delivered. A pull that keeps failing, such as an
   unresolved conflict, exhausts the retries and waits for the next
   periodic tick. Divergent history is not a failure: it is merged as
-  described under [`git_sync`](#manual-sync-git_sync-tool) below.
+  described under [`sync_now`](#manual-sync-sync_now-tool) below.
 - A delivery to a server with no managed remote returns 200, not 503. No
   remote exists to pull from and a retry cannot change that, so the delivery is
   recorded rather than retried. Each one logs a warning naming the
@@ -378,7 +378,7 @@ The variables themselves are listed under
 [Change detection](../reference/configuration.md#change-detection) in the
 configuration reference.
 
-## Manual sync: `git_sync` tool
+## Manual sync: `sync_now` tool
 
 The periodic loops are time-based: pull every
 `MARKDOWN_VAULT_MCP_GIT_PULL_INTERVAL_S` seconds (default 600), push
@@ -386,16 +386,19 @@ The periodic loops are time-based: pull every
 (default 30). For workflows where the LLM needs to confirm "your changes
 are now on the remote" before telling the user to check another device,
 or wants to pull in remote edits *right now* before continuing the
-conversation, call `git_sync` directly:
+conversation, call `sync_now` directly:
 
 ```
-git_sync(direction="both")
+sync_now(direction="both")
 ```
 
 Use `direction="pull"` or `direction="push"` to skip a leg. In
 `direction="both"` mode the push leg only runs when the pull leg
 succeeded; otherwise `push` stays `null` and the LLM should inspect
 `pull.outcome` (and `pull.conflict_files`) before retrying.
+
+The result's `revision` is the vault's revision after the call, in the form
+`get_history` returns and `read(revision=...)` takes.
 
 The `pull` part of the result always says what the pull did, in `outcome`:
 
@@ -430,14 +433,14 @@ The `push` part says what the push did, in `outcome` too:
 
 Beside it are `applied`, `revisions_published`, and
 `remote_revision_before` and `remote_revision_after`, the remote's revision
-on either side of the push. When nothing was published, `hint` says what the
+on either side of the push. When the push was not applied, `hint` says what the
 caller can do next. The server writes that sentence: it names no branch and
 no address, and it never quotes the remote.
 
-**The server log is where you see why a push was refused.** Run
-`git_sync(direction="push")` for a real push. When it answers
-`outcome="failed"`, the remote's own words are on the `git_push_failed` line
-it logged:
+**The server log is where you see why a push was refused.** Have a
+connected client call `sync_now(direction="push")` for a real push. When it
+answers `outcome="failed"`, the remote's own words are on the
+`git_push_failed` line it logged:
 
 ```
 ERROR markdown_vault_mcp.git.strategy: git_push_failed strategy=force_push error=remote: GitLab: You are not allowed to push code to protected branches on this project. ...
@@ -450,7 +453,7 @@ container or reproducing the push by hand.
 Do not substitute `git push --dry-run` for it. A dry-run push negotiates with
 the remote but never runs its pre-receive hooks, which is where a protected
 branch does its rejecting, so it reports success against a remote that would
-refuse the real push. This is also why a `dry_run=true` `git_sync` returns
+refuse the real push. This is also why a `dry_run=true` `sync_now` returns
 `applied=false` with `outcome="not_previewable"` on the push leg rather
 than a prediction: there is no honest local answer to give.
 
@@ -566,7 +569,7 @@ warning until a branch is checked out.
 
 !!! note "Writes landing during a pull"
     A write whose deferred git commit has not yet run when a pull starts is
-    never lost. Before every real (non-dry-run) pull (periodic or `git_sync`),
+    never lost. Before every real (non-dry-run) pull (periodic or `sync_now`),
     the server pauses new writes and drains the deferred-commit queue (a
     `dry_run` preview only fetches and never quiesces), so in the normal case the
     just-written file is committed first and the merge runs on a clean tree
@@ -579,11 +582,20 @@ warning until a branch is checked out.
     behavior (a non-fast-forward push that the next reconcile resolves).
 
 The full enumeration of `pull.outcome` and `push.outcome` values lives in
-the [`git_sync` tool reference](../reference/tools/git.md#git_sync).
+the [`sync_now` tool reference](../reference/tools/git.md#sync_now).
 
-`git_sync` is hidden when the deployment isn't in managed git mode (no
+`sync_now` is hidden when the deployment isn't in managed git mode (no
 `MARKDOWN_VAULT_MCP_GIT_REPO_URL` set) or when
 `MARKDOWN_VAULT_MCP_READ_ONLY=true`.
+
+!!! warning "The tool was called `git_sync` through 8.x"
+    `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` and `MARKDOWN_VAULT_MCP_TOOLS_DENY`
+    match tool names and ignore a name that matches no tool. Change
+    `git_sync` to `sync_now` in both: a deny-list that still names
+    `git_sync` no longer hides the tool, and an allow-list that still names
+    it no longer offers it. The result's `head_sha` is now `revision`, and
+    `branch` is gone; the
+    [migration notes](../reference/api/git.md#the-sync-tool) list every name.
 
 ## Recurring conflicts on append-heavy notes
 
@@ -625,7 +637,7 @@ conflict handling.
 
 If Git still reports conflicting files, the server does not call merge
 drivers again. It keeps the local versions beside the remote's
-([Manual sync](#manual-sync-git_sync-tool) has the details). An attribute
+([Manual sync](#manual-sync-sync_now-tool) has the details). An attribute
 does not repair copies that were already kept.
 
 In commit-only mode the server never pulls; the client that performs the
@@ -659,7 +671,7 @@ The key is absent, not null, when there is nothing to report: no git, no
 remote, or a clone that is reaching it. It reports the sync state known when
 the response was built, never the fate of that particular write: the commit
 runs off the request thread and the push is deferred, so the first write
-after a break can still answer clean and the next one warns. `git_sync`
+after a break can still answer clean and the next one warns. `sync_now`
 carries no such key, because it reports the sync outcome directly. This is the signal for a client whose only route to the
 repository is this server: it says the content is committed locally only, so
 the client can keep its own copy instead of treating the note as saved.
@@ -677,7 +689,7 @@ That sets three limits:
 - What the server observed resets when it restarts, because it is held in
   memory. Changes left unrecorded are checked again at startup. A problem sending
   changes shows again only once a new attempt runs into it, typically the
-  next write or a `git_sync` call.
+  next write or a `sync_now` call.
 - A failure to receive changes is reported only when the server cannot
   integrate what the other copy holds (`conflict_resolution_failed`). A
   copy that cannot be reached to
@@ -709,12 +721,12 @@ Credentials are redacted. These lines were at `DEBUG` until
 meant a deployment running at `INFO` saw the transition and nothing else.
 Because every retry was equally silent, it could not tell a clone that was
 still retrying from one that had stopped. The level follows what caused the
-attempt: a push that a write, a `git_sync` flush, or startup caused warns,
+attempt: a push that a write, a `sync_now` flush, or startup caused warns,
 so the line repeats once per burst of writes and is the evidence the
 retries are happening. The pull loop's own retry of a still-pending push
 fires on its timer, and that one stays at `DEBUG` (a warning per tick,
 indefinitely, is the line #1287 removed), as does a pull-loop tick that
-finds a divergence it cannot merge. A pull that `git_sync` caused is
+finds a divergence it cannot merge. A pull that `sync_now` caused is
 the exception on that side too: when its merge is refused or fails, git's
 words log at `WARNING`. Whichever entry point ran the pull, those words reach
 the transition line as its `cause=`, so a pull that stopped for something
@@ -812,7 +824,7 @@ Behavior:
   process to commit.
 - `get_history` and `get_diff` return nothing, a read at a revision is
   refused, and a write returns no `previous_revision`.
-- `git_sync` isn't offered, and a webhook delivery pulls nothing.
+- `sync_now` isn't offered, and a webhook delivery pulls nothing.
 - A write into a submodule or nested repository is no longer refused: the
   server records nothing anywhere, so there is no commit for it to miss.
 

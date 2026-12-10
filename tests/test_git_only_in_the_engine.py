@@ -34,7 +34,6 @@ _NAMES_ONLY = {
     "git/__init__.py": "re-exported: the suite patches git.subprocess.run",
     "git/strategy.py": "raises and catches CalledProcessError for its callers",
     "git/push_scheduler.py": "catches CalledProcessError from a push",
-    "_tools/git.py": "catches CalledProcessError from the sync entry points",
     "managers/git_query.py": "catches SubprocessError from a history read",
     "vault.py": "catches CalledProcessError from a head read",
 }

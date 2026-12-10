@@ -388,9 +388,9 @@ class NoHistoryError(MarkdownMCPError):
     """The vault keeps no history, so what was asked of it does not exist.
 
     A vault with no version control is at no revision and on no line of
-    history (#2748). A store raises this where its answer has to be one of
-    those: :meth:`~markdown_vault_mcp.git.Syncer.head_sha` and
-    :meth:`~markdown_vault_mcp.git.Syncer.branch_name`. It is not a failure
+    history (#2748). A store raises this where its answer has to be a
+    revision: :meth:`~markdown_vault_mcp.git.Syncer.current_revision`. It is
+    not a failure
     to read a history: nothing was run and nothing is wrong.
     """
 

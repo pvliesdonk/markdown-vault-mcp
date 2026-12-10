@@ -99,7 +99,7 @@ def attach_remote_health(vault: Vault, data: dict[str, Any]) -> dict[str, Any]:
         *data*, so callers can return it directly.
     """
     # The MCP layer is a trusted consumer of Vault internals — the same
-    # access the ``git_sync`` gate makes, for the same reason.
+    # access the ``sync_now`` gate makes, for the same reason.
     strategy = vault._git_strategy
     if not isinstance(strategy, SyncHealthReporter):
         return data

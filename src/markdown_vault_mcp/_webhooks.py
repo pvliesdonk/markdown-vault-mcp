@@ -423,7 +423,7 @@ def _reconcile_after_pull(vault: Any, provider_name: str) -> None:
     try:
         vault.reconcile_index_with_head(source=provider_name)
     except Exception:
-        # The next reconcile (pull-loop tick, delivery, git_sync) retries.
+        # The next reconcile (pull-loop tick, delivery, sync_now) retries.
         logger.error(
             "reindex_after_pull_failed kind=%s",
             provider_name,

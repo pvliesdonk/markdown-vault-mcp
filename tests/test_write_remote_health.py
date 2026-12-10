@@ -61,11 +61,11 @@ _ATTACHING_NOT_DRIVEN = (
     "okf_verify",
 )
 
-#: Write tools that deliberately do not carry it. ``git_sync`` reports the
+#: Write tools that deliberately do not carry it. ``sync_now`` reports the
 #: sync outcome directly — it is the tool an operator calls to find out — and
 #: ``create_upload_link`` hands back a URL, with the writes it enables landing
 #: through the upload route rather than in its own response.
-_EXEMPT = ("git_sync", "create_upload_link")
+_EXEMPT = ("sync_now", "create_upload_link")
 
 
 class TestUnsyncedCloneIsReported:

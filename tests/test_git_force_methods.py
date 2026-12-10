@@ -3,7 +3,7 @@
 
 The bare-remote + local-clone fixture lives in :mod:`tests.fixtures.git`
 so the same setup can be reused by future tests for the higher-level
-``git_sync`` MCP tool.
+``sync_now`` MCP tool.
 """
 
 from __future__ import annotations
@@ -300,7 +300,7 @@ class TestPullDivergenceClassification:
         The remote tip is an ancestor of HEAD, so ``merge --ff-only`` is a
         no-op success.  Reporting the remote tip as ``to_sha`` made a pull
         that moved nothing look like a pull that moved HEAD backwards, which
-        is also what made ``git_sync`` reindex for it.
+        is also what made ``sync_now`` reindex for it.
         """
         self._local_commit(git_repo_pair.local_path, "unpushed.md", "local\n")
         strategy = GitWriteStrategy(
@@ -491,7 +491,7 @@ class TestForcePush:
         assert result.applied is False
         assert result.outcome == "remote_has_newer"
         assert result.hint is not None
-        assert "git_sync with direction 'both'" in result.hint
+        assert "sync_now with direction 'both'" in result.hint
         # HEAD on remote did not move.
         assert result.remote_revision_before == result.remote_revision_after
 

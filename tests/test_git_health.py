@@ -549,7 +549,7 @@ class TestOutcomesAreRecordedUnderTheStrategyLock:
     def test_an_interactive_push_records_before_releasing_the_lock(
         self, git_repo_pair: GitRepoPair
     ) -> None:
-        """``git_sync(direction="push")`` observes the same remote."""
+        """``sync_now(direction="push")`` observes the same remote."""
         _seed_remote_commit(
             git_repo_pair,
             clone_name="clone_lock_push",
@@ -908,7 +908,7 @@ class TestPullFailureIsDiagnosable:
     ) -> None:
         """The failure's stderr logs at the level of what caused the pull.
 
-        ``git_sync`` is one attempt per cause, so its line may warn; the pull
+        ``sync_now`` is one attempt per cause, so its line may warn; the pull
         loop's tick repeats for as long as the divergence stands, which is the
         per-cycle line #1287 removed — it stays at DEBUG, and nothing else on
         the tick reaches WARNING.

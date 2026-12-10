@@ -6754,7 +6754,7 @@ avoid the bare name `list` so type annotations like `list[NoteInfo]` are not
 mis-resolved against the method in class scope.
 
 **Tag-based visibility**: the write tools (`write`, `edit`, `append`,
-`replace_text`, `delete`, `rename`, `move_folder`, `fetch`, `git_sync`, the `okf_*` tools,
+`replace_text`, `delete`, `rename`, `move_folder`, `fetch`, `sync_now`, the `okf_*` tools,
 `create_upload_link`) are registered with ``tags={"write"}``. When
 ``read_only=True``, the server calls ``mcp.disable(tags={"write"})`` to hide
 them from clients. This also hides any prompts sharing the ``write`` tag
@@ -6781,7 +6781,7 @@ The LLM-backed ``summarize`` tool is tagged ``tags={"summarize"}``. When no
 summarization backend is configured — ``config.summarize.has_provider()`` is
 ``False`` (no API key and no explicit base URL) — the server calls
 ``mcp.disable(tags={"summarize"})`` to hide it, the same key-based gating shape
-as ``git_sync`` (which gates on ``GIT_REPO_URL``). The check is provider-neutral
+as ``sync_now`` (which gates on ``GIT_REPO_URL``). The check is provider-neutral
 (it never names a specific backend) and reads ``config.summarize`` directly, not
 ``to_vault_instances()`` (which builds an embedding provider and can clone a git
 repo as a side effect). The summarization backend sits behind a provider-neutral
@@ -8040,7 +8040,7 @@ trace in it.
   predicts a pull rather than observing one.
 - **Outcomes are recorded before the lock is released.** The lock is what
   orders concurrent pushes (interactive against deferred) and concurrent
-  pulls (the loop against `git_sync` or a webhook), so recording after
+  pulls (the loop against `sync_now` or a webhook), so recording after
   releasing it let an earlier operation publish over a later one — an older
   push'"'"'s success clearing the failure of the push that ran after it, which
   put a caller back to being told nothing while its commits were stranded.
@@ -8085,7 +8085,7 @@ trace in it.
   of the conflict, straight to `SyncHealthTracker.pull_failed` with the
   outcome. The words go to the log and nowhere else: a `PullResult` carries
   the outcome and none of the engine's text (#2502), so neither the
-  `git_sync` response nor a library caller receives it. `_record_pull`
+  `sync_now` response nor a library caller receives it. `_record_pull`
   records a pull that applied.
 - **A push attempt logs at the level of what caused it.** #1287 moved the
   per-attempt lines to DEBUG to stop a per-cycle warning from drowning the
@@ -8099,7 +8099,7 @@ trace in it.
   `do_push_safe(retry=True)`: a push that keeps failing would otherwise warn
   once per tick, indefinitely. `_pull_loop` calls
   `sync_once(timer_driven=True)`, which runs the pipeline as the
-  `_LOOP_PULL` entry, while a pull that `git_sync(direction="pull")` or
+  `_LOOP_PULL` entry, while a pull that `sync_now(direction="pull")` or
   startup caused is one attempt per cause and logs the same line at WARNING
   with the redacted stderr (#1362).
   An attempt a write (`schedule_push`'s idle timer), a `flush`, or startup
@@ -8123,7 +8123,7 @@ unsynced and adds nothing otherwise — the `previous_revision` idiom, where
 absence says "nothing to report". It reports health known at response time,
 never the fate of that write: the commit runs on the dispatcher thread and
 the push is deferred, so no write result can attest its own replication.
-`git_sync` is exempt (it reports sync directly) and so is
+`sync_now` is exempt (it reports sync directly) and so is
 `create_upload_link` (it returns a URL; its writes land through the upload
 route). `tests/test_write_remote_health.py` partitions
 `WRITE_TOOL_NAMES` so a new write tool forces that classification.
@@ -8187,8 +8187,8 @@ rather than on the concrete class:
   note not-found refusal.
 - `Syncer` — pull/push (`force_pull`, `force_push`, `sync_once`), the loop
   lifecycle (`start`/`stop`/`flush`/`close`/`set_write_quiescer`), and the
-  repository reads the `git_sync` tool needs (`is_managed`,
-  `resolve_force_repo`, `head_sha`, `branch_name`).
+  repository reads the `sync_now` tool needs (`is_managed`,
+  `resolve_force_repo`, `current_revision`).
 - `SyncHealthReporter` (#1287) — `sync_health`, and nothing else. Kept out of
   `Syncer` because the write path needs to *ask* whether replication is
   working without being able to drive it, and a store that replicates by some
@@ -8359,7 +8359,7 @@ counts as no fast-forward; `revisions_beyond` raises a plain `EngineError`
 whose text is the engine's answer when that answer is no number, which the
 policy logs and counts as zero. Two things are deliberately left as they
 were. The counterpart is a git ref name that the policy passes on unread.
-And `head_sha`, `force_pull` and `force_push` still
+And `current_revision`, `force_pull` and `force_push` still
 let a failed read of the current revision or a failed count out as
 `subprocess.CalledProcessError`, converted from the engine's error, because
 their callers outside `git/` catch that type.
@@ -8409,7 +8409,7 @@ the package launches a process, except `managers/text_replace.py`, which
 runs the regex worker in a Python interpreter;
 `tests/test_git_only_in_the_engine.py` scans every module for it. Modules
 that still import `subprocess` do so for its exception types alone:
-`head_sha`, `branch_name`, `force_pull` and `force_push` keep letting a
+`current_revision`, `force_pull` and `force_push` keep letting a
 failure out as `CalledProcessError`, as their callers expect. The calls that
 moved last each got an operation named for what the policy asks:
 
@@ -8418,8 +8418,9 @@ moved last each got an operation named for what the policy asks:
   `_observe_worktree` keeps the 10-second bound, the back-off and its log
   lines, and reads any failure as "not known"; the engine lets out what its
   mechanism raised, so the logged error type is the one it was.
-- `ExchangePort.line_name()` names the line of history the vault is on,
-  which `branch_name` returns to `git_sync`.
+- `ExchangePort.line_name()` names the line of history the vault is on.
+  Nothing above the engine asks for it since `sync_now` stopped returning
+  a `branch` (#2502): a caller is not told what the engine calls the line.
 - `NestingPort` is the fourth port, after the north star's "Each path
   belongs to exactly one history, and the model answers which one".
   `nested_histories()` lists the paths the history records as nested
@@ -8568,10 +8569,9 @@ reads no file.
     pull still answers `pull_disabled` first. The webhook answers a
     `no_history` pull with 200 and logs `webhook_no_history` at WARNING, as
     it does for a disabled pull: a retry would change nothing.
-  - `head_sha` and `branch_name` raise `NoHistoryError`
-    (`exceptions.py`): the vault is at no revision and on no line of
-    history. They keep returning `str`, so the `Syncer` protocol is
-    unchanged. `Vault.git_head` returns `None` for it and logs nothing;
+  - `current_revision` raises `NoHistoryError`
+    (`exceptions.py`): the vault is at no revision. It keeps returning
+    `str`, so the `Syncer` protocol is unchanged. `Vault.git_head` returns `None` for it and logs nothing;
     `git_head_unreadable` stays the line for a history that could not be
     read.
   - A served vault reaches the webhook case with `GIT_TOKEN` set, no
@@ -8645,10 +8645,10 @@ compares the two by identity to avoid closing one object twice (#1765). Splittin
 *objects* is deliberately not done — the collaborators share one lock, and
 that identity check depends on there being one object.
 
-The promotion of `is_managed`, `resolve_force_repo`, `head_sha`, and
-`branch_name` to the public surface replaced private-attribute reads
+The promotion of `is_managed`, `resolve_force_repo` and
+`current_revision` to the public surface replaced private-attribute reads
 (`strategy._managed`, `strategy._git(...)`) that the MCP tool layer had been
-making; the `git_sync` managed-mode gate now tests `isinstance(strategy,
+making; the `sync_now` managed-mode gate now tests `isinstance(strategy,
 Syncer) and strategy.is_managed`, i.e. what the store can do rather than
 which class it is.
 
@@ -8702,7 +8702,7 @@ Set `MARKDOWN_VAULT_MCP_GIT_LFS=false` for repos that do not use LFS, or when
   could carry a pointer).
 
 **Shared pull pipeline (#879)**: the periodic loop (`sync_once`) and the
-interactive `git_sync(direction='pull')` tool (`force_pull`) are thin entry
+interactive `sync_now(direction='pull')` tool (`force_pull`) are thin entry
 points over one implementation, `GitWriteStrategy._pull_pipeline` (quiesce +
 lock → `git fetch origin` → resolve tracking ref → classify divergence →
 ff-only merge, or for a divergence: integrate → decide what stands at each
@@ -8731,7 +8731,7 @@ fast-forward it already knows cannot succeed and integrates the two lines
 classification corrected a clone that was only *ahead* — unpushed local
 commits, remote unmoved: it reported the remote tip as the revision after a pull that
 left `HEAD` where it was, which read as HEAD moving backwards and made
-`git_sync` reindex for a pull that moved nothing. A dry run still fetches
+`sync_now` reindex for a pull that moved nothing. A dry run still fetches
 without draining deferred writes, so its prediction describes the clone at
 fetch time: a pending write the real pull commits first can diverge after the
 projection was taken.
@@ -8862,8 +8862,13 @@ on a failed push it used to (the first 200 characters of stderr, the remote's
 address among them): an engine's output stays inside the server (north star,
 "What callers see"). That output goes to the `git_push_failed` line and to
 the `cause=` of the sync-health transition, both unchanged. A rejected
-push's `cause=` is the recovery sentence it always was, kept as the
-operator's text apart from the caller's hint. Sync health keeps its own
+push's `cause=` is the operator's text, apart from the caller's hint, and it
+is written for someone reading a log (#2502): it says in git's words what is
+wrong and which pull brings the remote's commits in (the periodic pull, which
+then retries a push a write left pending; a webhook delivery or a client's
+`sync_now` where the periodic pull is off; a merge by hand where pulling is
+disabled). It names no tool call as the operator's to run, because an
+operator cannot call the MCP surface. Sync health keeps its own
 words for the two outcomes that strand a vault (`push_failed`,
 `non_fast_forward`), as it does for a pull.
 
@@ -8872,7 +8877,7 @@ words for the two outcomes that strand a vault (`push_failed`,
 auto-commit locally and there is no remote to reach. It gated `sync_once`
 alone, so `force_pull` ran the pipeline regardless — `git fetch origin`
 against a checkout with no `origin` (reporting a retryable-looking
-failed fetch), and `CalledProcessError` out of `head_sha` against a vault
+failed fetch), and `CalledProcessError` out of `current_revision` against a vault
 that is not a git repository at all. `force_pull` now returns
 `applied=False, outcome="pull_disabled"` before running any git command. The
 outcome is terminal by construction: retrying cannot change it without
@@ -8887,7 +8892,7 @@ to pull, which is a different inertness from the transport that mounts no route
 at all (#1263, below). The handler also wraps `force_pull` so no
 exception escapes as an unhandled 500 — its documented outcome set is
 401 / 200 / 503. The
-`git_sync` tool cannot reach any of this: `_resolve_managed_strategy` refuses
+`sync_now` tool cannot reach any of this: `_resolve_managed_strategy` refuses
 outside managed mode, and managed mode always has `enable_pull=True`. A
 library consumer's `Vault(git_strategy=None)` reaches the same branch: its
 store has pulling off, so the handler answers
@@ -8905,7 +8910,7 @@ pull moved HEAD. `indexing/head_reconciler.py`'s `IndexHeadReconciler`
 records that revision and reindexes when HEAD differs. The record advances
 only when a reindex completes. Every place that can observe git activity
 asks it: the pull loop after every tick (`on_tick`), each webhook delivery
-whatever its pull outcome, and the `git_sync` pull leg.
+whatever its pull outcome, and the `sync_now` pull leg.
 
 Why: the edge form fired one reindex per HEAD move. When that single
 reindex was lost (the index still building, a writer error, a pull reported
@@ -9010,7 +9015,7 @@ rebuilds the same way. The inert credential is still worth saying out loud, so
 `register_webhook_routes` logs `webhook_transport_inert` once at startup before
 returning. Consequence, and parity rather than a new hazard: a stdio deployment
 in managed git mode with `GIT_PULL_INTERVAL_S=0` now runs the watcher while a
-`git_sync` call can rewrite the tree — exactly what the same deployment without
+`sync_now` call can rewrite the tree — exactly what the same deployment without
 a webhook credential already did.
 
 **Tracking-independent remote ref** (`symbolic-ref`, `origin/HEAD` and

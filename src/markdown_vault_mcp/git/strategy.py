@@ -111,7 +111,7 @@ class _PullEntry:
     decides the level of the line that quotes a failed integration: the pull
     loop's tick repeats for as long as a divergence stands, so its line stays
     at DEBUG (the per-cycle warning #1287 removed), while a pull that
-    ``git_sync`` or startup caused is one attempt per cause and warns (#1362)
+    ``sync_now`` or startup caused is one attempt per cause and warns (#1362)
     — the rule ``PushScheduler.do_push_safe(retry=...)`` applies to pushes.
     """
 
@@ -152,29 +152,30 @@ _HINT_NO_REMOTE = (
 )
 _HINT_NOT_PREVIEWABLE = (
     "A push cannot be previewed: only a real attempt shows whether the "
-    "remote accepts it. Nothing was published. Call git_sync with dry_run "
+    "remote accepts it. Nothing was published. Call sync_now with dry_run "
     "false to publish."
 )
 _HINT_REMOTE_HAS_NEWER = (
     "The remote holds revisions this vault has not received, so nothing was "
-    "published. Call git_sync with direction 'both' to bring them in and "
+    "published. Call sync_now with direction 'both' to bring them in and "
     "then publish."
 )
 _HINT_FAILED = (
     "The remote did not accept the push, so this vault's new revisions are "
-    "recorded here only. The request was fine: call git_sync again later, "
+    "recorded here only. The request was fine: call sync_now again later, "
     "and tell the user if it keeps failing."
 )
 
 #: The cause sync health logs for a push the remote rejected as behind.  It
-#: is the operator's line and reads as it always has; the caller gets
+#: is the operator's line, in the engine's terms, and names nothing an
+#: operator cannot do from a log; the caller gets
 #: :data:`_HINT_REMOTE_HAS_NEWER`.
 _REJECTED_CAUSE = (
-    "Remote has commits the local clone has not "
-    "seen.  Run git_sync(direction='pull') to "
-    "reconcile (fast-forward when possible, "
-    "Syncthing-style siblings on real conflict), "
-    "then retry git_sync(direction='push')."
+    "The remote has commits this clone has not received, so it rejected "
+    "the push. The periodic pull merges them in and retries a push a write "
+    "left pending; with the periodic pull off they arrive on a webhook "
+    "delivery or when a client calls the sync_now tool, and with pulling "
+    "disabled only by a merge made in this clone by hand."
 )
 
 
@@ -816,7 +817,7 @@ class GitWriteStrategy:
             logger.error("git_lfs_pull_failed reason=git_not_found_on_path")
 
     # ------------------------------------------------------------------
-    # Synchronous force-trigger helpers (used by the ``git_sync`` MCP tool)
+    # Synchronous force-trigger helpers (used by the ``sync_now`` MCP tool)
     # ------------------------------------------------------------------
 
     @property
@@ -824,7 +825,7 @@ class GitWriteStrategy:
         """Whether this strategy owns a managed clone of a remote repository.
 
         Part of the :class:`~markdown_vault_mcp.git.interfaces.Syncer` seam
-        (#1229): the ``git_sync`` tool gates on it, and did so by reading the
+        (#1229): the ``sync_now`` tool gates on it, and did so by reading the
         private attribute before the promotion.
         """
         return self._managed
@@ -848,14 +849,14 @@ class GitWriteStrategy:
             )
         return self._repo_path
 
-    def head_sha(self, git_root: Path) -> str:
-        """Return the current HEAD SHA of *git_root*.
+    def current_revision(self, git_root: Path) -> str:
+        """Return the revision the vault at *git_root* is at.
 
         Args:
             git_root: The working tree to read.
 
         Returns:
-            The full HEAD SHA.
+            The full revision identifier.
 
         Raises:
             NoHistoryError: When the vault keeps no history: it is at no
@@ -869,7 +870,7 @@ class GitWriteStrategy:
     def _current_revision(self, git_root: Path) -> str:
         """Return the revision the history at *git_root* is at.
 
-        What :meth:`head_sha` answers once the vault is known to keep a
+        What :meth:`current_revision` answers once the vault is known to keep a
         history; the pull and push pipelines, which run only then, ask here.
 
         Raises:
@@ -877,31 +878,6 @@ class GitWriteStrategy:
         """
         try:
             return self._exchange(git_root).current_revision()
-        except EngineCommandError as exc:
-            raise _as_process_error(exc) from None
-
-    def branch_name(self, git_root: Path) -> str:
-        """Return the checked-out branch name of *git_root*.
-
-        A detached HEAD yields ``"HEAD"`` from git itself.  Failures to invoke
-        git at all propagate; the caller decides whether a fallback is
-        appropriate.
-
-        Args:
-            git_root: The working tree to read.
-
-        Returns:
-            The branch name.
-
-        Raises:
-            NoHistoryError: When the vault keeps no history: it is on no
-                line of history, and no command is run to find that out.
-            subprocess.CalledProcessError: When the engine cannot read it,
-                which is what this method's callers are written against.
-        """
-        self._require_history(git_root, "it is on no line of history")
-        try:
-            return self._exchange(git_root).line_name()
         except EngineCommandError as exc:
             raise _as_process_error(exc) from None
 
@@ -1061,7 +1037,7 @@ class GitWriteStrategy:
         Acquires :attr:`_lock` for the duration so the periodic pull loop
         and the per-write commit path cannot race against the fetch /
         merge pipeline.  This blocks writes for the network
-        round-trip; that is acceptable for the interactive ``git_sync``
+        round-trip; that is acceptable for the interactive ``sync_now``
         tool and mirrors what :meth:`sync_once` already does.
 
         Before the merge it self-quiesces via :meth:`_quiesce_writes`: new
@@ -1095,7 +1071,7 @@ class GitWriteStrategy:
         ``"pull_disabled"`` **before running any git command** (#1128).
         Without that gate the pipeline ran ``git fetch origin`` on a
         remoteless checkout (answering a failed fetch, which reads as
-        retryable) and raised ``CalledProcessError`` out of ``head_sha``
+        retryable) and raised ``CalledProcessError`` out of ``current_revision``
         on a vault that is not a git repository at all. ``enable_pull``
         gated only the periodic loop before; it now gates every pull.
 
@@ -1195,7 +1171,7 @@ class GitWriteStrategy:
         """Run the shared fetch → classify → ff-only → merge → sibling pipeline.
 
         The single implementation behind :meth:`force_pull` (interactive
-        ``git_sync`` tool) and :meth:`sync_once` (periodic pull loop) —
+        ``sync_now`` tool) and :meth:`sync_once` (periodic pull loop) —
         #879: the loop previously carried a diverging re-implementation
         whose post-abort upstream restore had no failure handling.
 
@@ -1255,7 +1231,7 @@ class GitWriteStrategy:
         # ``merge --ff-only`` is a no-op success on both, so report HEAD as
         # the SHA it stayed at — naming ``remote_sha`` there made a pull that
         # moved nothing read as a pull that moved HEAD backwards, and made
-        # ``git_sync`` reindex for it (#1292).  The SHA equality short-circuit
+        # ``sync_now`` reindex for it (#1292).  The SHA equality short-circuit
         # keeps the common case free of a subprocess.
         if remote_sha == from_sha or self._is_ancestor(
             git_root, remote_sha, from_sha, env=env
@@ -1309,7 +1285,7 @@ class GitWriteStrategy:
             return self._integration_failed(entry, from_sha, ff_exc)
 
         # Fast-forward succeeded.  ``remote_sha`` is the new HEAD —
-        # no need to re-read it via ``head_sha``.
+        # no need to re-read it via ``current_revision``.
         self._lfs_pull(env=env)
         return PullResult(
             applied=True,
@@ -1547,7 +1523,7 @@ class GitWriteStrategy:
         fast-forward push.  When the remote has commits the local clone
         has not seen, the push is rejected and the returned
         :class:`PushResult` carries ``outcome="remote_has_newer"`` plus a
-        hint pointing at ``git_sync`` in both directions.  The caller is
+        hint pointing at ``sync_now`` in both directions.  The caller is
         expected to reconcile via the pull path and then retry.
 
         A push the remote did not take is reported to the sync-health tracker
@@ -1564,7 +1540,7 @@ class GitWriteStrategy:
         cannot race against the synchronous push, and two pushes cannot
         publish their outcomes out of order.  This blocks writes for the
         network round-trip; that is acceptable for the interactive
-        ``git_sync`` tool and mirrors :meth:`force_pull`.
+        ``sync_now`` tool and mirrors :meth:`force_pull`.
 
         ``dry_run`` is a no-op.  Git has no safe local probe for "would
         this push be accepted by the remote": the only authoritative
@@ -1656,7 +1632,7 @@ class GitWriteStrategy:
                 stderr = self._redact((exc.stderr or "").strip())
 
                 # Detect the specific non-fast-forward case so the
-                # caller can route to git_sync(direction='pull').  The
+                # caller can route to sync_now(direction='pull').  The
                 # classification lives in one place (#1287) so the
                 # deferred push reads the same stderr the same way.
                 if push_failure_reason(stderr) == PUSH_OUTCOME_REMOTE_HAS_NEWER:
@@ -1709,7 +1685,7 @@ class GitWriteStrategy:
         """Fetch and update once, returning True if HEAD advanced.
 
         Thin adapter over :meth:`_pull_pipeline` (#879) — the periodic
-        pull loop and the interactive ``git_sync`` tool now share one
+        pull loop and the interactive ``sync_now`` tool now share one
         fetch → classify → ff-only → merge → sibling implementation, so the loop
         gets the pipeline's conflict handling: both sides integrated away
         from the served files, and nothing moved when that fails.
@@ -2222,7 +2198,7 @@ _GIT_IDENTITY_UNSAFE = re.compile(r"[\r\n<>]")
 def _as_process_error(exc: EngineCommandError) -> subprocess.CalledProcessError:
     """Return *exc* as the error the sync entry points have always let out.
 
-    The callers of ``head_sha``, ``force_pull`` and ``force_push`` outside
+    The callers of ``current_revision``, ``force_pull`` and ``force_push`` outside
     this package catch :class:`subprocess.CalledProcessError`.  A vault
     that keeps no history never gets here: those entry points answer it
     before any engine command is asked for.

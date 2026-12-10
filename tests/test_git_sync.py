@@ -1,4 +1,4 @@
-"""End-to-end tests for the ``git_sync`` MCP tool (added in #444).
+"""End-to-end tests for the ``sync_now`` MCP tool (added in #444).
 
 The tool composes :meth:`GitWriteStrategy.force_pull` and
 :meth:`GitWriteStrategy.force_push` behind a single MCP call.  These
@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastmcp import Client
+from fastmcp.exceptions import ToolError
 
 from markdown_vault_mcp import domain
 from tests.fixtures.git import _run_git
@@ -125,7 +126,7 @@ def _parse_tool_data(result: Any) -> Any:
 
 
 class TestGitSync:
-    """:tool:`git_sync` integration tests through the in-memory MCP client."""
+    """:tool:`sync_now` integration tests through the in-memory MCP client."""
 
     async def test_clean_both_direction_pulls_and_pushes(
         self, git_repo_pair: GitRepoPair, _git_managed_env: Path
@@ -138,13 +139,14 @@ class TestGitSync:
 
         server = make_server()
         async with Client(server) as client:
-            result = await client.call_tool("git_sync", {"direction": "both"})
+            result = await client.call_tool("sync_now", {"direction": "both"})
 
         payload = _parse_tool_data(result)
 
         assert payload["direction"] == "both"
-        assert "head_sha" in payload and len(payload["head_sha"]) == 40
-        assert "branch" in payload
+        assert len(payload["revision"]) == 40
+        assert "head_sha" not in payload
+        assert "branch" not in payload
         assert payload["pull"] is not None
         assert payload["pull"]["applied"] is True
         assert payload["push"] is not None
@@ -152,6 +154,31 @@ class TestGitSync:
         assert payload["push"]["revisions_published"] == 1
         # dry_run key is only present when the caller passed dry_run=True.
         assert "dry_run" not in payload
+
+    async def test_revision_is_the_one_history_lists_first(
+        self, git_repo_pair: GitRepoPair, _git_managed_env: Path
+    ) -> None:
+        """``revision`` names the vault's state after the call, as history does."""
+        _seed_remote_commit(
+            git_repo_pair,
+            clone_name="clone_revision",
+            file_name="seeded.md",
+            body="seeded\n",
+        )
+
+        server = make_server()
+        async with Client(server) as client:
+            synced = _parse_tool_data(
+                await client.call_tool("sync_now", {"direction": "pull"})
+            )
+            history = _parse_tool_data(
+                await client.call_tool("get_history", {"limit": 1})
+            )
+
+        assert synced["pull"]["outcome"] == "advanced"
+        assert synced["revision"] == synced["pull"]["revision_after"]
+        assert synced["revision"] == history["revisions"][0]["revision"]
+        assert set(synced) == {"direction", "revision", "pull", "push"}
 
     async def test_pull_only_direction_skips_push(
         self, git_repo_pair: GitRepoPair, _git_managed_env: Path
@@ -166,7 +193,7 @@ class TestGitSync:
 
         server = make_server()
         async with Client(server) as client:
-            result = await client.call_tool("git_sync", {"direction": "pull"})
+            result = await client.call_tool("sync_now", {"direction": "pull"})
 
         payload = _parse_tool_data(result)
 
@@ -193,7 +220,7 @@ class TestGitSync:
         server = make_server()
         async with Client(server) as client:
             result = await client.call_tool(
-                "git_sync", {"direction": "pull", "dry_run": True}
+                "sync_now", {"direction": "pull", "dry_run": True}
             )
 
         head_after = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
@@ -216,7 +243,7 @@ class TestGitSync:
         server = make_server()
         async with Client(server) as client:
             result = await client.call_tool(
-                "git_sync", {"direction": "pull", "dry_run": True}
+                "sync_now", {"direction": "pull", "dry_run": True}
             )
 
         payload = _parse_tool_data(result)
@@ -260,7 +287,7 @@ class TestGitSync:
         server = make_server()
         async with Client(server) as client:
             result = await client.call_tool(
-                "git_sync", {"direction": "both", "dry_run": True}
+                "sync_now", {"direction": "both", "dry_run": True}
             )
 
         payload = _parse_tool_data(result)
@@ -299,7 +326,7 @@ class TestGitSync:
         server = make_server()
         async with Client(server) as client:
             result = await client.call_tool(
-                "git_sync", {"direction": "pull", "dry_run": True}
+                "sync_now", {"direction": "pull", "dry_run": True}
             )
 
         payload = _parse_tool_data(result)
@@ -320,7 +347,7 @@ class TestGitSync:
         server = make_server()
         async with Client(server) as client:
             result = await client.call_tool(
-                "git_sync", {"direction": "pull", "dry_run": True}
+                "sync_now", {"direction": "pull", "dry_run": True}
             )
 
         payload = _parse_tool_data(result)
@@ -353,7 +380,7 @@ class TestGitSync:
             calls: list[str] = []
             monkeypatch.setattr(vault.index, "reindex", lambda: calls.append("x"))
 
-            result = await client.call_tool("git_sync", {"direction": "pull"})
+            result = await client.call_tool("sync_now", {"direction": "pull"})
 
         payload = _parse_tool_data(result)
 
@@ -367,7 +394,7 @@ class TestGitSync:
         """Real two-clone conflict surfaces Syncthing-style sibling paths.
 
         Edits ``README.md`` differently on the local clone and on a sibling
-        clone (which pushes first), then drives ``git_sync`` and asserts
+        clone (which pushes first), then drives ``sync_now`` and asserts
         the tool reports the #232 conflict-resolution outcome:
 
         * ``applied=True``  — HEAD did move (to a merge of both histories)
@@ -393,7 +420,7 @@ class TestGitSync:
 
         server = make_server()
         async with Client(server) as client:
-            result = await client.call_tool("git_sync", {"direction": "pull"})
+            result = await client.call_tool("sync_now", {"direction": "pull"})
 
         payload = _parse_tool_data(result)
 
@@ -457,7 +484,7 @@ class TestGitSync:
 
             monkeypatch.setattr(vault.index, "reindex", _failing_reindex)
 
-            result = await client.call_tool("git_sync", {"direction": "pull"})
+            result = await client.call_tool("sync_now", {"direction": "pull"})
 
         payload = _parse_tool_data(result)
 
@@ -487,11 +514,11 @@ class TestGitSync:
 
         * skip the push leg entirely (``payload["push"] is None``) — pushing
           on top of an unreconciled clone would risk overwriting upstream;
-        * still refresh ``head_sha`` on the response so the caller sees the
+        * still refresh ``revision`` on the response so the caller sees the
           post-sync state.
 
         This exercises the ``direction == 'both' and not pull_result.applied
-        and not dry_run`` short-circuit in the ``git_sync`` tool
+        and not dry_run`` short-circuit in the ``sync_now`` tool
         (``markdown_vault_mcp._tools.git``).
         """
         from markdown_vault_mcp.git import PullResult
@@ -510,7 +537,7 @@ class TestGitSync:
             push_called = {"count": 0}
 
             def _failing_pull(*_args: object, **_kwargs: object) -> PullResult:
-                head = strategy.head_sha(strategy.resolve_force_repo())
+                head = strategy.current_revision(strategy.resolve_force_repo())
                 return PullResult(
                     applied=False,
                     revisions_received=0,
@@ -526,7 +553,7 @@ class TestGitSync:
             monkeypatch.setattr(strategy, "force_pull", _failing_pull)
             monkeypatch.setattr(strategy, "force_push", _spy_push)
 
-            result = await client.call_tool("git_sync", {"direction": "both"})
+            result = await client.call_tool("sync_now", {"direction": "both"})
 
         payload = _parse_tool_data(result)
 
@@ -537,8 +564,8 @@ class TestGitSync:
         # Push leg short-circuited — never reached the strategy.force_push call.
         assert payload["push"] is None, payload
         assert push_called["count"] == 0
-        # head_sha refreshed at the short-circuit, not at the function tail.
-        assert "head_sha" in payload and len(payload["head_sha"]) == 40
+        # revision refreshed at the short-circuit, not at the function tail.
+        assert len(payload["revision"]) == 40
 
 
 #: What the remote's hook prints when it turns a push away.
@@ -574,7 +601,7 @@ class TestAPushHintIsTheServersOwn:
 
             store.force_push = recording  # type: ignore[method-assign]
             with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-                result = await client.call_tool("git_sync", {"direction": "push"})
+                result = await client.call_tool("sync_now", {"direction": "push"})
 
         logged = [r.getMessage() for r in caplog.records]
         failed = next(m for m in logged if m.startswith("git_push_failed "))
@@ -594,7 +621,7 @@ class TestAPushHintIsTheServersOwn:
             "hint": (
                 "The remote did not accept the push, so this vault's new "
                 "revisions are recorded here only. The request was fine: call "
-                "git_sync again later, and tell the user if it keeps failing."
+                "sync_now again later, and tell the user if it keeps failing."
             ),
         }
         said = [
@@ -622,7 +649,7 @@ class TestAPushHintIsTheServersOwn:
         server = make_server()
         async with Client(server) as client:
             with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-                result = await client.call_tool("git_sync", {"direction": "push"})
+                result = await client.call_tool("sync_now", {"direction": "push"})
 
         assert [
             r.getMessage()
@@ -630,16 +657,18 @@ class TestAPushHintIsTheServersOwn:
             if r.msg.startswith("git_remote_unsynced")
         ] == [
             f"git_remote_unsynced kind=push reason=non_fast_forward {_UNSYNCED} "
-            "cause=Remote has commits the local clone has not seen. Run "
-            "git_sync(direction='pull') to reconcile (fast-forward when "
-            "possible, Syncthing-style siblings on real conflict), then retry "
-            "git_sync(direction='push')."
+            "cause=The remote has commits this clone has not received, so it "
+            "rejected the push. The periodic pull merges them in and retries "
+            "a push a write left pending; with the periodic pull off they "
+            "arrive on a webhook delivery or when a client calls the sync_now "
+            "tool, and with pulling disabled only by a merge made in this "
+            "clone by hand."
         ]
         push = _parse_tool_data(result)["push"]
         assert (push["applied"], push["outcome"]) == (False, "remote_has_newer")
         assert push["hint"] == (
             "The remote holds revisions this vault has not received, so "
-            "nothing was published. Call git_sync with direction 'both' to "
+            "nothing was published. Call sync_now with direction 'both' to "
             "bring them in and then publish."
         )
 
@@ -649,7 +678,7 @@ _UNSYNCED = "detail=writes_not_reaching_remote"
 
 
 class TestGitSyncVisibility:
-    """Verify the ``git_sync`` tool is hidden when the deployment isn't managed.
+    """Verify the ``sync_now`` tool is hidden when the deployment isn't managed.
 
     Composition contract: the tool is tagged ``{"write", "git-managed"}``.
     ``make_server`` runs two independent ``mcp.disable`` passes — one for
@@ -659,17 +688,32 @@ class TestGitSyncVisibility:
     """
 
     async def test_visible_in_managed_mode(self, _git_managed_env: Path) -> None:
-        """git_sync IS listed in managed git + read-write mode."""
+        """sync_now IS listed in managed git + read-write mode."""
         server = make_server()
         async with Client(server) as client:
             tools = await client.list_tools()
         names = [t.name for t in tools]
-        assert "git_sync" in names
+        assert "sync_now" in names
+        assert "git_sync" not in names
+
+    async def test_the_old_name_fails_as_an_unknown_tool(
+        self, _git_managed_env: Path
+    ) -> None:
+        """``git_sync`` is gone: calling it ends as calling any unknown name does."""
+        server = make_server()
+        messages = {}
+        async with Client(server) as client:
+            for name in ("git_sync", "never_a_tool"):
+                with pytest.raises(ToolError) as excinfo:
+                    await client.call_tool(name, {"direction": "pull"})
+                messages[name] = str(excinfo.value)
+        assert messages["git_sync"] == "Unknown tool: 'git_sync'"
+        assert messages["never_a_tool"] == "Unknown tool: 'never_a_tool'"
 
     async def test_hidden_when_no_git_repo_url(
         self, vault_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """git_sync is NOT listed when no GIT_REPO_URL is wired (unmanaged mode)."""
+        """sync_now is NOT listed when no GIT_REPO_URL is wired (unmanaged mode)."""
         for var in _CLEAR_VARS:
             monkeypatch.delenv(var, raising=False)
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault_path))
@@ -681,12 +725,12 @@ class TestGitSyncVisibility:
         async with Client(server) as client:
             tools = await client.list_tools()
         names = [t.name for t in tools]
-        assert "git_sync" not in names
+        assert "sync_now" not in names
 
     async def test_hidden_in_read_only_mode(
         self, git_repo_pair: GitRepoPair, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """git_sync is NOT listed in managed mode when READ_ONLY=true.
+        """sync_now is NOT listed in managed mode when READ_ONLY=true.
 
         The ``"write"`` tag alone already hides the tool; this confirms
         the two disable passes compose without one masking the other.
@@ -707,4 +751,4 @@ class TestGitSyncVisibility:
         async with Client(server) as client:
             tools = await client.list_tools()
         names = [t.name for t in tools]
-        assert "git_sync" not in names
+        assert "sync_now" not in names

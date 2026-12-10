@@ -527,7 +527,7 @@ extraPaths = ["src"]
 strict = true
 
 # The summarize tool registers only when an OpenAI-compatible endpoint is
-# configured, the transfer-link tools only with a base URL, git_sync only for
+# configured, the transfer-link tools only with a base URL, sync_now only for
 # a vault with a remote, and okf_verify only with OKF writes on; set each so
 # the generated reference documents them in every environment, CI included.
 [tool.docs-reference.env]

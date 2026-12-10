@@ -25,7 +25,7 @@ Two properties matter for how it is used:
   hours unnoticed.  Push attempts that a write, a flush, or startup caused
   are the exception (#1330): each is one attempt per cause, so its rejection
   line repeats once per burst of writes and is the evidence that retries are
-  happening.  A pull that ``git_sync`` caused is treated the same way: when
+  happening.  A pull that ``sync_now`` caused is treated the same way: when
   its merge is refused or fails, git's words log at WARNING (#1362).  The pull loop's
   timer-driven retry of a pending push stays at DEBUG for the same reason the
   loop's own pull-side lines do.

@@ -759,7 +759,7 @@ class TestToolManifest:
     bare FastMCP, calls register_tools, and asserts the full tool set — so a
     tool accidentally dropped or renamed during the refactor fails loudly.
     Uses register_tools directly (not make_server) to bypass the tag-based
-    disable passes, so disabled-by-default tools like git_sync are still
+    disable passes, so disabled-by-default tools like sync_now are still
     asserted.
     """
 
@@ -796,7 +796,6 @@ class TestToolManifest:
             "get_recent",
             "get_similar",
             "get_toc",
-            "git_sync",
             "inspect_citations",
             "list_documents",
             "list_folders",
@@ -815,6 +814,7 @@ class TestToolManifest:
             "search",
             "search_paths",
             "stats",
+            "sync_now",
             "write",
         ]
 
@@ -892,7 +892,7 @@ class TestToolAnnotations:
         (``visibility=["app"]``), which would let a titleless app tool slip
         past this guard. Builds the surface via the ``register_*`` functions
         directly — bypassing ``make_server``'s tag-based disable passes — so
-        disabled-by-default tools (``git_sync``, the HTTP-only transfer tools)
+        disabled-by-default tools (``sync_now``, the HTTP-only transfer tools)
         are asserted too. ``get_server_info`` is not in this set: it is added
         only by ``make_server`` via ``_server_info``'s
         ``register_server_info_tool``, not the ``register_*`` functions; its
