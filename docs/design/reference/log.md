@@ -2,6 +2,7 @@
 
 ## 2026-12-09
 
+- [Git plumbing for a merge computed away from the working tree](git-merge-plumbing.md): the unrelated-histories claim extended for #2502 and #1313 — `merge-tree --write-tree -z` writes no tree and exits 128, and `merge-base` on the same two revisions exits 1 and prints nothing. Observed on git 2.56.0 and pinned by a test; the engine tells an unrelated history from any other failed merge by those exit statuses.
 - [Open Knowledge Format v0.3](okf-v0.3.md): a claim added for #2502, quoting §9's "Log entries are prose" from the pinned `SPEC.md` and pinned by the tests of the seeded change log, which no longer writes a revision identifier on each line.
 - `git-history-queries.md`: a claim added for #2767 — `log`'s default order can print a file's creation before an older commit on a merged line; `--topo-order` does not. Observed on git 2.56.0 and pinned by a test.
 

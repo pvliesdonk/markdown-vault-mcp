@@ -76,28 +76,26 @@ async def _get_branch_name(strategy: Syncer, git_root: Path) -> str:
 def _format_pull_dict(result: PullResult, dry_run: bool) -> dict[str, Any]:
     """Project a :class:`PullResult` into the response dict shape.
 
-    Pure transformation — no side effects.  Adds optional ``reason``,
-    ``conflict_files``, and (in dry-run) ``would_apply`` fields when
+    Pure transformation — no side effects.  Adds optional
+    ``conflict_files``, and (in dry-run) ``would_change`` fields when
     relevant.
     """
     pull_dict: dict[str, Any] = {
         "applied": result.applied,
-        "fast_forward": result.fast_forward,
-        "commits_pulled": result.commits_pulled,
-        "from_sha": result.from_sha,
-        "to_sha": result.to_sha,
+        "outcome": result.outcome,
+        "revisions_received": result.revisions_received,
+        "revision_before": result.revision_before,
+        "revision_after": result.revision_after,
     }
-    if result.reason is not None:
-        pull_dict["reason"] = result.reason
     if result.conflict_files:
         pull_dict["conflict_files"] = list(result.conflict_files)
     if dry_run:
-        # SHA comparison: handles the pull pipeline's nothing-to-pull return
-        # (up-to-date, or a clone that is only ahead) cleanly — both report
-        # ``to_sha == from_sha``.  On a ``diverged`` projection this is
-        # ``True`` because the real pull would do work, though the work
-        # records a revision of its own rather than moving to ``to_sha``.
-        pull_dict["would_apply"] = result.from_sha != result.to_sha
+        # Revision comparison: handles the pull pipeline's nothing-to-pull
+        # return (up-to-date, or a clone that is only ahead) cleanly — both
+        # report the revision unchanged.  On a ``would_merge`` projection this
+        # is ``True`` because the real pull would do work, though the work
+        # records a revision of its own rather than moving to ``revision_after``.
+        pull_dict["would_change"] = result.revision_before != result.revision_after
     return pull_dict
 
 
@@ -382,22 +380,28 @@ def register(mcp: FastMCP) -> None:
 
               - applied (bool): true when the pull ran or there was nothing
                 to bring in.
-              - fast_forward (bool): true for a clean fast-forward.
-              - commits_pulled (int): commits brought in.
-              - from_sha (str), to_sha (str): HEAD before and after the pull.
-              - reason (str, optional): `"fetch_failed"`, `"no_remote"`,
-                `"merged"` (both sides had new commits and were combined
-                without conflict), `"conflicts_resolved_with_siblings"`
+              - outcome (str): what the pull did. `"up_to_date"` (nothing
+                to bring in), `"advanced"` (the remote's revisions were
+                brought in; this copy had none of its own),
+                `"merged"` (both sides had new revisions and were combined
+                without conflict), `"conflicts_kept"`
                 (both sides changed the same files: the remote's version
                 stands and conflict_files lists the local versions kept
-                beside them), `"conflict_resolution_failed"` (the two
-                sides could not be combined and HEAD did not move), or, on
-                a dry run only, `"diverged"`.
+                beside them), `"not_combined"` (the two
+                sides could not be combined and nothing moved),
+                `"unrelated_history"` (the remote's history shares nothing
+                with this vault's; nothing moved), `"remote_unreachable"`,
+                `"no_remote"`, `"no_history"` or `"pull_disabled"` (nothing
+                was received), or, on a dry run only, `"would_advance"` or
+                `"would_merge"`.
+              - revisions_received (int): revisions brought in.
+              - revision_before (str), revision_after (str): the vault's
+                revision before and after the pull.
               - conflict_files (list[str], optional): the `.conflict-mcp-*`
                 files holding the local version of each file both sides
                 changed.
-              - would_apply (bool, dry run only): true when a real pull
-                would change HEAD.
+              - would_change (bool, dry run only): true when a real pull
+                would move the vault to another revision.
               - reindex_failed (bool, optional) and reindex_hint (str,
                 optional): present when the search index could not be
                 refreshed after the pull, so search serves stale results

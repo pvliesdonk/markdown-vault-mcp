@@ -21,18 +21,26 @@ from markdown_vault_mcp.git._engine import (
     Signatory,
     Standing,
     Stored,
+    UnrelatedHistory,
 )
 from markdown_vault_mcp.git.health import push_failure_reason
 from markdown_vault_mcp.git.strategy import _INTERACTIVE_PULL, _LOOP_PULL, _PullEntry
 from markdown_vault_mcp.git.types import PullResult
 from tests.fixtures.exchange import FakeExchange
-from tests.fixtures.git import _git_clone, _git_commit, _git_head, _run_git
+from tests.fixtures.git import (
+    _git_clone,
+    _git_commit,
+    _git_head,
+    _run_git,
+    why_not_integrated,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
     from markdown_vault_mcp.git._engine import Integration
+    from markdown_vault_mcp.git.types import PullOutcome
     from tests.fixtures.git import GitRepoPair
 
 _UNKNOWN = "0" * 40
@@ -517,6 +525,30 @@ class TestCliIntegration:
         assert not isinstance(failure.value, EngineRefusal)
         assert "not something we can merge" in (failure.value.stderr or "")
 
+    def test_histories_with_nothing_in_common_are_refused_as_unrelated(
+        self, local: Path
+    ) -> None:
+        """Told apart by exit status, not by what git says (#1313)."""
+        here = _git_head(local)
+        _run_git(local, "checkout", "-q", "--orphan", "apart")
+        apart = _git_commit(local, "apart.md", "apart\n", "apart")
+        _run_git(local, "checkout", "-q", "main")
+        git = ["git", "-C", str(local)]
+        merged = subprocess.run(
+            [*git, "merge-tree", "--write-tree", "-z", here, apart],
+            capture_output=True,
+            check=False,
+        )
+        base = subprocess.run(
+            [*git, "merge-base", here, apart], capture_output=True, check=False
+        )
+        assert (merged.returncode, merged.stdout) == (128, b"")
+        assert (base.returncode, base.stdout, base.stderr) == (1, b"", b"")
+
+        with pytest.raises(UnrelatedHistory, match="unrelated histories"):
+            GitCliEngine(local).integrate(here, apart)
+        assert _git_head(local) == here
+
     def test_a_git_too_old_to_integrate_names_the_version_it_needs(
         self, local: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -768,12 +800,12 @@ class TestPullPolicy:
 
         result = _strategy(engine)._pull_locked(tmp_path, None, dry_run=dry_run)
 
-        assert (result.applied, result.fast_forward, result.commits_pulled) == (
+        assert (result.applied, result.outcome, result.revisions_received) == (
             True,
-            True,
+            "up_to_date",
             0,
         )
-        assert (result.from_sha, result.to_sha, result.reason) == ("c", "c", None)
+        assert (result.revision_before, result.revision_after) == ("c", "c")
         assert engine.calls == ["receive"]
 
     @pytest.mark.parametrize("dry_run", [False, True])
@@ -782,8 +814,9 @@ class TestPullPolicy:
 
         result = _strategy(engine)._pull_locked(tmp_path, None, dry_run=dry_run)
 
-        assert (result.applied, result.commits_pulled) == (True, 0)
-        assert (result.from_sha, result.to_sha) == ("d", "d")
+        assert (result.applied, result.revisions_received) == (True, 0)
+        assert result.outcome == "up_to_date"
+        assert (result.revision_before, result.revision_after) == ("d", "d")
         assert engine.here == "d"
 
     def test_behind_advances_to_what_was_received(self, tmp_path: Path) -> None:
@@ -791,12 +824,12 @@ class TestPullPolicy:
 
         result = _strategy(engine)._pull_locked(tmp_path, None)
 
-        assert (result.applied, result.fast_forward, result.commits_pulled) == (
+        assert (result.applied, result.outcome, result.revisions_received) == (
             True,
-            True,
+            "advanced",
             2,
         )
-        assert (result.from_sha, result.to_sha, result.reason) == ("b", "d", None)
+        assert (result.revision_before, result.revision_after) == ("b", "d")
         assert engine.calls == ["receive", "advance d"]
 
     @pytest.mark.parametrize(
@@ -817,9 +850,7 @@ class TestPullPolicy:
         with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git"):
             result = _strategy(engine)._pull_locked(tmp_path, None, entry=entry)
 
-        assert result == PullResult.head_unchanged_failure(
-            "b", "conflict_resolution_failed", "not advanced: a rebase is in progress"
-        )
+        assert result == PullResult.head_unchanged_failure("b", "not_combined")
         assert engine.here == "b"
         # Refused is final for this pull: the two lines are not integrated.
         assert engine.calls == ["receive", "advance d"]
@@ -836,7 +867,7 @@ class TestPullPolicy:
 
         result = _strategy(engine)._pull_locked(tmp_path, None)
 
-        assert (result.applied, result.commits_pulled) == (True, 0)
+        assert (result.applied, result.revisions_received) == (True, 0)
         assert engine.calls == ["receive"]
 
     def test_behind_in_a_dry_run_is_not_refused(self, tmp_path: Path) -> None:
@@ -845,11 +876,7 @@ class TestPullPolicy:
 
         result = _strategy(engine)._pull_locked(tmp_path, None, dry_run=True)
 
-        assert (result.applied, result.fast_forward, result.reason) == (
-            False,
-            True,
-            None,
-        )
+        assert (result.applied, result.outcome) == (False, "would_advance")
         assert engine.calls == ["receive"]
 
     def test_behind_in_a_dry_run_predicts_and_moves_nothing(
@@ -859,12 +886,8 @@ class TestPullPolicy:
 
         result = _strategy(engine)._pull_locked(tmp_path, None, dry_run=True)
 
-        assert (result.applied, result.fast_forward, result.commits_pulled) == (
-            False,
-            True,
-            2,
-        )
-        assert (result.to_sha, result.reason) == ("d", None)
+        assert (result.applied, result.revisions_received) == (False, 2)
+        assert (result.revision_after, result.outcome) == ("d", "would_advance")
         assert engine.here == "b"
 
     def test_diverged_in_a_dry_run_says_so(self, tmp_path: Path) -> None:
@@ -872,12 +895,8 @@ class TestPullPolicy:
 
         result = _strategy(engine)._pull_locked(tmp_path, None, dry_run=True)
 
-        assert (result.applied, result.fast_forward, result.commits_pulled) == (
-            False,
-            False,
-            2,
-        )
-        assert (result.to_sha, result.reason) == ("d", "diverged")
+        assert (result.applied, result.revisions_received) == (False, 2)
+        assert (result.revision_after, result.outcome) == ("d", "would_merge")
         assert engine.calls == ["receive"]
 
     def test_an_engine_that_cannot_tell_is_not_promised_a_fast_forward(
@@ -889,7 +908,7 @@ class TestPullPolicy:
         with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
             result = _strategy(engine)._pull_locked(tmp_path, None, dry_run=True)
 
-        assert (result.fast_forward, result.reason) == (False, "diverged")
+        assert result.outcome == "would_merge"
         assert any(r.msg.startswith("git_merge_base_failed") for r in caplog.records)
 
     def test_a_count_the_engine_fails_leaves_as_it_always_did(
@@ -909,15 +928,15 @@ class TestPullPolicy:
 
         result = _strategy(engine)._pull_locked(tmp_path, None)
 
-        assert (result.applied, result.reason) == (False, "fetch_failed")
-        assert (result.from_sha, result.to_sha) == ("b", "b")
+        assert (result.applied, result.outcome) == (False, "remote_unreachable")
+        assert (result.revision_before, result.revision_after) == ("b", "b")
 
     def test_no_line_to_exchange_with_is_no_remote(self, tmp_path: Path) -> None:
         engine = FakeExchange(_LINE, here="b", there=None)
 
         result = _strategy(engine)._pull_locked(tmp_path, None)
 
-        assert (result.applied, result.reason) == (False, "no_remote")
+        assert (result.applied, result.outcome) == (False, "no_remote")
 
 
 @pytest.mark.usefixtures("no_git")
@@ -985,11 +1004,10 @@ class TestDivergedPullPolicy:
 
         assert result == PullResult(
             applied=True,
-            fast_forward=False,
-            commits_pulled=2,
-            from_sha="x",
-            to_sha="x+d",
-            reason="merged",
+            revisions_received=2,
+            revision_before="x",
+            revision_after="x+d",
+            outcome="merged",
         )
         assert engine.here == "x+d"
         assert engine.calls == [
@@ -1013,7 +1031,7 @@ class TestDivergedPullPolicy:
 
         result = _strategy(engine)._pull_locked(tmp_path, None)
 
-        assert (result.reason, result.commits_pulled) == ("merged", 1)
+        assert (result.outcome, result.revisions_received) == ("merged", 1)
         assert engine.recorded[0][0] == "merge: 1 revision from the other copy"
 
     def test_the_content_kept_apart_is_fetched_after_the_vault_moved(
@@ -1052,11 +1070,10 @@ class TestDivergedPullPolicy:
         kept += ("gone.conflict-mcp-20261208-093015.bin",)
         assert result == PullResult(
             applied=True,
-            fast_forward=False,
-            commits_pulled=2,
-            from_sha="x",
-            to_sha="x+d",
-            reason="conflicts_resolved_with_siblings",
+            revisions_received=2,
+            revision_before="x",
+            revision_after="x+d",
+            outcome="conflicts_kept",
             conflict_files=kept,
         )
         assert engine.resolved == [
@@ -1097,7 +1114,7 @@ class TestDivergedPullPolicy:
 
         result = _strategy(engine)._pull_locked(tmp_path, None)
 
-        assert (result.reason, result.conflict_files) == ("merged", ())
+        assert (result.outcome, result.conflict_files) == ("merged", ())
         assert engine.resolved == [(Standing("back.md", theirs),)]
         assert engine.recorded[0][0] == "merge: 2 revisions from the other copy"
 
@@ -1114,15 +1131,15 @@ class TestDivergedPullPolicy:
         with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git"):
             result = _strategy(engine)._pull_locked(tmp_path, None)
 
-        assert result == PullResult.head_unchanged_failure(
-            "x", "conflict_resolution_failed", "a.md: renamed on both sides"
-        )
+        assert result == PullResult.head_unchanged_failure("x", "not_combined")
         assert engine.calls == ["receive", "integrate x d"]
         assert (engine.here, engine.resolved) == ("x", [])
         (line,) = [r for r in caplog.records if "git_integration_failed" in r.msg]
         assert "renamed on both sides" in line.getMessage()
 
-    def test_a_side_that_cannot_be_read_records_nothing(self, tmp_path: Path) -> None:
+    def test_a_side_that_cannot_be_read_records_nothing(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         ours, theirs = Stored("ours", "100644"), Stored("theirs", "100644")
         engine = FakeExchange(_LINE, here="x", there="d")
         engine.conflicts = (Conflict("note.md", "contents", None, ours, theirs),)
@@ -1132,27 +1149,34 @@ class TestDivergedPullPolicy:
 
         engine.read_object = unreadable  # type: ignore[method-assign]
 
-        result = _strategy(engine)._pull_locked(tmp_path, None)
+        with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
+            result = _strategy(engine)._pull_locked(tmp_path, None)
 
-        assert result == PullResult.head_unchanged_failure(
-            "x", "conflict_resolution_failed", "no object ours"
-        )
+        assert result == PullResult.head_unchanged_failure("x", "not_combined")
+        assert why_not_integrated(caplog) == "no object ours"
         assert engine.calls == ["receive", "integrate x d"]
 
     @pytest.mark.parametrize(
-        ("failure", "detail"),
+        ("failure", "detail", "outcome"),
         [
             (
                 EngineRefusal("not integrated: HEAD is detached"),
                 "not integrated: HEAD is detached",
+                "not_combined",
             ),
             (
                 EngineCommandError(("integrate",), 128, "fatal: broken\n"),
                 "fatal: broken",
+                "not_combined",
             ),
-            (EngineError("no listing"), "no listing"),
+            (EngineError("no listing"), "no listing", "not_combined"),
+            (
+                UnrelatedHistory("fatal: refusing to merge unrelated histories"),
+                "fatal: refusing to merge unrelated histories",
+                "unrelated_history",
+            ),
         ],
-        ids=["refused", "command-failed", "failed"],
+        ids=["refused", "command-failed", "failed", "unrelated"],
     )
     def test_an_engine_that_will_not_integrate_moves_nothing(
         self,
@@ -1160,20 +1184,26 @@ class TestDivergedPullPolicy:
         caplog: pytest.LogCaptureFixture,
         failure: EngineError,
         detail: str,
+        outcome: PullOutcome,
     ) -> None:
         engine = FakeExchange(_LINE, here="x", there="d")
         engine.integration_failure = failure
+        strategy = _strategy(engine)
 
         with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git"):
-            result = _strategy(engine)._pull_locked(tmp_path, None)
+            result = strategy._pull_locked(tmp_path, None)
 
-        assert result == PullResult.head_unchanged_failure(
-            "x", "conflict_resolution_failed", detail
-        )
+        assert result == PullResult.head_unchanged_failure("x", outcome)
         assert engine.calls == ["receive", "integrate x d"]
         (line,) = [r for r in caplog.records if "git_integration_failed" in r.msg]
         assert line.levelno == logging.WARNING
         assert detail in line.getMessage()
+        # Either refusal strands this copy, and the one line that says so
+        # carries the engine's words.
+        health = strategy.sync_health()
+        assert health is not None and health.reason == "conflict_resolution_failed"
+        (unsynced,) = [r for r in caplog.records if "git_remote_unsynced" in r.msg]
+        assert unsynced.getMessage().endswith(f"cause={detail}")
 
     def test_an_advance_that_would_overwrite_a_change_moves_nothing(
         self, tmp_path: Path
@@ -1183,9 +1213,7 @@ class TestDivergedPullPolicy:
 
         result = _strategy(engine)._pull_locked(tmp_path, None)
 
-        assert result == PullResult.head_unchanged_failure(
-            "x", "conflict_resolution_failed", "would overwrite a change"
-        )
+        assert result == PullResult.head_unchanged_failure("x", "not_combined")
         assert engine.here == "x"
 
     def test_a_failure_on_a_timer_tick_stays_quiet(
@@ -1197,15 +1225,16 @@ class TestDivergedPullPolicy:
         with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git"):
             _strategy(engine)._pull_locked(tmp_path, None, entry=_LOOP_PULL)
 
-        assert [r.levelno for r in caplog.records if r.levelno > logging.DEBUG] == []
+        # The tick's own line stays quiet; the outage it opens is announced
+        # once, by the health tracker.
+        loud = [r.msg for r in caplog.records if r.levelno > logging.DEBUG]
+        assert [msg.split()[0] for msg in loud] == ["git_remote_unsynced"]
         assert any("git_integration_failed" in r.msg for r in caplog.records)
 
     def test_a_merged_pull_ends_an_outage(self, tmp_path: Path) -> None:
         engine = FakeExchange(_LINE, here="x", there="d")
         strategy = _strategy(engine)
-        strategy._record_pull(
-            PullResult.head_unchanged_failure("x", "conflict_resolution_failed")
-        )
+        strategy._health.pull_failed("not_combined")
         assert strategy.sync_health() is not None
 
         strategy._record_pull(strategy._pull_locked(tmp_path, None))

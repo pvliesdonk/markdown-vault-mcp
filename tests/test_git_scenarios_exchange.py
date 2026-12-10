@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 import frontmatter
 import pytest
 
-from markdown_vault_mcp.git.types import PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS
+from markdown_vault_mcp.git.types import PULL_OUTCOME_CONFLICTS_KEPT
 from tests.fixtures.git import GitRepoPair, _git_clone, _git_commit, _git_head, _run_git
 from tests.fixtures.git_engines import make_store as make_store
 from tests.fixtures.git_engines import store as store
@@ -132,6 +132,41 @@ def test_a_rename_there_takes_the_edit_made_here(
     assert _run_git(local, "status", "--porcelain") == ""
 
 
+def test_an_unrelated_remote_history_is_refused_and_nothing_moves(
+    git_repo_pair: GitRepoPair, tmp_path: Path, make_store: StoreMaker
+) -> None:
+    """A remote that shares no revision with this copy is not merged into it."""
+    local = git_repo_pair.local_path
+    apart = tmp_path / "apart"
+    apart.mkdir()
+    _run_git(apart, "init", "-q", "--initial-branch=main")
+    _run_git(apart, "config", "user.name", "Test")
+    _run_git(apart, "config", "user.email", "test@example.com")
+    theirs = _git_commit(apart, "theirs.md", "theirs\n", "theirs")
+    _run_git(apart, "push", "-q", "--force", str(git_repo_pair.remote_path), "main")
+    before = _git_head(local)
+    status = _run_git(local, "status", "--porcelain")
+    files = sorted(path.name for path in local.iterdir())
+    strategy = make_store(local)
+
+    predicted = strategy.force_pull(dry_run=True)
+    result = strategy.force_pull()
+
+    # A dry run does not attempt the merge, so it cannot tell.
+    assert (predicted.outcome, predicted.revision_after) == ("would_merge", theirs)
+    assert (result.applied, result.outcome) == (False, "unrelated_history")
+    assert result.revision_before == result.revision_after == before
+    assert (result.revisions_received, result.conflict_files) == (0, ())
+    assert _git_head(local) == before
+    assert sorted(path.name for path in local.iterdir()) == files
+    assert _run_git(local, "status", "--porcelain") == status
+    _assert_nothing_unfinished(local)
+    health = strategy.sync_health()
+    assert health is not None and health.reason == "conflict_resolution_failed"
+    assert strategy.sync_once(local) is False
+    assert _git_head(local) == before
+
+
 @pytest.mark.parametrize("renamed", ["there", "here"])
 def test_a_conflict_across_a_rename_keeps_both_sides(
     git_repo_pair: GitRepoPair, tmp_path: Path, make_store: StoreMaker, renamed: str
@@ -152,7 +187,7 @@ def test_a_conflict_across_a_rename_keeps_both_sides(
 
     result = make_store(local).force_pull()
 
-    assert result.reason == PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS
+    assert result.outcome == PULL_OUTCOME_CONFLICTS_KEPT
     siblings = list(local.glob("renamed.conflict-mcp-*.md"))
     assert result.conflict_files == tuple(path.name for path in siblings)
     assert len(siblings) == 1
@@ -182,7 +217,7 @@ def test_a_conflicted_pull_is_published_with_both_sides(
     strategy = make_store(local, enable_push=True)
 
     pulled = strategy.force_pull()
-    assert pulled.reason == PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS
+    assert pulled.outcome == PULL_OUTCOME_CONFLICTS_KEPT
     (kept,) = pulled.conflict_files
     assert strategy.force_push().applied
     _run_git(other, "pull", "-q", "--ff-only")
@@ -230,18 +265,18 @@ def test_a_pull_is_not_reported_as_a_recording(
 
     _git_commit(other, "first.md", "first\n", "first")
     _run_git(other, "push")
-    assert strategy.force_pull().fast_forward
+    assert strategy.force_pull().outcome == "advanced"
     _git_commit(local, "local.md", "local\n", "local")
     _git_commit(other, "second.md", "second\n", "second")
     _run_git(other, "push")
     merged = strategy.force_pull()
-    assert merged.applied and not merged.fast_forward
+    assert merged.outcome == "merged"
     assert seen == []
 
     note = local / "written.md"
     note.write_bytes(b"written\n")
     strategy(note, "written\n", "write")
-    assert seen == [(merged.to_sha, _git_head(local))]
+    assert seen == [(merged.revision_after, _git_head(local))]
 
 
 def test_a_merge_recorded_here_survives_a_pull(

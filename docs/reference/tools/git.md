@@ -141,22 +141,28 @@ Dict with the following fields:
 
   - applied (bool): true when the pull ran or there was nothing
     to bring in.
-  - `fast_forward` (bool): true for a clean fast-forward.
-  - `commits_pulled` (int): commits brought in.
-  - `from_sha` (str), `to_sha` (str): HEAD before and after the pull.
-  - reason (str, optional): `"fetch_failed"`, `"no_remote"`,
-    `"merged"` (both sides had new commits and were combined
-    without conflict), `"conflicts_resolved_with_siblings"`
+  - outcome (str): what the pull did. `"up_to_date"` (nothing
+    to bring in), `"advanced"` (the remote's revisions were
+    brought in; this copy had none of its own),
+    `"merged"` (both sides had new revisions and were combined
+    without conflict), `"conflicts_kept"`
     (both sides changed the same files: the remote's version
     stands and `conflict_files` lists the local versions kept
-    beside them), `"conflict_resolution_failed"` (the two
-    sides could not be combined and HEAD did not move), or, on
-    a dry run only, `"diverged"`.
+    beside them), `"not_combined"` (the two
+    sides could not be combined and nothing moved),
+    `"unrelated_history"` (the remote's history shares nothing
+    with this vault's; nothing moved), `"remote_unreachable"`,
+    `"no_remote"`, `"no_history"` or `"pull_disabled"` (nothing
+    was received), or, on a dry run only, `"would_advance"` or
+    `"would_merge"`.
+  - `revisions_received` (int): revisions brought in.
+  - `revision_before` (str), `revision_after` (str): the vault's
+    revision before and after the pull.
   - `conflict_files` (list[str], optional): the `.conflict-mcp-*`
     files holding the local version of each file both sides
     changed.
-  - `would_apply` (bool, dry run only): true when a real pull
-    would change HEAD.
+  - `would_change` (bool, dry run only): true when a real pull
+    would move the vault to another revision.
   - `reindex_failed` (bool, optional) and `reindex_hint` (str,
     optional): present when the search index could not be
     refreshed after the pull, so search serves stale results
@@ -179,10 +185,9 @@ A pull that met a real conflict and resolved it by keeping both versions:
 
 ```json
 {"direction": "pull", "head_sha": "4f1c2a9e0b7d3c5f8a6e2d1b9c0a7f3e5d4b2c1a", "branch": "main",
- "pull": {"applied": true, "fast_forward": false, "commits_pulled": 0,
-          "from_sha": "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c",
-          "to_sha": "4f1c2a9e0b7d3c5f8a6e2d1b9c0a7f3e5d4b2c1a",
-          "reason": "conflicts_resolved_with_siblings",
+ "pull": {"applied": true, "outcome": "conflicts_kept", "revisions_received": 1,
+          "revision_before": "9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c",
+          "revision_after": "4f1c2a9e0b7d3c5f8a6e2d1b9c0a7f3e5d4b2c1a",
           "conflict_files": ["Notes/2026-05-09.conflict-mcp-20260511-114203.md"]},
  "push": null}
 ```

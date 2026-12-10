@@ -41,8 +41,8 @@ from typing import Literal
 
 from markdown_vault_mcp.git._run import redact
 from markdown_vault_mcp.git.types import (
-    PULL_REASON_CONFLICT_RESOLUTION_FAILED,
-    PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS,
+    PULL_OUTCOME_NOT_COMBINED,
+    PULL_OUTCOME_UNRELATED_HISTORY,
     PUSH_REASON_NON_FAST_FORWARD,
     PUSH_REASON_PUSH_FAILED,
     REMOTE_STATE_UNSYNCED,
@@ -58,15 +58,12 @@ logger = logging.getLogger(__name__)
 _PUSH_CONDITIONS = frozenset({PUSH_REASON_PUSH_FAILED, PUSH_REASON_NON_FAST_FORWARD})
 
 #: Pull outcomes that prove the clone cannot reconcile with its remote, and
-#: so that pushes will keep being rejected.  ``fetch_failed`` is absent: a
+#: so that pushes will keep being rejected, each with the reason health
+#: reports for it.  ``remote_unreachable`` is absent: a
 #: failed fetch is a network event, not evidence that anything is stranded.
-#: No pull produces ``non_fast_forward_with_conflicts`` any more (#2742); it
-#: stays for a caller that still reports it.
-_PULL_CONDITIONS = frozenset(
-    {
-        PULL_REASON_CONFLICT_RESOLUTION_FAILED,
-        PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS,
-    }
+_PULL_CONDITIONS: dict[str, str] = dict.fromkeys(
+    (PULL_OUTCOME_NOT_COMBINED, PULL_OUTCOME_UNRELATED_HISTORY),
+    "conflict_resolution_failed",
 )
 
 _Kind = Literal["push", "pull", "worktree"]
@@ -138,7 +135,8 @@ class SyncHealth:
         state: Always :data:`~markdown_vault_mcp.git.types.REMOTE_STATE_UNSYNCED`.
             Present so a caller can branch on a field rather than on the key's
             existence.
-        reason: The ``PUSH_REASON_*`` / ``PULL_REASON_*`` code of the outcome
+        reason: The ``PUSH_REASON_*`` code of the push, or the health
+            reason of the pull outcome (``conflict_resolution_failed``),
             that opened the condition still in force.  A push failure outranks
             a pull failure. ``uncommitted_changes`` outranks both: those
             files are not safely recorded in a commit in the first place.
@@ -258,12 +256,12 @@ class SyncHealthTracker:
         """Record that local commits reached the remote."""
         self._close("push")
 
-    def pull_failed(self, reason: str, detail: str | None = None) -> None:
+    def pull_failed(self, outcome: str, detail: str | None = None) -> None:
         """Record a pull that could not reconcile with the remote.
 
         Args:
-            reason: A ``PULL_REASON_*`` code.  Codes that do not prove the
-                clone has diverged unrecoverably are ignored (see
+            outcome: A ``PULL_OUTCOME_*`` value.  Outcomes that do not prove
+                the clone has diverged unrecoverably are ignored (see
                 :data:`_PULL_CONDITIONS`).
             detail: What was said, when the caller has it — the stderr of
                 the merge that failed.  ``conflict_resolution_failed`` names
@@ -271,7 +269,9 @@ class SyncHealthTracker:
                 committer identity, a signing failure or a lock as readily
                 as for a conflict (#1362).
         """
-        self._open("pull", reason, _PULL_CONDITIONS, detail=detail)
+        reason = _PULL_CONDITIONS.get(outcome)
+        if reason is not None:
+            self._open("pull", reason, frozenset({reason}), detail=detail)
 
     def pull_succeeded(self) -> None:
         """Record that the clone reconciled with the remote."""

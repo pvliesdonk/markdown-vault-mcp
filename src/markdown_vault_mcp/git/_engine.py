@@ -93,6 +93,7 @@ __all__ = [
     "Standing",
     "Stored",
     "StoredEntry",
+    "UnrelatedHistory",
     "Window",
 ]
 
@@ -150,6 +151,10 @@ class EngineRefusal(EngineCommandError):
         self.cmd = ()
         self.returncode = 1
         self.stderr = reason
+
+
+class UnrelatedHistory(EngineRefusal):
+    """Two revisions share no history, so the engine does not integrate them."""
 
 
 class PendingChange(NamedTuple):
@@ -835,6 +840,7 @@ class ExchangePort(Protocol):
             A receipt for the merged state, with the conflicts met.
 
         Raises:
+            UnrelatedHistory: When the two revisions share no history.
             EngineRefusal: When the store is in a state the engine does not
                 integrate into, or the engine cannot integrate at all.
             EngineError: When the engine fails, which includes a revision it

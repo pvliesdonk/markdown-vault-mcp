@@ -260,7 +260,7 @@ class Syncer(Protocol):
             dry_run: Report what a pull would do without changing the tree.
 
         Returns:
-            The structured outcome, including a reason code when no pull ran.
+            The structured result, whose ``outcome`` names what the pull did.
         """
         ...
 

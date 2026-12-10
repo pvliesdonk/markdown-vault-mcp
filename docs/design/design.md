@@ -8027,13 +8027,15 @@ They read the published snapshot and run no git. Their own descriptions are
 engine-neutral, per the version-control north star's "What callers see"; the
 shared `remote` payload (reason codes and `detail` prose) is #2502's scope.
 The snapshot is process-local and resets on restart, and absence is not proof
-that the copies agree: an untracked outcome such as `fetch_failed` leaves no
+that the copies agree: an untracked outcome such as `remote_unreachable` leaves no
 trace in it.
 
 - **Fed from the outcomes, not the call sites.** `_pull_pipeline` and
   `force_push` own the strategy-wide lock and call the implementations under
   it (`_pull_locked`, `_push_locked`), so every pull and push outcome passes
-  one place regardless of which entry point produced it; the deferred and
+  one place regardless of which entry point produced it; a pull that could
+  not reconcile is reported from `_integration_failed`, inside `_pull_locked`
+  and so under the same lock, where the engine's words are; the deferred and
   startup pushes report from `PushScheduler`. A dry run records nothing — it
   predicts a pull rather than observing one.
 - **Outcomes are recorded before the lock is released.** The lock is what
@@ -8050,9 +8052,10 @@ trace in it.
   (also PR #1300). A successful pull does not clear a failed push: reading from the
   remote is no evidence that anything reached it, and that combination is the
   incident shape #1287 reports. Only outcomes that prove the clone cannot
-  send (`push_failed`, `non_fast_forward`) or cannot reconcile
-  (`conflict_resolution_failed`, `non_fast_forward_with_conflicts`) count;
-  `fetch_failed` and `no_remote` are not evidence of stranded commits.
+  send (`push_failed`, `non_fast_forward`) or cannot reconcile (the pull
+  outcomes `not_combined` and `unrelated_history`, both reported under the
+  health reason `conflict_resolution_failed`) count;
+  `remote_unreachable` and `no_remote` are not evidence of stranded commits.
   Startup `uncommitted_changes` takes precedence over remote reasons and uses
   distinct diagnostic prose that never claims the files were committed.
   Clearing it reveals any remote failure still outstanding.
@@ -8072,10 +8075,12 @@ trace in it.
   (#1362): `conflict_resolution_failed` names a state, and the integration
   behind it can stop for a missing committer identity, a signing failure or
   a lock as readily as for a conflict the policy does not decide.
-  `_integration_failed` keeps the redacted stderr, or the policy's account
-  of the conflict, on `PullResult.detail`, `_record_pull` forwards it to
-  `SyncHealthTracker.pull_failed`, and it is not part of the `git_sync`
-  response.
+  `_integration_failed` hands the redacted stderr, or the policy's account
+  of the conflict, straight to `SyncHealthTracker.pull_failed` with the
+  outcome. The words go to the log and nowhere else: a `PullResult` carries
+  the outcome and none of the engine's text (#2502), so neither the
+  `git_sync` response nor a library caller receives it. `_record_pull`
+  records a pull that applied.
 - **A push attempt logs at the level of what caused it.** #1287 moved the
   per-attempt lines to DEBUG to stop a per-cycle warning from drowning the
   transition, and the rule that decides the level is whether the attempt
@@ -8380,11 +8385,11 @@ reports as a refusal naming the version. `integrate` refuses, as recording
 does and through the same check, while another process's rebase or merge is
 unfinished or `HEAD` is detached. A git directory the check cannot inspect
 is a refusal too, from the same check: "cannot tell" is never read as
-"nothing unfinished", so a pull reports `conflict_resolution_failed` with
-the reason as its detail and moves nothing. `advance` runs that check as
+"nothing unfinished", so a pull reports `not_combined`, logs
+the reason and moves nothing. `advance` runs that check as
 well (#2744), since it is the step that moves the vault, so a pull that only
-fast-forwards is refused in the same states with "not advanced: ..." as its
-detail. The check runs once more before the advance that follows an
+fast-forwards is refused in the same states with "not advanced: ..." as the
+logged reason. The check runs once more before the advance that follows an
 integration, where it finds what `integrate` found. It reads the git
 directory in the server's own environment, not the one the engine was
 constructed with, as it does for a recording.
@@ -8548,7 +8553,7 @@ reads no file.
   command line in the vault's folder and let its failure out as
   `CalledProcessError`. A vault that keeps no history now answers, and no
   command runs:
-  - `force_pull` returns `applied=False` with empty revisions and the reason
+  - `force_pull` returns `applied=False` with empty revisions and the outcome
     `no_history`, and `force_push` returns `applied=False` with the reason
     `no_remote` and a hint that says the vault keeps no history. Neither is
     evidence of an outage: the sync-health tracker ignores both, and neither
@@ -8614,7 +8619,7 @@ reads no file.
     arguments before refusing for the missing history, and
     `GitQueryManager.missing_at_revision` raises that refusal where it
     returned the note-not-found one. `Vault.force_pull()` returns a
-    `PullResult` with the reason `pull_disabled` where it returned `None`,
+    `PullResult` with the outcome `pull_disabled` where it returned `None`,
     and logs `git_pull_disabled` at INFO. The head reconciler exists and
     never reindexes: it answers `"current"`, or `"deferred"` while a reindex
     handed to `adopt_boot_reindex` is still running, where that call did
@@ -8702,7 +8707,7 @@ the pipeline's structured `PullResult`, with `conflict_files` renamed relative
 to the vault; like `sync_once`, it runs the pipeline from the repository root,
 so a vault below the root resolves a conflict as a root vault does (#2224);
 `sync_once` adapts the result to its
-historical bool (`applied and to_sha != from_sha`), pre-checks the tracking ref
+historical bool (`applied and revision_after != revision_before`), pre-checks the tracking ref
 so a remoteless checkout skips quietly at INFO level, and maps
 `FileNotFoundError` / `CalledProcessError` to the loop's log-and-return-False
 contract.
@@ -8712,12 +8717,12 @@ asks `git merge-base --is-ancestor` before it merges or predicts — the remote
 tip reachable from `HEAD` means there is nothing to pull, `HEAD` reachable
 from the remote tip means `merge --ff-only` can succeed. A dry run projects
 from that classification instead of assuming a fast-forward, so a diverged
-clone reports `fast_forward=False, reason="diverged"` rather than the clean
-fast-forward the real pull then refused; the real pull skips the
+clone reports the outcome `would_merge` rather than the clean
+fast-forward (`would_advance`) the real pull then refused; the real pull skips the
 fast-forward it already knows cannot succeed and integrates the two lines
 (below). The same
 classification corrected a clone that was only *ahead* — unpushed local
-commits, remote unmoved: it reported `to_sha=<remote tip>` for a pull that
+commits, remote unmoved: it reported the remote tip as the revision after a pull that
 left `HEAD` where it was, which read as HEAD moving backwards and made
 `git_sync` reindex for a pull that moved nothing. A dry run still fetches
 without draining deferred writes, so its prediction describes the clone at
@@ -8728,9 +8733,9 @@ projection was taken.
 `_integrate_diverged` asks the engine to integrate the two
 revisions. It records one revision with both as parents under the server's
 commit identity, advances the vault to it in one step, fetches LFS content,
-and returns `applied=True, fast_forward=False` with
-`commits_pulled` set to the number of revisions received. With no conflict
-the message is `merge: <n> revision(s) from the other copy` and the reason
+and returns `applied=True` with
+`revisions_received` set to the number of revisions received. With no conflict
+the message is `merge: <n> revision(s) from the other copy` and the outcome
 `"merged"`. No recorded
 revision is rewritten, so a revision a caller holds stays readable.
 Nothing reaches the served folder before the advance: no rebase state, no
@@ -8774,7 +8779,7 @@ do instead is #1395). The rules:
   replayed versions.
 
 A pull that kept at least one sibling reports
-`"conflicts_resolved_with_siblings"` with the siblings as `conflict_files`,
+`"conflicts_kept"` with the siblings as `conflict_files`,
 records the message
 `conflict: saved <n> MCP version(s) for manual reconciliation` with the
 sibling list as its body, and logs `git_conflict_resolved` at WARNING per
@@ -8782,9 +8787,9 @@ sibling and `git_pull_conflicts_resolved` at INFO. One whose only conflicts
 were files removed here keeps nothing and reports `"merged"`.
 
 Nothing moves,
-and the pull reports `conflict_resolution_failed` with the engine's words,
-or the policy's account of the conflict, as
-`detail`, when the engine refuses or fails or the policy does not decide:
+and the pull reports `not_combined`, with the engine's words,
+or the policy's account of the conflict, in
+the log, when the engine refuses or fails or the policy does not decide:
 another process's unfinished
 rebase or merge, a detached `HEAD`, a git older than 2.38, a side of a
 conflict that cannot be read, a merge revision that cannot be recorded, or
@@ -8801,27 +8806,51 @@ either step and still reports success in those states, and a dry run
 predicts from history alone, for a fast-forward as for a divergence. The
 refusal opens the sync-health condition a refused divergence opens, so a
 deployment on a detached checkout that fast-forwarded on every tick now
-reports `conflict_resolution_failed` from the first tick after the remote
+reports the health reason `conflict_resolution_failed` from the first tick after the remote
 moves, and a webhook delivery answers 503, until a branch is checked out.
 This change is breaking for an
 operator (decided on #2515): history
 after such a pull has a merge revision, a remote that requires linear
 history rejects the push, and no rebase runs, so `pre-rebase` and the commit
-hooks of a rebase no longer run. `PULL_REASON_REBASED` and
-`PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS` stay defined for importers and
-are no longer produced. The rebase mechanics that `git/conflict.py` held
+hooks of a rebase no longer run. The two reasons only a rebase produced,
+`rebased` and `non_fast_forward_with_conflicts`, went with the reason
+constants (#2502). The rebase mechanics that `git/conflict.py` held
 were removed with #2743: the module is the conflict policy alone and runs no
 git command.
+
+**An unrelated remote history is refused, under its own outcome (#1313,
+#2502)**: two revisions with no common ancestor are not merged (account
+holder, 9 December 2026). The engine tells them apart from any other failed
+integration and raises `UnrelatedHistory`, an `EngineRefusal`; the policy
+maps it to the outcome `unrelated_history`, and every other refusal or
+failure to `not_combined`. The git command-line engine decides by exit
+status, never by git's message: `merge-tree` exits 128 with no tree, and
+`git merge-base <a> <b>` then exits 1 and prints nothing, where an unknown
+revision makes it exit 128. Nothing moves, and the health condition and its
+reason are those of `not_combined`. A dry run never integrates, so it
+reports `would_merge` for such a remote.
+
+**What a pull did is one field (#2502)**: `PullResult.outcome` is always
+present and takes one of a closed set, `PullOutcome`: `up_to_date`,
+`advanced`, `merged`, `conflicts_kept`, `not_combined`, `unrelated_history`,
+`remote_unreachable`, `no_remote`, `no_history`, `pull_disabled`, and for a
+dry run `would_advance` and `would_merge`. Construction refuses any other
+word. It replaces `fast_forward` and the optional `reason`; `applied` stays
+as the yes or no. The fields beside it name revisions, not git's terms:
+`revision_before`, `revision_after`, `revisions_received`, and the tool's
+dry-run `would_change`. The words are the account holder's choice of a
+vocabulary that names no engine (version-control north star, "What callers
+see"). `PushResult` keeps `reason` until its own change.
 
 **`enable_pull` gates every pull, not just the loop (#1128)**: the flag is
 `False` in unmanaged / commit-only mode, where the strategy exists only to
 auto-commit locally and there is no remote to reach. It gated `sync_once`
 alone, so `force_pull` ran the pipeline regardless — `git fetch origin`
-against a checkout with no `origin` (reporting the retryable-looking
-`fetch_failed`), and `CalledProcessError` out of `head_sha` against a vault
+against a checkout with no `origin` (reporting a retryable-looking
+failed fetch), and `CalledProcessError` out of `head_sha` against a vault
 that is not a git repository at all. `force_pull` now returns
-`applied=False, reason="pull_disabled"` before running any git command. The
-reason is terminal by construction: retrying cannot change it without
+`applied=False, outcome="pull_disabled"` before running any git command. The
+outcome is terminal by construction: retrying cannot change it without
 reconfiguring the deployment.
 
 The webhook handler treats it as such, answering 200 so the host records the

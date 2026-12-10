@@ -1275,7 +1275,7 @@ class Vault:
         Returns:
             :class:`~markdown_vault_mcp.git.PullResult` from the strategy. A
             vault built without a store has no copy to pull from: its result
-            is not applied and carries the reason ``"pull_disabled"``.
+            is not applied and carries the outcome ``"pull_disabled"``.
         """
         # The strategy now self-quiesces (pause + drain) around the merge (#571),
         # so the previous outer pause_writes() wrap here is redundant.

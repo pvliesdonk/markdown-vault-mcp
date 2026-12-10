@@ -49,8 +49,8 @@ from starlette.responses import JSONResponse
 from markdown_vault_mcp.domain import get_vault_singleton
 from markdown_vault_mcp.exceptions import ConfigurationError
 from markdown_vault_mcp.git.types import (
-    PULL_REASON_NO_HISTORY,
-    PULL_REASON_PULL_DISABLED,
+    PULL_OUTCOME_NO_HISTORY,
+    PULL_OUTCOME_PULL_DISABLED,
 )
 
 if TYPE_CHECKING:
@@ -472,7 +472,7 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse
         )
         return JSONResponse({"error": "pull failed"}, status_code=503)
 
-    if pull_result.reason == PULL_REASON_PULL_DISABLED:
+    if pull_result.outcome == PULL_OUTCOME_PULL_DISABLED:
         # A webhook credential set on a deployment with no managed remote
         # (#1128), or a vault a library caller built without a store
         # (#2504). Nothing was fetched and nothing can be: answer 200 so the
@@ -484,7 +484,7 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse
         )
         return JSONResponse({"ok": True, "message": "pull disabled"})
 
-    if pull_result.reason == PULL_REASON_NO_HISTORY:
+    if pull_result.outcome == PULL_OUTCOME_NO_HISTORY:
         # A webhook credential and a token on a vault that keeps no history
         # (#2748). There is nothing to receive and a retry changes nothing:
         # answer 200 so the host records the delivery.
@@ -500,25 +500,25 @@ async def _process_push(vault: Any, name: str, delivery_id: str) -> JSONResponse
         logger.warning(
             "webhook_force_pull_not_applied kind=%s reason=%s delivery_id=%s",
             name,
-            pull_result.reason,
+            pull_result.outcome,
             delivery_id,
         )
         return JSONResponse(
-            {"error": "pull not applied", "reason": pull_result.reason},
+            {"error": "pull not applied", "reason": pull_result.outcome},
             status_code=503,
         )
 
     logger.info(
         "webhook_push_processed kind=%s commits_pulled=%s delivery_id=%s",
         name,
-        pull_result.commits_pulled,
+        pull_result.revisions_received,
         delivery_id,
     )
     return JSONResponse(
         {
             "ok": True,
             "applied": pull_result.applied,
-            "commits_pulled": pull_result.commits_pulled,
+            "commits_pulled": pull_result.revisions_received,
         }
     )
 

@@ -9,7 +9,14 @@ import pytest
 
 from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy, _cli_engine
 from markdown_vault_mcp.git._engine import EngineCommandError
-from tests.fixtures.git import GitRepoPair, _git_clone, _git_commit, _run_git
+from markdown_vault_mcp.git.types import PullResult
+from tests.fixtures.git import (
+    GitRepoPair,
+    _git_clone,
+    _git_commit,
+    _git_head,
+    _run_git,
+)
 
 
 def test_force_push_logs_one_line_but_preserves_hint(
@@ -75,4 +82,5 @@ def test_failed_integration_logs_one_redacted_line(
         r for r in caplog.records if r.msg.startswith("git_integration_failed")
     )
     assert record.getMessage().endswith("error=fatal: *** merge failed now")
-    assert result.detail == "fatal: ***\n  merge failed\t now"
+    # The engine's words stay in the log: the result carries the outcome.
+    assert result == PullResult.head_unchanged_failure(_git_head(repo), "not_combined")

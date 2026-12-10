@@ -395,7 +395,26 @@ git_sync(direction="both")
 Use `direction="pull"` or `direction="push"` to skip a leg. In
 `direction="both"` mode the push leg only runs when the pull leg
 succeeded; otherwise `push` stays `null` and the LLM should inspect
-`pull.reason` (and `pull.conflict_files`) before retrying.
+`pull.outcome` (and `pull.conflict_files`) before retrying.
+
+The `pull` part of the result always says what the pull did, in `outcome`:
+
+| `pull.outcome` | What happened |
+|---|---|
+| `up_to_date` | Nothing to bring in. |
+| `advanced` | The remote's revisions were brought in; this copy had none of its own. |
+| `merged` | Both sides had new revisions, and they were combined without conflict. |
+| `conflicts_kept` | Both sides changed the same files. The remote's version stands, and `conflict_files` lists the local versions kept beside it. |
+| `not_combined` | The two sides could not be combined. Nothing moved. |
+| `unrelated_history` | The remote's history shares nothing with this vault's. Nothing moved. |
+| `remote_unreachable` | The remote could not be reached. Nothing moved. |
+| `no_remote` | The remote has no line of history for this vault to pull from. |
+| `no_history`, `pull_disabled` | This vault receives nothing: it keeps no history, or pulling is off. |
+| `would_advance`, `would_merge` | Dry run only: what a real pull would start as. |
+
+Beside it are `applied`, `revisions_received`, and `revision_before` and
+`revision_after`, the vault's revision on either side of the pull. A dry run
+adds `would_change`.
 
 **`git_sync(direction="push")` is how you see why a push was refused.** It
 runs a real push and returns the remote's own words in `push.hint`:
@@ -419,11 +438,12 @@ than a prediction: there is no honest local answer to give.
 anything new on origin?") without risking an in-conversation conflict.
 The preview classifies the clone against the remote before predicting. A
 history that has moved on both locally and on the remote reports
-`fast_forward=false` with `reason="diverged"`, which is the signal that the
+`outcome="would_merge"`, which is the signal that the
 real pull would merge. That merge may keep local versions of conflicting
-files beside the remote's, or fail outright.
+files beside the remote's, or fail outright: a dry run does not attempt it,
+so it reports `would_merge` for an unrelated remote history too.
 A clone with nothing to pull (up to date, or carrying only unpushed local
-commits) reports `would_apply=false`. The push leg has no safe local
+commits) reports `would_change=false`. The push leg has no safe local
 "would this be accepted" probe, so a dry-run push always returns
 `applied=false` with `reason="dry_run_unsupported"`.
 
@@ -434,7 +454,7 @@ server merges them. It works the merge out without touching the files it
 serves:
 
 - The pull records one merge commit with both sides as its parents.
-  `pull.commits_pulled` counts the commits that came from the remote.
+  `pull.revisions_received` counts the commits that came from the remote.
 - Local commits keep their identifiers. A revision you got earlier from
   `get_history`, or from a write that replaced a note, still reads back.
   History is no longer a single line.
@@ -448,7 +468,7 @@ serves:
   either. `post-merge` still runs, as it does on a fast-forward pull. The
   merge commit is signed when `commit.gpgsign` is set.
 
-When the two sides do not conflict, the pull reports `pull.reason="merged"`.
+When the two sides do not conflict, the pull reports `pull.outcome="merged"`.
 
 ### When both sides changed the same file
 
@@ -457,7 +477,7 @@ same merge commit settles it, following the Syncthing-style flow of
 [#232](https://github.com/pvliesdonk/markdown-vault-mcp/issues/232):
 
 - The pull succeeds: `pull.applied=true` and
-  `pull.reason="conflicts_resolved_with_siblings"`.
+  `pull.outcome="conflicts_kept"`.
 - The remote's version stands at the file's path.
 - The local version is kept beside it as
   `<name>.conflict-mcp-<timestamp><extension>`, and `pull.conflict_files`
@@ -479,7 +499,7 @@ A conflict where one side deleted the file follows the remote too:
   the local version is kept under the `.conflict-mcp-` name.
 - The file was deleted locally and the remote changed it: the file is back
   as the remote has it, and no copy is kept. The pull reports
-  `pull.reason="merged"` when this was its only conflict.
+  `pull.outcome="merged"` when this was its only conflict.
 
 The LLM (or a downstream agent) is expected to read each listed file,
 reconcile the local content against the remote, and `delete` the kept copy
@@ -487,10 +507,12 @@ once merged.
 
 ### When the pull changes nothing
 
-The server refuses the pull, changing nothing, in four situations:
+The server refuses the pull, changing nothing, in five situations:
 
 - A file the merge would change has uncommitted edits. Commit or discard
   them and pull again.
+- A file that Git neither tracks nor ignores sits where the pull would
+  write a file. Move it, or commit it, and pull again.
 - Another program's rebase or merge is unfinished in the working tree.
   Finish or abort it.
 - `HEAD` is detached. Check out a branch.
@@ -501,8 +523,18 @@ The server refuses the pull, changing nothing, in four situations:
   Resolve it in another clone of the repository by merging the two
   branches by hand and pushing the result. The next pull then succeeds.
 
-Each refusal reports `pull.reason="conflict_resolution_failed"`, and the log
+Each refusal reports `pull.outcome="not_combined"`, and the log
 names the cause.
+
+A remote whose history shares nothing with the vault's is refused too, as
+`pull.outcome="unrelated_history"`. This happens when the remote was
+replaced by a repository started from scratch. The server does not merge
+the two: point the vault at the right remote, or start it from a fresh
+clone.
+
+A local file that Git ignores does not stop a pull. Where it has the same
+name as a tracked file the pull brings in, the pull replaces it with the
+remote's file, as Git does.
 
 The unfinished operation and the detached `HEAD` refuse every pull that
 would move the vault, including one that only has to fast-forward. A pull
@@ -526,7 +558,7 @@ warning until a branch is checked out.
     committed on the next opportunity, at worst reverting to the pre-#571
     behavior (a non-fast-forward push that the next reconcile resolves).
 
-The full enumeration of `pull.reason` and `push.reason` values lives in
+The full enumeration of `pull.outcome` and `push.reason` values lives in
 the [`git_sync` tool reference](../reference/tools/git.md#git_sync).
 
 `git_sync` is hidden when the deployment isn't in managed git mode (no
@@ -629,7 +661,7 @@ That sets three limits:
 - A failure to receive changes is reported only when the server cannot
   integrate what the other copy holds (`conflict_resolution_failed`). A
   copy that cannot be reached to
-  receive from (`fetch_failed`) is not reported, so a vault that makes no
+  receive from (a pull that ends in `remote_unreachable`) is not reported, so a vault that makes no
   writes can lose contact with the other copies while `stats` shows nothing.
 
 **The log records the transition, not the cycle.** Entering that state logs

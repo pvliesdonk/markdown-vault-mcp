@@ -12,11 +12,17 @@ from markdown_vault_mcp.git import strategy as strategy_module
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.types import (
-    PULL_REASON_CONFLICT_RESOLUTION_FAILED,
-    PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
-    PULL_REASON_MERGED,
+    PULL_OUTCOME_CONFLICTS_KEPT,
+    PULL_OUTCOME_MERGED,
+    PULL_OUTCOME_NOT_COMBINED,
 )
-from tests.fixtures.git import _git_clone, _git_commit, _git_head, _run_git
+from tests.fixtures.git import (
+    _git_clone,
+    _git_commit,
+    _git_head,
+    _run_git,
+    why_not_integrated,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -98,19 +104,18 @@ def test_a_conflicted_note_becomes_one_merge_revision_with_both_sides(
 
     result = strategy.force_pull()
 
-    assert (result.applied, result.fast_forward, result.reason) == (
-        True,
-        False,
-        PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
-    )
+    assert (result.applied, result.outcome) == (True, PULL_OUTCOME_CONFLICTS_KEPT)
     assert result.conflict_files == (sibling,)
-    assert result.commits_pulled == 2
-    assert (result.from_sha, result.to_sha) == (ours[-1], _git_head(local))
+    assert result.revisions_received == 2
+    assert (result.revision_before, result.revision_after) == (
+        ours[-1],
+        _git_head(local),
+    )
     # One revision, whose parents are the two lines as they were.
     assert _run_git(local, "log", "-1", "--format=%P").split() == [ours[-1], remote]
     assert _run_git(
         local, "rev-list", f"{ours[-1]}..HEAD", "--first-parent"
-    ).split() == [result.to_sha]
+    ).split() == [result.revision_after]
     for revision in (*ours, remote):
         _run_git(local, "merge-base", "--is-ancestor", revision, "HEAD")
     assert _run_git(local, "log", "-1", "--format=%B").strip() == (
@@ -213,7 +218,7 @@ def test_a_file_the_remote_removed_is_gone_and_the_local_one_is_kept(
         f"note.conflict-mcp-{_STAMP}.md",
         f"image.conflict-mcp-{_STAMP}.png",
     )
-    assert result.reason == PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS
+    assert result.outcome == PULL_OUTCOME_CONFLICTS_KEPT
     assert sorted(result.conflict_files) == sorted([note, image])
     assert not (local / "note.md").exists() and not (local / "image.png").exists()
     kept = frontmatter.loads((local / note).read_text())
@@ -232,7 +237,7 @@ def test_a_file_removed_here_stands_as_the_remote_has_it(
 
     result = strategy.force_pull()
 
-    assert (result.reason, result.conflict_files) == (PULL_REASON_MERGED, ())
+    assert (result.outcome, result.conflict_files) == (PULL_OUTCOME_MERGED, ())
     assert _run_git(local, "log", "-1", "--format=%P|%s").strip() == (
         f"{ours} {remote}|merge: 1 revision from the other copy"
     )
@@ -305,7 +310,7 @@ def test_nothing_reaches_the_served_folder_before_the_step_that_moves_it(
 
     result = strategy.force_pull()
 
-    assert result.reason == PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS
+    assert result.outcome == PULL_OUTCOME_CONFLICTS_KEPT
     assert seen == [before, {"status": b""}]
     assert _snapshot(local) != before
     _assert_settled(local)
@@ -318,7 +323,7 @@ def test_a_write_is_recorded_right_after_a_conflicted_pull(
     _git_commit(other, "note.md", "theirs\n", "theirs")
     _run_git(other, "push", "-q")
     _git_commit(local, "note.md", "ours\n", "ours")
-    merged = strategy.force_pull().to_sha
+    merged = strategy.force_pull().revision_after
     note = local / "after.md"
     note.write_text("after\n")
 
@@ -352,26 +357,27 @@ def test_a_rename_on_both_sides_fails_the_pull_and_moves_nothing(
             assert strategy.sync_once(local) is False
         else:
             result = strategy.force_pull()
-            assert (result.applied, result.reason, result.conflict_files) == (
+            assert (result.applied, result.outcome, result.conflict_files) == (
                 False,
-                PULL_REASON_CONFLICT_RESOLUTION_FAILED,
+                PULL_OUTCOME_NOT_COMBINED,
                 (),
             )
-            assert result.detail is not None and "rename" in result.detail
-            assert result.from_sha == result.to_sha == ours
+            assert "rename" in why_not_integrated(caplog)
+            assert result.revision_before == result.revision_after == ours
 
     assert _git_head(local) == ours
     assert _snapshot(local) == before
     assert "git_integration_failed" in caplog.text
     health = strategy.sync_health()
-    assert (
-        health is not None and health.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
-    )
+    assert health is not None and health.reason == "conflict_resolution_failed"
     _assert_settled(local)
 
 
 def test_an_unrecorded_change_in_a_conflicted_file_moves_nothing(
-    local: Path, other: Path, strategy: GitWriteStrategy
+    local: Path,
+    other: Path,
+    strategy: GitWriteStrategy,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A dirty file in the way refuses the pull, and nothing is half-applied."""
     _git_commit(other, "note.md", "theirs\n", "theirs")
@@ -382,11 +388,8 @@ def test_an_unrecorded_change_in_a_conflicted_file_moves_nothing(
 
     result = strategy.force_pull()
 
-    assert (result.applied, result.reason) == (
-        False,
-        PULL_REASON_CONFLICT_RESOLUTION_FAILED,
-    )
-    assert result.detail is not None and "note.md" in result.detail
-    assert result.from_sha == result.to_sha == _git_head(local) == ours
+    assert (result.applied, result.outcome) == (False, PULL_OUTCOME_NOT_COMBINED)
+    assert "note.md" in why_not_integrated(caplog)
+    assert result.revision_before == result.revision_after == _git_head(local) == ours
     assert _snapshot(local) == before
     assert [name for name in _UNFINISHED if (local / ".git" / name).exists()] == []
