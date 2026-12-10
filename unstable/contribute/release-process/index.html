@@ -2914,7 +2914,7 @@
 
 <h1 id="release-process">Release Process<a class="headerlink" href="#release-process" title="Permanent link">&para;</a></h1>
 <p><code>main</code> is trunk: every change merges there, and merging a feature is not
-releasing. A merge feeds the rolling <code>edge</code> channel and nothing else. A
+releasing. A merge feeds the rolling <code>edge</code> channel once its CI passes, and nothing else. A
 release is a separate, deliberate event: a maintainer dispatches the
 <strong>Release Prepare</strong> workflow, reviews the release pull request it opens,
 and merges it. The merge is what tags and publishes. This page describes
@@ -2974,7 +2974,7 @@ explains it.</p>
 <tr>
 <td><code>edge</code></td>
 <td>None; the commit is the identity</td>
-<td>The newest merged code. Every merge to <code>main</code> rebuilds the rolling Docker tag plus an <code>.mcpb</code> bundle and a Claude Code plugin <code>.zip</code> as workflow artifacts, and the rolling <code>unstable</code> docs version deploys from the same trigger. It leaves no git tag, GitHub release, or PyPI entry behind.</td>
+<td>The newest merged code whose CI passed. Each passing CI run on <code>main</code> rebuilds the rolling Docker tag plus an <code>.mcpb</code> bundle and a Claude Code plugin <code>.zip</code> as workflow artifacts from the newest green commit; a merge whose CI fails is never published. The rolling <code>unstable</code> docs version deploys on every merge, without waiting for CI. The channel leaves no git tag, GitHub release, or PyPI entry behind.</td>
 </tr>
 <tr>
 <td>Pre-release</td>

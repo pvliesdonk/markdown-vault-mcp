@@ -3477,13 +3477,13 @@ nothing, and <code>/etc/markdown-vault-mcp/env</code> carries the choice.</p>
 </tr>
 <tr>
 <td><code>edge</code></td>
-<td>Newest commit on <code>main</code></td>
-<td>Every merge to <code>main</code></td>
+<td>Newest commit on <code>main</code> whose CI passed</td>
+<td>Each CI run on <code>main</code> that passes</td>
 </tr>
 </tbody>
 </table>
 <p>Rolling tags are ordering-aware: a patch release cut from an old <code>release/X.Y</code> branch after a newer stable has shipped updates its own series tags but never <code>latest</code>. The same rule governs <code>rc</code>: a candidate only moves the tag while its version is still ahead of the newest stable, so a candidate for an already-released version never pulls <code>rc</code> behind <code>latest</code>.</p>
-<p>The three rolling tags answer different questions. Use <code>latest</code> to run released code, <code>rc</code> to test the candidate for the next release, and <code>edge</code> to run the newest merged commit. Note that <code>rc</code> is not cleared when its release ships: it keeps pointing at the last candidate until the next one is cut, so <code>latest</code> is the tag to follow in production. To find the commit behind an <code>edge</code> image, read its <code>org.opencontainers.image.revision</code> label:</p>
+<p>The three rolling tags answer different questions. Use <code>latest</code> to run released code, <code>rc</code> to test the candidate for the next release, and <code>edge</code> to run the newest merged commit that passed CI. <code>edge</code> lags <code>main</code> by one CI run: it moves only after CI passes on a merge, and a merge whose CI fails is never published, so <code>edge</code> keeps the last green commit until a later merge passes. Note that <code>rc</code> is not cleared when its release ships: it keeps pointing at the last candidate until the next one is cut, so <code>latest</code> is the tag to follow in production. To find the commit behind an <code>edge</code> image, read its <code>org.opencontainers.image.revision</code> label:</p>
 <div class="highlight"><pre><span></span><code>docker<span class="w"> </span>inspect<span class="w"> </span>--format<span class="w"> </span><span class="s1">'{{ index .Config.Labels "org.opencontainers.image.revision" }}'</span><span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>ghcr.io/pvliesdonk/markdown-vault-mcp:edge
 </code></pre></div>

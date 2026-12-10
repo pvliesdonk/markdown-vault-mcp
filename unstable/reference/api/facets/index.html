@@ -4706,7 +4706,7 @@ continues to support computed OKF filters.</p>
 
 
 <h2 id="markdown_vault_mcp.facets.reader.ReaderFacet" class="doc doc-heading">
-              <code class="highlight language-python"><span class="n">ReaderFacet</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">search_mgr</span><span class="p">,</span> <span class="n">doc_mgr</span><span class="p">,</span> <span class="n">git_query_mgr</span><span class="p">,</span> <span class="n">require_built</span><span class="p">,</span> <span class="n">citation_mgr</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">okf_audit</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">okf_write_state</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">path_policy</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
+              <code class="highlight language-python"><span class="n">ReaderFacet</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">search_mgr</span><span class="p">,</span> <span class="n">doc_mgr</span><span class="p">,</span> <span class="n">git_query_mgr</span><span class="p">,</span> <span class="n">require_built</span><span class="p">,</span> <span class="n">citation_mgr</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">okf_audit</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">okf_write_state</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">path_policy</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">settle_history</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span></code>
 
 <a href="#markdown_vault_mcp.facets.reader.ReaderFacet" class="headerlink" title="Permanent link">&para;</a></h2>
 
@@ -4865,6 +4865,25 @@ the composition root does not provide one.</p>
               <div class="doc-md-description">
                 <p>Admits every client path argument and returns its
 canonical spelling (#2605); <code>None</code> builds a default policy.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>settle_history</code>
+            </td>
+            <td>
+                  <code><span title="collections.abc.Callable">Callable</span>[[], <span title="object">object</span>] | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Blocks, bounded, until the revisions recorded for
+writes that already returned have landed, so a history read
+sees the caller's own writes (#2824); <code>None</code> when nothing
+records asynchronously.</p>
               </div>
             </td>
             <td>
