@@ -1,0 +1,312 @@
+"""Tests for the size markers and the small-test guard in ``tests/fixtures/size_guard.py``."""
+
+from __future__ import annotations
+
+import asyncio
+import multiprocessing.process
+import os
+import socket
+import subprocess
+import threading
+import time
+import tomllib
+from pathlib import Path
+
+import pytest
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+# pytest-playwright keeps a process-global assertion scope, which an
+# in-process inner run would nest; the inner runs need no browser.
+_GUARD = ("-p", "tests.fixtures.size_guard", "-p", "no:playwright")
+
+# Captured at import, before any guarded phase runs.
+_ORIGINALS = {
+    "subprocess.Popen.__init__": subprocess.Popen.__init__,
+    "socket.socket.__init__": socket.socket.__init__,
+    "socket.socket.connect": socket.socket.connect,
+    "socket.socket.connect_ex": socket.socket.connect_ex,
+    "threading.Thread.start": threading.Thread.start,
+    "time.sleep": time.sleep,
+    "os.system": os.system,
+    "multiprocessing.process.BaseProcess.start": (
+        multiprocessing.process.BaseProcess.start
+    ),
+}
+
+
+def _current() -> dict[str, object]:
+    return {
+        "subprocess.Popen.__init__": subprocess.Popen.__init__,
+        "socket.socket.__init__": socket.socket.__init__,
+        "socket.socket.connect": socket.socket.connect,
+        "socket.socket.connect_ex": socket.socket.connect_ex,
+        "threading.Thread.start": threading.Thread.start,
+        "time.sleep": time.sleep,
+        "os.system": os.system,
+        "multiprocessing.process.BaseProcess.start": (
+            multiprocessing.process.BaseProcess.start
+        ),
+    }
+
+
+@pytest.fixture
+def inner(pytester: pytest.Pytester) -> pytest.Pytester:
+    """A pytester project configured with this repository's markers."""
+    config = tomllib.loads((_REPO_ROOT / "pyproject.toml").read_text())
+    markers = config["tool"]["pytest"]["ini_options"]["markers"]
+    lines = "\n".join(f"    {marker}" for marker in markers)
+    pytester.makeini(
+        f"[pytest]\naddopts = --strict-markers\nasyncio_mode = auto\nasyncio_default_fixture_loop_scope = function\nmarkers =\n{lines}\n"
+    )
+    return pytester
+
+
+_PROHIBITED = {
+    "subprocess": (
+        "subprocess.run(['true'])",
+        "started a subprocess (subprocess.Popen)",
+    ),
+    "os_system": ("os.system('true')", "started a subprocess (os.system)"),
+    "inet_socket": (
+        "socket.socket(socket.AF_INET, socket.SOCK_STREAM)",
+        "opened a network socket",
+    ),
+    "inet6_socket": (
+        "socket.socket(socket.AF_INET6, socket.SOCK_STREAM)",
+        "opened a network socket",
+    ),
+    "thread": (
+        "threading.Thread(target=lambda: None).start()",
+        "started a thread (threading.Thread.start)",
+    ),
+    "sleep": ("time.sleep(0)", "slept (time.sleep)"),
+    # Under the forkserver start method (Linux default from Python 3.14) a
+    # process starts without os.fork, so the guard must refuse it itself.
+    "multiprocessing": (
+        "p = multiprocessing.Process(target=print); p.start(); p.join()",
+        "started a subprocess (multiprocessing.Process.start)",
+    ),
+}
+
+_IMPORTS = (
+    "import multiprocessing, os, socket, subprocess, threading, time\nimport pytest\n"
+)
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("action", sorted(_PROHIBITED))
+def test_small_test_fails_on_prohibited_action(
+    inner: pytest.Pytester, action: str
+) -> None:
+    statement, message = _PROHIBITED[action]
+    inner.makepyfile(
+        f"{_IMPORTS}\n@pytest.mark.small\ndef test_it():\n    {statement}\n"
+    )
+
+    result = inner.runpytest(*_GUARD)
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines([f"*small test {message}*"])
+    assert _current() == _ORIGINALS
+
+
+@pytest.mark.medium
+def test_unmarked_and_medium_tests_may_do_prohibited_actions(
+    inner: pytest.Pytester,
+) -> None:
+    body = "".join(f"    {statement}\n" for statement, _ in _PROHIBITED.values())
+    inner.makepyfile(
+        f"{_IMPORTS}\ndef test_unmarked():\n{body}\n"
+        f"@pytest.mark.medium\ndef test_medium():\n{body}"
+    )
+
+    result = inner.runpytest(*_GUARD)
+
+    result.assert_outcomes(passed=2)
+
+
+@pytest.mark.medium
+def test_connecting_an_existing_network_socket_fails(inner: pytest.Pytester) -> None:
+    inner.makepyfile(
+        f"""{_IMPORTS}
+SOCK = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+
+@pytest.mark.small
+def test_it():
+    SOCK.connect_ex(("127.0.0.1", 9))
+"""
+    )
+
+    result = inner.runpytest(*_GUARD)
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["*small test connected a network socket*"])
+
+
+@pytest.mark.medium
+def test_violation_in_fixture_setup_errors_the_test(inner: pytest.Pytester) -> None:
+    inner.makepyfile(
+        f"""{_IMPORTS}
+@pytest.fixture
+def napping():
+    time.sleep(0)
+
+@pytest.mark.small
+def test_it(napping):
+    pass
+"""
+    )
+
+    result = inner.runpytest(*_GUARD)
+
+    result.assert_outcomes(errors=1)
+    result.stdout.fnmatch_lines(["*small test slept (time.sleep)*"])
+
+
+@pytest.mark.medium
+def test_threads_already_running_are_not_refused(inner: pytest.Pytester) -> None:
+    inner.makepyfile(
+        f"""{_IMPORTS}
+GO = threading.Event()
+SLEPT = []
+
+def worker():
+    GO.wait(5)
+    time.sleep(0)
+    SLEPT.append(True)
+
+WORKER = threading.Thread(target=worker)
+WORKER.start()
+
+@pytest.mark.small
+def test_it():
+    GO.set()
+    WORKER.join(5)
+    assert SLEPT == [True]
+"""
+    )
+
+    result = inner.runpytest(*_GUARD)
+
+    result.assert_outcomes(passed=1)
+
+
+@pytest.mark.medium
+def test_catching_exception_does_not_hide_a_violation(inner: pytest.Pytester) -> None:
+    inner.makepyfile(
+        f"""{_IMPORTS}
+@pytest.mark.small
+def test_it():
+    try:
+        time.sleep(0)
+    except Exception:
+        pass
+"""
+    )
+
+    result = inner.runpytest(*_GUARD)
+
+    result.assert_outcomes(failed=1)
+
+
+@pytest.mark.medium
+def test_small_tests_that_stay_in_process_pass(inner: pytest.Pytester) -> None:
+    inner.makepyfile(
+        f"""{_IMPORTS}
+import asyncio
+
+@pytest.mark.small
+def test_computation():
+    assert sorted([3, 1, 2]) == [1, 2, 3]
+
+@pytest.mark.small
+def test_unix_socket():
+    socket.socket(socket.AF_UNIX, socket.SOCK_STREAM).close()
+
+@pytest.mark.small
+def test_unix_socket_pair():
+    left, right = socket.socketpair()
+    left.close()
+    right.close()
+
+@pytest.mark.small
+async def test_event_loop():
+    await asyncio.sleep(0)
+    assert asyncio.get_running_loop().is_running()
+"""
+    )
+
+    result = inner.runpytest(*_GUARD)
+
+    result.assert_outcomes(passed=4)
+
+
+@pytest.mark.medium
+def test_guard_restores_originals_between_tests(inner: pytest.Pytester) -> None:
+    inner.makepyfile(
+        f"""{_IMPORTS}
+ORIGINAL_SLEEP = time.sleep
+ORIGINAL_START = threading.Thread.start
+
+@pytest.mark.small
+def test_a_violates():
+    time.sleep(0)
+
+def test_b_sees_originals():
+    assert time.sleep is ORIGINAL_SLEEP
+    assert threading.Thread.start is ORIGINAL_START
+"""
+    )
+
+    result = inner.runpytest(*_GUARD)
+
+    result.assert_outcomes(failed=1, passed=1)
+    assert _current() == _ORIGINALS
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("selection", "selected"),
+    [
+        ("small", ["test_small"]),
+        ("not large", ["test_small", "test_medium", "test_unmarked"]),
+    ],
+)
+def test_size_markers_select_tests(
+    inner: pytest.Pytester, selection: str, selected: list[str]
+) -> None:
+    inner.makepyfile(
+        """import pytest
+
+@pytest.mark.small
+def test_small():
+    pass
+
+@pytest.mark.medium
+def test_medium():
+    pass
+
+@pytest.mark.large
+def test_large():
+    pass
+
+def test_unmarked():
+    pass
+"""
+    )
+
+    result = inner.runpytest(*_GUARD, "-m", selection, "--collect-only", "-q")
+
+    collected = [line.rsplit("::", 1)[1] for line in result.outlines if "::" in line]
+    assert collected == selected
+
+
+@pytest.mark.small
+def test_small_marker_is_registered_in_this_suite() -> None:
+    assert sorted([3, 1, 2]) == [1, 2, 3]
+
+
+@pytest.mark.small
+async def test_small_async_test_runs_under_this_suite_event_loop() -> None:
+    await asyncio.sleep(0)
+    assert asyncio.get_running_loop().is_running()

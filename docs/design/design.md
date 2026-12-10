@@ -9511,9 +9511,16 @@ by how much code it covers.
 - **Large:** anything else, including the Docker PostgreSQL fixture and a
   browser.
 
-Size declarations, and a guard that fails a test declared small if it starts a
-subprocess, opens a socket, starts a thread or sleeps, are being added in
-[#2782](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2782).
+A test declares its size with the pytest marker `small`, `medium` or `large`,
+registered in `pyproject.toml` under `--strict-markers`, so `-m small` or
+`-m "not large"` selects by size. During the setup and call phases of a test
+marked `small`, the plugin `tests/fixtures/size_guard.py` fails the test when
+it starts a subprocess, creates or connects an `AF_INET` or `AF_INET6` socket,
+starts a `threading.Thread` or calls `time.sleep`. Unix-domain sockets stay
+allowed, because asyncio's event loop opens a socket pair. Disk access is not
+guarded yet; that waits for the in-memory filesystem fake. A test without a
+size marker is not checked until its subsystem is migrated under
+[#2797](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2797).
 
 ### The level a behaviour is tested at
 
