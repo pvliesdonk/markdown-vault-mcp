@@ -826,8 +826,12 @@ is one higher, so that OKF v0.3 conformance takes `025` (§ Revisions).
   [#1432][1432]), shipped together; and index robustness ([#2604][2604],
   [#2616][2616], [#2617][2617]) (§ Revisions, 29 and 30 November 2026).
 - **[028 git-contracts](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/28)**
-  (patch; refactor and tests may need `override_version`): [#1308][1308],
-  [#1310][1310], [#1569][1569], [#2224][2224].
+  (major): the git command line behind an engine port ([#2513][2513],
+  [#2514][2514], [#2515][2515], [#1310][1310]), the engine setting and the
+  no-history engine ([#2516][2516], [#2504][2504], [#1308][1308],
+  [#1569][1569]), the shared scenarios ([#2517][2517]), and a caller's
+  vocabulary that names no engine ([#2502][2502], [#2506][2506]), with
+  [#2224][2224] (§ Revisions, 9 December 2026).
 - **[029 first-class-library](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/13)**:
   the `027` of the sections above.
 - **[030 submodules-read](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/15)**:
@@ -1896,6 +1900,29 @@ lets the git command line record a write with `git commit` on a private index
 ([#2514][2514]), keeping the repository's hooks and signing. The user guide's
 commit-only mode is brought into line after adoption.
 
+### 9 December 2026 — `028 git-contracts` is a major
+
+`stated` — Asked whether `028` is a patch or a major: "Follows from whether
+there are breaking changes. We *like* minor releases, but we are not going to
+stop a *major* if that is what it takes" (owner, 7 December 2026, on
+[#1313][1313]).
+
+`derived` — `028` was charted as a patch that moved the CLI behind seams and
+changed no behaviour. Refined against the version-control north star, its
+pull requests carry the breaking marker: a diverged pull merges where it
+rebased and keeps conflicts by one policy ([#2515][2515], [#2505][2505]); a
+store declares batching on its protocol and is built from one settings object
+([#1308][1308], [#1569][1569]); and the tools and the library name history and
+synchronisation in the model's words, with the sync tool renamed and offered
+only where a caller is how the vault syncs ([#2502][2502], [#2506][2506]). So
+the package is a major and needs no `override_version`.
+
+`evidenced` — Work in the package filed [#2767][2767] (a revision missing from
+a note's history, fixed in the package), [#2771][2771] (a clone of an empty
+remote cannot pull) and [#2801][2801] (a deny-list entry naming no tool is
+ignored, so a renamed tool is offered again). The last two are in the package
+and open; [#2801][2801] bears on the rename it ships.
+
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
 [1198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1198
@@ -2169,3 +2196,9 @@ commit-only mode is brought into line after adoption.
 [2652]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2652
 [2654]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2654
 [2728]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2728
+[2502]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2502
+[2505]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2505
+[2506]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2506
+[2767]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2767
+[2771]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2771
+[2801]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2801
