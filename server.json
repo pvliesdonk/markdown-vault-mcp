@@ -401,6 +401,11 @@
           "default": "4"
         },
         {
+          "name": "MARKDOWN_VAULT_MCP_VERSION_CONTROL",
+          "description": "What keeps the vault's history. git (the default) records each write in the repository the vault folder is in, if it is in one. none keeps no history and runs no git command, even when the folder is inside a repository; it cannot be combined with GIT_REPO_URL.",
+          "default": "git"
+        },
+        {
           "name": "MARKDOWN_VAULT_MCP_GIT_TOKEN",
           "description": "Token/password for HTTPS git auth; remotes must be HTTPS when set.",
           "isSecret": true
@@ -1083,6 +1088,11 @@
           "description": "Number of chunks sent per embedding request. Smaller batches shorten each request (useful under a tight timeout on slow models) at the cost of more round-trips.",
           "format": "number",
           "default": "4"
+        },
+        {
+          "name": "MARKDOWN_VAULT_MCP_VERSION_CONTROL",
+          "description": "What keeps the vault's history. git (the default) records each write in the repository the vault folder is in, if it is in one. none keeps no history and runs no git command, even when the folder is inside a repository; it cannot be combined with GIT_REPO_URL.",
+          "default": "git"
         },
         {
           "name": "MARKDOWN_VAULT_MCP_GIT_TOKEN",

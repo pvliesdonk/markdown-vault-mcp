@@ -8,11 +8,12 @@ and :class:`~markdown_vault_mcp.git.push_scheduler.PushScheduler` share.
 
 It decides; what builds the vault's engine
 (:class:`~markdown_vault_mcp.git._engines.EngineBuilder`, held here as
-:attr:`RepoBootstrap.engines`) runs the clone, reads the ``origin`` address
-and probes the git version (#1310, #2749).  Startup validation hands that
-builder the root it found, or that it found none, and asks the engine it gets
-whether it keeps a history (#2748); managed mode alone still reads "no
-repository" for itself, because it requires one.
+:attr:`RepoBootstrap.engines` from construction, #2516) finds the history's
+root, runs the clone, reads the ``origin`` address and probes the git
+version (#1310, #2749).  Startup validation hands that builder the root it
+was told, or that there is none, and asks the engine it gets whether it
+keeps a history (#2748); managed mode alone still reads "no repository" for
+itself, because it requires one.
 """
 
 from __future__ import annotations
@@ -30,7 +31,6 @@ from markdown_vault_mcp.exceptions import ConfigurationError
 from markdown_vault_mcp.git._engine import EngineCommandError, EngineError
 from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
 from markdown_vault_mcp.git._run import (
-    _find_git_root,
     _is_ssh_remote,
     _normalize_remote,
     cleanup_git_env,
@@ -61,6 +61,8 @@ class RepoBootstrap:
         username: Username used with token auth.
         repo_url: Remote URL expected in managed mode (``None`` outside
             managed mode).
+        engines: What builds the vault's engine; every question this class
+            asks about the repository goes through it.
     """
 
     def __init__(
@@ -70,6 +72,7 @@ class RepoBootstrap:
         token: str | None,
         username: str,
         repo_url: str | None,
+        engines: EngineBuilder = GIT_COMMAND_LINE,
     ) -> None:
         self._lock = lock
         self.token = token
@@ -83,7 +86,7 @@ class RepoBootstrap:
         self._version_checked = False
         #: What builds the vault's engine; the strategy and the scheduler
         #: read it here, so there is one copy of it, as there is of the root.
-        self.engines: EngineBuilder = GIT_COMMAND_LINE
+        self.engines: EngineBuilder = engines
 
     def _git_env(self) -> dict[str, str] | None:
         """Build the GIT_ASKPASS environment for clone-time subprocess calls."""
@@ -106,7 +109,7 @@ class RepoBootstrap:
             return self.git_root
         with self._lock:
             if not self.git_root_checked:
-                self.git_root = _find_git_root(repo_path)
+                self.git_root = self.engines.history_root(repo_path)
                 self.git_root_checked = True
         return self.git_root
 
@@ -165,7 +168,7 @@ class RepoBootstrap:
         if is_empty:
             self._clone_into(path)
 
-        git_root = _find_git_root(path)
+        git_root = self.engines.history_root(path)
         if git_root is None:
             raise ConfigurationError(
                 f"Managed mode requires SOURCE_DIR to be empty or a git repository: {path}"
@@ -189,7 +192,8 @@ class RepoBootstrap:
 
         Raises:
             ConfigurationError: When git is missing from PATH or the clone
-                itself fails (stderr is included in the message).
+                itself fails or is declined (the engine's account is
+                included in the message).
         """
         # Only reachable from ensure_managed_repo, after its repo_url guard;
         # re-checked here (not asserted) so mypy narrows without S101.

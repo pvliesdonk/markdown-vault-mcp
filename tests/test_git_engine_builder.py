@@ -10,10 +10,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.git import bootstrap as bootstrap_module
 from markdown_vault_mcp.git import query
 from markdown_vault_mcp.git import strategy as strategy_module
-from markdown_vault_mcp.git import submodules as submodules_module
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import Accepted, Engine
 from markdown_vault_mcp.git._engines import (
@@ -90,6 +88,12 @@ class _FakeBuilder:
         self.answers = dict(_ANSWERS)
         self.origin = origin
         self.cloned: list[tuple[str, Path, object]] = []
+        self.no_history_reason = "fake"
+        self.looked: list[Path] = []
+
+    def history_root(self, directory: Path) -> Path | None:
+        self.looked.append(directory)
+        return directory
 
     def engine(self, root: Path, env: dict[str, str] | None = None) -> Any:
         engine = _FakeEngine(self, root, env)
@@ -308,27 +312,24 @@ class TestEveryModuleAsksTheBuilder:
         assert builder.asked == ["counterpart", "has_unpublished", "publish", "publish"]
 
     def test_bootstrap_clones_and_reads_the_address_through_it(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path
     ) -> None:
-        monkeypatch.setattr(bootstrap_module, "_find_git_root", lambda path: path)
         builder = _FakeBuilder(origin="https://example.invalid/vault.git")
         bootstrap = RepoBootstrap(
             lock=threading.Lock(),
             token=None,
             username="u",
             repo_url="https://example.invalid/vault.git",
+            engines=builder,
         )
-        bootstrap.engines = builder
         target = tmp_path / "managed"
         bootstrap.ensure_managed_repo(target)
+        assert builder.looked == [target]
         assert builder.cloned == [("https://example.invalid/vault.git", target, None)]
         assert builder.asked == ["origin_address managed"]
         assert bootstrap.git_root == target
 
-    def test_the_guard_asks_the_engine_it_builds(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(submodules_module, "_find_git_root", lambda path: path)
+    def test_the_guard_asks_the_engine_it_builds(self, tmp_path: Path) -> None:
         builder = _FakeBuilder()
         guard = SubmoduleGuard(tmp_path, history_of=history_through(builder))
         assert guard.submodule_of(tmp_path / "sub" / "x.md") == ("sub", True)
@@ -338,12 +339,15 @@ class TestEveryModuleAsksTheBuilder:
         assert "is_history_root" in builder.asked
 
     def test_a_folder_in_no_repository_is_the_builders_to_answer(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path
     ) -> None:
-        monkeypatch.setattr(submodules_module, "_find_git_root", lambda _path: None)
         roots: list[Path | None] = []
 
         class _Builder(_FakeBuilder):
+            def history_root(self, directory: Path) -> Path | None:
+                del directory
+                return None
+
             def engine(
                 self, root: Path | None, env: dict[str, str] | None = None
             ) -> Any:

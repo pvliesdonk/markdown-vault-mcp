@@ -73,6 +73,7 @@ from markdown_vault_mcp.git.health import (
     push_failure_reason,
 )
 from markdown_vault_mcp.git.push_scheduler import PushScheduler
+from markdown_vault_mcp.git.submodules import SubmoduleGuard, history_through
 from markdown_vault_mcp.git.types import (
     PULL_REASON_CONFLICT_RESOLUTION_FAILED,
     PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
@@ -194,9 +195,10 @@ def _with_vault_relative_conflicts(result: PullResult, prefix: str) -> PullResul
 class GitWriteSettings:
     """Grouped configuration for a :class:`GitWriteStrategy`.
 
-    Each field mirrors the :class:`GitWriteStrategy` constructor argument of
-    the same name and has the same default. The instance is frozen and its
-    ``repr`` omits ``token``.
+    Each field but ``engines`` mirrors the :class:`GitWriteStrategy`
+    constructor argument of the same name and has the same default;
+    ``engines`` has no flat argument. The instance is frozen and its ``repr``
+    omits ``token``.
 
     Attributes:
         token: PAT for HTTPS push via ``GIT_ASKPASS``.  ``None`` uses SSH or
@@ -214,6 +216,11 @@ class GitWriteSettings:
         commit_email: Git committer email; ``None`` or empty falls back to
             :attr:`GitWriteStrategy.DEFAULT_COMMIT_EMAIL`.
         git_lfs: Run ``git lfs pull`` during lazy initialisation.
+        engines: What builds the vault's engine, in place before the store
+            asks its first question about the repository (#2516).  The
+            default runs the git command line;
+            :func:`~markdown_vault_mcp.git._engines.engine_builder` maps the
+            operator's version-control setting to one.
     """
 
     token: str | None = field(default=None, repr=False)
@@ -226,6 +233,7 @@ class GitWriteSettings:
     commit_name: str | None = None
     commit_email: str | None = None
     git_lfs: bool = True
+    engines: EngineBuilder = field(default=GIT_COMMAND_LINE, repr=False)
 
 
 class GitWriteStrategy:
@@ -379,6 +387,7 @@ class GitWriteStrategy:
             token=resolved.token,
             username=resolved.username,
             repo_url=resolved.repo_url,
+            engines=resolved.engines,
         )
         # Sync health is tracked outside the strategy-wide lock (#1287): the
         # lock is held across a whole fetch + merge, and the MCP write path
@@ -478,6 +487,22 @@ class GitWriteStrategy:
     def _timer(self) -> threading.Timer | None:
         """The idle push timer, owned by :class:`PushScheduler`."""
         return self._push_scheduler._timer
+
+    def submodule_guard(self, source_dir: Path) -> SubmoduleGuard:
+        """Return the guard for writes into histories nested in this vault's.
+
+        It asks the builder this store asks, so a vault that keeps no
+        history guards nothing.
+
+        Args:
+            source_dir: The vault root.
+        """
+        engines = self._engines
+        return SubmoduleGuard(
+            source_dir,
+            history_through(engines),
+            inactive_reason=engines.no_history_reason,
+        )
 
     def _ensure_git_root(self, repo_path: Path) -> Path | None:
         """Discover and memoise the git root via :class:`RepoBootstrap`."""

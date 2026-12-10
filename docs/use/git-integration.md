@@ -10,12 +10,19 @@ Use this guide to choose and configure the right git mode for your deployment.
 
 ## Modes
 
+`MARKDOWN_VAULT_MCP_VERSION_CONTROL` names what keeps the vault's history. With
+`git`, the default, the mode follows from the other settings and from where
+the vault folder is:
+
 1. **Managed** (`GIT_REPO_URL` + `GIT_TOKEN`)
    The server owns clone, periodic pull, commit, and deferred push.
 2. **Unmanaged / commit-only** (no `GIT_REPO_URL`, existing git repo)
    The server commits writes (one commit per tool call), but never pulls or pushes.
-3. **No-git** (default)
+3. **No-git** (no `GIT_REPO_URL`, folder in no git repository)
    The vault is treated as a plain directory with no git operations.
+
+With `none`, the server keeps no history and runs no git command, wherever
+the folder is: see [Turning version control off](#turning-version-control-off).
 
 ## Runtime Git version
 
@@ -710,7 +717,8 @@ shell, keeps working, with no guarantee:
 These come from sharing one git checkout between processes, not from the
 server. If the server shares a working tree with another process that commits
 changes, choose which one makes commits there. To keep the existing process in
-charge, run the server read-only on that checkout and leave both
+charge, [turn version control off](#turning-version-control-off) in the
+server, or run the server read-only on that checkout and leave both
 `GIT_REPO_URL` and `GIT_TOKEN` unset. If both need to commit, give the server
 its own managed clone, so that each writer pushes and pulls through the same
 remote.
@@ -729,6 +737,37 @@ Behavior:
 
 - Files are written to disk.
 - No staging, commits, pulls, or pushes.
+
+A folder that is in no git repository is in this mode without any setting.
+
+### Turning version control off
+
+A vault folder inside a git repository gets commit-only mode by default. To
+serve such a folder with writes on while something else makes every commit
+there (a scheduled job, a sync tool, your own shell), set:
+
+```bash { .config data-expect="version_control='none',read_only=False" }
+MARKDOWN_VAULT_MCP_SOURCE_DIR=/data/vault
+MARKDOWN_VAULT_MCP_READ_ONLY=false
+MARKDOWN_VAULT_MCP_VERSION_CONTROL=none
+```
+
+Behavior:
+
+- The server runs no git command: it does not look for a repository, commit,
+  pull or push, and it logs no Git version at startup.
+- A write lands on disk as an ordinary uncommitted change for the other
+  process to commit.
+- `get_history` and `get_diff` return nothing, a read at a revision is
+  refused, and a write returns no `previous_revision`.
+- `git_sync` isn't offered, and a webhook delivery pulls nothing.
+- A write into a submodule or nested repository is no longer refused: the
+  server records nothing anywhere, so there is no commit for it to miss.
+
+`none` cannot be combined with `GIT_REPO_URL`: a repository URL asks the
+server to clone that repository and synchronise with it, so the server refuses
+to start with both set. `GIT_TOKEN` and the commit identity settings are
+ignored.
 
 ## Provider Username Reference
 

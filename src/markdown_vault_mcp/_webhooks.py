@@ -647,7 +647,7 @@ def register_webhook_routes(mcp: Any, config: Any, transport: str) -> None:
             logger.warning("webhook_transport_inert transport=%s", transport)
         return
 
-    if config.git.repo_url is None and config.git.token is None:
+    if not config.git.synchronises:
         # The routes still mount and answer 200, but every delivery is a
         # no-op: this deployment has no managed remote to pull from.  Say so
         # at startup rather than leaving the operator to infer it from

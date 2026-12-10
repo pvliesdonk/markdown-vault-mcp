@@ -928,6 +928,14 @@
       "advancedGroup": "Embeddings"
     },
     {
+      "id": "version_control",
+      "label": "Version Control",
+      "type": "text",
+      "var": "MARKDOWN_VAULT_MCP_VERSION_CONTROL",
+      "help": "What keeps the vault's history. git (the default) records each write in the repository the vault folder is in, if it is in one. none keeps no history and runs no git command, even when the folder is inside a repository; it cannot be combined with GIT_REPO_URL.",
+      "advancedGroup": "Git sync"
+    },
+    {
       "id": "git_token",
       "label": "Git Token",
       "type": "text",
