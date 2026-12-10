@@ -1105,9 +1105,8 @@ class GitWriteStrategy:
 
         A vault that keeps no history has no other copy to receive from
         (#2748): the pull returns ``applied=False`` with reason
-        ``"no_remote"`` and empty revisions, the reason a history with no
-        counterpart gives.  It runs no command, takes no lock, records
-        nothing with the sync-health tracker and logs nothing.
+        ``"no_history"`` and empty revisions.  It runs no command, takes no
+        lock, records nothing with the sync-health tracker and logs nothing.
 
         Args:
             dry_run: When ``True``, runs ``git fetch`` and computes the
