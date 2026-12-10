@@ -102,7 +102,7 @@ the missing seam in the PR body.
   space: a round-trip, idempotence, or agreement with a reference
   implementation. Keep `max_examples` at Hypothesis's default unless the test
   breaks the speed budget; write a cap as `max_examples=examples(n)` from
-  `tests/fixtures/hypothesis_budget.py`, so the daily `Property tests` run
+  `tests/fixtures/hypothesis_budget.py`, so the `Property tests` run on `main`
   scales it tenfold. Add each failing input Hypothesis finds, in CI or in that
   run, as an `@example(...)` on the test.
 

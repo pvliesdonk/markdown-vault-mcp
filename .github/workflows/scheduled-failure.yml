@@ -1,10 +1,10 @@
 name: Scheduled failure
 
-# A failed scheduled run reaches someone (#2792): after a scheduled run of a
-# listed workflow completes, scripts/sync_scheduled_failure_issue.py opens that
-# workflow's tracking issue (label `ci`) on failure, comments on it when the
-# next scheduled run fails too, and closes it when one succeeds. Runs started
-# by any other event are ignored. A workflow added to the schedule is added to
+# A failed run on main reaches someone (#2792, #2842): after a scheduled run of
+# a listed workflow, or a push run of Property tests, completes,
+# scripts/sync_scheduled_failure_issue.py opens that workflow's tracking issue
+# (label `ci`) on failure, comments on it when a later run fails too, and
+# closes it when one succeeds. Runs started by any other event are ignored. A workflow added to the schedule is added to
 # the list below; tests/test_scheduled_failure_workflow.py checks that every
 # scheduled workflow is listed.
 #
@@ -32,7 +32,10 @@ concurrency:
 jobs:
   sync:
     name: Sync the tracking issue
-    if: github.event.workflow_run.event == 'schedule'
+    if: >-
+      github.event.workflow_run.event == 'schedule'
+      || (github.event.workflow_run.event == 'push'
+          && github.event.workflow_run.name == 'Property tests')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
