@@ -190,6 +190,7 @@ async def test_results_and_refusals_name_no_engine(
     [
         "failed",
         "remote_has_newer",
+        "blocked_by_unrecorded_changes",
         "not_combined",
         "unrelated_history",
         "unrecorded_changes",

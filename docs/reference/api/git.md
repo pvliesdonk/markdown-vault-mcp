@@ -100,7 +100,7 @@ The abbreviated identifier has no replacement. A revision is opaque: pass it on 
 | `PULL_REASON_DIVERGED`, `"diverged"` (dry run) | `PULL_OUTCOME_WOULD_MERGE`, `"would_merge"` |
 | `PULL_REASON_MERGED`, `"merged"` | `PULL_OUTCOME_MERGED`, `"merged"` |
 | `PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS`, `"conflicts_resolved_with_siblings"` | `PULL_OUTCOME_CONFLICTS_KEPT`, `"conflicts_kept"` |
-| `PULL_REASON_CONFLICT_RESOLUTION_FAILED`, `"conflict_resolution_failed"` | `PULL_OUTCOME_NOT_COMBINED`, `"not_combined"`; or `PULL_OUTCOME_UNRELATED_HISTORY`, `"unrelated_history"` |
+| `PULL_REASON_CONFLICT_RESOLUTION_FAILED`, `"conflict_resolution_failed"` | `PULL_OUTCOME_NOT_COMBINED`, `"not_combined"`; or `PULL_OUTCOME_UNRELATED_HISTORY`, `"unrelated_history"`; or `PULL_OUTCOME_BLOCKED_BY_UNRECORDED_CHANGES`, `"blocked_by_unrecorded_changes"` |
 | `PULL_REASON_FETCH_FAILED`, `"fetch_failed"` | `PULL_OUTCOME_REMOTE_UNREACHABLE`, `"remote_unreachable"` |
 | `PULL_REASON_NO_REMOTE`, `PULL_REASON_NO_HISTORY`, `PULL_REASON_PULL_DISABLED` | `PULL_OUTCOME_NO_REMOTE`, `PULL_OUTCOME_NO_HISTORY`, `PULL_OUTCOME_PULL_DISABLED`; the values are unchanged |
 | `PULL_REASON_REBASED`, `PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS` | removed; no pull produced them |
@@ -108,6 +108,8 @@ The abbreviated identifier has no replacement. A revision is opaque: pass it on 
 `outcome` is a required field, and constructing a `PullResult` with a word outside `PullOutcome` raises `ValueError`. A custom store that builds its own results must name one.
 
 `unrelated_history` is new. A remote whose history shares no revision with the vault's was already refused, as `conflict_resolution_failed`; it now has an outcome of its own. A dry run does not attempt the merge, so it reports `would_merge` for such a remote.
+
+`blocked_by_unrecorded_changes` is new as well. It is for a pull that only had to move the vault forward to the remote's revisions and met a file with unrecorded changes in their place. That pull reported `conflict_resolution_failed` although it had nothing to combine. The same file in the way of a merge of two diverged sides is still `not_combined`, and so is a pull stopped by a detached `HEAD` or another process's unfinished rebase or merge. A dry run does not attempt the move, so it reports `would_advance`.
 
 `detail` carried what the engine said when a pull could not combine the two sides. Those words are in the server log, on the `git_integration_failed` line, and no longer on the result.
 
@@ -171,7 +173,7 @@ The `remote` block of a write result and of `stats`, which `SyncHealth.as_payloa
 |---|---|
 | `"push_failed"` | `"failed"` |
 | `"non_fast_forward"` | `"remote_has_newer"` |
-| `"conflict_resolution_failed"` | `"not_combined"`; or `"unrelated_history"` when the remote's history shares nothing with the vault's |
+| `"conflict_resolution_failed"` | `"not_combined"`; or `"unrelated_history"` when the remote's history shares nothing with the vault's; or `"blocked_by_unrecorded_changes"` when a pull that only had to move the vault forward met a file with unrecorded changes |
 | `"uncommitted_changes"`, `WORKTREE_REASON_UNCOMMITTED_CHANGES` | `"unrecorded_changes"`, `HEALTH_REASON_UNRECORDED_CHANGES` |
 
 `state` and `since` are unchanged. The two `detail` sentences are reworded and name no engine. A client that compares `reason` to one of the old words has to be changed by hand.

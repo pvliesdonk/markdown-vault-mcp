@@ -392,7 +392,13 @@ class TestTheHandlerRetriesAfterEveryPullThatRan:
         assert _calls(vault) == _PULL_THEN_RECONCILE_THEN_RETRY
 
     @pytest.mark.parametrize(
-        "outcome", ["not_combined", "unrelated_history", "remote_unreachable"]
+        "outcome",
+        [
+            "blocked_by_unrecorded_changes",
+            "not_combined",
+            "unrelated_history",
+            "remote_unreachable",
+        ],
     )
     def test_after_a_pull_that_failed(self, outcome: str) -> None:
         """The tick retries whatever its pull did, so the delivery does too."""

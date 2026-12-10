@@ -14,6 +14,7 @@ PullOutcome = Literal[
     "advanced",
     "merged",
     "conflicts_kept",
+    "blocked_by_unrecorded_changes",
     "not_combined",
     "unrelated_history",
     "remote_unreachable",
@@ -42,6 +43,7 @@ PULL_OUTCOME_UP_TO_DATE: Final = "up_to_date"
 PULL_OUTCOME_ADVANCED: Final = "advanced"
 PULL_OUTCOME_MERGED: Final = "merged"
 PULL_OUTCOME_CONFLICTS_KEPT: Final = "conflicts_kept"
+PULL_OUTCOME_BLOCKED_BY_UNRECORDED_CHANGES: Final = "blocked_by_unrecorded_changes"
 PULL_OUTCOME_NOT_COMBINED: Final = "not_combined"
 PULL_OUTCOME_UNRELATED_HISTORY: Final = "unrelated_history"
 PULL_OUTCOME_REMOTE_UNREACHABLE: Final = "remote_unreachable"
@@ -132,13 +134,19 @@ class PullResult:
               the local version as a ``.conflict-mcp-*`` sibling (see
               #232).  HEAD advanced; ``applied`` is ``True`` and
               ``conflict_files`` is populated.
+            * ``"blocked_by_unrecorded_changes"`` — the pull only had to
+              fast-forward, this copy having no revision of its own to
+              integrate, and the engine did not: a file with unrecorded
+              changes, or one that is not recorded at all, is where the
+              new revisions would write.  HEAD did not move.
             * ``"not_combined"`` — the two histories could
               not be integrated: the merge was refused or failed, a
               conflict was of a kind the pull does not resolve (a rename
               on both sides, a file against a directory), or a served
-              file holds unrecorded changes the pull would overwrite.
+              file holds unrecorded changes the merge revision would
+              overwrite.
               A pull that only had to fast-forward reports it too, for
-              such a file, a detached ``HEAD`` or another process's
+              a detached ``HEAD`` or another process's
               unfinished rebase or merge (#2744).
               HEAD did not move (``revision_before == revision_after``).
             * ``"unrelated_history"`` — the remote's history shares no
@@ -183,7 +191,8 @@ class PullResult:
 
         The failure paths in :meth:`GitWriteStrategy.force_pull` and its
         helpers that use this factory (``no_remote``, ``remote_unreachable``,
-        ``not_combined`` and ``unrelated_history``) all share the
+        ``blocked_by_unrecorded_changes``, ``not_combined`` and
+        ``unrelated_history``) all share the
         same shape: ``applied=False``, ``revisions_received=0``, and
         ``revision_after == revision_before`` (HEAD unchanged).
         This factory reduces the repetition.

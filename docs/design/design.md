@@ -8144,7 +8144,8 @@ trace in it.
   incident shape #1287 reports. Only outcomes that prove the clone cannot
   send (the push outcomes `failed` and `remote_has_newer`) or cannot
   reconcile (the pull
-  outcomes `not_combined` and `unrelated_history`) count;
+  outcomes `blocked_by_unrecorded_changes`, `not_combined` and
+  `unrelated_history`) count;
   `remote_unreachable`, `no_remote`, `no_history` and `not_previewable` are
   not evidence of stranded commits.
   Startup `unrecorded_changes` takes precedence over remote reasons and uses
@@ -8156,12 +8157,13 @@ trace in it.
   `detail` sentences name no engine (north star, "What callers see"). The
   log lines keep the words an operator searches and alerts on:
   `reason=push_failed`, `reason=non_fast_forward`,
-  `reason=conflict_resolution_failed` (for both stranding pull outcomes) and
+  `reason=conflict_resolution_failed` (for all three stranding pull outcomes) and
   `reason=uncommitted_changes`. `_PUSH_CONDITIONS` and `_PULL_CONDITIONS` in
   `git/health.py` map each stranding outcome to its log word, and
   `_WORKTREE_LOG_REASON` holds the fourth; neither vocabulary is derived
   from the other. An unrelated remote history therefore has a health reason
-  of its own, where the log still files it with `not_combined`.
+  of its own, where the log still files it with `not_combined`, and so does
+  an advance that a file with unrecorded changes blocked.
 - **Reads take no lock.** The snapshot is one immutable object swapped
   atomically. The strategy-wide lock is held across a whole fetch + merge, so
   reading health under it would make every write response block behind a
@@ -8906,11 +8908,11 @@ an advance
 that would overwrite a served file with uncommitted changes. A refused
 advance leaves the merge revision it had recorded in the object store,
 unreferenced. The line quoting a failure is `git_integration_failed`, at
-WARNING for a caused pull and DEBUG for a timer tick. A fast-forward the
-working tree refuses fails the same way, and so does a fast-forward on a
+WARNING for a caused pull and DEBUG for a timer tick. A fast-forward on a
 detached `HEAD` or inside another process's unfinished rebase or merge
-(#2744, decided on #2516): the refusal is final for that pull, which does
-not go on to integrate. A pull with nothing to bring in is classified before
+fails the same way (#2744, decided on #2516), and so does a fast-forward the
+working tree refuses, under an outcome of its own (below): the
+refusal is final for that pull, which does not go on to integrate. A pull with nothing to bring in is classified before
 either step and still reports success in those states, and a dry run
 predicts from history alone, for a fast-forward as for a divergence. The
 refusal opens the sync-health condition a refused divergence opens, so a
@@ -8926,6 +8928,27 @@ hooks of a rebase no longer run. The two reasons only a rebase produced,
 constants (#2502). The rebase mechanics that `git/conflict.py` held
 were removed with #2743: the module is the conflict policy alone and runs no
 git command.
+
+**A fast-forward that a file blocks has its own outcome (#2502)**: a pull
+that only had to advance, this copy having no revision of its own, combines
+nothing, so `not_combined` misnamed it (account holder, 10 December 2026).
+It reports `blocked_by_unrecorded_changes`, the word the health reason
+`unrecorded_changes` uses. The policy decides by which step failed and how,
+and reads no engine output: `advance` raising an `EngineRefusal` (a detached
+`HEAD`, an unfinished rebase or merge, a git directory it cannot inspect) is
+`not_combined` as before, and `advance` failing as a command, which on a
+history where the fast-forward is available is a tracked file with
+unrecorded changes or an untracked file where the new revisions would
+write, is the new outcome. A copy with no revision yet reports it too
+(#2771). Any other failure of that one command, a locked index for one, gets
+the same word: the engine does not tell them apart, and no detection was
+added to. The advance that follows an integration is unchanged: a file in
+the way of a merge revision is `not_combined`. The log line, the health
+condition and its log word (`conflict_resolution_failed`) are what they
+were. The health `reason` of that condition is the new outcome, which a
+caller reads once the file in the way is dealt with: while it is there it
+is an unrecorded change, and `unrecorded_changes` outranks a pull's reason.
+A dry run attempts no advance and reports `would_advance`.
 
 **An unrelated remote history is refused, under its own outcome (#1313,
 #2502)**: two revisions with no common ancestor are not merged (account
@@ -8958,7 +8981,7 @@ empty `revision_before` (`would_advance` on a dry run), and asks no ancestry
 question: every revision descends from none. `advance` runs the same
 `merge --ff-only`, which on a branch with no commit checks the revision out
 under the protections of any fast-forward, so a file in the way stops it
-with nothing moved (`not_combined`). A first revision recorded here and
+with nothing moved (`blocked_by_unrecorded_changes`). A first revision recorded here and
 another published there share no history and are refused as
 `unrelated_history`. A push to a remote with no revision is `published` with
 an empty `remote_revision_before`, a copy with nothing recorded has
@@ -8974,7 +8997,8 @@ stay `no_remote` until a fetch brings a branch of the local name.
 
 **What a pull did is one field (#2502)**: `PullResult.outcome` is always
 present and takes one of a closed set, `PullOutcome`: `up_to_date`,
-`advanced`, `merged`, `conflicts_kept`, `not_combined`, `unrelated_history`,
+`advanced`, `merged`, `conflicts_kept`, `blocked_by_unrecorded_changes`,
+`not_combined`, `unrelated_history`,
 `remote_unreachable`, `no_remote`, `no_history`, `pull_disabled`, and for a
 dry run `would_advance` and `would_merge`. Construction refuses any other
 word. It replaces `fast_forward` and the optional `reason`; `applied` stays

@@ -88,7 +88,11 @@ def test_pull_moves_nothing_over_an_untracked_file(
     shape: str,
     diverged: bool,
 ) -> None:
-    """An untracked file that is not ignored stops a pull that brings its path."""
+    """An untracked file that is not ignored stops a pull that brings its path.
+
+    A pull that only had to advance says a file blocked it; one that had two
+    sides to combine says they were not combined (#2502).
+    """
     local = git_repo_pair.local_path
     other = _git_clone(git_repo_pair, tmp_path)
     kept = local / ("clash/keep.md" if shape == "folder_for_a_file" else "clash")
@@ -105,9 +109,15 @@ def test_pull_moves_nothing_over_an_untracked_file(
     before = _git_head(local)
     status = _run_git(local, "status", "--porcelain")
 
-    result = make_store(local).force_pull()
+    strategy = make_store(local)
+    result = strategy.force_pull()
 
-    assert not result.applied
+    outcome = "not_combined" if diverged else "blocked_by_unrecorded_changes"
+    assert (result.applied, result.outcome) == (False, outcome)
+    # The file in the way is itself an unrecorded change, which outranks
+    # what the pull reported.
+    health = strategy.sync_health()
+    assert health is not None and health.reason == "unrecorded_changes"
     assert _git_head(local) == before
     assert kept.read_bytes() == b"keep\n"
     assert _run_git(local, "status", "--porcelain") == status
@@ -409,7 +419,10 @@ def test_an_empty_copy_moves_nothing_over_an_unrecorded_file(
 
     result = make_store(local).force_pull()
 
-    assert (result.applied, result.outcome) == (False, "not_combined")
+    assert (result.applied, result.outcome) == (
+        False,
+        "blocked_by_unrecorded_changes",
+    )
     assert result.revision_before == result.revision_after == ""
     assert _has_no_revision(local)
     assert (local / "clash.md").read_bytes() == b"keep\n"
