@@ -59,7 +59,7 @@ explains it.
 
 | Channel | Version identity | What it promises |
 |---|---|---|
-| `edge` | None; the commit is the identity | The newest merged code whose CI passed. Each passing CI run on `main` rebuilds the rolling Docker tag plus an `.mcpb` bundle and a Claude Code plugin `.zip` as workflow artifacts from the newest green commit; a merge whose CI fails is never published. The rolling `unstable` docs version deploys on every merge, without waiting for CI. It leaves no git tag, GitHub release, or PyPI entry behind. |
+| `edge` | None; the commit is the identity | The newest merged code whose CI passed. Each passing CI run on `main` rebuilds the rolling Docker tag plus an `.mcpb` bundle and a Claude Code plugin `.zip` as workflow artifacts from the newest green commit; a merge whose CI fails is never published. The rolling `unstable` docs version deploys on every merge, without waiting for CI. The channel leaves no git tag, GitHub release, or PyPI entry behind. |
 | Pre-release | `vX.Y.Z-rc.N`, computed and reviewed in its release pull request | A stabilisation step toward exactly that version, normally cut from a `release/X.Y` branch. Publishes a GitHub release with wheels, `sdist`, `.deb`/`.rpm` packages, `.mcpb` bundle, plugin `.zip`, and SBOM attached, plus the wheel on PyPI and a Docker image under its immutable version tag and the rolling `rc` tag. Skips the marketplace and registry entries and the docs deploy. |
 | Stable | `vX.Y.Z` | The full artifact set: PyPI, Docker, Linux packages, GitHub release assets (wheels, `sdist`, `.mcpb` bundle, SBOM), marketplace and registry entries, versioned docs. |
 
