@@ -334,7 +334,9 @@ def register(mcp: FastMCP) -> None:
     ) -> dict[str, Any]:
         """Pull from and push to the vault's remote now; returns what each leg did.
 
-        With direction "both" the pull runs first, and a failed pull skips the push.
+        Call it when the user asks to sync, or after a result reports the vault is
+        not reaching its remote: a write is saved without it. With direction "both"
+        the pull runs first, and a failed pull skips the push.
 
         Args:
             direction: `pull`, `push` or `both` (default).

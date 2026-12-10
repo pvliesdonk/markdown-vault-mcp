@@ -235,7 +235,9 @@ remote's actual refusal message.
 
 Two mechanisms sit alongside the periodic loop, both described below: a
 push webhook that pulls the moment someone pushes, and the `sync_now`
-tool for pulling or pushing on demand from inside a conversation.
+tool for pulling or pushing on demand from inside a conversation. A
+deployment has one or the other: where a webhook can deliver, the server
+does not offer the tool.
 
 ## Push-Triggered Pull: Webhooks
 
@@ -359,7 +361,32 @@ so a test delivery pulls exactly as a push does.
     pull raised out of the handler.
 
 Keep `GIT_PULL_INTERVAL_S` enabled. The webhook narrows the staleness
-window; the loop is what catches the deliveries the webhook loses.
+window; the loop is what catches the deliveries the webhook loses, and it is
+what retries a push the remote rejected.
+
+!!! note "No `sync_now` tool where a webhook delivers"
+    A server that mounts a webhook endpoint does not offer `sync_now`. The
+    vault already follows its remote there, and a model that is offered the
+    tool calls it anyway
+    ([#2506](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2506)).
+    The startup log says so once:
+
+    ```
+    INFO markdown_vault_mcp._server_wiring: sync_tool_not_offered tools=sync_now reason=webhook_delivers
+    ```
+
+    Naming `sync_now` in `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` does not bring it
+    back. To have the tool, unset the webhook credentials. Under
+    `--transport stdio` no endpoint mounts, so the tool stays.
+
+    A delivery pulls; it does not push. The server pushes after a write,
+    when the periodic pull retries a push left pending, and at a clean
+    shutdown. With `GIT_PULL_INTERVAL_S=0` beside a webhook, a push the
+    remote rejected as behind therefore waits, after the delivery that
+    merges the remote's commits, for the next write or a clean shutdown.
+    Write responses and `stats` report the vault as not reaching its remote
+    until then ([Remote health](#when-the-clone-stops-reaching-its-remote)).
+    Leaving the periodic pull on closes that gap.
 
 !!! note "The file watcher steps aside"
     A webhook credential on an HTTP or SSE transport disables the filesystem
@@ -386,7 +413,10 @@ The periodic loops are time-based: pull every
 (default 30). For workflows where the LLM needs to confirm "your changes
 are now on the remote" before telling the user to check another device,
 or wants to pull in remote edits *right now* before continuing the
-conversation, call `sync_now` directly:
+conversation, call `sync_now` directly. The server offers the tool on a
+managed vault that no webhook delivers to
+([when it is hidden](#when-the-tool-is-offered)); with only the periodic
+pull, it stays:
 
 ```
 sync_now(direction="both")
@@ -437,8 +467,11 @@ on either side of the push. When the push was not applied, `hint` says what the
 caller can do next. The server writes that sentence: it names no branch and
 no address, and it never quotes the remote.
 
-**The server log is where you see why a push was refused.** Have a
-connected client call `sync_now(direction="push")` for a real push. When it
+**The server log is where you see why a push was refused.** Where the tool
+is offered, have a connected client call `sync_now(direction="push")` for a
+real push; where a webhook delivers, the push after the next write logs the
+same words at `WARNING`
+([Remote health](#when-the-clone-stops-reaching-its-remote)). When the call
 answers `outcome="failed"`, the remote's own words are on the
 `git_push_failed` line it logged:
 
@@ -584,9 +617,24 @@ warning until a branch is checked out.
 The full enumeration of `pull.outcome` and `push.outcome` values lives in
 the [`sync_now` tool reference](../reference/tools/git.md#sync_now).
 
-`sync_now` is hidden when the deployment isn't in managed git mode (no
-`MARKDOWN_VAULT_MCP_GIT_REPO_URL` set) or when
-`MARKDOWN_VAULT_MCP_READ_ONLY=true`.
+### When the tool is offered
+
+`sync_now` is offered where a caller is how the vault syncs, and nowhere
+else:
+
+| Deployment | `sync_now` | Startup log |
+|---|---|---|
+| No managed remote (`MARKDOWN_VAULT_MCP_GIT_REPO_URL` unset) | not offered | `sync_tool_not_offered ... reason=no_managed_remote` |
+| Managed remote, and a webhook credential on an HTTP or SSE transport | not offered | `sync_tool_not_offered ... reason=webhook_delivers` |
+| Managed remote, webhook credential under `--transport stdio` | offered | `webhook_transport_inert` |
+| Managed remote, no webhook credential, with or without the periodic pull | offered | |
+| Any of the offered rows with `MARKDOWN_VAULT_MCP_READ_ONLY=true` | hidden with the other write tools | |
+
+Where the tool is not offered, `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` cannot bring
+it back: an allow-list that names it offers the other names only, and a call
+to it is answered as a call to any unknown tool is. Through 8.x a webhook
+vault offered the tool, as `git_sync`; a prompt or script that calls it
+there has to stop.
 
 !!! warning "The tool was called `git_sync` through 8.x"
     `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` and `MARKDOWN_VAULT_MCP_TOOLS_DENY`
@@ -701,7 +749,7 @@ That sets three limits:
 - What the server observed resets when it restarts, because it is held in
   memory. Changes left unrecorded are checked again at startup. A problem sending
   changes shows again only once a new attempt runs into it, typically the
-  next write or a `sync_now` call.
+  next write or, where the tool is offered, a `sync_now` call.
 - A failure to receive changes is reported only when the server cannot
   integrate what the other copy holds (`not_combined` or `unrelated_history`). A
   copy that cannot be reached to
