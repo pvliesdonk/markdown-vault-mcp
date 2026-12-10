@@ -19,7 +19,7 @@ from markdown_vault_mcp.exceptions import (
     InvalidRequestError,
     ReadOnlyError,
 )
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.types import RevisionQuery
 from markdown_vault_mcp.vault import Vault, VaultSettings
 
@@ -369,7 +369,7 @@ class TestRefusesRatherThanGuess:
         _commit(tmp_path, "delete")
         _write(tmp_path, "a.md", "NEW untracked note\n")
 
-        with pytest.raises(InvalidRequestError, match="not tracked by git") as exc:
+        with pytest.raises(InvalidRequestError, match="has no recorded history") as exc:
             _read_at(tmp_path, "a.md", first)
         assert "OLD note" not in str(exc.value)
 
@@ -397,7 +397,7 @@ class TestRefusesRatherThanGuess:
         assert _git(tmp_path, "ls-files").split() == ["n!te.md"]
         _write(tmp_path, "n*te.md", "A NEW, untracked note reusing the name\n")
 
-        with pytest.raises(InvalidRequestError, match="not tracked by git") as exc:
+        with pytest.raises(InvalidRequestError, match="has no recorded history") as exc:
             _read_at(tmp_path, "n*te.md", first)
         assert "THE ORIGINAL" not in str(exc.value)
 
@@ -434,7 +434,9 @@ class TestRefusesRatherThanGuess:
         stranded = _commit(tmp_path, "side edit")
         _git(tmp_path, "checkout", "-q", "-")
 
-        with pytest.raises(InvalidRequestError, match="not an ancestor"):
+        with pytest.raises(
+            InvalidRequestError, match="not part of this vault's current history"
+        ):
             _read_at(tmp_path, "note.md", stranded)
 
     def test_unknown_revision(self, tmp_path: Path) -> None:
@@ -443,7 +445,7 @@ class TestRefusesRatherThanGuess:
         _write(tmp_path, "note.md", "# v1\n")
         _commit(tmp_path, "add")
 
-        with pytest.raises(InvalidRequestError, match="not a commit"):
+        with pytest.raises(InvalidRequestError, match="not a revision of this vault"):
             _read_at(tmp_path, "note.md", "0" * 40)
 
     def test_note_that_was_a_symlink_at_that_revision(self, tmp_path: Path) -> None:
@@ -504,7 +506,7 @@ class TestRefusesRatherThanGuess:
 
     def test_vault_without_git(self, tmp_path: Path) -> None:
         """No git means raise: an empty string would read as an empty note."""
-        with pytest.raises(InvalidRequestError, match="requires a git-backed vault"):
+        with pytest.raises(InvalidRequestError, match="this vault keeps no history"):
             GitWriteStrategy().get_file_at_ref(
                 RevisionQuery(
                     repo_path=tmp_path,
@@ -556,7 +558,7 @@ class TestReviewFindings:
             + ("filler line\n" * 200),
         )
         first = _commit(repo, "seed")
-        strategy = GitWriteStrategy(push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
         vault = Vault(
             source_dir=repo,
             git_strategy=strategy,
@@ -710,7 +712,7 @@ def git_vault(tmp_path: Path) -> Iterator[Vault]:
     _init(repo)
     _write(repo, "note.md", "---\ntitle: Original\n---\n\n# Head\n\nbody text\n")
     _commit(repo, "seed")
-    strategy = GitWriteStrategy(push_delay_s=0)
+    strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
     vault = Vault(
         source_dir=repo,
         git_strategy=strategy,
@@ -799,7 +801,9 @@ class TestRecoveryThroughTheVault:
         self, git_vault: Vault, revision: str
     ) -> None:
         """Caller text never reaches the git argv as a revision expression."""
-        with pytest.raises(InvalidRequestError, match="Invalid revision"):
+        with pytest.raises(
+            InvalidRequestError, match="is not a revision this vault issued"
+        ):
             git_vault.reader.read_revision("note.md", revision)
 
     def test_maintenance_writes_do_not_probe_git(self, git_vault: Vault) -> None:
@@ -834,7 +838,7 @@ class TestWithoutGit:
         vault.index.build_index()
         try:
             with pytest.raises(
-                InvalidRequestError, match="requires a git-backed vault"
+                InvalidRequestError, match="this vault keeps no history"
             ):
                 vault.reader.read_revision("note.md", "a" * 40)
         finally:
@@ -860,23 +864,25 @@ class TestWalkRules:
 
     def test_unrecognised_record_refuses(self) -> None:
         """An unfamiliar status is not evidence of continuity."""
+        from markdown_vault_mcp.git._cli_engine import _iter_name_status
         from markdown_vault_mcp.git.query import _path_at_ref
 
         stream = "\x1eSHA\0\nU\0note.md\0"
         with pytest.raises(InvalidRequestError, match="does not establish"):
-            _path_at_ref(stream, "note.md", "abc123")
+            _path_at_ref(_iter_name_status(stream), "note.md", "abc123")
 
     def test_record_for_another_path_refuses(self) -> None:
         """A record about a file the walk is not tracking proves nothing."""
+        from markdown_vault_mcp.git._cli_engine import _iter_name_status
         from markdown_vault_mcp.git.query import _path_at_ref
 
         stream = "\x1eSHA\0\nM\0other.md\0"
         with pytest.raises(InvalidRequestError, match="does not establish"):
-            _path_at_ref(stream, "note.md", "abc123")
+            _path_at_ref(_iter_name_status(stream), "note.md", "abc123")
 
     def test_truncated_record_ends_the_walk(self) -> None:
         """A rename record missing its second path is dropped, not guessed at."""
-        from markdown_vault_mcp.git.query import _iter_name_status
+        from markdown_vault_mcp.git._cli_engine import _iter_name_status
 
         assert list(_iter_name_status("\x1eSHA\0\nR100\0only-one-path\0")) == []
 
@@ -888,11 +894,12 @@ class TestWalkRules:
         write it back (#1336). The sibling ``A`` branch already pointed at
         'get_history'; this one now does too.
         """
+        from markdown_vault_mcp.git._cli_engine import _iter_name_status
         from markdown_vault_mcp.git.query import _path_at_ref
 
         stream = "\x1eSHA\0\nC85\0unrelated.md\0note.md\0"
         with pytest.raises(InvalidRequestError) as exc:
-            _path_at_ref(stream, "note.md", "abc123")
+            _path_at_ref(_iter_name_status(stream), "note.md", "abc123")
 
         message = str(exc.value)
         assert "get_history" in message
@@ -904,10 +911,11 @@ class TestWalkRules:
 
     def test_edits_and_deletes_carry_the_identity_forward(self) -> None:
         """The walk survives the record classes that keep a note's identity."""
+        from markdown_vault_mcp.git._cli_engine import _iter_name_status
         from markdown_vault_mcp.git.query import _path_at_ref
 
         stream = "\x1eA\0\nM\0new.md\0\x1eB\0\nR100\0old.md\0new.md\0"
-        assert _path_at_ref(stream, "new.md", "abc123") == "old.md"
+        assert _path_at_ref(_iter_name_status(stream), "new.md", "abc123") == "old.md"
 
 
 class TestBreadcrumbNeverFailsAWrite:
@@ -951,7 +959,7 @@ class TestHistoricalSections:
         _write(repo, "note.md", "---\ntitle: fine\n---\n\n# Head\n\nbody\n")
         _commit(repo, "fix the frontmatter")
 
-        strategy = GitWriteStrategy(push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
         vault = Vault(
             source_dir=repo,
             git_strategy=strategy,
@@ -976,7 +984,7 @@ class TestReadOnlyVault:
         _init(repo)
         _write(repo, "note.md", "# v1\n")
         _commit(repo, "seed")
-        strategy = GitWriteStrategy(push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
         vault = Vault(source_dir=repo, git_strategy=strategy, on_write=strategy)
         vault.index.build_index()
         calls: list[str] = []

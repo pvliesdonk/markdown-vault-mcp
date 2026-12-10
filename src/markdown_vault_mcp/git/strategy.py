@@ -1,57 +1,71 @@
 """Git write strategy for auto-commit and push on write operations.
 
 Provides :class:`GitWriteStrategy`, a stateful callback that commits
-per-write and defers pushes to a background timer.  Also retains the
-legacy :func:`git_write_strategy` factory for backward compatibility.
+per-write and defers pushes to a background timer, and
+:class:`GitWriteSettings`, the configuration it is built from.
 
 Two collaborators are composed in (#893): repository discovery, managed
 cloning, and startup validation live in
 :class:`~markdown_vault_mcp.git.bootstrap.RepoBootstrap`; the deferred-push
 timer, pending-flag, and push execution live in
 :class:`~markdown_vault_mcp.git.push_scheduler.PushScheduler`.  Both share
-the strategy-wide lock — the SAME object — so the lock-ordering contracts
-documented on :meth:`GitWriteStrategy._force_pull_rebase_fallback` and
-:meth:`GitWriteStrategy._quiesce_writes` are unchanged.
+the strategy-wide lock — the SAME object — so the lock-ordering contract
+documented on :meth:`GitWriteStrategy._quiesce_writes` is unchanged.
 """
 
 from __future__ import annotations
 
 import contextlib
+import datetime
 import json
 import logging
-import os
 import re
 import subprocess
 import threading
 import time
-from dataclasses import dataclass, field, fields
-from pathlib import Path
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
+    from pathlib import Path
 
     from markdown_vault_mcp._identity import Principal
     from markdown_vault_mcp.exceptions import InvalidRequestError
+    from markdown_vault_mcp.git._engine import (
+        Accepted,
+        Engine,
+        ExchangePort,
+        Integration,
+        ReadingPort,
+        RecordingPort,
+    )
+    from markdown_vault_mcp.git._engines import EngineBuilder
     from markdown_vault_mcp.git.types import RevisionQuery
     from markdown_vault_mcp.types import (
-        CommitDiff,
         HistoryEntry,
         RevisionContent,
+        RevisionDiff,
         WriteBatchItem,
         WriteOperation,
     )
 
 from markdown_vault_mcp._commit_scope import current_folder_move
+from markdown_vault_mcp.exceptions import NoHistoryError
 from markdown_vault_mcp.git import conflict, query
+from markdown_vault_mcp.git._engine import (
+    EngineCommandError,
+    EngineError,
+    EngineRefusal,
+    PendingChange,
+    Signatory,
+    UnrelatedHistory,
+)
+from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
 from markdown_vault_mcp.git._run import (
     cleanup_git_env,
     git_env,
-    literal_pathspec,
     redact,
-    resolve_tracking_ref,
-    run_git,
-    run_git_capturing,
 )
 from markdown_vault_mcp.git.bootstrap import RepoBootstrap
 from markdown_vault_mcp.git.health import (
@@ -61,19 +75,29 @@ from markdown_vault_mcp.git.health import (
     push_failure_reason,
 )
 from markdown_vault_mcp.git.push_scheduler import PushScheduler
+from markdown_vault_mcp.git.submodules import SubmoduleGuard, history_through
 from markdown_vault_mcp.git.types import (
-    PULL_REASON_CONFLICT_RESOLUTION_FAILED,
-    PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
-    PULL_REASON_DIVERGED,
-    PULL_REASON_FETCH_FAILED,
-    PULL_REASON_NO_REMOTE,
-    PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS,
-    PULL_REASON_PULL_DISABLED,
-    PULL_REASON_REBASED,
-    PUSH_REASON_DRY_RUN_UNSUPPORTED,
-    PUSH_REASON_NO_REMOTE,
-    PUSH_REASON_NON_FAST_FORWARD,
-    PUSH_REASON_PUSH_FAILED,
+    PULL_OUTCOME_ADVANCED,
+    PULL_OUTCOME_BLOCKED_BY_UNRECORDED_CHANGES,
+    PULL_OUTCOME_CONFLICTS_KEPT,
+    PULL_OUTCOME_MERGED,
+    PULL_OUTCOME_NO_HISTORY,
+    PULL_OUTCOME_NO_REMOTE,
+    PULL_OUTCOME_NOT_COMBINED,
+    PULL_OUTCOME_PULL_DISABLED,
+    PULL_OUTCOME_REMOTE_UNREACHABLE,
+    PULL_OUTCOME_UNRELATED_HISTORY,
+    PULL_OUTCOME_UP_TO_DATE,
+    PULL_OUTCOME_WOULD_ADVANCE,
+    PULL_OUTCOME_WOULD_MERGE,
+    PUSH_OUTCOME_FAILED,
+    PUSH_OUTCOME_NO_HISTORY,
+    PUSH_OUTCOME_NO_REMOTE,
+    PUSH_OUTCOME_NOT_PREVIEWABLE,
+    PUSH_OUTCOME_NOTHING_TO_PUBLISH,
+    PUSH_OUTCOME_PUBLISHED,
+    PUSH_OUTCOME_REMOTE_HAS_NEWER,
+    PullOutcome,
     PullResult,
     PushResult,
 )
@@ -86,10 +110,10 @@ class _PullEntry:
     """Which entry point is running the pull, for the lines it logs.
 
     ``log_prefix`` names the entry point in every message.  ``timer_driven``
-    decides the level of the line that quotes a stopped rebase: the pull
+    decides the level of the line that quotes a failed integration: the pull
     loop's tick repeats for as long as a divergence stands, so its line stays
     at DEBUG (the per-cycle warning #1287 removed), while a pull that
-    ``git_sync`` or startup caused is one attempt per cause and warns (#1362)
+    ``sync_now`` or startup caused is one attempt per cause and warns (#1362)
     — the rule ``PushScheduler.do_push_safe(retry=...)`` applies to pushes.
     """
 
@@ -101,6 +125,87 @@ _INTERACTIVE_PULL = _PullEntry("Git force_pull")
 _STARTUP_PULL = _PullEntry("Git pull")
 _LOOP_PULL = _PullEntry("Git pull", timer_driven=True)
 
+#: What a forced pull answers a vault that keeps no history: there is no
+#: other copy to receive from, so nothing was applied and no revision moved.
+_NOTHING_TO_PULL = PullResult(
+    applied=False,
+    revisions_received=0,
+    revision_before="",
+    revision_after="",
+    outcome=PULL_OUTCOME_NO_HISTORY,
+)
+
+#: What a forced push answers that vault: there is no revision to publish.
+_NOTHING_TO_PUSH = PushResult(
+    applied=False,
+    revisions_published=0,
+    remote_revision_before="",
+    remote_revision_after="",
+    outcome=PUSH_OUTCOME_NO_HISTORY,
+    hint="This vault keeps no history, so there is nothing to publish.",
+)
+
+# What a push that published nothing tells its caller to do next.  The server
+# writes these; what git said about a failed push goes to the log and to
+# sync health, never into a result.
+_HINT_NO_REMOTE = (
+    "No remote copy of this vault's history was found to publish to, so "
+    "nothing was published. Tell the user."
+)
+_HINT_NOT_PREVIEWABLE = (
+    "A push cannot be previewed: only a real attempt shows whether the "
+    "remote accepts it. Nothing was published. Call sync_now with dry_run "
+    "false to publish."
+)
+_HINT_REMOTE_HAS_NEWER = (
+    "The remote holds revisions this vault has not received, so nothing was "
+    "published. Call sync_now with direction 'both' to bring them in and "
+    "then publish."
+)
+_HINT_FAILED = (
+    "The remote did not accept the push, so this vault's new revisions are "
+    "recorded here only. The request was fine: call sync_now again later, "
+    "and tell the user if it keeps failing."
+)
+
+#: The cause sync health logs for a push the remote rejected as behind.  It
+#: is the operator's line, in the engine's terms, and names nothing an
+#: operator cannot do from a log; the caller gets
+#: :data:`_HINT_REMOTE_HAS_NEWER`.
+_REJECTED_CAUSE = (
+    "The remote has commits this clone has not received, so it rejected "
+    "the push. The periodic pull merges them in and then retries a push that "
+    "a write left pending, and so does a webhook delivery; with neither, "
+    "they arrive when a client calls the sync_now tool, and with pulling "
+    "disabled only by a merge made in this clone by hand."
+)
+
+
+class _Divergence(NamedTuple):
+    """Two lines that have both moved on, as the pull found them.
+
+    Attributes:
+        here: The revision this copy is at.
+        there: The revision the other copy is at.
+        received: How many revisions the other copy has that this one lacks.
+    """
+
+    here: str
+    there: str
+    received: int
+
+
+def _merge_message(received: int) -> str:
+    """Return what the revision that joins two lines says about itself."""
+    noun = "revision" if received == 1 else "revisions"
+    return f"merge: {received} {noun} from the other copy"
+
+
+def _now() -> datetime.datetime:
+    """Return the time a pull names its conflict siblings after."""
+    return datetime.datetime.now(tz=datetime.UTC)
+
+
 #: Bound on the working-tree inspection that reports uncommitted work (#1678).
 #: It runs under the strategy lock, so a hung status must not hold writes.
 _WORKTREE_STATUS_TIMEOUT_S = 10
@@ -108,13 +213,37 @@ _WORKTREE_STATUS_TIMEOUT_S = 10
 _WORKTREE_RETRY_S = 60.0
 
 
+def _with_vault_relative_conflicts(result: PullResult, prefix: str) -> PullResult:
+    """Return *result* with its conflict files named relative to the vault.
+
+    The pull pipeline names them relative to the repository root.  A sibling
+    written outside the vault has no vault-relative name, so it is logged and
+    left out of the result.
+
+    Args:
+        result: The pipeline's result.
+        prefix: The vault's path below the repository root, ending in ``/``,
+            or ``""`` when the vault is the root.
+    """
+    if not prefix or not result.conflict_files:
+        return result
+    inside = tuple(
+        path[len(prefix) :] for path in result.conflict_files if path.startswith(prefix)
+    )
+    outside = len(result.conflict_files) - len(inside)
+    if outside:
+        logger.warning("git_conflict_siblings_outside_vault files=%d", outside)
+    return replace(result, conflict_files=inside)
+
+
 @dataclass(frozen=True, kw_only=True)
 class GitWriteSettings:
-    """Grouped configuration for a :class:`GitWriteStrategy`.
+    """The configuration a :class:`GitWriteStrategy` is built from.
 
-    Each field mirrors the :class:`GitWriteStrategy` constructor argument of
-    the same name and has the same default. The instance is frozen and its
-    ``repr`` omits ``token``.
+    It is the only way to configure the strategy: the constructor takes one
+    instance and the repository path (#1569).  Every field has a default, so
+    ``GitWriteSettings()`` is the strategy's default configuration.  The
+    instance is frozen and its ``repr`` omits ``token`` and ``engines``.
 
     Attributes:
         token: PAT for HTTPS push via ``GIT_ASKPASS``.  ``None`` uses SSH or
@@ -131,7 +260,15 @@ class GitWriteSettings:
             :attr:`GitWriteStrategy.DEFAULT_COMMIT_NAME`.
         commit_email: Git committer email; ``None`` or empty falls back to
             :attr:`GitWriteStrategy.DEFAULT_COMMIT_EMAIL`.
-        git_lfs: Run ``git lfs pull`` during lazy initialisation.
+        git_lfs: Run ``git lfs pull`` during lazy initialisation, so LFS
+            pointers are resolved before the first write is committed.
+            Requires ``git-lfs`` on ``PATH``; a failure is logged at ERROR
+            and never propagated.
+        engines: What builds the vault's engine, in place before the store
+            asks its first question about the repository (#2516).  The
+            default runs the git command line;
+            :func:`~markdown_vault_mcp.git._engines.engine_builder` maps the
+            operator's version-control setting to one.
     """
 
     token: str | None = field(default=None, repr=False)
@@ -144,6 +281,7 @@ class GitWriteSettings:
     commit_name: str | None = None
     commit_email: str | None = None
     git_lfs: bool = True
+    engines: EngineBuilder = field(default=GIT_COMMAND_LINE, repr=False)
 
 
 class GitWriteStrategy:
@@ -151,13 +289,13 @@ class GitWriteStrategy:
 
     On each callback invocation:
 
-    1. Stages the changed file (``git add`` or ``git add -u`` for deletes).
-    2. Commits with an auto-generated message (``"operation: path"``).
+    1. Hands the change, with the bytes the write stored, to the engine.
+    2. Records it with an auto-generated message (``"operation: path"``).
     3. Resets the push timer — push fires after ``push_delay_s`` of idle.
 
     Writes fired by one MCP tool call are grouped by the dispatcher (#1264)
-    and arrive at :meth:`on_write_batch`, which stages every path the same
-    scoped way and commits them once as ``"<tool>: N files"``. A call
+    and arrive at :meth:`on_write_batch`, which hands over every path the
+    same scoped way and records them once as ``"<tool>: N files"``. A call
     touching a single file ordinarily names that file instead; folder moves
     name their roots even for one file. A write
     with no owning tool call takes the per-write path above.
@@ -170,53 +308,38 @@ class GitWriteStrategy:
     pushed immediately.
 
     Args:
-        token: PAT for HTTPS push via ``GIT_ASKPASS``.  ``None`` uses
-            SSH or pre-configured credentials.
-        username: Username used with token auth. Defaults to
-            ``"x-access-token"`` (GitHub-compatible).
-        repo_url: Remote URL expected in managed mode.
-        managed: When ``True``, ensure the repo exists under ``repo_path``:
-            clone into an empty directory or validate ``origin`` on existing repos.
-        enable_pull: Enable fetch + ff-only sync methods.
-        enable_push: Enable deferred push behavior.
-        push_delay_s: Seconds of idle before pushing.  ``0`` disables
-            the timer (push only on :meth:`close`).
-        commit_name: Git committer name; defaults to
-            :attr:`DEFAULT_COMMIT_NAME`.
-        commit_email: Git committer email; defaults to
-            :attr:`DEFAULT_COMMIT_EMAIL`.
-        git_lfs: When ``True`` (default), run ``git lfs pull`` during
-            lazy initialisation so LFS pointers are resolved before the
-            first write is committed.  Requires ``git-lfs`` to be on
-            ``PATH``; failures are logged at ERROR and never propagated.
+        settings: The strategy's configuration; ``None`` means
+            ``GitWriteSettings()``.  It may be passed positionally or by
+            keyword.  :class:`GitWriteSettings` documents each field.
         repo_path: Optional repository path used for startup validation and
-            reporting uncommitted files without modifying them. When set together with ``token``, startup raises
+            reporting uncommitted files without modifying them. When set
+            together with a ``token`` in ``settings``, startup raises
             :class:`~markdown_vault_mcp.exceptions.ConfigurationError`
             if ``origin`` uses SSH transport instead of HTTPS.
-        settings: Preferred grouped configuration.  When given, it replaces
-            every flat configuration argument above except ``repo_path``,
-            and those flat arguments must stay at their defaults.
 
-    Raises:
-        ValueError: ``settings`` is given together with a flat configuration
-            argument that differs from its default; the message names the
-            arguments, not their values.
-
-    Prefer ``settings`` for configuration. Flat parameters remain for compatibility;
-    future settings are added only to :class:`GitWriteSettings`. Non-default flat
-    parameters cannot be combined with ``settings``.
+    Configuration arrives only through ``settings`` (#1569): the constructor
+    has no parameter per setting, so a keyword such as ``token=`` raises
+    :exc:`TypeError`.  A new setting is a new :class:`GitWriteSettings`
+    field.
 
     Author identity arrives per write as a resolved ``principal``. OIDC
     claim-key registration belongs to
     :func:`markdown_vault_mcp._identity.configure_identity_claims`, not this
-    constructor. The removed claim keywords raise :exc:`TypeError`;
-    ``git_lfs`` and ``repo_path`` must be passed by keyword (#1236).
+    constructor (#1236).
+
+    Whoever builds the strategy owns it: retain a reference and call
+    :meth:`close` after ``Vault.close()``, so the final push flushes behind
+    the drained commits. ``Vault.close()`` stops the pull loop it started
+    but never closes the strategy (#1765).
 
     Example::
 
-        strategy = GitWriteStrategy(token="ghp_...", push_delay_s=30)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(token="ghp_...", push_delay_s=30)
+        )
         vault = Vault(on_write=strategy, ...)
         # ... writes happen, push deferred ...
+        vault.close()
         strategy.close()  # final flush
     """
 
@@ -227,45 +350,11 @@ class GitWriteStrategy:
 
     def __init__(
         self,
-        token: str | None = None,
-        username: str = "x-access-token",
-        repo_url: str | None = None,
-        managed: bool = False,
-        enable_pull: bool = True,
-        enable_push: bool = True,
-        push_delay_s: float = 30.0,
-        commit_name: str | None = None,
-        commit_email: str | None = None,
-        *,
-        git_lfs: bool = True,
-        repo_path: Path | None = None,
         settings: GitWriteSettings | None = None,
+        *,
+        repo_path: Path | None = None,
     ) -> None:
-        legacy = GitWriteSettings(
-            token=token,
-            username=username,
-            repo_url=repo_url,
-            managed=managed,
-            enable_pull=enable_pull,
-            enable_push=enable_push,
-            push_delay_s=push_delay_s,
-            commit_name=commit_name,
-            commit_email=commit_email,
-            git_lfs=git_lfs,
-        )
-        if settings is not None:
-            defaults = GitWriteSettings()
-            conflicts = [
-                f.name
-                for f in fields(legacy)
-                if getattr(legacy, f.name) != getattr(defaults, f.name)
-            ]
-            if conflicts:
-                raise ValueError(
-                    "settings cannot be combined with non-default arguments: "
-                    + ", ".join(conflicts)
-                )
-        resolved = settings if settings is not None else legacy
+        resolved = settings if settings is not None else GitWriteSettings()
         # Token is retained for GIT_ASKPASS credential forwarding in subprocesses.
         # This pattern is intentionally accepted and suppressed in CodeQL config.
         self._token = resolved.token
@@ -297,6 +386,7 @@ class GitWriteStrategy:
             token=resolved.token,
             username=resolved.username,
             repo_url=resolved.repo_url,
+            engines=resolved.engines,
         )
         # Sync health is tracked outside the strategy-wide lock (#1287): the
         # lock is held across a whole fetch + merge, and the MCP write path
@@ -334,8 +424,8 @@ class GitWriteStrategy:
         out of command-line arguments.
 
         The configured commit identity always rides along as
-        ``GIT_AUTHOR_*`` / ``GIT_COMMITTER_*`` so that ``git rebase`` (which
-        commits) works in a checkout with no ``user.name`` / ``user.email``
+        ``GIT_AUTHOR_*`` / ``GIT_COMMITTER_*`` so that a git command that
+        commits works in a checkout with no ``user.name`` / ``user.email``
         of its own — the same identity the per-write commit passes with
         ``-c``.  See :func:`~markdown_vault_mcp.git._run.git_env`.
         """
@@ -371,6 +461,19 @@ class GitWriteStrategy:
         self._bootstrap.git_root = value
 
     @property
+    def _engines(self) -> EngineBuilder:
+        """What builds this vault's engine, owned by :class:`RepoBootstrap`.
+
+        There is one copy, as there is of the root: the scheduler reads it too, so
+        assigning here changes the engine every collaborator gets.
+        """
+        return self._bootstrap.engines
+
+    @_engines.setter
+    def _engines(self, value: EngineBuilder) -> None:
+        self._bootstrap.engines = value
+
+    @property
     def _push_pending(self) -> bool:
         """The pending-push flag, owned by :class:`PushScheduler`."""
         return self._push_scheduler._push_pending
@@ -384,17 +487,46 @@ class GitWriteStrategy:
         """The idle push timer, owned by :class:`PushScheduler`."""
         return self._push_scheduler._timer
 
+    def submodule_guard(self, source_dir: Path) -> SubmoduleGuard:
+        """Return the guard for writes into histories nested in this vault's.
+
+        It asks the builder this store asks, so a vault that keeps no
+        history guards nothing.
+
+        Args:
+            source_dir: The vault root.
+        """
+        engines = self._engines
+        return SubmoduleGuard(
+            source_dir,
+            history_through(engines),
+            inactive_reason=engines.no_history_reason,
+        )
+
     def _ensure_git_root(self, repo_path: Path) -> Path | None:
         """Discover and memoise the git root via :class:`RepoBootstrap`."""
         return self._bootstrap.ensure_git_root(repo_path)
 
+    def _history(self, path: Path) -> Engine:
+        """Return the engine of the history *path* lies in, found once.
+
+        The builder decides which engine that is: a vault whose folder is in
+        no repository gets the one that keeps no history, and a caller with
+        an answer of its own for that vault asks the engine, not the root.
+
+        Args:
+            path: Any path inside the vault.
+        """
+        return self._engines.engine(self._ensure_git_root(path), None)
+
     def validate_startup(self, repo_path: Path) -> None:
         """Validate git settings and report uncommitted startup work."""
         self._bootstrap.validate_startup(repo_path)
-        if self._git_root is not None:
+        engine = self._history(repo_path)
+        if engine.keeps_history():
             with self._lock:
                 self._worktree_wanted = True
-                self._observe_worktree(self._git_root)
+                self._observe_worktree(engine.root)
 
     def _observe_worktree(self, git_root: Path) -> None:
         """Inspect startup dirt, then follow it until clean, with the lock held.
@@ -412,33 +544,15 @@ class GitWriteStrategy:
         if retry_at is not None and time.monotonic() < retry_at:
             return
         try:
-            result = subprocess.run(
-                [
-                    "git",
-                    "--no-optional-locks",
-                    "-C",
-                    str(git_root),
-                    "status",
-                    "--porcelain=v1",
-                    "-z",
-                    "--untracked-files=normal",
-                    # The server never writes into a submodule, and a pull
-                    # does not update one: a lagging or dirty submodule is
-                    # not leftover work of this server (#1564).
-                    "--ignore-submodules=all",
-                ],
-                capture_output=True,
-                check=True,
-                timeout=_WORKTREE_STATUS_TIMEOUT_S,
+            dirty = self._recording(git_root).has_unrecorded_changes(
+                _WORKTREE_STATUS_TIMEOUT_S
             )
-        except (OSError, subprocess.SubprocessError) as exc:
+        except (OSError, subprocess.SubprocessError, EngineError) as exc:
             self._record_worktree_check_failure(exc)
             return
         self._worktree_retry_at = None
         self._worktree_checked = True
-        self._health.worktree_observed(
-            dirty=_has_uncommitted_changes(result.stdout, git_root)
-        )
+        self._health.worktree_observed(dirty=dirty)
 
     def _record_worktree_check_failure(self, exc: BaseException) -> None:
         """Back off after a failed inspection, warning once per failing run.
@@ -456,14 +570,18 @@ class GitWriteStrategy:
             logger.debug("git_worktree_check_still_failing error=%s", error)
         self._worktree_retry_at = time.monotonic() + _WORKTREE_RETRY_S
 
-    def _ensure_write_init(self) -> None:
-        """One-time initialisation for the write path (remote/push/LFS)."""
-        if self._write_init_done or self._git_root is None:
+    def _ensure_write_init(self, git_root: Path) -> None:
+        """One-time initialisation for the write path (remote/push/LFS).
+
+        Args:
+            git_root: The root of the history the write is recorded in.
+        """
+        if self._write_init_done:
             return
         with self._lock:
-            if self._write_init_done or self._git_root is None:
+            if self._write_init_done:
                 return
-            self._bootstrap.check_remote_protocol(self._git_root)
+            self._bootstrap.check_remote_protocol(git_root)
             if self._enable_push:
                 self._push_scheduler.push_if_unpushed()
             # LFS pull runs under the git lock to avoid overlapping git ops.
@@ -491,12 +609,28 @@ class GitWriteStrategy:
     #: Opt into the dispatcher's batched dispatch (#1264), so every write from
     #: one tool call lands in a single commit instead of one commit per file.
     #: Ordinary single-file calls keep their path subject; folder moves name
-    #: their roots (see :func:`_stage_and_commit_batch`). See
+    #: their roots (see :func:`_record_batch`). See
     #: :data:`~markdown_vault_mcp.types.ACCEPTS_BATCH_ATTR`.
     accepts_batch: bool = True
     #: Preserve the note subject when secondary writes (OKF maintenance, a
     #: rename's backlink rewrites) share its batch.
     accepts_primary_paths: bool = True
+
+    @property
+    def accepts_written_bytes(self) -> bool:
+        """Whether this strategy takes the bytes each write stored (#2726).
+
+        The opt-in of :data:`~markdown_vault_mcp.types.ACCEPTS_WRITTEN_BYTES_ATTR`,
+        so the bytes reach the recording port with the change. A subclass
+        that overrides :meth:`on_write_batch` or :meth:`__call__` may not
+        take the ``written_bytes`` keyword, so it is not opted in by
+        inheritance: it sets ``accepts_written_bytes = True`` itself once
+        both of its methods accept the keyword.
+        """
+        own, mine = GitWriteStrategy, type(self)
+        return (
+            mine.on_write_batch is own.on_write_batch and mine.__call__ is own.__call__
+        )
 
     def on_write_batch(
         self,
@@ -504,12 +638,13 @@ class GitWriteStrategy:
         tool_name: str,
         *,
         primary_paths: frozenset[Path] | None = None,
+        written_bytes: Sequence[bytes | None] | None = None,
     ) -> None:
         """Commit every write from one tool call as a single commit.
 
         Mirrors :meth:`__call__`'s guards and push scheduling; only the commit
         boundary differs; an ordinary single-file call keeps its file subject,
-        while a folder move names its roots — see :func:`_stage_and_commit_batch`.
+        while a folder move names its roots — see :func:`_record_batch`.
         The author identity is taken from the first item's principal: one tool
         call has one acting principal, so the items cannot legitimately disagree.
 
@@ -518,19 +653,24 @@ class GitWriteStrategy:
             tool_name: The MCP tool that produced them.
             primary_paths: Paths written outside secondary maintenance, or
                 ``None`` to retain the ordinary batch subject.
+            written_bytes: The bytes each write stored, one entry per item
+                in the items' order, or ``None`` when none were supplied.
+                They travel to the engine with each change.
+
+        Raises:
+            ValueError: If *written_bytes* is not as long as *items*.
         """
         if self._closed or not items:
             return
+        writes = _with_written_bytes(items, written_bytes)
 
         first_path = items[0][0]
-        self._ensure_git_root(first_path)
-        if self._git_root is None:
+        engine = self._history(first_path)
+        if not engine.keeps_history():
             logger.debug("git_repo_not_found path=%s", first_path)
             return
-
-        self._ensure_write_init()
-        if self._git_root is None:
-            return
+        git_root = engine.root
+        self._ensure_write_init(git_root)
 
         principal = items[0][3]
         principal_name = principal.display_name if principal is not None else None
@@ -539,11 +679,10 @@ class GitWriteStrategy:
         effective_email = principal_email or self._commit_email
 
         try:
-            git_root = self._git_root
             with self._lock, self._observed_commit(git_root):
-                _stage_and_commit_batch(
-                    git_root,
-                    items,
+                _record_batch(
+                    self._recording(git_root),
+                    writes,
                     tool_name,
                     _CommitIdentity(
                         self._commit_name,
@@ -557,7 +696,7 @@ class GitWriteStrategy:
                 )
             if self._enable_push:
                 self._push_scheduler.schedule_push()
-        except subprocess.CalledProcessError as exc:
+        except (subprocess.CalledProcessError, EngineCommandError) as exc:
             logger.error(
                 "git_batch_failed tool=%s files=%s error=%s",
                 tool_name,
@@ -565,7 +704,7 @@ class GitWriteStrategy:
                 log_git_stderr(exc.stderr or "", self._token),
             )
 
-    def __call__(
+    def __call__(  # noqa: PLR0913, RUF100 -- one keyword per write-callback opt-in
         self,
         path: Path,
         content: str,  # noqa: ARG002
@@ -573,14 +712,15 @@ class GitWriteStrategy:
         *,
         old_path: Path | None = None,
         principal: Principal | None = None,
+        written_bytes: bytes | None = None,
     ) -> None:
-        """WriteCallback interface: stage + commit, then schedule push.
+        """WriteCallback interface: record the write, then schedule push.
 
         Args:
             path: Absolute path of the file the operation landed on. For a
                 rename this is the *new* path.
-            content: File content at write time; unused here, since staging
-                reads the working tree.
+            content: File content at write time; unused here, since the
+                engine records *written_bytes*.
             operation: The kind of write that occurred.
             old_path: For a rename, the absolute path the file moved from,
                 so staging can be scoped to it and *path* (#894).
@@ -589,19 +729,18 @@ class GitWriteStrategy:
                 (#1160). Its display name / email become the commit's
                 ``--author``; ``None`` fields (or no principal) fall back to
                 the static committer identity.
+            written_bytes: The bytes the write stored, which travel to the
+                engine with the change; ``None`` when it carries none.
         """
         if self._closed:
             return
 
-        self._ensure_git_root(path)
-        if self._git_root is None:
+        engine = self._history(path)
+        if not engine.keeps_history():
             logger.debug("git_repo_not_found path=%s", path)
             return
-
-        self._ensure_write_init()
-
-        if self._git_root is None:
-            return
+        git_root = engine.root
+        self._ensure_write_init(git_root)
 
         try:
             principal_name = principal.display_name if principal is not None else None
@@ -615,7 +754,6 @@ class GitWriteStrategy:
                 principal_name is not None,
                 principal_email is not None,
             )
-            git_root = self._git_root
             with self._lock, self._observed_commit(git_root):
                 _stage_and_commit(
                     git_root,
@@ -630,10 +768,12 @@ class GitWriteStrategy:
                     author_email=effective_email
                     if effective_email != self._commit_email
                     else None,
+                    written_bytes=written_bytes,
+                    engine=self._recording(git_root),
                 )
             if self._enable_push:
                 self._push_scheduler.schedule_push()
-        except subprocess.CalledProcessError as exc:
+        except (subprocess.CalledProcessError, EngineCommandError) as exc:
             sanitized_stderr = self._redact(exc.stderr or "")
             logger.error(
                 "git_operation_failed path=%s operation=%s command=%s "
@@ -653,27 +793,22 @@ class GitWriteStrategy:
             )
 
     def _lfs_pull(self, env: dict[str, str] | None = None) -> None:
-        """Run ``git lfs pull`` to resolve LFS pointers, if LFS is enabled.
+        """Fetch the content LFS holds for the vault's files, if LFS is enabled.
 
         Called during lazy init and after successful ff-only pull ticks
         (:meth:`sync_once`) so LFS pointer files are resolved before reads,
         indexing, and git commits.
         Failures are logged at ERROR and never propagated to the caller.
         """
-        if not self._git_lfs or self._git_root is None:
+        history = self._engines.engine(self._git_root)
+        if not self._git_lfs or not history.keeps_history():
             return
         try:
-            result = subprocess.run(
-                ["git", "-C", str(self._git_root), "lfs", "pull"],
-                capture_output=True,
-                text=True,
-                check=True,
-                env=env,
-            )
+            output = self._exchange(history.root, env).receive_content()
             logger.info("git_lfs_pull_succeeded")
-            if result.stdout.strip():
-                logger.debug("git_lfs_pull_output output=%s", result.stdout.strip())
-        except subprocess.CalledProcessError as exc:
+            if output.strip():
+                logger.debug("git_lfs_pull_output output=%s", output.strip())
+        except EngineCommandError as exc:
             logger.error(
                 "git_lfs_pull_failed command=%s returncode=%d error=%s",
                 exc.cmd,
@@ -683,53 +818,8 @@ class GitWriteStrategy:
         except FileNotFoundError:
             logger.error("git_lfs_pull_failed reason=git_not_found_on_path")
 
-    def _build_pull_result_advanced(
-        self,
-        git_root: Path,
-        env: dict[str, str] | None,
-        *,
-        from_sha: str,
-        reason: str,
-        conflict_files: tuple[str, ...] = (),
-    ) -> PullResult:
-        """Build a successful PullResult after HEAD has advanced.
-
-        Captures the post-pull HEAD SHA and runs ``git lfs pull`` so any
-        LFS pointers brought in by the merge/rebase are resolved before
-        callers continue.  Used by both the plain-rebase success path and
-        the conflicts-resolved-with-siblings success path in
-        :meth:`force_pull` / :meth:`_force_pull_rebase_fallback`.
-
-        Args:
-            git_root: Working-tree root.
-            env: Optional GIT_ASKPASS environment.
-            from_sha: HEAD SHA captured before the operation.
-            reason: One of the ``PULL_REASON_*`` constants for the success
-                shape (typically ``REBASED`` or
-                ``CONFLICTS_RESOLVED_WITH_SIBLINGS``).
-            conflict_files: Tuple of Syncthing-style sibling paths written
-                during conflict resolution.  Empty for the plain-rebase
-                path.
-
-        Returns:
-            A ``PullResult`` with ``applied=True``, ``fast_forward=False``,
-            ``commits_pulled=0``, ``to_sha`` set to the post-operation
-            HEAD, and the provided ``reason`` / ``conflict_files``.
-        """
-        new_head = self.head_sha(git_root)
-        self._lfs_pull(env=env)
-        return PullResult(
-            applied=True,
-            fast_forward=False,
-            commits_pulled=0,
-            from_sha=from_sha,
-            to_sha=new_head,
-            reason=reason,
-            conflict_files=conflict_files,
-        )
-
     # ------------------------------------------------------------------
-    # Synchronous force-trigger helpers (used by the ``git_sync`` MCP tool)
+    # Synchronous force-trigger helpers (used by the ``sync_now`` MCP tool)
     # ------------------------------------------------------------------
 
     @property
@@ -737,7 +827,7 @@ class GitWriteStrategy:
         """Whether this strategy owns a managed clone of a remote repository.
 
         Part of the :class:`~markdown_vault_mcp.git.interfaces.Syncer` seam
-        (#1229): the ``git_sync`` tool gates on it, and did so by reading the
+        (#1229): the ``sync_now`` tool gates on it, and did so by reading the
         private attribute before the promotion.
         """
         return self._managed
@@ -761,77 +851,86 @@ class GitWriteStrategy:
             )
         return self._repo_path
 
-    def head_sha(self, git_root: Path) -> str:
-        """Return the current HEAD SHA of *git_root*.
+    def current_revision(self, git_root: Path) -> str:
+        """Return the revision the vault at *git_root* is at.
 
         Args:
             git_root: The working tree to read.
 
         Returns:
-            The full HEAD SHA.
-        """
-        return self._git(git_root, "rev-parse", "HEAD").strip()
-
-    def branch_name(self, git_root: Path) -> str:
-        """Return the checked-out branch name of *git_root*.
-
-        A detached HEAD yields ``"HEAD"`` from git itself.  Failures to invoke
-        git at all propagate; the caller decides whether a fallback is
-        appropriate.
-
-        Args:
-            git_root: The working tree to read.
-
-        Returns:
-            The branch name.
-        """
-        return self._git(git_root, "rev-parse", "--abbrev-ref", "HEAD").strip()
-
-    def _git(
-        self,
-        git_root: Path,
-        *args: str,
-        env: dict[str, str] | None = None,
-    ) -> str:
-        """Run ``git -C <git_root> <args>`` and return stdout.
-
-        Thin wrapper used by the ``force_*`` helpers — keeps subprocess
-        boilerplate (capture, text mode, check=True) in one place.
+            The full revision identifier, or an empty string while the
+            history holds no revision yet (#2771).
 
         Raises:
-            subprocess.CalledProcessError: If git exits non-zero.  Callers
-                handle this for branches that can legitimately fail
-                (e.g. ``merge --ff-only``).
+            NoHistoryError: When the vault keeps no history: it is at no
+                revision, and no command is run to find that out.
+            subprocess.CalledProcessError: When the engine cannot read it,
+                which is what this method's callers are written against.
         """
-        return run_git(git_root, *args, env=env)
+        self._require_history(git_root, "it is at no revision")
+        return self._current_revision(git_root)
 
-    def _run_git_capturing(
-        self,
-        git_root: Path,
-        *args: str,
-        env: dict[str, str] | None = None,
-    ) -> subprocess.CompletedProcess[str]:
-        """Run a git command and return the completed process without raising.
+    def _current_revision(self, git_root: Path) -> str:
+        """Return the revision the history at *git_root* is at.
 
-        Sister of :meth:`_git` for paths that need to inspect ``returncode``
-        and ``stderr`` instead of letting :class:`subprocess.CalledProcessError`
-        propagate.  Used in :meth:`_force_pull_rebase_fallback` where we need
-        to make recovery decisions based on whether ``git rebase --abort``
-        succeeded, whether the working tree has an in-progress rebase, etc.
+        What :meth:`current_revision` answers once the vault is known to keep a
+        history; the pull and push pipelines, which run only then, ask here.
+        A history with no revision yet answers an empty string, which is how
+        a result names no revision.
+
+        Raises:
+            subprocess.CalledProcessError: When the engine cannot read it.
+        """
+        try:
+            return self._exchange(git_root).current_revision() or ""
+        except EngineCommandError as exc:
+            raise _as_process_error(exc) from None
+
+    def _require_history(self, path: Path, consequence: str) -> None:
+        """Raise when the vault *path* lies in keeps no history.
 
         Args:
-            git_root: Working-tree root used for ``git -C``.
-            *args: Git subcommand and arguments (without the leading ``git``).
-            env: Optional environment, typically ``self._git_env()`` for
-                token-bearing operations.  ``None`` inherits the parent process
-                environment.
+            path: Any path inside the vault.
+            consequence: What follows from having no history, for the
+                message.
 
-        Returns:
-            :class:`subprocess.CompletedProcess` with ``returncode``, ``stdout``,
-            and ``stderr`` populated.  Stderr will need to be passed through
-            :meth:`_redact` before logging or surfacing to callers.
+        Raises:
+            NoHistoryError: When the vault's engine says it keeps none.
         """
-        return run_git_capturing(git_root, *args, env=env)
+        if not self._history(path).keeps_history():
+            raise NoHistoryError(f"This vault keeps no history, so {consequence}.")
+
+    def _recording(self, git_root: Path) -> RecordingPort:
+        """Return the engine this vault records its changes through.
+
+        Args:
+            git_root: Working-tree root.
+        """
+        return self._engines.engine(git_root)
+
+    def _exchange(
+        self, git_root: Path, env: dict[str, str] | None = None
+    ) -> ExchangePort:
+        """Return the engine this vault exchanges history through.
+
+        Args:
+            git_root: Working-tree root.
+            env: The environment the engine's commands run in, typically
+                ``self._git_env()`` for the ones that need credentials;
+                ``None`` is the server's own.
+        """
+        return self._engines.engine(git_root, env)
+
+    def _reading(
+        self, git_root: Path, env: dict[str, str] | None = None
+    ) -> ReadingPort:
+        """Return the engine a pull reads the two sides of a conflict through.
+
+        Args:
+            git_root: Working-tree root.
+            env: The environment the engine's commands run in.
+        """
+        return self._engines.engine(git_root, env)
 
     def _is_ancestor(
         self,
@@ -843,11 +942,10 @@ class GitWriteStrategy:
     ) -> bool:
         """Report whether *ancestor* is reachable from *descendant*.
 
-        ``git merge-base --is-ancestor`` answers by exit status: ``0`` yes,
-        ``1`` no.  That is the fast-forward test the pull pipeline needs —
-        ``merge --ff-only <remote>`` succeeds exactly when HEAD is an
-        ancestor of the remote tip — so a dry run can classify the
-        divergence without attempting the merge (#1292).
+        That is the fast-forward test the pull pipeline needs — the vault
+        can advance to the remote tip exactly when HEAD is an ancestor of
+        it — so a dry run can classify the divergence without attempting
+        the merge (#1292).
 
         Args:
             git_root: Working-tree root used for git ``-C``.
@@ -859,22 +957,20 @@ class GitWriteStrategy:
         Returns:
             ``True`` when *ancestor* is reachable from *descendant* (a SHA
             is its own ancestor).  ``False`` when it is not, and also when
-            git answers with any other exit status — an unusable answer
-            must not read as "a fast-forward is available".
+            the engine cannot tell — an unusable answer must not read as
+            "a fast-forward is available".
         """
-        proc = self._run_git_capturing(
-            git_root, "merge-base", "--is-ancestor", ancestor, descendant, env=env
-        )
-        if proc.returncode not in (0, 1):
+        try:
+            return self._exchange(git_root, env).descends(descendant, ancestor)
+        except EngineCommandError as exc:
             logger.warning(
                 "git_merge_base_failed ancestor=%s descendant=%s exit=%d stderr=%s",
                 ancestor,
                 descendant,
-                proc.returncode,
-                log_git_stderr(proc.stderr or "", self._token),
+                exc.returncode,
+                log_git_stderr(exc.stderr or "", self._token),
             )
             return False
-        return proc.returncode == 0
 
     def _count_commits_behind(
         self,
@@ -893,7 +989,8 @@ class GitWriteStrategy:
 
         Args:
             git_root: Working-tree root used for git ``-C``.
-            from_sha: Local HEAD SHA.
+            from_sha: Local HEAD SHA; empty while there is none, and then
+                every commit of *remote_sha* counts.
             remote_sha: Remote-tracking tip SHA.
             env: Optional GIT_ASKPASS environment.
             log_prefix: Message prefix identifying the calling entry point.
@@ -904,25 +1001,20 @@ class GitWriteStrategy:
             raised, so an unusable count does not fail an otherwise fine
             pull.
         """
-        commits_ahead = self._git(
-            git_root,
-            "rev-list",
-            "--count",
-            f"{from_sha}..{remote_sha}",
-            env=env,
-        ).strip()
         try:
-            return int(commits_ahead)
-        except ValueError:
-            # ``rev-list --count`` is documented to print a single
-            # integer; if parsing fails, the underlying git call is
-            # broken in a way we should surface rather than silently
-            # report 0 commits.  Fall back to 0 but log loudly.
+            engine = self._exchange(git_root, env)
+            return engine.revisions_beyond(remote_sha, from_sha or None)
+        except EngineCommandError as exc:
+            raise _as_process_error(exc) from None
+        except EngineError as exc:
+            # The engine counted and answered with no number: it is broken
+            # in a way we should surface rather than silently report 0
+            # commits.  Fall back to 0 but log loudly.
             logger.warning(
                 "git_rev_list_count_parse_failed strategy=%s raw_count=%r "
                 "from_sha=%s to_sha=%s",
                 log_prefix,
-                commits_ahead,
+                str(exc),
                 from_sha,
                 remote_sha,
             )
@@ -931,15 +1023,15 @@ class GitWriteStrategy:
     def _tracking_ref(
         self, git_root: Path, env: dict[str, str] | None = None
     ) -> str | None:
-        """Resolve the remote-tracking ref to sync against (``origin/<branch>``).
+        """Return the engine's name for the remote's line of this history.
 
-        Thin instance wrapper over :func:`resolve_tracking_ref`.  Returns the
-        verified ref name (e.g. ``"origin/main"``), falling back to
-        ``origin/HEAD`` for detached / non-tracking checkouts, or ``None`` when
-        neither resolves.  Used in place of ``@{upstream}`` so sync does not
-        depend on branch tracking being configured.
+        Thin instance wrapper over the exchange port's ``counterpart``.  On
+        the git command line that is the verified ref name (e.g.
+        ``"origin/main"``), falling back to ``origin/HEAD`` for detached /
+        non-tracking checkouts, or ``None`` when neither resolves, so sync
+        does not depend on branch tracking being configured.
         """
-        return resolve_tracking_ref(git_root, env)
+        return self._exchange(git_root, env).counterpart()
 
     def force_pull(self, *, dry_run: bool = False) -> PullResult:
         """Pull from ``origin`` synchronously and return a structured result.
@@ -951,8 +1043,8 @@ class GitWriteStrategy:
 
         Acquires :attr:`_lock` for the duration so the periodic pull loop
         and the per-write commit path cannot race against the fetch /
-        merge / rebase pipeline.  This blocks writes for the network
-        round-trip; that is acceptable for the interactive ``git_sync``
+        merge pipeline.  This blocks writes for the network
+        round-trip; that is acceptable for the interactive ``sync_now``
         tool and mirrors what :meth:`sync_once` already does.
 
         Before the merge it self-quiesces via :meth:`_quiesce_writes`: new
@@ -962,44 +1054,56 @@ class GitWriteStrategy:
         ``dry_run`` (which only fetches and never touches the working tree).
 
         Divergent history is detected before the merge (``git merge-base
-        --is-ancestor``, #1292) and goes straight to the same rebase +
-        Syncthing-style sibling write path used by :meth:`sync_once`; a
-        working tree that refuses an otherwise available fast-forward
-        falls through to it too (see
-        :func:`~markdown_vault_mcp.git.conflict.resolve_rebase_conflicts` and
-        :func:`~markdown_vault_mcp.git.conflict.write_conflict_files`).  When
-        the conflict-resolution
-        path produces sibling files HEAD has advanced to the remote and
-        :attr:`PullResult.applied` is ``True`` with
-        :attr:`PullResult.reason` set to
-        ``"conflicts_resolved_with_siblings"``.
+        --is-ancestor``, #1292) and is integrated away from the served
+        files (:meth:`_integrate_diverged`): with no conflict the pull
+        records one merge revision, moves the vault to it in one step and
+        reports ``"merged"``.  Where the two conflict, the same merge
+        revision holds the remote's version at each conflicted path and the
+        local version beside it as a ``.conflict-mcp-*`` sibling
+        (:func:`~markdown_vault_mcp.git.conflict.resolve_conflicts`), and
+        the pull reports ``"conflicts_kept"`` with
+        :attr:`PullResult.applied` ``True``.  A working tree that refuses an
+        otherwise available fast-forward fails the pull with nothing moved,
+        as ``"blocked_by_unrecorded_changes"`` (#2502), and so does a copy
+        on a detached ``HEAD`` or inside an unfinished rebase or merge, as
+        ``"not_combined"``, which it is for a divergence too (#2744).
 
-        After a successful HEAD advance — fast-forward or sibling
+        After a successful HEAD advance — fast-forward, merge or sibling
         resolution — :meth:`_lfs_pull` runs so any LFS pointers in the
         new commits are materialised before the caller sees the working
         tree.
 
         A strategy built without remote sync — unmanaged / commit-only
         mode, where ``enable_pull`` is ``False`` — has no remote to pull
-        from, so this returns ``applied=False`` with reason
+        from, so this returns ``applied=False`` with outcome
         ``"pull_disabled"`` **before running any git command** (#1128).
         Without that gate the pipeline ran ``git fetch origin`` on a
-        remoteless checkout (answering ``"fetch_failed"``, which reads as
-        retryable) and raised ``CalledProcessError`` out of ``head_sha``
+        remoteless checkout (answering a failed fetch, which reads as
+        retryable) and raised ``CalledProcessError`` out of ``current_revision``
         on a vault that is not a git repository at all. ``enable_pull``
         gated only the periodic loop before; it now gates every pull.
+
+        A copy with no revision yet, cloned from a remote that was empty,
+        pulls like any other (#2771): ``"up_to_date"`` while the remote
+        holds none either, and ``"advanced"`` from an empty
+        ``revision_before`` once it does.
+
+        A vault that keeps no history has no other copy to receive from
+        (#2748): the pull returns ``applied=False`` with outcome
+        ``"no_history"`` and empty revisions.  It runs no command, takes no
+        lock, records nothing with the sync-health tracker and logs nothing.
 
         Args:
             dry_run: When ``True``, runs ``git fetch`` and computes the
                 would-be pull without modifying HEAD.  A projection that
                 predicts work returns ``applied=False`` with
-                ``commits_pulled`` set to the count that *would* have been
+                ``revisions_received`` set to the count that *would* have been
                 pulled; one that finds nothing to pull returns the same
                 ``applied=True`` the real call would.
 
         Returns:
             :class:`PullResult` describing the operation.  See the
-            ``reason`` field for the full enumeration of outcomes.
+            ``outcome`` field for the full enumeration of outcomes.
 
         Raises:
             RuntimeError: When the strategy was constructed without
@@ -1011,14 +1115,22 @@ class GitWriteStrategy:
             )
             return PullResult(
                 applied=False,
-                fast_forward=False,
-                commits_pulled=0,
-                from_sha="",
-                to_sha="",
-                reason=PULL_REASON_PULL_DISABLED,
+                revisions_received=0,
+                revision_before="",
+                revision_after="",
+                outcome=PULL_OUTCOME_PULL_DISABLED,
             )
-        git_root = self.resolve_force_repo()
-        return self._pull_pipeline(git_root, dry_run=dry_run)
+        repo_path = self.resolve_force_repo()
+        engine = self._history(repo_path)
+        if not engine.keeps_history():
+            return _NOTHING_TO_PULL
+        # The pipeline works in repository-relative paths, so it runs from the
+        # repository root even when the vault sits below it (#2224).
+        git_root = engine.root
+        result = self._pull_pipeline(git_root, dry_run=dry_run)
+        return _with_vault_relative_conflicts(
+            result, query._vault_prefix(git_root, repo_path)
+        )
 
     def _pull_pipeline(
         self,
@@ -1029,8 +1141,10 @@ class GitWriteStrategy:
     ) -> PullResult:
         """Run the pull pipeline and record what it says about the remote.
 
-        The one place both pull entry points meet, and so the one place pull
-        outcomes reach the sync-health tracker (#1287).  A dry run records
+        The one place both pull entry points meet, and so the one place a
+        pull that applied reaches the sync-health tracker (#1287); one that
+        could not reconcile is reported where it fails, inside this call
+        (:meth:`_integration_failed`).  A dry run records
         nothing: it predicts a pull rather than observing one.
 
         Owns the pull's write quiescing, the strategy-wide lock and the git
@@ -1067,10 +1181,10 @@ class GitWriteStrategy:
         dry_run: bool = False,
         entry: _PullEntry = _INTERACTIVE_PULL,
     ) -> PullResult:
-        """Run the shared fetch → classify → ff-only → rebase → sibling pipeline.
+        """Run the shared fetch → classify → ff-only → merge → sibling pipeline.
 
         The single implementation behind :meth:`force_pull` (interactive
-        ``git_sync`` tool) and :meth:`sync_once` (periodic pull loop) —
+        ``sync_now`` tool) and :meth:`sync_once` (periodic pull loop) —
         #879: the loop previously carried a diverging re-implementation
         whose post-abort upstream restore had no failure handling.
 
@@ -1092,13 +1206,14 @@ class GitWriteStrategy:
             enumeration.
         """
         log_prefix = entry.log_prefix
-        from_sha = self.head_sha(git_root)
+        engine = self._exchange(git_root, env)
+        from_sha = self._current_revision(git_root)
 
         # Always fetch first — both dry-run and real-pull need the
         # remote-tracking ref refreshed before comparing SHAs.
         try:
-            self._git(git_root, "fetch", "origin", env=env)
-        except subprocess.CalledProcessError as exc:
+            engine.receive()
+        except EngineCommandError as exc:
             # Sanitise the token before logging — fetch is the
             # network-touching subprocess in this method, and git
             # error messages can echo the URL with credentials
@@ -1111,38 +1226,39 @@ class GitWriteStrategy:
                 log_prefix,
                 log_git_stderr(stderr),
             )
-            return PullResult.head_unchanged_failure(from_sha, PULL_REASON_FETCH_FAILED)
+            return PullResult.head_unchanged_failure(
+                from_sha, PULL_OUTCOME_REMOTE_UNREACHABLE
+            )
 
         # Resolve the remote-tracking ref (``origin/<branch>``,
         # falling back to ``origin/HEAD`` for a non-tracking or
-        # detached checkout) and read its SHA.  An unresolvable or
-        # unparseable ref is one outcome: no usable remote.
+        # detached checkout) and read its SHA.  An unresolvable ref is no
+        # usable remote.
         ref = self._tracking_ref(git_root, env)
-        remote_sha: str | None = None
-        if ref is not None:
-            try:
-                remote_sha = self._git(git_root, "rev-parse", ref, env=env).strip()
-            except subprocess.CalledProcessError:
-                remote_sha = None
-        if ref is None or remote_sha is None:
-            return PullResult.head_unchanged_failure(from_sha, PULL_REASON_NO_REMOTE)
+        if ref is None:
+            return PullResult.head_unchanged_failure(from_sha, PULL_OUTCOME_NO_REMOTE)
+        remote_sha = engine.received_revision(ref)
 
-        # Nothing to bring in: either the remote tip *is* HEAD, or it is an
-        # ancestor of HEAD because the clone carries unpushed local commits.
+        # Nothing to bring in: the remote holds no revision yet (#2771), its
+        # tip *is* HEAD, or it is an ancestor of HEAD because the clone
+        # carries unpushed local commits.
         # ``merge --ff-only`` is a no-op success on both, so report HEAD as
         # the SHA it stayed at — naming ``remote_sha`` there made a pull that
         # moved nothing read as a pull that moved HEAD backwards, and made
-        # ``git_sync`` reindex for it (#1292).  The SHA equality short-circuit
+        # ``sync_now`` reindex for it (#1292).  The SHA equality short-circuit
         # keeps the common case free of a subprocess.
-        if remote_sha == from_sha or self._is_ancestor(
-            git_root, remote_sha, from_sha, env=env
+        # A copy with no revision yet has no ancestor to ask about (#2771).
+        if (
+            remote_sha is None
+            or remote_sha == from_sha
+            or (from_sha and self._is_ancestor(git_root, remote_sha, from_sha, env=env))
         ):
             return PullResult(
                 applied=True,
-                fast_forward=True,
-                commits_pulled=0,
-                from_sha=from_sha,
-                to_sha=from_sha,
+                revisions_received=0,
+                revision_before=from_sha,
+                revision_after=from_sha,
+                outcome=PULL_OUTCOME_UP_TO_DATE,
             )
 
         commits_pulled = self._count_commits_behind(
@@ -1154,241 +1270,213 @@ class GitWriteStrategy:
         # A dry run that assumed fast-forward reported one for divergences the
         # real pull then refused, which read as benign while writes stranded
         # locally (#1292).
-        can_fast_forward = self._is_ancestor(git_root, from_sha, remote_sha, env=env)
+        # Every revision descends from none, so a copy with no revision yet
+        # can always advance (#2771).
+        can_fast_forward = not from_sha or self._is_ancestor(
+            git_root, from_sha, remote_sha, env=env
+        )
 
         if dry_run:
             return PullResult(
                 applied=False,
-                fast_forward=can_fast_forward,
-                commits_pulled=commits_pulled,
-                from_sha=from_sha,
-                to_sha=remote_sha,
-                reason=None if can_fast_forward else PULL_REASON_DIVERGED,
+                revisions_received=commits_pulled,
+                revision_before=from_sha,
+                revision_after=remote_sha,
+                outcome=PULL_OUTCOME_WOULD_ADVANCE
+                if can_fast_forward
+                else PULL_OUTCOME_WOULD_MERGE,
             )
 
         if not can_fast_forward:
-            # Histories diverged; ``merge --ff-only`` cannot succeed.  Go
-            # straight to rebase + Syncthing-style sibling resolution,
-            # mirroring :meth:`sync_once`.
-            logger.debug(
-                "git_pull_diverged entry=%s action=rebase",
-                log_prefix,
-            )
-            return self._force_pull_rebase_fallback(
-                git_root=git_root,
-                env=env,
-                from_sha=from_sha,
-                ref=ref,
-                entry=entry,
+            # Both lines moved on: nothing can simply advance, so the two
+            # are integrated.
+            return self._integrate_diverged(
+                git_root,
+                env,
+                _Divergence(from_sha, remote_sha, commits_pulled),
+                entry,
             )
 
-        # Fast-forward is available on the history; the merge can still fail
-        # on a working tree the fetch's new commits would overwrite, which
-        # falls through to the same rebase path.
+        # Fast-forward is available on the history; the advance can still be
+        # refused: by a copy inside another process's unfinished operation
+        # (#2744), or by a working tree the new revisions would overwrite.
+        # Nothing was being combined in the second case, which is every
+        # failure of the advance itself, so it has a word of its own (#2502).
         try:
-            self._git(git_root, "merge", "--ff-only", remote_sha, env=env)
-        except subprocess.CalledProcessError as ff_exc:
-            logger.debug(
-                "git_ff_only_failed strategy=%s error=%s",
-                log_prefix,
-                log_git_stderr(ff_exc.stderr or "", self._token),
-            )
-            return self._force_pull_rebase_fallback(
-                git_root=git_root,
-                env=env,
-                from_sha=from_sha,
-                ref=ref,
-                entry=entry,
+            engine.advance(remote_sha)
+        except EngineRefusal as refused:
+            return self._integration_failed(entry, from_sha, refused)
+        except EngineCommandError as ff_exc:
+            return self._integration_failed(
+                entry, from_sha, ff_exc, PULL_OUTCOME_BLOCKED_BY_UNRECORDED_CHANGES
             )
 
         # Fast-forward succeeded.  ``remote_sha`` is the new HEAD —
-        # no need to re-read it via ``head_sha``.
+        # no need to re-read it via ``current_revision``.
         self._lfs_pull(env=env)
         return PullResult(
             applied=True,
-            fast_forward=True,
-            commits_pulled=commits_pulled,
-            from_sha=from_sha,
-            to_sha=remote_sha,
+            revisions_received=commits_pulled,
+            revision_before=from_sha,
+            revision_after=remote_sha,
+            outcome=PULL_OUTCOME_ADVANCED,
         )
 
-    def _force_pull_rebase_fallback(
+    def _integrate_diverged(
         self,
-        *,
         git_root: Path,
         env: dict[str, str] | None,
-        from_sha: str,
-        ref: str,
-        entry: _PullEntry = _INTERACTIVE_PULL,
+        diverged: _Divergence,
+        entry: _PullEntry,
     ) -> PullResult:
-        """Attempt rebase + Syncthing-style sibling resolution.
+        """Integrate two lines that both moved on, and move the vault once.
 
-        Called by :meth:`_pull_locked` when local and remote histories have
-        diverged, and when an available fast-forward was refused by the
-        working tree.  Returns a
-        structured :class:`PullResult`; :meth:`sync_once` adapts it back
-        to its historical bool (#879).
+        The engine integrates the two revisions away from the served files.
+        Where they conflict, :meth:`_resolve` decides what stands at each
+        conflicted path.  The result is recorded as one revision that keeps
+        both lines, and the vault advances to it in one step: no recorded
+        revision changes, and nothing reaches the served files before that
+        step, which writes them as a fast-forward does.
 
-        Must be called with :attr:`_lock` already held — it issues
-        further git commands against the same working tree.
+        Nothing moves when the engine refuses or fails, or the policy does
+        not decide a conflict: a copy inside another process's unfinished
+        operation, an engine that cannot integrate, a conflict that is
+        neither two differing files nor a file one side removed, or a
+        served file with unrecorded changes the advance would overwrite.
+        The revision recorded just before a refused advance stays in the
+        store, unreferenced.
+
+        Must be called with :attr:`_lock` already held.
 
         Args:
-            git_root: Working-tree root used for git ``-C``.
-            env: Optional GIT_ASKPASS environment for token auth.
-            from_sha: HEAD SHA captured before the fetch.
-            ref: Remote-tracking ref (``origin/<branch>``) already resolved
-                and verified non-``None`` by :meth:`_pull_pipeline` before
-                delegating here.  Used as the rebase target and the
-                post-abort upstream-restore ref.
-            entry: The calling entry point (``"Git force_pull"`` /
-                ``"Git pull"``), and whether it fired on a timer, which
-                decides the level of the line quoting a stopped rebase.
+            git_root: Working-tree root.
+            env: The caller's git environment.
+            diverged: The two revisions and what the pull knows of them.
+            entry: The calling entry point, which decides the level of the
+                line quoting a failure.
 
         Returns:
-            :class:`PullResult` whose ``reason`` is one of
-            ``"rebased"`` (plain rebase succeeded, HEAD advanced,
-            ``applied=True``),
-            ``"conflicts_resolved_with_siblings"`` (HEAD advanced,
-            siblings written, ``applied=True``),
-            ``"conflict_resolution_failed"`` (HEAD unchanged,
-            ``applied=False``), or
-            ``"non_fast_forward_with_conflicts"`` (rebase started but
-            could not be cleanly resolved or aborted, ``applied=False``).
+            ``"merged"``, or ``"conflicts_kept"`` with the
+            siblings as ``conflict_files``, each with ``applied=True`` and
+            the number of revisions received; or ``"not_combined"`` or
+            ``"unrelated_history"`` with HEAD unchanged.
         """
-        log_prefix = entry.log_prefix
-        # First try a plain rebase — this handles the common case where
-        # local commits touch *different* files than the upstream commits
-        # and replay cleanly with no manual intervention.
+        engine = self._exchange(git_root, env)
         try:
-            self._git(git_root, "rebase", ref, env=env)
-        except subprocess.CalledProcessError as rebase_exc:
-            # Keep git's own words: a rebase stops for content conflicts, but
-            # also for a missing committer identity, a hook, or a lock — and
-            # the resolver below can only act on unmerged paths.  Without
-            # them those other causes were invisible (#1362).  The level
-            # follows what caused the pull (#1330's rule): a loop tick repeats
-            # while the divergence stands and stays at DEBUG; the words reach
-            # the one-time transition line as ``cause=`` either way, through
-            # ``PullResult.detail`` on the failure results below.  Flattened
-            # as every attempt line is (#1330): git wraps and pads its
-            # stderr, and a line-oriented collector reads the continuation
-            # lines as separate malformed entries.
-            rebase_stderr = self._redact((rebase_exc.stderr or "").strip())
-            logger.log(
-                logging.DEBUG if entry.timer_driven else logging.WARNING,
-                "git_rebase_stopped strategy=%s target=%s error=%s",
-                log_prefix,
-                ref,
-                log_git_stderr(rebase_stderr) or "(no stderr)",
+            integration = engine.integrate(diverged.here, diverged.there)
+            resolution = self._resolve(git_root, env, integration, diverged)
+            siblings = resolution.siblings
+            merged = engine.record_integration(
+                integration,
+                conflict.conflict_message(siblings)
+                if siblings
+                else _merge_message(diverged.received),
+                Signatory(self._commit_name, self._commit_email),
+                resolved=resolution.standing,
             )
-            detail = rebase_stderr or None
-            # Real conflicts during rebase — resolve by accepting upstream
-            # and saving the local MCP versions as Syncthing-style siblings.
-            #
-            # ``conflict.resolve_rebase_conflicts`` runs ``git checkout --ours``
-            # and ``git add`` with ``check=True``; if either raises mid-loop the
-            # repository is left in a half-rebased state.
-            # ``conflict.resolve_conflicts_safely`` wraps that in a defensive
-            # abort so a subsequent ``force_pull`` (or any per-write commit
-            # path) does not trip over the leftover ``rebase-merge`` directory.
-            saved, early_exit = conflict.resolve_conflicts_safely(
-                git_root, env, from_sha, token=self._token
+            engine.advance(merged)
+        except (EngineError, conflict.ConflictNotResolved) as exc:
+            return self._integration_failed(entry, diverged.here, exc)
+        for sibling in siblings:
+            logger.warning(
+                "git_conflict_resolved strategy=%s sibling_path=%s",
+                entry.log_prefix,
+                sibling,
             )
-            if early_exit is not None:
-                return early_exit
-            # ``resolve_conflicts_safely`` returns ``(saved, None)`` on
-            # success and ``(None, PullResult)`` on failure — exactly one
-            # is non-None.  After the early-exit guard above, ``saved`` is
-            # guaranteed non-None; assert so mypy can narrow.
-            assert saved is not None
-
-            # If a rebase is still in progress (loop hit its iteration
-            # limit, or exited via ``break`` without completing), abort
-            # cleanly so the working tree is consistent before we write
-            # conflict files.
-            rebase_in_progress = conflict.rebase_in_progress(
-                git_root, env, token=self._token
-            )
-
-            if rebase_in_progress:
-                if not conflict.abort_in_progress_rebase(
-                    git_root, env, token=self._token
-                ):
-                    return PullResult.head_unchanged_failure(
-                        from_sha, PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS, detail
-                    )
-                saved = conflict.restore_upstream_paths(
-                    git_root, env, saved, ref, token=self._token
-                )
-
-            if not saved:
-                # DEBUG since #1287: this repeats every pull cycle while the
-                # divergence stands.  Entering the unsynced state is logged
-                # once at ERROR by SyncHealthTracker, which this outcome feeds.
-                logger.debug(
-                    "git_conflict_resolution_failed strategy=%s",
-                    log_prefix,
-                )
-                return PullResult.head_unchanged_failure(
-                    from_sha, PULL_REASON_CONFLICT_RESOLUTION_FAILED, detail
-                )
-
-            # Rebase has already completed via ``git rebase --continue`` — HEAD
-            # has advanced even if the sibling-files commit below fails.
-            actual_head = self.head_sha(git_root)
-            written = conflict.write_conflict_files(
-                git_root,
-                saved,
-                env,
-                commit_name=self._commit_name,
-                commit_email=self._commit_email,
-                token=self._token,
-            )
-            if written is None:
-                # DEBUG for the same reason as the line above (#1287).
-                logger.debug("git_conflict_commit_failed strategy=%s", log_prefix)
-                return PullResult(
-                    applied=False,
-                    fast_forward=False,
-                    commits_pulled=0,
-                    from_sha=from_sha,
-                    to_sha=actual_head,
-                    reason=PULL_REASON_CONFLICT_RESOLUTION_FAILED,
-                )
-            for cf in written:
-                logger.warning(
-                    "git_conflict_resolved strategy=%s sibling_path=%s",
-                    log_prefix,
-                    cf,
-                )
+        if siblings:
             logger.info(
-                "git_rebase_conflicts_resolved strategy=%s conflict_files=%d",
-                log_prefix,
-                len(written),
+                "git_pull_conflicts_resolved strategy=%s revision=%s received=%d "
+                "conflict_files=%d",
+                entry.log_prefix,
+                merged,
+                diverged.received,
+                len(siblings),
             )
-            # HEAD has advanced past the upstream because conflict
-            # resolution itself produced a new commit on top.  The helper
-            # captures the actual new HEAD rather than ``remote_sha``.
-            return self._build_pull_result_advanced(
-                git_root,
-                env,
-                from_sha=from_sha,
-                reason=PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
-                conflict_files=tuple(written),
+        else:
+            logger.info(
+                "git_pull_merged strategy=%s revision=%s received=%d",
+                entry.log_prefix,
+                merged,
+                diverged.received,
+            )
+        self._lfs_pull(env=env)
+        return PullResult(
+            applied=True,
+            revisions_received=diverged.received,
+            revision_before=diverged.here,
+            revision_after=merged,
+            outcome=PULL_OUTCOME_CONFLICTS_KEPT if siblings else PULL_OUTCOME_MERGED,
+            conflict_files=siblings,
+        )
+
+    def _resolve(
+        self,
+        git_root: Path,
+        env: dict[str, str] | None,
+        integration: Integration,
+        diverged: _Divergence,
+    ) -> conflict.Resolution:
+        """Return what the policy decides for *integration*'s conflicts.
+
+        A sibling's name counts as taken when either of the two revisions
+        holds a file there.
+
+        Raises:
+            conflict.ConflictNotResolved: When the policy does not decide one.
+            EngineError: When a side of a conflict cannot be read.
+        """
+        if not integration.conflicts:
+            return conflict.Resolution((), ())
+        reading = self._reading(git_root, env)
+
+        def taken(path: str) -> bool:
+            return any(
+                reading.entry_at(revision, path) is not None
+                for revision in (diverged.here, diverged.there)
             )
 
-        # Plain rebase succeeded — local commits replayed cleanly on top
-        # of the upstream.  HEAD has advanced.
-        logger.info(
-            "git_rebase_succeeded strategy=%s reason=no_ff_only",
-            log_prefix,
+        return conflict.resolve_conflicts(
+            integration.conflicts, reading.read_object, taken, _now()
         )
-        return self._build_pull_result_advanced(
-            git_root,
-            env,
-            from_sha=from_sha,
-            reason=PULL_REASON_REBASED,
+
+    def _integration_failed(
+        self,
+        entry: _PullEntry,
+        here: str,
+        exc: ValueError,
+        outcome: PullOutcome | None = None,
+    ) -> PullResult:
+        """Log why two lines were not integrated, and report nothing moved.
+
+        The level follows what caused the pull: a loop tick repeats while the
+        divergence stands and stays at DEBUG; the words reach the one-time
+        sync-health line as its cause either way, and no further: the result
+        carries the outcome alone.
+
+        Args:
+            entry: The calling entry point.
+            here: The revision the vault is at, and stays at.
+            exc: The engine's failure or refusal, or the policy's.
+            outcome: What the pull reports, where the caller knows better
+                than ``"unrelated_history"`` for that refusal and
+                ``"not_combined"`` for every other.
+        """
+        stderr = exc.stderr if isinstance(exc, EngineCommandError) else str(exc)
+        detail = self._redact((stderr or "").strip())
+        logger.log(
+            logging.DEBUG if entry.timer_driven else logging.WARNING,
+            "git_integration_failed strategy=%s error=%s",
+            entry.log_prefix,
+            log_git_stderr(detail) or "(no stderr)",
         )
+        if outcome is None:
+            outcome = (
+                PULL_OUTCOME_UNRELATED_HISTORY
+                if isinstance(exc, UnrelatedHistory)
+                else PULL_OUTCOME_NOT_COMBINED
+            )
+        self._health.pull_failed(outcome, detail or None)
+        return PullResult.head_unchanged_failure(here, outcome)
 
     def force_push(self, *, dry_run: bool = False) -> PushResult:
         """Push local commits to ``origin``, recording what the remote said.
@@ -1399,6 +1487,11 @@ class GitWriteStrategy:
         publish out of order against it (PR #1300).  The two observe the same
         remote, so a caller warned about stranded writes stops being warned as
         soon as either of them lands.
+
+        A vault that keeps no history has no revision to publish (#2748):
+        the push returns ``applied=False`` with outcome ``"no_history"`` and a
+        hint that says so, without running a command, taking the lock or
+        recording anything.
 
         Args:
             dry_run: See :meth:`_push_locked`.
@@ -1411,6 +1504,8 @@ class GitWriteStrategy:
                 ``repo_path``.
         """
         git_root = self.resolve_force_repo()
+        if not self._history(git_root).keeps_history():
+            return _NOTHING_TO_PUSH
         with self._lock:
             result = self._push_locked(git_root, dry_run=dry_run)
             self._record_push(result)
@@ -1422,31 +1517,23 @@ class GitWriteStrategy:
         """Report a push outcome to the sync-health tracker.
 
         Called with the strategy-wide lock held, so two pushes publish in the
-        order they ran (PR #1300).  Outcomes that say nothing about the remote
-        (``dry_run_unsupported``, ``no_remote``) are passed on as-is; the
-        tracker ignores them.
-
-        ``hint`` travels with the reason (#1330): for ``push_failed`` it is
-        git's own redacted stderr, since that reason is the bucket for every
-        message matching no known marker and alone told an operator the vault
-        was stranded but not why; for ``non_fast_forward`` it is the recovery
-        instruction ``force_push`` composes, which already names the problem.
+        order they ran (PR #1300).  A push the remote did not take was
+        reported where it failed (:meth:`_push_locked`), with its cause; no
+        other outcome that is not applied says anything about the remote.
         """
         if result.applied:
             self._health.push_succeeded()
-        elif result.reason is not None:
-            self._health.push_failed(result.reason, result.hint)
 
     def _record_pull(self, result: PullResult) -> None:
         """Report a pull outcome to the sync-health tracker.
 
         Called with the strategy-wide lock held, for the reason given on
-        :meth:`_record_push`.
+        :meth:`_record_push`.  A pull that could not reconcile was reported
+        where it failed (:meth:`_integration_failed`), with the engine's
+        words; no other failure says anything about the remote.
         """
         if result.applied:
             self._health.pull_succeeded()
-        elif result.reason is not None:
-            self._health.pull_failed(result.reason, result.detail)
 
     def sync_health(self) -> SyncHealth | None:
         """Report uncommitted startup work or known replication failure.
@@ -1470,9 +1557,17 @@ class GitWriteStrategy:
         Never force-pushes — the underlying ``git push origin`` is a plain
         fast-forward push.  When the remote has commits the local clone
         has not seen, the push is rejected and the returned
-        :class:`PushResult` carries ``reason="non_fast_forward"`` plus a
-        hint pointing at ``git_sync(direction='pull')``.  The caller is
+        :class:`PushResult` carries ``outcome="remote_has_newer"`` plus a
+        hint pointing at ``sync_now`` in both directions.  The caller is
         expected to reconcile via the pull path and then retry.
+
+        A push the remote did not take is reported to the sync-health tracker
+        here, where it is logged (#1330): a failed push with git's own
+        redacted stderr, since ``push_failed`` is the bucket for every
+        message matching no known marker and alone told an operator the vault
+        was stranded but not why; a rejected one with the recovery
+        instruction, which already names the problem.  Neither text reaches
+        the result, whose ``hint`` the server writes.
 
         **The caller holds :attr:`_lock`** — :meth:`force_push` takes it
         across this call and the recording of the outcome (PR #1300), so the
@@ -1480,13 +1575,17 @@ class GitWriteStrategy:
         cannot race against the synchronous push, and two pushes cannot
         publish their outcomes out of order.  This blocks writes for the
         network round-trip; that is acceptable for the interactive
-        ``git_sync`` tool and mirrors :meth:`force_pull`.
+        ``sync_now`` tool and mirrors :meth:`force_pull`.
+
+        A remote that holds no revision yet takes the first ones like any
+        others, with an empty ``remote_revision_before`` (#2771); a copy
+        with none to send has nothing to publish.
 
         ``dry_run`` is a no-op.  Git has no safe local probe for "would
         this push be accepted by the remote": the only authoritative
         check is to actually attempt the push.  Rather than silently
         substitute a misleading approximation, we surface this with
-        ``reason="dry_run_unsupported"`` so callers can document the
+        ``outcome="not_previewable"`` so callers can document the
         limitation.
 
         Args:
@@ -1496,9 +1595,10 @@ class GitWriteStrategy:
 
         Returns:
             :class:`PushResult` describing the operation.  See the
-            ``reason`` field for the full enumeration of outcomes.
+            ``outcome`` field for the full enumeration of outcomes.
         """
-        local_head = self.head_sha(git_root)
+        engine = self._exchange(git_root)
+        local_head = self._current_revision(git_root)
 
         # Resolve the remote-tracking SHA before the push.  Mirrors
         # :meth:`force_pull` — derive ``origin/<branch>`` from the current
@@ -1506,68 +1606,57 @@ class GitWriteStrategy:
         # ``origin/HEAD`` for a detached checkout, so the lookup does not
         # depend on ``@{upstream}`` tracking being configured.
         ref = self._tracking_ref(git_root)
-        try:
-            if ref is None:
-                raise subprocess.CalledProcessError(1, "git rev-parse")
-            remote_sha_before = self._git(git_root, "rev-parse", ref).strip()
-        except subprocess.CalledProcessError:
+        if ref is None:
             return PushResult(
                 applied=False,
-                commits_pushed=0,
-                remote_sha_before="",
-                remote_sha_after="",
-                reason=PUSH_REASON_NO_REMOTE,
-                hint=(
-                    "No remote-tracking branch (origin/<branch>) could be "
-                    "resolved for the current branch.  Push the branch to "
-                    "origin once (`git push -u origin <branch>`) so the "
-                    "remote-tracking ref exists."
-                ),
+                revisions_published=0,
+                remote_revision_before="",
+                remote_revision_after="",
+                outcome=PUSH_OUTCOME_NO_REMOTE,
+                hint=_HINT_NO_REMOTE,
             )
+        # Empty for a remote that holds no revision yet (#2771).
+        remote_sha_before = engine.received_revision(ref) or ""
 
         if dry_run:
             # Document the limitation rather than fake a result.
             return PushResult(
                 applied=False,
-                commits_pushed=0,
-                remote_sha_before=remote_sha_before,
-                remote_sha_after=remote_sha_before,
-                reason=PUSH_REASON_DRY_RUN_UNSUPPORTED,
-                hint=(
-                    "force_push has no dry_run mode: git provides no safe "
-                    "local probe for whether the remote will accept a push. "
-                    "Re-invoke with dry_run=False to actually push."
-                ),
+                revisions_published=0,
+                remote_revision_before=remote_sha_before,
+                remote_revision_after=remote_sha_before,
+                outcome=PUSH_OUTCOME_NOT_PREVIEWABLE,
+                hint=_HINT_NOT_PREVIEWABLE,
             )
 
-        # No-op: local already matches the remote-tracking SHA.  We
-        # could let `git push` short-circuit on its own, but returning
-        # early avoids a subprocess + reads more clearly in logs.
-        if remote_sha_before == local_head:
+        # No-op: local already matches the remote-tracking SHA, or holds no
+        # revision to send (#2771).  We could let `git push` short-circuit
+        # on its own, but returning early avoids a subprocess + reads more
+        # clearly in logs.
+        if not local_head or remote_sha_before == local_head:
             return PushResult(
                 applied=True,
-                commits_pushed=0,
-                remote_sha_before=remote_sha_before,
-                remote_sha_after=remote_sha_before,
+                revisions_published=0,
+                remote_revision_before=remote_sha_before,
+                remote_revision_after=remote_sha_before,
+                outcome=PUSH_OUTCOME_NOTHING_TO_PUBLISH,
             )
 
         # Count commits between remote and local.  When the local
         # branch is strictly ahead this is the count `git push` will
         # send; when histories diverge `git push` would reject the
         # push as non-fast-forward and the count is best-effort.
-        commits_ahead_str = self._git(
-            git_root,
-            "rev-list",
-            "--count",
-            f"{remote_sha_before}..{local_head}",
-        ).strip()
         try:
-            commits_pushed = int(commits_ahead_str)
-        except ValueError:
+            commits_pushed = engine.revisions_beyond(
+                local_head, remote_sha_before or None
+            )
+        except EngineCommandError as exc:
+            raise _as_process_error(exc) from None
+        except EngineError as exc:
             logger.warning(
                 "git_rev_list_count_parse_failed strategy=force_push "
                 "raw_count=%r from_sha=%s to_sha=%s",
-                commits_ahead_str,
+                str(exc),
                 remote_sha_before,
                 local_head,
             )
@@ -1579,50 +1668,49 @@ class GitWriteStrategy:
         env = self._git_env()
         try:
             try:
-                self._git(git_root, "push", "origin", env=env)
-            except subprocess.CalledProcessError as exc:
+                self._exchange(git_root, env).publish()
+            except EngineCommandError as exc:
                 # Redact token if it leaked into stderr.  Mirrors the
                 # sanitisation in :meth:`_do_push_safe`.
                 stderr = self._redact((exc.stderr or "").strip())
 
                 # Detect the specific non-fast-forward case so the
-                # caller can route to git_sync(direction='pull').  The
+                # caller can route to sync_now(direction='pull').  The
                 # classification lives in one place (#1287) so the
                 # deferred push reads the same stderr the same way.
-                if push_failure_reason(stderr) == PUSH_REASON_NON_FAST_FORWARD:
+                if push_failure_reason(stderr) == PUSH_OUTCOME_REMOTE_HAS_NEWER:
                     logger.warning(
                         "git_push_rejected_non_fast_forward strategy=force_push "
                         "local_sha=%s remote_sha=%s",
                         local_head,
                         remote_sha_before,
                     )
+                    self._health.push_failed(
+                        PUSH_OUTCOME_REMOTE_HAS_NEWER, _REJECTED_CAUSE
+                    )
                     return PushResult(
                         applied=False,
-                        commits_pushed=0,
-                        remote_sha_before=remote_sha_before,
-                        remote_sha_after=remote_sha_before,
-                        reason=PUSH_REASON_NON_FAST_FORWARD,
-                        hint=(
-                            "Remote has commits the local clone has not "
-                            "seen.  Run git_sync(direction='pull') to "
-                            "reconcile (fast-forward when possible, "
-                            "Syncthing-style siblings on real conflict), "
-                            "then retry git_sync(direction='push')."
-                        ),
+                        revisions_published=0,
+                        remote_revision_before=remote_sha_before,
+                        remote_revision_after=remote_sha_before,
+                        outcome=PUSH_OUTCOME_REMOTE_HAS_NEWER,
+                        hint=_HINT_REMOTE_HAS_NEWER,
                     )
 
                 logger.error(
                     "git_push_failed strategy=force_push error=%s",
                     log_git_stderr(stderr),
                 )
-                truncated = stderr[:200]
+                self._health.push_failed(
+                    PUSH_OUTCOME_FAILED, stderr[:200] or "git push exited non-zero"
+                )
                 return PushResult(
                     applied=False,
-                    commits_pushed=0,
-                    remote_sha_before=remote_sha_before,
-                    remote_sha_after=remote_sha_before,
-                    reason=PUSH_REASON_PUSH_FAILED,
-                    hint=truncated or "git push exited non-zero",
+                    revisions_published=0,
+                    remote_revision_before=remote_sha_before,
+                    remote_revision_after=remote_sha_before,
+                    outcome=PUSH_OUTCOME_FAILED,
+                    hint=_HINT_FAILED,
                 )
         finally:
             self._cleanup_git_env(env)
@@ -1630,20 +1718,20 @@ class GitWriteStrategy:
         # Push succeeded — remote now matches local HEAD.
         return PushResult(
             applied=True,
-            commits_pushed=commits_pushed,
-            remote_sha_before=remote_sha_before,
-            remote_sha_after=local_head,
+            revisions_published=commits_pushed,
+            remote_revision_before=remote_sha_before,
+            remote_revision_after=local_head,
+            outcome=PUSH_OUTCOME_PUBLISHED,
         )
 
     def sync_once(self, repo_path: Path, *, timer_driven: bool = False) -> bool:
         """Fetch and update once, returning True if HEAD advanced.
 
         Thin adapter over :meth:`_pull_pipeline` (#879) — the periodic
-        pull loop and the interactive ``git_sync`` tool now share one
-        fetch → classify → ff-only → rebase → sibling implementation, so the loop
-        gets the pipeline's safe conflict handling: defensive rebase
-        abort and an upstream restore that drops paths whose restore
-        failed instead of committing stale local content over them.
+        pull loop and the interactive ``sync_now`` tool now share one
+        fetch → classify → ff-only → merge → sibling implementation, so the loop
+        gets the pipeline's conflict handling: both sides integrated away
+        from the served files, and nothing moved when that fails.
 
         The pipeline self-quiesces before the merge via
         :meth:`_quiesce_writes` (pause new writes + drain the
@@ -1657,16 +1745,17 @@ class GitWriteStrategy:
         Args:
             repo_path: The vault directory; its git root is resolved once.
             timer_driven: ``True`` from the pull loop, whose tick repeats
-                while a divergence stands, so the line quoting a stopped
-                rebase logs at DEBUG rather than WARNING (#1362).  The
+                while a divergence stands, so the line quoting a failed
+                integration logs at DEBUG rather than WARNING (#1362).  The
                 startup sync leaves it ``False``: one attempt, caused.
         """
         if self._closed or not self._enable_pull:
             return False
 
-        git_root = self._ensure_git_root(repo_path)
-        if git_root is None:
+        engine = self._history(repo_path)
+        if not engine.keeps_history():
             return False
+        git_root = engine.root
 
         with self._lock:
             self._observe_worktree(git_root)
@@ -1695,7 +1784,7 @@ class GitWriteStrategy:
             )
             return False
 
-        return result.applied and result.to_sha != result.from_sha
+        return result.applied and result.revision_after != result.revision_before
 
     def set_commit_observer(self, observer: Callable[[str, str], None]) -> None:
         """Wire a callable told about every commit of the server's own writes.
@@ -1736,7 +1825,7 @@ class GitWriteStrategy:
     def _try_head_sha(self, git_root: Path) -> str | None:
         """Return HEAD, or ``None`` when git cannot read it (e.g. no commit)."""
         try:
-            return self.head_sha(git_root)
+            return self._current_revision(git_root) or None
         except (subprocess.CalledProcessError, OSError):
             return None
 
@@ -1821,9 +1910,10 @@ class GitWriteStrategy:
         if not self._enable_pull or pull_interval_s <= 0:
             return
 
-        git_root = self._ensure_git_root(repo_path)
-        if git_root is None:
+        engine = self._history(repo_path)
+        if not engine.keeps_history():
             return
+        git_root = engine.root
 
         # Guard: do not start the loop if no remote-tracking ref resolves.
         # This check is intentionally independent of the sync_once() call in
@@ -1876,18 +1966,28 @@ class GitWriteStrategy:
                             self._on_pull()
                 if self._on_tick is not None:
                     self._on_tick()
-                # Retry a pending push after the pull reconciled any
-                # non-fast-forward divergence via its rebase step (#957).
-                # PushScheduler.do_push's guard makes this a no-op when
-                # nothing is pending. Marked as a retry so a push that keeps
-                # failing does not warn once per tick (#1330).
-                if self._enable_push:
-                    self._push_scheduler.do_push_safe(retry=True)
+                self.retry_pending_push()
             except Exception:
                 logger.exception("git_pull_loop_tick_failed")
             # Wait until the next interval, or stop early.
             if self._pull_stop.wait(timeout=self._pull_interval_s):
                 break
+
+    def retry_pending_push(self) -> None:
+        """Push what a write left pending, after a pull has run.
+
+        The pull loop calls this at the end of every tick (#957) and a
+        webhook delivery calls it after its pull (#2506): a pull that merged
+        the remote's commits is what lets a push the remote rejected as
+        behind go through.  :meth:`PushScheduler.do_push` does nothing when
+        no push is pending or the vault keeps no history, and this does
+        nothing when pushing is off.  The attempt is marked as a retry, so
+        one that keeps failing logs at DEBUG and not once per pull (#1330);
+        sync health records either outcome.  It never raises for a push the
+        remote refuses.
+        """
+        if self._enable_push:
+            self._push_scheduler.do_push_safe(retry=True)
 
     def stop(self) -> None:
         """Stop the pull loop thread if it is running."""
@@ -1974,6 +2074,7 @@ class GitWriteStrategy:
             token=self._token,
             username=self._username,
             is_dir=is_dir,
+            engines=self._engines,
         )
 
     @staticmethod
@@ -1991,12 +2092,12 @@ class GitWriteStrategy:
         repo_path: Path,
         path: Path,
         ref: str | None,
-        per_commit: bool,
+        per_revision: bool,
         since_timestamp: str | None = None,
         limit: int | None = None,
         *,
         summarize_binary: bool = False,
-    ) -> str | list[CommitDiff]:
+    ) -> str | list[RevisionDiff]:
         """Return a unified diff of *path* from *ref* to HEAD.
 
         Exactly one of *ref* or *since_timestamp* must be supplied.  When
@@ -2010,22 +2111,22 @@ class GitWriteStrategy:
             path: Absolute path of the file to diff.
             ref: The git ref (SHA or expression) to diff from.  Mutually
                 exclusive with *since_timestamp*.
-            per_commit: When ``False``, return a single unified diff string.
-                When ``True``, return one :class:`CommitDiff` per intervening
+            per_revision: When ``False``, return a single unified diff string.
+                When ``True``, return one :class:`RevisionDiff` per intervening
                 commit.
             since_timestamp: ISO 8601 datetime string resolved to a commit SHA
                 via ``git rev-list --before``.  Mutually exclusive with *ref*.
-            limit: When *per_commit* is ``True``, cap the number of commits
+            limit: When *per_revision* is ``True``, cap the number of commits
                 walked to the *limit* most recent ones (clamped to
-                ``[1, 100]``).  Ignored when *per_commit* is ``False``.
+                ``[1, 100]``).  Ignored when *per_revision* is ``False``.
                 ``None`` means unbounded (still capped by the underlying
                 ``ref..HEAD`` range).
             summarize_binary: When True and the file is binary, return a
                 ``--stat`` summary instead of a patch (#342).
 
         Returns:
-            A unified diff string when *per_commit* is ``False``, or a list of
-            :class:`CommitDiff` when *per_commit* is ``True``.
+            A unified diff string when *per_revision* is ``False``, or a list of
+            :class:`RevisionDiff` when *per_revision* is ``True``.
 
         Raises:
             InvalidRequestError: If *ref* names no commit in this repository.
@@ -2036,12 +2137,13 @@ class GitWriteStrategy:
             self._ensure_git_root(repo_path),
             path,
             ref,
-            per_commit,
+            per_revision,
             since_timestamp,
             limit,
             token=self._token,
             username=self._username,
             summarize_binary=summarize_binary,
+            engines=self._engines,
         )
 
     def get_file_at_ref(self, query_: RevisionQuery) -> RevisionContent:
@@ -2070,6 +2172,7 @@ class GitWriteStrategy:
             query_,
             token=self._token,
             username=self._username,
+            engines=self._engines,
         )
 
     def absent_at_ref(
@@ -2099,6 +2202,7 @@ class GitWriteStrategy:
             ref,
             token=self._token,
             username=self._username,
+            engines=self._engines,
         )
 
     def require_diff_base(self, repo_path: Path, ref: str) -> None:
@@ -2117,6 +2221,7 @@ class GitWriteStrategy:
             ref,
             token=self._token,
             username=self._username,
+            engines=self._engines,
         )
 
     def committed_revision(self, repo_path: Path, path: Path) -> str | None:
@@ -2136,48 +2241,24 @@ class GitWriteStrategy:
             path,
             token=self._token,
             username=self._username,
+            engines=self._engines,
         )
 
 
-def git_write_strategy(
-    token: str | None = None,
-    push_delay_s: float = 0,
-    git_lfs: bool = True,
-) -> GitWriteStrategy:
-    """Create a :class:`GitWriteStrategy` callback.
-
-    Convenience wrapper around :class:`GitWriteStrategy`.  With the
-    default ``push_delay_s=0``, commits happen per-write but push only
-    fires when :meth:`~GitWriteStrategy.close` or
-    :meth:`~GitWriteStrategy.flush` is called.
-
-    Whoever builds the strategy owns it: retain a reference and call
-    ``close()`` after ``Vault.close()``, so the final push flushes behind
-    the drained commits. ``Vault.close()`` stops the pull loop it started
-    but never closes the strategy (#1765).
-
-    .. deprecated::
-        Prefer :class:`GitWriteStrategy` directly for access to
-        :meth:`~GitWriteStrategy.flush` and :meth:`~GitWriteStrategy.close`.
-
-    .. note::
-        The default ``push_delay_s=0`` here differs from
-        :class:`GitWriteStrategy`'s default of ``30.0``.  This preserves
-        backward compatibility (push on close/flush only).
-
-    Args:
-        token: PAT for HTTPS push.
-        push_delay_s: Push delay in seconds (default 0 = push on close only).
-        git_lfs: When ``True`` (default), run ``git lfs pull`` during init.
-
-    Returns:
-        A :class:`GitWriteStrategy` instance (also satisfies
-        :data:`~markdown_vault_mcp.types.WriteCallback`).
-    """
-    return GitWriteStrategy(token=token, push_delay_s=push_delay_s, git_lfs=git_lfs)
-
-
 _GIT_IDENTITY_UNSAFE = re.compile(r"[\r\n<>]")
+
+
+def _as_process_error(exc: EngineCommandError) -> subprocess.CalledProcessError:
+    """Return *exc* as the error the sync entry points have always let out.
+
+    The callers of ``current_revision``, ``force_pull`` and ``force_push`` outside
+    this package catch :class:`subprocess.CalledProcessError`.  A vault
+    that keeps no history never gets here: those entry points answer it
+    before any engine command is asked for.
+    """
+    # The port types the command as whatever the engine ran.
+    cmd: Any = exc.cmd
+    return subprocess.CalledProcessError(exc.returncode, cmd, stderr=exc.stderr)
 
 
 def _sanitize_git_identity(value: str) -> str:
@@ -2192,284 +2273,7 @@ def _sanitize_git_identity(value: str) -> str:
     return _GIT_IDENTITY_UNSAFE.sub("", value)
 
 
-def _has_uncommitted_changes(status: bytes, git_root: Path) -> bool:
-    """Answer whether ``git status --porcelain=v1 -z`` output reports work.
-
-    An untracked directory that is itself a plain nested repository is not
-    uncommitted work: the server refuses writes into one (#1949), so the
-    superproject keeps listing it however its owner commits.
-
-    Args:
-        status: The raw NUL-separated status records.
-        git_root: The working-tree root the paths are relative to.
-
-    Returns:
-        ``True`` when any record names a change outside nested repositories.
-    """
-    if not status:
-        return False
-    records = iter(status.split(b"\0"))
-    for record in records:
-        if len(record) < 4:
-            continue
-        code, path = record[:2], os.fsdecode(record[3:])
-        if code[:1] in (b"R", b"C"):
-            # The rename or copy source follows as its own record.
-            next(records, None)
-        untracked_dir = code == b"??" and path.endswith("/")
-        if not (untracked_dir and os.path.lexists(git_root / path / ".git")):
-            return True
-    return False
-
-
-def _is_tracked(root: str, path: Path) -> bool:
-    """Return whether git tracks *path* in the repository at *root*.
-
-    ``git ls-files`` lists the index, so a file staged or committed earlier
-    answers ``True`` even once it has been removed from the working tree —
-    which is exactly the state the old side of a rename is in by the time
-    staging runs.
-
-    Args:
-        root: Git repository root, as a string.
-        path: Absolute path to probe.
-
-    Returns:
-        ``True`` when the path is in the index.
-    """
-    result = subprocess.run(
-        ["git", "-C", root, "ls-files", "--", literal_pathspec(str(path))],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return bool(result.stdout.strip())
-
-
-def _ignored_paths(root: str, paths: Sequence[Path]) -> set[str]:
-    """Return which of *paths* git's exclude rules would refuse to add.
-
-    Asked once for every path rather than once per path (#1250):
-    :func:`_stage_rename` needs the answer for both sides of a rename, and
-    ``move_folder`` fires it once per moved file, so process spawn — not the
-    rule matching — dominates a large reorganization.
-
-    ``--no-index`` is deliberate. Without it ``git check-ignore`` answers
-    "not ignored" for anything already in the index, but ``git add`` refuses
-    a pathspec naming a file under an ignored directory *even when that file
-    is tracked* — so the default answer would not match the rule this probe
-    exists to predict.
-
-    The paths go over ``--stdin`` with ``-z`` rather than as arguments:
-    ``-z`` is accepted *only* with ``--stdin`` (``git`` exits with
-    ``fatal: -z only makes sense with --stdin`` otherwise), and the
-    newline-delimited reply it would otherwise produce is ambiguous for a
-    filename containing a newline. Git echoes each ignored path back
-    **verbatim**, so the strings returned here compare equal to the strings
-    that were sent.
-
-    Git defines exactly two answers: 0 for "some of them" and 1 for "none",
-    so 1 is an ordinary negative reply rather than a failure. Every other
-    code is a failure and is answered as "none excluded" — the negative code
-    POSIX reports for a signal included, which is why the guard tests
-    membership rather than ordering.
-
-    Args:
-        root: Git repository root, as a string.
-        paths: Absolute paths to probe.
-
-    Returns:
-        The subset of ``str(path)`` values matching an exclude rule.
-    """
-    if not paths:
-        return set()
-    result = run_git_capturing(
-        Path(root),
-        "check-ignore",
-        "--no-index",
-        "-z",
-        "--stdin",
-        input="".join(f"{path}\0" for path in paths),
-        preserve_newlines=True,
-    )
-    if result.returncode not in (0, 1):
-        # Warned rather than traced: when the paths turn out not to be excluded
-        # after all, the ``git add`` that follows succeeds and this line is the
-        # only record that the filter answered from a failure rather than from
-        # the exclude rules. See the docstring for why the test is membership.
-        logger.warning(
-            "git_check_ignore_failed rc=%s stderr=%s",
-            result.returncode,
-            log_git_stderr(result.stderr or ""),
-        )
-        return set()
-    return {entry for entry in result.stdout.split("\0") if entry}
-
-
-def _stage_rename(root: str, path: Path, old_path: Path | None) -> list[str] | None:
-    """Stage both sides of a rename without touching anything else (#894).
-
-    ``git add -A`` over an explicit pathspec records the old path's
-    disappearance and the new path's arrival while leaving every other
-    working-tree change alone, so a concurrent edit elsewhere in the vault is
-    not swept into this commit. ``-A`` rather than ``-u`` because ``-u``
-    would record no deletion for an old path git never tracked.
-
-    An untracked old path is omitted from the pathspec rather than passed and
-    tolerated: ``git add`` fails the *whole* invocation on a pathspec that
-    matches nothing, which would leave the new path unstaged too. A gitignored
-    path is omitted for the same reason — ``git add`` exits non-zero on an
-    explicitly named ignored pathspec, and force-adding it instead would
-    commit a file the operator deliberately excluded (#1238).
-
-    A **tracked** path that an exclude rule covers — committed before its
-    directory was ignored — is the one case that still has to be staged: its
-    deletion is real, and dropping it leaves git serving content the vault no
-    longer has there. ``git add -u`` records it, since ``-u`` acts on tracked
-    files only and the exclude rules never apply to those.
-
-    Args:
-        root: Git repository root, as a string.
-        path: Absolute path the file was renamed *to*.
-        old_path: Absolute path the file was renamed *from*, or ``None`` from
-            a caller predating #894 — which falls back to the historical
-            repository-wide staging, imprecise in exactly the two ways this
-            function fixes.
-
-    Returns:
-        The pathspec that was staged, in
-        :func:`~markdown_vault_mcp.git._run.literal_pathspec` form because that
-        is what its consumers pass back to git, or ``None`` when both sides
-        were ignored and untrackable — there is then nothing for this operation
-        to commit, and the caller must not fall through to a diff check at all.
-        An **empty** list is git's own spelling of "the whole repository" and
-        is returned only by the unscoped *old_path is None* branch, whose
-        staging really is repository-wide.
-    """
-    if old_path is None:
-        logger.debug("git_stage_rename_unscoped path=%s", path)
-        subprocess.run(
-            ["git", "-C", root, "add", "-u"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        subprocess.run(
-            ["git", "-C", root, "add", "--", literal_pathspec(str(path))],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return []
-
-    ignored = _ignored_paths(root, (old_path, path))
-    pathspec: list[str] = []
-    deletions: list[str] = []
-    if not _is_tracked(root, old_path):
-        logger.debug("git_stage_rename_old_untracked old_path=%s", old_path)
-    elif str(old_path) in ignored:
-        logger.debug("git_stage_rename_old_tracked_but_ignored old_path=%s", old_path)
-        deletions.append(literal_pathspec(str(old_path)))
-    else:
-        pathspec.append(literal_pathspec(str(old_path)))
-
-    if str(path) in ignored:
-        logger.debug("git_stage_rename_new_ignored path=%s", path)
-    else:
-        pathspec.append(literal_pathspec(str(path)))
-
-    for args, spec in (("-u", deletions), ("-A", pathspec)):
-        if spec:
-            subprocess.run(
-                ["git", "-C", root, "add", args, "--", *spec],
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-    staged = deletions + pathspec
-    if not staged:
-        return None
-    return staged
-
-
-def _stage_one(
-    root: str,
-    path: Path,
-    operation: WriteOperation,
-    old_path: Path | None,
-) -> list[str] | None:
-    """Stage one write's paths, scoped to what that operation touched.
-
-    Extracted so the single-write and batched commit paths stage identically;
-    duplicating the three branches would let them drift.
-
-    Args:
-        root: Git repository root, as a string for ``git -C``.
-        path: Absolute path the operation landed on; the *new* path on a rename.
-        operation: The kind of write that occurred.
-        old_path: For a rename, the absolute path the file moved from.
-
-    Returns:
-        The pathspec that was staged (literal form, as
-        :func:`_stage_rename` returns), for the caller to scope its
-        "did anything actually change" check to (#1249), or ``None`` when a
-        rename had nothing stageable — the caller must then bail out rather
-        than committing whatever else happened to be staged. An **empty**
-        list means the staging was repository-wide, which is git's own
-        spelling of the same pathspec.
-    """
-    if operation == "delete":
-        # File already removed from disk; stage the deletion.
-        subprocess.run(
-            ["git", "-C", root, "add", "-u", "--", literal_pathspec(str(path))],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    elif operation == "rename":
-        staged = _stage_rename(root, path, old_path)
-        if staged is None:
-            logger.debug("git_stage_rename_noop path=%s", path)
-        return staged
-    else:
-        subprocess.run(
-            ["git", "-C", root, "add", "--", literal_pathspec(str(path))],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    return [literal_pathspec(str(path))]
-
-
-def _index_matches_head(root: str, pathspec: Sequence[str]) -> bool:
-    """Return whether nothing is staged *within pathspec* (#1249).
-
-    The question a commit decision has to ask is "did this operation stage
-    anything", not "does the index differ from HEAD anywhere". Asking the
-    repository-wide form let an operation that staged nothing of its own —
-    writing byte-identical content is the clearest way in — see the
-    operator's deliberately-uncommitted staged work and commit it under the
-    operation's message.
-
-    Args:
-        root: Git repository root, as a string for ``git -C``.
-        pathspec: The pathspecs the operation staged, literal-form as the
-            staging helpers return them. **Empty means the whole
-            repository**, matching git's own reading of an empty pathspec;
-            only the unscoped legacy rename branch produces it.
-
-    Returns:
-        ``True`` when the index matches ``HEAD`` across *pathspec*, so there
-        is nothing for this operation to commit.
-    """
-    result = subprocess.run(
-        ["git", "-C", root, "diff", "--cached", "--quiet", "--", *pathspec],
-        capture_output=True,
-    )
-    return result.returncode == 0
-
-
-def _stage_and_commit(
+def _stage_and_commit(  # noqa: PLR0913, RUF100 -- flat keywords its callers pass
     git_root: Path,
     path: Path,
     operation: WriteOperation,
@@ -2479,8 +2283,10 @@ def _stage_and_commit(
     commit_email: str = GitWriteStrategy.DEFAULT_COMMIT_EMAIL,
     author_name: str | None = None,
     author_email: str | None = None,
+    written_bytes: bytes | None = None,
+    engine: RecordingPort | None = None,
 ) -> None:
-    """Stage and commit a single file change (no push).
+    """Record a single file change as a commit of its own (no push).
 
     Args:
         git_root: Git repository root.
@@ -2488,10 +2294,9 @@ def _stage_and_commit(
             path.
         operation: The write operation type.
         old_path: For a rename, the absolute path the file moved from.
-            Staging is then scoped to exactly *old_path* and *path* (#894).
+            The commit is then scoped to exactly *old_path* and *path* (#894).
             ``None`` falls back to a repository-wide ``git add -u``, which
-            sweeps unrelated tracked modifications into the commit — see the
-            comment on that branch.
+            sweeps unrelated tracked modifications into the commit.
         commit_name: Git committer name (overrides git config).
         commit_email: Git committer email (overrides git config).
         author_name: Git author name override.  Falls back to *commit_name*
@@ -2502,31 +2307,133 @@ def _stage_and_commit(
             when ``None``.  Both values are sanitized (``\\r``, ``\\n``,
             ``<``, ``>`` stripped) before being interpolated into the
             ``--author`` string to prevent commit-object header injection.
+        written_bytes: The bytes the write stored, which are what the commit
+            holds; ``None`` has the engine read the file as it is now.
+        engine: The engine to record through; ``None`` asks the package's
+            default builder for the one at *git_root*.
     """
-    root = str(git_root)
+    _record_write(
+        GIT_COMMAND_LINE.engine(git_root) if engine is None else engine,
+        (path, operation, old_path),
+        _CommitIdentity(commit_name, commit_email, author_name, author_email),
+        written_bytes,
+    )
 
-    scope = _stage_one(root, path, operation, old_path)
-    if scope is None:
-        # Nothing this operation touched is stageable, so there is no
-        # pathspec to ask about and nothing here to commit.
+
+class _WrittenItem(NamedTuple):
+    """A batch item together with the bytes its write stored.
+
+    The first four fields are a
+    :data:`~markdown_vault_mcp.types.WriteBatchItem`'s, in its order.
+    """
+
+    path: Path
+    operation: WriteOperation
+    old_path: Path | None
+    principal: Principal | None
+    written_bytes: bytes | None
+
+
+def _with_written_bytes(
+    items: Sequence[WriteBatchItem], written_bytes: Sequence[bytes | None] | None
+) -> Sequence[WriteBatchItem | _WrittenItem]:
+    """Pair each batch item with the bytes its write stored.
+
+    Args:
+        items: The tool call's writes.
+        written_bytes: One entry per item, or ``None`` when none were
+            supplied; the items are then returned as they are.
+
+    Returns:
+        The items, each carrying its bytes where they were supplied.
+
+    Raises:
+        ValueError: If *written_bytes* is not as long as *items*.
+    """
+    if written_bytes is None:
+        return items
+    return [
+        _WrittenItem(*item, data)
+        for item, data in zip(items, written_bytes, strict=True)
+    ]
+
+
+def _accept(
+    engine: RecordingPort,
+    write: tuple[Path, WriteOperation, Path | None],
+    written_bytes: bytes | None = None,
+) -> Accepted | None:
+    """Hand one write to *engine* as a change, and say when a rename had nothing.
+
+    Args:
+        engine: The engine that records the change.
+        write: The absolute path the write landed on (the *new* path on a
+            rename), its operation and, for a rename, the absolute path the
+            file moved from.
+        written_bytes: The bytes the write stored, or ``None``. They travel
+            on a put and on a move; a remove has none.
+
+    Returns:
+        The engine's receipt, or ``None`` when it had nothing to record.
+
+    Raises:
+        EngineError: When the engine cannot take the change on.
+    """
+    path, operation, old_path = write
+    if operation == "delete":
+        change = PendingChange("remove", path)
+    elif operation == "rename":
+        change = PendingChange("move", path, old_path, written_bytes)
+    else:
+        change = PendingChange("put", path, content=written_bytes)
+    accepted = engine.accept(change)
+    if accepted is None and operation == "rename":
+        logger.debug("git_stage_rename_noop path=%s", path)
+    return accepted
+
+
+def _record_write(
+    engine: RecordingPort,
+    write: tuple[Path, WriteOperation, Path | None],
+    identity: _CommitIdentity,
+    written_bytes: bytes | None = None,
+) -> None:
+    """Record one write as a revision of its own, named after its path.
+
+    No revision is recorded for a write the engine has nothing to record
+    for, or for one that changes nothing already recorded.
+
+    Args:
+        engine: The engine that records the revision.
+        write: The absolute path the write landed on, its operation and, for
+            a rename, the absolute path the file moved from.
+        identity: Committer and author identity for the revision.
+        written_bytes: The bytes the write stored, or ``None``.
+
+    Raises:
+        EngineError: When the engine cannot take the write on or record it.
+    """
+    path, operation, old_path = write
+    git_root = engine.root
+    accepted = _accept(engine, write, written_bytes)
+    if accepted is None:
         return
 
-    # Generate commit message from operation and relative path.
     try:
         rel_path = path.relative_to(git_root)
     except ValueError:
         rel_path = path
 
-    # Skip commit if staging produced no diff (e.g. writing identical content).
-    if _index_matches_head(root, scope):
+    # Record nothing when the write changes nothing recorded (identical content).
+    if not engine.differs([accepted]):
         logger.debug("git_nothing_staged path=%s operation=%s", rel_path, operation)
         return
 
-    _commit_staged(
-        root,
+    _record_accepted(
+        engine,
+        [accepted],
         _write_subject(git_root, path, operation, old_path),
-        _CommitIdentity(commit_name, commit_email, author_name, author_email),
-        scope,
+        identity,
     )
 
     logger.info("git_committed path=%s operation=%s", rel_path, operation)
@@ -2579,35 +2486,37 @@ class _CommitIdentity:
     author_email: str | None = None
 
 
-def _stage_and_commit_batch(
-    git_root: Path,
-    items: Sequence[WriteBatchItem],
+def _record_batch(
+    engine: RecordingPort,
+    items: Sequence[WriteBatchItem | _WrittenItem],
     tool_name: str,
     identity: _CommitIdentity,
     primary_paths: frozenset[Path] | None = None,
 ) -> None:
-    """Stage every write from one tool call and commit them together.
+    """Record every write from one tool call as one revision.
 
-    Staging is per item, using the same scoped rules as a single write, so a
-    batch never widens what gets swept in: a delete still stages only its own
-    path, and a rename still stages exactly its two. Only the commit is shared,
-    along with the no-diff check that guards it and the pathspec the commit is
-    scoped to, both taken from the union of what the items reported
-    (#1249, #1273).
+    Each item is handed to the engine on its own, as a single write is, so a
+    batch never widens what one write records.  An item the engine fails on
+    is logged and left out; the rest are still recorded.  Only the revision
+    is shared, along with the no-change check that guards it (#1249, #1273).
 
     A one-item batch without folder provenance delegates to
-    :func:`_stage_and_commit`, so the commit subject stays that file's own
+    :func:`_record_write`, so the commit subject stays that file's own
     path rather than becoming the pathless ``"write: 1 file"``; *tool_name*
     is unused on that branch.
 
     Args:
-        git_root: Git repository root.
-        items: The tool call's writes, in the order they were fired.
+        engine: The engine that records the revision.
+        items: The tool call's writes, in the order they were fired, each
+            with the bytes it stored where they were supplied.
         tool_name: MCP tool that produced them, used as the commit subject
             when the batch holds more than one write without a single primary.
         identity: Committer and author identity for the commit.
         primary_paths: Optional primary-write provenance. A sole primary path
             with one staged item names the subject; all items enter the commit.
+
+    Raises:
+        EngineError: When the engine cannot record the revision.
     """
     folder_move = current_folder_move()
     if len(items) == 1 and folder_move is None:
@@ -2615,37 +2524,28 @@ def _stage_and_commit_batch(
         # explicit that per-file granularity is right for it. Delegating keeps
         # its commit subject the path ("write: notes/one.md") rather than the
         # pathless "write: 1 file", and keeps one copy of that subject format.
-        path, operation, old_path, _principal = items[0]
-        _stage_and_commit(
-            git_root,
-            path,
-            operation,
-            old_path=old_path,
-            commit_name=identity.commit_name,
-            commit_email=identity.commit_email,
-            author_name=identity.author_name,
-            author_email=identity.author_email,
-        )
+        _record_write(engine, items[0][:3], identity, _written_bytes(items[0]))
         return
 
-    root = str(git_root)
+    git_root = engine.root
     staged = 0
     primary: list[tuple[Path, WriteOperation, Path | None]] = []
-    scope: list[str] = []
-    whole_repo = False
-    for path, operation, old_path, _principal in items:
+    accepted: list[Accepted] = []
+    for item in items:
+        path, operation, old_path = item[:3]
         try:
-            item_scope = _stage_one(root, path, operation, old_path)
-        except subprocess.CalledProcessError:
+            receipt = _accept(engine, item[:3], _written_bytes(item))
+        except EngineError:
             # One unstageable path must not cost the rest of the batch its
             # commit — the files are already written to disk either way.
             logger.error(
                 "git_stage_failed path=%s op=%s", path, operation, exc_info=True
             )
             continue
-        if item_scope is None:
+        if receipt is None:
             continue
         staged += 1
+        accepted.append(receipt)
         # A path fired twice (a renamed note rewriting its own self-link) is
         # still one primary write; its first item, the rename, names it.
         if (
@@ -2654,17 +2554,12 @@ def _stage_and_commit_batch(
             and all(seen != path for seen, _op, _old in primary)
         ):
             primary.append((path, operation, old_path))
-        # An empty item scope is the unscoped legacy rename, which stages
-        # repository-wide; the batch's check can be no narrower than that.
-        whole_repo = whole_repo or not item_scope
-        scope.extend(item_scope)
     if staged == 0:
         logger.debug("git_batch_nothing_staged tool=%s count=%s", tool_name, len(items))
         return
 
-    # Skip commit if staging produced no diff (e.g. rewriting identical bytes).
-    commit_scope = [] if whole_repo else scope
-    if _index_matches_head(root, commit_scope):
+    # Record nothing when the batch changes nothing recorded (identical bytes).
+    if not engine.differs(accepted):
         logger.debug("git_batch_no_diff tool=%s", tool_name)
         return
 
@@ -2678,52 +2573,35 @@ def _stage_and_commit_batch(
     elif primary_paths is not None and len(primary_paths) == len(primary) == 1:
         path, operation, old_path = primary[0]
         subject = _write_subject(git_root, path, operation, old_path)
-    _commit_staged(root, subject, identity, commit_scope)
+    _record_accepted(engine, accepted, subject, identity)
     logger.info("git_batch_committed tool=%s files=%s", tool_name, staged)
 
 
-def _commit_staged(
-    root: str,
-    commit_msg: str,
+def _written_bytes(item: WriteBatchItem | _WrittenItem) -> bytes | None:
+    """Return the bytes a batch item's write stored, when it carries them."""
+    return item.written_bytes if isinstance(item, _WrittenItem) else None
+
+
+def _record_accepted(
+    engine: RecordingPort,
+    accepted: Sequence[Accepted],
+    subject: str,
     identity: _CommitIdentity,
-    pathspec: Sequence[str],
 ) -> None:
-    """Commit the operation's own paths, under the resolved identity.
+    """Record the accepted changes as one revision, under the resolved identity.
 
     Extracted so the single-write and batched commit paths share one copy of
     the identity resolution; the sanitisation below is a commit-object header
     injection guard, and two copies could drift apart silently.
 
-    ``git commit`` without a pathspec commits the **whole index**, so a write
-    that had a diff of its own still carried an operator's unrelated staged
-    work into its commit and pushed it (#1273). Naming the operation's paths
-    makes it a *partial* commit, which leaves every other index entry alone.
-
-    Two consequences of a partial commit are deliberate:
-
-    - It records the named paths' **working-tree** content rather than what
-      was staged a moment ago. An external edit landing in that window is
-      committed instead of left dirty, and an external delete in that window
-      records a deletion — in both cases the repository ends up describing
-      what is actually on disk, which is what the vault is mirroring.
-    - Git refuses it outright while a merge is in progress
-      (``cannot do a partial commit during a merge``). That is the better
-      failure: the whole-index form would have swept the operator's entire
-      in-progress merge into a commit titled ``write: <note>``. The write is
-      on disk, the ``CalledProcessError`` is logged by the caller, and the
-      operator's own merge commit carries the staged file. A conflicted
-      *rebase* is not affected — a partial commit succeeds there, where the
-      whole-index form fails on "unmerged files".
-
     Args:
-        root: Git repository root, as a string for ``git -C``.
-        commit_msg: The commit subject.
-        identity: Committer and author identity for the commit.
-        pathspec: The pathspecs this operation staged, literal-form as the
-            staging helpers return them. **Empty commits the whole
-            index**, matching git's own reading of an empty pathspec; only
-            the unscoped legacy rename branch produces it, and it has no
-            narrower truth to offer.
+        engine: The engine that records the revision.
+        accepted: The engine's receipts for the changes the revision holds.
+        subject: The revision's message.
+        identity: Committer and author identity for the revision.
+
+    Raises:
+        EngineError: When the engine cannot record the revision.
     """
     commit_name = identity.commit_name
     commit_email = identity.commit_email
@@ -2754,30 +2632,7 @@ def _commit_staged(
             author_email,
             eff_author_email,
         )
-    author_args: list[str] = []
+    author: Signatory | None = None
     if eff_author_name != san_commit_name or eff_author_email != san_commit_email:
-        author_args = ["--author", f"{eff_author_name} <{eff_author_email}>"]
-
-    # ``--only`` with no paths is rejected outside ``--amend``, so the
-    # unscoped branch keeps the historic whole-index invocation.
-    scope_args = ["--only", "--", *pathspec] if pathspec else []
-
-    subprocess.run(
-        [
-            "git",
-            "-C",
-            root,
-            "-c",
-            f"user.name={commit_name}",
-            "-c",
-            f"user.email={commit_email}",
-            "commit",
-            "-m",
-            commit_msg,
-            *author_args,
-            *scope_args,
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+        author = Signatory(eff_author_name, eff_author_email)
+    engine.record(accepted, subject, Signatory(commit_name, commit_email), author)

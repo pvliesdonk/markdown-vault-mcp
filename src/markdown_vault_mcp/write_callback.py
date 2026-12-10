@@ -13,7 +13,12 @@ are buffered by scope token and dispatched together when that scope closes
 (#1264), so one tool call yields one commit rather than one per file.
 
 Buffering happens **only** for a callback that opted into
-:data:`~markdown_vault_mcp.types.ACCEPTS_BATCH_ATTR`. Without that opt-in there
+:data:`~markdown_vault_mcp.types.ACCEPTS_BATCH_ATTR`. A store, meaning a
+callback that is a :class:`~markdown_vault_mcp.git.interfaces.Versioner`,
+declares that and the other opt-ins as members of the protocol, and they are
+read from it as declared; any other callable opts in by setting the
+attributes, and one without them is taken to have opted into nothing (#1308).
+Without that opt-in there
 is nothing to group into, so holding the writes back would cost the delay and
 the retained state and buy nothing: such a callback is fired per write, as it
 arrives, exactly as before. A write with no owning scope — a background or
@@ -29,7 +34,7 @@ from __future__ import annotations
 import logging
 import queue
 import threading
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 from markdown_vault_mcp._commit_scope import (
     bound_folder_move,
@@ -37,11 +42,13 @@ from markdown_vault_mcp._commit_scope import (
     is_auxiliary_commit_write,
 )
 from markdown_vault_mcp._identity import current_principal
+from markdown_vault_mcp.git.interfaces import Versioner
 from markdown_vault_mcp.types import (
     ACCEPTS_BATCH_ATTR,
     ACCEPTS_OLD_PATH_ATTR,
     ACCEPTS_PRIMARY_PATHS_ATTR,
     ACCEPTS_PRINCIPAL_ATTR,
+    ACCEPTS_WRITTEN_BYTES_ATTR,
 )
 
 if TYPE_CHECKING:
@@ -51,7 +58,6 @@ if TYPE_CHECKING:
     from markdown_vault_mcp._commit_scope import CommitScope
     from markdown_vault_mcp._identity import Principal
     from markdown_vault_mcp.types import (
-        BatchAwareWriteCallback,
         PrimaryAwareBatchWriteCallback,
         PrincipalAwareWriteCallback,
         WriteBatchItem,
@@ -60,6 +66,37 @@ if TYPE_CHECKING:
     )
 
 logger = logging.getLogger(__name__)
+
+#: The most written bytes the dispatcher holds for a callback that opted into
+#: :data:`~markdown_vault_mcp.types.ACCEPTS_WRITTEN_BYTES_ATTR`, across every
+#: write that is queued or buffered. A write that would pass it travels with
+#: no bytes, so one tool call rewriting a whole vault, or a queue waiting on a
+#: slow commit, cannot hold the vault's content in memory.
+_HELD_BYTES_LIMIT = 64 * 1024 * 1024
+
+
+class _QueuedWrite(NamedTuple):
+    """One fired write, as it waits in the queue.
+
+    Attributes:
+        abs_path: Absolute path of the written file.
+        content: The text the write reported.
+        operation: The kind of write.
+        old_path: For a rename, the absolute path the file moved from.
+        principal: Who made the write, as bound when it was fired.
+        scope: The tool call the write belongs to, or ``None``.
+        auxiliary: Whether the write is secondary maintenance.
+        written_bytes: The bytes the write stored, when they are held.
+    """
+
+    abs_path: Path
+    content: str
+    operation: WriteOperation
+    old_path: Path | None
+    principal: Principal | None
+    scope: CommitScope | None
+    auxiliary: bool
+    written_bytes: bytes | None
 
 
 class _DrainMarker:
@@ -118,36 +155,34 @@ class WriteCallbackDispatcher:
                 ``rename`` dispatches (#894).
         """
         self._on_write = on_write
+        # A store declares its opt-ins and its batch entry point on the
+        # protocol (#1308); kept apart so both are used as declared.
+        self._store: Versioner | None = (
+            on_write if isinstance(on_write, Versioner) else None
+        )
         # Read the opt-ins once, here, rather than per dispatch: the callback
         # is fixed for the dispatcher's lifetime, and the worker loop is on
         # the write path.
-        self._accepts_old_path = bool(getattr(on_write, ACCEPTS_OLD_PATH_ATTR, False))
-        self._accepts_principal = bool(getattr(on_write, ACCEPTS_PRINCIPAL_ATTR, False))
-        # A callback that cannot take a batch still gets every write, one call
-        # at a time — grouping is an optimisation the callback opts into, never
-        # a contract change third-party callbacks must absorb.
-        self._accepts_batch = bool(getattr(on_write, ACCEPTS_BATCH_ATTR, False))
-        self._accepts_primary_paths = bool(
-            getattr(on_write, ACCEPTS_PRIMARY_PATHS_ATTR, False)
+        store = self._store
+        if store is not None:
+            self._accepts_old_path = bool(store.accepts_old_path)
+            self._accepts_principal = bool(store.accepts_principal)
+            self._accepts_batch = bool(store.accepts_batch)
+            self._accepts_primary_paths = bool(store.accepts_primary_paths)
+            self._accepts_written_bytes = bool(store.accepts_written_bytes)
+        else:
+            self._probe_opt_ins(on_write)
+        # Written bytes now queued or buffered; guarded by ``_worker_lock``.
+        self._held_bytes = 0
+        self._queue: queue.Queue[_QueuedWrite | _DrainMarker | _ScopeEnd | None] = (
+            queue.Queue()
         )
-        self._queue: queue.Queue[
-            tuple[
-                Path,
-                str,
-                WriteOperation,
-                Path | None,
-                Principal | None,
-                CommitScope | None,
-                bool,
-            ]
-            | _DrainMarker
-            | _ScopeEnd
-            | None
-        ] = queue.Queue()
         # Buffered writes per open scope token, drained by _ScopeEnd (or by a
         # _DrainMarker, which must not report success over uncommitted work).
+        # The last list holds each item's written bytes, in the items' order.
         self._open_scopes: dict[
-            int, tuple[CommitScope, list[WriteBatchItem], set[Path]]
+            int,
+            tuple[CommitScope, list[WriteBatchItem], set[Path], list[bytes | None]],
         ] = {}
         self._worker: threading.Thread | None = None
         # Guards every read/write of ``_worker`` and ``_closed`` AND the
@@ -157,12 +192,36 @@ class WriteCallbackDispatcher:
         self._worker_lock = threading.Lock()
         self._closed = False
 
+    def _probe_opt_ins(self, on_write: WriteCallback | None) -> None:
+        """Read the opt-ins of a callback that is not a store.
+
+        Each is an attribute the callable may set; one it does not set is an
+        opt-in it did not take.
+
+        Args:
+            on_write: The plain callback, or ``None``.
+        """
+        self._accepts_old_path = bool(getattr(on_write, ACCEPTS_OLD_PATH_ATTR, False))
+        self._accepts_principal = bool(getattr(on_write, ACCEPTS_PRINCIPAL_ATTR, False))
+        # A callback that cannot take a batch still gets every write, one call
+        # at a time — grouping is an optimisation the callback opts into, never
+        # a contract change third-party callbacks must absorb.
+        self._accepts_batch = bool(getattr(on_write, ACCEPTS_BATCH_ATTR, False))
+        self._accepts_primary_paths = bool(
+            getattr(on_write, ACCEPTS_PRIMARY_PATHS_ATTR, False)
+        )
+        # Bytes are kept only for a callback that asked for them (#2726).
+        self._accepts_written_bytes = bool(
+            getattr(on_write, ACCEPTS_WRITTEN_BYTES_ATTR, False)
+        )
+
     def fire(
         self,
         abs_path: Path,
         content: str,
         operation: WriteOperation,
         old_path: Path | None = None,
+        written_bytes: bytes | None = None,
     ) -> None:
         """Queue a callback invocation, starting the worker if needed.
 
@@ -180,6 +239,11 @@ class WriteCallbackDispatcher:
                 that opted in via
                 :data:`~markdown_vault_mcp.types.ACCEPTS_OLD_PATH_ATTR`;
                 ignored otherwise, and unused for every other operation.
+            written_bytes: The bytes the write stored, or ``None`` when it
+                carries none. Kept, and forwarded, only for a callback that
+                opted in via
+                :data:`~markdown_vault_mcp.types.ACCEPTS_WRITTEN_BYTES_ATTR`,
+                and only while the dispatcher holds less than its limit.
 
         The currently bound :class:`~markdown_vault_mcp._identity.Principal`
         is snapshotted **here**, not on the worker: ``fire`` runs on the
@@ -217,7 +281,7 @@ class WriteCallbackDispatcher:
             # Enqueue under the lock so close() cannot slip the sentinel in
             # ahead of this item (which would leave it permanently undrained).
             self._queue.put(
-                (
+                _QueuedWrite(
                     abs_path,
                     content,
                     operation,
@@ -225,8 +289,44 @@ class WriteCallbackDispatcher:
                     principal,
                     scope,
                     is_auxiliary_commit_write(),
+                    self._hold_locked(abs_path, written_bytes),
                 )
             )
+
+    def _hold_locked(self, abs_path: Path, written_bytes: bytes | None) -> bytes | None:
+        """Return the bytes to keep for one write, counting them as held.
+
+        Caller MUST hold ``_worker_lock``.
+
+        Args:
+            abs_path: Absolute path of the written file, for the log line.
+            written_bytes: The bytes the write stored, or ``None``.
+
+        Returns:
+            *written_bytes*, or ``None`` when the write carries none, the
+            callback did not ask for them, or keeping them would pass
+            :data:`_HELD_BYTES_LIMIT`.
+        """
+        if written_bytes is None or not self._accepts_written_bytes:
+            return None
+        size = len(written_bytes)
+        if self._held_bytes + size > _HELD_BYTES_LIMIT:
+            logger.debug(
+                "write_callback_bytes_not_held path=%s size=%d held=%d",
+                abs_path,
+                size,
+                self._held_bytes,
+            )
+            return None
+        self._held_bytes += size
+        return written_bytes
+
+    def _release(self, written: list[bytes | None]) -> None:
+        """Stop counting *written* as held, once its callback has returned."""
+        size = sum(len(data) for data in written if data is not None)
+        if size:
+            with self._worker_lock:
+                self._held_bytes -= size
 
     def end_scope(self, scope: CommitScope) -> None:
         """Close *scope*, committing everything fired under it as one group.
@@ -258,22 +358,27 @@ class WriteCallbackDispatcher:
         entry = self._open_scopes.pop(token, None)
         if entry is None:
             return
-        scope, items, primary_paths = entry
+        scope, items, primary_paths, written = entry
         on_write = self._on_write
         if not items or on_write is None:
             return
+        # Each opt-in adds its own keyword; a callback with neither gets the
+        # two-argument call.
+        extra: dict[str, Any] = {}
+        if self._accepts_primary_paths:
+            extra["primary_paths"] = frozenset(primary_paths)
+        if self._accepts_written_bytes:
+            extra["written_bytes"] = tuple(written)
         try:
             # Only a callback that opted in is ever buffered (see ``fire``),
             # so reaching here means ``on_write_batch`` exists.
             with bound_folder_move(scope.folder_move):
-                if self._accepts_primary_paths:
-                    primary_batch = cast("PrimaryAwareBatchWriteCallback", on_write)
-                    primary_batch.on_write_batch(
-                        items, scope.tool_name, primary_paths=frozenset(primary_paths)
-                    )
+                store = self._store
+                if store is not None:
+                    store.on_write_batch(items, scope.tool_name, **extra)
                 else:
-                    batch = cast("BatchAwareWriteCallback", on_write)
-                    batch.on_write_batch(items, scope.tool_name)
+                    batch = cast("PrimaryAwareBatchWriteCallback", on_write)
+                    batch.on_write_batch(items, scope.tool_name, **extra)
         except Exception:
             logger.error(
                 "write_callback_batch_failed tool=%s count=%s",
@@ -281,6 +386,8 @@ class WriteCallbackDispatcher:
                 len(items),
                 exc_info=True,
             )
+        finally:
+            self._release(written)
 
     def _flush_all_scopes(self) -> None:
         """Flush every open scope, newest last.
@@ -292,27 +399,27 @@ class WriteCallbackDispatcher:
         for token in list(self._open_scopes):
             self._flush_scope(token)
 
-    def _dispatch_one(
-        self,
-        abs_path: Path,
-        content: str,
-        operation: WriteOperation,
-        old_path: Path | None,
-        principal: Principal | None,
-    ) -> None:
+    def _dispatch_one(self, write: _QueuedWrite) -> None:
         """Invoke the callback for a single write with its opted-in keywords."""
         on_write = self._on_write
         if on_write is None:
             return
+        abs_path, content, operation, old_path, principal = write[:5]
         try:
-            # Build the opted-in keywords flat so the four
-            # (old_path, principal) combinations stay one call site.
+            # Build the opted-in keywords flat so every combination of them
+            # stays one call site.
             extra: dict[str, Any] = {}
             if old_path is not None and self._accepts_old_path:
                 extra["old_path"] = old_path
             if principal is not None and self._accepts_principal:
                 extra["principal"] = principal
-            if extra:
+            if write.written_bytes is not None:
+                # Held only for a callback that opted in (see ``fire``).
+                extra["written_bytes"] = write.written_bytes
+            store = self._store
+            if extra and store is not None:
+                store(abs_path, content, operation, **extra)
+            elif extra:
                 aware = cast("PrincipalAwareWriteCallback", on_write)
                 aware(abs_path, content, operation, **extra)
             else:
@@ -324,6 +431,8 @@ class WriteCallbackDispatcher:
                 operation,
                 exc_info=True,
             )
+        finally:
+            self._release([write.written_bytes])
 
     def _ensure_worker_locked(self) -> None:
         """Start the background worker if it is not running.
@@ -359,25 +468,25 @@ class WriteCallbackDispatcher:
                 if isinstance(item, _ScopeEnd):
                     self._flush_scope(item.token)
                     continue
-                abs_path, content, operation, old_path, principal, scope, auxiliary = (
-                    item
-                )
+                scope = item.scope
                 if scope is None:
                     # No owning tool call — a background or startup write.
                     # Commits on its own, exactly as before.
-                    self._dispatch_one(
-                        abs_path, content, operation, old_path, principal
-                    )
+                    self._dispatch_one(item)
                     continue
-                _, items, primary_paths = self._open_scopes.setdefault(
-                    scope.token, (scope, [], set())
+                _, items, primary_paths, written = self._open_scopes.setdefault(
+                    scope.token, (scope, [], set(), [])
                 )
-                if self._accepts_primary_paths and not auxiliary:
-                    primary_paths.add(abs_path)
-                # Content is deliberately dropped: staging reads the file from
-                # disk, so retaining it would hold every written file's text
-                # for the length of the call with nothing to read it.
-                items.append((abs_path, operation, old_path, principal))
+                if self._accepts_primary_paths and not item.auxiliary:
+                    primary_paths.add(item.abs_path)
+                # The text is deliberately dropped: nothing on the batch path
+                # reads it, so retaining it would hold every written file's
+                # text for the length of the call. The bytes the write stored
+                # are kept beside the items, for a callback that asked.
+                items.append(
+                    (item.abs_path, item.operation, item.old_path, item.principal)
+                )
+                written.append(item.written_bytes)
         except BaseException:
             # A BaseException (SystemExit/KeyboardInterrupt/MemoryError) kills the
             # worker thread. Log it so drain()/close() are not the only signal —
@@ -488,3 +597,5 @@ class WriteCallbackDispatcher:
 # function rather than the instance because a bound method proxies attribute
 # lookup to its underlying function.
 setattr(WriteCallbackDispatcher.fire, ACCEPTS_OLD_PATH_ATTR, True)
+# The same probe, for the bytes a write stored (#2726).
+setattr(WriteCallbackDispatcher.fire, ACCEPTS_WRITTEN_BYTES_ATTR, True)

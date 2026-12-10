@@ -106,7 +106,7 @@ Look paths up with search or `list_documents` first rather than guessing them.
 |---|---|---|---|
 | `path` | `string` | required | Path in the vault, such as `"Journal/note.md"` or `"assets/diagram.pdf"`; case-sensitive. |
 | `section` | `string \| null` | `null` | A heading, such as the heading field of a search result; returns that section and its sub-sections instead of the whole note. Notes only. |
-| `revision` | `string \| null` | `null` | A commit SHA from `get_history` or from a write result's `previous_revision`; returns the note as it stood then, without an etag. Pass path as the note is named today. To restore that text, write it with the etag of a read without revision. |
+| `revision` | `string \| null` | `null` | A revision from `get_history` or a write result's `previous_revision`; returns the note as it stood then, without an etag. Pass path as the note is named today. To restore that text, write it with the etag of a read without revision. |
 | `include_content` | `boolean` | `true` | False returns only path, `size_bytes`, `modified_at` and etag, the SHA-256 of the whole file's raw bytes, at any file size. |
 
 **Returns**
@@ -148,8 +148,8 @@ no 'okf' block for the same reason.
 
 **Outcomes and errors**
 
-- ValueError: If no file exists at the given path, the extension is not in the attachment allowlist, the file exceeds `MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB`, or the requested section heading is not found. A whole note over the size limit this server returns in one read (`MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES`) is refused; read it by `section`. With `revision`: if the vault is not git-backed, the revision is unusable, the path is an attachment, or git's records do not show the note existing at that revision (a name later reused by a different note is refused rather than answered with the other note's content). With `include_content=False`: if `section` or `revision` is also given.
-- DocumentUnreadableError: If the file cannot be read or decoded, its frontmatter does not parse, or git stores it in LFS at that revision.
+- ValueError: If no file exists at the given path, the extension is not in the attachment allowlist, the file exceeds `MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB`, or the requested section heading is not found. A whole note over the size limit this server returns in one read (`MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES`) is refused; read it by `section`. With `revision`: if the vault keeps no history or the revision is unusable; if the path is an attachment; or if the history does not show the note existing at that revision (a name later reused by a different note is refused rather than answered with the other note's content). With `include_content=False`: if `section` or `revision` is also given.
+- DocumentUnreadableError: If the file cannot be read or decoded, its frontmatter does not parse, or it is stored in Git LFS at that revision.
 
 <!-- DOMAIN-EXAMPLE-read-START -->
 Read a note:
@@ -901,7 +901,7 @@ Use the returned `total` and `truncated` to decide whether to request another pa
 
 **Count Notes.** Read-only. Idempotent.
 
-Count every matching indexed note without fetching content.
+Count every matching indexed note without returning content.
 
 The exact total is independent of search result caps and counts each note once.
 

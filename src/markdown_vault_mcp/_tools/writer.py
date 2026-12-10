@@ -369,13 +369,13 @@ def register(mcp: FastMCP) -> None:
 
         Returns:
             Dict with path (str) and created (bool: true if new file,
-            false if overwrite). On a git-backed vault, an overwrite also
-            carries 'previous_revision': the commit holding the content this
+            false if overwrite). On a vault that keeps a history, an overwrite also
+            carries 'previous_revision': the revision holding the content this
             write just replaced. Read it back with
-            read(path, revision=<that sha>), then write it again with if_match
+            read(path, revision=<that value>), then write it again with if_match
             set to the etag from a plain read(path). The key is absent when no
-            commit provably holds the replaced content: a create, no git, or
-            content that was never committed (which git cannot recover at all).
+            revision provably holds the replaced content: a create, no history, or
+            content that was never recorded (which no history can recover).
             For .md files, may include 'conventions':
             the user's authoring conventions for the target folder
             (root-first list of {folder, path, content}). When present,
@@ -397,9 +397,9 @@ def register(mcp: FastMCP) -> None:
               note without some of those frontmatter fields or removed some it
               had. The write landed; the index leaves the note out until the
               fields are added, so add them with a follow-up 'edit' or 'write'.
-            - remote (dict, optional): present only while the vault's git clone
+            - remote (dict, optional): present only while the vault
               cannot reach its remote, with state, reason, since and detail; the
-              change is committed locally only.
+              change is recorded in this copy only.
 
         Raises:
             ValueError: If content_base64 is missing/invalid for
@@ -519,9 +519,9 @@ def register(mcp: FastMCP) -> None:
               edit removed some of those frontmatter fields from the note. The edit
               landed; the index leaves the note out until the fields are added, so
               add them with a follow-up 'edit'.
-            - **remote** (dict, optional): present only while the vault's git clone
+            - **remote** (dict, optional): present only while the vault
               cannot reach its remote, with state, reason, since and detail; the
-              change is committed locally only.
+              change is recorded in this copy only.
 
         Raises:
             ValueError: If parameter combination is invalid, or line
@@ -615,9 +615,9 @@ def register(mcp: FastMCP) -> None:
               append created the note without some of those frontmatter fields. The
               append landed; the index leaves the note out until the fields are
               added, so add them with a follow-up 'edit'.
-            - **remote** (dict, optional): present only while the vault's git clone
+            - **remote** (dict, optional): present only while the vault
               cannot reach its remote, with state, reason, since and detail; the
-              change is committed locally only.
+              change is recorded in this copy only.
 
         Raises:
             ValueError: If content is empty.
@@ -658,7 +658,7 @@ def register(mcp: FastMCP) -> None:
         if_match: str | None = None,
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
-        """Permanently delete a note or attachment; only git history can bring it back.
+        """Permanently delete a note or attachment; only the vault's history can bring it back.
 
         Args:
             path: Path of the note or attachment.
@@ -668,9 +668,9 @@ def register(mcp: FastMCP) -> None:
         Returns:
             Dict with path (str) of the deleted file.
 
-            - remote (dict, optional): present only while the vault's git clone
+            - remote (dict, optional): present only while the vault
               cannot reach its remote, with state, reason, since and detail; the
-              change is committed locally only.
+              change is recorded in this copy only.
 
         Raises:
             DocumentNotFoundError: If no file exists at the given path.
@@ -729,9 +729,9 @@ def register(mcp: FastMCP) -> None:
               if_match was accepted although the server had since rewritten links
               in the note; counts those rewrites, which the rename kept.
 
-            - remote (dict, optional): present only while the vault's git clone
+            - remote (dict, optional): present only while the vault
               cannot reach its remote, with state, reason, since and detail; the
-              change is committed locally only.
+              change is recorded in this copy only.
 
         Raises:
             DocumentNotFoundError: If old_path does not exist.
@@ -803,9 +803,9 @@ def register(mcp: FastMCP) -> None:
 
             - failed_links (list[str]): paths of notes whose links could not be
               rewritten; the move itself stands.
-            - remote (dict, optional): present only while the vault's git clone
+            - remote (dict, optional): present only while the vault
               cannot reach its remote, with state, reason, since and detail; the
-              change is committed locally only.
+              change is recorded in this copy only.
 
         Raises:
             DocumentNotFoundError: If no non-empty folder exists at old_dir.
@@ -898,9 +898,9 @@ def register(mcp: FastMCP) -> None:
             since the dry run or that the dry run did not list, which is left
             as it is while the others are written; or `refused`. `missing`
             counts the dry run's notes no longer covered, such as deleted
-            ones. While the vault's git clone cannot reach its remote,
-            `remote` (dict) is present too, and the change is committed
-            locally only.
+            ones. While the vault cannot reach its remote,
+            `remote` (dict) is present too, and the change is recorded
+            in this copy only.
 
         Raises:
             ValueError: If the request is malformed or past a fixed bound, or
@@ -990,9 +990,9 @@ def register(mcp: FastMCP) -> None:
               complies and issue a follow-up 'edit' if it does not.
             - missing_required_fields (list[str], optional; .md only): as on
               'write'.
-            - remote (dict, optional): present only while the vault's git clone
+            - remote (dict, optional): present only while the vault
               cannot reach its remote, with state, reason, since and detail; the
-              change is committed locally only.
+              change is recorded in this copy only.
 
         Raises:
             DocumentExistsError: If the server runs with
@@ -1168,9 +1168,9 @@ def register(mcp: FastMCP) -> None:
             - links_skipped (int): wikilinks left as they are because the target
               is not in the vault.
             - notes_scanned (int): notes examined.
-            - remote (dict, optional): present only while the vault's git clone
+            - remote (dict, optional): present only while the vault
               cannot reach its remote, with state, reason, since and detail; the
-              change is committed locally only.
+              change is recorded in this copy only.
 
             An attachment embed such as `![[pic.png]]` is not a link, so it is
             left as it is and not counted.
@@ -1222,9 +1222,9 @@ def register(mcp: FastMCP) -> None:
               fields the vault requires are still added.
             - created (list[str]): index.md files written for subfolders that
               had none, outermost first.
-            - remote (dict, optional): present only while the vault's git clone
+            - remote (dict, optional): present only while the vault
               cannot reach its remote, with state, reason, since and detail; the
-              change is committed locally only.
+              change is recorded in this copy only.
 
         Raises:
             TimeoutError: If writes queued before the call have not reached the index
@@ -1254,23 +1254,23 @@ def register(mcp: FastMCP) -> None:
         folder: str = "",
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
-        """Create a folder's Open Knowledge Format log.md from the git history of the
+        """Create a folder's Open Knowledge Format log.md from the history of the
         notes under it, one dated section per day, newest first.
 
-        It never replaces an existing log.md. It covers the 100 most recent commits. A
-        vault without git history gets an empty log.
+        It never replaces an existing log.md. It covers the 100 most recent revisions. A
+        vault that keeps no history gets an empty log.
 
         Args:
             folder: Folder to write log.md in, whose history it covers, such as `"guides"`;
                 omit for the bundle root and the whole vault's history.
 
         Returns:
-            Dict with path (str), commits (int) and dates (int, the number of
+            Dict with path (str), revisions (int) and dates (int, the number of
             distinct days), plus:
 
-            - remote (dict, optional): present only while the vault's git clone
+            - remote (dict, optional): present only while the vault
               cannot reach its remote, with state, reason, since and detail; the
-              change is committed locally only.
+              change is recorded in this copy only.
 
         Raises:
             ToolError: If log.md already exists in the folder; nothing is written.
@@ -1318,9 +1318,9 @@ def register(mcp: FastMCP) -> None:
             - `verifier`: the `human:<subject>` actor recorded.
             - `verified_count`: the number of verification entries after the
               append.
-            - remote (dict, optional): present only while the vault's git clone
+            - remote (dict, optional): present only while the vault
               cannot reach its remote, with state, reason, since and detail; the
-              change is committed locally only.
+              change is recorded in this copy only.
 
         Raises:
             ToolError: If the mode's confirmation gate is not met, or the note

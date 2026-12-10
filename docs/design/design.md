@@ -206,8 +206,8 @@ existing order when they serialize a header. This preserves mapping order and
 values, not comments, quoting, whitespace or arbitrary exact formatting. The
 OKF stamp and `okf_verify` are the exception: they splice only the keys they
 change and keep every other byte (#2419, `okf.md` §6). Every
-frontmatter dump (the document writer, the two OKF transforms and the two
-conflict-file writes in `git/conflict.py`) passes `sort_keys=False` and the
+frontmatter dump (the document writer, the two OKF transforms and the
+conflict marking in `git/conflict.py`) passes `sort_keys=False` and the
 YAML 1.2 handler; the pinned dependency behavior is recorded in
 [Python frontmatter serialization](reference/python-frontmatter-pyyaml.md).
 
@@ -2455,7 +2455,11 @@ the spec itself says, dated and sourced, in
   preserves existing frontmatter (the root ``okf_version`` declaration
   survives regeneration). ``okf_seed_log``
   writes a reserved ``log.md`` from git history (newest-first
-  ``## YYYY-MM-DD`` sections), refusing to overwrite an existing log. The
+  ``## YYYY-MM-DD`` sections), refusing to overwrite an existing log. A
+  seeded line is the revision's message and nothing else: OKF 0.3 §9 asks a
+  log entry for prose under a date heading, so no revision identifier is
+  written (#2502); a log seeded earlier keeps the abbreviated ids its lines
+  carry, which nothing reads back. The
   ``folder`` argument both places the log and scopes its content: a folder
   seeds only the commits that touched that subtree (via the read-only
   git-history layer's directory support — ``git log -- <dir>``), while the
@@ -2612,7 +2616,7 @@ direction.
   `get_diff` give what they give a path with nothing there
   (`GitQueryManager.history_of_missing`, `diff_of_missing`): the refusals
   they raise before asking git, then, for `get_diff`, git's refusal of a
-  `since_sha` that names no commit, else no history or no diff. A revision
+  `since_revision` that names no commit, else no history or no diff. A revision
   read gets git's refusals of the revision, then "not present at revision",
   naming the path as git names it (`missing_at_revision`); the vault's own
   absolute spelling is named by the part below the root
@@ -2799,8 +2803,7 @@ rebase-in-progress check and managed-git bootstrap raise too. Where a safe
 outcome already exists, a refused stat takes it on purpose: tracker state that
 cannot be read logs `state_file_read_failed` and re-adds everything, the
 embeddings convergence keeps every vector when the vault root cannot be
-statted, a conflict original that cannot be checked falls into the handler
-that skips it, and an unusable user-prompts folder is logged with
+statted, and an unusable user-prompts folder is logged with
 `reason=unreadable`. The configured vault directory reports `missing` and
 `unreadable` apart (`source_dir_problem`, logged as `vault_directory_missing`
 or `vault_directory_unreadable`). Two best-effort probes keep pathlib's
@@ -2824,7 +2827,9 @@ It closes only what it opened (#1765, decision 30). The collaborators passed
 to the constructor (`git_strategy`, `on_write`, `embedding_provider`,
 `summarizer`) belong to whoever built them, and that owner closes them after
 the vault, so a flushed push follows the drained commits. The server and the
-CLI do this through `VaultInstances.close()`.
+CLI do this through `VaultInstances.close()`. The one exception is the store a
+vault builds for itself when it is given none (#2504, below): that store is the
+vault's, and `close()` closes it after the write-callback drain.
 
 The full lifecycle contract is:
 
@@ -4578,7 +4583,7 @@ class Vault:
         # Collaborator instances:
         embedding_provider: EmbeddingProvider | None = None,
         summarizer: Summarizer | None = None,
-        git_strategy: VersionedStore | None = None,
+        git_strategy: VersionedStore | None = None,  # None = keeps no history
         on_write: WriteCallback | None = None,
         chunk_strategy: str | ChunkStrategy = "heading",
     ): ...
@@ -4793,8 +4798,8 @@ WriteCallback = Callable[[Path, str, WriteOperation], None]
 **Contract**: the callback fires **outside** the write lock. It must not raise;
 unhandled exceptions are logged at `ERROR` but not propagated to the caller.
 
-Default: `None` (no callback). Built-in option: `GitWriteStrategy` (or the
-legacy factory `git_write_strategy(token=...)`) that auto-commits and pushes.
+Default: `None` (no callback). Built-in option: `GitWriteStrategy`, which
+auto-commits and pushes.
 
 **Every pathspec the git layer passes is literal (#1303, #1304).** (Git's
 pathspec rules: [`reference/git-staging-and-commits.md`](reference/git-staging-and-commits.md) § Pathspecs.) A note may
@@ -4827,88 +4832,106 @@ argument is an **opt-in rather than a signature change**: a callback sets the
 `WriteCallbackDispatcher` reads it once at construction and passes
 `old_path=` only to callbacks that advertise it. A three-argument
 third-party callback is unaffected, at type-check time and at run time.
-`GitWriteStrategy` opts in and stages with
-`git add -A -- <old_path> <new_path>`: `-A` (not `-u`) so an untracked old
-path is covered, and an explicit pathspec so nothing else in the working tree
-is. An old path git does not track is dropped from the pathspec rather than
-passed — `git add` fails the whole invocation on a pathspec matching nothing,
-which would leave the new path unstaged too.
+`GitWriteStrategy` opts in, and the engine records exactly the two sides: the
+old path's removal and the new path's entry, with nothing else in the
+revision.
 
-A **gitignored** path is dropped for the same reason (#1238): `git add` exits
-non-zero on an explicitly named ignored pathspec, and once `move_folder`
-started reporting every moved file, the vault's own ignored clutter
-(`.DS_Store`, `.obsidian/`) began arriving here. Force-adding it instead was
-never on the table — that would commit a file the operator deliberately
-excluded — so an ignored path is skipped, and when both sides are ignored the
-`git add` is skipped entirely rather than run with an empty pathspec, which
-would sweep in the whole repository. The probe is
-`git check-ignore --no-index`: the default, index-aware answer calls a tracked
-file "not ignored", but `git add` still refuses to name a tracked file living
-under an ignored directory, so only `--no-index` predicts the rule the filter
-exists to satisfy.
+**Recording what was written, not what is on disk later (#2727, fixes #2128).**
+(How the git commands behave:
+[`reference/git-recording-plumbing.md`](reference/git-recording-plumbing.md).)
+A tool returns before its commit exists, so a commit that reads the working
+tree records whatever a later call left there. `git add` and
+`git commit --only` both read it, and a `move_folder`, `rename` or `delete`
+that followed a write changed what the write's commit held. `GitCliEngine`
+therefore records the bytes each change carries (`PendingChange.content`,
+#2726) and reads the working tree for none of them:
 
-Both sides are asked in **one** call, not one each (#1250). `move_folder` fires
-a rename callback per moved file, so the probe count scales with the size of
-the moved subtree, and spawning the process costs more than matching the rules
-does. The paths go over `--stdin` with `-z`: `-z` is accepted only with
-`--stdin`, and the newline-delimited reply it would otherwise produce is
-ambiguous for a filename containing a newline. Git answers with the excluded
-subset, echoing each path back verbatim. It defines exactly two exit codes —
-0 for "some of them" and 1 for "none" — so 1 is an ordinary negative reply and
-not a failure, while every other code is one, the negative code a signal
-produces included.
+- `accept` stores the bytes with `git hash-object -w --path=<path> --stdin`,
+  so the repository's clean filters for the path apply as `git add` would
+  apply them, Git LFS included. Nothing is staged. A file keeps the mode
+  `HEAD` records for it; a new one takes the executable bit of the file on
+  disk unless `core.fileMode` is false.
+- `record` builds the tree in a private index under the git directory, one
+  per call and removed afterwards: `HEAD`, with only the revision's own
+  entries changed (`update-index --index-info`, the batched form of
+  `--cacheinfo` and `--force-remove`). It commits that index with
+  `git commit`, not `commit-tree`, so the repository's commit hooks run and
+  its signing configuration applies. The private index starts as a copy of
+  the live one before `read-tree --reset`, which keeps the file timestamps
+  of unchanged entries; without them `git commit` compares every tracked
+  file with its blob.
+- Afterwards the same entries are set in the live index, for exactly the
+  recorded paths, so they read as clean and everything else that is staged
+  stays staged. A version of a recorded path that an operator had staged is
+  replaced, as `commit --only` replaced it. Entries set this way carry no
+  file timestamps, so the live index is refreshed (`update-index --refresh`),
+  which stamps them without changing what they name; left unstamped, every
+  later revision would compare each file the server ever recorded with its
+  blob.
 
-Two consequences of that filter are load-bearing. A **tracked** path an exclude
-rule covers is still staged, with `git add -u` rather than `-A`: its deletion is
-real, dropping it would leave git serving content the vault no longer has there,
-and `-u` acts on tracked files only, so the exclude rules never apply to it.
-And when the filter leaves nothing at all to stage, `_stage_rename` reports that
-to its caller, which skips the commit rather than falling through — there is no
-pathspec to ask a diff check about when nothing was staged, and the historic
-repository-wide check would have committed an operator's own staged work under
-the rename's message and pushed it, the very leak this section exists to
-prevent.
+A moved file that carries no bytes keeps the object `HEAD` holds at its
+previous path. One read of the working tree remains: a change that needs
+bytes and carries none (a write over the dispatcher's memory limit, a
+callback that passes none, a moved file `HEAD` never held) is read from disk
+when it is recorded. An edit another program makes between a write and its
+commit is therefore no longer swept into the server's commit: it stays an
+uncommitted change, as any other outside edit is.
 
-**Scoping the commit decision, not just the staging (#1249).** Staging being
-scoped was only half of it: `git diff --cached --quiet` without a pathspec
-answers "does the index differ from `HEAD` anywhere", which is not the question
-a commit decision asks. Whenever an operation's own `git add` ran but recorded
-nothing — a byte-identical write is the clearest case — that check saw an
-operator's deliberately-uncommitted work and committed it. `_stage_one`
-therefore returns **the pathspec it staged** rather than a boolean, and
-`_index_matches_head` asks the question scoped to it. The batched path unions
-its items' pathspecs. Two conventions carry the tri-state: `None` means nothing
-was staged and the caller must not commit at all, and an **empty** pathspec is
-git's own spelling of "the whole repository", returned only by the unscoped
-`old_path is None` rename branch whose staging really is repository-wide — a
-batch containing one widens its own check back to match, or a rename that
-reported no pathspec would be dropped from the check and its commit skipped.
+**What recording refuses, and what it only detects (#2728).** The server's
+guarantees hold where it is the only process using git in its checkout.
+`record` refuses, committing nothing and leaving the write on disk, while
+another process's operation is unfinished: a rebase in progress, a pending
+merge, or a detached `HEAD`. `git commit` on a private index would conclude
+a pending merge under the write's message, and a commit made inside a rebase
+is lost when the rebase is aborted. The refusal is an `EngineRefusal`, an
+`EngineCommandError` with no command, so the handlers that log a failed
+commit log it. The server's own pull runs no rebase and no merge in the
+checkout, so recording never meets one of its own. A commit by another
+process that lands between reading `HEAD` and `git commit` starting becomes
+the new commit's parent, under a tree built without it. That is detected
+afterwards, by comparing the new commit's first parent with the revision the
+index was built from, and logged at ERROR as `git_record_base_moved`; it is
+neither prevented nor repaired. When the live index cannot be updated after
+the commit, `git_record_index_stale` is logged and the revision stands. When the
+new commit's parent cannot be read for that comparison,
+`git_record_unverified` is logged and the revision stands.
 
-**Scoping the commit itself (#1273).** (What `commit --only` refuses:
-[`reference/git-staging-and-commits.md`](reference/git-staging-and-commits.md) § Committing and identity.) Scoping the decision left the act
-unscoped: `git commit` without a pathspec commits the **whole index**, so a
-write that *did* have a diff of its own still carried an operator's unrelated
-staged work into a commit titled after a vault write they never made.
-`_commit_staged` therefore takes the same pathspec and names it, making the
-commit *partial* — every other index entry is left where the operator put it.
-The unscoped legacy rename branch reports the empty pathspec and keeps the
-whole-index invocation, because `--only` with no paths is rejected outside
-`--amend` and that branch has no narrower truth to offer.
+**Excluded paths (#1238).** Plumbing asks no exclude rule, so the engine
+asks. A path an exclude rule covers and git does not track is nothing to
+record: recording it would commit a file the operator deliberately excluded,
+and the vault's own ignored clutter (`.DS_Store`, `.obsidian/`) arrives here
+with every folder move. Such a write used to fail at `git add` and be
+logged; it is now skipped at DEBUG. A written file `HEAD` already holds is
+recorded whatever rule covers it. For a move, the new side is left out when
+`git check-ignore --no-index` matches it, tracked or not, which is what
+`git add` did; the old side's removal is recorded whenever `HEAD` holds it,
+because the deletion is real and dropping it would leave git serving content
+the vault no longer has there. When neither side is left, the engine reports
+nothing to record and no commit is made.
 
-A partial commit differs from the whole-index form in two ways, both accepted
-deliberately. It records the named paths' **working-tree** content rather than
-what was staged a moment earlier, so an external edit landing between the
-`git add` and the `git commit` is committed rather than left dirty — the
-repository ends up describing what is on disk, which is what the vault mirrors.
-And git refuses it outright while a merge is in progress
-(`cannot do a partial commit during a merge`), which is the better failure: the
-whole-index form would have swept the operator's entire in-progress merge into
-a `write: <note>` commit. The write is on disk, the `CalledProcessError` is
-logged, and the operator's own merge commit carries the staged file. A
-conflicted *rebase* — the state `resolve_conflicts_safely`'s defensive abort
-exists to clean up, and cannot always — is unaffected in the other direction: a
-partial commit succeeds there, where the whole-index form fails outright on
-"unmerged files".
+Both sides of a move are asked about in **one** call, not one each (#1250).
+`move_folder` fires a rename callback per moved file, so the probe count
+scales with the size of the moved subtree, and spawning the process costs
+more than matching the rules does. The paths go over `--stdin` with `-z`:
+`-z` is accepted only with `--stdin`, and the newline-delimited reply it
+would otherwise produce is ambiguous for a filename containing a newline. Git
+answers with the excluded subset, echoing each path back verbatim. It defines
+exactly two exit codes — 0 for "some of them" and 1 for "none" — so 1 is an
+ordinary negative reply and not a failure, while every other code is one, the
+negative code a signal produces included.
+
+**Scoping the commit decision and the commit (#1249, #1273).** `differs`
+compares the revision's own entries with `HEAD`, the last entry where a path
+was handed over twice, and never asks whether the index differs anywhere. An
+operator's staged work therefore neither triggers a commit nor enters one:
+the private index holds none of it. A byte-identical write records nothing.
+
+**The move with no previous path.** A rename from a callback that predates
+#894 names no old path, and keeps the earlier mechanism unchanged: `git add
+-u` and `git add -- <path>` stage from the working tree, the no-change check
+is repository-wide, and the whole live index is committed. It sweeps
+unrelated tracked modifications into the commit, applies none of the refusals
+above, and is why every caller in this repository names the old path.
 
 **Write identity: the `Principal` value (#1160, fixes #1218).** (How git
 reads `--author` and the committer: [`reference/git-staging-and-commits.md`](reference/git-staging-and-commits.md) § Committing and identity.) "Who is
@@ -4987,22 +5010,18 @@ Background paths without an acting person — the pull-loop conflict commits,
 the webhook, the transfer-route uploads — carry no Principal and use the
 static identity / tool actor, as before.
 
-**Deprecation note**: `git_write_strategy()` factory function is preserved for
-backward compatibility. Prefer constructing `GitWriteStrategy` directly for
-access to `flush()` and `close()` methods.
-
 **Claim-key removal (#1236)**: `GitWriteStrategy` no longer accepts
 `commit_name_claim` / `commit_email_claim`; author identity arrives in the
 resolved per-write `Principal`. Claim registration remains in
 `to_vault_instances`, independently of strategy construction. Server config
-fields and environment variables retain their meaning. The trailing `git_lfs`
-and `repo_path` constructor arguments are keyword-only so removed positional
-claim values fail rather than silently binding to different settings.
+fields and environment variables retain their meaning. The removed claim
+keywords are a `TypeError`, as every keyword but `settings` and `repo_path`
+is since #1569.
 
 The strategy's `_check_identity` probe and warning are deliberately removed.
 The write path supplies the configured committer (or its static defaults)
-with `-c user.name` / `-c user.email`, and the rebase path carries that identity
-in its environment. A missing checkout `user.email` is therefore an expected,
+with `-c user.name` / `-c user.email`, and the pull's merge revision carries
+that identity in its environment. A missing checkout `user.email` is therefore an expected,
 supported configuration. The request-side unusable-claim warning remains the
 signal for a configured author claim that cannot be used; Git does not need
 to depend on identity-layer configuration to suppress a startup message.
@@ -6735,7 +6754,7 @@ avoid the bare name `list` so type annotations like `list[NoteInfo]` are not
 mis-resolved against the method in class scope.
 
 **Tag-based visibility**: the write tools (`write`, `edit`, `append`,
-`replace_text`, `delete`, `rename`, `move_folder`, `fetch`, `git_sync`, the `okf_*` tools,
+`replace_text`, `delete`, `rename`, `move_folder`, `fetch`, `sync_now`, the `okf_*` tools,
 `create_upload_link`) are registered with ``tags={"write"}``. When
 ``read_only=True``, the server calls ``mcp.disable(tags={"write"})`` to hide
 them from clients. This also hides any prompts sharing the ``write`` tag
@@ -6756,13 +6775,101 @@ The MCP-Apps UI tools ``browse_vault`` and ``show_context`` are tagged with
 ``tags={"apps-ui"}``. When ``MARKDOWN_VAULT_MCP_DISABLE_APPS_UI=true``, the
 server calls ``mcp.disable(tags={"apps-ui"})`` to hide them from the tool
 listing for clients that don't render MCP Apps panels. This composes as a
-set-union with the ``write`` and ``git-managed`` disable passes.
+set-union with the ``write`` disable pass.
+
+**The sync tool is offered only where a caller is how the vault syncs
+(#2506).** ``sync_now`` is tagged ``{"write", "git-managed"}``.
+``_server_wiring.sync_tool_withheld(config, transport)`` is the one place
+that decides, and returns the reason:
+
+| Deployment | Offered | Reason logged |
+|---|---|---|
+| No managed remote (``GIT_REPO_URL`` unset: no version control, commit-only, or the deprecated token-only mode) | no | ``no_managed_remote`` |
+| Managed remote, and a push webhook that can deliver (a credential for either host on an HTTP or SSE transport), with or without the periodic pull | no | ``webhook_delivers`` |
+| Managed remote, webhook credential under stdio (no route mounts) | yes | |
+| Managed remote, no webhook credential, with or without the periodic pull | yes | |
+
+The webhook half is ``webhook_routes_active``, the predicate the routes mount
+on and the file-watcher gate asks (#1263), so "a delivery can arrive" has one
+answer. A managed vault always acts on a delivery
+(``GitConfig.synchronises``), so no third condition is needed. The account
+holder chose hiding over describing (#2506, 9 December 2026: "Option 2"):
+a model called the tool from habit on a vault a webhook already kept in sync.
+
+Where the tool is withheld, ``_tool_visibility.withdraw_tools_tagged``
+removes the ``git-managed`` tools from the server and the wiring logs
+``sync_tool_not_offered tools=sync_now reason=<reason>`` once at INFO. It
+removes them, where the other gates disable a tag: a removed tool is
+not registered, so ``TOOLS_ALLOW=sync_now`` does not bring it back and a call
+ends as a call to any unknown tool does. An allow-list or deny-list naming it
+still names a tool of this server, so neither logs it as unmatched (below).
+The ``write`` pass still hides the tool on a read-only vault that
+would otherwise offer it.
+
+What a caller of a webhook-synchronised vault no longer has is a push on
+request. Pushes there are the server's own: the idle timer after a write,
+the retry of a push left pending that follows every periodic pull (#957) and
+every webhook delivery's pull (#2506), and the flush at a clean shutdown.
+The delivery's retry is what keeps a vault with the periodic pull off
+(``GIT_PULL_INTERVAL_S=0``) from stranding a push the remote rejected as
+behind: the delivery that merges the remote's commits pushes afterwards.
+Both paths call one store operation, ``Syncer.retry_pending_push``, which
+the handler reaches through ``Vault.retry_pending_push`` after the pull and
+the index reconcile. It runs after every pull that ran, whatever its
+outcome, as the tick's does, and not after a pull that raised or one that
+answered ``pull_disabled`` or ``no_history``. It pushes nothing when no push
+is pending, when pushing is off, or when the vault keeps no history. The
+delivery's answer is the pull's alone: the retry's outcome goes to the log
+(``git_push_succeeded`` at INFO, ``git_push_failed`` at DEBUG as for the
+tick) and to sync health, never to the HTTP status, because a non-200 makes
+the host send the delivery again. The retry is not part of
+``Syncer.force_pull``, so ``sync_now(direction="pull")`` still only pulls.
+
+**The visibility passes run in one order, and the operator's lists run
+last (#2801).** ``make_server`` registers the config-free tools, the Apps
+tools and ``get_server_info``; ``wire_domain`` then registers the transfer-link
+tools (HTTP or SSE with a base URL only), disables ``write`` on a read-only
+vault, withdraws ``git-managed`` where the sync tool is not offered, registers
+the job tools, and disables ``summarize``, ``apps-ui``, ``okf`` and
+``okf-enforce`` by configuration. ``apply_tool_visibility`` runs after all of
+them, with two properties:
+
+- *Both lists only hide.* The deny-list is ``mcp.disable(names=...)``. The
+  allow-list is one transform, ``_HideUnlisted``, that marks every unlisted
+  tool disabled and passes a listed tool through with the mark it already
+  carries. It replaced disable-all followed by ``mcp.enable(names=...)``,
+  which enabled a listed tool an earlier pass had disabled by tag: with
+  ``TOOLS_ALLOW=read,okf_verify`` under ``OKF_VERIFY=off``, ``okf_verify`` was
+  listed and a call reached its body. The allow-list narrows what the server offers and
+  never widens it.
+- *An entry naming no tool is reported, not refused.* Each list logs one
+  WARNING, ``tool_denylist_unmatched names=<entries> renamed=<old->new>
+  detail=hides_no_tool`` or ``tool_allowlist_unmatched ...
+  detail=offers_no_tool``, with the entries sorted. Startup continues: one
+  operator configuration has to survive a release that renames or removes a
+  tool (the account holder, #2801, 9 December 2026, on a startup warning that
+  names the unmatched entries: "2 your suggestion makes sense"). The deny-list
+  is the case that matters, because it fails open: a stale entry hides nothing.
+
+An entry is unmatched when it is no tool this server registers in *any*
+configuration, so a tool that is only absent here (``sync_now`` without a
+managed remote, a link tool under stdio) or hidden here does not warn. That
+set is the tools registered when ``apply_tool_visibility`` runs, since a
+disabled tool stays registered, plus the names ``wire_domain`` returns: the
+tools it withdrew and ``_transfer_links.TRANSFER_TOOL_NAMES`` where it mounted
+no transfer route. Those two are the only registrations that depend on
+configuration; ``tests/test_tool_visibility.py`` holds the set to the generated
+tool reference, built in the narrowest configuration.
+
+``_tool_visibility.RENAMED_TOOLS`` (old name to new name, ``git_sync`` to
+``sync_now``) is where a rename is recorded. It only fills ``renamed=`` in the
+warning. An entry is never re-mapped: the old name is not an alias (#2502).
 
 The LLM-backed ``summarize`` tool is tagged ``tags={"summarize"}``. When no
 summarization backend is configured — ``config.summarize.has_provider()`` is
 ``False`` (no API key and no explicit base URL) — the server calls
 ``mcp.disable(tags={"summarize"})`` to hide it, the same key-based gating shape
-as ``git_sync`` (which gates on ``GIT_REPO_URL``). The check is provider-neutral
+as ``sync_now`` (which gates on ``GIT_REPO_URL`` first). The check is provider-neutral
 (it never names a specific backend) and reads ``config.summarize`` directly, not
 ``to_vault_instances()`` (which builds an embedding provider and can clone a git
 repo as a side effect). The summarization backend sits behind a provider-neutral
@@ -7383,6 +7490,7 @@ For MCP server deployment:
 | `MARKDOWN_VAULT_MCP_EXCLUDE` | Deprecated alias of `INDEX_EXCLUDE`: logs a deprecation once; set to different patterns beside `INDEX_EXCLUDE` it fails at startup | unset |
 | `MARKDOWN_VAULT_MCP_TEMPLATES_FOLDER` | Relative folder path for note templates used by `create_from_template` | `_templates` |
 | `MARKDOWN_VAULT_MCP_PROMPTS_FOLDER` | Path to a directory of user-defined `.md` prompt files; each file becomes an MCP prompt (user prompts override built-ins by name) | disabled |
+| `MARKDOWN_VAULT_MCP_VERSION_CONTROL` | What keeps the vault's history: `git`, or `none` for no history and no git command even inside a repository; `none` is refused with `GIT_REPO_URL` | `git` |
 | `MARKDOWN_VAULT_MCP_GIT_REPO_URL` | HTTPS URL for managed git mode (clone + remote validation) | disabled |
 | `MARKDOWN_VAULT_MCP_GIT_USERNAME` | Username for HTTPS token auth prompts | `x-access-token` |
 | `MARKDOWN_VAULT_MCP_GIT_TOKEN` | Token/password for HTTPS git auth | disabled |
@@ -7791,9 +7899,13 @@ The gitlinks in the index (mode `160000`)
 identify submodules, so a deinitialised submodule is refused too; `git/submodules.py`'s
 `SubmoduleGuard` reads them again only when the index file changes. When git
 cannot list them it logs `submodule_list_failed`, keeps the submodules it last
-listed and asks again on the next write. That fallback concerns gitlinks
+listed and asks again on the next write. The `err=` field of that line and of
+`submodule_index_unknown` carries the engine's own account of the failure
+(#2748). That fallback concerns gitlinks
 only; live marker discovery remains independent of index listing failures.
-Plain repository discovery validates `.git` metadata with native
+The guard decides, caches and logs, and runs no git (#2503): it asks the
+engine through `NestingPort`, described under "Facet protocols"
+below. Plain repository discovery validates `.git` metadata with native
 `rev-parse --resolve-git-dir`, consuming status only, strictly below the vault
 root. Regular gitfiles up to Git's 1 MiB limit are first read as bytes, with
 bounded allocation if they grow; read and Git launch faults propagate. Larger
@@ -7815,7 +7927,7 @@ reason=submodule`; a `rename` names it in a best-effort `hint`, a `move_folder` 
 notifications. A `move_folder` that would land a file inside a submodule is
 refused before its collision check, naming that file.
 The refusal applies in managed and commit-only mode; a vault outside a
-repository, a read-only vault and a library `Vault` without a git strategy
+repository, a read-only vault and a library `Vault` built without a store
 refuse nothing, since nothing is committed there. `create_upload_link` and
 `fetch` refuse a protected destination before minting a link or downloading
 (#1950). What git does there is recorded in
@@ -7857,10 +7969,45 @@ the defect #1264 reports rather than a preference to configure.
 a process-unique token plus the tool name — for the duration of each
 `on_call_tool`, and `WriteCallbackDispatcher.fire` snapshots it into the queue
 item. The worker buffers writes by token and dispatches each group once, via
-the `on_write_batch` opt-in (`ACCEPTS_BATCH_ATTR`), producing one commit
+`on_write_batch`, for a store that declares `accepts_batch` on the
+`Versioner` protocol and for a plain callback that set the attribute
+(`ACCEPTS_BATCH_ATTR`), producing one commit
 subject of the form `<tool>: N files` — or the single-file `<operation>: <path>`
 subject when the call staged exactly one path. Folder moves name their source
 and destination instead.
+
+The bytes a write stored travel with it through a third opt-in,
+`ACCEPTS_WRITTEN_BYTES_ATTR` (`accepts_written_bytes`, #2726), so whatever
+records the write need not read the file again. A callback that sets it
+receives `written_bytes=` on a per-write call
+(`WrittenBytesAwareWriteCallback`) and, on `on_write_batch`, a sequence with
+one entry per item in the items' order
+(`WrittenBytesAwareBatchWriteCallback`). `WriteBatchItem` stays four fields,
+and a callback without the opt-in is called exactly as before.
+
+- **Exact bytes.** The mutator hands over the bytes it wrote, under the vault
+  write lock: a content write encodes its text once (`_text_bytes`) and
+  writes and reports those bytes; an attachment write and a log repair
+  report the bytes they were given; a link rewrite reports the encoding of
+  the text it stored. The `content` text is not a substitute: an attachment
+  passes `""`, and a moved note passes text read back without its byte-order
+  mark and carriage returns.
+- **Absence is `None`.** It means "not carried, read the file" and nothing
+  more. A delete carries none. A moved file carries bytes only when the move
+  also rewrote it (a note's own links). A write past the memory limit below
+  carries none either, so `None` on a move is never proof that the file is
+  unchanged. An empty `bytes` is an empty file.
+- **Memory.** The dispatcher holds the bytes from the write until the
+  callback returns, which for a batch is the end of the tool call plus the
+  wait for the commit, and holds none for a callback that did not opt in.
+  It holds at most 64 MiB at once (`_HELD_BYTES_LIMIT`, counted across
+  queued and buffered writes); a write past that travels with `None` and is
+  logged at debug (`write_callback_bytes_not_held`). #1265 dropped the
+  written text from the batch because nothing read it; the limit keeps a
+  call that rewrites a whole vault from holding it now that something does.
+- **Subclasses.** `GitWriteStrategy` opts in only while `on_write_batch` and
+  `__call__` are its own. A subclass overriding either may predate the
+  keyword, so it sets `accepts_written_bytes = True` itself.
 
 OKF content-write maintenance, index-listing refreshes, and single-note
 rename backlink notifications mark their secondary writes with
@@ -7924,7 +8071,7 @@ fast-forward that bumps a gitlink leaves the submodule checkout behind
 (` M sub`, `docs/design/reference/git-submodules.md`), so they would hold
 the condition open indefinitely. The cost: an operator's staged gitlink bump
 is not reported either. Startup dirt opens an independent
-`uncommitted_changes` health condition and logs `git_worktree_dirty` at
+`unrecorded_changes` health condition and logs `git_worktree_dirty` at
 WARNING, before a startup pull. WARNING, not ERROR: the server keeps working,
 and in a vault a person also edits the dirt is often their work in progress.
 Commit-only vaults report it too. Successful remote operations cannot clear
@@ -7950,7 +8097,9 @@ seconds of idle, all accumulated local commits are pushed in a single
 `PushScheduler.flush()` (cancel timer + synchronous push); `close()` marks
 the strategy closed (subsequent writes are ignored), stops the pull thread,
 then calls `flush()`. The pull loop retries a failed deferred push via
-`PushScheduler.do_push_safe()` after each tick (#957). A backend can compose
+`PushScheduler.do_push_safe()` after each tick (#957), and a webhook
+delivery does so after its pull (#2506); both go through
+`GitWriteStrategy.retry_pending_push()`. A backend can compose
 `PushScheduler` with push and startup probe callables;
 the default CLI path is unchanged (#1308).
 Injected failures are sanitized before logging and health reporting. Like the
@@ -7968,20 +8117,22 @@ They read the published snapshot and run no git. Their own descriptions are
 engine-neutral, per the version-control north star's "What callers see"; the
 shared `remote` payload (reason codes and `detail` prose) is #2502's scope.
 The snapshot is process-local and resets on restart, and absence is not proof
-that the copies agree: an untracked outcome such as `fetch_failed` leaves no
+that the copies agree: an untracked outcome such as `remote_unreachable` leaves no
 trace in it.
 
 - **Fed from the outcomes, not the call sites.** `_pull_pipeline` and
   `force_push` own the strategy-wide lock and call the implementations under
   it (`_pull_locked`, `_push_locked`), so every pull and push outcome passes
-  one place regardless of which entry point produced it; the deferred and
+  one place regardless of which entry point produced it; a pull that could
+  not reconcile is reported from `_integration_failed`, inside `_pull_locked`
+  and so under the same lock, where the engine's words are; the deferred and
   startup pushes report from `PushScheduler`. A dry run records nothing — it
   predicts a pull rather than observing one.
 - **Outcomes are recorded before the lock is released.** The lock is what
   orders concurrent pushes (interactive against deferred) and concurrent
-  pulls (the loop against `git_sync` or a webhook), so recording after
+  pulls (the loop against `sync_now` or a webhook), so recording after
   releasing it let an earlier operation publish over a later one — an older
-  push'"'"'s success clearing the failure of the push that ran after it, which
+  push's success clearing the failure of the push that ran after it, which
   put a caller back to being told nothing while its commits were stranded.
   Reported on PR #1300; `tests/test_git_health.py` asserts the lock is held
   at each recording.
@@ -7991,12 +8142,28 @@ trace in it.
   (also PR #1300). A successful pull does not clear a failed push: reading from the
   remote is no evidence that anything reached it, and that combination is the
   incident shape #1287 reports. Only outcomes that prove the clone cannot
-  send (`push_failed`, `non_fast_forward`) or cannot reconcile
-  (`conflict_resolution_failed`, `non_fast_forward_with_conflicts`) count;
-  `fetch_failed` and `no_remote` are not evidence of stranded commits.
-  Startup `uncommitted_changes` takes precedence over remote reasons and uses
-  distinct diagnostic prose that never claims the files were committed.
+  send (the push outcomes `failed` and `remote_has_newer`) or cannot
+  reconcile (the pull
+  outcomes `blocked_by_unrecorded_changes`, `not_combined` and
+  `unrelated_history`) count;
+  `remote_unreachable`, `no_remote`, `no_history` and `not_previewable` are
+  not evidence of stranded commits.
+  Startup `unrecorded_changes` takes precedence over remote reasons and uses
+  distinct diagnostic prose that never claims the files were recorded.
   Clearing it reveals any remote failure still outstanding.
+- **A caller and an operator are told in different words (#2502).** The
+  `reason` of a snapshot, and so of the `remote` block on a write result and
+  in `stats`, is the outcome word itself, or `unrecorded_changes`; the two
+  `detail` sentences name no engine (north star, "What callers see"). The
+  log lines keep the words an operator searches and alerts on:
+  `reason=push_failed`, `reason=non_fast_forward`,
+  `reason=conflict_resolution_failed` (for all three stranding pull outcomes) and
+  `reason=uncommitted_changes`. `_PUSH_CONDITIONS` and `_PULL_CONDITIONS` in
+  `git/health.py` map each stranding outcome to its log word, and
+  `_WORKTREE_LOG_REASON` holds the fourth; neither vocabulary is derived
+  from the other. An unrelated remote history therefore has a health reason
+  of its own, where the log still files it with `not_combined`, and so does
+  an advance that a file with unrecorded changes blocked.
 - **Reads take no lock.** The snapshot is one immutable object swapped
   atomically. The strategy-wide lock is held across a whole fetch + merge, so
   reading health under it would make every write response block behind a
@@ -8008,44 +8175,45 @@ trace in it.
   unrecognised message lands in and names a state rather than a problem
   (#1330). `SyncHealthTracker.push_failed` takes that detail as a second
   argument, and every call site passes it: the two in `PushScheduler`
-  (deferred and startup) and `GitWriteStrategy._record_push`, which forwards
-  `PushResult.hint`. The pull side has the same field for the same reason
-  (#1362): `conflict_resolution_failed` names a state, and the rebase behind
-  it can stop for a missing committer identity, a hook or a lock as readily
-  as for a conflict — with no unmerged paths, so the resolver has nothing to
-  act on. That exit logs `git_pull_rebase_no_unmerged_paths` and returns;
-  only actual safety-cap exhaustion logs
-  `git_pull_conflict_resolution_exhausted` (#1382).
-  `_force_pull_rebase_fallback` keeps the rebase's redacted stderr on
-  `PullResult.detail`, `_record_pull` forwards it to
-  `SyncHealthTracker.pull_failed`, and it is not part of the `git_sync`
-  response.
+  (deferred and startup) and `GitWriteStrategy._push_locked`, which reports
+  the failure where it logs it: git's redacted stderr, cut at 200
+  characters, for a failed push, and its own recovery sentence for a
+  rejected one. Neither text is on the `PushResult`, whose `hint` the server
+  writes (#2502). The pull side has the same field for the same reason
+  (#1362): `conflict_resolution_failed` names a state, and the integration
+  behind it can stop for a missing committer identity, a signing failure or
+  a lock as readily as for a conflict the policy does not decide.
+  `_integration_failed` hands the redacted stderr, or the policy's account
+  of the conflict, straight to `SyncHealthTracker.pull_failed` with the
+  outcome. The words go to the log and nowhere else: a `PullResult` carries
+  the outcome and none of the engine's text (#2502), so neither the
+  `sync_now` response nor a library caller receives it. `_record_pull`
+  records a pull that applied.
 - **A push attempt logs at the level of what caused it.** #1287 moved the
   per-attempt lines to DEBUG to stop a per-cycle warning from drowning the
   transition, and the rule that decides the level is whether the attempt
-  fired on a timer or on a cause. The pull loop runs on a timer: the
-  conflict-resolution loop cap, the "conflict resolution failed" line, and
-  the sibling-commit failure fire every cycle with no operator or caller
-  action, which is how they drowned the transition in the reported incident,
-  and they stay at DEBUG. So does the pull loop's retry of a still-pending
-  push (#957), which `_pull_loop` marks with `do_push_safe(retry=True)`: a
-  push that keeps failing would otherwise warn once per tick, indefinitely.
-  The same split applies to the line that quotes a stopped rebase (#1362):
-  `_pull_loop` calls `sync_once(timer_driven=True)`, which runs the pipeline
-  as the `_LOOP_PULL` entry and logs it at DEBUG, while a pull that
-  `git_sync(direction="pull")` or startup caused is one attempt per cause and
-  logs it at WARNING with the redacted stderr.
+  fired on a timer or on a cause. The pull loop runs on a timer: a
+  divergence it cannot integrate fails every cycle with no operator or
+  caller action, which is how such lines drowned the transition in the
+  reported incident, so the line quoting the failure
+  (`git_integration_failed`) stays at DEBUG there. So does the pull loop's
+  retry of a still-pending push (#957), which `retry_pending_push` marks
+  with `do_push_safe(retry=True)`: a push that keeps failing would otherwise
+  warn once per tick, indefinitely. A webhook delivery's retry (#2506) is the
+  same call at the same level. `_pull_loop` calls
+  `sync_once(timer_driven=True)`, which runs the pipeline as the
+  `_LOOP_PULL` entry, while a pull that `sync_now(direction="pull")` or
+  startup caused is one attempt per cause and logs the same line at WARNING
+  with the redacted stderr (#1362).
   An attempt a write (`schedule_push`'s idle timer), a `flush`, or startup
   caused is one attempt per cause, so its rejection repeats once per burst of
   writes, and that line is the evidence retries are still happening (#1330).
   Hiding it at DEBUG left an operator on a deployment running at INFO unable
   to tell a clone still retrying from one that had stopped, or to see what
   git said. Those attempts log at WARNING with redacted stderr on the
-  deferred and the startup path; the fetch leg was already there. Two
-  classes stay loud for their own reasons: an
-  unexpected exception on either path (a bug, not a cycle), and a failure
-  that can leave the working tree inconsistent (`abort_in_progress_rebase`,
-  `restore_upstream_paths`). The guidance the incident produced still holds:
+  deferred and the startup path; the fetch leg was already there. An
+  unexpected exception on either path (a bug, not a cycle) stays loud for
+  its own reason. The guidance the incident produced still holds:
   alert on the transitions, not the attempts.
 
 Git CLI stderr in log fields is token-redacted and collapsed to one line so
@@ -8058,7 +8226,7 @@ unsynced and adds nothing otherwise — the `previous_revision` idiom, where
 absence says "nothing to report". It reports health known at response time,
 never the fate of that write: the commit runs on the dispatcher thread and
 the push is deferred, so no write result can attest its own replication.
-`git_sync` is exempt (it reports sync directly) and so is
+`sync_now` is exempt (it reports sync directly) and so is
 `create_upload_link` (it returns a URL; its writes land through the upload
 route). `tests/test_write_remote_health.py` partitions
 `WRITE_TOOL_NAMES` so a new write tool forces that classification.
@@ -8066,10 +8234,13 @@ route). `tests/test_write_remote_health.py` partitions
 Whether a warning should ever escalate to refusing the write is left to
 [#1299](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1299).
 
-`GitWriteStrategy` accepts configuration through `GitWriteSettings`; legacy flat
-parameters remain supported at their present set, and non-default flat values
-cannot be mixed with settings. `repo_path` and collaborators stay direct
-keywords. Settings exclude the token from `repr`.
+`GitWriteStrategy` is built from one `GitWriteSettings` object, positional or
+`settings=`, and `None` means `GitWriteSettings()` (#1569). The constructor
+has no parameter per setting, so a new setting is a new settings field and
+never widens the signature; a former flat keyword such as `token=` is an
+ordinary `TypeError`. `repo_path` stays a direct keyword. The
+`git_write_strategy()` factory is removed. Settings exclude the token from
+`repr`.
 
 **Strategy collaborators (#893)**: `GitWriteStrategy` composes the
 collaborators extracted from the class, following the Versioner/Syncer
@@ -8081,13 +8252,16 @@ tracker described above (which the scheduler also holds):
   auth (`check_remote_protocol`), startup validation (`validate_startup`),
   and the memoised git-root discovery (`ensure_git_root`). It owns the
   single copy of the discovered `git_root`, which the strategy and the
-  scheduler read through it.
+  scheduler read through it. It decides and runs no git (#1310): the
+  clone, the read of the `origin` address and the version probe are asked
+  of the vault's engine builder (#2749, below), which it also holds as the
+  single copy the strategy and the scheduler read.
 - `PushScheduler` (`git/push_scheduler.py`) — see above.
 - `SyncHealthTracker` (`git/health.py`, #1287) — see above.
 
 `RepoBootstrap` and `PushScheduler` receive the strategy-wide lock — the SAME
 object — so the documented lock-ordering contracts of the pull/write paths
-(`_force_pull_rebase_fallback` requires the lock held; `_quiesce_writes`
+(`_pull_locked` requires the lock held; `_quiesce_writes`
 drains before the lock is taken) are unchanged. `SyncHealthTracker` is the
 one collaborator that does not take it: it serialises its own writes on a
 private lock held only for a dict update and a log call — never across a git
@@ -8114,25 +8288,461 @@ rather than on the concrete class:
   them would turn a store that implements them today into one without
   history. A store without it gets `diff_of_missing`'s empty diff and the
   note not-found refusal.
-- `Syncer` — pull/push (`force_pull`, `force_push`, `sync_once`), the loop
+- `Syncer` — pull/push (`force_pull`, `force_push`, `sync_once`,
+  `retry_pending_push`), the loop
   lifecycle (`start`/`stop`/`flush`/`close`/`set_write_quiescer`), and the
-  repository reads the `git_sync` tool needs (`is_managed`,
-  `resolve_force_repo`, `head_sha`, `branch_name`).
+  repository reads the `sync_now` tool needs (`is_managed`,
+  `resolve_force_repo`, `current_revision`).
 - `SyncHealthReporter` (#1287) — `sync_health`, and nothing else. Kept out of
   `Syncer` because the write path needs to *ask* whether replication is
   working without being able to drive it, and a store that replicates by some
   other mechanism can answer this without implementing pull, push, and the
   loop lifecycle.
-- `Versioner` — the per-write commit; structurally the same shape as
-  `PrincipalAwareWriteCallback`, restated so the module needs no runtime
-  import beyond `typing`.
-  Batching is an optional `BatchAwareWriteCallback` opt-in; a store that opts
-  in must still accept per-write calls, which the dispatcher keeps using for
-  writes outside a tool call.
+- `Versioner` — recording a write, and everything the write-callback
+  dispatcher asks of a store to do it (#1308): the per-write `__call__`, the
+  batch entry point `on_write_batch`, and the five flags `accepts_old_path`,
+  `accepts_principal`, `accepts_batch`, `accepts_primary_paths` and
+  `accepts_written_bytes` (#2726). All are required members, so a store
+  written to the protocol declares whether it batches. The flags are
+  declared as read-only properties, which a class attribute and a computed
+  property both satisfy; `GitWriteStrategy` uses both. A store with
+  `accepts_batch` false still defines `on_write_batch`, which is never
+  called; one with it true still gets `__call__` for a write outside a tool
+  call. Both methods declare every keyword, and the dispatcher passes a
+  keyword only where the matching flag is true. The module still imports
+  nothing at runtime beyond `typing`.
 - `VersionedStore` — all of them, which is what `Vault` holds.
 
+The dispatcher tells a store from a plain callback with
+`isinstance(on_write, Versioner)` and reads a store's flags as declared. For
+any other callable the same names stay optional attributes, read with
+`getattr` and taken as false when absent, so a three-argument function is
+still a valid `on_write`. Grouping one tool call's writes is the dispatcher's
+decision for every store, after the version-control north star's "Policy
+above the engines, mechanism below", which lists "when the server records on
+its own" as policy. The store says what it can take. Adding the members
+narrows what `isinstance(..., Versioner)` and `isinstance(...,
+VersionedStore)` accept: a store written before them is no longer one until
+it declares them.
+
+That closes the three seams #1308 named: the push is an operation of the
+engine, the setting below chooses the engine, and batching is on the protocol.
+
 Config assembly returns `VersionedStore` through `_build_git_strategy`, the
-single construction point; backend selection is deferred to #1309.
+single construction point of the store. The engine inside the store has a
+single construction point of its own, the engine builder described below
+(#2749), and the operator setting `MARKDOWN_VAULT_MCP_VERSION_CONTROL` names
+the builder (#2516). What remains of backend selection is the libgit2 value
+of that setting (#1309).
+
+Below those caller-facing protocols sits the engine port (#2513), after the
+version-control north star's "Policy above the engines, mechanism below".
+`git/_engine.py` declares `ReadingPort`: resolving a revision, listing the
+changes recorded for a path, listing and describing revisions, returning
+what a revision stores, and rendering the difference between two states.
+`git/query.py` is the policy above it and runs no git command (#2714); a
+test parses the module and fails if it imports `subprocess` or a git runner.
+The policy
+for reading a note at a revision (`get_file_at_ref`, `absent_at_ref`,
+`require_diff_base`, `committed_revision` in `git/query.py`) decides what is
+accepted, followed and refused, and calls only the port. So does the policy
+that works out a note's names (#2719): `_lineage`, `_name_segments` and
+`resolve_path_at_ref` decide which record is the note's creation, which
+rename moves the walk, which merged branch is walked and where a name stops
+being the note's, from three port operations. `revisions_changing` lists the
+revisions that changed a path with the changes each recorded, either along
+every line or along first parents only; `parents` names a revision's parents;
+`changes_between` compares two revisions. Each policy function keeps its own
+answer to a failing engine: an unknown lineage, no names, no parents, no
+rename. Listing a document's history is policy over the port as well (#2720):
+`get_file_history` decides the date window, the limit, whether a query is a
+note or a subtree, which commits are the note's own, which earlier names to
+list and within which revisions, the order of the result and the vault prefix
+stripped from each path. It lists through `revisions_under` (a subtree, with
+the paths each revision changed), `revisions_following` (one note, followed
+through its renames), `revisions_touching` (the revisions that changed a path
+under one name, from a start revision and leaving out the ancestors of
+others) and `describe_revisions` (exactly the revisions named, ordered by the
+engine). Each listed revision is a `RevisionInfo`: identifier,
+date, author, subject and paths; the cap and the two date bounds
+travel together as a `Window`. `revision_before` resolves a
+date to the newest revision at or before it, for a `since_timestamp` diff. A
+failed supplement (`_segment_shas`, `_history_entries_for`) adds nothing; a
+failed main listing is the caller's `ValueError`. Comparing revisions is
+policy over the port too (#2714): `get_file_diff` decides the base (the
+caller's revision, or the one a timestamp resolves to), what an unborn
+history and an unknown revision answer, which names to compare under, the
+order and the limit of a per-commit diff, when a binary change is summarized
+and where the text is truncated. What is compared travels as a `Comparison`:
+a path, an earlier and a later revision (`None` for the later one's first
+parent and for the current state), the earlier name where the document had
+another, and whether the earlier side is the engine's `empty_state`, which
+is what a note created inside the range or by a parentless revision is
+compared with. `is_binary` classifies a comparison and `render` returns it
+as a patch or a summary; `render_first` returns what a parentless revision
+introduced, which the policy asks for when `render` fails and `has_parent`
+says there is no parent. `revisions_since` lists the revisions after the
+base with the name the note had at each; `outline_revisions` and
+`order_revisions` describe and order the revisions the earlier names add,
+and a failure of either adds nothing. `GitCliEngine`
+(`git/_cli_engine.py`) is the first implementation and owns git's argv and
+output framing for those operations, including the spelling of the current
+state, a parent and the empty tree. The port speaks in history-relative
+paths and opaque revision identifiers, raises `EngineError`, a `ValueError`,
+when the engine fails, and never raises a refusal; the policy falls back
+only on `EngineError`, so any other exception, undecodable output among
+them, propagates. A failed `render` carries only the engine's own account,
+and the policy's `ValueError` says what was being compared. Two things
+cross the port unread. `_lineage`, the two main listing calls,
+`revisions_since` and an aggregate comparison that crosses no rename ask by
+absolute path, as they did before the port, so that the lineage walk matches
+the listing's own `git log` exactly. A date bound is the caller's own text,
+which the engine interprets: git reads any date expression and rejects
+none. The rename similarity threshold is product policy and is stated once
+on the port, `RENAME_SIMILARITY_PERCENT` (30, #338, #1297); an engine
+applies it wherever it detects a rename, and the git engine derives
+`--find-renames=30` from it.
+
+Recording has a port of its own, `RecordingPort` (#2725), beside the reading
+one. The policy stays in `git/strategy.py`: `_record_write` and
+`_record_batch` decide which writes form one revision, that a batch item the
+engine fails on is logged (`git_stage_failed`) and left out while the rest
+are recorded, that a single write lets its failure out to the caller's
+handler, that a write with nothing to record or no change records nothing,
+and what the subject says; `_record_accepted` resolves the committer and the
+author, sanitises them and decides whether the author is named apart. The
+port has three operations. `accept` takes one `PendingChange` (a `put`, a
+`remove`, or a `move` with its previous path, and optionally the `content`
+the file now holds) and returns a receipt, or
+`None` when the engine has nothing to record for it; `differs` says whether
+the accepted changes differ from what is already recorded; `record` records
+them as one revision with a message, a committer and an optional author. A
+receipt (`Accepted`) is the engine's own and the policy hands it back
+unread. A `move` whose previous path is unknown, the callback form that
+predates #894, is the one change that widens a revision: the engine takes
+on every change it can see and the receipt says so. `GitCliEngine`
+implements the three with git plumbing (#2727): `accept` stores a change's
+bytes as an object, `differs` compares the accepted entries with `HEAD`, and
+`record` commits them from a private index and then sets them in the live
+one; the recording paragraphs under "`on_write` callback" above describe the
+mechanism, the refusals and the one remaining read of the working tree. A
+failed command surfaces as `EngineCommandError`, an `EngineError` that
+carries the command, its exit status and its stderr for the strategy's log
+lines, which are unchanged; a refusal is its subclass `EngineRefusal`.
+Recording takes absolute paths, as some reading operations do. The policy
+puts the bytes a write stored on `PendingChange.content` (#2726); `None`
+means the engine takes the file as it finds it.
+
+Exchange has the third port, `ExchangePort` (#2736), after the north star's
+"Exchange history with other copies". The sync policy stays where it was:
+`_pull_locked` and `_push_locked` in `git/strategy.py` and `PushScheduler`
+in `git/push_scheduler.py` decide when history is exchanged, what the two
+copies' states mean (nothing to bring in, only ahead, behind, diverged), what
+a dry run predicts, every `PullResult` and `PushResult`, every outcome
+and log line, health recording, write quiescing, the lock, when LFS content
+is fetched, and the push delay and retry. The port gives them `receive`
+(bring in what the other copy recorded), `counterpart` (the engine's name
+for the other copy's line of this history, or `None` when there is none)
+and `received_revision` (where that line stood when last received),
+`current_revision`, the two comparisons the classification is built from,
+`descends` and `revisions_beyond`, `advance` (move the vault forward to a
+received revision that descends from where it is), `receive_content` (the
+content kept apart from the history, which is Git LFS), `has_unpublished`
+and `publish`. `GitCliEngine` runs the commands the policy ran before, with
+the same arguments: `fetch origin`, the `origin/<branch>` then `origin/HEAD`
+resolution of `resolve_tracking_ref`, `rev-parse`, `merge-base
+--is-ancestor`, `rev-list --count`, `merge --ff-only`, `lfs pull`, `log
+--oneline <ref>..HEAD` and `push origin`. Credentials reach `receive` and
+`publish` through the environment the engine is constructed with: the
+policy builds and cleans up the `GIT_ASKPASS` environment exactly where it
+did, and asks for one engine per environment. A failed command is an
+`EngineCommandError` carrying git's stderr, which the policy redacts, logs
+and classifies (`push_failure_reason`) as before. `descends` raises when
+the engine cannot tell, which the policy logs (`git_merge_base_failed`) and
+counts as no fast-forward; `revisions_beyond` raises a plain `EngineError`
+whose text is the engine's answer when that answer is no number, which the
+policy logs and counts as zero. Two things are deliberately left as they
+were. The counterpart is a git ref name that the policy passes on unread.
+And `current_revision`, `force_pull` and `force_push` still
+let a failed read of the current revision or a failed count out as
+`subprocess.CalledProcessError`, converted from the engine's error, because
+their callers outside `git/` catch that type.
+
+Integration is on the port as two operations (#2741), after the north
+star's "Integrating divergence". `integrate(revision, other)` joins two
+revisions away from the served files and returns an `Integration`: an
+opaque receipt for the merged state, and a `Conflict` for each path that
+could not be joined. A conflict names the path, what each of the common
+ancestor, this copy and the other copy holds there (a `Stored` object
+identifier and mode, or nothing), and a kind the policy branches on:
+`contents`, `removed` (one side removed the file), or `other` with the
+engine's description. `record_integration` records the receipt as one
+revision whose parents are this copy's revision and the other copy's, in
+that order, and returns its identifier without moving the vault; `resolved`
+is a list of `Standing` entries, each saying what stands at a path (a stored
+object, new bytes, or nothing), and the engine refuses to record while a
+conflict has none. `advance` then moves the vault in one step. The engine
+stays stateless. `GitCliEngine` runs `git merge-tree --write-tree -z` and
+`git commit-tree`; the behaviour both rely on is in
+`docs/design/reference/git-merge-plumbing.md`. The kind is derived from
+`merge-tree`'s stable conflict-type strings and not from the stage entries,
+which are the same for different kinds. `commit-tree` runs no hook, which
+the account holder accepted on #2515; the engine passes the identity in the
+environment and adds `-S` when `commit.gpgsign` is set, since `commit-tree`
+does not read that setting. `merge-tree --write-tree` needs git 2.38: an
+older git prints the command's usage and exits 129, which the engine
+reports as a refusal naming the version. `integrate` refuses, as recording
+does and through the same check, while another process's rebase or merge is
+unfinished or `HEAD` is detached. A git directory the check cannot inspect
+is a refusal too, from the same check: "cannot tell" is never read as
+"nothing unfinished", so a pull reports `not_combined`, logs
+the reason and moves nothing. `advance` runs that check as
+well (#2744), since it is the step that moves the vault, so a pull that only
+fast-forwards is refused in the same states with "not advanced: ..." as the
+logged reason. The check runs once more before the advance that follows an
+integration, where it finds what `integrate` found. It reads the git
+directory in the server's own environment, not the one the engine was
+constructed with, as it does for a recording.
+
+Only the engine and its runner run git (#1310, #2503), after the north
+star's "no part of the server runs the git command line outside an
+engine". `git/_cli_engine.py` holds every git argv; `git/_run.py` is the
+runner it is built on, which also finds the repository around a path
+(`_find_git_root`) for the git command line's engine builder. No other module in
+the package launches a process, except `managers/text_replace.py`, which
+runs the regex worker in a Python interpreter;
+`tests/test_git_only_in_the_engine.py` scans every module for it. Modules
+that still import `subprocess` do so for its exception types alone:
+`current_revision`, `force_pull` and `force_push` keep letting a
+failure out as `CalledProcessError`, as their callers expect. The calls that
+moved last each got an operation named for what the policy asks:
+
+- `RecordingPort.has_unrecorded_changes(timeout)` answers whether the vault
+  holds changes that are not recorded, leaving nested histories out.
+  `_observe_worktree` keeps the 10-second bound, the back-off and its log
+  lines, and reads any failure as "not known"; the engine lets out what its
+  mechanism raised, so the logged error type is the one it was.
+- `ExchangePort.line_name()` named the line of history the vault is on.
+  Nothing above the engine asked for it once `sync_now` stopped returning
+  a `branch` (#2502), since a caller is not told what the engine calls the
+  line, so the operation was removed.
+- `NestingPort` is the fourth port, after the north star's "Each path
+  belongs to exactly one history, and the model answers which one".
+  `nested_histories()` lists the paths the history records as nested
+  histories (git's gitlinks), `nesting_record()` names the file whose change
+  means that list may have changed (git's index file), and
+  `is_history_root(directory)` says whether a directory is the root of a
+  history of its own, which for git includes the strict gitfile read.
+  `SubmoduleGuard` takes an optional `history_of` callable that returns the
+  engine for the vault directory, or `None` where there is no history; the
+  default asks the default builder where the history around it is rooted and
+  for the engine of that root, and returns `None` where that engine keeps no
+  history (`history_through`).
+- Three operations are on `GitCliEngine` and on no port: `clone` and
+  `runtime_version`, which need no repository, and `origin_address`. Only
+  `RepoBootstrap` asks them, through the engine builder, and what it
+  decides with the answers (the
+  managed-mode address comparison, the SSH-versus-HTTPS refusal) is about
+  git remotes, not about the model.
+
+One place builds the engine for a vault (#2749): `git/_engines.py`. An
+`EngineBuilder` returns the engine for a history root and an environment
+(`engine(root, env)`, typed as `Engine`, the four ports together and the
+question `keeps_history()`), and
+answers the four questions asked before a root is known to hold a usable
+history: `history_root`, `clone`, `origin_address` and `runtime_version`.
+`GIT_COMMAND_LINE` is the default builder, and the only name
+outside `git/_cli_engine.py` that reaches `GitCliEngine`; the structural
+test fails any other module that imports or names it.
+
+One operator setting names the builder (#2516), after the north star's
+"Which engine records that history is chosen per vault":
+`MARKDOWN_VAULT_MCP_VERSION_CONTROL`, with the values `git` (the default,
+`GIT_COMMAND_LINE`) and `none` (`NO_VERSION_CONTROL`). `engine_builder`
+maps a value to its builder from one registry, so a further engine is one
+entry there and one value in `config_sections.git.VERSION_CONTROL_VALUES`,
+which validation reads because configuration cannot import the `git`
+package; a test holds the two lists equal.
+
+The real-repository scenarios hold every engine to the same behaviour
+(#2517, after the north star's "A rule written once holds for every
+engine"). `tests/test_git_scenarios.py` and
+`tests/test_git_scenarios_exchange.py` arrange real repositories and
+clones with git, run the store, and inspect the result from outside. They
+name no engine:
+`tests/fixtures/git_engines.py` builds each store through `engine_builder`,
+once for every value in `VERSION_CONTROL_VALUES`. A scenario needs a
+history, so the fixture asks the engine built for a repository
+`keeps_history()` and skips a value whose engine keeps none, giving that
+as the reason; no value is recognised by name. A further engine therefore
+joins the suite by being registered: its scenarios are collected and run
+with no edit to them. One test states, for each registered value, whether
+its engine keeps a history (`git` yes, `none` no), and fails for a value it
+does not list, so the answer for a new engine is written down and not
+inferred. The scenarios arrange and inspect a git repository, so they hold
+an engine whose history is one; an engine that keeps its history elsewhere
+needs scenarios arranged for it.
+
+- **`none`.** `NoVersionControl` answers every question without a process:
+  no directory is in a history (`history_root` returns `None` without
+  looking), every root gets the no-history engine, there is no `origin`
+  address, and a clone is declined. A vault with `none` therefore behaves as
+  a folder in no repository does, even inside one: nothing is recorded,
+  history and diffs are empty, a revision read is refused, there is no pull
+  loop, push or startup probe, and the submodule guard refuses nothing.
+- **What `none` excludes.** `none` with `GIT_REPO_URL` is a
+  `ConfigurationError` at startup (`GitConfig.__post_init__`): managed mode
+  clones a repository. `none` with `GIT_TOKEN` or the commit identity
+  settings is accepted and those settings are unused, as they are for a
+  folder in no repository.
+- **One mode rule.** `GitConfig.synchronises` says whether the vault is
+  exchanged with another copy (a repository URL or a token, and version
+  control not `none`). Config assembly, the vault settings' pull interval
+  and the webhook's startup warning read it.
+- `RepoBootstrap.engines` holds the vault's builder, one copy beside the
+  root it memoises. `GitWriteStrategy._engines` and the push scheduler read
+  it there, so replacing it on the strategy replaces it for every
+  collaborator. `GitWriteSettings.engines` carries the builder to the
+  bootstrap's constructor, so it is in place before the strategy's own
+  constructor clones, reads `origin`, probes the version or inspects the
+  working tree.
+- Inside the strategy every engine comes from one of three seams,
+  `_recording`, `_exchange` and `_reading`, each of which asks the builder.
+  The commit path asks `_recording` too; before #2749 two call sites on it
+  constructed the engine themselves and bypassed the seam.
+- `git/query.py`'s entry points take the builder as an `engines` keyword
+  and ask it where they constructed an engine before, after building the
+  `GIT_ASKPASS` environment they still own and clean up. The strategy
+  passes its own.
+- Module-level helpers that have no strategy to ask default to
+  `GIT_COMMAND_LINE`: `_stage_and_commit`, the scheduler's `_push` and
+  `_has_unpushed_commits`, `query.resolve_path_at_ref`, and
+  `SubmoduleGuard`'s `history_of`. `Vault` asks its store for the guard
+  (`GitWriteStrategy.submodule_guard`, which hands the guard the store's
+  builder) and builds the default guard for a store without that method;
+  `VersionedStore` has no member for it.
+
+A vault whose folder is in no repository has an engine too (#2748), after
+the north star's "It is an engine in its own right: it records nothing, has
+no history, and says so". `git/_no_history.py` holds it, `NoHistory`, with
+one instance, `NO_HISTORY`. It implements the four ports with the answers
+that follow from having no history: no name is a revision, nothing is
+recorded, there is no line to exchange with, nothing to receive or publish,
+and no nested history. Where an operation needs a revision it cannot have
+(`current_revision`, `record`, `integrate`, `advance`, reading
+stored content, rendering a comparison, its `root`) it declines with an
+`EngineRefusal` that says so in the model's terms. It runs no process and
+reads no file.
+
+- **The builder decides.** `EngineBuilder.engine(root, env)` takes `None`
+  for "the folder was found in no history" and returns the no-history engine
+  for it. The memo of the root stays where it was:
+  `RepoBootstrap.ensure_git_root` asks the builder once
+  (`history_root`), from the first path it is asked about, and never
+  retries a "none". `clone`, `origin_address` and
+  `runtime_version` are unchanged: managed mode asks them only of a
+  repository it requires, and startup validation asks them only after the
+  engine has said it keeps a history.
+- **The one question.** `Engine.keeps_history()` is how an engine "says so
+  when asked". It is not `ReadingPort.has_history()`, which asks an engine
+  that keeps a history whether anything is recorded in it yet. The policy
+  asks it only where a vault without history has an answer of its own that
+  the engine's other answers would not produce:
+  - `query.get_file_at_ref` and `absent_at_ref` refuse, before the revision
+    is looked at, with the text they always had;
+  - `query.get_file_diff` is empty and `require_diff_base` refuses nothing,
+    where an engine with a history would refuse a base that names no commit;
+  - `query.committed_revision` is `None` before the path is placed in a
+    history it is not in;
+  - a write logs `git_repo_not_found` at DEBUG and records nothing;
+  - `sync_once`, `start` and startup validation do nothing: no working-tree
+    inspection, no version probe, no "no remote ref" line, no pull loop.
+- **What follows from the ordinary answers.** `query.get_file_history` is
+  empty because the engine has no history, the same answer a repository
+  with no commit gives.
+- **A forced sync and a head read** (#2748; the account holder's answer of
+  9 December 2026 on #2516: "Your proposal is fine"). These ran the git
+  command line in the vault's folder and let its failure out as
+  `CalledProcessError`. A vault that keeps no history now answers, and no
+  command runs:
+  - `force_pull` returns `applied=False` with empty revisions and the outcome
+    `no_history`, and `force_push` returns `applied=False` with the outcome
+    `no_history` too (#2502; it was `no_remote`) and a hint that says the
+    vault keeps no history. Neither is
+    evidence of an outage: the sync-health tracker ignores both, and neither
+    entry point records anything there, takes the lock or logs. A disabled
+    pull still answers `pull_disabled` first. The webhook answers a
+    `no_history` pull with 200 and logs `webhook_no_history` at WARNING, as
+    it does for a disabled pull: a retry would change nothing.
+  - `current_revision` raises `NoHistoryError`
+    (`exceptions.py`): the vault is at no revision. It keeps returning
+    `str`, so the `Syncer` protocol is unchanged. `Vault.current_revision` returns `None` for it and logs nothing;
+    `git_head_unreadable` stays the line for a history that could not be
+    read.
+  - A served vault reaches the webhook case with `GIT_TOKEN` set, no
+    `GIT_REPO_URL`, and a folder in no repository: config assembly enables
+    pulling for a token alone. Such a delivery used to answer
+    `503 {"error": "pull failed"}` with a traceback at ERROR, and the host
+    retried it every time.
+- **The push scheduler and stored content.** `PushScheduler.do_push` and
+  `push_if_unpushed` ask the engine of the root the bootstrap found, and
+  `flush` leaves the question to `do_push`; `_lfs_pull` asks the same way.
+  A vault without history pushes nothing, fetches nothing and logs nothing,
+  as before. An injected push callable is still handed the root as a path.
+- **The submodule guard.** `history_through` asks the builder for the engine
+  of whatever root it found, and returns `None` where that engine says it
+  keeps no history, so the guard logs `submodule_guard_inactive
+  reason=no_repository` once and refuses nothing, as before; the reason is
+  the builder's `no_history_reason`, which is `version_control_none` for
+  `none`. The guard
+  itself still takes "no history" as `None` from `history_of`: without one
+  it must neither walk the folder nor ask about a directory.
+- **What still reads the missing root itself.**
+  - `_engines.py`, which turns "no root" into the no-history engine.
+  - Root discovery: `RepoBootstrap.ensure_git_root` and `history_through`
+    ask the builder (`history_root`) and hand it back what it answered.
+  - Managed mode refuses a folder that is neither empty nor a repository,
+    because it requires one.
+  - `query._credentials` writes no credentials helper for a vault in no
+    repository.
+- **A vault built without a store** (#2504; item 4 of the design on
+  #2516). `Vault(git_strategy=None)`, which only a library caller and tests
+  reach, used to be a second "no history" state, decided by `is None`
+  checks in `vault.py`, `managers/git_query.py` and the webhook, with
+  answers of its own. `Vault.__init__` now builds that vault the store a
+  served vault has with `none`: a `GitWriteStrategy` on
+  `NO_VERSION_CONTROL` with pulling and pushing off
+  (`vault._store_without_history`), so every consumer asks one store and
+  the checks are gone.
+  - *Why the full strategy and not a smaller store.* A second store class
+    would be a second set of "no history" answers. Constructing the
+    strategy creates three locks and one event and nothing else: no
+    thread, timer or process, at construction or at `close()`.
+  - *Ownership.* The vault built it, so `Vault.close()` closes it; an
+    injected store stays its owner's (#1765).
+  - *What is not wired.* `on_write` stays `None`, so a store-less vault
+    starts no write-callback worker and buffers no commit scope, as before.
+    It also gets no submodule guard: the guard of a no-history store
+    refuses nothing, and its one-time `submodule_guard_inactive` line is a
+    statement to the operator of a served vault. A served vault with
+    `none` keeps the guard and the line.
+  - *What changed for the library caller.* History and diff calls validate
+    their arguments before answering empty. A revision read validates its
+    arguments before refusing for the missing history, and
+    `GitQueryManager.missing_at_revision` raises that refusal where it
+    returned the note-not-found one. `Vault.force_pull()` returns a
+    `PullResult` with the outcome `pull_disabled` where it returned `None`,
+    and logs `git_pull_disabled` at INFO. The head reconciler exists and
+    never reindexes: it answers `"current"`, or `"deferred"` while a reindex
+    handed to `adopt_boot_reindex` is still running, where that call did
+    nothing before.
+  - *What still asks what the store can do, outside `git/`.* The
+    `isinstance` checks against `RevisionReader` and
+    `UnrecordedPathAnswers` in `managers/git_query.py`, for a store of
+    another class that leaves those optional protocols out; the
+    `submodule_guard` lookup in `vault.py`, optional likewise; and the tool
+    layer's `Syncer`/`is_managed` and `SyncHealthReporter` checks, which
+    ask about a managed remote and sync health, not about history.
 
 `GitWriteStrategy` remains the single object implementing all of them, and is
 still wired as both `git_strategy` and `on_write`; `VaultInstances.close()`
@@ -8140,10 +8750,10 @@ compares the two by identity to avoid closing one object twice (#1765). Splittin
 *objects* is deliberately not done — the collaborators share one lock, and
 that identity check depends on there being one object.
 
-The promotion of `is_managed`, `resolve_force_repo`, `head_sha`, and
-`branch_name` to the public surface replaced private-attribute reads
+The promotion of `is_managed`, `resolve_force_repo` and
+`current_revision` to the public surface replaced private-attribute reads
 (`strategy._managed`, `strategy._git(...)`) that the MCP tool layer had been
-making; the `git_sync` managed-mode gate now tests `isinstance(strategy,
+making; the `sync_now` managed-mode gate now tests `isinstance(strategy,
 Syncer) and strategy.is_managed`, i.e. what the store can do rather than
 which class it is.
 
@@ -8197,45 +8807,249 @@ Set `MARKDOWN_VAULT_MCP_GIT_LFS=false` for repos that do not use LFS, or when
   could carry a pointer).
 
 **Shared pull pipeline (#879)**: the periodic loop (`sync_once`) and the
-interactive `git_sync(direction='pull')` tool (`force_pull`) are thin entry
+interactive `sync_now(direction='pull')` tool (`force_pull`) are thin entry
 points over one implementation, `GitWriteStrategy._pull_pipeline` (quiesce +
 lock → `git fetch origin` → resolve tracking ref → classify divergence →
-ff-only merge → rebase →
-Syncthing-style sibling conflict resolution → LFS pull). `force_pull` returns
-the pipeline's structured `PullResult` directly; `sync_once` adapts it to its
-historical bool (`applied and to_sha != from_sha`), pre-checks the tracking ref
+ff-only merge, or for a divergence: integrate → decide what stands at each
+conflicted path → record one merge revision → advance → LFS pull). Every step
+from the fetch to the LFS pull runs through the engine's ports (#2736, #2741,
+#2742), and so does the working-tree check that follows a pull
+(`_observe_worktree`, #1310). `force_pull` returns
+the pipeline's structured `PullResult`, with `conflict_files` renamed relative
+to the vault; like `sync_once`, it runs the pipeline from the repository root,
+so a vault below the root resolves a conflict as a root vault does (#2224);
+`sync_once` adapts the result to its
+historical bool (`applied and revision_after != revision_before`), pre-checks the tracking ref
 so a remoteless checkout skips quietly at INFO level, and maps
 `FileNotFoundError` / `CalledProcessError` to the loop's log-and-return-False
-contract. Unifying the two paths fixed the loop's diverged conflict handling:
-its post-abort upstream restore previously ran per-file `git checkout` with no
-failure handling, whereas the pipeline's `_restore_upstream_paths` drops paths
-whose restore failed instead of committing stale local content over them.
+contract.
 
 **Divergence is classified before the pull, not after (#1292)**: the pipeline
 asks `git merge-base --is-ancestor` before it merges or predicts — the remote
 tip reachable from `HEAD` means there is nothing to pull, `HEAD` reachable
 from the remote tip means `merge --ff-only` can succeed. A dry run projects
 from that classification instead of assuming a fast-forward, so a diverged
-clone reports `fast_forward=False, reason="diverged"` rather than the clean
-fast-forward the real pull then refused; the real pull skips the merge it
-already knows cannot succeed and goes straight to the rebase path. The same
+clone reports the outcome `would_merge` rather than the clean
+fast-forward (`would_advance`) the real pull then refused; the real pull skips the
+fast-forward it already knows cannot succeed and integrates the two lines
+(below). The same
 classification corrected a clone that was only *ahead* — unpushed local
-commits, remote unmoved: it reported `to_sha=<remote tip>` for a pull that
+commits, remote unmoved: it reported the remote tip as the revision after a pull that
 left `HEAD` where it was, which read as HEAD moving backwards and made
-`git_sync` reindex for a pull that moved nothing. A dry run still fetches
+`sync_now` reindex for a pull that moved nothing. A dry run still fetches
 without draining deferred writes, so its prediction describes the clone at
 fetch time: a pending write the real pull commits first can diverge after the
 projection was taken.
+
+**A divergence is merged, away from the served files (#2741, #2742)**:
+`_integrate_diverged` asks the engine to integrate the two
+revisions. It records one revision with both as parents under the server's
+commit identity, advances the vault to it in one step, fetches LFS content,
+and returns `applied=True` with
+`revisions_received` set to the number of revisions received. With no conflict
+the message is `merge: <n> revision(s) from the other copy` and the outcome
+`"merged"`. No recorded
+revision is rewritten, so a revision a caller holds stays readable.
+Nothing reaches the served folder before the advance: no rebase state, no
+conflict markers, no replayed commits. The advance itself writes the changed
+files one after another, as a fast-forward pull does, and a write that fails
+part-way is not undone (`docs/design/reference/git-merge-plumbing.md`).
+
+**Conflicts are resolved by policy, in that same revision (#2742, closes
+#2505)**: where the engine reports conflicts, `conflict.resolve_conflicts`
+decides what stands and hands it to `record_integration(resolved=...)`. It
+is a pure function of the conflicts, a reader of stored objects, a
+predicate for names in use and the pull's time; it runs no command and is
+the version-control north star's fallback, "keeps both sides as readable
+files and loses nothing", for every path (what OKF's reserved files should
+do instead is #1395). The rules:
+
+- `contents` (both sides hold a differing file): the other copy's version
+  stands at the path, and this copy's is kept as
+  `<stem>.conflict-mcp-<UTC %Y%m%d-%H%M%S><suffix>` beside it. A `.md` file
+  whose two versions both decode as UTF-8 gets
+  `x-markdown-vault-mcp-conflict-with` (the other file of the pair, as a
+  repository-relative path) and `x-markdown-vault-mcp-conflict-date` in the
+  frontmatter of both, written as the earlier resolver wrote them
+  (`tests/fixtures/conflict_frontmatter_expected.json` is its captured
+  output); a note whose every line ends in CRLF keeps CRLF. Any other file,
+  and a note that is not UTF-8 on either side, is the two stored objects
+  unchanged, with no frontmatter and no re-hashing.
+- `removed`: the other copy's side stands. Removed there, the path is gone
+  and this copy's version is kept as the sibling; removed here, the file
+  stands as the other copy has it and nothing is kept.
+- Anything else (a rename on both sides, a rename against a removal, a file
+  against a directory, distinct types), and a `contents` or `removed`
+  conflict whose sides are not as those kinds promise: the policy raises
+  `ConflictNotResolved` before deciding anything, and the pull fails.
+- A sibling name that either integrated revision already holds, or that an
+  earlier conflict of the same pull took, is not reused: `-2`, `-3`, … follow
+  the timestamp. The check asks the two revisions, not the merged state, so
+  it can skip a name the merge would have freed.
+- One timestamp per pull, and one sibling per conflicted path: the merge
+  compares the two end states, where the rebase kept the last of several
+  replayed versions.
+
+A pull that kept at least one sibling reports
+`"conflicts_kept"` with the siblings as `conflict_files`,
+records the message
+`conflict: saved <n> MCP version(s) for manual reconciliation` with the
+sibling list as its body, and logs `git_conflict_resolved` at WARNING per
+sibling and `git_pull_conflicts_resolved` at INFO. One whose only conflicts
+were files removed here keeps nothing and reports `"merged"`.
+
+Nothing moves,
+and the pull reports `not_combined`, with the engine's words,
+or the policy's account of the conflict, in
+the log, when the engine refuses or fails or the policy does not decide:
+another process's unfinished
+rebase or merge, a detached `HEAD`, a git older than 2.38, a side of a
+conflict that cannot be read, a merge revision that cannot be recorded, or
+an advance
+that would overwrite a served file with uncommitted changes. A refused
+advance leaves the merge revision it had recorded in the object store,
+unreferenced. The line quoting a failure is `git_integration_failed`, at
+WARNING for a caused pull and DEBUG for a timer tick. A fast-forward on a
+detached `HEAD` or inside another process's unfinished rebase or merge
+fails the same way (#2744, decided on #2516), and so does a fast-forward the
+working tree refuses, under an outcome of its own (below): the
+refusal is final for that pull, which does not go on to integrate. A pull with nothing to bring in is classified before
+either step and still reports success in those states, and a dry run
+predicts from history alone, for a fast-forward as for a divergence. The
+refusal opens the sync-health condition a refused divergence opens, so a
+deployment on a detached checkout that fast-forwarded on every tick now
+reports the health reason `not_combined` from the first tick after the remote
+moves, and a webhook delivery answers 503, until a branch is checked out.
+This change is breaking for an
+operator (decided on #2515): history
+after such a pull has a merge revision, a remote that requires linear
+history rejects the push, and no rebase runs, so `pre-rebase` and the commit
+hooks of a rebase no longer run. The two reasons only a rebase produced,
+`rebased` and `non_fast_forward_with_conflicts`, went with the reason
+constants (#2502). The rebase mechanics that `git/conflict.py` held
+were removed with #2743: the module is the conflict policy alone and runs no
+git command.
+
+**A fast-forward that a file blocks has its own outcome (#2502)**: a pull
+that only had to advance, this copy having no revision of its own, combines
+nothing, so `not_combined` misnamed it (account holder, 10 December 2026).
+It reports `blocked_by_unrecorded_changes`, the word the health reason
+`unrecorded_changes` uses. The policy decides by which step failed and how,
+and reads no engine output: `advance` raising an `EngineRefusal` (a detached
+`HEAD`, an unfinished rebase or merge, a git directory it cannot inspect) is
+`not_combined` as before, and `advance` failing as a command, which on a
+history where the fast-forward is available is a tracked file with
+unrecorded changes or an untracked file where the new revisions would
+write, is the new outcome. A copy with no revision yet reports it too
+(#2771). Any other failure of that one command, a locked index for one, gets
+the same word: the engine does not tell them apart, and no detection was
+added to. The advance that follows an integration is unchanged: a file in
+the way of a merge revision is `not_combined`. The log line, the health
+condition and its log word (`conflict_resolution_failed`) are what they
+were. The health `reason` of that condition is the new outcome, which a
+caller reads once the file in the way is dealt with: while it is there it
+is an unrecorded change, and `unrecorded_changes` outranks a pull's reason.
+A dry run attempts no advance and reports `would_advance`.
+
+**An unrelated remote history is refused, under its own outcome (#1313,
+#2502)**: two revisions with no common ancestor are not merged (account
+holder, 9 December 2026). The engine tells them apart from any other failed
+integration and raises `UnrelatedHistory`, an `EngineRefusal`; the policy
+maps it to the outcome `unrelated_history`, and every other refusal or
+failure to `not_combined`. The git command-line engine decides by exit
+status, never by git's message: `merge-tree` exits 128 with no tree, and
+`git merge-base <a> <b>` then exits 1 and prints nothing, where an unknown
+revision makes it exit 128. Nothing moves, and the health condition and its
+reason are those of `not_combined`. A dry run never integrates, so it
+reports `would_merge` for such a remote.
+
+**A copy or a remote that holds no revision yet (#2771)**: a vault cloned
+from an empty remote is on a branch with no commit, and exchanges history
+like any other. Recording already handles that state (the first revision is
+built on no base); the exchange side represents it the same way. On the
+port, `current_revision` returns `None` while nothing is recorded, a `base`
+of `None` in `revisions_beyond` is no revision, and `received_revision`
+returns `None` for a counterpart that holds none. `counterpart` names the
+remote's line before it exists, `origin/<current branch>`, only in the state
+`git clone` of an empty repository leaves: the branch's upstream is `origin`
+and nothing has been received from `origin` under any name. A remote that
+holds another branch is still no counterpart, and neither is an `origin`
+added by hand to a repository whose branch has no upstream, where
+`git push origin` could not create the line either; both answer as before. The policy turns
+`None` into the empty string of a result. A pull with nothing on the remote
+is `up_to_date`. A pull into a copy with no revision is `advanced` from an
+empty `revision_before` (`would_advance` on a dry run), and asks no ancestry
+question: every revision descends from none. `advance` runs the same
+`merge --ff-only`, which on a branch with no commit checks the revision out
+under the protections of any fast-forward, so a file in the way stops it
+with nothing moved (`blocked_by_unrecorded_changes`). A first revision recorded here and
+another published there share no history and are refused as
+`unrelated_history`. A push to a remote with no revision is `published` with
+an empty `remote_revision_before`, a copy with nothing recorded has
+`nothing_to_publish`, and the startup push counts every revision as
+unpublished. `Syncer.current_revision` returns the empty string in that
+state, and `Vault.current_revision` returns `None` as before. Finding the
+counterpart of an empty remote costs four extra commands, run only where
+the two ordinary lookups found none; a repository with no `origin` pays one.
+`tests/test_git_scenarios_exchange.py` and `tests/test_git_unborn_head.py`
+pin it. Not handled: a remote whose first branch has another name than the
+local one, and a repository made with `git init` and `git remote add`; both
+stay `no_remote` until a fetch brings a branch of the local name.
+
+**What a pull did is one field (#2502)**: `PullResult.outcome` is always
+present and takes one of a closed set, `PullOutcome`: `up_to_date`,
+`advanced`, `merged`, `conflicts_kept`, `blocked_by_unrecorded_changes`,
+`not_combined`, `unrelated_history`,
+`remote_unreachable`, `no_remote`, `no_history`, `pull_disabled`, and for a
+dry run `would_advance` and `would_merge`. Construction refuses any other
+word. It replaces `fast_forward` and the optional `reason`; `applied` stays
+as the yes or no. The fields beside it name revisions, not git's terms:
+`revision_before`, `revision_after`, `revisions_received`, and the tool's
+dry-run `would_change`. The words are the account holder's choice of a
+vocabulary that names no engine (version-control north star, "What callers
+see").
+
+**What a push did is one field too, and its hint is the server's (#2502)**:
+`PushResult.outcome` is always present and takes one of a closed set,
+`PushOutcome`: `published`, `nothing_to_publish`, `remote_has_newer`,
+`failed`, `no_remote`, `no_history`, and for a dry run `not_previewable`.
+Construction refuses any other word. It replaces the optional `reason`;
+`applied` stays as the yes or no, beside `revisions_published`,
+`remote_revision_before` and `remote_revision_after`. `hint` is a sentence
+the server wrote, in the caller's words, saying what to do next: it names no
+branch, no address and no git command. It never carries git's output, which
+on a failed push it used to (the first 200 characters of stderr, the remote's
+address among them): an engine's output stays inside the server (north star,
+"What callers see"). That output goes to the `git_push_failed` line and to
+the `cause=` of the sync-health transition, both unchanged. A rejected
+push's `cause=` is the operator's text, apart from the caller's hint, and it
+is written for someone reading a log (#2502): it says in git's words what is
+wrong and which pull brings the remote's commits in (the periodic pull, which
+then retries a push that a write left pending, or a webhook delivery, which does
+the same (#2506); with neither, a client's `sync_now`; a merge by hand where
+pulling is disabled). It names no tool call as the operator's to run, because an
+operator cannot call the MCP surface. Sync health reports the two
+outcomes that strand a vault under the outcome's own word, and logs them as
+`push_failed` and `non_fast_forward`, as it does for a pull.
+
+The refusals of the history and revision reads follow the same rule (#2502):
+a note "has no recorded history", a vault "keeps no history", a value "is not
+a revision of this vault". None describes a revision's format, because a
+revision is opaque to the caller; the format check itself is unchanged.
+`tests/test_callers_see_no_engine.py` reads the tool listing, the server
+instructions, and the results and refusals of a synchronising vault, and
+fails on a word that only means something in git. Its allow-list names each
+exception and why it stays.
 
 **`enable_pull` gates every pull, not just the loop (#1128)**: the flag is
 `False` in unmanaged / commit-only mode, where the strategy exists only to
 auto-commit locally and there is no remote to reach. It gated `sync_once`
 alone, so `force_pull` ran the pipeline regardless — `git fetch origin`
-against a checkout with no `origin` (reporting the retryable-looking
-`fetch_failed`), and `CalledProcessError` out of `head_sha` against a vault
+against a checkout with no `origin` (reporting a retryable-looking
+failed fetch), and `CalledProcessError` out of `current_revision` against a vault
 that is not a git repository at all. `force_pull` now returns
-`applied=False, reason="pull_disabled"` before running any git command. The
-reason is terminal by construction: retrying cannot change it without
+`applied=False, outcome="pull_disabled"` before running any git command. The
+outcome is terminal by construction: retrying cannot change it without
 reconfiguring the deployment.
 
 The webhook handler treats it as such, answering 200 so the host records the
@@ -8247,11 +9061,14 @@ to pull, which is a different inertness from the transport that mounts no route
 at all (#1263, below). The handler also wraps `force_pull` so no
 exception escapes as an unhandled 500 — its documented outcome set is
 401 / 200 / 503. The
-`git_sync` tool cannot reach any of this: `_resolve_managed_strategy` refuses
-outside managed mode, and managed mode always has `enable_pull=True`. The
-handler's `pull_result is None` branch is likewise not dead code — a library
-consumer constructing `Vault(git_strategy=None)` reaches it, though a
-config-driven server never does.
+`sync_now` tool cannot reach any of this: `_resolve_managed_strategy` refuses
+outside managed mode, and managed mode always has `enable_pull=True`. A
+library consumer's `Vault(git_strategy=None)` reaches the same branch: its
+store has pulling off, so the handler answers
+`200 {"ok": true, "message": "pull disabled"}` and logs
+`webhook_pull_disabled` at WARNING. The handler's former `pull_result is None`
+branch, its `"no git strategy"` body and its `webhook_no_git_strategy` line
+are gone (#2504): `Vault.force_pull` always returns a `PullResult`.
 
 ### The index follows HEAD, not pull events (#1532)
 
@@ -8262,11 +9079,11 @@ pull moved HEAD. `indexing/head_reconciler.py`'s `IndexHeadReconciler`
 records that revision and reindexes when HEAD differs. The record advances
 only when a reindex completes. Every place that can observe git activity
 asks it: the pull loop after every tick (`on_tick`), each webhook delivery
-whatever its pull outcome, and the `git_sync` pull leg.
+whatever its pull outcome, and the `sync_now` pull leg.
 
 Why: the edge form fired one reindex per HEAD move. When that single
 reindex was lost (the index still building, a writer error, a pull reported
-as not applied although a rebase had advanced HEAD), nothing retried it.
+as not applied although HEAD had advanced), nothing retried it.
 The next pull found HEAD equal to the remote and reported nothing, so the
 index served deleted and renamed notes until a manual reindex. That
 happened in production after a fast-forward that renamed and deleted
@@ -8305,6 +9122,13 @@ because the logic is. `register_webhook_routes` owns that whole decision — the
 gates and every startup warning about a credential that is set but weak or
 inert — so `server.py`'s wiring block makes one call
 instead of carrying a second host's worth of branching.
+
+The shared body runs three steps in a worker thread, in the order a tick of
+the periodic pull runs them: `Vault.force_pull`, the index reconcile (#1532),
+then `Vault.retry_pending_push` (#2506), which pushes what a write left
+pending. The status and body of the answer come from the pull alone. The
+paragraph on where the sync tool is offered, in the tool-visibility section
+above, has the rule for the retry.
 
 GitLab needs two credential fields rather than one, because it has two
 authentication mechanisms with genuinely different security properties:
@@ -8367,20 +9191,21 @@ rebuilds the same way. The inert credential is still worth saying out loud, so
 `register_webhook_routes` logs `webhook_transport_inert` once at startup before
 returning. Consequence, and parity rather than a new hazard: a stdio deployment
 in managed git mode with `GIT_PULL_INTERVAL_S=0` now runs the watcher while a
-`git_sync` call can rewrite the tree — exactly what the same deployment without
+`sync_now` call can rewrite the tree — exactly what the same deployment without
 a webhook credential already did.
 
 **Tracking-independent remote ref** (`symbolic-ref`, `origin/HEAD` and
 `safe.directory` in [`reference/git-push-and-remotes.md`](reference/git-push-and-remotes.md) § Repository discovery and refs): all sync operations (startup unpushed
-check, periodic `sync_once`, interactive `force_pull`/`force_push`, and the
-rebase-abort upstream restore) target `origin/<current-branch>` rather than the
+check, periodic `sync_once` and interactive `force_pull`/`force_push`) target `origin/<current-branch>` rather than the
 branch's configured upstream (`@{upstream}`). A managed clone is created and
-maintained by the server and may be a detached or `git clone --branch` checkout
+maintained by the server and may be a `git clone --branch` checkout
 with no upstream tracking configured; deriving the ref from the current branch
 name (`git symbolic-ref --short HEAD`) keeps sync working regardless. When HEAD
 is detached, or the current branch has no counterpart on `origin`, resolution
 falls back to `origin/HEAD` (the remote's default branch); when neither
-resolves, the operation reports `no_remote` and is skipped.
+resolves, the operation reports `no_remote` and is skipped. On a detached
+`HEAD` the resolved ref only says whether there is anything to bring in: a
+pull that would move the vault is refused there (#2744).
 
 Safety branch mode for push failures is tracked separately (see #119).
 
@@ -8388,13 +9213,13 @@ Safety branch mode for push failures is tracked separately (see #119).
 date semantics in [`reference/git-history-queries.md`](reference/git-history-queries.md) § History queries): `GitWriteStrategy` exposes read-only methods for querying the git commit log and reading historical content, none of which modify repository state:
 
 - `get_file_history(repo_path, path, since, limit, until=None, *, is_dir=False)`: runs `git log` with a sentinel-delimited format string to enumerate commits touching a note, a folder subtree, or the entire vault. A repository with no commit yet (unborn HEAD, where `git log` exits 128) has an empty history rather than a failure, and a `since_timestamp` diff there is empty too: `rev-parse --verify --quiet HEAD` is checked first, and its exit 1 counts as unborn only while `symbolic-ref -q HEAD` still names a branch, so an unreadable branch ref stays a fault (#1608). Uses ASCII Record Separator (`\x1e`) as a block delimiter so commit records can be parsed reliably regardless of commit message content. A single-file query uses `--follow` (rename-tracking) pinned to `--find-renames=30` with `-c diff.renameLimit`, returns no per-commit paths, is filtered to the note's own lineage (see the lineage boundary below, #1285), and is supplemented with the commits under the names `--follow` could not reach (`_name_segments`, below, #1306); a directory query (`is_dir=True`, dispatched by `GitQueryManager.get_history` when `path` resolves to a real directory) drops `--follow` and scopes to `git log --name-only -- <dir>`, and vault-wide queries append `--name-only` — both populate each commit's changed file paths (git scopes the `--name-only` output to the directory pathspec, so no sibling files leak in). `GitQueryManager` validates `since`, `until` and `since_timestamp` before dispatch: extended ISO calendar dates/times (checked for valid fields and Git's 1970-2099 UTC range), `now`, `today`, `yesterday`, or one or more integer second/minute/hour/day/week/month/year quantities ending in `ago` (at most eight digits each, no leading zeros). Relative quantities conservatively bound months by 31 days and years by 366 days and must fit signed-int seconds and stay a day after the epoch, preventing Git's numeric overflow and absolute-timestamp fallback. Date-only values retain Git's local clock time and require the entire local day to fit its UTC range. Other free-form git dates are refused as `InvalidRequestError` rather than silently guessed (#1631); the no-git empty-result behavior is unchanged. Accepted text is passed through verbatim to git, preserving its timezone and relative-date semantics, except `today`, which is sent as today's local midnight because git before 2.56 ignores the word and reads it as the current time; history bounds remain inclusive. The log runs under `-z` (#1282), which NUL-frames both the header fields and the `--name-only` paths: git's default `core.quotePath` otherwise renders a non-ASCII name octal-escaped inside double quotes, and `paths_changed` would carry paths no other tool accepts. `-z` is preferred over `-c core.quotePath=false` because it also covers the names git quotes unconditionally — a double quote, tab, or newline in the path — and it is what the `get_file_at_ref` walk already uses. Path-bearing NUL streams use `run_git_capturing(preserve_newlines=True)` (#1290): stdout is captured as bytes and strictly decoded with Python's existing default text encoding, preserving lone `\r` and `\r\n` pairs. The same capture mode serves rename/lineage walks, revision tree entries, conflict path discovery and ignored-path echoes; patch bodies and note content keep their separate text decoding. Stderr retains ordinary text newline normalization. This establishes CR/CRLF identity, not support for arbitrary filename encodings; Python's newline behavior is recorded in the linked reference.
-- `get_file_diff(repo_path, path, ref, per_commit, since_timestamp=None, limit=None)`: runs `git diff` or `git show` to produce unified diffs. When `since_sha` is provided (validated as `[0-9a-f]{4,64}` — the upper bound admits the 64-hex commit IDs a `--object-format=sha256` repository yields, #1284), it is used directly as the ref. When `since_timestamp` is provided, `git rev-list --before=<ts> -1 HEAD` resolves it to a SHA (boundary **inclusive**: `--before` returns the most recent commit at or before that instant, meaning a commit whose committer date equals the timestamp is the resolved ref). When `per_commit=True` and `limit` is set, the inner `git log` adds `-n{clamped_limit}` (clamped to `[1, 100]`) to cap the number of commits walked, useful for keeping per-commit responses within LLM context budgets. Output exceeding 50 KB is truncated with a `[diff truncated: N bytes omitted]` note. A caller's SHA is checked first with `rev-parse --verify --quiet <sha>^{commit}`, and one that names no commit is an `InvalidRequestError`; the full id it prints replaces the caller's prefix, which a blob may share. A later git failure that stops the diff is then the repository's, raised as a plain `ValueError` carrying git's stderr (#1608; the git facts are in `reference/git-history-queries.md`). Through the tool layer (Error Handling), an `InvalidRequestError` reaches the model at INFO and any other `ValueError` is a fault the boundary logs with its traceback, answering with a fixed message so git's stderr, which can name server paths, never reaches the model. The `per_commit=True` walk (`_per_commit_rows`) enumerates commits with `git log -z --follow --name-only --find-renames=30`, filters them to the note's own lineage (the boundary below, #1285), supplements them with the commits under the names `--follow` could not reach (`_name_segments`, below, #1306), and reuses each block's path as the pathspec for that commit's diff, so the same `-z` framing is what keeps a non-ASCII note's per-commit diff from coming back empty (#1282). The patch and `--stat` payloads are a separate half of that fix: they name files in their own body, nothing parses them, and they are handed to the caller as text — so `_range_diff`, `_root_commit_diff`, and the per-commit `git diff` render them under `-c core.quotePath=false` rather than under `-z`. Rendering and framing are different problems and take different tools: `-z` is not available for a patch body, and the config override cannot be trusted where output is parsed, because it leaves the unconditionally-quoted names quoted.
+- `get_file_diff(repo_path, path, ref, per_revision, since_timestamp=None, limit=None)`: has the engine run `git diff` or `git show` to produce unified diffs. When `since_revision` is provided (validated as `[0-9a-f]{4,64}` — the upper bound admits the 64-hex commit IDs a `--object-format=sha256` repository yields, #1284), it is used directly as the ref. When `since_timestamp` is provided, `git rev-list --before=<ts> -1 HEAD` resolves it to a SHA (boundary **inclusive**: `--before` returns the most recent commit at or before that instant, meaning a commit whose committer date equals the timestamp is the resolved ref). When `per_revision=True` and `limit` is set, the inner `git log` adds `-n{clamped_limit}` (clamped to `[1, 100]`) to cap the number of commits walked, useful for keeping per-commit responses within LLM context budgets. Output exceeding 50 KB is truncated with a `[diff truncated: N bytes omitted]` note. A caller's SHA is checked first with `rev-parse --verify --quiet <sha>^{commit}`, and one that names no commit is an `InvalidRequestError`; the full id it prints replaces the caller's prefix, which a blob may share. A later git failure that stops the diff is then the repository's, raised as a plain `ValueError` carrying git's stderr (#1608; the git facts are in `reference/git-history-queries.md`). Through the tool layer (Error Handling), an `InvalidRequestError` reaches the model at INFO and any other `ValueError` is a fault the boundary logs with its traceback, answering with a fixed message so git's stderr, which can name server paths, never reaches the model. The `per_revision=True` walk (`_per_revision_rows`) enumerates commits with `git log -z --follow --name-only --find-renames=30`, filters them to the note's own lineage (the boundary below, #1285), supplements them with the commits under the names `--follow` could not reach (`_name_segments`, below, #1306), and reuses each block's path as the pathspec for that commit's diff, so the same `-z` framing is what keeps a non-ASCII note's per-commit diff from coming back empty (#1282). The patch and `--stat` payloads are a separate half of that fix: they name files in their own body, nothing parses them, and they are handed to the caller as text — so `_range_diff`, `_root_commit_diff`, and the per-commit `git diff` render them under `-c core.quotePath=false` rather than under `-z`. Rendering and framing are different problems and take different tools: `-z` is not available for a patch body, and the config override cannot be trusted where output is parsed, because it leaves the unconditionally-quoted names quoted.
 
-- `_lineage(git_root, path, cur_rel, env, *, rev_range=None)` (#1285): the boundary both single-note readers above are filtered by. `git log --follow` does not stop at the commit that created the file it follows: where a name was freed by a rename or a delete and later reused, it walks past that boundary and reports the *previous* occupant's commits under today's note. So the boundary is established from git's own records — `git -c diff.renameLimit=2000 log -z --follow --name-status --find-renames=30 [<range>] -- <path>` walked newest-first carrying a tracked path, exactly as the `get_file_at_ref` walk does, stopping at the `A` (or `C`) record that creates the tracked note. It returns the lineage's commit SHAs and whether that creation was reached. Three properties are load-bearing. It is **its own invocation** rather than a reading of the caller's stream, because `--since` / `--until` and the `-n` cap trim what the caller's `git log` returns and a window that excludes the note's creation would leave no birth record to stop at. It pins **`--find-renames=30`** (#338) because at git's 50% default a commit that renames and substantially rewrites a note reports as a plain `A`, indistinguishable from a reuse. Its callers pin the same threshold (#1297): while they left it to git, this walk followed *further* than the stream it was filtering, and the extra commits it knew about were ones the caller had never listed — a revision `read` served but `get_history` did not report. One threshold across every rename-crossing query is what makes the filter a filter. And a failed invocation returns **unknown rather than empty** (`shas=None`), so a caller falls back to its previous behaviour instead of discarding every commit. Records that do not name the tracked path are ignored rather than treated as a break in identity: a range-bounded walk can hide the rename that would have retargeted it, and dropping the note's own commits on that evidence is worse than following a name one commit too far. The exception is a block that names exactly one path and not the tracked one: a single-path `--follow` walk reports only the path it is following, so git has retargeted the walk itself, and that path is adopted (`_followed_name`, #1779). From git 2.56, `--follow` crosses a rename made while resolving a merge this way, with no `R` record for the merge; without adopting the name, the creation record under the earlier name went unrecognised and an earlier owner of that name had its commits reported. The single-range `get_file_diff` uses the same walk over `<ref>..HEAD`: when it reports the note was created inside that range, the diff is taken against the empty tree instead of `<ref>`, so the note reads as the creation it is rather than pairing one note's content against another's. One shape this cannot see, because git does not record it either: a commit that renames a note away **and** creates a new one under the freed name in the same commit reports as a plain `M` on that path, which is also what defeats `get_file_at_ref`'s walk.
+- `_lineage(engine, path, cur_rel, *, since=None)` (#1285; the walk itself is the engine's `revisions_changing`, #2719): the boundary both single-note readers above are filtered by. `git log --follow` does not stop at the commit that created the file it follows: where a name was freed by a rename or a delete and later reused, it walks past that boundary and reports the *previous* occupant's commits under today's note. So the boundary is established from git's own records — `git -c diff.renameLimit=2000 log -z --topo-order --follow --name-status --find-renames=30 [<range>] -- <path>` walked children-first carrying a tracked path, exactly as the `get_file_at_ref` walk does, stopping at the `A` (or `C`) record that creates the tracked note. It returns the lineage's commit SHAs and whether that creation was reached. Three properties are load-bearing. It is **its own invocation** rather than a reading of the caller's stream, because `--since` / `--until` and the `-n` cap trim what the caller's `git log` returns and a window that excludes the note's creation would leave no birth record to stop at. It pins **`--find-renames=30`** (#338) because at git's 50% default a commit that renames and substantially rewrites a note reports as a plain `A`, indistinguishable from a reuse. Its callers pin the same threshold (#1297): while they left it to git, this walk followed *further* than the stream it was filtering, and the extra commits it knew about were ones the caller had never listed — a revision `read` served but `get_history` did not report. One threshold across every rename-crossing query is what makes the filter a filter. And a failed invocation returns **unknown rather than empty** (`shas=None`), so a caller falls back to its previous behaviour instead of discarding every commit. Records that do not name the tracked path are ignored rather than treated as a break in identity: a range-bounded walk can hide the rename that would have retargeted it, and dropping the note's own commits on that evidence is worse than following a name one commit too far. The exception is a block that names exactly one path and not the tracked one: a single-path `--follow` walk reports only the path it is following, so git has retargeted the walk itself, and that path is adopted (`_followed_name`, #1779). From git 2.56, `--follow` crosses a rename made while resolving a merge this way, with no `R` record for the merge; without adopting the name, the creation record under the earlier name went unrecognised and an earlier owner of that name had its commits reported. The single-range `get_file_diff` uses the same walk over `<ref>..HEAD`: when it reports the note was created inside that range, the diff is taken against the empty tree instead of `<ref>`, so the note reads as the creation it is rather than pairing one note's content against another's. The walk asks for **`--topo-order`** (#2767): it stops at the creation record, and git's default date order prints that record before a commit on a merged line that is not dated later, which the walk then never reached, so `get_history` left the revision out. One shape this cannot see, because git does not record it either: a commit that renames a note away **and** creates a new one under the freed name in the same commit reports as a plain `M` on that path, which is also what defeats `get_file_at_ref`'s walk.
 
-- `_name_segments(git_root, cur_rel, env)` (#1306): the names a note carried, newest first, each paired with the revisions where that name was the note's own — the second half of the boundary above, and the one `--follow` cannot supply. Before git 2.56, `--follow` resolved identity from a single parent's diff, so a rename performed *while resolving a merge* — which belongs to no parent's diff — left the name before it unreachable at any similarity threshold. From 2.56 the walk crosses such a rename but prints no record of it (#1779), so it still cannot say which names the note had. The names are recovered instead from the walk `get_file_at_ref` already trusts (`git log -m --first-parent --follow --name-status`, argv shared through `_first_parent_records_cmd`), so the two readers identify a note the same way. Each segment carries `acquired_at` (the commit that gave the note that name — its rename or its creation), `after` (that commit's first parent: excluded, and with it everything older) and `through` (the newest commit at which the name was the note's own). Those bounds are what keep the enumeration honest without a lineage filter: `after` excludes whatever held the name before this note, and a note that reuses a name *after* the rename is not an ancestor of the rename commit. `acquired_at` settles the one commit two segments both contain — the rename touches both names — and it settles it the same way whatever order the names were discovered in.
+- `_name_segments(engine, cur_rel)` (#1306): the names a note carried, newest first, each paired with the revisions where that name was the note's own — the second half of the boundary above, and the one `--follow` cannot supply. Before git 2.56, `--follow` resolved identity from a single parent's diff, so a rename performed *while resolving a merge* — which belongs to no parent's diff — left the name before it unreachable at any similarity threshold. From 2.56 the walk crosses such a rename but prints no record of it (#1779), so it still cannot say which names the note had. The names are recovered instead from the walk `get_file_at_ref` already trusts (`git log -m --first-parent --follow --name-status`, argv shared through `_first_parent_records_args` in `_cli_engine.py`, reached through the port's `revisions_changing(first_parent=True)`), so the two readers identify a note the same way. Each segment carries `acquired_at` (the commit that gave the note that name — its rename or its creation), `after` (that commit's first parent: excluded, and with it everything older) and `through` (the newest commit at which the name was the note's own). Those bounds are what keep the enumeration honest without a lineage filter: `after` excludes whatever held the name before this note, and a note that reuses a name *after* the rename is not an ancestor of the rename commit. `acquired_at` settles the one commit two segments both contain — the rename touches both names — and it settles it the same way whatever order the names were discovered in.
 
-  A first-parent walk alone is not enough for one shape, which the review of #1314 found: where a merge-resolution rename joined a branch that had *also* renamed the note, the merge records one rename, from the trunk's name straight to the name it settled on, and the name the branch used appears in no first-parent diff at all — so the branch's own commits, made under that name, went unreported and its rename rendered as the trunk's name being deleted. Each other parent of a rename-carrying merge is therefore asked what the note was called at it (`resolve_path_at_ref` against the merge), and a third name opens a walk of its own, bounded to that branch. Discovery is capped at `_MAX_NAME_WALKS` chains: past it the recovery reports fewer of the note's names, never names that are not the note's.
+  A first-parent walk alone is not enough for one shape, which the review of #1314 found: where a merge-resolution rename joined a branch that had *also* renamed the note, the merge records one rename, from the trunk's name straight to the name it settled on, and the name the branch used appears in no first-parent diff at all — so the branch's own commits, made under that name, went unreported and its rename rendered as the trunk's name being deleted. Each other parent of a rename-carrying merge is therefore asked what the note was called at it (`_renamed_from`, the rule behind `resolve_path_at_ref`, against the merge), and a third name opens a walk of its own, bounded to that branch. Discovery is capped at `_MAX_NAME_WALKS` chains: past it the recovery reports fewer of the note's names, never names that are not the note's.
 
   The walk yields nothing — leaving both readers exactly as they were — for a note that never changed name, whose `--follow` walk already covers it, and for a line of descent that never reached the note's birth, where the oldest name's boundary is unknown.
 
@@ -8405,7 +9230,7 @@ date semantics in [`reference/git-history-queries.md`](reference/git-history-que
 
 Both methods use the existing `_git_env()` / `_cleanup_git_env()` pattern for credential forwarding and cleanup. Path arguments are always validated via `Vault._validate_path()` before being passed to the git layer. No shell injection is possible because all subprocess calls use list arguments with `shell=False`.
 
-**MCP response envelope**: the MCP wrappers for `get_history` and `get_diff(per_commit=True)` return a `{"commits": [...], "total": N}` envelope rather than a bare list, so the structured payload is self-describing on the wire. FastMCP otherwise auto-wraps list-typed tool returns under a synthetic `"result"` key (`x-fastmcp-wrap-result: true` in the output schema), which forces clients re-reading persisted MCP content to know FastMCP's wrapping convention to find the data. The Python façade (`ReaderFacet.get_history`, `ReaderFacet.get_diff`) stays list-returning; only the MCP-tool wrapper transforms to the envelope. `get_diff(per_commit=False)` keeps its existing `{"diff": str}` shape since it is already self-describing.
+**MCP response envelope**: the MCP wrappers for `get_history` and `get_diff(per_revision=True)` return a `{"revisions": [...], "total": N}` envelope rather than a bare list, so the structured payload is self-describing on the wire. FastMCP otherwise auto-wraps list-typed tool returns under a synthetic `"result"` key (`x-fastmcp-wrap-result: true` in the output schema), which forces clients re-reading persisted MCP content to know FastMCP's wrapping convention to find the data. The Python façade (`ReaderFacet.get_history`, `ReaderFacet.get_diff`) stays list-returning; only the MCP-tool wrapper transforms to the envelope. `get_diff(per_revision=False)` keeps its existing `{"diff": str}` shape since it is already self-describing. Each entry names its revision in a `revision` field, the value `read(revision=...)` and `get_diff(since_revision=...)` take as given; the tools and the library types (`HistoryEntry`, `RevisionDiff`) carry no abbreviated form of it (#2502).
 
 **Attachment history & diff (#342).** `get_history` and `get_diff` accept a
 `.md` note OR a configured attachment, validated by `validate_history_path`
@@ -8413,7 +9238,7 @@ Both methods use the existing `_git_env()` / `_cleanup_git_env()` pattern for cr
 use). `get_diff` lets git classify each attachment: a binary file (git
 `--numstat` reports `-\t-`) returns a `git diff --stat` size/rename summary,
 while a text attachment (`.svg`, `.csv`, …) returns a full unified diff. `.md`
-notes are unchanged. The per-commit path (`per_commit=True`) is rename-aware
+notes are unchanged. The per-revision path (`per_revision=True`) is rename-aware
 per commit (#683): for each commit it resolves the path's rename against
 that commit's parent (`resolve_path_at_ref(git_root, "{sha}^", commit_path, …,
 to_ref=sha)`) and diffs the two blobs (`git diff {sha}^:old {sha}:new`),

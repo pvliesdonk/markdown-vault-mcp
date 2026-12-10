@@ -5,6 +5,7 @@ Provides:
 - :func:`git_repo`: a function-scoped local repository with one initial commit.
 - :class:`GitRepoPair`: a small named tuple bundling the bare-remote and
   local-clone paths produced by :func:`git_repo_pair`.
+- :func:`empty_repo_pair`: a bare remote with no revision and a clone of it.
 - :func:`git_repo_pair`: a function-scoped fixture creating a fresh bare
   "remote" + local clone with one initial commit on ``main``.
 
@@ -82,6 +83,18 @@ def _git_head(repo: Path) -> str:
     return _run_git(repo, "rev-parse", "HEAD").strip()
 
 
+def why_not_integrated(caplog: pytest.LogCaptureFixture) -> str:
+    """Return what the log says of the latest pull that integrated nothing.
+
+    The engine's words stay in the log: a pull result carries its outcome
+    and none of them.
+    """
+    record = [r for r in caplog.records if r.msg.startswith("git_integration_failed")][
+        -1
+    ]
+    return record.getMessage().partition(" error=")[2]
+
+
 def _git_clone(pair: GitRepoPair, tmp_path: Path) -> Path:
     other = tmp_path / "other"
     _run_git(tmp_path, "clone", "-q", str(pair.remote_path), str(other))
@@ -90,8 +103,9 @@ def _git_clone(pair: GitRepoPair, tmp_path: Path) -> Path:
     return other
 
 
-def _git_commit(repo: Path, name: str, content: str, message: str) -> str:
-    (repo / name).write_bytes(content.encode("utf-8"))
+def _git_commit(repo: Path, name: str, content: str | bytes, message: str) -> str:
+    data = content.encode("utf-8") if isinstance(content, str) else content
+    (repo / name).write_bytes(data)
     _run_git(repo, "add", "--", name)
     _run_git(repo, "commit", "-qm", message)
     return _git_head(repo)
@@ -162,6 +176,25 @@ def git_repo_pair(tmp_path: Path, isolated_git: None) -> GitRepoPair:  # noqa: A
     _run_git(local, "commit", "-m", "initial")
     _run_git(local, "push", "-u", "origin", "main")
 
+    return GitRepoPair(remote_path=remote, local_path=local)
+
+
+@pytest.fixture
+def empty_repo_pair(tmp_path: Path, isolated_git: None) -> GitRepoPair:  # noqa: ARG001
+    """Set up a bare 'remote' that holds no revision, and a clone of it.
+
+    The clone is on a branch with no commit yet, as ``git clone`` leaves it,
+    which is how a managed vault starts against a newly created remote.
+    :func:`_git_clone` makes a second such clone, or an ordinary one once the
+    remote holds a revision.
+    """
+    remote = tmp_path / "remote.git"
+    local = tmp_path / "local"
+    remote.mkdir()
+    _run_git(remote, "init", "--bare", "--initial-branch=main")
+    _run_git(tmp_path, "clone", "-q", str(remote), str(local))
+    _run_git(local, "config", "user.email", "test@example.com")
+    _run_git(local, "config", "user.name", "Test User")
     return GitRepoPair(remote_path=remote, local_path=local)
 
 

@@ -354,7 +354,7 @@ class Service:
         # The HEAD the startup sync left behind is what the boot reindex
         # covers; recording it lets later reconciles (#1532) skip a redundant
         # full scan and reindex only once HEAD moves past it.
-        head_at_boot = await asyncio.to_thread(vault.git_head)
+        head_at_boot = await asyncio.to_thread(vault.current_revision)
         if config.boot_reindex:
             vault.adopt_boot_reindex(vault.index.reindex_async(), head_at_boot)
             logger.info("boot_reindex_job_submitted")

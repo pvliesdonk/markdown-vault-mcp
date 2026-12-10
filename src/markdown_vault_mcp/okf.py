@@ -1492,10 +1492,10 @@ class OkfIndexResult:
 
 @dataclass(frozen=True)
 class OkfLogResult:
-    """Result of seeding a reserved ``log.md`` from git history (#963)."""
+    """Result of seeding a reserved ``log.md`` from the vault's history (#963)."""
 
     path: str
-    commits: int
+    revisions: int
     dates: int
 
 
@@ -1720,7 +1720,9 @@ def build_log_markdown(entries: Any) -> tuple[str, int, int]:
 
     Args:
         entries: History entries (objects with ``timestamp`` ISO string,
-            ``message``, ``short_sha``), newest first.
+            ``message``), newest first. A line carries the entry's date and
+            message only: OKF asks a log entry for prose under a date
+            heading, not for the revision it describes (OKF 0.3 §9).
 
     Returns:
         ``(markdown, commit_count, date_count)``.
@@ -1736,7 +1738,7 @@ def build_log_markdown(entries: Any) -> tuple[str, int, int]:
     sections: list[str] = []
     for date in order:
         block = [f"## {date}", ""]
-        block.extend(f"- **{c.message}** ({c.short_sha})" for c in by_date[date])
+        block.extend(f"- **{c.message}**" for c in by_date[date])
         sections.append("\n".join(block))
     header = f"# {OKF_LOG_TITLE}"
     body = f"{header}\n\n" + "\n\n".join(sections) + "\n" if sections else f"{header}\n"

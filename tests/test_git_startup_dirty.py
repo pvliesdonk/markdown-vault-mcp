@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from tests.fixtures.git import _run_git
 
 if TYPE_CHECKING:
@@ -42,18 +42,20 @@ def test_startup_reports_but_preserves_uncommitted_work(
 
     with caplog.at_level(logging.WARNING):
         strategy = GitWriteStrategy(
+            GitWriteSettings(
+                repo_url=str(git_repo_pair.remote_path) if managed else None,
+                managed=managed,
+                enable_pull=managed,
+                enable_push=False,
+                git_lfs=False,
+            ),
             repo_path=repo,
-            repo_url=str(git_repo_pair.remote_path) if managed else None,
-            managed=managed,
-            enable_pull=managed,
-            enable_push=False,
-            git_lfs=False,
         )
     try:
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == "uncommitted_changes"
-        assert "neither commits nor discards" in health.as_payload()["detail"]
+        assert health.reason == "unrecorded_changes"
+        assert "neither records nor discards" in health.as_payload()["detail"]
         assert "git_worktree_dirty" in caplog.text
         assert _run_git(repo, "status", "--porcelain=v1", "-z") == before
         assert _run_git(repo, "rev-parse", "HEAD") == head
@@ -71,9 +73,8 @@ def test_startup_entry_points_check_only_an_open_strategy(
     _run_git(repo, "remote", "remove", "origin")
     (repo / "README.md").write_text("pending\n")
     strategy = GitWriteStrategy(
+        GitWriteSettings(enable_push=False, git_lfs=False),
         repo_path=repo if entry == "constructor" else None,
-        enable_push=False,
-        git_lfs=False,
     )
     try:
         if entry == "closed":
@@ -103,7 +104,9 @@ def test_clean_or_non_git_startup_stays_quiet(
     if with_git:
         (repo / ".git" / "info" / "exclude").write_text("ignored.txt\n")
         (repo / "ignored.txt").write_text("ignored\n")
-    strategy = GitWriteStrategy(repo_path=repo, enable_push=False, git_lfs=False)
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_push=False, git_lfs=False), repo_path=repo
+    )
     try:
         assert strategy.sync_health() is None
         assert "git_worktree_dirty" not in caplog.text
@@ -128,7 +131,9 @@ def test_startup_dirt_clears_only_after_observing_a_clean_tree(
     repo = git_repo_pair.local_path
     (repo / "README.md").write_text("pending\n")
     (repo / "other.md").write_text("other pending\n")
-    strategy = GitWriteStrategy(repo_path=repo, enable_push=False, git_lfs=False)
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_push=False, git_lfs=False), repo_path=repo
+    )
     try:
         first = strategy.sync_health()
         assert first is not None
@@ -174,14 +179,14 @@ def test_worktree_and_remote_recovery_are_reported_independently(
         tracker.worktree_observed(dirty=True)
         dirty = tracker.snapshot()
         assert dirty is not None
-        tracker.push_failed("push_failed")
-        tracker.pull_failed("conflict_resolution_failed")
+        tracker.push_failed("failed")
+        tracker.pull_failed("not_combined")
         assert tracker.snapshot() == dirty
         if dirt_clears_first:
             tracker.worktree_observed(dirty=False)
             remote = tracker.snapshot()
             assert remote is not None
-            assert remote.reason == "push_failed"
+            assert remote.reason == "failed"
             assert remote.since == dirty.since
 
         first_success = (
@@ -219,7 +224,9 @@ def test_failed_status_does_not_clear_dirty_health(
     monkeypatch.setattr("markdown_vault_mcp.git.strategy._WORKTREE_RETRY_S", 0.0)
     repo = git_repo_pair.local_path
     (repo / "README.md").write_text("pending\n")
-    strategy = GitWriteStrategy(repo_path=repo, enable_push=False, git_lfs=False)
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_push=False, git_lfs=False), repo_path=repo
+    )
     dirty = strategy.sync_health()
     try:
         for failure in (
@@ -245,7 +252,9 @@ def test_subdirectory_vault_reports_changes_in_its_repository(
     source = repo / "notes"
     source.mkdir()
     (repo / "README.md").write_text("operator edit outside vault\n")
-    strategy = GitWriteStrategy(repo_path=source, enable_push=False, git_lfs=False)
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_push=False, git_lfs=False), repo_path=source
+    )
     try:
         assert strategy.sync_health() is not None
     finally:
@@ -271,7 +280,9 @@ def test_first_failed_check_is_retried_after_a_commit(
         return real_run(args, *a, **k)  # type: ignore[call-overload]
 
     with patch("subprocess.run", side_effect=status_times_out):
-        strategy = GitWriteStrategy(repo_path=repo, enable_push=False, git_lfs=False)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(enable_push=False, git_lfs=False), repo_path=repo
+        )
         with strategy._lock:
             strategy._observe_worktree(repo)
     try:
@@ -280,7 +291,7 @@ def test_first_failed_check_is_retried_after_a_commit(
         strategy(repo / "README.md", "written\n", "write")
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == "uncommitted_changes"
+        assert health.reason == "unrecorded_changes"
     finally:
         strategy.close()
 
@@ -316,7 +327,9 @@ def test_nested_repositories_and_lagging_submodules_are_not_dirt(
     _run_git(nested, "init", "-q")
     (nested / "x.md").write_text("nested\n")
     assert _run_git(repo, "status", "--porcelain=v1")  # git still lists both
-    strategy = GitWriteStrategy(repo_path=repo, enable_push=False, git_lfs=False)
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_push=False, git_lfs=False), repo_path=repo
+    )
     try:
         assert strategy.sync_health() is None
     finally:
@@ -336,7 +349,7 @@ def test_nested_repositories_and_lagging_submodules_are_not_dirt(
 )
 def test_status_parser(tmp_path: Path, status: bytes, dirty: bool) -> None:
     """Only untracked directories holding a repository are discounted."""
-    from markdown_vault_mcp.git.strategy import _has_uncommitted_changes
+    from markdown_vault_mcp.git._cli_engine import _has_uncommitted_changes
 
     (tmp_path / "nested" / ".git").mkdir(parents=True)
     (tmp_path / "plain").mkdir()
@@ -350,7 +363,7 @@ def test_failed_check_backs_off_before_retrying(
     import subprocess
 
     repo = git_repo_pair.local_path
-    strategy = GitWriteStrategy(enable_push=False, git_lfs=False)
+    strategy = GitWriteStrategy(GitWriteSettings(enable_push=False, git_lfs=False))
     try:
         calls = 0
 

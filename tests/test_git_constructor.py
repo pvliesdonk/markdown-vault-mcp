@@ -1,4 +1,4 @@
-"""The strategy accepts resolved identities, not claim configuration (#1236)."""
+"""The strategy is built from one settings object (#1569), not claims (#1236)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteStrategy
+from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -26,35 +26,93 @@ def test_removed_claim_keyword_is_rejected(name: str, value: str | None) -> None
         GitWriteStrategy(**kwargs)
 
 
-def test_old_positional_claims_cannot_become_lfs_or_repo_path() -> None:
-    """Removing middle parameters must not silently rebind their old values."""
-    args: list[Any] = [
-        None,
-        "x-access-token",
-        None,
-        False,
-        True,
-        True,
-        30.0,
-        None,
-        None,
-    ]
-    for legacy_tail in (["name"], [None, None], ["name", "email", False, None]):
-        with pytest.raises(TypeError, match="positional"):
-            GitWriteStrategy(*args, *legacy_tail)
+_REMOVED_FLAT_KEYWORDS = [
+    "token",
+    "username",
+    "repo_url",
+    "managed",
+    "enable_pull",
+    "enable_push",
+    "push_delay_s",
+    "commit_name",
+    "commit_email",
+    "git_lfs",
+]
 
 
-def test_trailing_options_are_keyword_only(tmp_path: Path) -> None:
-    """The retained LFS and repository options remain usable by name."""
+@pytest.mark.parametrize("name", _REMOVED_FLAT_KEYWORDS)
+def test_removed_flat_keyword_is_rejected(name: str) -> None:
+    """A setting is a settings field; the constructor has no keyword for it."""
+    kwargs: dict[str, Any] = {name: None}
+    with pytest.raises(TypeError, match=f"unexpected keyword argument '{name}'"):
+        GitWriteStrategy(**kwargs)
+
+
+def test_a_second_positional_argument_is_refused(tmp_path: Path) -> None:
+    """Only the settings object may be positional."""
+    args: list[Any] = [GitWriteSettings(), tmp_path]
+    with pytest.raises(TypeError, match="positional"):
+        GitWriteStrategy(*args)
+
+
+def test_repo_path_is_keyword_only(tmp_path: Path) -> None:
+    """The repository path stays usable by name, beside the settings."""
     signature = inspect.signature(GitWriteStrategy)
-    for name in ("git_lfs", "repo_path"):
-        assert signature.parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
-    strategy = GitWriteStrategy(git_lfs=False, repo_path=tmp_path)
+    assert signature.parameters["repo_path"].kind is inspect.Parameter.KEYWORD_ONLY
+    strategy = GitWriteStrategy(GitWriteSettings(git_lfs=False), repo_path=tmp_path)
     try:
         assert strategy._git_lfs is False
         assert strategy._repo_path == tmp_path
     finally:
         strategy.close()
+
+
+def test_settings_are_accepted_positionally_and_by_keyword() -> None:
+    """Both spellings configure the strategy from the same object."""
+    settings = GitWriteSettings(push_delay_s=12, enable_push=False)
+    positional = GitWriteStrategy(settings)
+    keyword = GitWriteStrategy(settings=settings)
+    try:
+        for strategy in (positional, keyword):
+            assert strategy._push_delay_s == 12
+            assert strategy._enable_push is False
+    finally:
+        positional.close()
+        keyword.close()
+
+
+def test_no_settings_means_the_default_settings() -> None:
+    """A bare construction is configured as ``GitWriteSettings()`` is."""
+    from dataclasses import fields
+
+    defaults = GitWriteSettings()
+    bare = GitWriteStrategy()
+    explicit = GitWriteStrategy(defaults)
+    try:
+        assert bare._engines is explicit._engines is defaults.engines
+        for field in fields(GitWriteSettings):
+            if field.name == "engines":
+                continue
+            attribute = f"_{field.name}"
+            assert getattr(bare, attribute) == getattr(explicit, attribute)
+        assert bare._token is None
+        assert bare._push_delay_s == defaults.push_delay_s
+        assert bare._git_lfs is defaults.git_lfs
+        assert bare._commit_name == GitWriteStrategy.DEFAULT_COMMIT_NAME
+        assert bare._commit_email == GitWriteStrategy.DEFAULT_COMMIT_EMAIL
+    finally:
+        bare.close()
+        explicit.close()
+
+
+def test_the_removed_helper_is_not_importable() -> None:
+    """``git_write_strategy`` left the package with the flat arguments."""
+    import markdown_vault_mcp.git as git_package
+
+    assert "git_write_strategy" not in git_package.__all__
+    assert not hasattr(git_package, "git_write_strategy")
+    with pytest.raises(ImportError):
+        from markdown_vault_mcp.git import git_write_strategy  # noqa: F401
 
 
 def test_default_committer_without_checkout_identity_needs_no_warning(
@@ -85,7 +143,9 @@ def test_default_committer_without_checkout_identity_needs_no_warning(
     )
     assert missing_email.returncode == 1
     assert missing_email.stdout == ""
-    strategy = GitWriteStrategy(enable_pull=False, enable_push=False, git_lfs=False)
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_pull=False, enable_push=False, git_lfs=False)
+    )
     note = git_repo / "note.md"
     note.write_text("# Note\n", encoding="utf-8")
     try:
@@ -102,12 +162,8 @@ def test_default_committer_without_checkout_identity_needs_no_warning(
         strategy.close()
 
 
-def test_settings_match_legacy_and_wire_collaborators() -> None:
-    """Settings and legacy options configure the same strategy and collaborators."""
-    from dataclasses import asdict
-
-    from markdown_vault_mcp.git import GitWriteSettings
-
+def test_settings_reach_the_strategy_and_its_collaborators() -> None:
+    """Every setting configures the strategy and the collaborators it builds."""
     settings = GitWriteSettings(
         token="secret",
         username="user",
@@ -120,67 +176,43 @@ def test_settings_match_legacy_and_wire_collaborators() -> None:
         commit_email="email",
         git_lfs=False,
     )
-    new = GitWriteStrategy(settings=settings)
-    old = GitWriteStrategy(**asdict(settings))
+    strategy = GitWriteStrategy(settings=settings)
     try:
-        for name in asdict(settings):
-            assert getattr(new, f"_{name}") == getattr(old, f"_{name}")
-        for name in ("token", "username", "_repo_url"):
-            assert getattr(new._bootstrap, name) == getattr(old._bootstrap, name)
-        for name in ("enable_push", "push_delay_s"):
-            assert getattr(new._push_scheduler, f"_{name}") == getattr(
-                old._push_scheduler, f"_{name}"
-            )
-    finally:
-        new.close()
-        old.close()
-
-
-def test_settings_conflicts_and_defaults() -> None:
-    """Mixed nondefault arguments fail without disclosing their values."""
-    from markdown_vault_mcp.git import GitWriteSettings
-
-    with pytest.raises(ValueError) as error:
-        GitWriteStrategy(token="secret", enable_push=False, settings=GitWriteSettings())
-    assert "token" in str(error.value) and "enable_push" in str(error.value)
-    assert "secret" not in str(error.value)
-    strategy = GitWriteStrategy(
-        enable_push=True, settings=GitWriteSettings(enable_push=False)
-    )
-    try:
-        assert strategy._enable_push is False
+        assert strategy._engines is settings.engines
+        for name in (
+            "token",
+            "username",
+            "repo_url",
+            "managed",
+            "enable_pull",
+            "enable_push",
+            "push_delay_s",
+            "commit_name",
+            "commit_email",
+            "git_lfs",
+        ):
+            assert getattr(strategy, f"_{name}") == getattr(settings, name)
+        assert strategy._bootstrap.token == settings.token
+        assert strategy._bootstrap.username == settings.username
+        assert strategy._bootstrap._repo_url == settings.repo_url
+        assert strategy._push_scheduler._enable_push is settings.enable_push
+        assert strategy._push_scheduler._push_delay_s == settings.push_delay_s
     finally:
         strategy.close()
 
 
 def test_settings_contract() -> None:
-    """Settings retain constructor defaults, hide the token, and are immutable."""
-    from dataclasses import FrozenInstanceError, fields
-
-    from markdown_vault_mcp.git import GitWriteSettings
+    """The constructor takes settings and a path; settings hide the token."""
+    from dataclasses import FrozenInstanceError
 
     signature = inspect.signature(GitWriteStrategy)
     params = list(signature.parameters.values())
-    assert [p.name for p in params] == [
-        "token",
-        "username",
-        "repo_url",
-        "managed",
-        "enable_pull",
-        "enable_push",
-        "push_delay_s",
-        "commit_name",
-        "commit_email",
-        "git_lfs",
-        "repo_path",
-        "settings",
+    assert [p.name for p in params] == ["settings", "repo_path"]
+    assert [p.kind for p in params] == [
+        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        inspect.Parameter.KEYWORD_ONLY,
     ]
-    assert [p.kind for p in params] == [inspect.Parameter.POSITIONAL_OR_KEYWORD] * 9 + [
-        inspect.Parameter.KEYWORD_ONLY
-    ] * 3
-    settings_fields = {field.name: field for field in fields(GitWriteSettings)}
-    for param in params[:10]:
-        assert settings_fields[param.name].default == param.default
+    assert [p.default for p in params] == [None, None]
     settings = GitWriteSettings(token="secret")
     assert "secret" not in repr(settings)
     with pytest.raises(FrozenInstanceError):

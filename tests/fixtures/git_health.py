@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.git.types import PUSH_REASON_NON_FAST_FORWARD
+from markdown_vault_mcp.git.types import PUSH_OUTCOME_REMOTE_HAS_NEWER
 from tests.fixtures.git import _run_git
 
 if TYPE_CHECKING:
@@ -63,6 +63,6 @@ def managed_vault(
 
 async def _strand_the_clone(client: Client[Any]) -> None:
     """Drive the clone into the unsynced state through a real rejected push."""
-    result = await client.call_tool("git_sync", {"direction": "push"})
+    result = await client.call_tool("sync_now", {"direction": "push"})
     payload = _parse_tool_data(result)
-    assert payload["push"]["reason"] == PUSH_REASON_NON_FAST_FORWARD
+    assert payload["push"]["outcome"] == PUSH_OUTCOME_REMOTE_HAS_NEWER

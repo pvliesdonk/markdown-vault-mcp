@@ -15,7 +15,7 @@ Failure modes covered:
 - push + vault not queryable → 200, pull runs, reconcile defers by itself
 - push + vault singleton not initialized → 503 retry
 - push + reconcile raises → 200 (failure is logged, not surfaced)
-- push + no git strategy → 200 graceful no-op
+- push + a vault built without a store → 200 "pull disabled", no reconcile
 - GitLab signing token: valid / tampered body / wrong id or timestamp /
   stale and future timestamps / multiple candidate signatures / missing headers
 - GitLab secret token: valid / wrong / absent, and rejected when only the
@@ -42,6 +42,8 @@ from starlette.testclient import TestClient
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from markdown_vault_mcp.git import PullOutcome
 
 from markdown_vault_mcp._webhooks import (
     GITLAB_TIMESTAMP_TOLERANCE_S,
@@ -80,13 +82,14 @@ def _push_body() -> bytes:
 
 
 def _pull_result(*, from_sha: str, to_sha: str, applied: bool = True) -> PullResult:
+    moved = applied and from_sha != to_sha
+    outcome: PullOutcome = "advanced" if moved else "up_to_date"
     return PullResult(
         applied=applied,
-        fast_forward=applied,
-        commits_pulled=1 if (applied and from_sha != to_sha) else 0,
-        from_sha=from_sha,
-        to_sha=to_sha,
-        reason=None if applied else "fetch_failed",
+        revisions_received=1 if moved else 0,
+        revision_before=from_sha,
+        revision_after=to_sha,
+        outcome=outcome if applied else "remote_unreachable",
     )
 
 
@@ -255,7 +258,7 @@ def test_webhook_push_triggers_pull_and_reindex():
     assert resp.status_code == 200
     assert resp.json()["ok"] is True
     col.force_pull.assert_called_once()
-    col.reconcile_index_with_head.assert_called_once_with(source="github_webhook")
+    col.reconcile_index_with_revision.assert_called_once_with(source="github_webhook")
 
 
 def test_webhook_push_reconciles_when_already_up_to_date():
@@ -279,7 +282,7 @@ def test_webhook_push_reconciles_when_already_up_to_date():
         )
     assert resp.status_code == 200
     col.force_pull.assert_called_once()
-    col.reconcile_index_with_head.assert_called_once_with(source="github_webhook")
+    col.reconcile_index_with_revision.assert_called_once_with(source="github_webhook")
 
 
 def test_webhook_push_returns_503_when_pull_fails():
@@ -305,7 +308,28 @@ def test_webhook_push_returns_503_when_pull_fails():
         )
     assert resp.status_code == 503
     assert "error" in resp.json()
-    col.reconcile_index_with_head.assert_called_once_with(source="github_webhook")
+    col.reconcile_index_with_revision.assert_called_once_with(source="github_webhook")
+
+
+def test_webhook_names_the_outcome_of_a_pull_that_was_not_applied(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The answer and the log line keep their keys; the value is the outcome."""
+    col = _mock_vault(
+        pull_result=PullResult.head_unchanged_failure("aaa", "unrelated_history")
+    )
+    with (
+        patch("markdown_vault_mcp._webhooks.get_vault_singleton", return_value=col),
+        caplog.at_level(logging.WARNING, logger="markdown_vault_mcp._webhooks"),
+    ):
+        resp = _post_push(_make_client())
+
+    assert resp.status_code == 503
+    assert resp.json() == {"error": "pull not applied", "reason": "unrelated_history"}
+    (line,) = [r for r in caplog.records if "not_applied" in r.msg]
+    assert line.getMessage().startswith(
+        "webhook_force_pull_not_applied kind=github_webhook reason=unrelated_history "
+    )
 
 
 def test_webhook_push_runs_pull_and_reconciles_when_not_queryable():
@@ -330,7 +354,7 @@ def test_webhook_push_runs_pull_and_reconciles_when_not_queryable():
     assert resp.status_code == 200
     assert resp.json()["ok"] is True
     col.force_pull.assert_called_once()
-    col.reconcile_index_with_head.assert_called_once_with(source="github_webhook")
+    col.reconcile_index_with_revision.assert_called_once_with(source="github_webhook")
 
 
 def test_webhook_push_returns_503_when_singleton_not_initialized():
@@ -354,13 +378,18 @@ def test_webhook_push_returns_503_when_singleton_not_initialized():
     assert "error" in resp.json()
 
 
-def test_webhook_push_no_git_strategy_returns_200():
-    """Vault has no git strategy — force_pull returns None; graceful no-op."""
-    col = _mock_vault()
-    col.force_pull.return_value = None  # no git strategy
+def test_webhook_push_no_git_strategy_returns_200(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A vault built without a store has nothing to pull: 200, settled (#2504)."""
+    col = Vault(source_dir=tmp_path)
+    col.reconcile_index_with_revision = MagicMock()  # type: ignore[method-assign]
     client = _make_client()
     body = _push_body()
-    with patch("markdown_vault_mcp._webhooks.get_vault_singleton", return_value=col):
+    with (
+        caplog.at_level(logging.INFO, logger="markdown_vault_mcp"),
+        patch("markdown_vault_mcp._webhooks.get_vault_singleton", return_value=col),
+    ):
         resp = client.post(
             "/github-webhook",
             content=body,
@@ -370,14 +399,19 @@ def test_webhook_push_no_git_strategy_returns_200():
                 "Content-Type": "application/json",
             },
         )
+    col.close()
     assert resp.status_code == 200
-    col.reconcile_index_with_head.assert_not_called()
+    assert resp.json() == {"ok": True, "message": "pull disabled"}
+    col.reconcile_index_with_revision.assert_not_called()
+    events = [str(record.msg).split()[0] for record in caplog.records]
+    assert "webhook_pull_disabled" in events
+    assert "webhook_no_git_strategy" not in events
 
 
 def test_webhook_push_reindex_failure_does_not_propagate_to_github():
     """Reconcile error is logged but webhook returns 200 so GitHub doesn't retry."""
     col = _mock_vault(pull_result=_pull_result(from_sha="aaa", to_sha="bbb"))
-    col.reconcile_index_with_head.side_effect = Exception("disk full")
+    col.reconcile_index_with_revision.side_effect = Exception("disk full")
     client = _make_client()
     body = _push_body()
     with patch("markdown_vault_mcp._webhooks.get_vault_singleton", return_value=col):
@@ -402,12 +436,14 @@ def test_webhook_push_reindex_failure_does_not_propagate_to_github():
 def test_vault_force_pull_returns_none_without_git_strategy(
     tmp_path: Path,
 ) -> None:
-    """Vault with no git strategy returns None."""
+    """A vault built without a store reports a pull it cannot make (#2504)."""
 
     vault = tmp_path / "vault"
     vault.mkdir()
     col = Vault(source_dir=vault)
-    assert col.force_pull() is None
+    result = col.force_pull()
+    col.close()
+    assert (result.applied, result.outcome) == (False, "pull_disabled")
 
 
 def test_vault_force_pull_delegates_to_strategy(tmp_path: Path) -> None:
@@ -417,10 +453,10 @@ def test_vault_force_pull_delegates_to_strategy(tmp_path: Path) -> None:
     vault.mkdir()
     expected = PullResult(
         applied=True,
-        fast_forward=True,
-        commits_pulled=3,
-        from_sha="abc",
-        to_sha="def",
+        revisions_received=3,
+        revision_before="abc",
+        revision_after="def",
+        outcome="advanced",
     )
     mock_strategy = MagicMock()
     mock_strategy.force_pull.return_value = expected
@@ -448,7 +484,11 @@ def test_vault_wires_pause_writes_into_git_strategy(tmp_path: Path) -> None:
 
     # The facade delegates straight to the strategy (no Vault-level pause wrap).
     pull_result = PullResult(
-        applied=True, fast_forward=True, commits_pulled=1, from_sha="aaa", to_sha="bbb"
+        applied=True,
+        revisions_received=1,
+        revision_before="aaa",
+        revision_after="bbb",
+        outcome="advanced",
     )
     mock_strategy.force_pull.return_value = pull_result
     assert col.force_pull() is pull_result
@@ -481,19 +521,21 @@ def test_force_pull_is_inert_without_remote_sync(tmp_path: Path) -> None:
 
     Before the fix ``enable_pull`` gated only the periodic loop, so
     ``force_pull`` ran ``git fetch origin`` on a remoteless checkout and
-    reported the retryable-looking ``fetch_failed``.
+    reported the retryable-looking failed fetch.
     """
-    from markdown_vault_mcp.git.strategy import GitWriteStrategy
+    from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 
     repo = tmp_path / "repo"
     repo.mkdir()
 
     strategy = GitWriteStrategy(
-        token=None,
-        repo_url=None,
-        managed=False,
-        enable_pull=False,
-        enable_push=False,
+        GitWriteSettings(
+            token=None,
+            repo_url=None,
+            managed=False,
+            enable_pull=False,
+            enable_push=False,
+        ),
         repo_path=repo,
     )
     try:
@@ -504,7 +546,7 @@ def test_force_pull_is_inert_without_remote_sync(tmp_path: Path) -> None:
         strategy.close()
 
     assert result.applied is False
-    assert result.reason == "pull_disabled"
+    assert result.outcome == "pull_disabled"
 
 
 def test_force_pull_on_a_non_git_directory_does_not_raise(tmp_path: Path) -> None:
@@ -513,17 +555,19 @@ def test_force_pull_on_a_non_git_directory_does_not_raise(tmp_path: Path) -> Non
     ``_pull_pipeline``'s ``head_sha`` raised ``CalledProcessError`` here,
     which escaped the webhook handler as an unhandled 500.
     """
-    from markdown_vault_mcp.git.strategy import GitWriteStrategy
+    from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 
     plain = tmp_path / "plain"
     plain.mkdir()
 
     strategy = GitWriteStrategy(
-        token=None,
-        repo_url=None,
-        managed=False,
-        enable_pull=False,
-        enable_push=False,
+        GitWriteSettings(
+            token=None,
+            repo_url=None,
+            managed=False,
+            enable_pull=False,
+            enable_push=False,
+        ),
         repo_path=plain,
     )
     try:
@@ -531,7 +575,46 @@ def test_force_pull_on_a_non_git_directory_does_not_raise(tmp_path: Path) -> Non
     finally:
         strategy.close()
 
-    assert result.reason == "pull_disabled"
+    assert result.outcome == "pull_disabled"
+
+
+def test_webhook_push_for_a_vault_in_no_repository_has_nothing_to_sync(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A token set on a folder in no repository: an answer, not a failed command.
+
+    The pull ran ``git rev-parse HEAD`` in the folder and its failure became
+    ``503 pull failed`` with a traceback at ERROR, so the host retried every
+    delivery.  A vault with no history answers ``no_history`` (#2748), and the
+    handler records the delivery.
+    """
+    from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
+
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    strategy = GitWriteStrategy(
+        GitWriteSettings(token="t0k", push_delay_s=0), repo_path=plain
+    )
+    col = Vault(source_dir=plain, git_strategy=strategy)
+    client = _make_client()
+    try:
+        with (
+            caplog.at_level(logging.INFO, logger="markdown_vault_mcp"),
+            patch("markdown_vault_mcp._webhooks.get_vault_singleton", return_value=col),
+        ):
+            resp = _post_push(client)
+    finally:
+        col.close()
+        strategy.close()
+
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True, "message": "no history"}
+    assert [
+        (r.levelname, r.getMessage().split()[0])
+        for r in caplog.records
+        if r.name.startswith("markdown_vault_mcp._webhooks")
+    ] == [("WARNING", "webhook_no_history")]
+    assert not any(r.exc_info for r in caplog.records)
 
 
 def test_webhook_push_returns_200_when_pull_is_disabled() -> None:
@@ -543,11 +626,10 @@ def test_webhook_push_returns_200_when_pull_is_disabled() -> None:
     col = _mock_vault()
     col.force_pull.return_value = PullResult(
         applied=False,
-        fast_forward=False,
-        commits_pulled=0,
-        from_sha="",
-        to_sha="",
-        reason="pull_disabled",
+        revisions_received=0,
+        revision_before="",
+        revision_after="",
+        outcome="pull_disabled",
     )
     client = _make_client()
     with patch("markdown_vault_mcp._webhooks.get_vault_singleton", return_value=col):
@@ -555,7 +637,7 @@ def test_webhook_push_returns_200_when_pull_is_disabled() -> None:
 
     assert resp.status_code == 200
     assert resp.json()["message"] == "pull disabled"
-    col.reconcile_index_with_head.assert_not_called()
+    col.reconcile_index_with_revision.assert_not_called()
 
 
 def test_webhook_push_returns_503_when_force_pull_raises() -> None:
@@ -569,11 +651,11 @@ def test_webhook_push_returns_503_when_force_pull_raises() -> None:
         resp = _post_push(client)
 
     assert resp.status_code == 503
-    col.reconcile_index_with_head.assert_not_called()
+    col.reconcile_index_with_revision.assert_not_called()
 
 
 def test_webhook_still_returns_503_for_retryable_pull_failures() -> None:
-    """The #1128 carve-out is narrow: fetch_failed still asks for a retry."""
+    """The #1128 carve-out is narrow: an unreachable remote still asks for a retry."""
     col = _mock_vault(
         pull_result=_pull_result(from_sha="aaa", to_sha="aaa", applied=False)
     )
@@ -582,7 +664,7 @@ def test_webhook_still_returns_503_for_retryable_pull_failures() -> None:
         resp = _post_push(client)
 
     assert resp.status_code == 503
-    assert resp.json()["reason"] == "fetch_failed"
+    assert resp.json() == {"error": "pull not applied", "reason": "remote_unreachable"}
 
 
 # ---------------------------------------------------------------------------
@@ -843,9 +925,9 @@ def test_gitlab_push_hook_pulls_and_reindexes() -> None:
         )
 
     assert response.status_code == 200
-    assert response.json()["commits_pulled"] == 1
+    assert response.json() == {"ok": True, "applied": True, "commits_pulled": 1}
     col.force_pull.assert_called_once()
-    col.reconcile_index_with_head.assert_called_once_with(source="gitlab_webhook")
+    col.reconcile_index_with_revision.assert_called_once_with(source="gitlab_webhook")
 
 
 def test_gitlab_non_push_event_is_ignored() -> None:

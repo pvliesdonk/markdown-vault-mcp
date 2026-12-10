@@ -49,6 +49,18 @@ vault.close()
 
 `close()` releases what the vault opened: its index, its writer thread and the write-callback queue. The collaborators you pass in (`embedding_provider`, `summarizer`, `git_strategy`, `on_write`) stay yours. Close them after the vault, so a git push flush follows the drained commits.
 
+## A vault without a store
+
+Leave `git_strategy` out and the vault keeps no history. It builds its own store for that, the one a served vault has with `MARKDOWN_VAULT_MCP_VERSION_CONTROL=none`, and `close()` closes it. The store looks for no repository and runs no git command, even when the folder is inside one. Such a vault answers as that served vault does:
+
+- `reader.get_history()` and `reader.get_diff()` check their arguments, then return nothing. A bad date, a bad revision, a path outside the vault, or both or neither of the diff bases raises `InvalidRequestError`.
+- `reader.read_revision()` checks its arguments, then raises `InvalidRequestError`, because there is no revision to read.
+- A write result carries no `previous_revision`.
+- `current_revision()` returns `None`, and `reconcile_index_with_revision()` never reindexes: it returns `"current"`, or `"deferred"` while a reindex you handed to `adopt_boot_reindex()` is still running.
+- `force_pull()` returns a `PullResult` with `applied=False` and the outcome `pull_disabled`.
+
+To record writes, pass a `GitWriteStrategy` as both `git_strategy` and `on_write`.
+
 Pass `vector_store=` to use a vector store you opened (the vault never closes or rebuilds it) or `vector_backend=` to choose the backend the vault opens and closes its store with.
 
 ## Migrating from 4.x

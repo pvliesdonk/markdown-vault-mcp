@@ -15,7 +15,7 @@ from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
 from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.managers.text_replace import ReplaceRequest
 from markdown_vault_mcp.types import SubtreeToc
 from markdown_vault_mcp.vault import Vault
@@ -53,7 +53,7 @@ def vault(tmp_path: Path) -> Iterator[Vault]:
     _git(root, "init", "-q")
     _git(root, "add", "-A")
     _git(root, "commit", "-qm", "seed")
-    strategy = GitWriteStrategy(push_delay_s=0)
+    strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
     col = Vault(
         source_dir=root,
         settings=VaultSettings(read_only=False, write_protect_existing=False),
@@ -262,14 +262,14 @@ def test_whole_note_reads_return_nothing(vault: Vault, path: str) -> None:
 def test_history_and_diff_of_a_dot_note_are_empty(vault: Vault) -> None:
     sha = _head(vault)
     assert vault.reader.get_history(".obsidian/workspace.md") == []
-    assert vault.reader.get_diff(".obsidian/workspace.md", since_sha=sha) == ""
+    assert vault.reader.get_diff(".obsidian/workspace.md", since_revision=sha) == ""
 
 
 def test_history_of_a_dot_folder_answers_as_a_missing_folder(vault: Vault) -> None:
     sha = _head(vault)
     for call in (
         lambda p: vault.reader.get_history(p),
-        lambda p: vault.reader.get_diff(p, since_sha=sha, per_commit=True),
+        lambda p: vault.reader.get_diff(p, since_revision=sha, per_revision=True),
     ):
         with pytest.raises(InvalidRequestError) as gone:
             call("nowhere")

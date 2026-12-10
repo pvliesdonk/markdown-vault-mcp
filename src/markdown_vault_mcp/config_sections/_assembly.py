@@ -163,16 +163,19 @@ def _build_git_strategy(
     enable_sync: bool,
     repo_url: str | None = None,
 ) -> VersionedStore:
-    """Build a GitWriteStrategy with the kwargs shared across all three git modes.
+    """Build a GitWriteStrategy with the kwargs shared across the git modes.
 
     ``enable_sync`` toggles both pull and push together — every call site enables
-    or disables them in lockstep.
+    or disables them in lockstep.  The store is built on the engine the
+    version-control setting names (#2516), in place before its constructor
+    asks anything about the repository.
     """
     # Imported here rather than at module scope: `markdown_vault_mcp.git`
     # reaches `python-frontmatter` transitively, and every module reachable
     # from `ProjectConfig` at import time must resolve under the
     # config-surface generator's dependency floor (see the module docstring).
     from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
+    from markdown_vault_mcp.git._engines import engine_builder
 
     git = config.git
     return GitWriteStrategy(
@@ -187,6 +190,7 @@ def _build_git_strategy(
             commit_name=git.commit_name,
             commit_email=git.commit_email,
             git_lfs=git.lfs,
+            engines=engine_builder(git.version_control),
         ),
         repo_path=config.source_dir,
     )
@@ -367,44 +371,37 @@ def _resolve_summarizer(config: ProjectConfig) -> Summarizer | None:
 
 
 def _resolve_git(config: ProjectConfig) -> tuple[VersionedStore, int]:
-    """Build the git strategy for the configured mode, with the pull interval.
+    """Build the vault's store for the configured mode, with the pull interval.
+
+    A synchronising vault pulls and pushes: managed mode (a repository URL),
+    or the deprecated token-only mode, which uses the existing checkout's
+    ``origin``.  Any other vault records locally if its folder is in a
+    repository and never pulls or pushes; with version control off it
+    records nothing either, and a token is not used.
 
     Args:
         config: The served project configuration.
 
     Returns:
-        ``(strategy, pull_interval_s)`` — the interval is ``0`` in
-        commit-only mode (no remote configured).
+        ``(store, pull_interval_s)``; the interval is ``0`` for a vault that
+        does not synchronise.
     """
-    if config.git.repo_url is not None:
-        strategy = _build_git_strategy(
-            config,
-            token=config.git.token,
-            repo_url=config.git.repo_url,
-            managed=True,
-            enable_sync=True,
+    git = config.git
+    if git.version_control == "none":
+        logger.info("version_control_off source_dir=%s", config.source_dir)
+    if not git.synchronises:
+        store = _build_git_strategy(
+            config, token=None, managed=False, enable_sync=False
         )
-        return strategy, config.git.pull_interval_s
-
-    # Backward compatibility mode: token without explicit repo URL keeps
-    # pull+push semantics, using the existing local checkout's origin.
-    if config.git.token is not None:
-        strategy = _build_git_strategy(
-            config,
-            token=config.git.token,
-            managed=False,
-            enable_sync=True,
-        )
-        return strategy, config.git.pull_interval_s
-
-    # Unmanaged / commit-only mode: commit locally if repo exists, never pull/push.
-    strategy = _build_git_strategy(
+        return store, 0
+    store = _build_git_strategy(
         config,
-        token=None,
-        managed=False,
-        enable_sync=False,
+        token=git.token,
+        repo_url=git.repo_url,
+        managed=git.repo_url is not None,
+        enable_sync=True,
     )
-    return strategy, 0
+    return store, git.pull_interval_s
 
 
 def to_vault_instances(config: ProjectConfig) -> VaultInstances:

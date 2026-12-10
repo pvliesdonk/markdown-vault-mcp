@@ -611,7 +611,7 @@ class TestSeedLog:
         result = vault.writer.okf_seed_log()
         wait_for_writer_drain(vault)
         assert result.path == "log.md"
-        assert result.commits == 0
+        assert result.revisions == 0
         assert vault.reader.read("log.md").content == "# Log\n"
 
     def test_folder_writes_to_folder_path(self, vault: Vault) -> None:
@@ -673,9 +673,9 @@ class TestSeedLog:
             result = col.writer.okf_seed_log(folder="guides")
             wait_for_writer_drain(col)
             content = col.reader.read("guides/log.md").content
-            assert "guides work" in content
+            assert "- **guides work**\n" in content
             assert "notes work" not in content
-            assert result.commits == 1
+            assert result.revisions == 1
         finally:
             col.close()
 
@@ -685,6 +685,16 @@ class TestSeedLog:
             vault.writer.okf_seed_log()
         # The hand-written log is untouched.
         assert "hand-written" in vault.reader.read("log.md").content
+
+    def test_a_log_seeded_with_abbreviated_ids_is_not_seeded_again(
+        self, vault: Vault
+    ) -> None:
+        """#2502: an earlier seed's lines are neither rewritten nor duplicated."""
+        old = "# Log\n\n## 2026-01-01\n\n- **write: note.md** (abc1234)\n"
+        _write(vault, "log.md", old)
+        with pytest.raises(FileExistsError, match=r"log\.md"):
+            vault.writer.okf_seed_log()
+        assert vault.reader.read("log.md").content == old
 
 
 def test_facet_without_migration_manager_raises(vault: Vault) -> None:

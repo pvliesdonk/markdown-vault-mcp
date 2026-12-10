@@ -759,7 +759,7 @@ class TestToolManifest:
     bare FastMCP, calls register_tools, and asserts the full tool set — so a
     tool accidentally dropped or renamed during the refactor fails loudly.
     Uses register_tools directly (not make_server) to bypass the tag-based
-    disable passes, so disabled-by-default tools like git_sync are still
+    disable passes, so disabled-by-default tools like sync_now are still
     asserted.
     """
 
@@ -796,7 +796,6 @@ class TestToolManifest:
             "get_recent",
             "get_similar",
             "get_toc",
-            "git_sync",
             "inspect_citations",
             "list_documents",
             "list_folders",
@@ -815,6 +814,7 @@ class TestToolManifest:
             "search",
             "search_paths",
             "stats",
+            "sync_now",
             "write",
         ]
 
@@ -892,7 +892,7 @@ class TestToolAnnotations:
         (``visibility=["app"]``), which would let a titleless app tool slip
         past this guard. Builds the surface via the ``register_*`` functions
         directly — bypassing ``make_server``'s tag-based disable passes — so
-        disabled-by-default tools (``git_sync``, the HTTP-only transfer tools)
+        disabled-by-default tools (``sync_now``, the HTTP-only transfer tools)
         are asserted too. ``get_server_info`` is not in this set: it is added
         only by ``make_server`` via ``_server_info``'s
         ``register_server_info_tool``, not the ``register_*`` functions; its
@@ -2080,7 +2080,7 @@ class TestFetchTool:
             async with Client(make_server()) as client:
                 with pytest.raises(
                     ToolError,
-                    match="is inside the git submodule or nested repository 'sub'",
+                    match="is inside the submodule or nested repository 'sub'",
                 ) as caught:
                     await client.call_tool(
                         "fetch", {"url": "https://example.com/source", "path": path}
@@ -4140,7 +4140,7 @@ class TestGetHistoryTool:
             result = await client.call_tool("get_history", {})
         data = _parse_tool_data(result)
         assert isinstance(data, dict)
-        entries = data["commits"]
+        entries = data["revisions"]
         assert isinstance(entries, list)
         assert len(entries) == 2
         assert data["total"] == 2
@@ -4155,8 +4155,8 @@ class TestGetHistoryTool:
             result = await client.call_tool("get_history", {"path": "alpha.md"})
         data = _parse_tool_data(result)
         assert isinstance(data, dict)
-        assert isinstance(data["commits"], list)
-        assert len(data["commits"]) == 2
+        assert isinstance(data["revisions"], list)
+        assert len(data["revisions"]) == 2
         assert data["total"] == 2
 
     async def test_history_entry_fields(self) -> None:
@@ -4165,13 +4165,17 @@ class TestGetHistoryTool:
         async with Client(server) as client:
             result = await client.call_tool("get_history", {"limit": 1})
         data = _parse_tool_data(result)
-        entry = data["commits"][0]
-        assert "sha" in entry and len(entry["sha"]) == 40
-        assert "short_sha" in entry
-        assert "timestamp" in entry
-        assert "author" in entry
-        assert "message" in entry
-        assert "paths_changed" in entry
+        assert set(data) == {"revisions", "total"}
+        entry = data["revisions"][0]
+        # #2502: a revision is named as one, and has no abbreviated form.
+        assert set(entry) == {
+            "revision",
+            "timestamp",
+            "author",
+            "message",
+            "paths_changed",
+        }
+        assert entry["revision"]
 
     async def test_limit_respected(self) -> None:
         """limit parameter restricts the number of results."""
@@ -4179,7 +4183,7 @@ class TestGetHistoryTool:
         async with Client(server) as client:
             result = await client.call_tool("get_history", {"limit": 1})
         data = _parse_tool_data(result)
-        assert len(data["commits"]) == 1
+        assert len(data["revisions"]) == 1
         assert data["total"] == 1
 
     async def test_invalid_path_raises_tool_error(self) -> None:
@@ -4208,13 +4212,13 @@ class TestGetHistoryTool:
         assert "get_diff" in names
 
     async def test_get_history_envelope_wire_shape(self) -> None:
-        """structured_content uses the `commits` envelope, not FastMCP's
+        """structured_content uses the `revisions` envelope, not FastMCP's
         synthetic `result` wrap key."""
         server = make_server()
         async with Client(server) as client:
             result = await client.call_tool("get_history", {})
         assert result.structured_content is not None
-        assert "commits" in result.structured_content
+        assert "revisions" in result.structured_content
         assert "total" in result.structured_content
         # The whole point of the refactor: payload is self-describing on
         # the wire — no opaque `result` key from auto-wrapping a list.
@@ -4252,13 +4256,81 @@ class TestGetDiffTool:
         )
         return result.stdout.strip().splitlines()[0]
 
+    @pytest.mark.parametrize(
+        ("old_name", "arguments"),
+        [
+            ("since_sha", {"since_sha": "abcd"}),
+            ("per_commit", {"since_timestamp": "yesterday", "per_commit": True}),
+        ],
+    )
+    async def test_the_names_before_2502_are_unknown_arguments(
+        self, old_name: str, arguments: dict[str, Any]
+    ) -> None:
+        """The old parameter names are not accepted beside the new ones."""
+        server = make_server()
+        async with Client(server) as client:
+            result = await client.call_tool_mcp(
+                "get_diff", {"path": "alpha.md", **arguments}
+            )
+        assert result.is_error
+        text = result.content[0].text  # type: ignore[union-attr]
+        assert old_name in text
+        assert "Unexpected keyword argument" in text
+
+    async def test_per_revision_entries_carry_the_revision_and_no_short_form(
+        self, git_vault: Path
+    ) -> None:
+        """A per-revision entry names its revision, as get_history does."""
+        sha = self._first_sha(git_vault)
+        server = make_server()
+        async with Client(server) as client:
+            data = _parse_tool_data(
+                await client.call_tool(
+                    "get_diff",
+                    {"path": "alpha.md", "since_revision": sha, "per_revision": True},
+                )
+            )
+        assert set(data) == {"revisions", "total"}
+        assert all(
+            set(entry) == {"revision", "timestamp", "message", "diff"}
+            for entry in data["revisions"]
+        )
+
+    async def test_a_revision_from_get_history_is_one_get_diff_accepts(self) -> None:
+        """The value get_history returns is passed on as given."""
+        server = make_server()
+        async with Client(server) as client:
+            history = _parse_tool_data(
+                await client.call_tool("get_history", {"path": "alpha.md"})
+            )
+            first = history["revisions"][-1]["revision"]
+            single = _parse_tool_data(
+                await client.call_tool(
+                    "get_diff", {"path": "alpha.md", "since_revision": first}
+                )
+            )
+            each = _parse_tool_data(
+                await client.call_tool(
+                    "get_diff",
+                    {
+                        "path": "alpha.md",
+                        "since_revision": first,
+                        "per_revision": True,
+                    },
+                )
+            )
+        assert "+Version 2." in single["diff"]
+        assert [entry["revision"] for entry in each["revisions"]] == [
+            entry["revision"] for entry in history["revisions"][:-1]
+        ]
+
     async def test_single_diff_from_sha(self, git_vault: Path) -> None:
-        """get_diff with since_sha returns a unified diff dict."""
+        """get_diff with since_revision returns a unified diff dict."""
         sha = self._first_sha(git_vault)
         server = make_server()
         async with Client(server) as client:
             result = await client.call_tool(
-                "get_diff", {"path": "alpha.md", "since_sha": sha}
+                "get_diff", {"path": "alpha.md", "since_revision": sha}
             )
         data = _parse_tool_data(result)
         assert isinstance(data, dict)
@@ -4266,21 +4338,21 @@ class TestGetDiffTool:
         assert "Version" in data["diff"] or data["diff"] == ""
 
     async def test_per_commit_diff(self, git_vault: Path) -> None:
-        """get_diff with per_commit=True returns a {commits, total} envelope."""
+        """get_diff with per_revision=True returns a {revisions, total} envelope."""
         sha = self._first_sha(git_vault)
         server = make_server()
         async with Client(server) as client:
             result = await client.call_tool(
                 "get_diff",
-                {"path": "alpha.md", "since_sha": sha, "per_commit": True},
+                {"path": "alpha.md", "since_revision": sha, "per_revision": True},
             )
         data = _parse_tool_data(result)
         assert isinstance(data, dict)
-        assert isinstance(data["commits"], list)
-        assert len(data["commits"]) == 1
+        assert isinstance(data["revisions"], list)
+        assert len(data["revisions"]) == 1
         assert data["total"] == 1
-        assert "sha" in data["commits"][0]
-        assert "diff" in data["commits"][0]
+        assert "revision" in data["revisions"][0]
+        assert "diff" in data["revisions"][0]
 
     async def test_no_reference_raises_tool_error(self) -> None:
         """Calling get_diff without any reference raises ToolError."""
@@ -4292,7 +4364,7 @@ class TestGetDiffTool:
                 await client.call_tool("get_diff", {"path": "alpha.md"})
 
     async def test_both_references_raises_tool_error(self, git_vault: Path) -> None:
-        """Providing both since_sha and since_timestamp raises ToolError."""
+        """Providing both since_revision and since_timestamp raises ToolError."""
         from fastmcp.exceptions import ToolError
 
         sha = self._first_sha(git_vault)
@@ -4303,7 +4375,7 @@ class TestGetDiffTool:
                     "get_diff",
                     {
                         "path": "alpha.md",
-                        "since_sha": sha,
+                        "since_revision": sha,
                         "since_timestamp": "2020-01-01T00:00:00",
                     },
                 )
@@ -4316,11 +4388,11 @@ class TestGetDiffTool:
         with pytest.raises((ToolError, Exception)):
             async with Client(server) as client:
                 await client.call_tool(
-                    "get_diff", {"path": "alpha.md", "since_sha": "not_valid!"}
+                    "get_diff", {"path": "alpha.md", "since_revision": "not_valid!"}
                 )
 
     async def test_per_commit_respects_limit(self, git_vault: Path) -> None:
-        """get_diff tool honors the new `limit` kwarg in per_commit mode."""
+        """get_diff tool honors the new `limit` kwarg in per_revision mode."""
         import subprocess
 
         # Add a third and fourth commit to alpha.md.
@@ -4343,43 +4415,43 @@ class TestGetDiffTool:
                 "get_diff",
                 {
                     "path": "alpha.md",
-                    "since_sha": sha,
-                    "per_commit": True,
+                    "since_revision": sha,
+                    "per_revision": True,
                     "limit": 2,
                 },
             )
         data = _parse_tool_data(result)
         assert isinstance(data, dict)
-        commits = data["commits"]
-        assert len(commits) == 2
+        revisions = data["revisions"]
+        assert len(revisions) == 2
         assert data["total"] == 2
         # Newest-first ordering: the two most recent commit messages.
-        assert [c["message"] for c in commits] == ["edit v4", "edit v3"]
+        assert [c["message"] for c in revisions] == ["edit v4", "edit v3"]
 
     async def test_unknown_sha_is_a_refusal(self) -> None:
         """An unknown SHA is the caller's to fix, not a server fault (#1608)."""
         server = make_server()
         async with Client(server) as client:
             result = await client.call_tool_mcp(
-                "get_diff", {"path": "alpha.md", "since_sha": "deadbeef"}
+                "get_diff", {"path": "alpha.md", "since_revision": "deadbeef"}
             )
         assert result.is_error
-        assert "not a commit" in result.content[0].text  # type: ignore[union-attr]
+        assert "not a revision of this vault" in result.content[0].text  # type: ignore[union-attr]
 
     async def test_get_diff_envelope_wire_shape_per_commit_true(
         self, git_vault: Path
     ) -> None:
-        """structured_content uses the `commits` envelope, not FastMCP's
+        """structured_content uses the `revisions` envelope, not FastMCP's
         synthetic `result` wrap key."""
         sha = self._first_sha(git_vault)
         server = make_server()
         async with Client(server) as client:
             result = await client.call_tool(
                 "get_diff",
-                {"path": "alpha.md", "since_sha": sha, "per_commit": True},
+                {"path": "alpha.md", "since_revision": sha, "per_revision": True},
             )
         assert result.structured_content is not None
-        assert "commits" in result.structured_content
+        assert "revisions" in result.structured_content
         assert "total" in result.structured_content
         # The whole point of the refactor: payload is self-describing on
         # the wire — no opaque `result` key from auto-wrapping a list.
@@ -4501,7 +4573,7 @@ class TestGitToolsUntilParam:
                 "get_history", {"until": "2099-01-01T00:00:00"}
             )
         future_data = _parse_tool_data(future)
-        assert len(future_data["commits"]) == 2
+        assert len(future_data["revisions"]) == 2
         assert future_data["total"] == 2
 
         async with Client(server) as client:
@@ -4509,7 +4581,7 @@ class TestGitToolsUntilParam:
                 "get_history", {"until": "2000-01-01T00:00:00"}
             )
         past_data = _parse_tool_data(past)
-        assert past_data["commits"] == []
+        assert past_data["revisions"] == []
         assert past_data["total"] == 0
 
 
@@ -4521,13 +4593,13 @@ class TestReadAtRevisionTool:
         pass
 
     async def test_reads_the_note_as_it_was(self) -> None:
-        """A sha from get_history is a sha read accepts."""
+        """A revision from get_history is one read accepts."""
         server = make_server()
         async with Client(server) as client:
             history = _parse_tool_data(
                 await client.call_tool("get_history", {"path": "alpha.md"})
             )
-            first = history["commits"][-1]["sha"]
+            first = history["revisions"][-1]["revision"]
             result = _parse_tool_data(
                 await client.call_tool("read", {"path": "alpha.md", "revision": first})
             )
@@ -4608,7 +4680,7 @@ class TestReadAtRevisionTool:
             history = _parse_tool_data(
                 await client.call_tool("get_history", {"path": "alpha.md"})
             )
-            first = history["commits"][-1]["sha"]
+            first = history["revisions"][-1]["revision"]
             vault = git_vault
             for args in (
                 ["mv", "alpha.md", "beta.md"],

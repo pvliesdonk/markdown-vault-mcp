@@ -34,7 +34,7 @@ def test_all_exported_symbols_have_docstrings():
                 continue
             # Own this symbol if it is defined in this module OR a subpackage of
             # it (``markdown_vault_mcp.git`` is a package that re-exports
-            # GitWriteStrategy / git_write_strategy from ``git.strategy``), so a
+            # GitWriteStrategy / GitWriteSettings from ``git.strategy``), so a
             # bare ``__module__ == module_name`` filter would drop them. Symbols
             # merely imported from an unrelated module are checked where defined.
             owner = getattr(obj, "__module__", "") or ""

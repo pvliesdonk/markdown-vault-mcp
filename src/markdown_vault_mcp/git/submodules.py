@@ -6,6 +6,11 @@ would land on disk and never reach git, so the write managers ask
 :class:`SubmoduleGuard` first and refuse. What git does is recorded in
 ``docs/design/reference/git-submodules.md``.
 
+The guard decides and caches; it runs no git. It asks an engine, through
+:class:`~markdown_vault_mcp.git._engine.NestingPort`, which paths the
+history records as nested histories and whether a directory is the root of
+one (#1310, #2503).
+
 For registered submodules, a gitlink (mode ``160000`` in
 ``git ls-files --stage``) makes git refuse, whether initialised or not. The list
 is read again only when the index file changes, so an unchanged index costs
@@ -13,33 +18,35 @@ one ``stat``. When git cannot list the index the guard logs it, keeps the
 gitlinks it last listed, and asks again on the next write. With no successful
 listing it has no gitlink boundaries; live marker discovery still applies.
 
-Plain nested repositories have no gitlink: check their .git directory or
-gitfile live, confirming metadata through native structural resolution. File
-and inside-only queries inspect ancestors; holding queries walk the requested
-directory, pruning metadata and stopping at the first repository. Filesystem
-inspection and Git launch faults propagate. Regular gitfiles up to Git's 1 MiB
-limit are read strictly as bytes before resolution, with bounded allocation;
-larger markers are inert even when unreadable.
+Plain nested repositories have no gitlink: the engine checks their .git
+directory or gitfile live, confirming metadata through native structural
+resolution. File and inside-only queries inspect ancestors; holding queries
+walk the requested directory, pruning metadata and stopping at the first
+repository. Filesystem inspection and Git launch faults propagate.
 """
 
 from __future__ import annotations
 
 import logging
 import os
-import subprocess
 import threading
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from markdown_vault_mcp.exceptions import SubmodulePathError
-from markdown_vault_mcp.git._run import _find_git_root
-from markdown_vault_mcp.utils.fs import file_bytes, is_directory, is_regular_file
+from markdown_vault_mcp.git._engine import EngineError
+from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
+from markdown_vault_mcp.utils.fs import is_directory
 
-__all__ = ["SubmoduleGuard"]
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from markdown_vault_mcp.git._engine import NestingPort
+    from markdown_vault_mcp.git._engines import EngineBuilder
+
+__all__ = ["SubmoduleGuard", "history_through"]
 
 logger = logging.getLogger(__name__)
-
-_GITLINK_MODE = "160000"
-_MAX_GITFILE_BYTES = 1 << 20  # Git's read_gitfile_gently limit.
 
 # (st_mtime_ns, st_ctime_ns, st_size, st_ino) of the index file, or None when
 # it is absent.
@@ -56,12 +63,28 @@ class SubmoduleGuard:
 
     Args:
         source_dir: The vault root.
+        history_of: Returns the engine of the history that holds a
+            directory, or ``None`` where there is none. The default asks
+            the engine builder, which answers a vault in no repository with
+            the engine that keeps no history (:func:`history_through`).
+        inactive_reason: What the guard logs as the reason when
+            *history_of* finds no history; a builder names its own
+            (``EngineBuilder.no_history_reason``).
     """
 
-    def __init__(self, source_dir: Path) -> None:
+    def __init__(
+        self,
+        source_dir: Path,
+        history_of: Callable[[Path], NestingPort | None] | None = None,
+        *,
+        inactive_reason: str = GIT_COMMAND_LINE.no_history_reason,
+    ) -> None:
         self._source_dir = source_dir.resolve()
+        self._history_of = history_of or history_through(GIT_COMMAND_LINE)
+        self._inactive_reason = inactive_reason
         self._lock = threading.Lock()
         self._root_checked = False
+        self._engine: NestingPort | None = None
         self._root: Path | None = None
         self._index: Path | None = None
         self._index_key: _IndexKey = None
@@ -89,14 +112,15 @@ class SubmoduleGuard:
         """
         target = abs_path.resolve()
         gitlinks = self._current_gitlinks()
-        if self._root is None:
+        engine = self._engine
+        if engine is None:
             return None
         for gitlink in gitlinks:
             if target == gitlink or target.is_relative_to(gitlink):
                 return self._name(gitlink), True
         # Every containing boundary precedes holding-only matches: an outer
         # plain repository can itself hold an indexed gitlink (#1949).
-        nested = self._containing_repository(target)
+        nested = self._containing_repository(engine, target)
         if nested is not None:
             return self._name(nested), True
         if not holding:
@@ -104,21 +128,21 @@ class SubmoduleGuard:
         for gitlink in gitlinks:
             if gitlink.is_relative_to(target):
                 return self._name(gitlink), False
-        nested = self._held_repository(target)
+        nested = self._held_repository(engine, target)
         return (self._name(nested), False) if nested is not None else None
 
-    def _containing_repository(self, target: Path) -> Path | None:
+    def _containing_repository(self, engine: NestingPort, target: Path) -> Path | None:
         """Find a real repository on the target's ancestry below the vault."""
         candidate = target
         while candidate != self._source_dir and candidate.is_relative_to(
             self._source_dir
         ):
-            if _is_repository(candidate):
+            if engine.is_history_root(candidate):
                 return candidate
             candidate = candidate.parent
         return None
 
-    def _held_repository(self, target: Path) -> Path | None:
+    def _held_repository(self, engine: NestingPort, target: Path) -> Path | None:
         """Find the first repository below this directory, without following links."""
         if not is_directory(target):
             return None
@@ -127,7 +151,7 @@ class SubmoduleGuard:
         ):
             dirnames[:] = [name for name in dirnames if name != ".git"]
             candidate = Path(dirpath)
-            if candidate != target and _is_repository(candidate):
+            if candidate != target and engine.is_history_root(candidate):
                 return candidate
         return None
 
@@ -160,82 +184,74 @@ class SubmoduleGuard:
 
     def _current_gitlinks(self) -> tuple[Path, ...]:
         with self._lock:
-            root = self._git_root()
-            if root is None:
+            engine = self._history()
+            if engine is None:
                 return ()
             # An index file git would not name cannot be watched: list it
             # on every call instead.
             key = _index_key(self._index) if self._index is not None else None
             if self._listed and self._index is not None and key == self._index_key:
                 return self._gitlinks
-            gitlinks = self._read_gitlinks(root)
+            gitlinks = self._read_gitlinks(engine)
             if gitlinks is None:
                 # Key left as it was, so the next call asks git again.
                 return self._gitlinks
             self._gitlinks, self._index_key, self._listed = gitlinks, key, True
             return gitlinks
 
-    def _git_root(self) -> Path | None:
+    def _history(self) -> NestingPort | None:
+        """Find the vault's history once, and the file to watch with it."""
         if not self._root_checked:
-            found = _find_git_root(self._source_dir)
-            if found is None:
+            engine = self._history_of(self._source_dir)
+            if engine is None:
                 logger.info(
-                    "submodule_guard_inactive source_dir=%s reason=no_repository",
+                    "submodule_guard_inactive source_dir=%s reason=%s",
                     self._source_dir,
+                    self._inactive_reason,
                 )
             else:
-                self._root = found.resolve()
-                self._index = _index_file(self._root)
+                self._engine = engine
+                self._root = engine.root.resolve()
+                self._index = _index_file(engine, self._root)
             self._root_checked = True
-        return self._root
+        return self._engine
 
-    def _read_gitlinks(self, root: Path) -> tuple[Path, ...] | None:
-        """List the gitlinks under the vault, or ``None`` when git fails."""
+    def _read_gitlinks(self, engine: NestingPort) -> tuple[Path, ...] | None:
+        """List the gitlinks under the vault, or ``None`` when the engine fails."""
+        root = self._root if self._root is not None else engine.root
         try:
-            result = subprocess.run(
-                ["git", "-C", str(root), "ls-files", "--stage", "-z"],
-                capture_output=True,
-                check=True,
-            )
-        except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+            names = engine.nested_histories()
+        except (EngineError, FileNotFoundError) as exc:
             logger.warning("submodule_list_failed root=%s err=%s", root, exc)
             return None
-        gitlinks = []
-        for entry in result.stdout.split(b"\0"):
-            meta, _, name = entry.partition(b"\t")
-            if not meta.startswith(_GITLINK_MODE.encode()):
-                continue
-            gitlink = root / name.decode("utf-8", "surrogateescape")
-            # A gitlink outside the vault (a vault that is a repository's
-            # subfolder) is never a write target.
-            if gitlink.is_relative_to(self._source_dir):
-                gitlinks.append(gitlink)
-        return tuple(gitlinks)
+        # A gitlink outside the vault (a vault that is a repository's
+        # subfolder) is never a write target.
+        return tuple(
+            gitlink
+            for gitlink in (root / name for name in names)
+            if gitlink.is_relative_to(self._source_dir)
+        )
 
 
-def _is_repository(candidate: Path) -> bool:
-    """Resolve .git metadata structurally, propagating inspection/launch faults."""
-    if not is_directory(candidate):
-        return False
-    marker = candidate / ".git"
-    if not is_directory(marker):
-        if not is_regular_file(marker):
-            return False
-        if file_bytes(marker) > _MAX_GITFILE_BYTES:
-            return False
-        # Read accepted-size files strictly, with bounded allocation if they grow.
-        with marker.open("rb") as stream:
-            if len(stream.read(_MAX_GITFILE_BYTES + 1)) > _MAX_GITFILE_BYTES:
-                return False
-    return (
-        subprocess.run(
-            ["git", "rev-parse", "--resolve-git-dir", str(marker)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        ).returncode
-        == 0
-    )
+def history_through(engines: EngineBuilder) -> Callable[[Path], NestingPort | None]:
+    """Return a ``history_of`` whose engines *engines* builds.
+
+    Args:
+        engines: What builds the engine of a history root.
+
+    Returns:
+        A callable that asks *engines* where the history around a directory
+        is rooted and for the engine of that root, and returns that engine,
+        or ``None`` where the engine says it keeps no history: such a vault
+        has no nested history to guard.
+    """
+
+    def history_of(source_dir: Path) -> NestingPort | None:
+        found = engines.history_root(source_dir)
+        engine = engines.engine(None if found is None else found.resolve())
+        return engine if engine.keeps_history() else None
+
+    return history_of
 
 
 def _raise_walk_error(exc: OSError) -> None:
@@ -243,23 +259,13 @@ def _raise_walk_error(exc: OSError) -> None:
     raise exc
 
 
-def _index_file(root: Path) -> Path | None:
-    """Return the index file of the repository at *root*.
-
-    Asked of git, because ``.git`` is a file pointing elsewhere in a linked
-    worktree and in a vault that is itself a submodule.
-    """
+def _index_file(engine: NestingPort, root: Path) -> Path | None:
+    """Return the file to watch for the history at *root*, if the engine names one."""
     try:
-        result = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "--absolute-git-dir"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+        return engine.nesting_record()
+    except (EngineError, FileNotFoundError) as exc:
         logger.warning("submodule_index_unknown root=%s err=%s", root, exc)
         return None
-    return Path(result.stdout.strip()) / "index"
 
 
 def _index_key(index: Path) -> _IndexKey:

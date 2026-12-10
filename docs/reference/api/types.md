@@ -81,10 +81,12 @@ from markdown_vault_mcp.types import NoteContent, GroupedResult, SectionHit, Not
 
 ## Git Types
 
+Both types name a revision in `revision`, the value `reader.read_revision()` and `reader.get_diff(since_revision=...)` take as given. The 8.x names are listed under [Migrating from 8.x](git.md#history-and-comparison-names).
+
 <!-- vale off -->
 ::: markdown_vault_mcp.types.HistoryEntry
 
-::: markdown_vault_mcp.types.CommitDiff
+::: markdown_vault_mcp.types.RevisionDiff
 <!-- vale on -->
 
 ## Callbacks
@@ -112,6 +114,20 @@ Arguments received by the callback:
 | `path` | `Path` | Absolute path of the modified file |
 | `content` | `str` | New file content (empty string for binary attachments and deletes) |
 | `op` | `WriteOperation` | Which write operation fired (see `WriteOperation` above) |
+
+A callback is any callable with those three parameters, and it opts into more by setting attributes on itself. Each attribute is optional, and a callback that sets none is called as the table shows, once per write.
+
+| Attribute set to `True` | What the callback then receives |
+|-------------------------|---------------------------------|
+| `accepts_old_path` | An `old_path` keyword on a rename: the path the file moved from |
+| `accepts_principal` | A `principal` keyword: the identity that made the write |
+| `accepts_batch` | One `on_write_batch(items, tool_name)` call for the writes of one tool call. The callback has to define that method |
+| `accepts_primary_paths` | A `primary_paths` keyword on `on_write_batch` |
+| `accepts_written_bytes` | A `written_bytes` keyword on both calls, described below |
+
+A store is different. A `VersionedStore` object declares all five names and `on_write_batch`, because the protocol requires them. See [Implementing a store](git.md#implementing-a-store).
+
+`content` is text, not the stored file: it is empty for an attachment, and a moved note's text is read back without its byte-order mark and carriage returns. A callback that needs the stored bytes sets `accepts_written_bytes = True` on itself. It then receives a `written_bytes` keyword on each call, and on `on_write_batch` a sequence with one entry per item. `None` means the write carries no bytes, so read the file if you need them. A delete and a move that did not change the file carry none. Neither does any write made while 64 MiB of bytes are already waiting for their callback. The `WrittenBytesAwareWriteCallback` and `WrittenBytesAwareBatchWriteCallback` protocols describe the two forms.
 
 ## Exact query types
 

@@ -14,8 +14,8 @@ from unittest.mock import patch
 import pytest
 
 from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
-from markdown_vault_mcp.git import GitWriteStrategy
-from markdown_vault_mcp.git.strategy import _commit_staged
+from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
+from markdown_vault_mcp.git.strategy import _record_accepted
 from markdown_vault_mcp.vault import Vault
 from tests.fixtures.git import GitRepoPair, _run_git
 
@@ -48,7 +48,7 @@ def vault(git_repo_pair: GitRepoPair, tmp_path: Path) -> Iterator[Vault]:
     _run_git(local, "push", "origin", "main")
 
     strategy = GitWriteStrategy(
-        token=None, push_delay_s=0, git_lfs=False, repo_path=local
+        GitWriteSettings(token=None, push_delay_s=0, git_lfs=False), repo_path=local
     )
     (tmp_path / "state").mkdir()
     v = Vault(
@@ -62,7 +62,7 @@ def vault(git_repo_pair: GitRepoPair, tmp_path: Path) -> Iterator[Vault]:
         on_write=strategy,
     )
     v.index.build_index()
-    assert v.reconcile_index_with_head(source="test") == "reindexed"
+    assert v.reconcile_index_with_revision(source="test") == "reindexed"
     yield v
     v.close()
 
@@ -84,20 +84,20 @@ def test_a_lost_reindex_after_a_pull_is_retried(
 
     pulled = vault.force_pull()
     assert pulled is not None and pulled.applied
-    assert pulled.from_sha != pulled.to_sha
+    assert pulled.revision_before != pulled.revision_after
 
     with patch.object(
         vault.index, "reindex", side_effect=RuntimeError("simulated loss")
     ):
-        assert vault.reconcile_index_with_head(source="test") == "failed"
+        assert vault.reconcile_index_with_revision(source="test") == "failed"
     # The index still holds the deleted note; the listing follows the store.
     assert "gone.md" in {row["path"] for row in vault._fts.list_notes()}
     assert "gone.md" not in _paths(vault)
 
     again = vault.force_pull()
-    assert again is not None and again.from_sha == again.to_sha
+    assert again is not None and again.revision_before == again.revision_after
 
-    assert vault.reconcile_index_with_head(source="test") == "reindexed"
+    assert vault.reconcile_index_with_revision(source="test") == "reindexed"
     assert _paths(vault) == {"README.md", "keep.md", "new-name.md"}
 
 
@@ -110,7 +110,7 @@ def test_a_head_moved_outside_any_pull_is_reconciled(
     _run_git(local, "rm", "-q", "gone.md")
     _run_git(local, "commit", "-m", "deleted by hand")
 
-    assert vault.reconcile_index_with_head(source="test") == "reindexed"
+    assert vault.reconcile_index_with_revision(source="test") == "reindexed"
     assert "gone.md" not in _paths(vault)
 
 
@@ -119,7 +119,7 @@ def test_the_servers_own_commit_does_not_force_a_rescan(vault: Vault) -> None:
     assert vault._write_callback.drain()
 
     with patch.object(vault.index, "reindex") as reindex:
-        assert vault.reconcile_index_with_head(source="test") == "current"
+        assert vault.reconcile_index_with_revision(source="test") == "current"
     reindex.assert_not_called()
     assert "fresh.md" in _paths(vault)
 
@@ -130,7 +130,8 @@ def test_the_strategy_reports_its_own_commits(
 ) -> None:
     local = git_repo_pair.local_path
     strategy = GitWriteStrategy(
-        token=None, push_delay_s=0, git_lfs=False, enable_push=False, repo_path=local
+        GitWriteSettings(token=None, push_delay_s=0, git_lfs=False, enable_push=False),
+        repo_path=local,
     )
     seen: list[tuple[str, str]] = []
     strategy.set_commit_observer(lambda parent, new: seen.append((parent, new)))
@@ -144,12 +145,12 @@ def test_the_strategy_reports_its_own_commits(
         if commit_fails:
             _run_git(local, "commit", "--allow-empty", "--only", "-m", "external")
             raise subprocess.CalledProcessError(128, "git commit")
-        _commit_staged(*args, **kwargs)
+        _record_accepted(*args, **kwargs)
 
     try:
         with (
             patch(
-                "markdown_vault_mcp.git.strategy._commit_staged",
+                "markdown_vault_mcp.git.strategy._record_accepted",
                 side_effect=commit_or_fail,
             ),
             patch.object(strategy, "_observe_worktree") as observe_worktree,
@@ -171,10 +172,7 @@ def test_the_pull_loop_ticks_even_when_head_does_not_move(
     git_repo_pair: GitRepoPair,
 ) -> None:
     strategy = GitWriteStrategy(
-        token=None,
-        push_delay_s=0,
-        git_lfs=False,
-        enable_push=False,
+        GitWriteSettings(token=None, push_delay_s=0, git_lfs=False, enable_push=False),
         repo_path=git_repo_pair.local_path,
     )
     ticked = threading.Event()
@@ -207,8 +205,12 @@ def test_a_vault_without_git_has_nothing_to_reconcile(tmp_path: Path) -> None:
         v.adopt_boot_reindex(boot, "abc")
         v.mark_index_reconciled("abc")
 
-        assert v.git_head() is None
-        assert v.reconcile_index_with_head(source="test") == "current"
+        assert v.current_revision() is None
+        # It has a reconciler like any vault (#2504): it defers to the boot
+        # reindex it adopted, and never reindexes for a revision.
+        assert v.reconcile_index_with_revision(source="test") == "deferred"
+        boot.set_result(None)
+        assert v.reconcile_index_with_revision(source="test") == "current"
     finally:
         v.close()
 
@@ -218,14 +220,16 @@ def test_an_unreadable_head_reads_as_none(tmp_path: Path) -> None:
     not_a_repo = tmp_path / "plain"
     not_a_repo.mkdir()
     (tmp_path / "state").mkdir()
-    strategy = GitWriteStrategy(token=None, git_lfs=False, enable_push=False)
+    strategy = GitWriteStrategy(
+        GitWriteSettings(token=None, git_lfs=False, enable_push=False)
+    )
     v = Vault(
         source_dir=not_a_repo,
         settings=VaultSettings(index_path=tmp_path / "state" / "fts.db"),
         git_strategy=strategy,
     )
     try:
-        assert v.git_head() is None
-        assert v.reconcile_index_with_head(source="test") == "current"
+        assert v.current_revision() is None
+        assert v.reconcile_index_with_revision(source="test") == "current"
     finally:
         v.close()

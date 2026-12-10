@@ -17,7 +17,7 @@ from markdown_vault_mcp.exceptions import (
     ReadOnlyError,
     SubmodulePathError,
 )
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.managers import _replace_worker as worker
 from markdown_vault_mcp.managers import text_replace as tr
 from markdown_vault_mcp.managers.text_replace import (
@@ -480,7 +480,8 @@ class TestSelection:
             source_dir=source,
             settings=VaultSettings(read_only=False),
             git_strategy=GitWriteStrategy(
-                enable_pull=False, enable_push=False, git_lfs=False, repo_path=source
+                GitWriteSettings(enable_pull=False, enable_push=False, git_lfs=False),
+                repo_path=source,
             ),
         )
         col.index.build_index()

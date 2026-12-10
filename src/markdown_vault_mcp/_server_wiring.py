@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def wire_domain(mcp: FastMCP, config: ProjectConfig, transport: str) -> None:
+def wire_domain(mcp: FastMCP, config: ProjectConfig, transport: str) -> frozenset[str]:
     """Apply the vault's wiring to a server ``make_server`` has scaffolded.
 
     Args:
@@ -27,6 +27,11 @@ def wire_domain(mcp: FastMCP, config: ProjectConfig, transport: str) -> None:
         config: The configuration ``make_server`` loaded.
         transport: ``"stdio"`` / ``"http"`` / ``"sse"``; gates the HTTP-only
             routes.
+
+    Returns:
+        The names of the tools this configuration leaves unregistered and
+        another registers: with the registered tools, every name an
+        operator's allow-list or deny-list can match (#2801).
     """
     from markdown_vault_mcp._webhooks import register_webhook_routes
 
@@ -52,10 +57,12 @@ def wire_domain(mcp: FastMCP, config: ProjectConfig, transport: str) -> None:
     # handlers too — one call keeps a second host from branching here.
     register_webhook_routes(mcp, config, transport)
 
-    _register_transfer(mcp, config, transport)
+    unregistered = _register_transfer(mcp, config, transport)
     _hide_by_mode(mcp, config)
+    withdrawn = _withhold_sync_tool(mcp, config, transport)
     _register_jobs(mcp, config)
     _hide_by_feature(mcp, config)
+    return frozenset(unregistered + withdrawn)
 
 
 def _register_scope_and_prompts(mcp: FastMCP, config: ProjectConfig) -> None:
@@ -141,8 +148,14 @@ def _contribute_identity(mcp: FastMCP, config: ProjectConfig) -> None:
     )
 
 
-def _register_transfer(mcp: FastMCP, config: ProjectConfig, transport: str) -> None:
-    """Mount the capability-link transfer routes on an HTTP transport."""
+def _register_transfer(
+    mcp: FastMCP, config: ProjectConfig, transport: str
+) -> tuple[str, ...]:
+    """Mount the capability-link transfer routes on an HTTP transport.
+
+    Returns:
+        The names of the link tools when they are not registered here.
+    """
     # One-time capability-link transfer (#622, #979) via ``_transfer_links``.
     # HTTP/SSE only and only with base_url set: the /transfer/{token}
     # route needs an HTTP server, and register_transfer_routes raises without a
@@ -152,9 +165,13 @@ def _register_transfer(mcp: FastMCP, config: ProjectConfig, transport: str) -> N
     # honours); the domain supplies only the VaultTransferSink (note/attachment
     # read + write) and its validator. The optional notes add vault-specific
     # context to the generic tool descriptions without changing their shape.
+    from markdown_vault_mcp._transfer_links import (
+        TRANSFER_TOOL_NAMES,
+        register_transfer_routes,
+    )
+
     if transport == "stdio" or not config.server.base_url:
-        return
-    from markdown_vault_mcp._transfer_links import register_transfer_routes
+        return TRANSFER_TOOL_NAMES
     from markdown_vault_mcp._transfer_sink import VaultTransferSink
 
     transfer_sink = VaultTransferSink(config)
@@ -188,6 +205,7 @@ def _register_transfer(mcp: FastMCP, config: ProjectConfig, transport: str) -> N
             )
         ),
     )
+    return ()
 
 
 def _report_okf_grants(config: ProjectConfig) -> None:
@@ -253,20 +271,60 @@ def _hide_by_mode(mcp: FastMCP, config: ProjectConfig) -> None:
         mcp.disable(tags={"write"})
     _report_okf_grants(config)
 
-    # Hide git-managed tools (e.g. git_sync) when not in managed git mode.
-    # The two disable passes compose: a tool tagged {"write", "git-managed"}
-    # is hidden if either condition fires (set-union on disabled tags).
-    #
-    # Check the config directly rather than constructing a strategy via
-    # ``to_vault_instances(config)`` — that call builds an embedding
-    # provider (slow, GBs of memory) and may run ``git clone`` as a side
-    # effect.  The runtime check inside the ``git_sync`` tool body
-    # (``isinstance(strategy, Syncer) and strategy.is_managed``)
-    # stays aligned with this gate via the same ``config.git.repo_url``
-    # value: managed mode requires an explicit remote URL.  See #220 for
-    # the broader cleanup of duplicate assembly calls.
+
+def sync_tool_withheld(config: ProjectConfig, transport: str) -> str | None:
+    """Say why this deployment does not offer the sync tool, if it does not.
+
+    The tool is offered only where a caller is how the vault synchronises
+    (#2506): the vault has a managed remote, and no push webhook can deliver
+    to this server. The periodic pull does not count: with it alone the tool
+    stays.
+
+    Reads the configuration rather than building a store, which would load
+    an embedding provider and might clone the repository. The managed half
+    matches the tool's own check (``Syncer.is_managed``) through the same
+    ``config.git.repo_url``; the webhook half is
+    :func:`~markdown_vault_mcp._webhooks.webhook_routes_active`, the
+    predicate the routes mount on, and a managed vault always acts on a
+    delivery (``GitConfig.synchronises``).
+
+    Args:
+        config: The loaded server configuration.
+        transport: The transport ``make_server`` was called with.
+
+    Returns:
+        ``"no_managed_remote"``, ``"webhook_delivers"``, or ``None`` when
+        the tool is offered.
+    """
+    from markdown_vault_mcp._webhooks import webhook_routes_active
+
     if config.git.repo_url is None:
-        mcp.disable(tags={"git-managed"})
+        return "no_managed_remote"
+    if webhook_routes_active(config, transport):
+        return "webhook_delivers"
+    return None
+
+
+def _withhold_sync_tool(
+    mcp: FastMCP, config: ProjectConfig, transport: str
+) -> tuple[str, ...]:
+    """Take the ``git-managed`` tools off a deployment that does not offer them.
+
+    Withdrawn rather than disabled by tag, so that a call to the tool ends as
+    a call to an unknown tool does. The ``write`` disable pass is separate:
+    on a read-only vault that offers the tool, it hides it.
+
+    Returns:
+        The names withdrawn, empty where the tool is offered.
+    """
+    from markdown_vault_mcp._tool_visibility import withdraw_tools_tagged
+
+    reason = sync_tool_withheld(config, transport)
+    if reason is None:
+        return ()
+    names = withdraw_tools_tagged(mcp, "git-managed")
+    logger.info("sync_tool_not_offered tools=%s reason=%s", ",".join(names), reason)
+    return names
 
 
 def _register_jobs(mcp: FastMCP, config: ProjectConfig) -> None:
@@ -310,7 +368,7 @@ def _hide_by_feature(mcp: FastMCP, config: ProjectConfig) -> None:
     # the check lives on config.summarize, never referencing a specific
     # provider. Checked directly
     # (not via to_vault_instances(), which builds an embedding provider and may
-    # clone a git repo as a side effect — see the git-managed gate above).
+    # clone a git repo as a side effect — see sync_tool_withheld above).
     # The generic jobs poller stays visible either way: reindex and
     # build_embeddings produce job handles regardless of the summarize
     # backend.

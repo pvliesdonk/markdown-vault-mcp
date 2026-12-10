@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import subprocess
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 from fastmcp import FastMCP
 from fastmcp.dependencies import Depends
@@ -18,13 +17,10 @@ from markdown_vault_mcp.vault import Vault
 from .._icons import _TOOL_ICONS
 from ..domain import get_vault
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# git_sync helpers
+# sync_now helpers
 # ---------------------------------------------------------------------------
 
 
@@ -48,73 +44,50 @@ def _resolve_managed_strategy(vault: Vault) -> Syncer:
     strategy = vault._git_strategy
     if not isinstance(strategy, Syncer) or not strategy.is_managed:
         raise InvalidRequestError(
-            "This vault is not synced with a remote, so git_sync has nothing to do."
+            "This vault is not synced with a remote, so sync_now has nothing to do."
         )
     return strategy
-
-
-async def _get_branch_name(strategy: Syncer, git_root: Path) -> str:
-    """Return the current branch name, falling back to ``"HEAD"`` on failure.
-
-    Used by :func:`git_sync` to populate the ``branch`` field of the
-    response.  Detached-HEAD checkouts produce a clean ``"HEAD"`` from
-    git itself; this helper's fallback covers the rarer cases where
-    git invocation fails entirely (binary missing, transient FS error).
-    """
-    try:
-        return await asyncio.to_thread(strategy.branch_name, git_root)
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        # Narrow the catch per CLAUDE.md's logging standard so a real bug
-        # (e.g. AttributeError) still propagates.
-        logger.warning(
-            "git_sync_branch_read_failed fallback=HEAD",
-            exc_info=True,
-        )
-        return "HEAD"
 
 
 def _format_pull_dict(result: PullResult, dry_run: bool) -> dict[str, Any]:
     """Project a :class:`PullResult` into the response dict shape.
 
-    Pure transformation — no side effects.  Adds optional ``reason``,
-    ``conflict_files``, and (in dry-run) ``would_apply`` fields when
+    Pure transformation — no side effects.  Adds optional
+    ``conflict_files``, and (in dry-run) ``would_change`` fields when
     relevant.
     """
     pull_dict: dict[str, Any] = {
         "applied": result.applied,
-        "fast_forward": result.fast_forward,
-        "commits_pulled": result.commits_pulled,
-        "from_sha": result.from_sha,
-        "to_sha": result.to_sha,
+        "outcome": result.outcome,
+        "revisions_received": result.revisions_received,
+        "revision_before": result.revision_before,
+        "revision_after": result.revision_after,
     }
-    if result.reason is not None:
-        pull_dict["reason"] = result.reason
     if result.conflict_files:
         pull_dict["conflict_files"] = list(result.conflict_files)
     if dry_run:
-        # SHA comparison: handles the pull pipeline's nothing-to-pull return
-        # (up-to-date, or a clone that is only ahead) cleanly — both report
-        # ``to_sha == from_sha``.  On a ``diverged`` projection this is
-        # ``True`` because the real pull would do work, though the work is a
-        # rebase that mints its own SHAs rather than a move to ``to_sha``.
-        pull_dict["would_apply"] = result.from_sha != result.to_sha
+        # Revision comparison: handles the pull pipeline's nothing-to-pull
+        # return (up-to-date, or a clone that is only ahead) cleanly — both
+        # report the revision unchanged.  On a ``would_merge`` projection this
+        # is ``True`` because the real pull would do work, though the work
+        # records a revision of its own rather than moving to ``revision_after``.
+        pull_dict["would_change"] = result.revision_before != result.revision_after
     return pull_dict
 
 
 def _format_push_dict(result: PushResult) -> dict[str, Any]:
     """Project a :class:`PushResult` into the response dict shape.
 
-    Pure transformation — no side effects.  Adds optional ``reason``
-    and ``hint`` fields when present.
+    Pure transformation — no side effects.  Adds the optional
+    ``hint`` field when present.
     """
     push_dict: dict[str, Any] = {
         "applied": result.applied,
-        "commits_pushed": result.commits_pushed,
-        "remote_sha_before": result.remote_sha_before,
-        "remote_sha_after": result.remote_sha_after,
+        "outcome": result.outcome,
+        "revisions_published": result.revisions_published,
+        "remote_revision_before": result.remote_revision_before,
+        "remote_revision_after": result.remote_revision_after,
     }
-    if result.reason is not None:
-        push_dict["reason"] = result.reason
     if result.hint is not None:
         push_dict["hint"] = result.hint
     return push_dict
@@ -126,7 +99,7 @@ async def _reconcile_after_pull(vault: Vault, pull_dict: dict[str, Any]) -> None
     ``force_pull`` only mutates the working tree; without this call,
     ``search`` / ``list_documents`` / ``get_context`` would serve stale
     data.  Level-triggered through
-    :meth:`~markdown_vault_mcp.vault.Vault.reconcile_index_with_head`, the
+    :meth:`~markdown_vault_mcp.vault.Vault.reconcile_index_with_revision`, the
     same step the store's periodic pull loop runs on every tick: it compares
     HEAD with the head the index last reflected, so it also retries a
     reindex an earlier pull lost, and runs after a pull reported as not
@@ -141,20 +114,21 @@ async def _reconcile_after_pull(vault: Vault, pull_dict: dict[str, Any]) -> None
     """
     try:
         outcome = await asyncio.to_thread(
-            vault.reconcile_index_with_head, source="git_sync"
+            vault.reconcile_index_with_revision, source="sync_now"
         )
     except Exception:
-        logger.exception("reindex_after_pull_failed source=git_sync")
+        logger.exception("reindex_after_pull_failed source=sync_now")
         outcome = "failed"
     # ``deferred`` means the index is still building: that build (and the
     # boot reindex behind it) covers the pulled tree, so it is not stale.
     if outcome == "failed":
         pull_dict["reindex_failed"] = True
         pull_dict["reindex_hint"] = (
-            "The FTS index could not be refreshed after the pull.  "
+            "The search index could not be refreshed after the pull.  "
             "search / list_documents / get_context will serve stale data "
-            "until the next reconcile (the periodic pull, a webhook "
-            "delivery, another git_sync) or a call to the reindex tool."
+            "until the search index is refreshed, by the next pull (the "
+            "periodic pull, a webhook delivery, another sync_now) or by a "
+            "call to the reindex tool."
         )
 
 
@@ -164,7 +138,7 @@ async def _run_pull_leg(
     *,
     dry_run: bool,
 ) -> dict[str, Any]:
-    """Run the pull leg of ``git_sync`` and return its response dict.
+    """Run the pull leg of ``sync_now`` and return its response dict.
 
     Calls :meth:`~markdown_vault_mcp.git.Syncer.force_pull`, projects the result,
     and reconciles the index with HEAD (skipped on dry-run).  The
@@ -188,7 +162,7 @@ async def _run_pull_leg(
 
 
 async def _run_push_leg(strategy: Syncer, *, dry_run: bool) -> dict[str, Any]:
-    """Run the push leg of ``git_sync`` and return its response dict."""
+    """Run the push leg of ``sync_now`` and return its response dict."""
     push_result = await asyncio.to_thread(strategy.force_push, dry_run=dry_run)
     return _format_push_dict(push_result)
 
@@ -214,43 +188,42 @@ def register(mcp: FastMCP) -> None:
         limit: int = 20,
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
-        """List the commits that touched a note, an attachment, a folder or the whole
+        """List the revisions that changed a note, an attachment, a folder or the whole
         vault, newest first.
 
-        A vault without git history returns no commits.
+        A vault that keeps no history returns no revisions.
 
         Args:
             path: A note or attachment path, such as `"notes/alpha.md"`, or a folder, such as
                 `"guides"`; omit for the whole vault. Give a note's current name:
                 history from before a rename is included.
-            since: Earliest commit date, inclusive: an ISO date or date-time within
+            since: Earliest revision date, inclusive: an ISO date or date-time within
                 1970-2099, such as `"2026-04-01T00:00:00Z"`; `"now"`, `"today"` or
                 `"yesterday"`; or whole numbers of seconds, minutes, hours, days,
                 weeks, months or years followed by `"ago"`, such as `"1 week ago"` or
                 `"2 days 3 hours ago"`. Omit for all history.
-            until: Latest commit date, inclusive, in the same forms as since; omit for
+            until: Latest revision date, inclusive, in the same forms as since; omit for
                 no upper bound.
-            limit: Maximum commits to return (default 20, at most 100).
+            limit: Maximum revisions to return (default 20, at most 100).
 
         Returns:
             Envelope dict with the following fields:
 
-            - commits (list[dict]): Commit entries, newest-first. Each entry
-              contains:
-                - `sha` (str): Full commit SHA (40 hex digits, or 64 in a
-                  SHA-256 repository).
-                - short_sha (str): 7-character abbreviated SHA.
-                - timestamp (str): ISO 8601 author timestamp.
-                - author (str): Author name and email, such as `"Name <email>"`.
-                - message (str): First line of the commit message.
-                - paths_changed (list[str]): Files touched by the commit.
+            - revisions (list[dict]): One entry per revision, newest-first.
+              Each entry contains:
+                - revision (str): The revision's identifier. Pass it as given
+                  to `read(revision=...)` or `get_diff(since_revision=...)`.
+                - timestamp (str): ISO 8601 timestamp of the revision.
+                - author (str): Who recorded it, such as `"Name <email>"`.
+                - message (str): First line of the revision's message.
+                - paths_changed (list[str]): Files the revision changed.
                   Populated for vault-wide queries (path=None) and folder
-                  queries (the subtree files the commit touched). Always empty
-                  for single-note queries, since the path is already
+                  queries (the subtree files the revision changed). Always
+                  empty for single-note queries, since the path is already
                   determined by the query arguments; callers know which
-                  file the commit touched without needing it echoed back.
-            - total (int): Count of entries in `commits` (always equals
-              `len(commits)`; does NOT indicate how many commits exist
+                  file the revision changed without needing it echoed back.
+            - total (int): Count of entries in `revisions` (always equals
+              `len(revisions)`; does NOT indicate how many revisions exist
               beyond the `limit` cap).
 
         Raises:
@@ -264,8 +237,8 @@ def register(mcp: FastMCP) -> None:
             until=until,
             limit=limit,
         )
-        commits = [asdict(r) for r in results]
-        return {"commits": commits, "total": len(commits)}
+        revisions = [asdict(r) for r in results]
+        return {"revisions": revisions, "total": len(revisions)}
 
     @mcp.tool(
         icons=_TOOL_ICONS["get_diff"],
@@ -280,75 +253,74 @@ def register(mcp: FastMCP) -> None:
     @library_outcomes
     async def get_diff(
         path: str,
-        since_sha: str | None = None,
+        since_revision: str | None = None,
         since_timestamp: str | None = None,
-        per_commit: bool = False,
+        per_revision: bool = False,
         limit: int | None = None,
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
-        """Return how a note or attachment changed from an earlier commit to now, as one
-        unified diff or one per commit.
+        """Return how a note or attachment changed from an earlier revision to now, as
+        one unified diff or one per revision.
 
-        Pass exactly one of since_sha and since_timestamp; find commits with
-        get_history. A vault without git history returns an empty diff.
+        Pass exactly one of since_revision and since_timestamp; find revisions with
+        get_history. A vault that keeps no history returns an empty diff.
 
         Args:
             path: A note or attachment path, such as `"notes/alpha.md"`; a binary attachment
                 returns a summary of size and renames instead of a patch.
-            since_sha: A commit SHA to diff from, such as from get_history; at least 4 hex
-                digits.
+            since_revision: The revision to diff from: a `revision` value from
+                get_history, passed as given.
             since_timestamp: An ISO date or date-time within 1970-2099, such as
                 `"2026-04-01T00:00:00Z"`; `"now"`, `"today"` or `"yesterday"`; or whole
                 numbers of seconds, minutes, hours, days, weeks, months or years
                 followed by `"ago"`, such as `"1 week ago"`. Diffs from the latest
-                commit at or before that time.
-            per_commit: True for one diff per commit since the starting point, newest
+                revision at or before that time.
+            per_revision: True for one diff per revision since the starting point, newest
                 first; default false for a single diff.
-            limit: With per_commit, how many of the most recent commits to include, 1 to
-                100; omit for all.
+            limit: With per_revision, how many of the most recent revisions to include,
+                1 to 100; omit for all.
 
         Returns:
-            Envelope dict whose shape depends on `per_commit`:
+            Envelope dict whose shape depends on `per_revision`:
 
-            - When per_commit=False:
-                - diff (str): Unified diff from the reference to HEAD. Empty
-                  string when there are no changes. May include a truncation
-                  notice if the diff exceeds 50 KB.
-            - When per_commit=True:
-                - commits (list[dict]): Per-commit entries, newest-first.
-                  Each contains:
-                    - `sha` (str): Full commit SHA.
-                    - short_sha (str): Abbreviated SHA.
-                    - timestamp (str): ISO 8601 author timestamp.
-                    - message (str): First line of commit message.
-                    - diff (str): Unified diff for this commit.
-                - total (int): Count of entries in `commits` (always equals
-                  `len(commits)`; does NOT indicate how many commits exist
+            - When per_revision=False:
+                - diff (str): Unified diff from the starting point to the
+                  note as it is now. Empty string when there are no changes.
+                  May include a truncation notice if the diff exceeds 50 KB.
+            - When per_revision=True:
+                - revisions (list[dict]): One entry per revision,
+                  newest-first. Each contains:
+                    - revision (str): The revision's identifier.
+                    - timestamp (str): ISO 8601 timestamp of the revision.
+                    - message (str): First line of the revision's message.
+                    - diff (str): Unified diff for this revision.
+                - total (int): Count of entries in `revisions` (always equals
+                  `len(revisions)`; does NOT indicate how many revisions exist
                   beyond the `limit` cap).
 
         Raises:
-            ToolError: If the call does not give exactly one reference
-                parameter or names a path with an unsupported extension, and
-                when its SHA or date is invalid or matches no commit.
+            ToolError: If the call does not give exactly one starting point
+                or names a path with an unsupported extension, and when its
+                revision or date is invalid or matches no revision.
         """
         result = await asyncio.to_thread(
             vault.reader.get_diff,
             path,
-            since_sha=since_sha,
+            since_revision=since_revision,
             since_timestamp=since_timestamp,
-            per_commit=per_commit,
+            per_revision=per_revision,
             limit=limit,
         )
         if isinstance(result, list):
-            commits = [asdict(r) for r in result]
-            return {"commits": commits, "total": len(commits)}
+            revisions = [asdict(r) for r in result]
+            return {"revisions": revisions, "total": len(revisions)}
         return {"diff": result}
 
     @mcp.tool(
         tags={"write", "git-managed"},
-        icons=_TOOL_ICONS["git_sync"],
+        icons=_TOOL_ICONS["sync_now"],
         annotations={
-            "title": "Sync with Git",
+            "title": "Sync with Remote",
             "read_only_hint": False,
             "destructive_hint": False,
             "idempotent_hint": False,
@@ -356,14 +328,16 @@ def register(mcp: FastMCP) -> None:
     )
     @tool_boundary
     @library_outcomes
-    async def git_sync(
+    async def sync_now(
         direction: Literal["pull", "push", "both"] = "both",
         dry_run: bool = False,
         vault: Vault = Depends(get_vault),
     ) -> dict[str, Any]:
-        """Pull from and push to the vault's git remote now; returns what each leg did.
+        """Pull from and push to the vault's remote now; returns what each leg did.
 
-        With direction "both" the pull runs first, and a failed pull skips the push.
+        Call it when the user asks to sync, or after a result reports the vault is
+        not reaching its remote: a write is saved without it. With direction "both"
+        the pull runs first, and a failed pull skips the push.
 
         Args:
             direction: `pull`, `push` or `both` (default).
@@ -374,32 +348,38 @@ def register(mcp: FastMCP) -> None:
             Dict with the following fields:
 
             - direction (str): The requested direction, echoed back.
-            - head_sha (str): Local HEAD SHA after the operation. May
-              differ from the pre-call HEAD when the pull leg advanced
-              the branch.
-            - branch (str): Current branch name, or `"HEAD"` when the
-              checkout is detached.
+            - revision (str): The vault's revision after the call; an empty
+              string means the vault has nothing recorded yet.
             - pull (dict | None): Payload from the pull leg, or `None`
               when direction is `"push"`. Contains:
 
               - applied (bool): true when the pull ran or there was nothing
                 to bring in.
-              - fast_forward (bool): true for a clean fast-forward.
-              - commits_pulled (int): commits brought in. It is 0 when the
-                pull rebased or resolved conflicts with sibling files, even
-                though HEAD moved; compare from_sha and to_sha to see that.
-              - from_sha (str), to_sha (str): HEAD before and after the pull.
-              - reason (str, optional): `"fetch_failed"`, `"no_remote"`,
-                `"non_fast_forward_with_conflicts"`, `"rebased"`,
-                `"conflicts_resolved_with_siblings"` (conflict_files lists the
-                sibling files), `"conflict_resolution_failed"` (either HEAD
-                did not move, or the rebase completed and HEAD moved but
-                committing the sibling files failed), or, on a dry run only,
-                `"diverged"`.
+              - outcome (str): what the pull did. `"up_to_date"` (nothing
+                to bring in), `"advanced"` (the remote's revisions were
+                brought in; this copy had none of its own),
+                `"merged"` (both sides had new revisions and were combined
+                without conflict), `"conflicts_kept"`
+                (both sides changed the same files: the remote's version
+                stands and conflict_files lists the local versions kept
+                beside them), `"blocked_by_unrecorded_changes"` (this copy
+                had no revisions of its own, and a file with changes that
+                are not recorded yet is where the remote's revisions would
+                go; nothing moved), `"not_combined"` (the two
+                sides could not be combined and nothing moved),
+                `"unrelated_history"` (the remote's history shares nothing
+                with this vault's; nothing moved), `"remote_unreachable"`,
+                `"no_remote"`, `"no_history"` or `"pull_disabled"` (nothing
+                was received), or, on a dry run only, `"would_advance"` or
+                `"would_merge"`.
+              - revisions_received (int): revisions brought in.
+              - revision_before (str), revision_after (str): the vault's
+                revision before and after the pull.
               - conflict_files (list[str], optional): the `.conflict-mcp-*`
-                sibling files written when the pull resolved conflicts.
-              - would_apply (bool, dry run only): true when a real pull
-                would change HEAD.
+                files holding the local version of each file both sides
+                changed.
+              - would_change (bool, dry run only): true when a real pull
+                would move the vault to another revision.
               - reindex_failed (bool, optional) and reindex_hint (str,
                 optional): present when the search index could not be
                 refreshed after the pull, so search serves stale results
@@ -407,23 +387,34 @@ def register(mcp: FastMCP) -> None:
 
             - push (dict | None): Payload from the push leg, or `None`
               when direction is `"pull"` or when the pull leg failed with
-              direction `"both"`. Contains applied, commits_pushed,
-              remote_sha_before, remote_sha_after, and an optional reason
-              (`"dry_run_unsupported"`, `"no_remote"`, `"non_fast_forward"` or
-              `"push_failed"`) and hint.
+              direction `"both"`. Contains:
+
+              - applied (bool): true when the remote took the revisions or
+                there was nothing to publish.
+              - outcome (str): what the push did. `"published"`,
+                `"nothing_to_publish"` (the remote already had every
+                revision), `"remote_has_newer"` (the remote holds revisions
+                this vault has not received; nothing was published),
+                `"failed"` (the remote did not accept the push),
+                `"no_remote"` or `"no_history"` (there was nothing to
+                publish to, or from), or, on a dry run, `"not_previewable"`.
+              - revisions_published (int): revisions the remote took.
+              - remote_revision_before (str), remote_revision_after (str):
+                the remote's revision before and after the push.
+              - hint (str, optional): what to do next, present when the
+                push was not applied.
             - dry_run (bool): Only present when dry_run was true.
 
         Raises:
             InvalidRequestError: If the vault is not synced with a remote, so
-                git_sync has nothing to do.
+                sync_now has nothing to do.
         """
         strategy = _resolve_managed_strategy(vault)
         git_root = strategy.resolve_force_repo()
 
         result: dict[str, Any] = {
             "direction": direction,
-            "head_sha": await asyncio.to_thread(strategy.head_sha, git_root),
-            "branch": await _get_branch_name(strategy, git_root),
+            "revision": await asyncio.to_thread(strategy.current_revision, git_root),
             "pull": None,
             "push": None,
         }
@@ -438,14 +429,14 @@ def register(mcp: FastMCP) -> None:
             # so we don't push on top of an unreconciled local clone.
             # Excludes ``dry_run``: a projection reports ``applied=False``
             # whenever it predicts work, so falling through is correct — the
-            # push leg's ``dry_run_unsupported`` reason then surfaces in the
+            # push leg's ``not_previewable`` outcome then surfaces in the
             # response, distinguishing a preview from a
             # real-pull-failed-push-skipped result.
             if direction == "both" and not pull_dict["applied"] and not dry_run:
-                # Refresh head_sha defensively (today's force_pull leaves
+                # Refresh revision defensively (today's force_pull leaves
                 # HEAD in place on failure, but allowed to move).
-                result["head_sha"] = await asyncio.to_thread(
-                    strategy.head_sha, git_root
+                result["revision"] = await asyncio.to_thread(
+                    strategy.current_revision, git_root
                 )
                 return result
 
@@ -455,5 +446,7 @@ def register(mcp: FastMCP) -> None:
         # HEAD may have moved (pull leg advanced it).  Refresh once at the
         # end so the caller sees the post-sync state regardless of which
         # legs ran.
-        result["head_sha"] = await asyncio.to_thread(strategy.head_sha, git_root)
+        result["revision"] = await asyncio.to_thread(
+            strategy.current_revision, git_root
+        )
         return result
