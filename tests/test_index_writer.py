@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection
+    from concurrent.futures import Future
 
+from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.indexing import (
     BuildEmbeddings,
     BuildIndex,
@@ -702,3 +705,62 @@ def test_close_from_the_worker_reports_it_running():
     writer.start()
     assert writer.submit(BuildIndex()).result(timeout=5) is False
     assert writer.close(timeout=5) is True
+
+
+class _StopWorker(BaseException):
+    """A BaseException that ends the writer thread, as KeyboardInterrupt would."""
+
+
+class _DoneAtLogProbe(logging.Handler):
+    """Record whether a Future was already resolved when an event was logged."""
+
+    def __init__(self, event: str, future_box: list[Future[Any]]) -> None:
+        super().__init__(level=logging.DEBUG)
+        self.event = event
+        self.future_box = future_box
+        self.done_when_logged: list[bool] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.getMessage().startswith(self.event):
+            self.done_when_logged.append(self.future_box[0].done())
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+@pytest.mark.parametrize(
+    ("error", "event"),
+    [
+        (InvalidRequestError("not served"), "writer_job_refused"),
+        (_StopWorker(), "writer_job_basexception"),
+    ],
+    ids=["refused", "base-exception"],
+)
+def test_a_failed_job_is_logged_before_its_future_resolves(
+    error: BaseException, event: str
+) -> None:
+    # A waiter that sees the failure and then stops capturing logs must not
+    # miss the worker's record of it (#2823).
+    future_box: list[Future[Any]] = []
+    held = threading.Event()
+
+    def failing(_job: object, _ctx: object) -> None:
+        assert held.wait(5)
+        raise error
+
+    probe = _DoneAtLogProbe(event, future_box)
+    writer_logger = logging.getLogger("markdown_vault_mcp.indexing.index_writer")
+    previous_level = writer_logger.level
+    writer_logger.addHandler(probe)
+    writer_logger.setLevel(logging.DEBUG)
+    writer = IndexWriter(runners={"build_index": failing}, ctx=None)
+    writer.start()
+    try:
+        future_box.append(writer.submit(BuildIndex()))
+        held.set()
+        with pytest.raises(type(error)):
+            future_box[0].result(timeout=5)
+        assert probe.done_when_logged == [False]
+    finally:
+        held.set()
+        writer.close(timeout=5)
+        writer_logger.removeHandler(probe)
+        writer_logger.setLevel(previous_level)
