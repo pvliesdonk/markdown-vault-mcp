@@ -5466,7 +5466,9 @@ DEBUG, so the failure is logged once. A job the vault refuses as a request
 embeddings) logs `writer_job_refused kind=%s err=%s` at DEBUG, and the async
 `build_embeddings` callback records it for `get_index_status` at DEBUG too:
 the caller handles it, the CLI by skipping the step silently and a tool by
-reporting it at INFO (#1733).
+reporting it at INFO (#1733). The writer logs a failed job before it resolves
+the job's Future, so a caller that captures logs around the call always sees
+the record (#2823).
 The operating system drops the lock when the holder dies, so a killed server
 leaves none (on Windows the release can come late, as the system unlocks a
 dead process's range when its resources allow); the file is never deleted,
