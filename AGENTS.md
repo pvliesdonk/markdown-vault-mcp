@@ -64,10 +64,10 @@ Assess against the last stable release, not the previous commit: a change to a s
 
 Before you open a PR, and before every later push to its branch, pass every gate below locally, then run the `self-reviewing` skill on the cumulative diff and fix or justify each finding it reports:
 
-1. Tests: `uv run pytest -x -q`.
+1. Tests: `uv run pytest -n logical -x -q`, on one pytest-xdist worker per logical CPU. Before running it beside another suite, read the temporary-directory note in `docs/contribute/index.md`.
 2. Lint: `uv run ruff check --fix .`, then `uv run ruff format .`, then `uv run ruff format --check .`, in that order.
 3. Types: `uv run mypy src/ tests/`.
-4. Patch coverage ≥ 80% on the lines the PR adds or changes: `uv run pytest --cov=src/markdown_vault_mcp --cov-report=term-missing`; add a test for every uncovered new branch before pushing. Pass `--cov` the path form; a dotted module target (`--cov=markdown_vault_mcp.config`) aborts the whole session at conftest load.
+4. Patch coverage ≥ 80% on the lines the PR adds or changes: `uv run pytest -n logical --cov=src/markdown_vault_mcp --cov-report=term-missing`; add a test for every uncovered new branch before pushing. Pass `--cov` the path form; a dotted module target (`--cov=markdown_vault_mcp.config`) aborts the whole session at conftest load.
 5. Docs: `README.md` and `docs/**` reflect every user-facing change in the same commit (Documentation Discipline below).
 6. Manifest version lockstep: `server.json`, `.claude-plugin/plugin/.claude-plugin/plugin.json` and `.claude-plugin/plugin/.mcp.json` carry the same version, the latest stable release. A stable release PR stamps all three; when you touch one by hand, update all three.
 7. Structural quality (diff) passes: new or changed lines add no structural violation (complexity, too-many-*, security); pre-existing code is never blocked. Run `bash scripts/structural_gate.sh` before pushing. It runs `diff-quality --violations=ruff.check --options="--extend-select=C901,PLR0911,PLR0912,PLR0913,PLR0915,S" --fail-under=100` against the nearest of `origin/main`, `origin/release/*` and `origin/integration/*` (override with `STRUCTURAL_GATE_BASE`). For irreducible new code, add `# noqa: C901` (or the rule that fired) with a one-line justification.
