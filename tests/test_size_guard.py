@@ -98,19 +98,18 @@ def test_small_test_fails_on_prohibited_action(
 
 
 @pytest.mark.medium
-@pytest.mark.parametrize("marker", ["", "@pytest.mark.medium\n"])
-@pytest.mark.parametrize("action", sorted(_PROHIBITED))
-def test_unmarked_or_medium_test_may_do_prohibited_action(
-    inner: pytest.Pytester, marker: str, action: str
+def test_unmarked_and_medium_tests_may_do_prohibited_actions(
+    inner: pytest.Pytester,
 ) -> None:
-    # The two axes are independent; stacked so each action is shown to pass
-    # both without a size and with a size other than small.
-    statement, _ = _PROHIBITED[action]
-    inner.makepyfile(f"{_IMPORTS}\n{marker}def test_it():\n    {statement}\n")
+    body = "".join(f"    {statement}\n" for statement, _ in _PROHIBITED.values())
+    inner.makepyfile(
+        f"{_IMPORTS}\ndef test_unmarked():\n{body}\n"
+        f"@pytest.mark.medium\ndef test_medium():\n{body}"
+    )
 
     result = inner.runpytest(*_GUARD)
 
-    result.assert_outcomes(passed=1)
+    result.assert_outcomes(passed=2)
 
 
 @pytest.mark.medium

@@ -14,7 +14,8 @@ callers that imported the name directly. It does not see:
 - disk access, which waits for the in-memory filesystem fake;
 - ``time.sleep`` bound by ``from time import sleep`` before the test ran;
 - threads started through ``_thread`` directly;
-- the teardown phase.
+- the teardown phase;
+- calls from threads other than the test's own, such as an xdist channel.
 
 Unix-domain sockets are allowed, and so is wrapping a descriptor that
 already exists: asyncio's event loop opens a socket pair for its self-pipe,
