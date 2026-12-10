@@ -495,13 +495,14 @@ class WriteCallbackDispatcher:
             logger.error("write_callback_worker_died", exc_info=True)
             raise
 
-    def drain(self, timeout: float = 30.0) -> bool:
+    def drain(self, timeout: float = 30.0, *, purpose: str = "pull") -> bool:
         """Block until all currently-queued callbacks have been processed.
 
         Unlike :meth:`close`, the dispatcher stays open: the worker keeps
         running and :meth:`fire` continues to work afterward. Used before a git
         pull so every already-queued commit lands before the merge touches the
-        working tree.
+        working tree, and before a history read so it sees the revisions of
+        writes that already returned (#2824).
 
         Returns:
             ``True`` when there was nothing to drain (no callback configured,
@@ -513,6 +514,9 @@ class WriteCallbackDispatcher:
 
         Args:
             timeout: Seconds to wait for the queued items to drain.
+            purpose: What the drain clears the way for, named in the timeout
+                warning's ``before`` field: ``"pull"`` before a git pull, or
+                ``"history_read"`` before a history read (#2824).
         """
         if self._on_write is None:
             return True
@@ -552,9 +556,10 @@ class WriteCallbackDispatcher:
         # Do NOT "correct" this to qsize()-1.
         logger.warning(
             "write_callback_drain_timeout "
-            "timeout_s=%s pending=%d outcome=not_committed_before_pull",
+            "timeout_s=%s pending=%d outcome=not_committed before=%s",
             timeout,
             self._queue.qsize(),
+            purpose,
         )
         return False
 

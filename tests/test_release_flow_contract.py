@@ -1839,6 +1839,136 @@ def test_docker_cache_export_cannot_fail_a_build() -> None:
         )
 
 
+def test_edge_waits_for_a_green_ci_run_on_main() -> None:
+    """``edge`` is published only after CI passed on main (#2789).
+
+    The channel used to run on every push to main, racing CI, and published
+    ``edge`` from two red commits.  It now triggers on the completed CI run,
+    by the CI workflow's own ``name:`` (a rename would otherwise stop
+    ``edge`` without an error), and its gate admits only a successful run of
+    a push.
+    """
+    unstable = yaml.safe_load(UNSTABLE_WORKFLOW.read_text(encoding="utf-8"))
+    ci_name = yaml.safe_load(CI_WORKFLOW.read_text(encoding="utf-8"))["name"]
+    triggers = unstable[True]  # PyYAML reads the bare `on:` key as True
+    assert "push" not in triggers, "edge must not race CI on push"
+    run = triggers["workflow_run"]
+    assert run["workflows"] == [ci_name]
+    assert run["types"] == ["completed"]
+    assert run["branches"] == ["main"]
+    gate = unstable["jobs"]["resolve"]["if"]
+    for clause in (
+        "github.event.workflow_run.conclusion == 'success'",
+        "github.event.workflow_run.event == 'push'",
+    ):
+        assert clause in gate, f"the resolve gate lost: {clause}"
+    # A run that cannot publish must not share the queue: in one shared
+    # group it would displace a waiting green publish.
+    group = unstable["concurrency"]["group"]
+    assert "github.event.workflow_run.conclusion == 'success'" in group
+    assert "github.run_id" in group
+    assert unstable["concurrency"]["cancel-in-progress"] is False
+
+
+def test_edge_builds_the_resolved_commit_everywhere() -> None:
+    """Every ``edge`` artifact is built from the one resolved commit.
+
+    Under ``workflow_run`` ``github.sha`` is the default branch's tip, not
+    the commit CI tested, so nothing may fall back to it: each checkout pins
+    the resolver's output, the image's revision label is stamped from it,
+    and the build uses the checked-out path, not the git context.
+    """
+    unstable = yaml.safe_load(UNSTABLE_WORKFLOW.read_text(encoding="utf-8"))
+    resolved = "${{ needs.resolve.outputs.sha }}"
+    for name, job in unstable["jobs"].items():
+        if name == "resolve":
+            continue
+        assert job.get("needs") == "resolve", f"{name} must build what resolve picks"
+        checkouts = [
+            step
+            for step in job["steps"]
+            if str(step.get("uses", "")).startswith("actions/checkout@")
+        ]
+        assert checkouts, f"{name} has no checkout"
+        for step in checkouts:
+            assert step.get("with", {}).get("ref") == resolved, (
+                f"{name} checks out something other than the resolved commit"
+            )
+    steps = {s.get("name"): s for s in unstable["jobs"]["docker-edge"]["steps"]}
+    labels = steps["Extract metadata (tags, labels)"]["with"]["labels"]
+    assert f"org.opencontainers.image.revision={resolved}" in labels
+    assert steps["Build and push Docker image"]["with"]["context"] == "."
+
+
+def test_edge_resolver_never_falls_back_to_an_unverified_commit(
+    tmp_path: Path,
+) -> None:
+    """The resolver skips red commits and fails rather than guess.
+
+    ``scripts/edge_commit.sh`` picks the newest first-parent commit whose CI
+    push run succeeded.  A stub ``gh`` stands in for the runs listing.
+    """
+    if shutil.which("git") is None:
+        pytest.skip("git not available")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@example.invalid",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@example.invalid",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(repo), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=env,
+        ).stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    shas = []
+    for i in range(3):
+        git("commit", "-q", "--allow-empty", "-m", f"c{i}")
+        shas.append(git("rev-parse", "HEAD"))
+    old_green, red, newest_red = shas
+
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    listing = tmp_path / "green.txt"
+    gh = bindir / "gh"
+    gh.write_text(f'#!/bin/sh\ncat "{listing}"\n', encoding="utf-8")
+    gh.chmod(0o755)
+    env["PATH"] = f"{bindir}{os.pathsep}{env['PATH']}"
+    env["GH_REPO"] = "owner/repo"
+    script = REPO_ROOT / "scripts" / "edge_commit.sh"
+
+    def resolve(*extra: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", str(script), "HEAD", *extra],
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=repo,
+        )
+
+    listing.write_text(f"{old_green}\n", encoding="utf-8")
+    assert resolve().stdout.strip() == old_green
+    assert resolve(red).stdout.strip() == red, "the trigger's own green sha counts"
+
+    listing.write_text("", encoding="utf-8")
+    result = resolve()
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "::error::" in result.stderr
+    assert newest_red not in result.stdout
+
+
 def test_pypi_publishes_prereleases_too() -> None:
     """publish-pypi runs for rcs, gated on ``released`` alone.
 

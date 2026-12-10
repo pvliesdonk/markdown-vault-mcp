@@ -4,8 +4,9 @@
 # a dependency that has no wheels yet for the new interpreter shows up here,
 # in the Actions tab, instead of as a red check on every pull request and
 # main commit.  A failure does not block anything.  When the interpreter
-# becomes a supported version, it moves into ci.yml's test matrix along with
-# its classifier in pyproject.toml.
+# becomes a supported version, it moves into ci.yml's tests along with its
+# classifier in pyproject.toml: the first stage (`test`) if it becomes the
+# coverage interpreter, otherwise the `test-matrix` stage's push list.
 name: Python next
 
 on:
