@@ -180,8 +180,14 @@ commit them and push, and the `.github/rulesets/` path filter starts
 
 ### `coverage/patch`, if you require it
 
-CI requires the full test suite to pass on Python 3.11 through 3.14.
-The scheduled `Python next` workflow runs it on Python 3.15 each week,
+CI runs the full test suite in two stages. The first runs it on Python 3.14.
+On a pull request, the second runs it on Python 3.11 only after the first
+passed, so `CI Success` requires both. On a push to `main`, `release/**` or
+`integration/**`, a manual dispatch and a weekly scheduled run, the second
+stage runs Python 3.11, 3.12 and 3.13 whatever the first concluded, so a
+failure that only 3.12 or 3.13 shows appears after merge, and is
+fixed forward.
+The scheduled `Python next` workflow runs the suite on Python 3.15 each week,
 outside pull requests.
 Each job runs the suite on one
 [pytest-xdist](https://pytest-xdist.readthedocs.io/en/stable/distribution.html)
