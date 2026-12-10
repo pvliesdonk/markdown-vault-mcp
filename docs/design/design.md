@@ -8443,6 +8443,25 @@ entry there and one value in `config_sections.git.VERSION_CONTROL_VALUES`,
 which validation reads because configuration cannot import the `git`
 package; a test holds the two lists equal.
 
+The real-repository scenarios hold every engine to the same behaviour
+(#2517, after the north star's "A rule written once holds for every
+engine"). `tests/test_git_scenarios.py` and
+`tests/test_git_scenarios_exchange.py` arrange real repositories and
+clones with git, run the store, and inspect the result from outside. They
+name no engine:
+`tests/fixtures/git_engines.py` builds each store through `engine_builder`,
+once for every value in `VERSION_CONTROL_VALUES`. A scenario needs a
+history, so the fixture asks the engine built for a repository
+`keeps_history()` and skips a value whose engine keeps none, giving that
+as the reason; no value is recognised by name. A further engine therefore
+joins the suite by being registered: its scenarios are collected and run
+with no edit to them. One test states, for each registered value, whether
+its engine keeps a history (`git` yes, `none` no), and fails for a value it
+does not list, so the answer for a new engine is written down and not
+inferred. The scenarios arrange and inspect a git repository, so they hold
+an engine whose history is one; an engine that keeps its history elsewhere
+needs scenarios arranged for it.
+
 - **`none`.** `NoVersionControl` answers every question without a process:
   no directory is in a history (`history_root` returns `None` without
   looking), every root gets the no-history engine, there is no `origin`
