@@ -369,7 +369,7 @@ class TestRefusesRatherThanGuess:
         _commit(tmp_path, "delete")
         _write(tmp_path, "a.md", "NEW untracked note\n")
 
-        with pytest.raises(InvalidRequestError, match="not tracked by git") as exc:
+        with pytest.raises(InvalidRequestError, match="has no recorded history") as exc:
             _read_at(tmp_path, "a.md", first)
         assert "OLD note" not in str(exc.value)
 
@@ -397,7 +397,7 @@ class TestRefusesRatherThanGuess:
         assert _git(tmp_path, "ls-files").split() == ["n!te.md"]
         _write(tmp_path, "n*te.md", "A NEW, untracked note reusing the name\n")
 
-        with pytest.raises(InvalidRequestError, match="not tracked by git") as exc:
+        with pytest.raises(InvalidRequestError, match="has no recorded history") as exc:
             _read_at(tmp_path, "n*te.md", first)
         assert "THE ORIGINAL" not in str(exc.value)
 
@@ -434,7 +434,9 @@ class TestRefusesRatherThanGuess:
         stranded = _commit(tmp_path, "side edit")
         _git(tmp_path, "checkout", "-q", "-")
 
-        with pytest.raises(InvalidRequestError, match="not an ancestor"):
+        with pytest.raises(
+            InvalidRequestError, match="not part of this vault's current history"
+        ):
             _read_at(tmp_path, "note.md", stranded)
 
     def test_unknown_revision(self, tmp_path: Path) -> None:
@@ -443,7 +445,7 @@ class TestRefusesRatherThanGuess:
         _write(tmp_path, "note.md", "# v1\n")
         _commit(tmp_path, "add")
 
-        with pytest.raises(InvalidRequestError, match="not a commit"):
+        with pytest.raises(InvalidRequestError, match="not a revision of this vault"):
             _read_at(tmp_path, "note.md", "0" * 40)
 
     def test_note_that_was_a_symlink_at_that_revision(self, tmp_path: Path) -> None:
@@ -504,7 +506,7 @@ class TestRefusesRatherThanGuess:
 
     def test_vault_without_git(self, tmp_path: Path) -> None:
         """No git means raise: an empty string would read as an empty note."""
-        with pytest.raises(InvalidRequestError, match="requires a git-backed vault"):
+        with pytest.raises(InvalidRequestError, match="this vault keeps no history"):
             GitWriteStrategy().get_file_at_ref(
                 RevisionQuery(
                     repo_path=tmp_path,
@@ -799,7 +801,9 @@ class TestRecoveryThroughTheVault:
         self, git_vault: Vault, revision: str
     ) -> None:
         """Caller text never reaches the git argv as a revision expression."""
-        with pytest.raises(InvalidRequestError, match="Invalid revision"):
+        with pytest.raises(
+            InvalidRequestError, match="is not a revision this vault issued"
+        ):
             git_vault.reader.read_revision("note.md", revision)
 
     def test_maintenance_writes_do_not_probe_git(self, git_vault: Vault) -> None:
@@ -834,7 +838,7 @@ class TestWithoutGit:
         vault.index.build_index()
         try:
             with pytest.raises(
-                InvalidRequestError, match="requires a git-backed vault"
+                InvalidRequestError, match="this vault keeps no history"
             ):
                 vault.reader.read_revision("note.md", "a" * 40)
         finally:

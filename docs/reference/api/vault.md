@@ -56,7 +56,7 @@ Leave `git_strategy` out and the vault keeps no history. It builds its own store
 - `reader.get_history()` and `reader.get_diff()` check their arguments, then return nothing. A bad date, a bad revision, a path outside the vault, or both or neither of the diff bases raises `InvalidRequestError`.
 - `reader.read_revision()` checks its arguments, then raises `InvalidRequestError`, because there is no revision to read.
 - A write result carries no `previous_revision`.
-- `git_head()` returns `None`, and `reconcile_index_with_head()` never reindexes: it returns `"current"`, or `"deferred"` while a reindex you handed to `adopt_boot_reindex()` is still running.
+- `current_revision()` returns `None`, and `reconcile_index_with_revision()` never reindexes: it returns `"current"`, or `"deferred"` while a reindex you handed to `adopt_boot_reindex()` is still running.
 - `force_pull()` returns a `PullResult` with `applied=False` and the outcome `pull_disabled`.
 
 To record writes, pass a `GitWriteStrategy` as both `git_strategy` and `on_write`.

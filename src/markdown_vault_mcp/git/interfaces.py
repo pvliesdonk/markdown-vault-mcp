@@ -33,9 +33,9 @@ if TYPE_CHECKING:
     from markdown_vault_mcp.git.health import SyncHealth
     from markdown_vault_mcp.git.types import PullResult, PushResult, RevisionQuery
     from markdown_vault_mcp.types import (
-        CommitDiff,
         HistoryEntry,
         RevisionContent,
+        RevisionDiff,
         WriteBatchItem,
         WriteOperation,
     )
@@ -99,7 +99,7 @@ class HistorySource(Protocol):
         limit: int | None = None,
         *,
         summarize_binary: bool = False,
-    ) -> str | list[CommitDiff]:
+    ) -> str | list[RevisionDiff]:
         """Return the changes to *path* since *ref* or *since_timestamp*.
 
         Args:

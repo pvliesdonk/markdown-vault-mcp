@@ -99,7 +99,7 @@ async def _reconcile_after_pull(vault: Vault, pull_dict: dict[str, Any]) -> None
     ``force_pull`` only mutates the working tree; without this call,
     ``search`` / ``list_documents`` / ``get_context`` would serve stale
     data.  Level-triggered through
-    :meth:`~markdown_vault_mcp.vault.Vault.reconcile_index_with_head`, the
+    :meth:`~markdown_vault_mcp.vault.Vault.reconcile_index_with_revision`, the
     same step the store's periodic pull loop runs on every tick: it compares
     HEAD with the head the index last reflected, so it also retries a
     reindex an earlier pull lost, and runs after a pull reported as not
@@ -114,7 +114,7 @@ async def _reconcile_after_pull(vault: Vault, pull_dict: dict[str, Any]) -> None
     """
     try:
         outcome = await asyncio.to_thread(
-            vault.reconcile_index_with_head, source="sync_now"
+            vault.reconcile_index_with_revision, source="sync_now"
         )
     except Exception:
         logger.exception("reindex_after_pull_failed source=sync_now")

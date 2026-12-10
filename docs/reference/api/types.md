@@ -86,7 +86,7 @@ Both types name a revision in `revision`, the value `reader.read_revision()` and
 <!-- vale off -->
 ::: markdown_vault_mcp.types.HistoryEntry
 
-::: markdown_vault_mcp.types.CommitDiff
+::: markdown_vault_mcp.types.RevisionDiff
 <!-- vale on -->
 
 ## Callbacks

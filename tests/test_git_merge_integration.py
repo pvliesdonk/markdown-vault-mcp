@@ -279,7 +279,7 @@ def test_a_detached_head_is_refused(
     assert _git_head(local) == ours[-1]
     assert _snapshot(local) == before
     health = strategy.sync_health()
-    assert health is not None and health.reason == "conflict_resolution_failed"
+    assert health is not None and health.reason == "not_combined"
 
 
 @pytest.mark.parametrize("entry", ["force_pull", "sync_once"])
@@ -318,7 +318,7 @@ def test_a_git_directory_that_cannot_be_inspected_refuses_the_pull(
     assert _git_head(local) == ours[-1]
     assert _snapshot(local) == before
     health = strategy.sync_health()
-    assert health is not None and health.reason == "conflict_resolution_failed"
+    assert health is not None and health.reason == "not_combined"
 
 
 def test_a_ref_a_finished_rebase_left_behind_does_not_stop_a_pull(
@@ -409,7 +409,7 @@ def test_a_fast_forward_is_refused_on_a_detached_head(
     assert _git_head(local) == here
     assert _snapshot(local) == before
     health = strategy.sync_health()
-    assert health is not None and health.reason == "conflict_resolution_failed"
+    assert health is not None and health.reason == "not_combined"
 
 
 @pytest.mark.parametrize("entry", ["force_pull", "sync_once"])

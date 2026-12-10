@@ -1492,10 +1492,10 @@ class OkfIndexResult:
 
 @dataclass(frozen=True)
 class OkfLogResult:
-    """Result of seeding a reserved ``log.md`` from git history (#963)."""
+    """Result of seeding a reserved ``log.md`` from the vault's history (#963)."""
 
     path: str
-    commits: int
+    revisions: int
     dates: int
 
 

@@ -2080,7 +2080,7 @@ class TestFetchTool:
             async with Client(make_server()) as client:
                 with pytest.raises(
                     ToolError,
-                    match="is inside the git submodule or nested repository 'sub'",
+                    match="is inside the submodule or nested repository 'sub'",
                 ) as caught:
                     await client.call_tool(
                         "fetch", {"url": "https://example.com/source", "path": path}
@@ -4436,7 +4436,7 @@ class TestGetDiffTool:
                 "get_diff", {"path": "alpha.md", "since_revision": "deadbeef"}
             )
         assert result.is_error
-        assert "not a commit" in result.content[0].text  # type: ignore[union-attr]
+        assert "not a revision of this vault" in result.content[0].text  # type: ignore[union-attr]
 
     async def test_get_diff_envelope_wire_shape_per_commit_true(
         self, git_vault: Path

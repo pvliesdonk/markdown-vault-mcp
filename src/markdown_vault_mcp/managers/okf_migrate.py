@@ -411,4 +411,4 @@ class OkfMigrationManager:
                 body,
                 frontmatter=self._reserved_frontmatter.build(None, title=OKF_LOG_TITLE),
             )
-        return OkfLogResult(path=log_path, commits=commits, dates=dates)
+        return OkfLogResult(path=log_path, revisions=commits, dates=dates)

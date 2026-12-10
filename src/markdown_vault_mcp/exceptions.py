@@ -78,7 +78,7 @@ class NoteTooLargeError(InvalidRequestError):
 
 _NEVER_COMMITTED = (
     "this server does not change files in these repositories, so the change would "
-    "never be committed"
+    "never be recorded"
 )
 
 
@@ -96,7 +96,7 @@ class SubmodulePathError(InvalidRequestError):
     def inside(cls, argument: str, path: str, submodule: str) -> SubmodulePathError:
         """A path inside the protected repository, or the repository itself."""
         return cls(
-            f"{argument} {path!r} is inside the git submodule or nested repository {submodule!r}; "
+            f"{argument} {path!r} is inside the submodule or nested repository {submodule!r}; "
             f"{_NEVER_COMMITTED}. Pass {_article(argument)} {argument} outside "
             f"'{submodule}/', or change the file in its own "
             "repository."
@@ -109,7 +109,7 @@ class SubmodulePathError(InvalidRequestError):
         """A folder move that would put *landing* inside a protected repository."""
         return cls(
             f"{argument} {path!r} would move a file to {landing!r}, inside the "
-            f"git submodule or nested repository {submodule!r}; {_NEVER_COMMITTED}. Pass "
+            f"submodule or nested repository {submodule!r}; {_NEVER_COMMITTED}. Pass "
             f"{_article(argument)} {argument} where no moved file lands inside "
             "a submodule or nested repository."
         )
@@ -118,7 +118,7 @@ class SubmodulePathError(InvalidRequestError):
     def holds(cls, argument: str, path: str, submodule: str) -> SubmodulePathError:
         """A folder with a protected repository somewhere below it."""
         return cls(
-            f"{argument} {path!r} holds the git submodule or nested repository {submodule!r}; "
+            f"{argument} {path!r} holds the submodule or nested repository {submodule!r}; "
             f"{_NEVER_COMMITTED}. Pass {_article(argument)} {argument} that "
             "holds no submodule or nested repository."
         )

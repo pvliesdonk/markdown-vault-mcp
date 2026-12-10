@@ -376,7 +376,7 @@ class Vault:
             gives the vault a store that keeps no history, the one a served
             vault has with ``MARKDOWN_VAULT_MCP_VERSION_CONTROL=none``
             (#2504): history and diff validate their arguments and answer
-            empty, a revision read is refused, :meth:`git_head` is ``None``
+            empty, a revision read is refused, :meth:`current_revision` is ``None``
             and :meth:`force_pull` reports ``pull_disabled``. The vault
             built that store, so :meth:`close` closes it.
         on_write: Callback invoked after successful writes; see
@@ -840,7 +840,7 @@ class Vault:
         ``"current"``, or ``"deferred"`` while an adopted boot reindex runs.
         """
         reconciler = IndexHeadReconciler(
-            read_head=self.git_head,
+            read_head=self.current_revision,
             # Late-bound so the reindex seen is whatever the facet holds now.
             reindex=lambda: self._index_facet.reindex(),
             pause_writes=self.pause_writes,
@@ -1185,7 +1185,7 @@ class Vault:
 
         Call :meth:`IndexFacet.build_index` (or submit it) **before**
         :meth:`start`. The git pull loop reconciles the index with HEAD after
-        every tick through :meth:`reconcile_index_with_head` (#1532); a tick
+        every tick through :meth:`reconcile_index_with_revision` (#1532); a tick
         that finds the index still unbuilt defers to the next one.
         """
         if self._git_pull_interval_s <= 0:
@@ -1198,14 +1198,14 @@ class Vault:
 
     def _reconcile_on_tick(self) -> None:
         """Pull-loop hook: reconcile the index with HEAD after every tick."""
-        self.reconcile_index_with_head(source="pull_loop")
+        self.reconcile_index_with_revision(source="pull_loop")
 
-    def git_head(self) -> str | None:
-        """Return the working tree's current git HEAD.
+    def current_revision(self) -> str | None:
+        """Return the vault's current revision.
 
         Returns:
-            The HEAD revision, or ``None`` for a vault that keeps no
-            history, or when git cannot read one.
+            The revision, or ``None`` for a vault that keeps no
+            history, or when it cannot be read.
         """
         try:
             return self._git_strategy.current_revision(self._source_dir)
@@ -1216,8 +1216,8 @@ class Vault:
             logger.debug("git_head_unreadable path=%s", self._source_dir, exc_info=True)
             return None
 
-    def reconcile_index_with_head(self, *, source: str) -> ReconcileOutcome:
-        """Reindex when the index does not yet reflect the current git HEAD.
+    def reconcile_index_with_revision(self, *, source: str) -> ReconcileOutcome:
+        """Reindex when the index does not yet reflect the current revision.
 
         Level-triggered (#1532): a reindex lost after a pull (the index still
         building, a writer error, a pull reported as not applied although

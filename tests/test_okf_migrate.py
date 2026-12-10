@@ -611,7 +611,7 @@ class TestSeedLog:
         result = vault.writer.okf_seed_log()
         wait_for_writer_drain(vault)
         assert result.path == "log.md"
-        assert result.commits == 0
+        assert result.revisions == 0
         assert vault.reader.read("log.md").content == "# Log\n"
 
     def test_folder_writes_to_folder_path(self, vault: Vault) -> None:
@@ -675,7 +675,7 @@ class TestSeedLog:
             content = col.reader.read("guides/log.md").content
             assert "- **guides work**\n" in content
             assert "notes work" not in content
-            assert result.commits == 1
+            assert result.revisions == 1
         finally:
             col.close()
 

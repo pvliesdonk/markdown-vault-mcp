@@ -47,8 +47,8 @@ if TYPE_CHECKING:
     from markdown_vault_mcp.git._engine import Engine
 
 _NOT_GIT_BACKED = (
-    "Reading a note at a revision requires a git-backed vault; this vault's "
-    "source directory is not inside a git repository."
+    "Reading a note at a revision needs a vault that keeps a history; "
+    "this vault keeps no history."
 )
 _WHO = Signatory("Bot", "bot@example.invalid")
 
@@ -411,8 +411,8 @@ class TestTheForcedSyncAndTheHeadRead:
         vault = Vault(source_dir=tmp_path, git_strategy=strategy)
         try:
             with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
-                assert vault.git_head() is None
-                assert vault.reconcile_index_with_head(source="test") == "current"
+                assert vault.current_revision() is None
+                assert vault.reconcile_index_with_revision(source="test") == "current"
             assert [r.getMessage() for r in caplog.records] == []
         finally:
             vault.close()
@@ -431,7 +431,7 @@ class TestTheForcedSyncAndTheHeadRead:
         vault = Vault(source_dir=tmp_path, git_strategy=strategy)
         try:
             with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.vault"):
-                assert vault.git_head() is None
+                assert vault.current_revision() is None
             assert [r.getMessage() for r in caplog.records] == [
                 f"git_head_unreadable path={tmp_path}"
             ]

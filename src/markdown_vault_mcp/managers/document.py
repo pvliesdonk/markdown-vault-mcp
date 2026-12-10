@@ -159,7 +159,7 @@ def _submodule_links_text(sources: list[str]) -> str:
     """Name backlinks left in submodules or nested repositories (#1564, #1949)."""
     names = ", ".join(repr(s) for s in sources)
     return (
-        f"The links in {names} still name the old path: they are inside a git "
+        f"The links in {names} still name the old path: they are inside a "
         "submodule or nested repository, which this server does not change. Edit them in the "
         "note's own repository."
     )

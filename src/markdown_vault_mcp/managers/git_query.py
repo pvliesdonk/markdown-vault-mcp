@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from markdown_vault_mcp.git import HistorySource
-    from markdown_vault_mcp.types import CommitDiff, HistoryEntry, RevisionContent
+    from markdown_vault_mcp.types import HistoryEntry, RevisionContent, RevisionDiff
 
 logger = logging.getLogger(__name__)
 
@@ -278,7 +278,7 @@ class GitQueryManager:
         since_timestamp: str | None = None,
         per_revision: bool = False,
         limit: int | None = None,
-    ) -> str | list[CommitDiff]:
+    ) -> str | list[RevisionDiff]:
         """Return the diff of a note or attachment between a reference point and HEAD.
 
         Exactly one of *since_revision* or *since_timestamp* must be supplied.
@@ -299,7 +299,7 @@ class GitQueryManager:
                 with *since_revision*.
             per_revision: When ``False`` (default), return a single unified diff
                 string from the reference point to HEAD.  When ``True``,
-                return one :class:`~markdown_vault_mcp.types.CommitDiff` per
+                return one :class:`~markdown_vault_mcp.types.RevisionDiff` per
                 intervening commit.
             limit: When *per_revision* is ``True``, cap the number of
                 intervening commits returned to the *limit* most recent ones.
@@ -309,7 +309,7 @@ class GitQueryManager:
 
         Returns:
             A unified diff string when *per_revision* is ``False``, or a list of
-            :class:`~markdown_vault_mcp.types.CommitDiff` when *per_revision* is
+            :class:`~markdown_vault_mcp.types.RevisionDiff` when *per_revision* is
             ``True``.  For an attachment that git reports as binary, a
             ``--stat`` summary is returned (per-commit: ``--stat`` lines per
             commit) instead of a unified patch; a text attachment returns a
@@ -369,7 +369,8 @@ class GitQueryManager:
         check_history_path(path, self._attachment_extensions)
         if since_revision is not None and not re.fullmatch(_SHA_RE, since_revision):
             raise InvalidRequestError(
-                f"Invalid SHA {since_revision!r}: must be 4-64 lowercase hex digits"
+                f"since_revision {since_revision!r} is not a revision this vault "
+                "issued. Pass a revision from 'get_history' as given."
             )
         return since_timestamp
 
@@ -405,7 +406,7 @@ class GitQueryManager:
         since_revision: str | None = None,
         since_timestamp: str | None = None,
         per_revision: bool = False,
-    ) -> str | list[CommitDiff]:
+    ) -> str | list[RevisionDiff]:
         """What :meth:`get_diff` answers for *path* with nothing there.
 
         Git is never asked about *path*: the refusals :meth:`get_diff` gives
@@ -481,9 +482,9 @@ class GitQueryManager:
             )
         if not re.fullmatch(_SHA_RE, revision):
             raise InvalidRequestError(
-                f"Invalid revision {revision!r}: must be 4-64 lowercase hex "
-                "digits. Pass a SHA from 'get_history' or from a write "
-                "result's 'previous_revision'."
+                f"revision {revision!r} is not a revision this vault issued. "
+                "Pass one from 'get_history' or from a write result's "
+                "'previous_revision', as given."
             )
         reject_nul(path)
 
@@ -502,8 +503,8 @@ class GitQueryManager:
         """
         if not isinstance(self._git_strategy, RevisionReader):
             raise InvalidRequestError(
-                "Reading a note at a revision requires a git-backed vault; this "
-                "vault's source directory is not inside a git repository."
+                "Reading a note at a revision needs a vault that keeps a "
+                "history; this vault keeps no history."
             )
         return self._git_strategy
 

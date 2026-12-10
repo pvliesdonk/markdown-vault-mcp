@@ -90,8 +90,8 @@ class TestUnsyncedCloneIsReported:
         payload = _parse_tool_data(result)
         assert payload["created"] is True
         assert payload["remote"]["state"] == REMOTE_STATE_UNSYNCED
-        assert payload["remote"]["reason"] == "non_fast_forward"
-        assert "committed locally" in payload["remote"]["detail"]
+        assert payload["remote"]["reason"] == "remote_has_newer"
+        assert "recorded in this copy only" in payload["remote"]["detail"]
 
     async def test_write_reports_uncommitted_startup_work(
         self, managed_vault: Path
@@ -105,8 +105,8 @@ class TestUnsyncedCloneIsReported:
                 "write", {"path": "new.md", "content": "new content"}
             )
             payload = _parse_tool_data(result)
-            assert payload["remote"]["reason"] == "uncommitted_changes"
-            assert "neither commits nor discards" in payload["remote"]["detail"]
+            assert payload["remote"]["reason"] == "unrecorded_changes"
+            assert "neither records nor discards" in payload["remote"]["detail"]
         assert leftover.read_text() == "not committed before restart\n"
         assert "?? leftover.md" in _run_git(managed_vault, "status", "--porcelain")
 
@@ -203,28 +203,32 @@ def _after_a_pull(outcome: str) -> dict[str, Any]:
     return attach_remote_health(cast("Vault", SimpleNamespace(_git_strategy=store)), {})
 
 
-class TestAPullOutcomeKeepsItsHealthWords:
-    """The ``remote`` block of a write result reads as it did before outcomes."""
+class TestAPullOutcomeIsTheHealthWord:
+    """A write result names the pull outcome; the log keeps the operator's word."""
 
     @pytest.mark.parametrize("outcome", _STRANDING)
-    def test_a_stranding_pull_reports_the_block_it_always_did(
-        self, outcome: str
+    def test_a_stranding_pull_reports_its_outcome(
+        self, outcome: str, caplog: pytest.LogCaptureFixture
     ) -> None:
-        data = _after_a_pull(outcome)
+        with caplog.at_level("ERROR", logger="markdown_vault_mcp.git.health"):
+            data = _after_a_pull(outcome)
         since = data["remote"]["since"]
 
         assert list(data["remote"].items()) == [
             ("state", "unsynced"),
-            ("reason", "conflict_resolution_failed"),
+            ("reason", outcome),
             ("since", since),
             (
                 "detail",
-                "This vault's git clone is not reaching its remote "
-                "(conflict_resolution_failed). A git health warning has been "
-                f"outstanding since {since}. Your content is committed locally "
-                "only and is not replicated — keep your own copy of anything "
-                "written meanwhile.",
+                f"This vault is not reaching its remote copy ({outcome}). "
+                f"This has been so since {since}. Your content is recorded in "
+                "this copy only and is not replicated — keep your own copy of "
+                "anything written meanwhile.",
             ),
+        ]
+        assert [r.getMessage() for r in caplog.records] == [
+            "git_remote_unsynced kind=pull reason=conflict_resolution_failed "
+            "detail=writes_not_reaching_remote cause=what the engine said"
         ]
 
     @pytest.mark.parametrize(
@@ -242,15 +246,15 @@ def _after_a_push(outcome: str) -> dict[str, Any]:
     return attach_remote_health(cast("Vault", SimpleNamespace(_git_strategy=store)), {})
 
 
-class TestAPushOutcomeKeepsItsHealthWords:
-    """The ``remote`` block of a write result reads as it did before outcomes."""
+class TestAPushOutcomeIsTheHealthWord:
+    """A write result names the push outcome; the log keeps the operator's word."""
 
     @pytest.mark.parametrize(
-        ("outcome", "reason"),
+        ("outcome", "log_reason"),
         [("failed", "push_failed"), ("remote_has_newer", "non_fast_forward")],
     )
-    def test_a_stranding_push_reports_the_block_it_always_did(
-        self, outcome: str, reason: str, caplog: pytest.LogCaptureFixture
+    def test_a_stranding_push_reports_its_outcome(
+        self, outcome: str, log_reason: str, caplog: pytest.LogCaptureFixture
     ) -> None:
         with caplog.at_level("ERROR", logger="markdown_vault_mcp.git.health"):
             data = _after_a_push(outcome)
@@ -258,19 +262,18 @@ class TestAPushOutcomeKeepsItsHealthWords:
 
         assert list(data["remote"].items()) == [
             ("state", "unsynced"),
-            ("reason", reason),
+            ("reason", outcome),
             ("since", since),
             (
                 "detail",
-                "This vault's git clone is not reaching its remote "
-                f"({reason}). A git health warning has been "
-                f"outstanding since {since}. Your content is committed locally "
-                "only and is not replicated — keep your own copy of anything "
-                "written meanwhile.",
+                f"This vault is not reaching its remote copy ({outcome}). "
+                f"This has been so since {since}. Your content is recorded in "
+                "this copy only and is not replicated — keep your own copy of "
+                "anything written meanwhile.",
             ),
         ]
         assert [r.getMessage() for r in caplog.records] == [
-            f"git_remote_unsynced kind=push reason={reason} "
+            f"git_remote_unsynced kind=push reason={log_reason} "
             "detail=writes_not_reaching_remote cause=what the engine said"
         ]
 

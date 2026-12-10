@@ -35,7 +35,7 @@ Every tool runs with the server's own privileges; the [security model](../../sec
 | Reader | [`okf_validate`](reader.md#okf_validate) | Validate OKF Bundle | Audit how far the vault conforms to the Open Knowledge Format, with example paths per rule; works on a vault not yet declared as a bundle. |
 | Reader | [`okf_navigation`](reader.md#okf_navigation) | Read Folder Navigation | Return a folder's navigation: its index.md as written, or, when it has none, a listing of its notes and subfolders. |
 | Reader | [`query_documents`](reader.md#query_documents) | Query Notes | Page through all matching indexed notes with an exact total. |
-| Reader | [`count_documents`](reader.md#count_documents) | Count Notes | Count every matching indexed note without fetching content. |
+| Reader | [`count_documents`](reader.md#count_documents) | Count Notes | Count every matching indexed note without returning content. |
 | Reader | [`aggregate_documents`](reader.md#aggregate_documents) | Aggregate Notes | Group every matching indexed note into bounded frequency buckets. |
 | Reader | [`search_paths`](reader.md#search_paths) | Discover Note Paths | Discover note paths with direct matches before optional typo matches. |
 | Graph | [`get_backlinks`](graph.md#get_backlinks) | Backlinks | List the notes that link to a note. |
@@ -51,14 +51,14 @@ Every tool runs with the server's own privileges; the [security model](../../sec
 | Writer | [`write`](writer.md#write) | Write Note | Create a note or attachment, or replace one whole; returns its path and whether it was created. |
 | Writer | [`edit`](writer.md#edit) | Edit Note | Replace text in an existing note, chosen by an exact `old_text`, by a range of lines, or by an `old_text` within a range of lines. |
 | Writer | [`append`](writer.md#append) | Append to Note | Add text to the end of an existing note without reading it first. |
-| Writer | [`delete`](writer.md#delete) | Delete Note | Permanently delete a note or attachment; only git history can bring it back. |
+| Writer | [`delete`](writer.md#delete) | Delete Note | Permanently delete a note or attachment; only the vault's history can bring it back. |
 | Writer | [`rename`](writer.md#rename) | Rename Note | Rename or move a note or attachment; with `update_links`, links to it in other notes follow it. |
 | Writer | [`move_folder`](writer.md#move_folder) | Move Folder | Move a folder and everything under it to a new location, rewriting every link into it across the vault: rename for a whole folder. |
 | Writer | [`replace_text`](writer.md#replace_text) | Replace Text Across Notes | Replace every match of one text or regular expression in the bodies of many notes; returns a preview with per-note diffs, or each note's outcome. |
 | Writer | [`fetch`](writer.md#fetch) | Fetch to Vault | Download a URL on the server and save it in the vault as a note or attachment; returns its path, size and `final_url`. |
 | Writer | [`okf_convert_links`](writer.md#okf_convert_links) | OKF: Convert Wikilinks | Rewrite wikilinks as bundle-root-absolute Markdown links, the Open Knowledge Format's recommended style; returns counts of links converted and skipped. |
 | Writer | [`okf_generate_index`](writer.md#okf_generate_index) | OKF: Generate index.md | Write a folder's Open Knowledge Format index.md: a link to each note directly in it with its description, and one to each subfolder's index.md, replacing the old listing and keeping its frontmatter. |
-| Writer | [`okf_seed_log`](writer.md#okf_seed_log) | OKF: Seed log.md | Create a folder's Open Knowledge Format log.md from the git history of the notes under it, one dated section per day, newest first. |
+| Writer | [`okf_seed_log`](writer.md#okf_seed_log) | OKF: Seed log.md | Create a folder's Open Knowledge Format log.md from the history of the notes under it, one dated section per day, newest first. |
 | Writer | [`okf_verify`](writer.md#okf_verify) | OKF: Verify Note | Record that a person reviewed a note, raising its Open Knowledge Format trust tier to human-reviewed; returns the verifier recorded. |
 | Git | [`get_history`](git.md#get_history) | Note History | List the revisions that changed a note, an attachment, a folder or the whole vault, newest first. |
 | Git | [`get_diff`](git.md#get_diff) | Note Diff | Return how a note or attachment changed from an earlier revision to now, as one unified diff or one per revision. |

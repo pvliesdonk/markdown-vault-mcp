@@ -39,7 +39,7 @@ from markdown_vault_mcp.exceptions import DocumentUnreadableError, InvalidReques
 from markdown_vault_mcp.git._engine import Comparison, EngineError, Window
 from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
 from markdown_vault_mcp.git._run import cleanup_git_env, git_env
-from markdown_vault_mcp.types import CommitDiff, HistoryEntry, RevisionContent
+from markdown_vault_mcp.types import HistoryEntry, RevisionContent, RevisionDiff
 from markdown_vault_mcp.utils.fs import path_exists
 
 if TYPE_CHECKING:
@@ -99,9 +99,8 @@ def _require_commit(engine: ReadingPort, ref: str) -> str:
     commit = engine.resolve_revision(ref)
     if commit is None:
         raise InvalidRequestError(
-            f"{ref!r} is not a commit in this repository: unknown, not a "
-            "unique commit prefix, or another kind of object. Pass a SHA "
-            "from 'get_history'."
+            f"{ref!r} is not a revision of this vault: it is unknown, or it "
+            "names more than one. Pass a revision from 'get_history' as given."
         )
     return commit
 
@@ -787,7 +786,7 @@ def get_file_diff(
     username: str,
     summarize_binary: bool = False,
     engines: EngineBuilder = GIT_COMMAND_LINE,
-) -> str | list[CommitDiff]:
+) -> str | list[RevisionDiff]:
     """Return a unified diff of *path* from *ref* to HEAD.
 
     Exactly one of *ref* or *since_timestamp* must be supplied.  When
@@ -804,7 +803,7 @@ def get_file_diff(
         ref: The git ref (SHA or expression) to diff from.  Mutually
             exclusive with *since_timestamp*.
         per_revision: When ``False``, return a single unified diff string.
-            When ``True``, return one :class:`CommitDiff` per intervening
+            When ``True``, return one :class:`RevisionDiff` per intervening
             commit.
         since_timestamp: ISO 8601 datetime string resolved to a commit SHA.
             Mutually exclusive with *ref*.
@@ -825,7 +824,7 @@ def get_file_diff(
 
     Returns:
         A unified diff string when *per_revision* is ``False``, or a list of
-        :class:`CommitDiff` when *per_revision* is ``True``.
+        :class:`RevisionDiff` when *per_revision* is ``True``.
 
     Raises:
         InvalidRequestError: If *ref* names no commit in this repository.
@@ -1047,8 +1046,8 @@ def _per_revision_diffs(
     limit: int | None,
     *,
     summarize_binary: bool,
-) -> list[CommitDiff]:
-    """Return one :class:`CommitDiff` per commit in ``ref..HEAD``.
+) -> list[RevisionDiff]:
+    """Return one :class:`RevisionDiff` per commit in ``ref..HEAD``.
 
     The commits and the name the note had at each come from
     :func:`_per_revision_rows`; this builds the diff for every one of them.
@@ -1056,7 +1055,7 @@ def _per_revision_diffs(
     Raises :exc:`ValueError` when *ref* is not found or a per-commit diff
     fails for a commit that does have a parent.
     """
-    diffs: list[CommitDiff] = []
+    diffs: list[RevisionDiff] = []
     for sha, timestamp, message, commit_path in _per_revision_rows(
         engine, path, ref, limit
     ):
@@ -1095,7 +1094,7 @@ def _per_revision_diffs(
                 f"{old_at_parent} => {commit_path} (renamed, no content change)\n"
             )
         diffs.append(
-            CommitDiff(
+            RevisionDiff(
                 revision=sha,
                 timestamp=timestamp,
                 message=message,
@@ -1159,14 +1158,14 @@ def _path_at_ref(changes: Iterable[Change], cur_rel: str, ref: str) -> str:
             raise InvalidRequestError(
                 f"{tracked!r} appears as a copy of {paths[0]!r} rather than as a "
                 "continuation of it, so the note now at that path did not exist "
-                "at that revision. The copy source is git's similarity match, "
+                "at that revision. The copy source is a similarity match, "
                 "not necessarily related to what you asked for; use "
                 "'get_history' to find a revision this note actually has."
             )
         elif status[0] not in ("D", "M", "T") or paths[0] != tracked:
             raise InvalidRequestError(
-                f"Cannot follow {cur_rel!r} back to revision {ref!r}: git reports "
-                f"{status!r} for {paths[0]!r}, which does not establish that the "
+                f"Cannot follow {cur_rel!r} back to revision {ref!r}: what the "
+                f"history records for {paths[0]!r} does not establish that the "
                 "note is the same one. Use 'get_history' and 'get_diff' to inspect "
                 "the range directly."
             )
@@ -1193,14 +1192,13 @@ def _require_ancestor(engine: ReadingPort, ref: str) -> str:
     commit = _require_commit(engine, ref)
     if not engine.has_history():
         raise InvalidRequestError(
-            f"The current branch has no commits yet, so revision {ref!r} is not "
-            "on its history."
+            f"This vault has no recorded history yet, so revision {ref!r} is "
+            "not part of it."
         )
     if not engine.is_ancestor(commit):
         raise InvalidRequestError(
-            f"Revision {ref!r} is not an ancestor of the current HEAD (it may be "
-            "on history that was rebased away), so this note's path at that "
-            "revision cannot be established."
+            f"Revision {ref!r} is not part of this vault's current history, "
+            "so this note's path at that revision cannot be established."
         )
     return commit
 
@@ -1223,9 +1221,8 @@ def _require_tracked(engine: ReadingPort, path: Path, cur_rel: str) -> None:
         return
     if not engine.is_recorded(cur_rel):
         raise InvalidRequestError(
-            f"{cur_rel!r} is not tracked by git, so it has no history: content "
-            "stored under that name at an earlier revision belongs to a "
-            "different file."
+            f"{cur_rel!r} has no recorded history: content stored under that "
+            "name at an earlier revision belongs to a different file."
         )
 
 
@@ -1271,13 +1268,13 @@ def _tree_entry(
         raise _not_present(repo_rel, shown)
     if entry.is_symlink:
         raise InvalidRequestError(
-            f"{repo_rel!r} was a symlink at that revision; git stores its target "
-            "path rather than note content, so there is nothing to return."
+            f"{repo_rel!r} was a symlink at that revision; the history holds its "
+            "target path rather than note content, so there is nothing to return."
         )
     if entry.kind != "blob" or entry.size is None:
         raise InvalidRequestError(
-            f"{repo_rel!r} was not a file at revision {shown!r} (git records a "
-            f"{entry.kind}), so it has no content to return."
+            f"{repo_rel!r} was not a file at revision {shown!r}, so it has no "
+            "content to return."
         )
     return entry.object_id, entry.size
 
@@ -1290,8 +1287,8 @@ def _not_present(repo_rel: str, shown: str) -> InvalidRequestError:
 def _not_git_backed() -> InvalidRequestError:
     """The refusal for a revision read in a vault outside any git repository."""
     return InvalidRequestError(
-        "Reading a note at a revision requires a git-backed vault; this "
-        "vault's source directory is not inside a git repository."
+        "Reading a note at a revision needs a vault that keeps a history; "
+        "this vault keeps no history."
     )
 
 
@@ -1339,9 +1336,9 @@ def _note_text(blob: bytes, path: str, where: str) -> str:
     if text.startswith(_LFS_POINTER_PREFIX):
         raise DocumentUnreadableError(
             path,
-            f"{where} is stored in Git LFS, so git holds a pointer "
+            f"{where} is stored in Git LFS, so the history holds a pointer "
             "rather than the note's text, and restoring that pointer would "
-            "overwrite the note. The LFS object must be fetched to read it.",
+            "overwrite the note. The LFS object must be downloaded to read it.",
         )
     return text
 
@@ -1559,8 +1556,8 @@ def _repo_relative(git_root: Path, path: Path) -> str:
         return path.resolve().relative_to(git_root).as_posix()
     except ValueError as exc:
         raise InvalidRequestError(
-            f"{path.name!r} resolves outside the git repository, so it has no "
-            "history there."
+            f"{path.name!r} resolves outside what this vault keeps a history "
+            "of, so it has no history."
         ) from exc
 
 

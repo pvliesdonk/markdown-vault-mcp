@@ -16,9 +16,9 @@ if TYPE_CHECKING:
     from markdown_vault_mcp._identity import Principal
     from markdown_vault_mcp.git import PullResult, PushResult, RevisionQuery
     from markdown_vault_mcp.types import (
-        CommitDiff,
         HistoryEntry,
         RevisionContent,
+        RevisionDiff,
         WriteBatchItem,
         WriteOperation,
     )
@@ -62,7 +62,7 @@ class DeclaredStore:
         limit: int | None = None,
         *,
         summarize_binary: bool = False,
-    ) -> str | list[CommitDiff]:
+    ) -> str | list[RevisionDiff]:
         return ""
 
     def get_file_at_ref(self, query: RevisionQuery) -> RevisionContent:

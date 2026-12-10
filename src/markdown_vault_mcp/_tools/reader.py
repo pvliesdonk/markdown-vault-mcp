@@ -237,14 +237,14 @@ def register(mcp: FastMCP) -> None:
                 this server returns in one read
                 (`MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES`) is refused; read it by
                 `section`. With `revision`: if the vault
-                is not git-backed, the revision is unusable, the path is an
-                attachment, or git's records do not show the note existing at
+                keeps no history or the revision is unusable; if the path is an
+                attachment; or if the history does not show the note existing at
                 that revision (a name later reused by a different note is
                 refused rather than answered with the other note's content).
                 With `include_content=False`: if `section` or `revision` is
                 also given.
             DocumentUnreadableError: If the file cannot be read or decoded, its
-                frontmatter does not parse, or git stores it in LFS at that
+                frontmatter does not parse, or it is stored in Git LFS at that
                 revision.
         """
         return await asyncio.to_thread(

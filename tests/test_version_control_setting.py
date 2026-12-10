@@ -336,9 +336,9 @@ class TestAVaultInsideARepositoryWithNone:
         assert vault.reader.get_history() == []
         assert vault.reader.get_history("seed.md") == []
         assert vault.reader.get_diff("seed.md", since_revision=head) == ""
-        with pytest.raises(InvalidRequestError, match="requires a git-backed vault"):
+        with pytest.raises(InvalidRequestError, match="this vault keeps no history"):
             vault.reader.read_revision("seed.md", head)
-        assert vault.git_head() is None
+        assert vault.current_revision() is None
         pulled = vault.force_pull()
         assert pulled is not None
         assert (pulled.applied, pulled.outcome) == (False, PULL_OUTCOME_PULL_DISABLED)

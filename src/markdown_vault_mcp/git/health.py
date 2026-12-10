@@ -41,19 +41,21 @@ from typing import Literal
 
 from markdown_vault_mcp.git._run import redact
 from markdown_vault_mcp.git.types import (
+    HEALTH_REASON_UNRECORDED_CHANGES,
     PULL_OUTCOME_NOT_COMBINED,
     PULL_OUTCOME_UNRELATED_HISTORY,
     PUSH_OUTCOME_FAILED,
     PUSH_OUTCOME_REMOTE_HAS_NEWER,
     REMOTE_STATE_UNSYNCED,
-    WORKTREE_REASON_UNCOMMITTED_CHANGES,
     PushOutcome,
 )
 
 logger = logging.getLogger(__name__)
 
 #: Push outcomes that prove local commits are not reaching the remote, each
-#: with the reason health reports for it.
+#: with the reason word the operator's log line carries for it.  The caller
+#: is told the outcome word itself: the two vocabularies are kept apart here
+#: and one is never derived from the other (#2502).
 #: ``no_remote`` and ``not_previewable`` are deliberately absent: neither
 #: is evidence of stranded commits — the first says no remote was configured
 #: to strand them on, the second that no push was attempted.
@@ -63,13 +65,16 @@ _PUSH_CONDITIONS: dict[str, str] = {
 }
 
 #: Pull outcomes that prove the clone cannot reconcile with its remote, and
-#: so that pushes will keep being rejected, each with the reason health
-#: reports for it.  ``remote_unreachable`` is absent: a
+#: so that pushes will keep being rejected, each with the reason word
+#: the log carries for it.  ``remote_unreachable`` is absent: a
 #: failed fetch is a network event, not evidence that anything is stranded.
 _PULL_CONDITIONS: dict[str, str] = dict.fromkeys(
     (PULL_OUTCOME_NOT_COMBINED, PULL_OUTCOME_UNRELATED_HISTORY),
     "conflict_resolution_failed",
 )
+
+#: The reason word the log carries for a folder holding unrecorded changes.
+_WORKTREE_LOG_REASON = "uncommitted_changes"
 
 _Kind = Literal["push", "pull", "worktree"]
 
@@ -140,12 +145,11 @@ class SyncHealth:
         state: Always :data:`~markdown_vault_mcp.git.types.REMOTE_STATE_UNSYNCED`.
             Present so a caller can branch on a field rather than on the key's
             existence.
-        reason: The health reason of the push outcome (``push_failed``,
-            ``non_fast_forward``) or of the pull outcome
-            (``conflict_resolution_failed``),
+        reason: The push outcome (``failed``, ``remote_has_newer``) or the
+            pull outcome (``not_combined``, ``unrelated_history``)
             that opened the condition still in force.  A push failure outranks
-            a pull failure. ``uncommitted_changes`` outranks both: those
-            files are not safely recorded in a commit in the first place.
+            a pull failure. ``unrecorded_changes`` outranks both: those
+            files are not safely recorded in the first place.
         since: When the first outstanding condition was observed, in UTC.
             Dates the outage: it does not move when a second condition
             opens, nor when one of two closes while the other still holds,
@@ -172,15 +176,14 @@ class SyncHealth:
             "reason": self.reason,
             "since": since,
             "detail": (
-                "This vault's Git working tree holds changes the server did "
-                "not commit, and it neither commits nor discards them. Tell "
-                "the user so they can commit or discard them in the repository."
-                if self.reason == WORKTREE_REASON_UNCOMMITTED_CHANGES
-                else f"This vault's git clone is not reaching its remote "
-                f"({self.reason}). A git health warning has been outstanding "
-                f"since {since}. Your content is committed locally only and is "
-                "not replicated — keep your own copy of anything written "
-                "meanwhile."
+                "This vault's folder holds changes the server did not "
+                "record, and it neither records nor discards them. Tell the "
+                "user so they can record or discard them where the vault is kept."
+                if self.reason == HEALTH_REASON_UNRECORDED_CHANGES
+                else f"This vault is not reaching its remote copy "
+                f"({self.reason}). This has been so since {since}. Your "
+                "content is recorded in this copy only and is not replicated "
+                "— keep your own copy of anything written meanwhile."
             ),
         }
 
@@ -238,9 +241,7 @@ class SyncHealthTracker:
         """
         if dirty:
             self._open(
-                "worktree",
-                WORKTREE_REASON_UNCOMMITTED_CHANGES,
-                frozenset({WORKTREE_REASON_UNCOMMITTED_CHANGES}),
+                "worktree", HEALTH_REASON_UNRECORDED_CHANGES, _WORKTREE_LOG_REASON
             )
         else:
             self._close("worktree")
@@ -256,9 +257,9 @@ class SyncHealthTracker:
                 without this the one transition line names a state and not a
                 cause (#1330).
         """
-        reason = _PUSH_CONDITIONS.get(outcome)
-        if reason is not None:
-            self._open("push", reason, frozenset({reason}), detail=detail)
+        log_reason = _PUSH_CONDITIONS.get(outcome)
+        if log_reason is not None:
+            self._open("push", outcome, log_reason, detail=detail)
 
     def push_succeeded(self) -> None:
         """Record that local commits reached the remote."""
@@ -277,9 +278,9 @@ class SyncHealthTracker:
                 committer identity, a signing failure or a lock as readily
                 as for a conflict (#1362).
         """
-        reason = _PULL_CONDITIONS.get(outcome)
-        if reason is not None:
-            self._open("pull", reason, frozenset({reason}), detail=detail)
+        log_reason = _PULL_CONDITIONS.get(outcome)
+        if log_reason is not None:
+            self._open("pull", outcome, log_reason, detail=detail)
 
     def pull_succeeded(self) -> None:
         """Record that the clone reconciled with the remote."""
@@ -289,7 +290,7 @@ class SyncHealthTracker:
         self,
         kind: _Kind,
         reason: str,
-        conditions: frozenset[str],
+        log_reason: str,
         *,
         detail: str | None = None,
     ) -> None:
@@ -297,16 +298,14 @@ class SyncHealthTracker:
 
         Args:
             kind: ``"push"``, ``"pull"`` or ``"worktree"``.
-            reason: The ``*_REASON_*`` code.
-            conditions: The codes that count as an outage for this kind.
+            reason: The word a caller is told.
+            log_reason: The word the operator's log line carries.
             detail: Optional cause text carried onto the transition line.
         """
-        if reason not in conditions:
-            return
         with self._lock:
             if kind in self._reasons:
                 logger.debug(
-                    "git_remote_still_unsynced kind=%s reason=%s", kind, reason
+                    "git_remote_still_unsynced kind=%s reason=%s", kind, log_reason
                 )
                 return
             was_healthy = not self._reasons
@@ -331,11 +330,13 @@ class SyncHealthTracker:
                     "git_remote_unsynced kind=%s reason=%s "
                     "detail=writes_not_reaching_remote cause=%s",
                     kind,
-                    reason,
+                    log_reason,
                     cause or "unavailable",
                 )
             else:
-                logger.debug("git_remote_unsynced_also kind=%s reason=%s", kind, reason)
+                logger.debug(
+                    "git_remote_unsynced_also kind=%s reason=%s", kind, log_reason
+                )
 
     def _close(self, kind: _Kind) -> None:
         """Close *kind*, logging tree and last-remote recovery independently."""
