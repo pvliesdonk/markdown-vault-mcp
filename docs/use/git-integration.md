@@ -689,7 +689,10 @@ In managed mode, a pull that finds new commits on both sides merges them
 with Git's own merge machinery, and Git applies the repository's merge
 attributes as it does in any other merge. It reads them from the
 `.gitattributes` in the vault folder as it is on disk, not from the incoming
-commits. A conflict that Git resolves there never reaches the server's
+commits. An attribute that arrives in a pull does not apply to that pull:
+if the same pull also brings a conflicting change to the file it names, both
+versions are kept as for any conflict, and the attribute applies from the next
+pull on. A conflict that Git resolves there never reaches the server's
 conflict handling.
 
 If Git still reports conflicting files, the server does not call merge
