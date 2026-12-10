@@ -130,15 +130,20 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      # Both test steps run on pytest-xdist workers (#2787), one per logical
+      # CPU: four on a public repository's runner, two on a private one.
+      # `logical`, not `auto`: `auto` counts physical cores once psutil is
+      # installed, which would halve the workers if psutil ever arrives as a
+      # dependency.  pytest-cov combines the workers' data into one report.
       - name: Run tests
         if: matrix.python-version != '3.14'
-        run: uv run --no-sync --no-build pytest --durations=20
+        run: uv run --no-sync --no-build pytest -n logical --durations=20
 
       - name: Run tests with coverage
         # Only this required interpreter supplies coverage to the steps below.
         # Repeating branch instrumentation on other entries wastes their budget.
         if: matrix.python-version == '3.14'
-        run: uv run --no-sync --no-build pytest --cov --cov-report=xml --durations=20
+        run: uv run --no-sync --no-build pytest -n logical --cov --cov-report=xml --durations=20
 
       - name: Upload coverage report
         # For the `sonar` job below, on every event: a push to main needs it

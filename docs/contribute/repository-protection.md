@@ -183,9 +183,12 @@ commit them and push, and the `.github/rulesets/` path filter starts
 CI requires the full test suite to pass on Python 3.11 through 3.14.
 The scheduled `Python next` workflow runs it on Python 3.15 each week,
 outside pull requests.
+Each job runs the suite on one
+[pytest-xdist](https://pytest-xdist.readthedocs.io/en/stable/distribution.html)
+worker per logical CPU.
 Only the Python 3.14 job collects branch coverage, using
-`uv run pytest --cov --cov-report=xml --durations=20`. The other interpreters
-run `uv run pytest --durations=20`. The coverage job retains the 80% total
+`uv run pytest -n logical --cov --cov-report=xml --durations=20`. The other
+interpreters run `uv run pytest -n logical --durations=20`. The coverage job retains the 80% total
 and patch thresholds. Each job has a 20-minute timeout and reports its
 [slowest test durations](https://docs.pytest.org/en/stable/how-to/usage.html#profiling-test-execution-duration)
 when `pytest` finishes.
