@@ -16,6 +16,7 @@ from markdown_vault_mcp._cli_output import render_reply
 from markdown_vault_mcp._cli_remote import RemoteReply
 from markdown_vault_mcp.cli import app
 from tests.fixtures.cli_discovery import reader_backend
+from tests.fixtures.hypothesis_budget import examples
 
 
 @pytest.mark.usefixtures("discovery_source")
@@ -65,7 +66,7 @@ def test_path_command_preserves_native_object(remote: bool, mode: str) -> None:
 @example(
     coverage='"\\\r\n\x1b\x85\u202e\u2028\u2029OK query path count=99', truncated=True
 )
-@settings(max_examples=100, deadline=None)
+@settings(max_examples=examples(100), deadline=None)
 def test_path_receipts_round_trip_without_header_injection(
     coverage: str, truncated: bool
 ) -> None:
@@ -434,7 +435,7 @@ _JSON_VALUE = st.recursive(
 
 
 @given(st.lists(_JSON_VALUE), _JSON_VALUE, _JSON_VALUE)
-@settings(max_examples=80, deadline=None)
+@settings(max_examples=examples(80), deadline=None)
 def test_path_envelope_extensions_survive_agent_output(
     items: list[Any], extra: Any, freshness: Any
 ) -> None:
@@ -460,7 +461,7 @@ def test_path_envelope_extensions_survive_agent_output(
 
 
 @given(st.text(st.integers(0, 0x10FFFF).map(chr)))
-@settings(max_examples=100, deadline=None)
+@settings(max_examples=examples(100), deadline=None)
 def test_raw_query_validation_preserves_codepoints(value: str) -> None:
     """The CLI validates raw length/blank/NUL without rewriting literal Unicode."""
     import typer

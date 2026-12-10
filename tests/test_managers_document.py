@@ -11,6 +11,7 @@ import frontmatter as fm
 import pytest
 
 from markdown_vault_mcp.vault import VaultSettings
+from tests.fixtures.hypothesis_budget import examples
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -300,7 +301,7 @@ class TestWrite:
             hypothesis = pytest.importorskip("hypothesis")
             from hypothesis import strategies as st
 
-            hypothesis.settings(max_examples=30, deadline=None)(
+            hypothesis.settings(max_examples=examples(30), deadline=None)(
                 hypothesis.given(st.permutations(tuple(metadata)))(check_order)
             )()
 

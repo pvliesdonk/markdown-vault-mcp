@@ -9,6 +9,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from markdown_vault_mcp._cli_remote import RemoteReply
+from tests.fixtures.hypothesis_budget import examples
 
 if TYPE_CHECKING:
     import pytest
@@ -79,7 +80,7 @@ def test_agent_header_and_unicode_records(capsys: pytest.CaptureFixture[str]) ->
 @example(value="\udc00\ud800")
 @example(value=r"\ud800\udc00")
 @example(value='"\\\r\n\x1b\x85\u202e\u2028\u2029OK search count=99')
-@settings(max_examples=100, deadline=None)
+@settings(max_examples=examples(100), deadline=None)
 def test_agent_record_roundtrip(value: str) -> None:
     """Terminal-safe records preserve decoded JSON keys and nested values."""
     from unittest.mock import patch
@@ -99,7 +100,7 @@ def test_agent_record_roundtrip(value: str) -> None:
 @given(
     st.dictionaries(st.text(min_size=1).filter(lambda key: "=" not in key), st.text())
 )
-@settings(max_examples=100, deadline=None)
+@settings(max_examples=examples(100), deadline=None)
 def test_filter_roundtrip(values: dict[str, str]) -> None:
     from markdown_vault_mcp._read_payloads import parse_filters
 
@@ -107,7 +108,7 @@ def test_filter_roundtrip(values: dict[str, str]) -> None:
 
 
 @given(st.text(min_size=1).filter(lambda key: "=" not in key), st.text(), st.text())
-@settings(max_examples=100, deadline=None)
+@settings(max_examples=examples(100), deadline=None)
 def test_duplicate_filters_refused(key: str, first: str, second: str) -> None:
     import pytest
 
@@ -118,7 +119,7 @@ def test_duplicate_filters_refused(key: str, first: str, second: str) -> None:
 
 
 @given(st.floats(allow_nan=False, allow_infinity=False))
-@settings(max_examples=100, deadline=None)
+@settings(max_examples=examples(100), deadline=None)
 def test_finite_scores_unchanged(score: float) -> None:
     from markdown_vault_mcp._read_payloads import validate_search
 
@@ -214,7 +215,7 @@ def test_generic_text_reply(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 @given(st.integers(max_value=0))
-@settings(max_examples=100, deadline=None)
+@settings(max_examples=examples(100), deadline=None)
 def test_search_options_refuse_nonpositive_chunk_caps(chunks: int) -> None:
     import pytest
 
@@ -225,7 +226,7 @@ def test_search_options_refuse_nonpositive_chunk_caps(chunks: int) -> None:
 
 
 @given(st.integers(max_value=-1))
-@settings(max_examples=100, deadline=None)
+@settings(max_examples=examples(100), deadline=None)
 def test_search_options_refuse_negative_snippets(words: int) -> None:
     import pytest
 

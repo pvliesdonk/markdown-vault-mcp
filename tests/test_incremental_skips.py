@@ -17,13 +17,14 @@ from hypothesis import strategies as st
 from markdown_vault_mcp.managers import index as index_module
 from markdown_vault_mcp.tracker import ChangeTracker
 from markdown_vault_mcp.vault import Vault, VaultSettings
+from tests.fixtures.hypothesis_budget import examples
 from tests.test_managers_index import _make_index_mgr
 
 if TYPE_CHECKING:
     from os import stat_result
 
 
-@settings(max_examples=40, deadline=None)
+@settings(max_examples=examples(40), deadline=None)
 @example(["missing", "rename", "delete"])
 @example(["valid", "missing", "parse", "valid"])
 @given(

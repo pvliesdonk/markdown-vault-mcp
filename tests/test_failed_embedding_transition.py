@@ -14,6 +14,7 @@ from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.exceptions import EmbeddingsRebuildFailedError
 from markdown_vault_mcp.vault import Vault
 from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.hypothesis_budget import examples
 from tests.fixtures.vector_store_files import stored_vector_files
 
 
@@ -108,7 +109,7 @@ def _assert_failed_transition(
 @pytest.mark.parametrize("mode", ["semantic", "hybrid"])
 @pytest.mark.parametrize("same_model", [False, True], ids=["model", "dimension"])
 @pytest.mark.parametrize("recovery", ["read", "build", "reopen", "force"])
-@settings(max_examples=16, deadline=None)
+@settings(max_examples=examples(16), deadline=None)
 @given(
     dimensions=st.tuples(
         st.integers(min_value=2, max_value=32), st.integers(min_value=1, max_value=16)

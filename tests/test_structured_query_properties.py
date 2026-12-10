@@ -10,13 +10,14 @@ from hypothesis import strategies as st
 
 from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery
+from tests.fixtures.hypothesis_budget import examples
 from tests.fixtures.structured_queries import add_note
 
 # Bounds apply to materialized corpus work, not to character/value domains.
 corpora = st.lists(st.tuples(st.text(), st.lists(st.text(), max_size=5)), max_size=8)
 
 
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=examples(60), deadline=None)
 @given(corpora, st.integers(min_value=1, max_value=1000))
 def test_pages_partition_fixture_population(
     corpus: list[tuple[str, list[str]]], page_size: int
@@ -40,7 +41,7 @@ def test_pages_partition_fixture_population(
         index.close()
 
 
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=examples(60), deadline=None)
 @given(corpora, st.text(), st.sampled_from(["prefix", "substring"]))
 def test_literal_path_count_matches_python(
     corpus: list[tuple[str, list[str]]], pattern: str, mode: str
@@ -68,7 +69,7 @@ def test_literal_path_count_matches_python(
         index.close()
 
 
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=examples(60), deadline=None)
 @given(corpora, st.sampled_from(["tags", "kind", "other"]))
 def test_grouped_unique_values_match_per_note_sets(
     corpus: list[tuple[str, list[str]]], field: str
@@ -88,7 +89,7 @@ def test_grouped_unique_values_match_per_note_sets(
         index.close()
 
 
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=examples(60), deadline=None)
 @given(st.text(), st.sampled_from(["tags", "kind", "other"]))
 def test_indexed_filter_round_trip(value: str, field: str) -> None:
     """Indexed filter round trip."""
@@ -102,7 +103,7 @@ def test_indexed_filter_round_trip(value: str, field: str) -> None:
         index.close()
 
 
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=examples(60), deadline=None)
 @given(corpora, st.text(), st.integers(min_value=0))
 def test_count_intersects_fixture_filters_independent_of_page(
     corpus: list[tuple[str, list[str]]], wanted: str, offset: int
@@ -122,7 +123,7 @@ def test_count_intersects_fixture_filters_independent_of_page(
         index.close()
 
 
-@settings(max_examples=40, deadline=None)
+@settings(max_examples=examples(40), deadline=None)
 @given(st.integers(min_value=60, max_value=99), st.sampled_from(["+", "-"]))
 def test_invalid_timezone_minutes_rejected(minutes: int, sign: str) -> None:
     """Invalid timezone minutes rejected."""
@@ -132,7 +133,7 @@ def test_invalid_timezone_minutes_rejected(minutes: int, sign: str) -> None:
         NoteQuery(modified_before=f"2026-01-01T00:00:00{sign}01:{minutes:02}")
 
 
-@settings(max_examples=80, deadline=None)
+@settings(max_examples=examples(80), deadline=None)
 @given(
     st.one_of(
         st.text(),

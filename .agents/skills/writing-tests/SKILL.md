@@ -101,8 +101,10 @@ the missing seam in the PR body.
 - Use a Hypothesis property test when the behaviour holds over a whole input
   space: a round-trip, idempotence, or agreement with a reference
   implementation. Keep `max_examples` at Hypothesis's default unless the test
-  breaks the speed budget, and add each failing input Hypothesis finds as an
-  `@example(...)` on that test.
+  breaks the speed budget; write a cap as `max_examples=examples(n)` from
+  `tests/fixtures/hypothesis_budget.py`, so the daily `Property tests` run
+  scales it tenfold. Add each failing input Hypothesis finds, in CI or in that
+  run, as an `@example(...)` on the test.
 
 ## 6. Bug fixes
 

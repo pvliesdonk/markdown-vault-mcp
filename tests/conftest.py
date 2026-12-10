@@ -28,6 +28,7 @@ from tests.fixtures.git import (  # noqa: F401
     git_repo_pair,
     isolated_git,
 )
+from tests.fixtures.hypothesis_budget import load_profile_from_environment
 from tests.fixtures.logging import (  # noqa: F401
     isolated_root_logging,
     restore_logging_topology,
@@ -37,6 +38,8 @@ from tests.fixtures.permissions import (  # noqa: F401
     minimal_acl_directory,
 )
 from tests.fixtures.postgres import postgres_schema, postgres_server  # noqa: F401
+
+load_profile_from_environment()
 
 pytest_plugins = [
     "pytester",

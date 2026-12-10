@@ -10,6 +10,8 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
+from tests.fixtures.hypothesis_budget import examples
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
@@ -307,7 +309,7 @@ async def test_invalid_query_instants_are_quiet_outcomes(
 
 
 @settings(
-    max_examples=12,
+    max_examples=examples(12),
     deadline=None,
     suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
