@@ -10,9 +10,9 @@ on:
     # both exactly as on main, which deadlocks unless CI actually runs there.
     branches: [main, "release/**", "integration/**"]
   workflow_dispatch:
-  # A weekly run of the full interpreter matrix on main's head, so a
-  # failure that no push surfaced (a new runner image, an interpreter only
-  # the second test stage runs) still shows within a week (#2788).
+  # A weekly run of every supported interpreter on main's head, so a failure
+  # that no push surfaced (a new runner image, or 3.12 and 3.13, which pull
+  # requests skip) still shows within a week (#2788).
   schedule:
     - cron: "41 3 * * 3"
 
@@ -102,25 +102,27 @@ jobs:
       - name: Run mypy
         run: uv run --no-sync --no-build mypy src/ tests/
 
-  # The suite runs in two stages (#2788).  The first, `test`, is the coverage
-  # interpreter alone: most test failures fail on every interpreter, so one
-  # run answers most pull requests.  The second, `test-matrix`, runs the
-  # other supported interpreters once the first has finished: on a pull
-  # request only the oldest one, and only if the first stage passed; on
-  # every other event all of them, whatever the first stage concluded, so a
-  # push or a scheduled run still reports every interpreter.  A failure
-  # specific to 3.12 or 3.13 then shows after merge and is fixed forward.
-  # The newest CPython runs in python-next.yml, on a schedule, so a
-  # dependency still missing wheels for it never shows a red check here
-  # (#2250).  The Docker image stays on 3.14.
   test:
-    name: Test (Python 3.14)
+    name: Test (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
-    # Bound both environment setup and test execution.
+    # Bound both environment setup and test execution for each interpreter.
     timeout-minutes: 20
     permissions:
       contents: read
       statuses: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # A pull request tests the oldest supported interpreter and 3.14, the
+        # coverage interpreter, in parallel.  Every other event (a push, a
+        # manual dispatch, the weekly schedule) tests all supported ones in
+        # parallel, so a failure only 3.12 or 3.13 shows appears after merge
+        # and is fixed forward (#2788).  CI Success needs this job, so a
+        # failed or cancelled entry fails it on every event.
+        # The newest CPython runs in python-next.yml, on a schedule, so a
+        # dependency still missing wheels for it never shows a red check
+        # here (#2250).  The Docker image stays on 3.14.
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11", "3.14"]' || '["3.11", "3.12", "3.13", "3.14"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -137,22 +139,28 @@ jobs:
       - name: Set up project environment
         uses: ./.github/actions/setup-project-env
         with:
-          python-version: "3.14"
+          python-version: ${{ matrix.python-version }}
 
-      # The tests run on pytest-xdist workers (#2787), one per logical CPU:
-      # four on a public repository's runner, two on a private one.
+      # Both test steps run on pytest-xdist workers (#2787), one per logical
+      # CPU: four on a public repository's runner, two on a private one.
       # `logical`, not `auto`: `auto` counts physical cores once psutil is
       # installed, which would halve the workers if psutil ever arrives as a
       # dependency.  pytest-cov combines the workers' data into one report.
+      - name: Run tests
+        if: matrix.python-version != '3.14'
+        run: uv run --no-sync --no-build pytest -n logical --durations=20
+
       - name: Run tests with coverage
-        # Only this interpreter supplies coverage to the steps below.
-        # Repeating branch instrumentation on the others wastes their budget.
+        # Only this required interpreter supplies coverage to the steps below.
+        # Repeating branch instrumentation on other entries wastes their budget.
+        if: matrix.python-version == '3.14'
         run: uv run --no-sync --no-build pytest -n logical --cov --cov-report=xml --durations=20
 
       - name: Upload coverage report
         # For the `sonar` job below, on every event: a push to main needs it
         # as much as a pull request does, since that analysis is the one the
         # project's ratings and badges show.
+        if: matrix.python-version == '3.14'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: coverage-xml
@@ -161,12 +169,12 @@ jobs:
           retention-days: 1
 
       - name: Fetch base branch for diff-cover
-        if: github.event_name == 'pull_request'
+        if: matrix.python-version == '3.14' && github.event_name == 'pull_request'
         run: git fetch origin ${{ github.base_ref }} --depth=50
 
       - name: Check patch coverage
         id: diffcover
-        if: github.event_name == 'pull_request'
+        if: matrix.python-version == '3.14' && github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
@@ -214,7 +222,7 @@ jobs:
           fi
 
       - name: Save patch coverage result
-        if: github.event_name == 'pull_request'
+        if: matrix.python-version == '3.14' && github.event_name == 'pull_request'
         env:
           PATCH_STATE: ${{ steps.diffcover.outputs.state || 'error' }}
           PATCH_DESC: ${{ steps.diffcover.outputs.description || 'diff-cover step did not run' }}
@@ -223,7 +231,7 @@ jobs:
             '{"state":$state,"description":$description}' > patch-coverage.json
 
       - name: Upload patch coverage artifact
-        if: github.event_name == 'pull_request'
+        if: matrix.python-version == '3.14' && github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: patch-coverage
@@ -234,7 +242,7 @@ jobs:
         # Fork PRs: GITHUB_TOKEN is read-only for pull_request events from forks regardless
         # of the permissions block — GitHub security restriction. continue-on-error prevents
         # the job from failing; coverage-status.yml posts the status via workflow_run instead.
-        if: github.event_name == 'pull_request' && always()
+        if: matrix.python-version == '3.14' && github.event_name == 'pull_request' && always()
         continue-on-error: true
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # v9
         env:
@@ -257,45 +265,10 @@ jobs:
               target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
             });
 
-  test-matrix:
-    name: Test (Python ${{ matrix.python-version }})
-    needs: test
-    # A pull request runs this stage only after the first passed.  Any other
-    # event runs it whatever the first stage concluded, but not after a
-    # cancellation.  A skip here still fails CI Success, through `test`.
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.test.result == 'success') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    strategy:
-      # One interpreter's failure never cancels another's run.
-      fail-fast: false
-      matrix:
-        # A pull request runs the oldest supported interpreter; every other
-        # event (push, dispatch, schedule) runs all the supported ones
-        # besides the first stage's 3.14.
-        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11"]' || '["3.11", "3.12", "3.13"]') }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-        with:
-          # As in `test`: the release-contract tests need every tag and the
-          # full history.
-          fetch-depth: 0
-          fetch-tags: true
-
-      - name: Set up project environment
-        uses: ./.github/actions/setup-project-env
-        with:
-          python-version: ${{ matrix.python-version }}
-
-      - name: Run tests
-        run: uv run --no-sync --no-build pytest -n logical --durations=20
-
   sonar:
     name: SonarQube
     # CI-based SonarQube Cloud analysis with the coverage report of the
-    # Python 3.14 test stage; settings live in sonar-project.properties.  Its own
+    # Python 3.14 test run; settings live in sonar-project.properties.  Its own
     # job, so SONAR_TOKEN is never in the environment the tests ran in.
     #
     # Without SONAR_TOKEN (a pull request from a fork, or a project that has
@@ -599,7 +572,6 @@ jobs:
       - lint
       - typecheck
       - test
-      - test-matrix
       - sonar
       - secrets
       - vale
