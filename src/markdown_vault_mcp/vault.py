@@ -7,6 +7,7 @@ LangChain wrappers, and CLI commands all go through this class.
 from __future__ import annotations
 
 import contextlib
+import functools
 import logging
 import os
 import subprocess
@@ -874,6 +875,9 @@ class Vault:
             okf_audit=self._okf_audit,
             okf_write_state=lambda: self.okf_write_state(active=True),
             path_policy=self._path_policy,
+            settle_history=functools.partial(
+                self._write_callback.drain, purpose="history_read"
+            ),
         )
         # The reserved files the OKF generators write are subject to this
         # vault's own required-frontmatter gate, so the generators need the

@@ -1882,6 +1882,11 @@ The contract is:
   timeout (or the dispatcher worker has died), the pull logs a WARNING and
   proceeds anyway, accepting the pre-fix dirty-tree behavior for the
   still-pending commit rather than blocking the pull indefinitely.
+- A history read (`get_history`, `get_diff`, and `read` at a revision, in the
+  library and through the tools) **drains the deferred-commit queue first**,
+  so it sees the revisions of writes that already returned, including the
+  caller's own (#2824). The drain is the same bounded one: on a timeout it
+  logs a WARNING and the read answers from the history recorded so far.
 - The `on_write` callback fires in a **background thread**; it must not
   itself call write methods on the same Vault instance (deadlock).
 - Callbacks must not raise; exceptions are logged and swallowed.

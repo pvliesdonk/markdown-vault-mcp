@@ -227,7 +227,17 @@ class TestDrain:
         assert dispatcher.drain() is True  # no callback configured -> immediate no-op
         assert dispatcher._worker is None
 
-    def test_drain_timeout_warns(self, caplog) -> None:
+    @pytest.mark.parametrize(
+        ("purpose", "outcome"),
+        [
+            (None, "outcome=not_committed before=pull"),
+            ("history_read", "outcome=not_committed before=history_read"),
+        ],
+        ids=["default-pull", "history-read"],
+    )
+    def test_drain_timeout_warns(
+        self, caplog, purpose: str | None, outcome: str
+    ) -> None:
         started = threading.Event()
         release = threading.Event()
 
@@ -240,9 +250,12 @@ class TestDrain:
         assert started.wait(2)  # worker blocked on the in-flight item
         dispatcher.fire(Path("b.md"), "second", "write")  # queued behind the block
         with caplog.at_level(logging.WARNING):
-            drained = dispatcher.drain(
-                timeout=0.05
-            )  # cannot drain -> warn, return False
+            # cannot drain -> warn, return False
+            drained = (
+                dispatcher.drain(timeout=0.05)
+                if purpose is None
+                else dispatcher.drain(timeout=0.05, purpose=purpose)
+            )
         assert drained is False
         warning = next(
             r.getMessage()
@@ -250,6 +263,7 @@ class TestDrain:
             if "write_callback_drain_timeout" in r.getMessage()
         )
         assert "pending=2" in warning, warning
+        assert outcome in warning, warning
         release.set()
         dispatcher.close()
 
