@@ -39,4 +39,5 @@ jobs:
           sync-args: "--all-extras --all-groups --locked --no-install-package onnxruntime"
 
       - name: Run tests
-        run: uv run --no-sync --no-build pytest --durations=20
+        # Parallel workers, as in ci.yml (#2787).
+        run: uv run --no-sync --no-build pytest -n logical --durations=20

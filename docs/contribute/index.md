@@ -14,12 +14,14 @@ The pull-request gate, the same commands CI runs:
 ```bash
 uv sync --all-extras --all-groups                    # dev and docs tooling
 uv run pre-commit install                            # hooks, once per clone
-uv run pytest -x -q                                  # tests
+uv run pytest -n logical -x -q                       # tests, parallel
 uv run ruff check --fix . && uv run ruff format .    # lint and format
 uv run mypy src/ tests/                              # type-check
 ```
 
-CI runs the tests on Python 3.11 through 3.14, and the weekly `Python next` workflow runs them on 3.15 (Actions tab, or dispatch it by hand); 3.14 also collects branch coverage and enforces the 80% total and patch coverage thresholds. To reproduce that run: `uv run --python 3.14 pytest --cov --cov-report=xml --durations=20`.
+CI runs the tests on Python 3.11 through 3.14, and the weekly `Python next` workflow runs them on 3.15 (Actions tab, or dispatch it by hand); 3.14 also collects branch coverage and enforces the 80% total and patch coverage thresholds. To reproduce that run: `uv run --python 3.14 pytest -n logical --cov --cov-report=xml --durations=20`. `-n logical` runs one [pytest-xdist](https://pytest-xdist.readthedocs.io/en/stable/distribution.html) worker per logical CPU, and pytest-cov combines the workers' coverage into one report.
+
+A full run leaves about 380,000 files in pytest's temporary directory, and pytest keeps the last three runs. Where `/tmp` is a `tmpfs` that caps its file count, two runs at once can reach the cap and fail with `OSError: [Errno 28] No space left on device`. Give a concurrent run its own directory with `--basetemp=/tmp/<name>` and delete it afterwards.
 
 ### Moving a clone
 

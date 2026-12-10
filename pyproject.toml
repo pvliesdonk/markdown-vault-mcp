@@ -140,6 +140,8 @@ dev = [
     # unlike an extra in PROJECT-EXTRAS.
     # The request-logging trace tests need a real tracer provider (#2341).
     "opentelemetry-sdk",
+    # Runs the suite on parallel workers, in CI and in the local gate (#2787).
+    "pytest-xdist>=3.8",
     # PROJECT-DEV-DEPS-END
 ]
 docs = [
