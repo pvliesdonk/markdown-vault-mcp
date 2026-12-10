@@ -103,8 +103,8 @@ is `_()`/`N_()`-wrapped in git's source and so follows `LANG`/`LC_ALL`.
   rebase state are on [Git staging, commits and rebase
   state](/git-staging-and-commits.md); `log`/`diff`/`ls-tree` framing is on
   [Git history and revision queries](/git-history-queries.md).
-- Depended on by: `health.py`, `push_scheduler.py`, `_run.py`, `bootstrap.py`,
-  `conflict.py` (repository discovery); `docs/design/design.md` § "Write +
+- Depended on by: `health.py`, `push_scheduler.py`, `_cli_engine.py`, `_run.py`, `bootstrap.py`;
+  `docs/design/design.md` § "Write +
   Git Integration" and its "Tracking-independent remote ref" paragraph.
 
 ## Claims
@@ -113,7 +113,7 @@ is `_()`/`N_()`-wrapped in git's source and so follows `LANG`/`LC_ALL`.
 
 - A push is a fast-forward iff the new tip descends from the old; anything else is rejected unless forced. [source: git-push] (NOTE ABOUT FAST-FORWARDS)
 - Exit codes: rejected 1; died before the ref report (detached HEAD, no upstream, unreadable remote) 128; success 0 — the manual says only "non-zero if any member push fails". [observed: git 2.43.0, `git push origin` to a bare remote] [source: git-push]
-- Per-ref lines go to stderr as ` ! [rejected]        main -> main (<reason>)`: `non-fast-forward` when the local ref is behind a remote tip git already knows, `fetch first` when the remote holds unfetched commits. [source: src-transport] (`print_one_push_report`) [observed: git 2.43.0, same push before and after `git fetch`] [pins: tests/test_git_force_methods.py::TestForcePush::test_non_fast_forward_returns_hint, tests/test_git_health.py::TestStrategyRecordsPushOutcomes::test_a_failed_deferred_push_marks_the_clone_unsynced]
+- Per-ref lines go to stderr as ` ! [rejected]        main -> main (<reason>)`: `non-fast-forward` when the local ref is behind a remote tip git already knows, `fetch first` when the remote holds unfetched commits. [source: src-transport] (`print_one_push_report`) [observed: git 2.43.0, same push before and after `git fetch`] [pins: tests/test_git_force_methods.py::TestForcePush::test_remote_has_newer_returns_hint, tests/test_git_health.py::TestStrategyRecordsPushOutcomes::test_a_failed_deferred_push_marks_the_clone_unsynced]
 - The same family yields `already exists`, `needs force`, `stale info`, `remote ref updated since checkout`, `new shallow roots not allowed`, `atomic push failed`; hook/policy refusals are `[remote rejected] ... (<server text>)`; a lost status is `[remote failure]`. [source: src-transport] [source: git-push] (`<summary>`)
 - `--porcelain` moves the per-ref line to stdout as `<flag>\t<from>:<to>\t<summary> (<reason>)` with full ref names, ends with `Done`, leaves `error:`/`hint:` on stderr, keeps the exit code, and prints nothing when the push dies first. [source: git-push] (OUTPUT) [observed: git 2.43.0]
 - The `hint:` block is advice (`advice.pushUpdateRejected`); disabling it removes hints, not the `[rejected] (...)` or `error: failed to push some refs` lines. [source: git-config] [observed: git 2.43.0]
@@ -147,18 +147,20 @@ First stderr line(s) on git 2.43.0 pushing to a bare remote; `<url>` as git prin
 - Prompts are literally `Username for '<proto>://<host>': ` and `Password for '<proto>://<user>@<host>': `, built as `"%s for '%s': "` from bare `Username`/`Password` — not localised. [source: src-credential] (`credential_ask_one`) [observed: git 2.43.0, askpass logging `$1` against github.com] [pins: tests/test_git.py::TestGitWriteStrategyClass::test_git_env_askpass_uses_configured_username]
 - `GIT_TERMINAL_PROMPT=0` disables only the terminal fallback; askpass is still consulted, and with none set git dies `could not read Username for '...': terminal prompts disabled`. `GIT_ASKPASS` names an executable. [source: git-man] [source: src-prompt] [observed: git 2.43.0] [pins: tests/test_git.py::TestGitWriteStrategyClass::test_askpass_script_is_executable_and_cleanup_pops_key]
 
-### Remote URLs (`_run.py`, `bootstrap.py`)
+### Remote URLs (`_run.py`, `bootstrap.py`, `_cli_engine.py`)
 
 - Accepted forms: `ssh://[<user>@]<host>[:<port>]/<path>`, `git://`, `http[s]://`, `ftp[s]://` (fetch only), scp-like `[<user>@]<host>:/<path>` (only when no slash precedes the first colon), local paths, `file:///path`, `<transport>::<address>`. So `alice@host:repo.git`, `host:repo.git` and `ssh://host/repo.git` are all SSH. [source: git-clone] (GIT URLS)
 - `url.<base>.insteadOf` rewrites "in any context that takes a URL", and `git remote get-url` returns the rewritten form; a missing remote exits 2. [source: git-clone] [source: git-remote] (`get-url`) [observed: git 2.43.0]
 - `git clone` without `--depth` is a full clone. [source: git-clone] (`--depth`) [observed: git 2.43.0, `--is-shallow-repository` false]
 - A clone has `refs/remotes/origin/HEAD` for the remote's active branch; a hand-added `origin`, or a bare remote whose `HEAD` targets no branch, has none until `remote set-head` or a 2.48+ fetch creates it. [source: git-clone] [source: relnotes-2.48.0] [observed: git 2.43.0, `rev-parse --verify --quiet origin/HEAD` rc=0 in a clone, rc=1 in the repo that seeded the remote] [pins: tests/test_git_tracking_ref.py::TestResolveTrackingRef::test_detached_head_falls_back_to_origin_head, tests/test_git_force_methods.py::TestForceMethodsErrorBranches::test_force_pull_no_remote_when_upstream_and_origin_head_missing]
 
-### Repository discovery and refs (`_run.py`, `conflict.py`)
+### Repository discovery and refs (`_run.py`, `_cli_engine.py`)
 
 - `rev-parse --show-toplevel` prints the absolute root; outside a repository it exits 128. [source: git-rev-parse] [observed: git 2.43.0]
 - Since 2.30.3/2.35.2 (CVE-2022-24765) git refuses to read a repository owned by another user unless listed in `safe.directory`; every command, `rev-parse --show-toplevel` included, dies `detected dubious ownership`, exit 128; root is exempt only for the `SUDO_UID` owner. [source: relnotes-2.30.3] [source: git-config] (`safe.directory`) [source: src-setup] [observed: git 2.43.0, `chown nobody` as root, and a root-owned repo as `nobody`]
 - `symbolic-ref --quiet --short HEAD` prints the branch; detached HEAD exits 1 silently (128 without `--quiet`). `rev-parse --verify --quiet <ref>` prints the id or exits non-zero silently. [source: git-symbolic-ref] [source: git-rev-parse] [observed: git 2.43.0] [pins: tests/test_git_tracking_ref.py::TestResolveTrackingRef::test_non_tracking_checkout_still_resolves]
+- On a branch with no commit yet, `rev-parse HEAD` and `rev-parse --abbrev-ref HEAD` exit 128 (`ambiguous argument 'HEAD': unknown revision`), `rev-parse -q --verify HEAD^{commit}` exits 1 silently, and `symbolic-ref --quiet --short HEAD` still prints the branch. `rev-list --count HEAD..<commit>` and `merge-base --is-ancestor <commit> HEAD` exit 128 there, while `rev-list --count <commit>` counts every commit it reaches. [observed: git 2.56.0, a clone of an empty bare repository] [pins: tests/test_git_unborn_head.py::test_the_engine_is_at_no_revision_until_one_is_recorded, tests/test_git_unborn_head.py::test_an_empty_remote_has_a_counterpart_with_no_revision]
+- A clone of an empty repository has no ref under `refs/remotes/origin/`, `origin/HEAD` included, and `git fetch origin` from the still-empty remote exits 0 and creates none; `for-each-ref refs/remotes/origin/` prints nothing. The clone does set `branch.<b>.remote` to `origin` and `branch.<b>.merge`, so the first `git push origin` creates the branch on the remote, exits 0 and creates `refs/remotes/origin/<b>` (not `origin/HEAD`). Once another clone has pushed, `git fetch origin` creates `refs/remotes/origin/<b>`. A repository made with `git init` and `git remote add` has no upstream, and its `git push origin` dies as in the table above. [observed: git 2.56.0, `git init --bare --initial-branch=main` and `git clone` of it over a local path] [pins: tests/test_git_unborn_head.py::test_an_empty_remote_has_a_counterpart_with_no_revision, tests/test_git_scenarios_exchange.py::test_the_first_revision_is_published_to_an_empty_remote, tests/test_git_unborn_head.py::test_a_remote_that_holds_another_line_is_no_counterpart]
 - `rev-parse --git-dir` is relative (`.git`) from the toplevel and absolute from a linked worktree; `--git-path rebase-merge` resolves the per-worktree state directory either way. [source: git-rev-parse] [observed: git 2.43.0, `git worktree add`]
 
 ## Where this project departs from the subject
@@ -166,12 +168,12 @@ First stderr line(s) on git 2.43.0 pushing to a bare remote; `<url>` as git prin
 By function; the design anchor is `docs/design/design.md` § "Write + Git Integration" unless stated.
 
 - **`push_failure_reason` (`health.py`)** — narrower: only `non-fast-forward` / `fetch first` are matched; `needs force`, `stale info`, `already exists`, `remote ref updated since checkout` and `[remote rejected] (pre-receive hook declined)` (the protected-branch shape) all land in `push_failed`, `PushResult.hint` carrying the text. Not pinning `LC_ALL`/`LANG` is safe for the two matched strings (never localised); only surrounding lines change language. `--porcelain` would give the same reason on stdout and is unused. ("Sync health", #1287/#1330.)
-- **`_push` (`push_scheduler.py`), `_push_locked` (`strategy.py`)** — `git push origin` without a refspec: a detached managed clone or unpublished branch dies at 128 before transport and reads as `push_failed`. ("Tracking-independent remote ref".)
+- **`GitCliEngine.publish` (`_cli_engine.py`), which `_push` (`push_scheduler.py`) and `_push_locked` (`strategy.py`) call** — `git push origin` without a refspec: a detached managed clone or unpublished branch dies at 128 before transport and reads as `push_failed`. ("Tracking-independent remote ref".)
 - **`_is_ssh_remote` (`_run.py`)** — contrary to GIT URLS: only `git@`/`ssh://` count, so `alice@host:repo.git` or `host:repo.git` passes the token check, and `check_remote_protocol`'s HTTPS rewrite assumes `git@host:path`. ("HTTPS token auth".)
-- **`_normalize_remote` (`_run.py`)** — compares `remote get-url` (already `insteadOf`-rewritten) with `GIT_REPO_URL`; an `insteadOf` rule on the host fails a correct managed-mode configuration.
+- **`_normalize_remote` (`_run.py`)** — compares `remote get-url` (read by `GitCliEngine.origin_address`, `_cli_engine.py`; already `insteadOf`-rewritten) with `GIT_REPO_URL`; an `insteadOf` rule on the host fails a correct managed-mode configuration.
 - **`_build_askpass_env` (`_run.py`)** — `*sername*` matches git's un-localised prompt, but the same script answers any askpass call git spawns (an SSH passphrase would get the token).
 - **`_find_git_root`, `run_git*` (`_run.py`)** — the `safe.directory` refusal (128) is indistinguishable from "not a repository"; a container uid differing from the volume owner silently gets no-git mode. Local CLI readers, including search, clear managed URL/token settings before constructing collaborators, so this discovery refusal does not turn a read into a managed-bootstrap error (#1999). Server and admin paths keep their managed-mode checks.
-- **`PushScheduler.do_push`** — assumes a `non_fast_forward` push succeeds after the pull loop's rebase; true unless the remote moved again, when `fetch first` recurs (#957).
+- **`PushScheduler.do_push`** — assumes a `non_fast_forward` push succeeds after the pull loop's merge (a rebase before #2742); true unless the remote moved again, when `fetch first` recurs (#957).
 
 ## Not covered
 

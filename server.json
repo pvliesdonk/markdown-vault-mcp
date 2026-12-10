@@ -26,11 +26,11 @@
         },
         {
           "name": "MARKDOWN_VAULT_MCP_TOOLS_ALLOW",
-          "description": "Comma-separated explicit tool names this instance exposes; every other tool is hidden from listings and cannot be invoked. Names matching no registered tool are inert. Mutually exclusive with `tools_deny`. Takes effect through `apply_tool_visibility`."
+          "description": "Comma-separated explicit tool names this instance exposes; every other tool is hidden from listings and cannot be invoked. The list narrows what the instance offers: a tool the server hides itself stays hidden. A name that is no tool of this server is reported in a startup warning, `tool_allowlist_unmatched`. Mutually exclusive with `tools_deny`. Takes effect through `apply_tool_visibility`."
         },
         {
           "name": "MARKDOWN_VAULT_MCP_TOOLS_DENY",
-          "description": "Comma-separated explicit tool names hidden from this instance (absent from listings, cannot be invoked). Names matching no registered tool are inert. Mutually exclusive with `tools_allow`. Takes effect through `apply_tool_visibility`."
+          "description": "Comma-separated explicit tool names hidden from this instance (absent from listings, cannot be invoked). A name that is no tool of this server hides nothing and is reported in a startup warning, `tool_denylist_unmatched`. Mutually exclusive with `tools_allow`. Takes effect through `apply_tool_visibility`."
         },
         {
           "name": "MARKDOWN_VAULT_MCP_SERVER_NAME",
@@ -124,7 +124,7 @@
         },
         {
           "name": "MARKDOWN_VAULT_MCP_READ_ONLY",
-          "description": "Set to true to hide the write tools (write, edit, append, replace_text, delete, rename, move_folder, fetch, git_sync, the okf_* tools, create_upload_link) and serve a search-only vault.",
+          "description": "Set to true to hide the write tools (write, edit, append, replace_text, delete, rename, move_folder, fetch, sync_now, the okf_* tools, create_upload_link) and serve a search-only vault.",
           "format": "boolean",
           "default": "false"
         },
@@ -399,6 +399,11 @@
           "description": "Number of chunks sent per embedding request. Smaller batches shorten each request (useful under a tight timeout on slow models) at the cost of more round-trips.",
           "format": "number",
           "default": "4"
+        },
+        {
+          "name": "MARKDOWN_VAULT_MCP_VERSION_CONTROL",
+          "description": "What keeps the vault's history. git (the default) records each write in the repository the vault folder is in, if it is in one. none keeps no history and runs no git command, even when the folder is inside a repository; it cannot be combined with GIT_REPO_URL.",
+          "default": "git"
         },
         {
           "name": "MARKDOWN_VAULT_MCP_GIT_TOKEN",
@@ -668,11 +673,11 @@
         },
         {
           "name": "MARKDOWN_VAULT_MCP_TOOLS_ALLOW",
-          "description": "Comma-separated explicit tool names this instance exposes; every other tool is hidden from listings and cannot be invoked. Names matching no registered tool are inert. Mutually exclusive with `tools_deny`. Takes effect through `apply_tool_visibility`."
+          "description": "Comma-separated explicit tool names this instance exposes; every other tool is hidden from listings and cannot be invoked. The list narrows what the instance offers: a tool the server hides itself stays hidden. A name that is no tool of this server is reported in a startup warning, `tool_allowlist_unmatched`. Mutually exclusive with `tools_deny`. Takes effect through `apply_tool_visibility`."
         },
         {
           "name": "MARKDOWN_VAULT_MCP_TOOLS_DENY",
-          "description": "Comma-separated explicit tool names hidden from this instance (absent from listings, cannot be invoked). Names matching no registered tool are inert. Mutually exclusive with `tools_allow`. Takes effect through `apply_tool_visibility`."
+          "description": "Comma-separated explicit tool names hidden from this instance (absent from listings, cannot be invoked). A name that is no tool of this server hides nothing and is reported in a startup warning, `tool_denylist_unmatched`. Mutually exclusive with `tools_allow`. Takes effect through `apply_tool_visibility`."
         },
         {
           "name": "MARKDOWN_VAULT_MCP_AUTH_MODE",
@@ -808,7 +813,7 @@
         },
         {
           "name": "MARKDOWN_VAULT_MCP_READ_ONLY",
-          "description": "Set to true to hide the write tools (write, edit, append, replace_text, delete, rename, move_folder, fetch, git_sync, the okf_* tools, create_upload_link) and serve a search-only vault.",
+          "description": "Set to true to hide the write tools (write, edit, append, replace_text, delete, rename, move_folder, fetch, sync_now, the okf_* tools, create_upload_link) and serve a search-only vault.",
           "format": "boolean",
           "default": "false"
         },
@@ -1083,6 +1088,11 @@
           "description": "Number of chunks sent per embedding request. Smaller batches shorten each request (useful under a tight timeout on slow models) at the cost of more round-trips.",
           "format": "number",
           "default": "4"
+        },
+        {
+          "name": "MARKDOWN_VAULT_MCP_VERSION_CONTROL",
+          "description": "What keeps the vault's history. git (the default) records each write in the repository the vault folder is in, if it is in one. none keeps no history and runs no git command, even when the folder is inside a repository; it cannot be combined with GIT_REPO_URL.",
+          "default": "git"
         },
         {
           "name": "MARKDOWN_VAULT_MCP_GIT_TOKEN",

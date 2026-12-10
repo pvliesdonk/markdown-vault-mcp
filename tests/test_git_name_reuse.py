@@ -113,16 +113,16 @@ class TestHistoryStopsAtTheNotesBirth:
         repo = tmp_path / "vault"
         c1, c2, c3 = _renamed_away_then_reused(repo)
         entries = GitWriteStrategy().get_file_history(repo, repo / "a.md", None, 10)
-        assert [e.sha for e in entries] == [c3]
-        assert c2 not in {e.sha for e in entries}
-        assert c1 not in {e.sha for e in entries}
+        assert [e.revision for e in entries] == [c3]
+        assert c2 not in {e.revision for e in entries}
+        assert c1 not in {e.revision for e in entries}
 
     def test_delete_freed_the_name(self, tmp_path: Path) -> None:
         """A deleted-then-recreated name is the same boundary, not a lineage."""
         repo = tmp_path / "vault"
         _c1, _c2, c3 = _deleted_then_reused(repo)
         entries = GitWriteStrategy().get_file_history(repo, repo / "a.md", None, 10)
-        assert [e.sha for e in entries] == [c3]
+        assert [e.revision for e in entries] == [c3]
 
     def test_date_window_does_not_reopen_the_boundary(self, tmp_path: Path) -> None:
         """A window hiding the birth commit must not resurrect the stranger.
@@ -166,7 +166,7 @@ class TestRangeDiffDoesNotPairTwoNotes:
 
 
 class TestPerCommitDiffStopsAtTheNotesBirth:
-    """``get_diff(per_commit=True)`` yields only the named note's commits."""
+    """``get_diff(per_revision=True)`` yields only the named note's commits."""
 
     def test_rename_freed_the_name(self, tmp_path: Path) -> None:
         """The stranger's commits are absent from the per-commit list."""
@@ -174,8 +174,8 @@ class TestPerCommitDiffStopsAtTheNotesBirth:
         c1, c2, c3 = _renamed_away_then_reused(repo)
         diffs = GitWriteStrategy().get_file_diff(repo, repo / "a.md", c1, True)
         assert isinstance(diffs, list)
-        assert [d.sha for d in diffs] == [c3]
-        assert c2 not in {d.sha for d in diffs}
+        assert [d.revision for d in diffs] == [c3]
+        assert c2 not in {d.revision for d in diffs}
 
     def test_delete_freed_the_name(self, tmp_path: Path) -> None:
         """Same for a name freed by a delete."""
@@ -183,7 +183,7 @@ class TestPerCommitDiffStopsAtTheNotesBirth:
         c1, _c2, c3 = _deleted_then_reused(repo)
         diffs = GitWriteStrategy().get_file_diff(repo, repo / "a.md", c1, True)
         assert isinstance(diffs, list)
-        assert [d.sha for d in diffs] == [c3]
+        assert [d.revision for d in diffs] == [c3]
 
 
 class TestGenuineLineageIsStillFollowed:
@@ -206,7 +206,7 @@ class TestGenuineLineageIsStillFollowed:
         repo = tmp_path / "vault"
         c1, c2, c3 = self._renamed_note(repo)
         entries = GitWriteStrategy().get_file_history(repo, repo / "b.md", None, 10)
-        assert [e.sha for e in entries] == [c3, c2, c1]
+        assert [e.revision for e in entries] == [c3, c2, c1]
 
     def test_per_commit_diff_spans_the_rename(self, tmp_path: Path) -> None:
         """The per-commit walk still reaches the pre-rename commit."""
@@ -214,7 +214,7 @@ class TestGenuineLineageIsStillFollowed:
         c1, c2, c3 = self._renamed_note(repo)
         diffs = GitWriteStrategy().get_file_diff(repo, repo / "b.md", c1, True)
         assert isinstance(diffs, list)
-        assert [d.sha for d in diffs] == [c3, c2]
+        assert [d.revision for d in diffs] == [c3, c2]
 
     def test_range_diff_pairs_the_rename(self, tmp_path: Path) -> None:
         """The range diff still pairs the note's own pre-rename content."""
@@ -264,25 +264,28 @@ class TestBoundaryWalkHelpers:
 
     def test_a_record_that_names_another_path_is_ignored(self) -> None:
         """Only records naming the tracked path move the walk."""
+        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
         from markdown_vault_mcp.git.query import _track_records
 
-        assert _track_records(["A", "other.md"], "a.md") == ("a.md", False)
+        assert _track_records(parse(["A", "other.md"]), "a.md") == ("a.md", False)
 
     def test_empty_and_short_records_end_the_walk_quietly(self) -> None:
         """A padding token is skipped; a truncated record stops the scan."""
+        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
         from markdown_vault_mcp.git.query import _track_records
 
-        assert _track_records(["", "A", "a.md"], "a.md") == ("a.md", True)
+        assert _track_records(parse(["", "A", "a.md"]), "a.md") == ("a.md", True)
         # An `R` record missing its destination half is not half a rename.
-        assert _track_records(["R100", "a.md"], "b.md") == ("b.md", False)
+        assert _track_records(parse(["R100", "a.md"]), "b.md") == ("b.md", False)
 
     def test_empty_tree_falls_back_when_git_cannot_resolve_it(
         self, tmp_path: Path
     ) -> None:
         """A repository git cannot read yields the well-known SHA-1 constant."""
-        from markdown_vault_mcp.git.query import _EMPTY_TREE_SHA, _empty_tree
+        from markdown_vault_mcp.git._cli_engine import _EMPTY_TREE_SHA, GitCliEngine
 
-        assert _empty_tree(tmp_path / "no-such-repo", None) == _EMPTY_TREE_SHA
+        engine = GitCliEngine(tmp_path / "no-such-repo", None)
+        assert engine.empty_state() == _EMPTY_TREE_SHA
 
     def test_path_outside_the_repository_has_no_relative_form(
         self, tmp_path: Path

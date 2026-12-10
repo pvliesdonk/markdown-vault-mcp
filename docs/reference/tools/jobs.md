@@ -15,7 +15,7 @@ kind: reference
 
 **Get Job Result.** Read-only. Tags: `jobs`.
 
-Get the status of a background job started by a long-running tool on this server; returns status (working, completed or failed) with the result or error once it finishes. Job records expire, so fetch a finished job's result promptly. On this server, background jobs come from slow summarize, reindex, and `build_embeddings` calls.
+Get the status of a background job started by a long-running tool on this server; returns status (working, completed or failed) with the result or error once it finishes. Job records expire, so read a finished job's result promptly. On this server, background jobs come from slow summarize, reindex, and `build_embeddings` calls.
 
 **Parameters**
 

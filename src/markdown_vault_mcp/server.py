@@ -297,7 +297,7 @@ def make_server(
     # the template's text above.
     from markdown_vault_mcp._server_wiring import wire_domain
 
-    wire_domain(mcp, config, transport)
+    registered_elsewhere = wire_domain(mcp, config, transport)
     # DOMAIN-WIRING-END
 
     # Unauthenticated liveness (``<prefix>/health``, static 200) and readiness
@@ -323,11 +323,12 @@ def make_server(
         )
 
     # Operator tool visibility (MARKDOWN_VAULT_MCP_TOOLS_ALLOW /
-    # MARKDOWN_VAULT_MCP_TOOLS_DENY) applies last: fastmcp resolves visibility
-    # transforms in call order, so the operator's lists win over any
-    # visibility calls in the wiring above, and the zero-tools-exposed
-    # diagnostic judges the full registered tool set.
-    apply_tool_visibility(mcp, config.server)
+    # MARKDOWN_VAULT_MCP_TOOLS_DENY) applies last, so its diagnostics judge
+    # the full registered tool set: an entry naming no tool this server
+    # registers in any configuration is reported (#2801), which is why the
+    # wiring hands over the names it left unregistered here. Both lists only
+    # hide; neither brings back a tool a pass above hid.
+    apply_tool_visibility(mcp, config.server, registered_elsewhere)
 
     # Render the composed instructions exactly once, after visibility: a
     # snippet whose required tools are hidden is dropped,

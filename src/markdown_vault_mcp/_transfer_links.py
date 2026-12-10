@@ -97,6 +97,10 @@ def _describe(fn: Any, note: str | None) -> str:
     return base
 
 
+#: The tools :func:`register_transfer_routes` registers. A server that mounts
+#: no transfer route registers neither, and still knows the names (#2801).
+TRANSFER_TOOL_NAMES = ("create_download_link", "create_upload_link")
+
 _ROUTE_PATH = "/transfer/{token}"
 
 # Route the methods a client realistically sends a request *body* with, so each

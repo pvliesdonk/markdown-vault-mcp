@@ -10,7 +10,7 @@ all, or — once a later commit landed on the new name — only the commits afte
 the merge.
 
 Every shape below is one a vault synced from two machines produces, since
-``git_sync`` merges whenever both ends moved.  The merge topologies that
+``sync_now`` merges whenever both ends moved.  The merge topologies that
 already worked are here as the regression guard, because the small fix would
 have cost them: a rename made *on* a branch, whose history reaches the note's
 birth, and a note edited on a branch and merged, whose history names the
@@ -26,7 +26,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
+from tests.fixtures.git import _git_head, _run_git
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -208,7 +209,7 @@ def _edited_on_a_branch_then_merged(repo: Path) -> tuple[str, str, str, str]:
 def _history(repo: Path, name: str) -> list[str]:
     """Return the SHAs ``get_history`` reports for the note at *name*."""
     entries = GitWriteStrategy().get_file_history(repo, repo / name, None, 10)
-    return [e.sha for e in entries]
+    return [e.revision for e in entries]
 
 
 class TestRenameMadeWhileResolvingAMerge:
@@ -236,12 +237,12 @@ class TestRenameMadeWhileResolvingAMerge:
         assert _history(repo, "renamed.md") == [later, merge, side, birth]
 
     def test_per_commit_diff_reaches_the_notes_birth(self, tmp_path: Path) -> None:
-        """``get_diff(per_commit=True)`` crosses the same rename."""
+        """``get_diff(per_revision=True)`` crosses the same rename."""
         repo = tmp_path / "vault"
         birth, side, _trunk, merge = _renamed_while_resolving_a_merge(repo)
         diffs = GitWriteStrategy().get_file_diff(repo, repo / "renamed.md", birth, True)
         assert isinstance(diffs, list)
-        assert [d.sha for d in diffs] == [merge, side]
+        assert [d.revision for d in diffs] == [merge, side]
 
     def test_the_renaming_merge_reads_as_a_rename(self, tmp_path: Path) -> None:
         """The commit that renamed the note is diffed under the name it gave it.
@@ -256,7 +257,7 @@ class TestRenameMadeWhileResolvingAMerge:
         birth, _side, _trunk, merge = _renamed_while_resolving_a_merge(repo)
         diffs = GitWriteStrategy().get_file_diff(repo, repo / "renamed.md", birth, True)
         assert isinstance(diffs, list)
-        renaming = next(d for d in diffs if d.sha == merge)
+        renaming = next(d for d in diffs if d.revision == merge)
         assert "a/old.md b/renamed.md" in renaming.diff
         assert "+side change" in renaming.diff
 
@@ -267,7 +268,7 @@ class TestRenameMadeWhileResolvingAMerge:
         entries = GitWriteStrategy().get_file_history(
             repo, repo / "renamed.md", "2020-01-01T12:00:00+00:00", 10
         )
-        assert [e.sha for e in entries] == [merge, side]
+        assert [e.revision for e in entries] == [merge, side]
 
     def test_the_far_end_of_the_window_is_bounded_too(self, tmp_path: Path) -> None:
         """``--until`` reaches the recovered names as well as the current one."""
@@ -276,7 +277,7 @@ class TestRenameMadeWhileResolvingAMerge:
         entries = GitWriteStrategy().get_file_history(
             repo, repo / "renamed.md", None, 10, "2020-01-03T12:00:00+00:00"
         )
-        assert [e.sha for e in entries] == [side, birth]
+        assert [e.revision for e in entries] == [side, birth]
 
     def test_a_shallow_clone_reports_only_what_it_holds(self, tmp_path: Path) -> None:
         """A truncated history is answered truthfully, not extrapolated.
@@ -327,7 +328,7 @@ class TestANameThatLivedOnlyOnTheBranch:
         birth, rename, _edit, _merge = _renamed_on_a_branch_and_again_in_the_merge(repo)
         diffs = GitWriteStrategy().get_file_diff(repo, repo / "new.md", birth, True)
         assert isinstance(diffs, list)
-        renaming = next(d for d in diffs if d.sha == rename)
+        renaming = next(d for d in diffs if d.revision == rename)
         assert "old.md => middle.md" in renaming.diff
         assert "deleted file" not in renaming.diff
 
@@ -426,12 +427,14 @@ class TestSegmentWalkEdges:
 
     def test_names_are_unknown_when_the_walk_cannot_run(self, tmp_path: Path) -> None:
         """No segments, so both readers keep the answer they already had."""
+        from markdown_vault_mcp.git._cli_engine import GitCliEngine
         from markdown_vault_mcp.git.query import _name_segments
 
-        assert _name_segments(tmp_path / "no-such-repo", "a.md", None) == []
+        assert _name_segments(GitCliEngine(tmp_path / "no-such-repo"), "a.md") == []
 
     def test_a_failed_segment_walk_contributes_nothing(self, tmp_path: Path) -> None:
         """One unreadable segment is skipped, not raised through."""
+        from markdown_vault_mcp.git._cli_engine import GitCliEngine
         from markdown_vault_mcp.git.query import (
             _NameSegment,
             _segment_shas,
@@ -439,45 +442,50 @@ class TestSegmentWalkEdges:
         )
 
         segments = [_NameSegment("b.md", "deadbeef", "cafef00d", None)]
-        found = _segment_shas(tmp_path / "no-such-repo", segments, _WalkBounds(), None)
+        engine = GitCliEngine(tmp_path / "no-such-repo")
+        found = _segment_shas(engine, segments, _WalkBounds())
         assert found == {}
 
     def test_entries_are_empty_when_they_cannot_be_formatted(
         self, tmp_path: Path
     ) -> None:
         """The union cannot be described, so the caller is given nothing new."""
+        from markdown_vault_mcp.git._cli_engine import GitCliEngine
         from markdown_vault_mcp.git.query import _history_entries_for
 
-        assert (
-            _history_entries_for(tmp_path / "no-such-repo", {"deadbeef"}, "", None)
-            == []
-        )
+        engine = GitCliEngine(tmp_path / "no-such-repo")
+        assert _history_entries_for(engine, {"deadbeef"}, "") == []
 
     def test_rows_are_empty_when_they_cannot_be_formatted(self, tmp_path: Path) -> None:
         """Same for the per-commit reader's half of the union."""
+        from markdown_vault_mcp.git._cli_engine import GitCliEngine
         from markdown_vault_mcp.git.query import _commit_rows_for
 
-        rows = _commit_rows_for(tmp_path / "no-such-repo", {"deadbeef"}, "a.md", None)
-        assert rows == []
+        engine = GitCliEngine(tmp_path / "no-such-repo", None)
+        assert _commit_rows_for(engine, {"deadbeef"}, "a.md") == []
 
     def test_ordering_is_empty_when_git_cannot_supply_it(self, tmp_path: Path) -> None:
         """An empty order leaves the caller's own order in place."""
+        from markdown_vault_mcp.git._cli_engine import GitCliEngine
         from markdown_vault_mcp.git.query import _canonical_order
 
-        assert _canonical_order(tmp_path / "no-such-repo", {"deadbeef"}, None) == []
+        engine = GitCliEngine(tmp_path / "no-such-repo", None)
+        assert _canonical_order(engine, {"deadbeef"}) == []
 
     def test_a_merges_branches_are_unknown_when_git_cannot_answer(
         self, tmp_path: Path
     ) -> None:
         """No parents means no branch to walk, and no name recovered from one."""
+        from markdown_vault_mcp.git._cli_engine import GitCliEngine
         from markdown_vault_mcp.git.query import _parents
 
-        assert _parents(tmp_path / "no-such-repo", "deadbeef", None) == []
+        assert _parents(GitCliEngine(tmp_path / "no-such-repo"), "deadbeef") == []
 
     def test_a_segment_reaching_back_to_a_first_commit_has_no_lower_bound(
         self, tmp_path: Path
     ) -> None:
         """A parent-less commit leaves nothing older to exclude."""
+        from markdown_vault_mcp.git._cli_engine import GitCliEngine
         from markdown_vault_mcp.git.query import _first_parent
 
         repo = tmp_path / "vault"
@@ -487,8 +495,8 @@ class TestSegmentWalkEdges:
         (repo / "a.md").write_text(_SIDE)
         second = _commit(repo, "c2 edit a.md", _DAY2)
 
-        assert _first_parent(repo, root, None) is None
-        assert _first_parent(repo, second, None) == root
+        assert _first_parent(GitCliEngine(repo), root) is None
+        assert _first_parent(GitCliEngine(repo), second) == root
 
 
 class TestTheFollowWalkThatCrossesTheMergeItself:
@@ -502,36 +510,77 @@ class TestTheFollowWalkThatCrossesTheMergeItself:
 
     def test_the_one_other_name_git_reports_is_adopted(self) -> None:
         """A block naming only the earlier path moves the walk onto it."""
+        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
         from markdown_vault_mcp.git.query import _followed_name
 
-        assert _followed_name(["M", "old.md"], "renamed.md") == "old.md"
+        assert _followed_name(parse(["M", "old.md"]), "renamed.md") == "old.md"
         # The rename's destination is the name git follows at that commit.
-        assert _followed_name(["R096", "a.md", "old.md"], "renamed.md") == "old.md"
+        records = parse(["R096", "a.md", "old.md"])
+        assert _followed_name(records, "renamed.md") == "old.md"
 
     def test_a_block_naming_the_tracked_path_keeps_it(self) -> None:
         """Git's records already say where the note is; nothing to adopt."""
+        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
         from markdown_vault_mcp.git.query import _followed_name
 
-        assert _followed_name(["R096", "old.md", "renamed.md"], "renamed.md") == (
-            "renamed.md"
-        )
+        records = parse(["R096", "old.md", "renamed.md"])
+        assert _followed_name(records, "renamed.md") == "renamed.md"
 
     def test_an_ambiguous_or_empty_block_keeps_the_tracked_path(self) -> None:
         """No records, or records for two other paths, name no single note."""
+        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
         from markdown_vault_mcp.git.query import _followed_name
 
-        assert _followed_name([], "renamed.md") == "renamed.md"
-        assert _followed_name(["M", "a.md", "M", "b.md"], "renamed.md") == (
-            "renamed.md"
-        )
+        assert _followed_name(parse([]), "renamed.md") == "renamed.md"
+        records = parse(["M", "a.md", "M", "b.md"])
+        assert _followed_name(records, "renamed.md") == "renamed.md"
 
     def test_the_creation_under_the_earlier_name_is_the_boundary(self) -> None:
         """Adopting the reported name lets the walk stop at the note's birth."""
+        from markdown_vault_mcp.git._cli_engine import _block_changes as parse
         from markdown_vault_mcp.git.query import _followed_name, _track_records
 
         tracked = "renamed.md"
-        for block, birth in ((["M", "old.md"], False), (["A", "old.md"], True)):
+        for tokens, birth in ((["M", "old.md"], False), (["A", "old.md"], True)):
+            block = parse(tokens)
             tracked = _followed_name(block, tracked)
             tracked, reached_birth = _track_records(block, tracked)
             assert reached_birth is birth
         assert tracked == "old.md"
+
+
+def test_a_merged_revision_dated_before_the_notes_creation_is_listed(
+    git_repo: Path,
+) -> None:
+    """A line merged in keeps its revision however its clock ran (#2767)."""
+
+    def commit(when: str, message: str) -> str:
+        subprocess.run(
+            ["git", "-C", str(git_repo), "commit", "-qam", message],
+            check=True,
+            env={**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when},
+        )
+        return _git_head(git_repo)
+
+    note = git_repo / "note.md"
+    note.write_text("top\n" + "middle\n" * 8 + "bottom\n")
+    _run_git(git_repo, "add", "note.md")
+    seed = commit("2026-01-01T10:00:00Z", "seed")
+    main = _run_git(git_repo, "branch", "--show-current").strip()
+    _run_git(git_repo, "checkout", "-q", "-b", "other")
+    note.write_text(note.read_text().replace("bottom", "theirs"))
+    theirs = commit("2026-01-01T09:00:00Z", "theirs, on a clock an hour behind")
+    _run_git(git_repo, "checkout", "-q", main)
+    note.write_text(note.read_text().replace("top", "ours"))
+    ours = commit("2026-01-01T11:00:00Z", "ours")
+    _run_git(git_repo, "merge", "-q", "--no-ff", "-m", "merge", "other")
+
+    strategy = GitWriteStrategy(
+        GitWriteSettings(enable_pull=False, enable_push=False, git_lfs=False)
+    )
+    try:
+        history = strategy.get_file_history(git_repo, note, None, 10)
+    finally:
+        strategy.close()
+
+    assert {seed, theirs, ours} <= {entry.revision for entry in history}

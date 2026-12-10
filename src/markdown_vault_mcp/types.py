@@ -407,13 +407,13 @@ class WriteResult:
             :meth:`~markdown_vault_mcp.facets.writer.WriterFacet.write`; every
             other producer of this result — ``append``, ``write_attachment``,
             and direct ``DocumentManager`` writes — leaves it ``None``.  On a
-            git-backed vault it names the commit holding the content the write
+            vault that keeps a history it names the revision holding the content the write
             replaced, the route back to it via
             :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.read_revision`.
-            ``None`` whenever no commit *provably* holds it: a create, a vault
-            without git, a note not committed yet, or a working copy that had
-            already moved on from its newest commit. Content that never
-            reached a commit is not recoverable from git, and a breadcrumb is
+            ``None`` whenever no revision *provably* holds it: a create, a vault
+            without history, a note not recorded yet, or a folder that had
+            already moved on from its newest revision. Content that never
+            reached a revision is not recoverable from history, and a breadcrumb is
             withheld rather than pointing at an older revision that would look
             like the replaced content without being it.
 
@@ -873,24 +873,25 @@ class NoteContext:
 
 @dataclass
 class HistoryEntry:
-    """A commit that touched a note or the vault, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.get_history`.
+    """A revision that changed a note or the vault, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.get_history`.
 
     Attributes:
-        sha: Full commit SHA, in the repository's hash algorithm (40 hex
-            digits under SHA-1, 64 under SHA-256).
-        short_sha: Abbreviated 7-character SHA.
-        timestamp: ISO 8601 commit timestamp.
-        author: Commit author name and email.
-        message: First line of the commit message.
-        paths_changed: Files touched by the commit.  Populated for vault-wide
+        revision: The revision's identifier, opaque to the caller.  Pass it
+            as given to
+            :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.read_revision`
+            or as ``since_revision`` to
+            :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.get_diff`.
+        timestamp: ISO 8601 timestamp of the revision.
+        author: Name and email of who recorded the revision.
+        message: First line of the revision's message.
+        paths_changed: Files the revision changed.  Populated for vault-wide
             queries (``path=None``).  Always empty for single-note queries,
             since the path is already determined by the query arguments —
-            callers know which file the commit touched without needing it
+            callers know which file the revision changed without needing it
             echoed back.
     """
 
-    sha: str
-    short_sha: str
+    revision: str
     timestamp: str
     author: str
     message: str
@@ -898,20 +899,17 @@ class HistoryEntry:
 
 
 @dataclass
-class CommitDiff:
-    """A per-commit diff entry, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.get_diff` when ``per_commit=True``.
+class RevisionDiff:
+    """One revision's diff, returned by :meth:`~markdown_vault_mcp.facets.reader.ReaderFacet.get_diff` when ``per_revision=True``.
 
     Attributes:
-        sha: Full commit SHA, in the repository's hash algorithm (40 hex
-            digits under SHA-1, 64 under SHA-256).
-        short_sha: Abbreviated 7-character SHA.
-        timestamp: ISO 8601 commit timestamp.
-        message: First line of the commit message.
-        diff: Unified diff text for the commit.
+        revision: The revision's identifier, opaque to the caller.
+        timestamp: ISO 8601 timestamp of the revision.
+        message: First line of the revision's message.
+        diff: Unified diff text for the revision.
     """
 
-    sha: str
-    short_sha: str
+    revision: str
     timestamp: str
     message: str
     diff: str
@@ -1110,8 +1108,10 @@ ACCEPTS_PRINCIPAL_ATTR = "accepts_principal"
 #:
 #: Deliberately narrower than the dispatcher's queue tuple, which also carries
 #: the written ``content``. Nothing on the batch path reads that content —
-#: staging reads the file from disk — so buffering it for the length of a tool
-#: call would retain every written file's text for no consumer.
+#: recording takes the stored bytes — so buffering it for the length of a tool
+#: call would retain every written file's text for no consumer. The bytes a
+#: write stored travel beside the items, to a callback that opted in through
+#: :data:`ACCEPTS_WRITTEN_BYTES_ATTR`.
 WriteBatchItem = tuple[Path, "WriteOperation", "Path | None", "Principal | None"]
 
 #: Attribute a :data:`WriteCallback` sets to ``True`` to receive a whole tool
@@ -1172,6 +1172,74 @@ class PrimaryAwareBatchWriteCallback(Protocol):
             tool_name: Tool that produced the writes.
             primary_paths: Paths written outside secondary maintenance.
                 ``None`` means provenance was not supplied, not an empty set.
+        """
+        ...
+
+
+#: Attribute a :data:`WriteCallback` sets to ``True`` to receive the bytes a
+#: write put on disk (#2726): ``written_bytes=`` on a per-write call, and on
+#: ``on_write_batch`` a sequence with one entry per item, in the items' order.
+#:
+#: The ``content`` argument is text, and not what the file holds: an
+#: attachment passes ``""``, and a moved note passes text read back with its
+#: byte-order mark and carriage returns removed. ``written_bytes`` is exactly
+#: what the write stored. ``None`` means only that the write carries no
+#: bytes, and a callback that needs them reads the file. That is so for a
+#: delete, for a move that left the file's bytes as they were, and for any
+#: write whose bytes the dispatcher did not keep because it was already
+#: holding its limit of them. So ``None`` on a move is not proof that the
+#: file is unchanged. An empty ``bytes`` is an empty file, never a stand-in
+#: for ``None``.
+#:
+#: The bytes are held from the write until the callback returns, which for a
+#: batch is the end of the tool call. They are an opt-in, as
+#: :data:`ACCEPTS_PRIMARY_PATHS_ATTR` is, so :data:`WriteBatchItem` and the
+#: calls an existing callback receives keep their shape, and nothing is held
+#: for a callback that did not ask.
+ACCEPTS_WRITTEN_BYTES_ATTR = "accepts_written_bytes"
+
+
+class WrittenBytesAwareWriteCallback(Protocol):
+    """A :data:`WriteCallback` that also accepts the bytes a write stored.
+
+    Structural type for the per-write half of the opt-in described at
+    :data:`ACCEPTS_WRITTEN_BYTES_ATTR`. The dispatcher passes the keyword
+    only for a write that carries bytes, next to whichever of ``old_path``
+    and ``principal`` the callback also opted into.
+    """
+
+    accepts_written_bytes: bool
+
+    def __call__(
+        self,
+        path: Path,
+        content: str,
+        operation: WriteOperation,
+        *,
+        written_bytes: bytes | None = None,
+    ) -> None:
+        """Handle one write, optionally given the bytes it stored."""
+        ...
+
+
+class WrittenBytesAwareBatchWriteCallback(Protocol):
+    """A batch callback that also accepts the bytes each write stored."""
+
+    def on_write_batch(
+        self,
+        items: Sequence[WriteBatchItem],
+        tool_name: str,
+        *,
+        written_bytes: Sequence[bytes | None] | None = None,
+    ) -> None:
+        """Handle all writes, optionally given the bytes each one stored.
+
+        Args:
+            items: All writes, in the order they were fired.
+            tool_name: Tool that produced the writes.
+            written_bytes: One entry per item, in the same order: the bytes
+                that write stored, or ``None`` where it carries none. ``None``
+                for the whole argument means no bytes were supplied.
         """
         ...
 

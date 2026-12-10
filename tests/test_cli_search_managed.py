@@ -30,7 +30,7 @@ def test_search_reads_shared_index_without_git_sync(
     # Git's dubious-ownership refusal is represented by no discovered root.
     # This reproduces the bootstrap outcome without changing filesystem owners.
     with (
-        patch("markdown_vault_mcp.git.bootstrap._find_git_root", return_value=None),
+        patch("markdown_vault_mcp.git._engines._find_git_root", return_value=None),
         patch.object(
             _assembly, "_build_git_strategy", wraps=_assembly._build_git_strategy
         ) as build_git,

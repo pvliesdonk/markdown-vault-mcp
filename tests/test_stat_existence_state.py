@@ -108,23 +108,25 @@ def test_tracker_state_warns_on_load_and_refuses_reset(
         tracker.reset()
 
 
-def test_rebase_check_that_cannot_stat_assumes_a_rebase(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+def test_unfinished_operation_check_that_cannot_stat_is_a_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Cannot tell means run the abort, as for a failed rev-parse (#661)."""
+    """Cannot tell is never "no rebase": nothing is recorded or integrated."""
     import subprocess
 
-    from markdown_vault_mcp.git import conflict
+    from markdown_vault_mcp.git import _cli_engine
+    from markdown_vault_mcp.git._engine import EngineRefusal
 
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
 
     def refused(_path: Path) -> bool:
         raise PermissionError("refused")
 
-    monkeypatch.setattr(conflict, "is_directory", refused)
-    with caplog.at_level(logging.ERROR):
-        assert conflict.rebase_in_progress(tmp_path, None, token=None) is True
-    assert any("assume_rebase_in_progress" in r.getMessage() for r in caplog.records)
+    monkeypatch.setattr(_cli_engine, "path_exists", refused)
+    with pytest.raises(EngineRefusal, match=r"not recorded: cannot tell .* refused"):
+        _cli_engine._recording_base(str(tmp_path))
+    with pytest.raises(EngineRefusal, match=r"not integrated: cannot tell .* refused"):
+        _cli_engine.GitCliEngine(tmp_path).integrate("HEAD", "HEAD")
 
 
 def test_embeddings_root_that_cannot_be_statted_is_unavailable(shut: Path) -> None:

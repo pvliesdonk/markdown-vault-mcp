@@ -46,7 +46,7 @@ class TestRegistryLockstep:
         Builds the full surface via the ``register_*`` functions plus the
         transfer routes — bypassing ``make_server``'s tag-based disable
         passes, mirroring ``test_every_registered_tool_has_title`` — so
-        conditionally-visible tools (``git_sync``, ``create_upload_link``)
+        conditionally-visible tools (``sync_now``, ``create_upload_link``)
         are asserted too, and reads the unfiltered registry via
         ``_list_tools()``.
         """
@@ -116,7 +116,7 @@ class TestDerivedTextLockstep:
         so prose singling out one gated tool fails loudly on a rename."""
         from markdown_vault_mcp._write_tools import gated_tool
 
-        assert gated_tool("git_sync") == "git_sync"
+        assert gated_tool("sync_now") == "sync_now"
         with pytest.raises(ValueError, match="not a write-tagged tool"):
             gated_tool("reindex")
 

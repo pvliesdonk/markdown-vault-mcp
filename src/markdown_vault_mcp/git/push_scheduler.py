@@ -8,8 +8,8 @@ plus the push execution paths (:meth:`PushScheduler.do_push_safe`,
 :class:`~markdown_vault_mcp.git.strategy.GitWriteStrategy` — the same object,
 so the documented lock-ordering contracts of the pull/write paths still hold.
 
-The module-level :func:`_push` helper (GIT_ASKPASS-authenticated
-``git push origin``) also lives here; tests patch it as
+The module-level :func:`_push` helper (publishing through the exchange port
+with ``GIT_ASKPASS`` credentials) also lives here; tests patch it as
 ``markdown_vault_mcp.git.push_scheduler._push``.
 """
 
@@ -22,17 +22,17 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
-from markdown_vault_mcp.git._run import (
-    _build_askpass_env,
-    redact,
-    resolve_tracking_ref,
-)
+from markdown_vault_mcp.git._engine import EngineCommandError
+from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
+from markdown_vault_mcp.git._run import _build_askpass_env, redact
 from markdown_vault_mcp.git.health import one_line, push_failure_reason
-from markdown_vault_mcp.git.types import PUSH_REASON_PUSH_FAILED
+from markdown_vault_mcp.git.types import PUSH_OUTCOME_FAILED
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from markdown_vault_mcp.git._engine import Engine
+    from markdown_vault_mcp.git._engines import EngineBuilder
     from markdown_vault_mcp.git.bootstrap import RepoBootstrap
     from markdown_vault_mcp.git.health import SyncHealthTracker
 
@@ -52,8 +52,8 @@ class PushScheduler:
     :class:`~markdown_vault_mcp.git.strategy.GitWriteStrategy` (#893).  It
     owns the shared push state — the idle :class:`threading.Timer` and the
     ``push_pending`` flag — and executes pushes under the strategy-wide
-    lock.  The strategy's pull loop retries a failed deferred push through
-    :meth:`do_push_safe` (#957), and the strategy's public ``flush`` /
+    lock.  The strategy's pull loop, and a webhook delivery's pull (#2506),
+    retry a failed deferred push through :meth:`do_push_safe` (#957), and the strategy's public ``flush`` /
     ``close`` delegate their timer/pending mechanics to :meth:`flush`.
     Every push outcome is reported to the strategy's sync-health tracker
     (#1287), which is what tells a write's caller that its commits are not
@@ -99,10 +99,14 @@ class PushScheduler:
         self._push_pending = False
         self._timer: threading.Timer | None = None
 
-    @property
-    def _git_root(self) -> Path | None:
-        """The memoised working-tree root, read from the bootstrap."""
-        return self._bootstrap.git_root
+    def _history(self) -> Engine:
+        """Return the engine of the history the vault was found in.
+
+        The bootstrap looks for the root and keeps what it found; until it
+        has found one, and for a vault in no history, the builder returns
+        the engine that keeps none, which has nothing to publish.
+        """
+        return self._engines.engine(self._bootstrap.git_root)
 
     @property
     def _token(self) -> str | None:
@@ -113,6 +117,11 @@ class PushScheduler:
     def _username(self) -> str:
         """Username used with token auth, read from the bootstrap."""
         return self._bootstrap.username
+
+    @property
+    def _engines(self) -> EngineBuilder:
+        """What builds the vault's engine, read from the bootstrap."""
+        return self._bootstrap.engines
 
     def _redact(self, text: str) -> str:
         """Replace the configured PAT with ``***`` so it never reaches logs."""
@@ -145,20 +154,22 @@ class PushScheduler:
           repeats once per burst of writes and is the evidence that retries
           are happening.
         * A *retry* — the pull loop re-attempting a still-pending push on
-          every tick (#957) — logs at DEBUG.  That attempt fires on a timer
-          with no caller action, and a warning per tick is the repeating
-          line that let the incident behind #1287 run unnoticed.
+          every tick (#957), or a webhook delivery doing so after its pull
+          (#2506) — logs at DEBUG.  That attempt fires with no caller
+          action, and a warning per tick is the repeating line that let the
+          incident behind #1287 run unnoticed.
 
         An *unexpected* exception stays at ERROR with its traceback, since it
         means a bug on the push path rather than a remote that has moved on.
 
         Args:
-            retry: ``True`` when the attempt is the pull loop's timer-driven
-                retry rather than one a write, flush, or startup caused.
+            retry: ``True`` when the attempt is the retry that follows a
+                pull (the loop's tick or a webhook delivery) rather than one
+                a write, flush, or startup caused.
         """
         try:
             self.do_push()
-        except subprocess.CalledProcessError as exc:
+        except (subprocess.CalledProcessError, EngineCommandError) as exc:
             logger.log(
                 logging.DEBUG if retry else logging.WARNING,
                 "git_push_failed cmd=%s returncode=%d stderr=%s",
@@ -179,8 +190,9 @@ class PushScheduler:
         """Execute the push and clear the pending flag on success.
 
         ``_push_pending`` is cleared *after* the push (the injected ``push``
-        callable, or the CLI ``_push()``) returns without raising. On failure the flag stays set so the periodic pull loop
-        retries the push after its rebase step resolves any non-fast-forward
+        callable, or the CLI ``_push()``) returns without raising. On failure the flag stays set so the periodic pull loop,
+        or a webhook delivery (#2506),
+        retries the push after its merge resolves any non-fast-forward
         divergence (#957); previously the flag was cleared before the push,
         so a failed deferred push left commits local with no retry until the
         next write or startup.
@@ -193,12 +205,16 @@ class PushScheduler:
         :meth:`do_push_safe` to log.
         """
         with self._lock:
-            git_root = self._git_root
-            if not self._enable_push or not self._push_pending or git_root is None:
+            history = self._history()
+            if (
+                not self._enable_push
+                or not self._push_pending
+                or not history.keeps_history()
+            ):
                 return
             try:
-                self._run_push(git_root)
-            except subprocess.CalledProcessError as exc:
+                self._run_push(history.root)
+            except (subprocess.CalledProcessError, EngineCommandError) as exc:
                 # The stderr travels with the reason: ``push_failed`` is the
                 # bucket every unrecognised message lands in, so the reason
                 # alone names a state and not a cause (#1330).
@@ -212,7 +228,7 @@ class PushScheduler:
                 # Redacted like the stderr arm: an exception raised while
                 # building the push command can echo the remote URL.
                 self._health.push_failed(
-                    PUSH_REASON_PUSH_FAILED, self._redact(str(exc)) or None
+                    PUSH_OUTCOME_FAILED, self._redact(str(exc)) or None
                 )
                 raise
             self._push_pending = False
@@ -225,13 +241,14 @@ class PushScheduler:
         Runs WITHOUT taking the lock — the strategy's one-time write init
         calls it while already holding the shared lock.
         """
-        git_root = self._git_root
-        if git_root is None or not self._enable_push:
+        history = self._history()
+        if not self._enable_push or not history.keeps_history():
             return
+        git_root = history.root
 
         try:
             if self._has_unpushed is None:
-                unpushed = _has_unpushed_commits(git_root)
+                unpushed = _has_unpushed_commits(git_root, self._engines)
             else:
                 unpushed = self._call_backend(self._has_unpushed, git_root)
         except PushBackendError as exc:
@@ -241,7 +258,7 @@ class PushScheduler:
             logger.info("git_startup_push_pending")
             try:
                 self._run_push(git_root)
-            except subprocess.CalledProcessError as exc:
+            except (subprocess.CalledProcessError, EngineCommandError) as exc:
                 sanitized_stderr = self._redact(exc.stderr or "")
                 # WARNING for the same reason as the deferred-push leg
                 # (#1330): a startup push that cannot reach the remote is the
@@ -281,13 +298,14 @@ class PushScheduler:
         if self._push is not None:
             self._call_backend(self._push, git_root)
         else:
-            _push(git_root, self._token, self._username)
+            _push(git_root, self._token, self._username, engines=self._engines)
 
     def flush(self) -> None:
         """Block until any pending push completes.
 
         Cancels the idle timer and pushes immediately if there are
-        pending local commits.
+        pending local commits.  :meth:`do_push` asks the vault's engine, so
+        a vault that keeps no history pushes nothing here either.
         """
         with self._lock:
             if self._timer is not None:
@@ -295,32 +313,36 @@ class PushScheduler:
                 self._timer = None
             pending = self._push_pending
 
-        if pending and self._git_root is not None:
+        if pending:
             self.do_push_safe()
 
 
-def _has_unpushed_commits(git_root: Path) -> bool:
-    """Check the CLI tracking ref for local commits to push."""
+def _has_unpushed_commits(
+    git_root: Path, engines: EngineBuilder = GIT_COMMAND_LINE
+) -> bool:
+    """Ask the vault's engine whether there are local commits to push."""
+    engine = engines.engine(git_root)
     try:
-        ref = resolve_tracking_ref(git_root)
-        if ref is None:
+        counterpart = engine.counterpart()
+        if counterpart is None:
             logger.debug("git_push_no_remote_ref")
             return False
-        result = subprocess.run(
-            ["git", "-C", str(git_root), "log", "--oneline", f"{ref}..HEAD"],
-            capture_output=True,
-            text=True,
-        )
+        return engine.has_unpublished(counterpart)
     except FileNotFoundError:
         logger.debug("git_push_skipped reason=git_not_found")
         return False
-    if result.returncode != 0:
+    except EngineCommandError:
         logger.debug("git_push_no_remote_ref")
         return False
-    return bool(result.stdout.strip())
 
 
-def _push(git_root: Path, token: str | None, username: str = "x-access-token") -> None:
+def _push(
+    git_root: Path,
+    token: str | None,
+    username: str = "x-access-token",
+    *,
+    engines: EngineBuilder = GIT_COMMAND_LINE,
+) -> None:
     """Push to the default remote, using GIT_ASKPASS for token auth.
 
     When a token is supplied a temporary helper script is written to a
@@ -335,31 +357,20 @@ def _push(git_root: Path, token: str | None, username: str = "x-access-token") -
         token: Optional PAT for HTTPS push.  If ``None``, relies on SSH
             keys or pre-configured git credentials.
         username: Username used for HTTPS auth prompts when *token* is set.
-    """
-    root = str(git_root)
+        engines: What builds the engine that publishes.
 
-    # Always push to "origin".  If the remote is named differently,
-    # configure a git remote alias or adjust this constant.
+    Raises:
+        EngineCommandError: When the push fails, carrying git's stderr.
+    """
     if not token:
-        subprocess.run(
-            ["git", "-C", root, "push", "origin"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
+        engines.engine(git_root).publish()
         return
 
     env = _build_askpass_env(token, username)
     script_path_str = env["GIT_ASKPASS"]
     script_path = Path(script_path_str)
     try:
-        subprocess.run(
-            ["git", "-C", root, "push", "origin"],
-            capture_output=True,
-            text=True,
-            check=True,
-            env=env,
-        )
+        engines.engine(git_root, env).publish()
     finally:
         with contextlib.suppress(OSError):
             script_path.unlink()

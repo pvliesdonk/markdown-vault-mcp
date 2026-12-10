@@ -302,8 +302,8 @@ line-author views, and submodules.
 ## Where this project departs from the subject
 
 None: nothing in the project drives or emulates the plugin. The server's
-pull path rebases where the plugin's default merges, and its resolver
-saves a sibling where the plugin writes a conflict note; those are two
+pull path merges, as the plugin's default does (it rebased before #2742),
+and its resolver saves a sibling where the plugin writes a conflict note; those are two
 tools' policies on one repository, not a departure from the plugin's
 contract. The guide's description of the divergence case
 (`docs/use/obsidian-everywhere.md`, "Limitations & troubleshooting")

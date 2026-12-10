@@ -118,12 +118,25 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
 - [Git push, credentials and remotes](git-push-and-remotes.md) — push refusals
   and their wording, `--porcelain`, askpass and `GIT_TERMINAL_PROMPT`, URL
   forms, `safe.directory`, `symbolic-ref` and `origin/HEAD`. Read before
-  `git/health.py`, `git/push_scheduler.py`, `git/_run.py`, `git/bootstrap.py`,
-  or the repository-discovery part of `git/conflict.py`.
+  `git/health.py`, `git/push_scheduler.py`, `git/_run.py`, `git/bootstrap.py`
+  or the startup operations of `git/_cli_engine.py`.
+- [Git plumbing for recording handed bytes](git-recording-plumbing.md) —
+  `hash-object --path` and clean filters (Git LFS included), a private index
+  and what seeding it saves, `update-index --index-info`, `git commit`
+  against a private index (hooks, unborn `HEAD`, `MERGE_HEAD`), the live
+  index afterwards, exclude rules that plumbing does not ask (#2727). Read
+  before the recording operations in `git/_cli_engine.py`.
+- [Git plumbing for a merge computed away from the working tree](git-merge-plumbing.md) —
+  `merge-tree --write-tree -z` (output, exit status, the conflict types it
+  reports), merge attributes and Git LFS under it, `commit-tree` with two
+  parents (identity, signing, hooks), `merge --ff-only` as the step that
+  moves the checkout, unfinished operations, git 2.38 as the minimum
+  (#2737). Read before integrating a diverged pull in `git/_cli_engine.py`.
 - [Git staging, commits and rebase state](git-staging-and-commits.md) —
   pathspec magic, `add`/`check-ignore`, `commit --only` and identity, ancestry
   and fast-forward, rebase state on disk and conflict markers. Read before
-  `git/strategy.py`, `git/conflict.py`, or the pathspec part of `git/_run.py`.
+  `git/strategy.py`, the unfinished-operation check in `git/_cli_engine.py`, or
+  the pathspec part of `git/_run.py`.
 - [Open Knowledge Format v0.3](okf-v0.3.md) — the current spec (moved to
   `open-knowledge-format/open-knowledge-format`): date-only timestamps at
   00:00 UTC, trust from current verification events only, any actor scheme,
@@ -163,9 +176,10 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   `add`/`ls-files`/`log`/`show` answer for a path inside one (`add` refuses
   it), how `clone`, `submodule update`, `fetch`, `merge --ff-only` and `pull`
   populate or leave a submodule, the detached HEAD `update` leaves, and the
-  abort a dirty submodule causes. Read before touching `git/bootstrap.py`, the
-  pull path in `git/strategy.py` or `git/query.py` for the submodule epics
-  (#1561, #1562).
+  abort a dirty submodule causes. Read before touching `git/submodules.py`,
+  the nesting operations of `git/_cli_engine.py`, or, for the submodule epics
+  (#1561, #1562), `git/bootstrap.py`, the pull path in `git/strategy.py` or
+  `git/query.py`.
 - [FastMCP 4 protocol and server behaviour](fastmcp-4.md) — SDK field names,
   protocol-era elicitation, resource path screening, per-server tasks, and
   OAuth route mounting used by the v8 template migration (#1271).

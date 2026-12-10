@@ -36,7 +36,7 @@ from markdown_vault_mcp.config_sections.vault_settings import (
 )
 from markdown_vault_mcp.conventions import ConventionsResolver
 from markdown_vault_mcp.embed_text import EmbedTextBuilder
-from markdown_vault_mcp.exceptions import ConfigurationError
+from markdown_vault_mcp.exceptions import ConfigurationError, NoHistoryError
 from markdown_vault_mcp.facets import (
     GraphFacet,
     IndexFacet,
@@ -270,6 +270,27 @@ def _postgres_schema(settings: VaultSettings) -> str:
     return (settings.embedding_postgres_schema or "").strip()
 
 
+def _store_without_history(source_dir: Path) -> VersionedStore:
+    """Return the store of a vault that was given none (#2504).
+
+    It is the store a served vault has with version control off: built on
+    the engine that records nothing, exchanged with no other copy.  It looks
+    for no repository, launches no process and starts no thread or timer.
+
+    Args:
+        source_dir: The vault root.
+    """
+    from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
+    from markdown_vault_mcp.git._engines import NO_VERSION_CONTROL
+
+    return GitWriteStrategy(
+        settings=GitWriteSettings(
+            engines=NO_VERSION_CONTROL, enable_pull=False, enable_push=False
+        ),
+        repo_path=source_dir,
+    )
+
+
 class Vault:
     """Facade over FTS5 index, vector index, and change tracker.
 
@@ -349,9 +370,15 @@ class Vault:
             any of them.
         summarizer: Optional summarization backend. Without one the
             :attr:`summarizer` accessor raises.
-        git_strategy: Optional strategy for background Git tasks, started
-            via :meth:`start` and stopped via :meth:`stop`. Injected, so
-            :meth:`close` leaves closing it to the caller (#1765).
+        git_strategy: The store that keeps the vault's history, started via
+            :meth:`start` and stopped via :meth:`stop`. Injected, so
+            :meth:`close` leaves closing it to the caller (#1765). ``None``
+            gives the vault a store that keeps no history, the one a served
+            vault has with ``MARKDOWN_VAULT_MCP_VERSION_CONTROL=none``
+            (#2504): history and diff validate their arguments and answer
+            empty, a revision read is refused, :meth:`current_revision` is ``None``
+            and :meth:`force_pull` reports ``pull_disabled``. The vault
+            built that store, so :meth:`close` closes it.
         on_write: Callback invoked after successful writes; see
             :obj:`~markdown_vault_mcp.types.WriteCallback`. Injected, so
             :meth:`close` leaves closing it to the caller (#1765).
@@ -393,7 +420,12 @@ class Vault:
         self._embedding_provider = embedding_provider
         self._summarizer = summarizer
         self._on_write = on_write
-        self._git_strategy = git_strategy
+        # A vault built without a store keeps no history (#2504): it gets the
+        # store of one, which it then owns and closes.
+        self._owns_store = git_strategy is None
+        self._git_strategy: VersionedStore = (
+            _store_without_history(source_dir) if git_strategy is None else git_strategy
+        )
         self._injected_vector_store = vector_store
         self._injected_vector_backend = vector_backend
         self._configure(settings, chunk_strategy)
@@ -717,11 +749,10 @@ class Vault:
         # before a merge so it runs on a clean tree. Wired here (not in start())
         # so the interactive force_pull is covered even when the periodic pull
         # loop is disabled. drain is late-bound to the dispatcher just built.
-        if self._git_strategy is not None:
-            self._git_strategy.set_write_quiescer(
-                pause_writes=self.pause_writes,
-                drain_writes=self._write_callback.drain,
-            )
+        self._git_strategy.set_write_quiescer(
+            pause_writes=self.pause_writes,
+            drain_writes=self._write_callback.drain,
+        )
 
         # 4. DocumentManager (mark_paths_dirty routes through the writer)
         from markdown_vault_mcp._okf_write import (
@@ -778,26 +809,38 @@ class Vault:
     def _build_submodule_guard(self) -> SubmoduleGuard | None:
         """Guard writes into git submodules or nested repositories (#1564, #1949).
 
-        Only a writable vault with a git strategy commits, so only one gets
-        a guard; the guard itself refuses nothing outside a repository.
+        Only a writable vault that was given a store gets a guard; the guard
+        itself refuses nothing outside a repository.  A store that builds
+        its own guard (``submodule_guard(source_dir)``, as
+        :class:`~markdown_vault_mcp.git.GitWriteStrategy` does) decides which
+        histories it looks in, so a store that keeps none guards nothing
+        (#2516); any other store gets the default guard.  The store the
+        vault built for itself keeps no history by construction, so it has
+        nothing to guard, and the guard's one-time ``submodule_guard_inactive``
+        line, which tells an operator why a served vault guards nothing,
+        would say it of a vault nobody asked to keep history (#2504).
         """
-        if self._read_only or self._git_strategy is None:
+        if self._read_only or self._owns_store:
             return None
         from markdown_vault_mcp.git.submodules import SubmoduleGuard
 
+        build = getattr(self._git_strategy, "submodule_guard", None)
+        guard = build(self._source_dir) if callable(build) else None
+        if isinstance(guard, SubmoduleGuard):
+            return guard
         return SubmoduleGuard(self._source_dir)
 
-    def _build_head_reconciler(self) -> IndexHeadReconciler | None:
+    def _build_head_reconciler(self) -> IndexHeadReconciler:
         """Wire the reconciler that keeps the index at the git HEAD (#1532).
 
         It reindexes until the index reflects HEAD, whatever moved it, and
         the strategy reports the commits of the server's own writes, which
-        the index already holds.  ``None`` without a git strategy.
+        the index already holds.  A vault that keeps no history is at no
+        revision, so its reconciler never reindexes: it answers
+        ``"current"``, or ``"deferred"`` while an adopted boot reindex runs.
         """
-        if self._git_strategy is None:
-            return None
         reconciler = IndexHeadReconciler(
-            read_head=self.git_head,
+            read_head=self.current_revision,
             # Late-bound so the reindex seen is whatever the facet holds now.
             reindex=lambda: self._index_facet.reindex(),
             pause_writes=self.pause_writes,
@@ -1133,7 +1176,7 @@ class Vault:
         this pull just updated — with it disabled, the server accepts the
         index at the resulting HEAD and only reindexes once HEAD moves on.
         """
-        if self._git_strategy is None or self._git_pull_interval_s <= 0:
+        if self._git_pull_interval_s <= 0:
             return
         self._git_strategy.sync_once(self._source_dir)
 
@@ -1142,10 +1185,10 @@ class Vault:
 
         Call :meth:`IndexFacet.build_index` (or submit it) **before**
         :meth:`start`. The git pull loop reconciles the index with HEAD after
-        every tick through :meth:`reconcile_index_with_head` (#1532); a tick
+        every tick through :meth:`reconcile_index_with_revision` (#1532); a tick
         that finds the index still unbuilt defers to the next one.
         """
-        if self._git_strategy is None or self._git_pull_interval_s <= 0:
+        if self._git_pull_interval_s <= 0:
             return
         self._git_strategy.start(
             repo_path=self._source_dir,
@@ -1155,40 +1198,41 @@ class Vault:
 
     def _reconcile_on_tick(self) -> None:
         """Pull-loop hook: reconcile the index with HEAD after every tick."""
-        self.reconcile_index_with_head(source="pull_loop")
+        self.reconcile_index_with_revision(source="pull_loop")
 
-    def git_head(self) -> str | None:
-        """Return the working tree's current git HEAD.
+    def current_revision(self) -> str | None:
+        """Return the vault's current revision.
 
         Returns:
-            The HEAD revision, or ``None`` without a git strategy or when git
-            cannot read one.
+            The revision, or ``None`` for a vault that keeps no
+            history or holds no revision yet, or when it cannot be read.
         """
-        if self._git_strategy is None:
-            return None
         try:
-            return self._git_strategy.head_sha(self._source_dir)
+            return self._git_strategy.current_revision(self._source_dir) or None
+        except NoHistoryError:
+            # Not a failed read: there is no revision, and nothing to log.
+            return None
         except (subprocess.CalledProcessError, FileNotFoundError, OSError):
             logger.debug("git_head_unreadable path=%s", self._source_dir, exc_info=True)
             return None
 
-    def reconcile_index_with_head(self, *, source: str) -> ReconcileOutcome:
-        """Reindex when the index does not yet reflect the current git HEAD.
+    def reconcile_index_with_revision(self, *, source: str) -> ReconcileOutcome:
+        """Reindex when the index does not yet reflect the current revision.
 
         Level-triggered (#1532): a reindex lost after a pull (the index still
         building, a writer error, a pull reported as not applied although
         HEAD advanced) is retried by the next call instead of waiting for the
         next pull that moves HEAD.  Called by the pull loop on every tick, by
-        webhook deliveries and by the ``git_sync`` tool.
+        webhook deliveries and by the ``sync_now`` tool.
 
         Args:
             source: Which caller asked, for the log line.
 
         Returns:
-            What happened; ``"current"`` without a git strategy.
+            What happened; for a vault that keeps no history,
+            ``"current"``, or ``"deferred"`` while a reindex handed to
+            :meth:`adopt_boot_reindex` is still running.
         """
-        if self._head_reconciler is None:
-            return "current"
         return self._head_reconciler.reconcile(source=source)
 
     def adopt_boot_reindex(self, pending: Future[Any], head: str | None) -> None:
@@ -1201,8 +1245,7 @@ class Vault:
             pending: The boot reindex returned by ``reindex_async()``.
             head: The HEAD left by the startup sync, which it covers.
         """
-        if self._head_reconciler is not None:
-            self._head_reconciler.adopt_pending_reindex(pending, head)
+        self._head_reconciler.adopt_pending_reindex(pending, head)
 
     def mark_index_reconciled(self, head: str | None) -> None:
         """Record that the index reflects *head* without reindexing.
@@ -1213,10 +1256,9 @@ class Vault:
         Args:
             head: The HEAD the index reflects.
         """
-        if self._head_reconciler is not None:
-            self._head_reconciler.mark_reconciled(head)
+        self._head_reconciler.mark_reconciled(head)
 
-    def force_pull(self) -> PullResult | None:
+    def force_pull(self) -> PullResult:
         """Pull from the git remote synchronously.
 
         Thin public facade over :meth:`~markdown_vault_mcp.git.Syncer.force_pull`
@@ -1231,14 +1273,26 @@ class Vault:
         longer wraps ``pause_writes`` itself.
 
         Returns:
-            :class:`~markdown_vault_mcp.git.PullResult` from the strategy, or
-            ``None`` when no git strategy is configured.
+            :class:`~markdown_vault_mcp.git.PullResult` from the strategy. A
+            vault built without a store has no copy to pull from: its result
+            is not applied and carries the outcome ``"pull_disabled"``.
         """
-        if self._git_strategy is None:
-            return None
         # The strategy now self-quiesces (pause + drain) around the merge (#571),
         # so the previous outer pause_writes() wrap here is redundant.
         return self._git_strategy.force_pull()
+
+    def retry_pending_push(self) -> None:
+        """Push what a write left pending, after a webhook delivery's pull.
+
+        Thin public facade over
+        :meth:`~markdown_vault_mcp.git.Syncer.retry_pending_push`, called by
+        the webhook handler after :meth:`force_pull` (#2506).  A vault that
+        syncs by webhook with the periodic pull off has no other moment at
+        which a push the remote rejected as behind is tried again before
+        the next write.  It does nothing when no push is pending, when
+        pushing is off, or when the vault keeps no history.
+        """
+        self._git_strategy.retry_pending_push()
 
     def stop(self) -> None:
         """Stop background tasks (e.g. git pull loop) without closing the vault.
@@ -1247,8 +1301,7 @@ class Vault:
         The SQLite connection and write callback remain open; only the pull
         loop thread is signalled to stop.
         """
-        if self._git_strategy is not None:
-            self._git_strategy.stop()
+        self._git_strategy.stop()
 
     def end_commit_scope(self, scope: CommitScope) -> None:
         """Close a tool call's commit scope, grouping its writes into one commit.
@@ -1277,7 +1330,9 @@ class Vault:
         collaborators passed to the constructor (``git_strategy``,
         ``on_write``, ``embedding_provider``, ``summarizer``) belong to
         whoever built them and are not closed here (#1765): close them
-        after the vault, so a flushed push follows the drained commits.
+        after the vault, so a flushed push follows the drained commits. The
+        store a vault built for itself, having been given none, is the
+        vault's and is closed here (#2504).
         """
         # 0. Stop the pull loop start() launched: its ticks call back into
         # this vault, and the strategy object itself stays its owner's (#1765).
@@ -1298,6 +1353,8 @@ class Vault:
         # 3. Drain the write-callback queue (git commits). The callback
         # itself is its owner's to close (#1765).
         self._write_callback.close(timeout=30.0)
+        if self._owns_store:
+            self._git_strategy.close()
 
         if not writer_stopped:
             # Leave both stores to the job still writing to them (#1896).

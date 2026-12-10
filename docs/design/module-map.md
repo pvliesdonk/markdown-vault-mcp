@@ -37,10 +37,10 @@ src/markdown_vault_mcp/
     embedding_import.py -- import_embeddings: `embeddings import` from another store — source resolution (DSN from the environment only), the refusals in order, the dry-run count, ImportReport/ImportRefused (#1505)
     document.py        -- DocumentManager: note CRUD, backlinks, delete/rename/move orchestration; artifact CRUD delegated to ArtifactStore (#1235)
     artifacts.py       -- ArtifactStore: validate/size/read/read_bytes/write/unlink/move for non-.md artifacts over the manager's shared lock + notifier (#1235); internal collaborator, not re-exported
-    _write_notifier.py -- WriteNotifier: single owner of write-callback dispatch shape incl. the old_path opt-in probe (#894, #1235)
+    _write_notifier.py -- WriteNotifier: single owner of write-callback dispatch shape incl. the old_path opt-in probe (#894, #1235) and the written-bytes one (#2726)
     _write_kernel.py   -- atomic_write / check_if_match / umask cache: the pure write primitives both the note and artifact paths use (#1235)
     _rewrite_ledger.py -- LinkRewriteLedger: bounded in-memory record of link rewrites (path, hash before/after) that lets a rename accept an etag only those rewrites made stale (#1492)
-    git_query.py       -- GitQueryManager: git history/diff/revision reads (#610, #1137)
+    git_query.py       -- GitQueryManager: git history/diff/revision reads (#610, #1137); always holds a store, which answers for a vault with no history (#2504)
     summarize.py       -- SummarizeManager: LLM-backed note/subtree summarization, map-reduce batching (#922)
     text_replace.py    -- TextReplacer: one literal or regex replacement across many notes' bodies, previewed as a stateless plan token (a seal over the arguments plus a path and etag tag per note) with counts and span-built diffs, and applied note by note through DocumentManager.rewrite, writing only notes still at their previewed etag, with applied/skipped/refused outcomes; selection and fixed bounds (#2031, #2592)
     _replace_worker.py -- literal_spans in-process, regex_spans in an isolated `python -I` child killed after a deadline; stdlib-only (#2031)
@@ -84,16 +84,20 @@ src/markdown_vault_mcp/
     summarize.py       -- SummarizeFacet: readiness-gated summarization surface; present only when a backend is configured (#925)
   git/
     __init__.py        -- package facade preserving the historical single-module import surface (incl. test patch targets)
-    _run.py            -- low-level git subprocess + credential plumbing; literal_pathspec (#1303)
-    interfaces.py      -- HistorySource/RevisionReader/SyncHealthReporter/Syncer/Versioner/VersionedStore: the versioning seam; UnrecordedPathAnswers: a store's optional revision-only answers for a path it never recorded (#2686); GitWriteStrategy is the one implementation (#1229)
-    strategy.py        -- GitWriteStrategy: auto-commit per write; composes RepoBootstrap + PushScheduler over one shared lock (#893)
-    bootstrap.py       -- RepoBootstrap: managed-clone bootstrap, remote-protocol validation, memoised git-root discovery (#893)
-    push_scheduler.py  -- PushScheduler: deferred-push timer + pending-flag mechanics and push execution (#893)
+    _run.py            -- the runner the engine is built on: git subprocess + credential plumbing, root discovery (_find_git_root); literal_pathspec (#1303); with _cli_engine.py the only module that runs git (#1310)
+    interfaces.py      -- HistorySource/RevisionReader/SyncHealthReporter/Syncer/Versioner/VersionedStore: the versioning seam; Versioner declares the batch entry point and the five dispatch flags a store answers (#1308); UnrecordedPathAnswers: a store's optional revision-only answers for a path it never recorded (#2686); GitWriteStrategy is the one implementation (#1229)
+    strategy.py        -- GitWriteStrategy: auto-commit per write; composes RepoBootstrap + PushScheduler over one shared lock (#893); the recording policy (what forms one revision, its subject and identity) over RecordingPort (#2725); the sync policy (pull classification, merging a divergence that does not conflict, push outcomes) over ExchangePort (#2736, #2741, #2742); runs no git: the working-tree check goes through the ports too (#1310)
+    bootstrap.py       -- RepoBootstrap: managed-clone bootstrap, remote-protocol validation, memoised git-root discovery (#893); decides only, the clone, the origin address and the version probe being asked of the engine builder it holds for the vault (#1310, #2749)
+    push_scheduler.py  -- PushScheduler: deferred-push timer + pending-flag mechanics and push execution (#893), publishing and probing through ExchangePort (#2736)
     health.py          -- SyncHealthTracker: whether the clone is still reaching its remote; transition-logged, lock-free reads (#1287)
-    conflict.py        -- rebase-conflict resolution mechanics (caller holds the strategy lock)
-    submodules.py      -- SubmoduleGuard: which paths lie in or hold a submodule (cached index gitlinks) or nested repository (live structural .git resolution with strict gitfile reads), so write managers refuse them (#1564, #1949)
-    query.py           -- read-only git history/diff/revision-read queries; lock-free pure functions
-    types.py           -- PullResult/PushResult/RevisionQuery + pull/push reason-code constants
+    conflict.py        -- what a conflicted pull decides (resolve_conflicts: the other copy stands, this copy is kept as a .conflict-mcp sibling); policy only, runs no git command
+    submodules.py      -- SubmoduleGuard: which paths lie in or hold a submodule (cached index gitlinks) or nested repository (live structural .git resolution with strict gitfile reads), so write managers refuse them (#1564, #1949); policy and caching over NestingPort, runs no git (#2503)
+    query.py           -- read-only git history/diff/revision-read queries; lock-free pure functions; revision reads, a note's names, the history listing and comparisons are policy over ReadingPort, and the module runs no git command (#2513, #2719, #2720, #2714)
+    _engine.py         -- ReadingPort, Change, Comparison, EngineError, RevisionChanges, RevisionInfo, StoredEntry, Window, RENAME_SIMILARITY_PERCENT: what the history policy needs from a version-control engine (#2513, #2719, #2720, #2714); RecordingPort, PendingChange, Accepted, Signatory, EngineCommandError, EngineRefusal: what the recording policy needs (#2725, #2727); ExchangePort: what the sync policy needs to receive, compare, advance and publish (#2736), and Integration, Conflict, Stored, Standing: what it needs to integrate two revisions and record the result (#2741); NestingPort: which paths a history records as nested histories and whether a directory is the root of one (#2503); Engine: the four ports together, what an engine builder returns (#2749), with the one question about the engine itself, keeps_history (#2748)
+    _engines.py        -- EngineBuilder, GitCommandLine, GIT_COMMAND_LINE, NoVersionControl, NO_VERSION_CONTROL, engine_builder (the registry the VERSION_CONTROL setting selects from, #2516): the one place that builds the engine for a vault, and the only module outside _cli_engine.py that names GitCliEngine; strategy, query, push_scheduler, bootstrap and submodules ask it (#2749); a folder found in no history gets NO_HISTORY from it, and every one of those modules asks that engine whether it keeps a history (#2748)
+    _no_history.py     -- NoHistory, NO_HISTORY: the engine of a vault with no version control; implements the four ports, records nothing, has no history and says so (keeps_history is False); runs no process and reads no file (#2748)
+    _cli_engine.py     -- GitCliEngine: the git command line as an engine; owns argv and output framing for the reading port, including the history listing's walks and the comparisons (#2513, #2719, #2720, #2714), and for the recording port: storing the handed bytes, the exclude probe, the no-change check, the private-index commit, its refusals and the live-index update (#2725, #2727), and for the exchange port: fetch, tracking-ref resolution, ancestry and count, ff-only merge, LFS pull, the unpushed probe and push (#2736), `merge-tree` with its conflict listing and `commit-tree` with two parents (#2741), the working-tree status check (#1310), and for the nesting port: the index gitlinks, the index file and `.git` resolution (#2503); off any port, what startup asks: clone, the origin address, the git version (#1310)
+    types.py           -- PullResult/PushResult/RevisionQuery + pull-outcome and push-outcome constants
   scanner.py           -- file discovery, frontmatter parsing, chunking; link extraction, which decides which links the index holds while utils/links.py decides what a link is (#1521, #1526); reference openers still read their brackets through the escape-aware find_bracket_span (#1517, #1519) and wikilinks through the linear _find_wikilink (#1343)
   inventory.py         -- classify_listing / classify_entry: the content store's listing classified by OKF role, bundle membership, frontmatter state and retrieval state (index facts read once, IndexFacts); a pure layer, no surface yet (#1442)
   interfaces.py        -- KeywordIndex/GraphStore/KeywordGraphIndex: the search/index storage seam (#1230); RunsExactQueries: an index's optional exact population queries (#1842); ListsNoteStates: an index's optional frontmatter-free build-state listing (#1938); IteratesChunks: its optional paged chunk traversal; StoreBackend/StoreLifecycle/SourceProbe: the storage contract every store shares (#1766); ContentEnumerator: the content a store serves, as the presenting side asks it (#1442); VectorReader/VectorPublisher/EmbeddingStore: the vector store contract (#1767); ReportsResources: a store's optional cost report (#1377); DescribesStore: a store's optional account of where it lives (#1504); ReadsMetadataInBatches: a store's optional batched metadata read for reconcile passes (#1937); ReadsRowsInBatches: its optional batched row read for whole-store passes (#1970)
@@ -109,7 +113,7 @@ src/markdown_vault_mcp/
   tracker.py           -- hash-based change detection
   hashing.py           -- compute_etag / compute_file_hash: shared SHA-256 helpers
   types.py             -- shared dataclasses and result types (NoteInfo, SkippedFile, SKIP_CATEGORIES, ...); storage-contract value types StoreFamily/RevisionToken/PublicationOutcome/SourceState (#1766); EmbeddingIdentity/VectorRow/DocumentRows/ANY_TOKEN (#1767)
-  exceptions.py        -- exception hierarchy; ConfigurationError, the canonical config error (#638, moved from pvl-core in #2283); StoreOpenError and its five outcomes (#1766)
+  exceptions.py        -- exception hierarchy; NoHistoryError, what a head read raises for a vault that keeps no history (#2748); ConfigurationError, the canonical config error (#638, moved from pvl-core in #2283); StoreOpenError and its five outcomes (#1766)
   conventions.py       -- ConventionsResolver: per-folder .conventions.md authoring policy (deprecated _conventions.md fallback, #1605), accumulated root-first
   citations.py         -- literal footnote/source joins and indexed citation edges (#1446)
   okf.py               -- OKF detection probe + pure read-side annotations: type/status/staleness/trust (#961)
@@ -125,10 +129,10 @@ src/markdown_vault_mcp/
   _identity.py         -- Principal write identity: tool-edge resolution, contextvar carry, claim-key registration (#1160); sole owner of the subject rules (#1231)
   summarizer.py        -- Summarizer ABC + OpenAI-compatible chat-completions backend (#915)
   source_probe.py      -- FileSourceProbe: the file-backed SourceProbe, a stat classified by errno; present carries the content hash (#1785); FileContentEnumerator: the served notes and attachments, without vault metadata, and whether the walk was complete (#1442)
-  vault.py             -- thin composition root: settings-only construction (#1225), lifecycle, wiring, facet accessors (index-write → indexing/coordinator.py)
+  vault.py             -- thin composition root: settings-only construction (#1225), lifecycle, wiring, facet accessors (index-write → indexing/coordinator.py); builds, owns and closes the no-history store of a vault given none (#2504)
   _commit_scope.py     -- CommitScope and context helpers for per-tool-call commit boundaries (#1264)
   _server_commit_scope.py -- CommitScopeMiddleware: server-side scope binding and closing (#1264)
-  write_callback.py    -- WriteCallbackDispatcher: deferred git-commit callback worker (#599), scope-buffering (#1264)
+  write_callback.py    -- WriteCallbackDispatcher: deferred git-commit callback worker (#599), scope-buffering (#1264), written bytes held for a callback that opted in (#2726)
   _write_tools.py      -- WRITE_TOOL_NAMES + write_tools_phrase: single source for the user-facing write-tool enumeration (#1009)
   config.py            -- template-owned skeleton: flat metadata-carrying ProjectConfig fields + section-view properties + from_env, all inside CONFIG-* sentinels (#900, #952)
   config_sections/
@@ -138,7 +142,7 @@ src/markdown_vault_mcp/
     _helpers.py          -- shared env-reading helpers for the sections' from_env classmethods (no config.py import)
     content.py           -- ContentConfig: attachment/read limits, template/prompt folders, conventions file
     embeddings.py        -- EmbeddingsConfig: provider selection + per-provider and shared embedding knobs
-    git.py               -- GitConfig: git auth, identity, sync cadence
+    git.py               -- GitConfig: version control (VERSION_CONTROL_VALUES), git auth, identity, sync cadence; synchronises, the one mode rule
     indexing.py          -- IndexingConfig: paths, frontmatter, exclusions
     jobs.py              -- JobsConfig: JOBS_* soft deadline, job-record TTL and per-subject cap (#2308)
     search.py            -- SearchConfig: ranking weights + snippet-truncation knobs
@@ -153,7 +157,7 @@ src/markdown_vault_mcp/
   _debug.py            -- maybe_start_debugpy: DEBUG_PORT / DEBUG_WAIT remote-debugger listener (#2335)
   _env.py              -- env/env_int/env_float/parse_bool/parse_list: every {PREFIX}_{NAME} read; imports no server stack (#2275, #2016)
   _kv_store.py         -- build_kv_store (KV_STORE_URL backend dispatch, /data/state default) and build_event_store over it (#2279)
-  _tool_visibility.py  -- apply_tool_visibility / effective_tool_names / registered_tool_names: TOOLS_ALLOW / TOOLS_DENY filtering and the tool-name enumerations the instructions builder prunes against (#2278)
+  _tool_visibility.py  -- apply_tool_visibility / effective_tool_names / registered_tool_names: TOOLS_ALLOW / TOOLS_DENY filtering, the startup warning for an entry that names no tool with its RENAMED_TOOLS table (#2801), and the tool-name enumerations the instructions builder prunes against (#2278)
   _tool_boundary.py    -- tool_boundary / is_tool_boundary: every tool's unexpected exception becomes one logged fault ToolError (#2280)
   _fetch.py            -- fetch_url / FetchResult: SSRF-hardened URL fetch (non-public-address rejection, DNS-rebind pin, per-hop revalidation, size cap, redaction) (#2282)
   _log_render.py       -- bind_record / render_rich / JsonFormatter / _NeverRaiseFilter: Rich and JSON rendering of conforming and non-conforming records (#2342)
@@ -199,7 +203,7 @@ src/markdown_vault_mcp/
   _transfer_links.py   -- register_transfer_routes / build_transfer_links / TransferLinks / add_transfer_workflow: the /transfer route mount, the create_*_link tools and the transfer workflow snippet (#2318)
   _transfer_sink.py    -- VaultTransferSink: domain sink + validator hooks for the transfer routes in _transfer_routes / _transfer_links (#979)
   _file_watcher.py     -- watchdog external-change watcher with debounce; used when git pull is off and no webhook can deliver on this transport (#558, #1263)
-  _webhooks.py         -- GitHub + GitLab push-webhook routes and their mounting: per-host verify → force_pull + reindex (#530, #1178)
+  _webhooks.py         -- GitHub + GitLab push-webhook routes and their mounting: per-host verify → force_pull + reindex + retry of a pending push (#530, #1178, #2506)
   _health.py           -- register_health_routes / HealthCheck: unauthenticated /health liveness and /health/ready readiness (KV write probe + domain checks, HEALTH_DETAIL) (#2334)
   _http_path.py        -- normalise_http_path: HTTP mount-path normalisation for serve and the health prefix (#2334)
   _http_logging.py     -- quiet_http_loggers: pin httpx/httpcore to WARNING unless root level is DEBUG (#792)

@@ -38,8 +38,22 @@ not truncate the instructions.
 tools an instance exposes. Hidden tools disappear from `tools/list` and are
 rejected on `tools/call`; resources and prompts are unaffected. Setting both
 variables, or setting one to a value with no names in it, is a startup error.
-A name matching no registered tool is ignored, but an allowlist that matches
-nothing logs a startup warning, since the instance then exposes zero tools.
+
+A name that is no tool of this server does not stop startup. A deny-list entry
+like that hides nothing. Each list logs one startup warning with its unmatched
+entries and the new name of any tool a release renamed:
+
+```
+WARNING markdown_vault_mcp._tool_visibility: tool_denylist_unmatched names=git_sync renamed=git_sync->sync_now detail=hides_no_tool
+```
+
+The allow-list's event is `tool_allowlist_unmatched`. A name is matched
+against every tool the server registers in any configuration, so naming a
+tool this instance does not offer, such as `sync_now` on a vault without a
+managed remote, logs nothing. An allow-list that matches nothing logs a second
+warning, since the instance then exposes zero tools. An allow-list only
+narrows: a tool the server hides itself, such as `write` on a read-only vault,
+stays hidden when the list names it.
 
 `MARKDOWN_VAULT_MCP_HEALTH_DETAIL` decides how much the unauthenticated `/health`
 and `/health/ready` bodies say, since anyone who can reach the port can read
@@ -56,8 +70,8 @@ routes themselves.
 | `MARKDOWN_VAULT_MCP_PORT` | `8000` | TCP port for the HTTP server. |
 | `MARKDOWN_VAULT_MCP_SHUTDOWN_GRACE_S` | `3` | Seconds SIGTERM may spend draining in-flight requests before the HTTP server exits. Keep it at or below the termination grace period the orchestrator allows. `0` drops in-flight requests immediately. |
 | `MARKDOWN_VAULT_MCP_BASE_URL` | (none) | Public base URL of the deployed server (`https://mcp.example.com`). Required for OIDC. Also the fallback source of the MCP Apps domain when `app_domain` is unset. |
-| `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` | (none) | Comma-separated explicit tool names this instance exposes; every other tool is hidden from listings and cannot be invoked. Names matching no registered tool are inert. Mutually exclusive with `tools_deny`. Takes effect through `apply_tool_visibility`. |
-| `MARKDOWN_VAULT_MCP_TOOLS_DENY` | (none) | Comma-separated explicit tool names hidden from this instance (absent from listings, cannot be invoked). Names matching no registered tool are inert. Mutually exclusive with `tools_allow`. Takes effect through `apply_tool_visibility`. |
+| `MARKDOWN_VAULT_MCP_TOOLS_ALLOW` | (none) | Comma-separated explicit tool names this instance exposes; every other tool is hidden from listings and cannot be invoked. The list narrows what the instance offers: a tool the server hides itself stays hidden. A name that is no tool of this server is reported in a startup warning, `tool_allowlist_unmatched`. Mutually exclusive with `tools_deny`. Takes effect through `apply_tool_visibility`. |
+| `MARKDOWN_VAULT_MCP_TOOLS_DENY` | (none) | Comma-separated explicit tool names hidden from this instance (absent from listings, cannot be invoked). A name that is no tool of this server hides nothing and is reported in a startup warning, `tool_denylist_unmatched`. Mutually exclusive with `tools_allow`. Takes effect through `apply_tool_visibility`. |
 | `MARKDOWN_VAULT_MCP_SERVER_NAME` | (none) | Rename this server instance; defaults to the project name. |
 | `MARKDOWN_VAULT_MCP_INSTANCE_DESCRIPTION` | (none) | Concise routing context that distinguishes this deployment's material or responsibility. |
 | `MARKDOWN_VAULT_MCP_INSTRUCTIONS_EXTRA` | (none) | Deployment-specific behavioral policy added to the generated MCP instructions. |
@@ -326,7 +340,9 @@ Token-authenticated remotes must use HTTPS.
 #### Change detection {#change-detection-interactions}
 
 A GitHub webhook can trigger an immediate pull and reindex in managed mode;
-periodic pull remains a fallback.
+periodic pull remains a fallback. A server that mounts a webhook endpoint
+does not offer the `sync_now` tool
+([when the tool is offered](../use/git-integration.md#when-the-tool-is-offered)).
 
 The filesystem watcher is enabled by default when neither periodic git pull nor
 a live webhook owns change detection. Those mechanisms disable the watcher to
@@ -413,7 +429,7 @@ explains how `READ_ONLY` and `WRITE_PROTECT_EXISTING` combine.
 | Variable | Default | Required | Description |
 |---|---|---|---|
 | `MARKDOWN_VAULT_MCP_SOURCE_DIR` | `/data/vault` | No | Path to the markdown vault directory. When it does not exist, or the server cannot access it, the server starts but every tool fails with a message saying which until it is fixed (managed git mode clones into it). Symbolic links inside the vault are followed on Python 3.13+. |
-| `MARKDOWN_VAULT_MCP_READ_ONLY` | `false` | No | Set to true to hide the write tools (write, edit, append, replace_text, delete, rename, move_folder, fetch, git_sync, the okf_* tools, create_upload_link) and serve a search-only vault. |
+| `MARKDOWN_VAULT_MCP_READ_ONLY` | `false` | No | Set to true to hide the write tools (write, edit, append, replace_text, delete, rename, move_folder, fetch, sync_now, the okf_* tools, create_upload_link) and serve a search-only vault. |
 | `MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING` | `true` | No | Refuse a write that would overwrite an existing file when no if_match etag is supplied. Deliberate replacement still works: read the file first, then pass if_match. Unaffected: edit, append, delete, rename. Set to false to allow blind overwrites. |
 | `MARKDOWN_VAULT_MCP_NO_ACCESS` | (none) | No | Comma-separated glob patterns, matched like INDEX_EXCLUDE, of paths the server does not serve to clients, the index or the watcher. Unset closes every dot path. Setting it replaces that list (.obsidian/**,.trash/**,private/** serves .claude/). Patterns match in any letter case. .git is always closed. |
 | `MARKDOWN_VAULT_MCP_REPORT_UNRESOLVED_LINKS` | `false` | No | Set to true to have write, edit and append list, under unresolved_links, the target of each link the call added that get_broken_links reports. Links the note already held are left out. Off by default, leaving those responses unchanged. |
@@ -518,6 +534,7 @@ explains how `READ_ONLY` and `WRITE_PROTECT_EXISTING` combine.
 
 | Variable | Default | Required | Description |
 |---|---|---|---|
+| `MARKDOWN_VAULT_MCP_VERSION_CONTROL` | `git` | No | What keeps the vault's history. git (the default) records each write in the repository the vault folder is in, if it is in one. none keeps no history and runs no git command, even when the folder is inside a repository; it cannot be combined with GIT_REPO_URL. |
 | `MARKDOWN_VAULT_MCP_GIT_TOKEN` | (none) | No | Token/password for HTTPS git auth; remotes must be HTTPS when set. |
 | `MARKDOWN_VAULT_MCP_GIT_REPO_URL` | (none) | No | HTTPS remote URL for managed git mode: the server clones into an empty SOURCE_DIR on startup (or validates an existing origin) and enables the pull loop, auto-commit, and deferred push. |
 | `MARKDOWN_VAULT_MCP_GIT_USERNAME` | `x-access-token` | No | Username for HTTPS git auth prompts (x-access-token for GitHub, oauth2 for GitLab, the account name for Bitbucket). |

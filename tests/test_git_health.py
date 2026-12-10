@@ -14,18 +14,17 @@ import subprocess
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
-from markdown_vault_mcp.git import conflict
 from markdown_vault_mcp.git.health import SyncHealthTracker
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.types import (
-    PULL_REASON_CONFLICT_RESOLUTION_FAILED,
-    PULL_REASON_FETCH_FAILED,
-    PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS,
-    PUSH_REASON_NON_FAST_FORWARD,
-    PUSH_REASON_PUSH_FAILED,
+    PULL_OUTCOME_NOT_COMBINED,
+    PULL_OUTCOME_REMOTE_UNREACHABLE,
+    PULL_OUTCOME_UNRELATED_HISTORY,
+    PUSH_OUTCOME_FAILED,
+    PUSH_OUTCOME_REMOTE_HAS_NEWER,
     REMOTE_STATE_UNSYNCED,
 )
-from tests.fixtures.git import _run_git
+from tests.fixtures.git import _run_git, why_not_integrated
 
 if TYPE_CHECKING:
     import threading
@@ -57,28 +56,26 @@ def _seed_remote_commit(
     _run_git(sibling, "push", "origin", "main")
 
 
-def _diverge_behind_a_refusing_rebase_hook(pair: GitRepoPair) -> None:
-    """Diverge the clone from its remote, then make every rebase stop early.
+def _diverge_behind_a_refusing_signer(pair: GitRepoPair) -> None:
+    """Diverge the clone from its remote, then make recording a merge fail.
 
-    A ``pre-rebase`` hook that exits non-zero aborts the rebase before any
-    commit is replayed, so it stops with **no unmerged paths** — the shape a
-    missing committer identity produced in #1362 — without depending on the
-    machine's own identity configuration.
+    The clone is told to sign what it records, with a signing program that
+    exits non-zero.  The merge revision of the two lines is then never
+    recorded, so the pull fails with **no conflict left to resolve** — the
+    shape a missing committer identity produced in #1362 — without depending
+    on the machine's own configuration.
     """
     _seed_remote_commit(
-        pair, clone_name="clone_hook", file_name="remote_only.md", body="remote\n"
+        pair, clone_name="clone_signer", file_name="README.md", body="remote\n"
     )
-    (pair.local_path / "local_only.md").write_text("local\n")
-    _run_git(pair.local_path, "add", "local_only.md")
+    (pair.local_path / "README.md").write_text("local\n")
+    _run_git(pair.local_path, "add", "README.md")
     _run_git(pair.local_path, "commit", "-m", "local divergent")
-    hooks = pair.local_path.parent / "refusing_hooks"
-    hooks.mkdir()
-    hook = hooks / "pre-rebase"
-    hook.write_text(
-        "#!/bin/sh\necho 'pre-rebase hook: the operator said no' >&2\nexit 1\n"
-    )
-    hook.chmod(0o755)
-    _run_git(pair.local_path, "config", "core.hooksPath", str(hooks))
+    signer = pair.local_path.parent / "refusing_signer"
+    signer.write_text("#!/bin/sh\necho 'signer: the operator said no' >&2\nexit 1\n")
+    signer.chmod(0o755)
+    _run_git(pair.local_path, "config", "commit.gpgsign", "true")
+    _run_git(pair.local_path, "config", "gpg.program", str(signer))
 
 
 class TestTrackerState:
@@ -92,18 +89,18 @@ class TestTrackerState:
         """The push failure is what strands the commits, so it is the signal."""
         tracker = SyncHealthTracker()
 
-        tracker.push_failed(PUSH_REASON_PUSH_FAILED)
+        tracker.push_failed(PUSH_OUTCOME_FAILED)
 
         health = tracker.snapshot()
         assert health is not None
         assert health.state == REMOTE_STATE_UNSYNCED
-        assert health.reason == PUSH_REASON_PUSH_FAILED
+        assert health.reason == "failed"
         assert health.since.tzinfo is not None
 
     def test_a_successful_push_clears_the_state(self) -> None:
         """The commits reached origin, so there is nothing left to warn about."""
         tracker = SyncHealthTracker()
-        tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
+        tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
 
         tracker.push_succeeded()
 
@@ -113,16 +110,17 @@ class TestTrackerState:
         """Divergence the resolver gave up on is what pushes then break against."""
         tracker = SyncHealthTracker()
 
-        tracker.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED)
+        tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED)
 
         health = tracker.snapshot()
         assert health is not None
-        assert health.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
+        assert health.reason == "not_combined"
 
     def test_a_successful_pull_clears_an_unresolvable_pull(self) -> None:
         """The divergence is reconciled; the condition it raised is over."""
         tracker = SyncHealthTracker()
-        tracker.pull_failed(PULL_REASON_NON_FAST_FORWARD_WITH_CONFLICTS)
+        tracker.pull_failed(PULL_OUTCOME_UNRELATED_HISTORY)
+        assert tracker.snapshot() is not None
 
         tracker.pull_succeeded()
 
@@ -135,22 +133,22 @@ class TestTrackerState:
         being rejected, and every write still lands only on the host.
         """
         tracker = SyncHealthTracker()
-        tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
+        tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
 
         tracker.pull_succeeded()
 
         health = tracker.snapshot()
         assert health is not None
-        assert health.reason == PUSH_REASON_NON_FAST_FORWARD
+        assert health.reason == "remote_has_newer"
 
     def test_the_start_of_the_outage_is_kept_across_repeats(self) -> None:
         """``since`` dates the outage, not the most recent failed attempt."""
         tracker = SyncHealthTracker()
-        tracker.push_failed(PUSH_REASON_PUSH_FAILED)
+        tracker.push_failed(PUSH_OUTCOME_FAILED)
         first = tracker.snapshot()
         assert first is not None
 
-        tracker.push_failed(PUSH_REASON_PUSH_FAILED)
+        tracker.push_failed(PUSH_OUTCOME_FAILED)
 
         second = tracker.snapshot()
         assert second is not None
@@ -159,25 +157,25 @@ class TestTrackerState:
     def test_a_push_failure_outranks_a_pull_failure_in_the_reason(self) -> None:
         """A caller's writes are stranded by the push; that is the actionable half."""
         tracker = SyncHealthTracker()
-        tracker.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED)
+        tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED)
 
-        tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
+        tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
 
         health = tracker.snapshot()
         assert health is not None
-        assert health.reason == PUSH_REASON_NON_FAST_FORWARD
+        assert health.reason == "remote_has_newer"
 
     def test_both_conditions_must_clear_before_the_state_does(self) -> None:
         """Either condition alone is enough to keep the clone unsynced."""
         tracker = SyncHealthTracker()
-        tracker.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED)
-        tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
+        tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED)
+        tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
 
         tracker.push_succeeded()
 
         health = tracker.snapshot()
         assert health is not None
-        assert health.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
+        assert health.reason == "not_combined"
 
     def test_a_pull_that_could_not_reach_the_remote_changes_nothing(self) -> None:
         """A failed fetch is not evidence that commits are stranded.
@@ -187,7 +185,7 @@ class TestTrackerState:
         """
         tracker = SyncHealthTracker()
 
-        tracker.pull_failed(PULL_REASON_FETCH_FAILED)
+        tracker.pull_failed(PULL_OUTCOME_REMOTE_UNREACHABLE)
 
         assert tracker.snapshot() is None
 
@@ -198,16 +196,16 @@ class TestTrackerPayload:
     def test_the_payload_carries_state_reason_since_and_advice(self) -> None:
         """A caller reacts to ``state``; a human reads ``detail``."""
         tracker = SyncHealthTracker()
-        tracker.push_failed(PUSH_REASON_PUSH_FAILED)
+        tracker.push_failed(PUSH_OUTCOME_FAILED)
         health = tracker.snapshot()
         assert health is not None
 
         payload = health.as_payload()
 
         assert payload["state"] == REMOTE_STATE_UNSYNCED
-        assert payload["reason"] == PUSH_REASON_PUSH_FAILED
+        assert payload["reason"] == "failed"
         assert payload["since"].endswith("+00:00")
-        assert "committed locally" in payload["detail"]
+        assert "recorded in this copy only" in payload["detail"]
 
 
 class TestTransitionLogging:
@@ -220,7 +218,7 @@ class TestTransitionLogging:
         tracker = SyncHealthTracker()
 
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git.health"):
-            tracker.push_failed(PUSH_REASON_PUSH_FAILED)
+            tracker.push_failed(PUSH_OUTCOME_FAILED)
 
         errors = [r for r in caplog.records if r.levelno == logging.ERROR]
         assert len(errors) == 1
@@ -231,19 +229,19 @@ class TestTransitionLogging:
     ) -> None:
         """The repeating per-cycle warning is what hid the incident for hours."""
         tracker = SyncHealthTracker()
-        tracker.push_failed(PUSH_REASON_PUSH_FAILED)
+        tracker.push_failed(PUSH_OUTCOME_FAILED)
         caplog.clear()
 
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git.health"):
-            tracker.push_failed(PUSH_REASON_PUSH_FAILED)
-            tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
+            tracker.push_failed(PUSH_OUTCOME_FAILED)
+            tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
 
         assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
 
     def test_recovery_logs_once_at_info(self, caplog: pytest.LogCaptureFixture) -> None:
         """The clone reaching origin again closes the incident in the log."""
         tracker = SyncHealthTracker()
-        tracker.push_failed(PUSH_REASON_PUSH_FAILED)
+        tracker.push_failed(PUSH_OUTCOME_FAILED)
         caplog.clear()
 
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git.health"):
@@ -277,7 +275,7 @@ class TestStrategyRecordsPushOutcomes:
         self, tmp_path: Path
     ) -> None:
         """The deferred push is the path that strands ordinary MCP writes."""
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
         rejected = subprocess.CalledProcessError(
@@ -291,13 +289,13 @@ class TestStrategyRecordsPushOutcomes:
 
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == PUSH_REASON_NON_FAST_FORWARD
+        assert health.reason == "remote_has_newer"
 
     def test_an_unclassifiable_push_failure_is_recorded_as_push_failed(
         self, tmp_path: Path
     ) -> None:
         """Auth and network failures strand commits just as effectively."""
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
 
@@ -309,11 +307,11 @@ class TestStrategyRecordsPushOutcomes:
 
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == PUSH_REASON_PUSH_FAILED
+        assert health.reason == "failed"
 
     def test_a_later_successful_push_clears_the_state(self, tmp_path: Path) -> None:
         """Recovery is observable, so a caller stops being warned."""
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
         rejected = subprocess.CalledProcessError(
@@ -336,7 +334,8 @@ class TestStrategyRecordsPushOutcomes:
         _run_git(git_repo_pair.local_path, "add", "unpushed.md")
         _run_git(git_repo_pair.local_path, "commit", "-m", "unpushed")
         strategy = GitWriteStrategy(
-            token=None, push_delay_s=0, repo_path=git_repo_pair.local_path
+            GitWriteSettings(token=None, push_delay_s=0),
+            repo_path=git_repo_pair.local_path,
         )
         strategy._git_root = git_repo_pair.local_path
         rejected = subprocess.CalledProcessError(
@@ -348,7 +347,7 @@ class TestStrategyRecordsPushOutcomes:
 
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == PUSH_REASON_NON_FAST_FORWARD
+        assert health.reason == "remote_has_newer"
 
     def test_a_rejected_force_push_marks_the_clone_unsynced(
         self, git_repo_pair: GitRepoPair
@@ -364,25 +363,27 @@ class TestStrategyRecordsPushOutcomes:
         _run_git(git_repo_pair.local_path, "add", "local.md")
         _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=True, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=True),
+            repo_path=git_repo_pair.local_path,
         )
         _run_git(git_repo_pair.local_path, "fetch", "origin")
 
         result = strategy.force_push()
 
-        assert result.reason == PUSH_REASON_NON_FAST_FORWARD
+        assert result.outcome == PUSH_OUTCOME_REMOTE_HAS_NEWER
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == PUSH_REASON_NON_FAST_FORWARD
+        assert health.reason == "remote_has_newer"
 
     def test_a_clean_force_push_clears_the_state(
         self, git_repo_pair: GitRepoPair
     ) -> None:
         """Pushing successfully is the proof the commits left the host."""
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=True, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=True),
+            repo_path=git_repo_pair.local_path,
         )
-        strategy._health.push_failed(PUSH_REASON_PUSH_FAILED)
+        strategy._health.push_failed(PUSH_OUTCOME_FAILED)
         (git_repo_pair.local_path / "local.md").write_text("# local\n")
         _run_git(git_repo_pair.local_path, "add", "local.md")
         _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
@@ -397,33 +398,24 @@ class TestStrategyRecordsPullOutcomes:
     """The pull pipeline feeds the tracker from both entry points (#1287)."""
 
     def test_an_unresolvable_pull_marks_the_clone_unsynced(
-        self, git_repo_pair: GitRepoPair, monkeypatch: pytest.MonkeyPatch
+        self, git_repo_pair: GitRepoPair
     ) -> None:
-        """Divergence the resolver gives up on is what pushes break against."""
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_health_pull",
-            file_name="README.md",
-            body="# remote\n",
-        )
-        (git_repo_pair.local_path / "README.md").write_text("# local\n")
-        _run_git(git_repo_pair.local_path, "add", "README.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
+        """Divergence that cannot be integrated is what pushes break against."""
+        _diverge_behind_a_refusing_signer(git_repo_pair)
+        head = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
-
-        def _raising_resolve(*_args: object, **_kwargs: object) -> object:
-            raise RuntimeError("simulated conflict resolution failure")
-
-        monkeypatch.setattr(conflict, "resolve_rebase_conflicts", _raising_resolve)
 
         result = strategy.force_pull()
 
-        assert result.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
+        assert result.outcome == PULL_OUTCOME_NOT_COMBINED
+        assert result.revision_before == result.revision_after == head
+        assert _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip() == head
         health = strategy.sync_health()
         assert health is not None
-        assert health.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
+        assert health.reason == "not_combined"
 
     def test_a_clean_pull_clears_the_state(self, git_repo_pair: GitRepoPair) -> None:
         """Reconciling with the remote ends the condition the divergence raised."""
@@ -434,9 +426,10 @@ class TestStrategyRecordsPullOutcomes:
             body="seeded\n",
         )
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
-        strategy._health.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED)
+        strategy._health.pull_failed(PULL_OUTCOME_NOT_COMBINED)
 
         result = strategy.force_pull()
 
@@ -446,9 +439,10 @@ class TestStrategyRecordsPullOutcomes:
     def test_a_dry_run_pull_records_nothing(self, git_repo_pair: GitRepoPair) -> None:
         """A prediction is not an observation of the clone's health."""
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
-        strategy._health.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED)
+        strategy._health.pull_failed(PULL_OUTCOME_NOT_COMBINED)
 
         strategy.force_pull(dry_run=True)
 
@@ -466,10 +460,10 @@ class TestOutageStartSurvivesPartialRecovery:
         understated how long the writes had been stranded.
         """
         tracker = SyncHealthTracker()
-        tracker.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED)
+        tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED)
         first = tracker.snapshot()
         assert first is not None
-        tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
+        tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
 
         tracker.pull_succeeded()
 
@@ -480,12 +474,12 @@ class TestOutageStartSurvivesPartialRecovery:
     def test_a_new_outage_after_recovery_gets_a_new_start(self) -> None:
         """A clone that recovered and broke again is a second outage."""
         tracker = SyncHealthTracker()
-        tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
+        tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
         first = tracker.snapshot()
         assert first is not None
         tracker.push_succeeded()
 
-        tracker.push_failed(PUSH_REASON_NON_FAST_FORWARD)
+        tracker.push_failed(PUSH_OUTCOME_REMOTE_HAS_NEWER)
 
         health = tracker.snapshot()
         assert health is not None
@@ -500,17 +494,17 @@ class _LockObservingTracker(SyncHealthTracker):
         self._observed_lock = lock
         self.held: list[bool] = []
 
-    def push_failed(self, reason: str, detail: str | None = None) -> None:
+    def push_failed(self, outcome: str, detail: str | None = None) -> None:
         self.held.append(self._observed_lock.locked())
-        super().push_failed(reason, detail)
+        super().push_failed(outcome, detail)
 
     def push_succeeded(self) -> None:
         self.held.append(self._observed_lock.locked())
         super().push_succeeded()
 
-    def pull_failed(self, reason: str, detail: str | None = None) -> None:
+    def pull_failed(self, outcome: str, detail: str | None = None) -> None:
         self.held.append(self._observed_lock.locked())
-        super().pull_failed(reason, detail)
+        super().pull_failed(outcome, detail)
 
     def pull_succeeded(self) -> None:
         self.held.append(self._observed_lock.locked())
@@ -539,7 +533,7 @@ class TestOutcomesAreRecordedUnderTheStrategyLock:
         self, tmp_path: Path
     ) -> None:
         """The path ordinary MCP writes take."""
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
         tracker = _observe_health(strategy)
@@ -555,7 +549,7 @@ class TestOutcomesAreRecordedUnderTheStrategyLock:
     def test_an_interactive_push_records_before_releasing_the_lock(
         self, git_repo_pair: GitRepoPair
     ) -> None:
-        """``git_sync(direction="push")`` observes the same remote."""
+        """``sync_now(direction="push")`` observes the same remote."""
         _seed_remote_commit(
             git_repo_pair,
             clone_name="clone_lock_push",
@@ -566,7 +560,8 @@ class TestOutcomesAreRecordedUnderTheStrategyLock:
         _run_git(git_repo_pair.local_path, "add", "local.md")
         _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=True, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=True),
+            repo_path=git_repo_pair.local_path,
         )
         tracker = _observe_health(strategy)
 
@@ -585,7 +580,8 @@ class TestOutcomesAreRecordedUnderTheStrategyLock:
             body="seeded\n",
         )
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
         tracker = _observe_health(strategy)
 
@@ -622,7 +618,7 @@ class TestPushFailureIsDiagnosable:
     def test_the_per_attempt_line_carries_git_stderr_at_warning(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
 
@@ -643,7 +639,7 @@ class TestPushFailureIsDiagnosable:
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         """A line-oriented collector must not see continuation lines."""
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
         exc = subprocess.CalledProcessError(
@@ -668,7 +664,7 @@ class TestPushFailureIsDiagnosable:
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         """The transition line fires once; the attempts are what repeat."""
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
 
         with (
@@ -688,7 +684,7 @@ class TestPushFailureIsDiagnosable:
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         """A retry fires on the pull timer, so warning per tick is #1287 again."""
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
 
@@ -710,7 +706,7 @@ class TestPushFailureIsDiagnosable:
     ) -> None:
         tracker = SyncHealthTracker()
         with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-            tracker.push_failed(PUSH_REASON_PUSH_FAILED, "  \n ")
+            tracker.push_failed(PUSH_OUTCOME_FAILED, "  \n ")
 
         line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
         assert line.getMessage().endswith("cause=unavailable")
@@ -719,7 +715,7 @@ class TestPushFailureIsDiagnosable:
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         """``push_failed`` is the bucket every unrecognised stderr lands in."""
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
 
@@ -746,7 +742,7 @@ class TestPushFailureIsDiagnosable:
             " ! [remote rejected] main -> main (pre-receive hook declined)"
         )
         with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-            tracker.push_failed(PUSH_REASON_PUSH_FAILED, stderr)
+            tracker.push_failed(PUSH_OUTCOME_FAILED, stderr)
 
         line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
         message = line.getMessage()
@@ -765,7 +761,7 @@ class TestPushFailureIsDiagnosable:
         ``OSError()`` with no message makes ``str(exc)`` empty, which is the
         shape ``_push_locked`` turns into a missing detail.
         """
-        strategy = GitWriteStrategy(token=None, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
 
@@ -784,10 +780,10 @@ class TestPushFailureIsDiagnosable:
     def test_a_push_result_without_a_hint_reads_as_unavailable(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """The interactive path forwards ``PushResult.hint``, which may be None."""
+        """A caller with nothing to quote passes no cause at all."""
         tracker = SyncHealthTracker()
         with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-            tracker.push_failed(PUSH_REASON_PUSH_FAILED, None)
+            tracker.push_failed(PUSH_OUTCOME_FAILED, None)
 
         line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
         assert "cause=unavailable" in line.getMessage()
@@ -800,7 +796,8 @@ class TestPushFailureIsDiagnosable:
         _run_git(git_repo_pair.local_path, "add", "unpushed.md")
         _run_git(git_repo_pair.local_path, "commit", "-m", "unpushed")
         strategy = GitWriteStrategy(
-            token=None, push_delay_s=0, repo_path=git_repo_pair.local_path
+            GitWriteSettings(token=None, push_delay_s=0),
+            repo_path=git_repo_pair.local_path,
         )
         strategy._git_root = git_repo_pair.local_path
 
@@ -827,7 +824,7 @@ class TestPushFailureIsDiagnosable:
     ) -> None:
         """Raising the level must not raise a secret with it."""
         secret = "glpat_secret_abc123"
-        strategy = GitWriteStrategy(token=secret, push_delay_s=0)
+        strategy = GitWriteStrategy(GitWriteSettings(token=secret, push_delay_s=0))
         strategy._git_root = tmp_path
         strategy._push_pending = True
         exc = subprocess.CalledProcessError(
@@ -850,10 +847,9 @@ class TestPushFailureIsDiagnosable:
 class TestPullFailureIsDiagnosable:
     """What an operator can learn from the log when a pull cannot reconcile.
 
-    Observed on a live vault (#1362): the pull pipeline's rebase stopped at
-    its first replayed commit with ``Committer identity unknown`` and no
-    unmerged paths, and the only lines in the log named a conflict-resolution
-    loop that had nothing to resolve.
+    Observed on a live vault (#1362): the pull stopped with ``Committer
+    identity unknown`` and nothing in conflict, and the only lines in the log
+    named a conflict-resolution loop that had nothing to resolve.
     """
 
     def test_the_transition_line_names_the_cause(
@@ -863,7 +859,7 @@ class TestPullFailureIsDiagnosable:
         tracker = SyncHealthTracker()
         stderr = "The pre-rebase hook refused to rebase.   \nhook says no"
         with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-            tracker.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED, stderr)
+            tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED, stderr)
 
         line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
         message = line.getMessage()
@@ -879,67 +875,66 @@ class TestPullFailureIsDiagnosable:
         """Outcomes that quote nothing still produce a readable line."""
         tracker = SyncHealthTracker()
         with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-            tracker.pull_failed(PULL_REASON_CONFLICT_RESOLUTION_FAILED)
+            tracker.pull_failed(PULL_OUTCOME_NOT_COMBINED)
 
         line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
         assert line.getMessage().endswith("cause=unavailable")
 
-    def test_a_rebase_that_stops_outside_a_conflict_carries_its_cause(
+    def test_an_integration_that_fails_outside_a_conflict_carries_its_cause(
         self, git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """A rebase stopped by something other than a conflict is named once."""
-        _diverge_behind_a_refusing_rebase_hook(git_repo_pair)
+        """An integration stopped by something other than a conflict is named once."""
+        _diverge_behind_a_refusing_signer(git_repo_pair)
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
 
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
             result = strategy.force_pull()
 
-        assert result.reason == PULL_REASON_CONFLICT_RESOLUTION_FAILED
-        assert result.detail is not None
-        assert "the operator said no" in result.detail
-        transition = next(
+        assert result.outcome == PULL_OUTCOME_NOT_COMBINED
+        assert "the operator said no" in why_not_integrated(caplog)
+        (transition,) = [
             r for r in caplog.records if "git_remote_unsynced" in r.message
-        )
+        ]
         message = transition.getMessage()
         assert "kind=pull" in message
         assert "cause=" in message
         assert "the operator said no" in message
-        detail = [r.getMessage() for r in caplog.records]
-        assert (
-            "git_pull_rebase_no_unmerged_paths "
-            "action=stop_conflict_resolution" in detail
-        )
-        assert not any("git_pull_conflict_resolution_exhausted" in m for m in detail)
 
     def test_a_caused_pull_warns_and_a_timer_tick_does_not(
         self, git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """The rebase's stderr logs at the level of what caused the pull.
+        """The failure's stderr logs at the level of what caused the pull.
 
-        ``git_sync`` is one attempt per cause, so its line may warn; the pull
+        ``sync_now`` is one attempt per cause, so its line may warn; the pull
         loop's tick repeats for as long as the divergence stands, which is the
         per-cycle line #1287 removed — it stays at DEBUG, and nothing else on
         the tick reaches WARNING.
         """
-        _diverge_behind_a_refusing_rebase_hook(git_repo_pair)
+        _diverge_behind_a_refusing_signer(git_repo_pair)
         strategy = GitWriteStrategy(
-            enable_pull=True, enable_push=False, repo_path=git_repo_pair.local_path
+            GitWriteSettings(enable_pull=True, enable_push=False),
+            repo_path=git_repo_pair.local_path,
         )
 
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
             strategy.force_pull()
-            caused = [r for r in caplog.records if "git_rebase_stopped" in r.message]
+            caused = [
+                r for r in caplog.records if "git_integration_failed" in r.message
+            ]
             caplog.clear()
             strategy.sync_once(git_repo_pair.local_path, timer_driven=True)
-            ticked = [r for r in caplog.records if "git_rebase_stopped" in r.message]
+            ticked = [
+                r for r in caplog.records if "git_integration_failed" in r.message
+            ]
             loud_on_tick = [r for r in caplog.records if r.levelno >= logging.WARNING]
 
         assert [r.levelno for r in caused] == [logging.WARNING]
         assert [r.levelno for r in ticked] == [logging.DEBUG]
         assert all("the operator said no" in r.getMessage() for r in caused + ticked)
-        # Git's stderr spans lines (the hook's line, then git's own); the
+        # Git's stderr spans lines (its own line, then the signer's); the
         # attempt line is one line, as every attempt line is (#1330).
         assert all("\n" not in r.getMessage() for r in caused + ticked)
         assert loud_on_tick == []

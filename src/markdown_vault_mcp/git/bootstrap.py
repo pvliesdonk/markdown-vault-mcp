@@ -5,21 +5,32 @@ Extracted verbatim from :mod:`markdown_vault_mcp.git.strategy` (#893):
 remote-protocol (SSH vs HTTPS) check for token auth, and the memoised
 git-root discovery that :class:`~markdown_vault_mcp.git.strategy.GitWriteStrategy`
 and :class:`~markdown_vault_mcp.git.push_scheduler.PushScheduler` share.
+
+It decides; what builds the vault's engine
+(:class:`~markdown_vault_mcp.git._engines.EngineBuilder`, held here as
+:attr:`RepoBootstrap.engines` from construction, #2516) finds the history's
+root, runs the clone, reads the ``origin`` address and probes the git
+version (#1310, #2749).  Startup validation hands that builder the root it
+was told, or that there is none, and asks the engine it gets whether it
+keeps a history (#2748); managed mode alone still reads "no repository" for
+itself, because it requires one.
 """
 
 from __future__ import annotations
 
 import logging
-import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import threading
 
+    from markdown_vault_mcp.git._engines import EngineBuilder
+
 from markdown_vault_mcp.exceptions import ConfigurationError
+from markdown_vault_mcp.git._engine import EngineCommandError, EngineError
+from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
 from markdown_vault_mcp.git._run import (
-    _find_git_root,
     _is_ssh_remote,
     _normalize_remote,
     cleanup_git_env,
@@ -50,6 +61,8 @@ class RepoBootstrap:
         username: Username used with token auth.
         repo_url: Remote URL expected in managed mode (``None`` outside
             managed mode).
+        engines: What builds the vault's engine; every question this class
+            asks about the repository goes through it.
     """
 
     def __init__(
@@ -59,6 +72,7 @@ class RepoBootstrap:
         token: str | None,
         username: str,
         repo_url: str | None,
+        engines: EngineBuilder = GIT_COMMAND_LINE,
     ) -> None:
         self._lock = lock
         self.token = token
@@ -70,6 +84,9 @@ class RepoBootstrap:
         #: Whether root discovery has run (so a ``None`` root is not retried).
         self.git_root_checked = False
         self._version_checked = False
+        #: What builds the vault's engine; the strategy and the scheduler
+        #: read it here, so there is one copy of it, as there is of the root.
+        self.engines: EngineBuilder = engines
 
     def _git_env(self) -> dict[str, str] | None:
         """Build the GIT_ASKPASS environment for clone-time subprocess calls."""
@@ -92,7 +109,7 @@ class RepoBootstrap:
             return self.git_root
         with self._lock:
             if not self.git_root_checked:
-                self.git_root = _find_git_root(repo_path)
+                self.git_root = self.engines.history_root(repo_path)
                 self.git_root_checked = True
         return self.git_root
 
@@ -103,16 +120,9 @@ class RepoBootstrap:
         ``origin`` remote configured, or an empty URL.
         """
         try:
-            result = subprocess.run(
-                ["git", "-C", str(git_root), "remote", "get-url", "origin"],
-                capture_output=True,
-                text=True,
-            )
+            return self.engines.origin_address(git_root) or None
         except FileNotFoundError:
             return None
-        if result.returncode != 0:
-            return None
-        return result.stdout.strip() or None
 
     def ensure_managed_repo(self, repo_path: Path) -> None:
         """Ensure a managed repository exists at *repo_path* (clone or validate).
@@ -158,7 +168,7 @@ class RepoBootstrap:
         if is_empty:
             self._clone_into(path)
 
-        git_root = _find_git_root(path)
+        git_root = self.engines.history_root(path)
         if git_root is None:
             raise ConfigurationError(
                 f"Managed mode requires SOURCE_DIR to be empty or a git repository: {path}"
@@ -182,7 +192,8 @@ class RepoBootstrap:
 
         Raises:
             ConfigurationError: When git is missing from PATH or the clone
-                itself fails (stderr is included in the message).
+                itself fails or is declined (the engine's account is
+                included in the message).
         """
         # Only reachable from ensure_managed_repo, after its repo_url guard;
         # re-checked here (not asserted) so mypy narrows without S101.
@@ -190,16 +201,10 @@ class RepoBootstrap:
             raise ConfigurationError("Managed git mode requires a repo_url.")
         env = self._git_env()
         try:
-            subprocess.run(
-                ["git", "clone", self._repo_url, str(path)],
-                capture_output=True,
-                text=True,
-                check=True,
-                env=env,
-            )
+            self.engines.clone(self._repo_url, path, env)
         except FileNotFoundError as exc:
             raise ConfigurationError("git is not installed or not on PATH.") from exc
-        except subprocess.CalledProcessError as exc:
+        except EngineCommandError as exc:
             raise ConfigurationError(
                 f"Failed to clone managed git repo {self._repo_url!r} into {path}: "
                 f"{(exc.stderr or '').strip()}"
@@ -212,19 +217,11 @@ class RepoBootstrap:
         if not self.token:
             return
         try:
-            result = subprocess.run(
-                ["git", "-C", str(git_root), "remote", "get-url", "origin"],
-                capture_output=True,
-                text=True,
-            )
+            url = self.engines.origin_address(git_root)
         except FileNotFoundError:
             return
-        if result.returncode != 0:
-            # No remote configured; ignore here.
-            return
-
-        url = result.stdout.strip()
-        if not _is_ssh_remote(url):
+        # ``None``: no remote configured; ignore here.
+        if url is None or not _is_ssh_remote(url):
             return
 
         if url.startswith("ssh://git@"):
@@ -241,23 +238,21 @@ class RepoBootstrap:
         )
 
     def validate_startup(self, repo_path: Path) -> None:
-        """Validate startup git settings and report the runtime Git version."""
-        git_root = self.ensure_git_root(repo_path)
-        if git_root is None:
+        """Validate startup git settings and report the runtime Git version.
+
+        A vault that keeps no history has no settings to validate, and what
+        its engine runs on is not probed.
+        """
+        engine = self.engines.engine(self.ensure_git_root(repo_path), None)
+        if not engine.keeps_history():
             return
-        self.check_remote_protocol(git_root)
+        self.check_remote_protocol(engine.root)
         if self._version_checked:
             return
         self._version_checked = True
         try:
-            result = subprocess.run(
-                ["git", "--version"],
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=5,
-            )
-        except (OSError, subprocess.SubprocessError):
+            version = self.engines.runtime_version()
+        except (OSError, EngineError):
             logger.debug("git_version_unavailable", exc_info=True)
             return
-        logger.info("git_runtime_version version=%s", result.stdout.strip())
+        logger.info("git_runtime_version version=%s", version)

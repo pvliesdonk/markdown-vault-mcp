@@ -7,7 +7,7 @@ and :class:`~markdown_vault_mcp.git.push_scheduler.PushScheduler`: it shares
 the manager's write lock and write notifier — **the same objects**, never
 copies — and introduces no lock of its own. A private lock here would stop
 artifact writes serialising against note writes, and would leave
-:meth:`Vault.pause_writes` unable to hold artifacts still during a git rebase.
+:meth:`Vault.pause_writes` unable to hold artifacts still during a git pull.
 
 Deliberately a plain class, not a Protocol. The seams in
 :mod:`markdown_vault_mcp.interfaces` earned theirs because several consumers
@@ -362,7 +362,7 @@ class ArtifactStore:
             abs_path.parent.mkdir(parents=True, exist_ok=True)
             atomic_write(abs_path, content)
             result = WriteResult(path=path, created=created)
-            self._notifier.fire(abs_path, "", "write")
+            self._notifier.fire(abs_path, "", "write", content)
         return result
 
     def unlink(self, path: str, if_match: str | None) -> Path:

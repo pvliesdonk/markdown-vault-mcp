@@ -17,6 +17,69 @@
   Tests" refuse automated fetches, so they were read from copies the
   repository owner saved. Next review: 2027-06-09 for the tool and GitHub
   pages, 2027-12-09 for the others.
+- [Git plumbing for a merge computed away from the working tree](git-merge-plumbing.md) and [Git push, credentials and remotes](git-push-and-remotes.md): claims added for #2771 about a branch with no commit yet and a remote with no branch yet — what `rev-parse HEAD`, `merge --ff-only`, `fetch` and the first `push` do there, and that two root commits are unrelated histories. Observed on git 2.56.0 with a clone of an empty bare repository, and pinned by tests; no existing claim changed.
+- [Git plumbing for a merge computed away from the working tree](git-merge-plumbing.md): the unrelated-histories claim extended for #2502 and #1313 — `merge-tree --write-tree -z` writes no tree and exits 128, and `merge-base` on the same two revisions exits 1 and prints nothing. Observed on git 2.56.0 and pinned by a test; the engine tells an unrelated history from any other failed merge by those exit statuses.
+- [Open Knowledge Format v0.3](okf-v0.3.md): a claim added for #2502, quoting §9's "Log entries are prose" from the pinned `SPEC.md` and pinned by the tests of the seeded change log, which no longer writes a revision identifier on each line.
+- `git-history-queries.md`: a claim added for #2767 — `log`'s default order can print a file's creation before an older commit on a merged line; `--topo-order` does not. Observed on git 2.56.0 and pinned by a test.
+
+## 2026-12-08
+
+- [Git staging, commits and rebase state](git-staging-and-commits.md): the
+  rebase mechanics in `git/conflict.py` were removed (#2743), so the page's
+  consumer for rebase state is now the unfinished-operation check in
+  `git/_cli_engine.py`. The two pins on tests of the removed
+  `rebase_in_progress` were retargeted to tests of that check. The claim
+  about `diff --name-only -z --diff-filter=U` lost its pin, because no code
+  runs that command any more; the claims about `REBASE_HEAD:<path>`, the
+  swapped sides of a rebase and `rebase --continue` stay as facts about git
+  that no code depends on. No claim about git changed.
+- [Git push, credentials and remotes](git-push-and-remotes.md) and the
+  bundle index: `conflict.py` is no longer listed as a consumer; the
+  `--git-path` claim is read by `git/_cli_engine.py`. No claim changed.
+- [obsidian-git and isomorphic-git in a shared vault](obsidian-git.md): the
+  departures paragraph said the server's pull rebases; it has merged since
+  #2742.
+
+## 2026-12-07
+
+- New: [Git plumbing for a merge computed away from the working tree](git-merge-plumbing.md),
+  for #2737. Read the manual pages installed with git 2.56.0 for
+  `merge-tree`, `commit-tree`, `merge`, `githooks` and `gitattributes`, and
+  the 2.38.0 release notes and `merge-tree` page; observed each claim on
+  git 2.56.0 with git-lfs 3.8.1 in scratch repositories. The refute pass
+  dropped a table column that restated messages as tree contents, moved the
+  stage numbering from sourced to observed, and replaced a two-step
+  inference about a rebase stopped at `edit` with a direct run, and re-ran
+  two claims no run had shown: `Auto-merging` on a cleanly merged file, and
+  a checkout that fails part-way, which leaves files half-updated. Four
+  claims stay `[unverified]`: an unfetched LFS object at the advance, what a
+  reader sees while the checkout is written, what git older than 2.38
+  prints, and whether the `-z` layout changed since 2.38. No claim has a
+  pin, because no code depends on the page yet. Next review: 2027-06-07.
+- Updated the same page with #2741, which is the first code to depend on
+  it: pins for the claims `integrate`, `record_integration` and the merged
+  pull rely on; what git 2.37 does with `merge-tree --write-tree`, read from
+  its source (`argc != 4` prints the usage and exits 129) and still not run;
+  the `-z` output of a clean merge; a `CONFLICT` record that names a path
+  with no file line; separate author and committer through the environment;
+  and what the engine does differently from git. The added claims were
+  checked again against the source lines and the probe runs by the agent
+  that wrote them, which is the second `verified` entry.
+- New: [Git plumbing for recording handed bytes](git-recording-plumbing.md),
+  for #2727. Read the manual pages installed with git 2.56.0 for
+  `hash-object`, `update-index`, `read-tree`, `commit`, `check-ignore`,
+  `githooks` and `gitattributes`, and observed each claim on git 2.56.0 with
+  git-lfs 3.8.1 in scratch repositories; the concurrency facts are cited
+  from research #2728. The refute pass re-read each quotation against the
+  page it came from, and corrected two. One claim stays
+  `[unverified]` (the null object name in a SHA-256 repository), the
+  timings are single runs, and nothing
+  was run on Windows. Next review: 2027-06-07.
+- [Git staging, commits and rebase state](git-staging-and-commits.md):
+  recording moved to plumbing (#2727), so its staging and committing
+  sections now say which functions still depend on them, the two
+  `commit --only` claims lost their pins, and the departures name the new
+  functions. No claim about git changed.
 
 ## 2026-11-28
 

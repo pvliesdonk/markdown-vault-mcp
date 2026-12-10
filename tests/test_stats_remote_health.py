@@ -63,15 +63,15 @@ async def test_stats_reports_rejected_push_until_successful_push(
         with _no_subprocess(monkeypatch):
             tool, resource = await _both_surfaces(client)
         assert tool["remote"]["state"] == "unsynced"
-        assert tool["remote"]["reason"] == "non_fast_forward"
+        assert tool["remote"]["reason"] == "remote_has_newer"
         assert resource["remote"] == tool["remote"]
 
         pull = _parse_tool_data(
-            await client.call_tool("git_sync", {"direction": "pull"})
+            await client.call_tool("sync_now", {"direction": "pull"})
         )
         assert pull["pull"]["applied"] is True
         push = _parse_tool_data(
-            await client.call_tool("git_sync", {"direction": "push"})
+            await client.call_tool("sync_now", {"direction": "push"})
         )
         assert push["push"]["applied"] is True
         tool, resource = await _both_surfaces(client)
@@ -87,7 +87,7 @@ async def test_stats_reports_startup_dirt(
     async with Client(make_server()) as client:
         with _no_subprocess(monkeypatch):
             tool, resource = await _both_surfaces(client)
-        assert tool["remote"]["reason"] == "uncommitted_changes"
+        assert tool["remote"]["reason"] == "unrecorded_changes"
         assert resource["remote"] == tool["remote"]
 
 

@@ -25,7 +25,7 @@ state, not the vault, and stay available on a read-only server.
 from __future__ import annotations
 
 #: Every tool registered with ``tags={"write"}``, in user-facing order.
-#: ``git_sync`` additionally requires managed git mode;
+#: ``sync_now`` additionally requires a managed remote no webhook delivers to;
 #: ``create_upload_link`` (registered by ``_transfer_links``)
 #: additionally requires an HTTP transport.
 WRITE_TOOL_NAMES: tuple[str, ...] = (
@@ -37,7 +37,7 @@ WRITE_TOOL_NAMES: tuple[str, ...] = (
     "rename",
     "move_folder",
     "fetch",
-    "git_sync",
+    "sync_now",
     "okf_convert_links",
     "okf_generate_index",
     "okf_seed_log",
@@ -52,7 +52,7 @@ def gated_tool(name: str) -> str:
     """Return *name*, asserting it is a write-tagged tool.
 
     For prose that singles out one gated tool (e.g. the ``read_only`` help's
-    caveat naming ``git_sync``): referencing the name through this accessor
+    caveat naming ``sync_now``): referencing the name through this accessor
     makes a rename that updates :data:`WRITE_TOOL_NAMES` fail loudly at
     import time instead of leaving a stale name in derived text.
 
@@ -85,7 +85,7 @@ def write_tools_phrase(*, markdown: bool = False) -> str:
 
     Returns:
         A comma-separated enumeration such as
-        ``"write, edit, ..., git_sync, the okf_* tools, create_upload_link"``.
+        ``"write, edit, ..., sync_now, the okf_* tools, create_upload_link"``.
     """
 
     def fmt(name: str) -> str:

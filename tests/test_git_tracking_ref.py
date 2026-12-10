@@ -87,18 +87,22 @@ class TestNoRemoteRefGuards:
 
     def test_sync_once_skips_without_remote_ref(self, tmp_path: Path) -> None:
         """:meth:`sync_once` returns ``False`` when ``origin/<branch>`` is absent."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         repo = _no_remote_repo(tmp_path)
-        strategy = GitWriteStrategy(enable_pull=True, enable_push=False, repo_path=repo)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(enable_pull=True, enable_push=False), repo_path=repo
+        )
         assert strategy.sync_once(repo) is False
 
     def test_start_disables_loop_without_remote_ref(self, tmp_path: Path) -> None:
         """:meth:`start` does not spin up the pull thread without a remote ref."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         repo = _no_remote_repo(tmp_path)
-        strategy = GitWriteStrategy(enable_pull=True, enable_push=False, repo_path=repo)
+        strategy = GitWriteStrategy(
+            GitWriteSettings(enable_pull=True, enable_push=False), repo_path=repo
+        )
         strategy.start(repo_path=repo, pull_interval_s=600)
         assert strategy._pull_thread is None
 
@@ -110,7 +114,7 @@ class TestForcePullWithoutTracking:
         self, git_repo_pair: GitRepoPair
     ) -> None:
         """A clean ff pull succeeds even after the upstream tracking is unset."""
-        from markdown_vault_mcp.git import GitWriteStrategy
+        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
         _seed_remote_commit(
             git_repo_pair,
@@ -121,29 +125,29 @@ class TestForcePullWithoutTracking:
         _run_git(git_repo_pair.local_path, "branch", "--unset-upstream")
 
         strategy = GitWriteStrategy(
-            enable_pull=True,
-            enable_push=False,
+            GitWriteSettings(enable_pull=True, enable_push=False),
             repo_path=git_repo_pair.local_path,
         )
         result = strategy.force_pull()
 
         assert result.applied is True
-        assert result.fast_forward is True
-        assert result.commits_pulled == 1
+        assert result.outcome == "advanced"
+        assert result.revisions_received == 1
         assert (git_repo_pair.local_path / "new.md").exists()
 
-    def test_force_pull_rebases_on_non_tracking_checkout(
+    def test_force_pull_merges_on_non_tracking_checkout(
         self, git_repo_pair: GitRepoPair
     ) -> None:
-        """Divergent histories rebase via the derived ref without ``@{upstream}``.
+        """Divergent histories merge via the derived ref without ``@{upstream}``.
 
-        The rebase fallback targets the resolved ``origin/<branch>`` ref, not
-        ``@{upstream}``.  This drives ``git rebase origin/main`` on a clone
-        whose upstream tracking has been unset — the exact path the fix exists
-        for, which the fast-forward case above never reaches.
+        The merge takes the revision of the resolved ``origin/<branch>`` ref,
+        not ``@{upstream}``, on a clone whose upstream tracking has been
+        unset — the path the fix exists for, which the fast-forward case
+        above never reaches.
         """
         from markdown_vault_mcp.git import (
-            PULL_REASON_REBASED,
+            PULL_OUTCOME_MERGED,
+            GitWriteSettings,
             GitWriteStrategy,
         )
 
@@ -160,15 +164,13 @@ class TestForcePullWithoutTracking:
         _run_git(git_repo_pair.local_path, "branch", "--unset-upstream")
 
         strategy = GitWriteStrategy(
-            enable_pull=True,
-            enable_push=False,
+            GitWriteSettings(enable_pull=True, enable_push=False),
             repo_path=git_repo_pair.local_path,
         )
         result = strategy.force_pull()
 
         assert result.applied is True
-        assert result.fast_forward is False
-        assert result.reason == PULL_REASON_REBASED
+        assert result.outcome == PULL_OUTCOME_MERGED
         assert (git_repo_pair.local_path / "remote_only.md").exists()
         assert (git_repo_pair.local_path / "local_only.md").exists()
 
@@ -183,7 +185,8 @@ class TestForcePullWithoutTracking:
         exercised end-to-end on the non-tracking conflict path.
         """
         from markdown_vault_mcp.git import (
-            PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS,
+            PULL_OUTCOME_CONFLICTS_KEPT,
+            GitWriteSettings,
             GitWriteStrategy,
         )
 
@@ -200,15 +203,13 @@ class TestForcePullWithoutTracking:
         _run_git(git_repo_pair.local_path, "branch", "--unset-upstream")
 
         strategy = GitWriteStrategy(
-            enable_pull=True,
-            enable_push=False,
+            GitWriteSettings(enable_pull=True, enable_push=False),
             repo_path=git_repo_pair.local_path,
         )
         result = strategy.force_pull()
 
         assert result.applied is True
-        assert result.fast_forward is False
-        assert result.reason == PULL_REASON_CONFLICTS_RESOLVED_WITH_SIBLINGS
+        assert result.outcome == PULL_OUTCOME_CONFLICTS_KEPT
         assert result.conflict_files
         for rel in result.conflict_files:
             assert (git_repo_pair.local_path / rel).exists(), rel

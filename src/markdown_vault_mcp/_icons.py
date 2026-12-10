@@ -62,7 +62,7 @@ _TOOL_ICONS: dict[str, list[Icon]] = {
         "show_context",
         "get_history",
         "get_diff",
-        "git_sync",
+        "sync_now",
         "summarize",
         "vault_graph_neighborhood",
         "vault_graph_hubs",

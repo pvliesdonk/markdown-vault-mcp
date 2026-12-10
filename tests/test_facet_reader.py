@@ -97,12 +97,17 @@ class TestReaderFacetBehaviour:
         assert stats.document_count >= 1
 
     def test_get_history_empty_without_git(self, built: Vault) -> None:
-        # vault fixture is not a git repo -> git strategy is None -> [].
+        # A vault built without a store keeps no history -> [].
         assert built.reader.get_history() == []
 
     def test_get_diff_empty_without_git(self, built: Vault) -> None:
-        # No git strategy -> empty string before any argument validation.
-        assert built.reader.get_diff("full_frontmatter.md") == ""
+        # No history -> empty string, after the arguments are checked (#2504).
+        assert (
+            built.reader.get_diff("full_frontmatter.md", since_revision="abcd1234")
+            == ""
+        )
+        with pytest.raises(InvalidRequestError, match="Exactly one of"):
+            built.reader.get_diff("full_frontmatter.md")
 
 
 class TestReaderFacetAttachments:

@@ -1,28 +1,54 @@
-"""Shared real-repository scenarios for versioned stores (#1307)."""
+"""Shared real-repository scenarios for versioned stores (#1307).
+
+Each runs once for every registered engine that keeps a history (#2517):
+``tests/fixtures/git_engines.py`` builds the store, and no scenario names an
+engine.
+"""
 
 from __future__ import annotations
 
 import os
 import subprocess
+import threading
 from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
-from markdown_vault_mcp.git.types import RevisionQuery
+from markdown_vault_mcp._commit_scope import bound_commit_scope
+from markdown_vault_mcp.config_sections.git import VERSION_CONTROL_VALUES
+from markdown_vault_mcp.exceptions import InvalidRequestError
+from markdown_vault_mcp.git import _engines
+from markdown_vault_mcp.git import strategy as strategy_module
+from markdown_vault_mcp.git.types import (
+    PULL_OUTCOME_CONFLICTS_KEPT,
+    RevisionQuery,
+)
+from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.fixtures.git import GitRepoPair, _git_clone, _git_commit, _git_head, _run_git
+from tests.fixtures.git_engines import StoreMaker, keeps_history, scenario_store
+from tests.fixtures.git_engines import make_store as make_store
+from tests.fixtures.git_engines import store as store
+from tests.fixtures.git_engines import version_control as version_control
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable
     from pathlib import Path
 
+    from markdown_vault_mcp.facets.writer import WriterFacet
+    from markdown_vault_mcp.git._engine import Engine
+    from markdown_vault_mcp.git.strategy import GitWriteStrategy
 
-@pytest.fixture
-def store() -> Iterator[GitWriteStrategy]:
-    """Create the CLI store; add backends here when they exist."""
-    strategy = GitWriteStrategy(enable_push=False, git_lfs=False)
-    yield strategy
-    strategy.close()
+
+def test_which_registered_engines_keep_a_history(
+    tmp_path: Path,
+    isolated_git: None,  # noqa: ARG001
+) -> None:
+    """Every registered value is stated here: the scenarios run for the ``True`` ones."""
+    kept = {}
+    for value in VERSION_CONTROL_VALUES:
+        (tmp_path / value).mkdir()
+        kept[value] = keeps_history(value, tmp_path / value)
+    assert kept == {"git": True, "none": False}
 
 
 def _paths(repo: Path, *args: str) -> set[str]:
@@ -53,6 +79,7 @@ def _bounded(repo: Path, expected: set[str]) -> None:
 
 _NAMES = [
     "star*.md",
+    ":name.md",
     "question?.md",
     "bracket[1].md",
     "close].md",
@@ -141,16 +168,16 @@ def _assert_history(
     note, renamed = paths
     history = store.get_file_history(repo, renamed, None, 10)
     assert len(history) == 3
-    assert history[-1].sha == first
+    assert history[-1].revision == first
     combined = store.get_file_diff(repo, renamed, first, False)
-    per_commit = store.get_file_diff(repo, renamed, first, True)
+    per_revision = store.get_file_diff(repo, renamed, first, True)
     assert isinstance(combined, str) and "+updated" in combined
     assert "sibling-only" not in combined and "other-only" not in combined
-    assert isinstance(per_commit, list) and len(per_commit) == 2
-    assert any("+updated" in entry.diff for entry in per_commit)
+    assert isinstance(per_revision, list) and len(per_revision) == 2
+    assert any("+updated" in entry.diff for entry in per_revision)
     assert all(
         "sibling-only" not in entry.diff and "other-only" not in entry.diff
-        for entry in per_commit
+        for entry in per_revision
     )
     revision = store.get_file_at_ref(
         RevisionQuery(repo_path=repo, path=renamed, ref=first, max_bytes=0)
@@ -237,7 +264,7 @@ def test_two_clone_divergence(
         assert advanced
         _run_git(local, "merge-base", "--is-ancestor", remote, "HEAD")
         if mode == "clean":
-            assert "git_rebase_succeeded" in caplog.text
+            assert "git_pull_merged" in caplog.text
             assert (local / "local.md").read_text() == "local\n"
             assert (local / "remote.md").read_text() == "remote\n"
         elif mode == "union":
@@ -291,3 +318,231 @@ def test_glob_name_does_not_commit_matching_sibling(
     assert (git_repo / sibling).read_text() == "pending\n"
     assert _paths(git_repo, "diff", "--cached", "--name-only", "-z") == set()
     assert _paths(git_repo, "diff", "--name-only", "-z") == {sibling}
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ["sync_once", "force_pull"],
+)
+def test_subdirectory_vault_conflict_keeps_both_sides(
+    git_repo_pair: GitRepoPair, tmp_path: Path, make_store: StoreMaker, entry: str
+) -> None:
+    """A vault one level below the git root resolves a conflict like a root vault."""
+    local = git_repo_pair.local_path
+    vault = local / "vault"
+    vault.mkdir()
+    _git_commit(local, "vault/note.md", "base\n", "seed")
+    _run_git(local, "push")
+    other = _git_clone(git_repo_pair, tmp_path)
+    _git_commit(local, "vault/note.md", "local\n", "local")
+    remote = _git_commit(other, "vault/note.md", "remote\n", "remote")
+    _run_git(other, "push")
+    strategy = make_store(vault)
+    if entry == "force_pull":
+        result = strategy.force_pull()
+        assert result.outcome == PULL_OUTCOME_CONFLICTS_KEPT
+        reported = [vault / name for name in result.conflict_files]
+        assert reported == list(vault.glob("note.conflict-mcp-*.md"))
+    else:
+        assert strategy.sync_once(vault)
+    siblings = list(vault.glob("note.conflict-mcp-*.md"))
+    assert len(siblings) == 1
+    assert (vault / "note.md").read_text().endswith("remote")
+    assert siblings[0].read_text().endswith("local")
+    assert not (vault / "vault").exists()
+    _run_git(local, "merge-base", "--is-ancestor", remote, "HEAD")
+    assert not (local / ".git/rebase-merge").exists()
+
+
+def test_binary_conflict_keeps_both_sides(
+    git_repo_pair: GitRepoPair, tmp_path: Path, store: GitWriteStrategy
+) -> None:
+    """Both sides of a conflicting attachment survive the pull, byte for byte."""
+    local = git_repo_pair.local_path
+    header = b"\x89PNG\r\n\x1a\n\x00\xff"
+    _git_commit(local, "image.png", header + b"base", "seed")
+    _run_git(local, "push")
+    other = _git_clone(git_repo_pair, tmp_path)
+    _git_commit(local, "image.png", header + b"local", "local")
+    remote = _git_commit(other, "image.png", header + b"remote", "remote")
+    _run_git(other, "push")
+    assert store.sync_once(local)
+    kept = {path.read_bytes() for path in local.glob("image*")}
+    assert kept >= {header + b"local", header + b"remote"}
+    _run_git(local, "merge-base", "--is-ancestor", remote, "HEAD")
+    assert not (local / ".git/rebase-merge").exists()
+
+
+class _Held:
+    """Park a function's first call until released, then pass every call on."""
+
+    def __init__(self, real: Callable[..., None]) -> None:
+        self._real = real
+        self.reached = threading.Event()
+        self.release = threading.Event()
+
+    def __call__(self, *args: object, **kwargs: object) -> None:
+        if not self.reached.is_set():
+            self.reached.set()
+            self.release.wait(10)
+        self._real(*args, **kwargs)
+
+
+_FOLLOW_UPS: dict[str, Callable[[WriterFacet], object]] = {
+    "move_folder": lambda writer: writer.move_folder("proj/a", "proj/b"),
+    "rename": lambda writer: writer.rename("proj/a/second.md", "proj/a/third.md"),
+    "delete": lambda writer: writer.delete("proj/a/second.md"),
+}
+
+
+@pytest.mark.parametrize("held", ["staging", "commit"])
+@pytest.mark.parametrize("follow_up", [None, *_FOLLOW_UPS])
+def test_write_commit_holds_the_note_when_the_next_call_lands_first(  # noqa: PLR0913, RUF100 -- one fixture for each thing the race needs
+    git_repo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    make_store: StoreMaker,
+    held: str,
+    follow_up: str | None,
+) -> None:
+    """A write's commit adds its note, whatever the next call does before it lands."""
+    (git_repo / "proj/a").mkdir(parents=True)
+    _git_commit(git_repo, "index.md", '---\nokf_version: "0.3"\n---\n# Bundle\n', "okf")
+    _git_commit(git_repo, "proj/a/note.md", "---\ntitle: Note\n---\nnote\n", "seed")
+    strategy = make_store(git_repo, enable_pull=False)
+    if held == "staging":
+        hold = _Held(strategy.on_write_batch)
+        monkeypatch.setattr(strategy, "on_write_batch", hold)
+    else:
+        hold = _Held(strategy_module._record_accepted)
+        monkeypatch.setattr(strategy_module, "_record_accepted", hold)
+    vault = Vault(
+        source_dir=git_repo,
+        settings=VaultSettings(
+            read_only=False,
+            index_path=tmp_path / "index.db",
+            state_path=tmp_path / "state",
+            required_frontmatter=("title",),
+            okf_write=True,
+            okf_maintain_log=True,
+        ),
+        git_strategy=strategy,
+        on_write=strategy,
+    )
+    try:
+        with bound_commit_scope("write") as scope:
+            vault.writer.write("proj/a/second.md", "second", {"title": "Second"})
+        vault.end_commit_scope(scope)
+        assert hold.reached.wait(10)
+        if follow_up is not None:
+            with bound_commit_scope(follow_up) as scope:
+                _FOLLOW_UPS[follow_up](vault.writer)
+            vault.end_commit_scope(scope)
+    finally:
+        hold.release.set()
+        vault.close()
+        strategy.close()
+    added = _run_git(
+        git_repo, "log", "--diff-filter=A", "--format=%s", "--", "proj/a/second.md"
+    )
+    assert added == "write: proj/a/second.md\n"
+    assert _run_git(git_repo, "status", "--porcelain") == ""
+
+
+def test_forced_pull_leaves_out_a_conflict_sibling_outside_the_vault(
+    git_repo_pair: GitRepoPair,
+    tmp_path: Path,
+    make_store: StoreMaker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A sibling written outside the vault is logged, not reported as a vault path."""
+    local = git_repo_pair.local_path
+    vault = local / "vault"
+    vault.mkdir()
+    _git_commit(local, "vault/note.md", "note\n", "seed vault")
+    _git_commit(local, "outside.md", "base\n", "seed")
+    _run_git(local, "push")
+    other = _git_clone(git_repo_pair, tmp_path)
+    _git_commit(local, "outside.md", "local\n", "local")
+    _git_commit(other, "outside.md", "remote\n", "remote")
+    _run_git(other, "push")
+    with caplog.at_level("WARNING"):
+        result = make_store(vault).force_pull()
+    assert result.outcome == PULL_OUTCOME_CONFLICTS_KEPT
+    assert result.conflict_files == ()
+    assert len(list(local.glob("outside.conflict-mcp-*.md"))) == 1
+    assert "git_conflict_siblings_outside_vault files=1" in caplog.text
+
+
+def test_a_note_does_not_inherit_a_removed_symbolic_link(
+    git_repo: Path, store: GitWriteStrategy
+) -> None:
+    """A link removed in the revision that adds a note of its bytes is another file."""
+    if os.name == "nt":
+        pytest.skip("Windows needs a privilege to create a symbolic link")
+    (git_repo / "link.md").symlink_to("same bytes")
+    _run_git(git_repo, "add", "link.md")
+    _run_git(git_repo, "commit", "-qm", "link")
+    before = _git_head(git_repo)
+    (git_repo / "link.md").unlink()
+    note = git_repo / "note.md"
+    note.write_bytes(b"same bytes")
+    _run_git(git_repo, "add", "-A", "--", "link.md", "note.md")
+    _run_git(git_repo, "commit", "-qm", "a note in place of the link")
+    born = _git_head(git_repo)
+
+    history = store.get_file_history(git_repo, note, None, 10)
+    assert [entry.revision for entry in history] == [born]
+    with pytest.raises(InvalidRequestError, match="created after"):
+        store.get_file_at_ref(
+            RevisionQuery(repo_path=git_repo, path=note, ref=before, max_bytes=0)
+        )
+
+
+class _Counted:
+    """An engine that notes each operation asked of it, then answers as it would."""
+
+    def __init__(self, engine: Engine, asked: set[str]) -> None:
+        self._engine = engine
+        self._asked = asked
+
+    def __getattr__(self, name: str) -> object:
+        self._asked.add(name)
+        return getattr(self._engine, name)
+
+
+class _CountedBuilder:
+    """The default builder, handing out counted engines."""
+
+    def __init__(self) -> None:
+        self.asked: set[str] = set()
+
+    def engine(self, root: Path | None, env: dict[str, str] | None = None) -> object:
+        return _Counted(_engines.GIT_COMMAND_LINE.engine(root, env), self.asked)
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(_engines.GIT_COMMAND_LINE, name)
+
+
+def test_a_newly_registered_engine_is_the_one_the_scenarios_run_on(
+    git_repo: Path,
+    git_repo_pair: GitRepoPair,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A third value in the registry gets the scenarios, through its own engine."""
+    builder = _CountedBuilder()
+    monkeypatch.setitem(_engines._BUILDERS, "counted", builder)
+    (tmp_path / "probe").mkdir()
+    assert keeps_history("counted", tmp_path / "probe")
+    recording, exchanging = scenario_store("counted"), scenario_store("counted")
+    try:
+        test_glob_name_does_not_commit_matching_sibling(
+            git_repo, recording, "star*.md", "starX.md"
+        )
+        assert {"accept", "record"} <= builder.asked
+        test_binary_conflict_keeps_both_sides(git_repo_pair, tmp_path, exchanging)
+    finally:
+        recording.close()
+        exchanging.close()
+    assert {"receive", "integrate", "record_integration", "advance"} <= builder.asked
