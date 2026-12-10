@@ -6809,13 +6809,22 @@ would otherwise offer it.
 
 What a caller of a webhook-synchronised vault no longer has is a push on
 request. Pushes there are the server's own: the idle timer after a write,
-the periodic pull's retry of a push left pending (#957), and the flush at a
-clean shutdown. A delivery pulls and does not push. With the periodic pull
-off (``GIT_PULL_INTERVAL_S=0``), a push the remote rejected as behind
-therefore stays pending after the delivery that merges the remote's commits,
-until the next write or a clean shutdown; sync health reports it on write
-results and ``stats`` meanwhile. The guide tells an operator to keep the
-periodic pull on beside a webhook for this reason.
+the retry of a push left pending that follows every periodic pull (#957) and
+every webhook delivery's pull (#2506), and the flush at a clean shutdown.
+The delivery's retry is what keeps a vault with the periodic pull off
+(``GIT_PULL_INTERVAL_S=0``) from stranding a push the remote rejected as
+behind: the delivery that merges the remote's commits pushes afterwards.
+Both paths call one store operation, ``Syncer.retry_pending_push``, which
+the handler reaches through ``Vault.retry_pending_push`` after the pull and
+the index reconcile. It runs after every pull that ran, whatever its
+outcome, as the tick's does, and not after a pull that raised or one that
+answered ``pull_disabled`` or ``no_history``. It pushes nothing when no push
+is pending, when pushing is off, or when the vault keeps no history. The
+delivery's answer is the pull's alone: the retry's outcome goes to the log
+(``git_push_succeeded`` at INFO, ``git_push_failed`` at DEBUG as for the
+tick) and to sync health, never to the HTTP status, because a non-200 makes
+the host send the delivery again. The retry is not part of
+``Syncer.force_pull``, so ``sync_now(direction="pull")`` still only pulls.
 
 The LLM-backed ``summarize`` tool is tagged ``tags={"summarize"}``. When no
 summarization backend is configured — ``config.summarize.has_provider()`` is
@@ -8049,7 +8058,9 @@ seconds of idle, all accumulated local commits are pushed in a single
 `PushScheduler.flush()` (cancel timer + synchronous push); `close()` marks
 the strategy closed (subsequent writes are ignored), stops the pull thread,
 then calls `flush()`. The pull loop retries a failed deferred push via
-`PushScheduler.do_push_safe()` after each tick (#957). A backend can compose
+`PushScheduler.do_push_safe()` after each tick (#957), and a webhook
+delivery does so after its pull (#2506); both go through
+`GitWriteStrategy.retry_pending_push()`. A backend can compose
 `PushScheduler` with push and startup probe callables;
 the default CLI path is unchanged (#1308).
 Injected failures are sanitized before logging and health reporting. Like the
@@ -8145,9 +8156,10 @@ trace in it.
   caller action, which is how such lines drowned the transition in the
   reported incident, so the line quoting the failure
   (`git_integration_failed`) stays at DEBUG there. So does the pull loop's
-  retry of a still-pending push (#957), which `_pull_loop` marks with
-  `do_push_safe(retry=True)`: a push that keeps failing would otherwise warn
-  once per tick, indefinitely. `_pull_loop` calls
+  retry of a still-pending push (#957), which `retry_pending_push` marks
+  with `do_push_safe(retry=True)`: a push that keeps failing would otherwise
+  warn once per tick, indefinitely. A webhook delivery's retry (#2506) is the
+  same call at the same level. `_pull_loop` calls
   `sync_once(timer_driven=True)`, which runs the pipeline as the
   `_LOOP_PULL` entry, while a pull that `sync_now(direction="pull")` or
   startup caused is one attempt per cause and logs the same line at WARNING
@@ -8235,7 +8247,8 @@ rather than on the concrete class:
   them would turn a store that implements them today into one without
   history. A store without it gets `diff_of_missing`'s empty diff and the
   note not-found refusal.
-- `Syncer` — pull/push (`force_pull`, `force_push`, `sync_once`), the loop
+- `Syncer` — pull/push (`force_pull`, `force_push`, `sync_once`,
+  `retry_pending_push`), the loop
   lifecycle (`start`/`stop`/`flush`/`close`/`set_write_quiescer`), and the
   repository reads the `sync_now` tool needs (`is_managed`,
   `resolve_force_repo`, `current_revision`).
@@ -8915,9 +8928,8 @@ the `cause=` of the sync-health transition, both unchanged. A rejected
 push's `cause=` is the operator's text, apart from the caller's hint, and it
 is written for someone reading a log (#2502): it says in git's words what is
 wrong and which pull brings the remote's commits in (the periodic pull, which
-then retries a push a write left pending; where the periodic pull is off, a
-webhook delivery, after which the next write or a clean shutdown pushes, or
-a client's `sync_now` where it is offered (#2506); a merge by hand where
+then retries a push a write left pending, or a webhook delivery, which does
+the same (#2506); with neither, a client's `sync_now`; a merge by hand where
 pulling is disabled). It names no tool call as the operator's to run, because an
 operator cannot call the MCP surface. Sync health reports the two
 outcomes that strand a vault under the outcome's own word, and logs them as
@@ -9013,6 +9025,13 @@ because the logic is. `register_webhook_routes` owns that whole decision — the
 gates and every startup warning about a credential that is set but weak or
 inert — so `server.py`'s wiring block makes one call
 instead of carrying a second host's worth of branching.
+
+The shared body runs three steps in a worker thread, in the order a tick of
+the periodic pull runs them: `Vault.force_pull`, the index reconcile (#1532),
+then `Vault.retry_pending_push` (#2506), which pushes what a write left
+pending. The status and body of the answer come from the pull alone. The
+paragraph on where the sync tool is offered, in the tool-visibility section
+above, has the rule for the retry.
 
 GitLab needs two credential fields rather than one, because it has two
 authentication mechanisms with genuinely different security properties:

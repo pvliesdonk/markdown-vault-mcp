@@ -52,8 +52,8 @@ class PushScheduler:
     :class:`~markdown_vault_mcp.git.strategy.GitWriteStrategy` (#893).  It
     owns the shared push state — the idle :class:`threading.Timer` and the
     ``push_pending`` flag — and executes pushes under the strategy-wide
-    lock.  The strategy's pull loop retries a failed deferred push through
-    :meth:`do_push_safe` (#957), and the strategy's public ``flush`` /
+    lock.  The strategy's pull loop, and a webhook delivery's pull (#2506),
+    retry a failed deferred push through :meth:`do_push_safe` (#957), and the strategy's public ``flush`` /
     ``close`` delegate their timer/pending mechanics to :meth:`flush`.
     Every push outcome is reported to the strategy's sync-health tracker
     (#1287), which is what tells a write's caller that its commits are not
@@ -154,16 +154,18 @@ class PushScheduler:
           repeats once per burst of writes and is the evidence that retries
           are happening.
         * A *retry* — the pull loop re-attempting a still-pending push on
-          every tick (#957) — logs at DEBUG.  That attempt fires on a timer
-          with no caller action, and a warning per tick is the repeating
-          line that let the incident behind #1287 run unnoticed.
+          every tick (#957), or a webhook delivery doing so after its pull
+          (#2506) — logs at DEBUG.  That attempt fires with no caller
+          action, and a warning per tick is the repeating line that let the
+          incident behind #1287 run unnoticed.
 
         An *unexpected* exception stays at ERROR with its traceback, since it
         means a bug on the push path rather than a remote that has moved on.
 
         Args:
-            retry: ``True`` when the attempt is the pull loop's timer-driven
-                retry rather than one a write, flush, or startup caused.
+            retry: ``True`` when the attempt is the retry that follows a
+                pull (the loop's tick or a webhook delivery) rather than one
+                a write, flush, or startup caused.
         """
         try:
             self.do_push()
@@ -188,7 +190,8 @@ class PushScheduler:
         """Execute the push and clear the pending flag on success.
 
         ``_push_pending`` is cleared *after* the push (the injected ``push``
-        callable, or the CLI ``_push()``) returns without raising. On failure the flag stays set so the periodic pull loop
+        callable, or the CLI ``_push()``) returns without raising. On failure the flag stays set so the periodic pull loop,
+        or a webhook delivery (#2506),
         retries the push after its merge resolves any non-fast-forward
         divergence (#957); previously the flag was cleared before the push,
         so a failed deferred push left commits local with no retry until the

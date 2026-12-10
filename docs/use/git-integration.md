@@ -328,6 +328,12 @@ so a test delivery pulls exactly as a push does.
   track leaves HEAD where it was, so it costs a fetch and nothing more. A
   reindex that an earlier delivery or pull failed to complete is retried
   here rather than lost.
+- After the pull, a push that a write left pending is retried, as it is
+  after every periodic pull. A push the remote rejected because it was
+  behind goes out once the delivery's pull has merged the remote's commits.
+  The delivery's answer reports the pull alone: a push the remote refuses
+  again does not turn a 200 into a 503, and shows in the log and in
+  [remote health](#when-the-clone-stops-reaching-its-remote) instead.
 - `ping`, GitHub's handshake delivery, answers `pong`; every other event
   returns 200 and does nothing.
 - A delivery whose pull did not apply returns 503, so the host retries it
@@ -361,8 +367,9 @@ so a test delivery pulls exactly as a push does.
     pull raised out of the handler.
 
 Keep `GIT_PULL_INTERVAL_S` enabled. The webhook narrows the staleness
-window; the loop is what catches the deliveries the webhook loses, and it is
-what retries a push the remote rejected.
+window; the loop is what catches the deliveries the webhook loses. With the
+loop off, a push the remote rejected as behind goes through only once a
+delivery has pulled the remote's commits in.
 
 !!! note "No `sync_now` tool where a webhook delivers"
     A server that mounts a webhook endpoint does not offer `sync_now`. The
@@ -379,14 +386,13 @@ what retries a push the remote rejected.
     back. To have the tool, unset the webhook credentials. Under
     `--transport stdio` no endpoint mounts, so the tool stays.
 
-    A delivery pulls; it does not push. The server pushes after a write,
-    when the periodic pull retries a push left pending, and at a clean
-    shutdown. With `GIT_PULL_INTERVAL_S=0` beside a webhook, a push the
-    remote rejected as behind therefore waits, after the delivery that
-    merges the remote's commits, for the next write or a clean shutdown.
-    Write responses and `stats` report the vault as not reaching its remote
-    until then ([Remote health](#when-the-clone-stops-reaching-its-remote)).
-    Leaving the periodic pull on closes that gap.
+    The server still pushes without the tool: after a write, at a clean
+    shutdown, and after every periodic pull and every webhook delivery when
+    a push is left pending. A push the remote rejected as behind is
+    therefore retried by the delivery that merges the remote's commits, also
+    with `GIT_PULL_INTERVAL_S=0`. Write responses and `stats` report the
+    vault as not reaching its remote until that push goes through
+    ([Remote health](#when-the-clone-stops-reaching-its-remote)).
 
 !!! note "The file watcher steps aside"
     A webhook credential on an HTTP or SSE transport disables the filesystem
@@ -786,7 +792,8 @@ so the line repeats once per burst of writes and is the evidence the
 retries are happening. The pull loop's own retry of a still-pending push
 fires on its timer, and that one stays at `DEBUG` (a warning per tick,
 indefinitely, is the line #1287 removed), as does a pull-loop tick that
-finds a divergence it cannot merge. A pull that `sync_now` caused is
+finds a divergence it cannot merge. The retry a webhook delivery makes after
+its pull logs at `DEBUG` too. A pull that `sync_now` caused is
 the exception on that side too: when its merge is refused or fails, git's
 words log at `WARNING`. Whichever entry point ran the pull, those words reach
 the transition line as its `cause=`, so a pull that stopped for something
