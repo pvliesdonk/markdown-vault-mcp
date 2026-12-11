@@ -13,6 +13,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from typer.testing import CliRunner
 
+from markdown_vault_mcp._yaml12 import load_yaml
 from markdown_vault_mcp.cli import app
 from tests.fixtures.cli_queries import query_index as query_index
 from tests.fixtures.cli_queries import query_notes as query_notes
@@ -208,6 +209,7 @@ def test_malformed_remote_query_is_refused(
     size=st.integers(min_value=1, max_value=1000),
 )
 @example(records=[(False, True, False, "\x85")], scope="all", filter_first=True, size=1)
+@example(records=[(False, True, False, "0E0")], scope="all", filter_first=True, size=1)
 @example(
     records=[(False, True, True, "Straße=值"), (False, True, False, "")],
     scope="body",
@@ -230,6 +232,7 @@ def test_malformed_remote_query_is_refused(
     records=[(False, True, False, "𐀀")], scope="body", filter_first=True, size=1000
 )
 @settings(max_examples=examples(8), deadline=None)
+@pytest.mark.medium
 def test_generated_corpora_preserve_exact_cli_populations(
     records: list[tuple[bool, bool, bool, str | None]],
     scope: str,
@@ -255,8 +258,10 @@ def test_generated_corpora_preserve_exact_cli_populations(
             text = "needle repeated" if body else "Unrelated content"
             dumped = yaml.safe_dump(frontmatter, allow_unicode=True)
             # YAML need not round-trip a generated tag (it folds a NEL into a
-            # space), and the index holds what the file says, so the oracle does.
-            stored_tag = yaml.safe_load(dumped).get("tags", [None])[0]
+            # space, and PyYAML writes `0E0` plain, which YAML 1.2 reads as a
+            # float), and the index holds what the vault's YAML 1.2 reader makes
+            # of the file, so the oracle reads it the same way (#2847).
+            stored_tag = load_yaml(dumped).get("tags", [None])[0]
             note.write_text(
                 "---\n"
                 + dumped
