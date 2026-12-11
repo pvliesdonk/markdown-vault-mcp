@@ -141,6 +141,28 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      # A pull request leaves large tests (Docker PostgreSQL, browser) out;
+      # scripts/test_selection.py lists the pull requests that run them anyway
+      # (a release, a PostgreSQL change on the coverage run, an unreadable
+      # diff), and every other event runs them (#2796).  A pull request's
+      # checkout is GitHub's merge commit, whose first parent is the base.
+      - name: Choose the tests
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          COVERAGE: ${{ matrix.python-version == '3.14' }}
+        run: |
+          changed="$RUNNER_TEMP/changed-files.txt"
+          if [ "$EVENT" = pull_request ]; then
+            git diff --name-only HEAD^1 HEAD > "$changed" || rm -f "$changed"
+          fi
+          args=(--event "$EVENT" --head-ref "$HEAD_REF" --changed-files "$changed")
+          if [ "$COVERAGE" = true ]; then args+=(--coverage); fi
+          marks=$(uv run --no-sync --no-build python scripts/test_selection.py "${args[@]}")
+          echo "Selected tests: -m \"$marks\""
+          echo "marks=$marks" >> "$GITHUB_OUTPUT"
+
       # Both test steps run on pytest-xdist workers (#2787), one per logical
       # CPU: four on a public repository's runner, two on a private one.
       # `logical`, not `auto`: `auto` counts physical cores once psutil is
@@ -148,13 +170,17 @@ jobs:
       # dependency.  pytest-cov combines the workers' data into one report.
       - name: Run tests
         if: matrix.python-version != '3.14'
-        run: uv run --no-sync --no-build pytest -n logical --durations=20
+        env:
+          MARKS: ${{ steps.select.outputs.marks }}
+        run: uv run --no-sync --no-build pytest -n logical -m "$MARKS" --durations=20
 
       - name: Run tests with coverage
         # Only this required interpreter supplies coverage to the steps below.
         # Repeating branch instrumentation on other entries wastes their budget.
         if: matrix.python-version == '3.14'
-        run: uv run --no-sync --no-build pytest -n logical --cov --cov-report=xml --durations=20
+        env:
+          MARKS: ${{ steps.select.outputs.marks }}
+        run: uv run --no-sync --no-build pytest -n logical -m "$MARKS" --cov --cov-report=xml --durations=20
 
       - name: Upload coverage report
         # For the `sonar` job below, on every event: a push to main needs it

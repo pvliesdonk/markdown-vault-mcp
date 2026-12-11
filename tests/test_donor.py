@@ -64,7 +64,16 @@ def _publish(backend: Any, location: Any) -> None:
     store.close()
 
 
-@pytest.fixture(params=["numpy_v1", "numpy_v2", "sqlite", "postgres"])
+# The postgres source reaches the Docker PostgreSQL fixture through
+# getfixturevalue, which tests/fixtures/large_tests.py cannot see (#2796).
+@pytest.fixture(
+    params=[
+        "numpy_v1",
+        "numpy_v2",
+        "sqlite",
+        pytest.param("postgres", marks=pytest.mark.large),
+    ]
+)
 def source(request: pytest.FixtureRequest, tmp_path: Path) -> Source:
     kind = request.param
     if kind == "numpy_v1":

@@ -9529,6 +9529,13 @@ guarded yet; that waits for the in-memory filesystem fake. A test without a
 size marker is not checked until its subsystem is migrated under
 [#2797](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2797).
 
+The `large` marker is added by `tests/fixtures/large_tests.py` to every test
+that requests the `postgres_server` fixture, directly or through
+`postgres_schema`, and to every test marked `browser`. A test that reaches
+PostgreSQL or Docker any other way (`getfixturevalue`, a direct `docker`
+call) marks itself `large`. A test that is large by that rule and also
+marked `small` or `medium` fails collection (#2796).
+
 ### The level a behaviour is tested at
 
 - Each condition of a behaviour is tested once, at the lowest level that can
@@ -9591,6 +9598,16 @@ size marker is not checked until its subsystem is migrated under
   connections and files are fixed (#2839); pytest's `strict` mode is on; and
   pytest-timeout fails a test, fixtures included, after 300 seconds with
   every thread's stack printed.
+- A pull request runs small and medium tests; large tests run after merge,
+  on the weekly schedule and on manual dispatch (#2796). Three kinds of pull
+  request run them as well: a release pull request, because nothing tests
+  the tree again before it is tagged; one whose changed files cannot be
+  listed; and, on the coverage run only, one that changes a path
+  `postgres-range.yml` watches, because only large tests cover the
+  PostgreSQL store and the patch-coverage gate would otherwise fail.
+  `scripts/test_selection.py` makes the choice. A pull request's total
+  coverage therefore leaves the large tests out; the whole-suite total is
+  the one a push run measures.
 - Property tests run deterministically on every change, under Hypothesis's
   built-in `ci` profile, and with ten times the examples and fresh inputs
   under the `nightly` profile in the `Property tests` workflow (#2795): on
