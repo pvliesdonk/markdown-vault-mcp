@@ -89,6 +89,12 @@ def test_the_runs_are_listed_for_the_released_commit() -> None:
 
 
 @pytest.mark.small
+def test_runs_for_refuses_output_that_is_not_a_list() -> None:
+    with pytest.raises(TypeError, match="not a list"):
+        runs_for("abc123", lambda _args, _stdin: "{}")
+
+
+@pytest.mark.small
 def test_main_fails_with_an_error_annotation_when_refused(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

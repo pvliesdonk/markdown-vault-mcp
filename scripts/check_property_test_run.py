@@ -88,7 +88,8 @@ def runs_for(sha: str, gh: Gh) -> list[dict[str, str]]:
         None,
     )
     loaded = json.loads(listed)
-    assert isinstance(loaded, list)
+    if not isinstance(loaded, list):
+        raise TypeError(f"gh run list returned {type(loaded).__name__}, not a list")
     return loaded
 
 
