@@ -632,7 +632,7 @@ that" (owner, 9 December 2026, quoted on [#2778][2778]).
 `evidenced` — Three epics carry this. [#2778][2778] wrote the rules down
 (design.md § Testing Strategy, the `writing-tests` skill, the size guard and
 the shared doubles) and merged through [#2819][2819]. [#2785][2785] gave CI a
-faster verdict and merged through [#2834][2834]; it stays open for the
+faster verdict and merged through [#2834][2834]; its outcome includes a
 measured pull-request verdict time. [#2797][2797] migrates the existing suite.
 
 `derived` — In [#2797][2797], the record of migrated subsystems
