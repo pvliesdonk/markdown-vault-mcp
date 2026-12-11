@@ -153,13 +153,13 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
           COVERAGE: ${{ matrix.python-version == '3.14' }}
         run: |
-          changed="$RUNNER_TEMP/changed-files.txt"
-          if [ "$EVENT" = pull_request ]; then
-            git diff --name-only HEAD^1 HEAD > "$changed" || rm -f "$changed"
-          fi
-          args=(--event "$EVENT" --head-ref "$HEAD_REF" --changed-files "$changed")
+          args=(--event "$EVENT" --head-ref "$HEAD_REF")
           if [ "$COVERAGE" = true ]; then args+=(--coverage); fi
-          marks=$(uv run --no-sync --no-build python scripts/test_selection.py "${args[@]}")
+          changed=""
+          if [ "$EVENT" = pull_request ] && ! changed=$(git diff --name-only HEAD^1 HEAD); then
+            args+=(--diff-unavailable)
+          fi
+          marks=$(printf '%s\n' "$changed" | uv run --no-sync --no-build python scripts/test_selection.py "${args[@]}")
           echo "Selected tests: -m \"$marks\""
           echo "marks=$marks" >> "$GITHUB_OUTPUT"
 

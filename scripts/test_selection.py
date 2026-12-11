@@ -17,8 +17,11 @@ own ``-m`` does, because a command-line ``-m`` replaces that one.
 
 Usage::
 
-    python3 scripts/test_selection.py --event pull_request \\
-        --head-ref <branch> --changed-files changed.txt [--coverage]
+    git diff --name-only HEAD^1 HEAD | python3 scripts/test_selection.py \\
+        --event pull_request --head-ref <branch> [--coverage]
+
+The changed paths arrive on standard input, one per line; pass
+``--diff-unavailable`` when they could not be listed.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ import argparse
 import sys
 from fnmatch import fnmatchcase
 from pathlib import Path
+from typing import TextIO
 
 import yaml
 
@@ -100,17 +104,12 @@ def selection(
     return WITHOUT_LARGE
 
 
-def _changed_files(path: Path) -> list[str] | None:
-    if not path.is_file():
-        return None
-    return [line for line in path.read_text(encoding="utf-8").splitlines() if line]
-
-
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, stdin: TextIO | None = None) -> int:
     """Print the ``pytest -m`` expression for one CI test run.
 
     Args:
         argv: Command-line arguments; ``None`` reads ``sys.argv``.
+        stdin: The changed paths, one per line; ``None`` reads ``sys.stdin``.
 
     Returns:
         ``0``.
@@ -119,18 +118,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--event", required=True)
     parser.add_argument("--head-ref", default="")
     parser.add_argument(
-        "--changed-files",
-        type=Path,
-        required=True,
-        help="file listing the changed paths, one per line; absent if unknown",
+        "--diff-unavailable",
+        action="store_true",
+        help="the changed paths could not be listed; stdin is not read",
     )
     parser.add_argument("--coverage", action="store_true")
     args = parser.parse_args(argv)
+    changed = None
+    if not args.diff_unavailable:
+        source = sys.stdin if stdin is None else stdin
+        changed = [line for line in source.read().splitlines() if line]
     sys.stdout.write(
         selection(
             args.event,
             args.head_ref,
-            _changed_files(args.changed_files),
+            changed,
             coverage=args.coverage,
             patterns=postgres_paths(),
         )

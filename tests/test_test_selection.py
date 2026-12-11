@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
 from typing import Any
 
@@ -74,15 +75,13 @@ def test_the_paths_are_postgres_ranges_pull_request_paths() -> None:
 
 @pytest.mark.medium
 def test_main_prints_the_expression_from_the_changed_files(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    changed = tmp_path / "changed.txt"
-    changed.write_text(f"{_STORE}\n", encoding="utf-8")
     argv = ["--event", "pull_request", "--head-ref", "feat/x"]
 
-    main([*argv, "--changed-files", str(changed), "--coverage"])
-    main([*argv, "--changed-files", str(changed)])
-    main([*argv, "--changed-files", str(tmp_path / "absent.txt")])
+    main([*argv, "--coverage"], io.StringIO(f"{_STORE}\n\n"))
+    main(argv, io.StringIO(f"{_STORE}\n"))
+    main([*argv, "--diff-unavailable"], io.StringIO(f"{_STORE}\n"))
 
     assert capsys.readouterr().out.splitlines() == [
         EVERYTHING,
