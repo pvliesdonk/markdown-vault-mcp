@@ -620,6 +620,37 @@ test parse them; only the ownership wording around them goes. The detach keeps
 `claude.yml`, the `@claude` responder this repository advertises, unless the
 owner decides otherwise on [#2246][2246].
 
+### Tests that are small and at the right level
+
+`stated` — "We have tried to get agents to write minimal tests but failed
+repeatedly. And with minimal I mean: only the functionality that needs
+testing. Your default tendency send to turn every small test into an
+integration scale test. Often while trying with live data instead of a mock."
+On sizes: "Google (1a-a) is likely fine, with the repos test refactored to
+that" (owner, 9 December 2026, quoted on [#2778][2778]).
+
+`evidenced` — Three epics carry this. [#2778][2778] wrote the rules down
+(design.md § Testing Strategy, the `writing-tests` skill, the size guard and
+the shared doubles) and merged through [#2819][2819]. [#2785][2785] gave CI a
+faster verdict and merged through [#2834][2834]; its outcome includes a
+measured pull-request verdict time. [#2797][2797] migrates the existing suite.
+
+`derived` — In [#2797][2797], the record of migrated subsystems
+([#2858][2858]) comes first: no batch can be called done without it, and it is
+cheap. The parsing and links pilot ([#2861][2861]) follows, because its units
+take text and need none of the missing doubles, and because it settles the
+largest unknown for every later batch: how many test files fit one reviewable
+pull request. The other subsystem batches run in any order after it; the
+vault's own units ([#2865][2865]) wait for the filesystem double
+([#2859][2859]) and the clock ([#2860][2860]). The MCP ([#2868][2868]) and
+CLI ([#2869][2869]) residues come last, because only then is it known what is
+left at those layers. The children merge to `main` one by one, in a stack of
+pull requests, with no integration branch: they ship on their own and cut no
+release.
+
+`derived` — Mutation testing ([#2784][2784]) waits for the pilot, because
+its trial needs a subsystem with small tests.
+
 ### Other ambitions remain available
 
 `derived` — Vault creation ([#1245][1245]) deserves a mechanism decision before
@@ -795,6 +826,11 @@ that statement (§ Revisions); the OKF entries no longer have their 18 November
 membership. Since 21 November 2026 every ordinal from `025` to `041`
 is one higher, so that OKF v0.3 conformance takes `025` (§ Revisions).
 
+- **[test-practice](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/44)**
+  (not a release package): the open work of [#2778][2778] and [#2797][2797]
+  (§ Tests that are small and at the right level). Test-only and CI changes,
+  which cut no release on their own. The milestone carries no ordinal, so a
+  stable cut never closes it; it is closed by hand.
 - **[north-star-governance](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/43)**
   (formerly `020`; not a release package):
   epic [#2460][2460], refinement [#2461][2461], the OKF north star's
@@ -973,6 +1009,7 @@ verified implementation findings.
 | Which creation mechanism meets the agreed boundary? | [#1245][1245] | Decide before committing the scaffold and walkthrough. |
 | Do attachment graph nodes require non-Markdown search admission? | Scope decision in [#1359][1359], with [#1234][1234] | Not knowing does not change the first cut or OKF foundation refinement; no speculative dependency is created. |
 | Does the built-in backend stay within a documented memory and latency envelope on every supported install route, including SQLite builds without the WAL-reset fix? | Answered by [#1899][1899]'s measurements ([operating-envelope.md](operating-envelope.md)) and the runtime policy in [#1896][1896]; no number proposed on [#1506][1506] is adopted as a budget | The owner chose streamed SQLite as the default ([#1900][1900]). The release kind of `015` follows from its commits. |
+| How many test files fit one reviewable pull request when a subsystem's tests are migrated? | The pilot batch [#2861][2861] | Batches larger than that are split into child features when they are picked up; the order does not change. |
 | Does keeping a submodule current on pull need an operator switch, and what happens when the submodule tree is dirty? | [#1565][1565], under [refinement #1563][1563] | Decide before committing the read-only slice to a cut; the refusal in [#1564][1564] does not depend on it. |
 | Which branch and credentials does a writable submodule use, given the detached HEAD `submodule update` leaves and a remote of its own? | [Refinement #1567][1567] | Not knowing does not change the read-only slice; do not shape the write path before it lands. |
 | How does the docs migration interact with the `020 first-class-library` package's documentation work? | [Refinement #1666][1666] of [#1665][1665], with [#1436][1436] | Not knowing does not change the template-first order; decide at refinement whether library docs move with `020` or with the migration. |
@@ -1944,6 +1981,18 @@ vault with no revision logs an error about large files ([#2813][2813]); a
 push refused again on retry is visible only at debug level ([#2814][2814]);
 and a test reads a log record another test's timer leaked ([#2752][2752]).
 
+### 11 December 2026 — chart the test-practice work
+
+`stated` — "And yes to the roadmap (plus milestone I think). We just went
+ahead with the previous epics without arranging that" (owner, 11 December
+2026, in session).
+
+`derived` — [#2778][2778], [#2785][2785] and [#2797][2797] ran without an
+index entry or a milestone. They now have § Tests that are small and at the
+right level and the `test-practice` milestone, with no ordinal, because the
+work cuts no release. [#2797][2797] was refined into [#2858][2858] to
+[#2869][2869] ([#2798][2798]); the refinement record is on the epic.
+
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
 [1198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1198
@@ -2226,3 +2275,17 @@ and a test reads a log record another test's timer leaked ([#2752][2752]).
 [2813]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2813
 [2814]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2814
 [2752]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2752
+[2778]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2778
+[2784]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2784
+[2785]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2785
+[2797]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2797
+[2798]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2798
+[2819]: https://github.com/pvliesdonk/markdown-vault-mcp/pull/2819
+[2834]: https://github.com/pvliesdonk/markdown-vault-mcp/pull/2834
+[2858]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2858
+[2859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2859
+[2860]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2860
+[2861]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2861
+[2865]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2865
+[2868]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2868
+[2869]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2869
