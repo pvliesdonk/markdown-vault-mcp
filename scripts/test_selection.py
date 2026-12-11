@@ -118,9 +118,9 @@ def selection(
     Returns:
         ``EVERYTHING`` or ``WITHOUT_LARGE``.
     """
-    if _runs_all(event, head_ref, changed):
+    if _runs_all(event, head_ref) or changed is None:
         return EVERYTHING
-    if coverage and changed is not None and touches(changed, patterns):
+    if coverage and touches(changed, patterns):
         return EVERYTHING
     return WITHOUT_LARGE
 
@@ -138,29 +138,22 @@ def runs_browser_tests(event: str, head_ref: str, changed: list[str] | None) -> 
         ``True`` unless the event is an ordinary pull request that changes
         no path in ``BROWSER_PATHS``.
     """
-    if _runs_all(event, head_ref, changed):
+    if _runs_all(event, head_ref) or changed is None:
         return True
-    return changed is not None and touches(changed, list(BROWSER_PATHS))
+    return touches(changed, list(BROWSER_PATHS))
 
 
-def _runs_all(event: str, head_ref: str, changed: list[str] | None) -> bool:
-    return (
-        event != "pull_request"
-        or head_ref.startswith(RELEASE_HEAD_PREFIX)
-        or changed is None
-    )
+def _runs_all(event: str, head_ref: str) -> bool:
+    return event != "pull_request" or head_ref.startswith(RELEASE_HEAD_PREFIX)
 
 
-def main(argv: list[str] | None = None, stdin: TextIO | None = None) -> int:
+def main(argv: list[str] | None = None, stdin: TextIO | None = None) -> None:
     """Print the ``pytest -m`` expression for one CI test run, or with
     ``--browser``, whether the browser job runs its tests.
 
     Args:
         argv: Command-line arguments; ``None`` reads ``sys.argv``.
         stdin: The changed paths, one per line; ``None`` reads ``sys.stdin``.
-
-    Returns:
-        ``0``.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--event", required=True)
@@ -181,7 +174,7 @@ def main(argv: list[str] | None = None, stdin: TextIO | None = None) -> int:
     if args.browser:
         run = runs_browser_tests(args.event, args.head_ref, changed)
         sys.stdout.write(("run" if run else "skip") + "\n")
-        return 0
+        return
     sys.stdout.write(
         selection(
             args.event,
@@ -192,8 +185,7 @@ def main(argv: list[str] | None = None, stdin: TextIO | None = None) -> int:
         )
         + "\n"
     )
-    return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()
