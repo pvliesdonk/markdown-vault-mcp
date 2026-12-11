@@ -103,7 +103,9 @@ def test_the_sync_acts_on_scheduled_runs_and_property_test_pushes_only() -> None
     assert condition == (
         "github.event.workflow_run.event == 'schedule' "
         "|| (github.event.workflow_run.event == 'push' "
-        "&& github.event.workflow_run.name == 'Property tests')"
+        "&& github.event.workflow_run.name == 'Property tests' "
+        "&& github.event.workflow_run.head_branch == "
+        "github.event.repository.default_branch)"
     )
 
 
@@ -117,9 +119,11 @@ def test_the_sync_takes_no_event_text_inline() -> None:
 
 
 @pytest.mark.medium
-def test_property_tests_run_on_every_push_to_main_without_cancelling_a_commit() -> None:
+def test_property_tests_run_on_every_releasable_push_without_cancelling_a_commit() -> (
+    None
+):
     workflow = _workflow("property-tests.yml")
 
-    assert workflow[True]["push"]["branches"] == ["main"]
+    assert workflow[True]["push"]["branches"] == ["main", "release/**"]
     assert "${{ github.sha }}" in workflow["concurrency"]["group"]
     assert workflow["concurrency"]["cancel-in-progress"] is False

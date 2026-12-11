@@ -7,13 +7,13 @@ name: Property tests
 # tests/fixtures/hypothesis_budget.py. A failure prints the input to reproduce
 # it; add that input to the test as `@example(...)`.
 #
-# It runs on every push to main, so every commit a release can be cut from has
-# its own run (#2842): work lands in bursts that end in a release, which a
+# It runs on every push to main and release/**, so every commit a release can
+# be cut from has its own run (#2842), which Release Prepare requires (#2843): work lands in bursts that end in a release, which a
 # daily run would miss. A weekly run explores new inputs in quiet weeks. A
 # failed run on main opens a tracking issue (scheduled-failure.yml).
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   schedule:
     - cron: "43 2 * * 3"  # weekly, Wednesday 02:43 UTC
   workflow_dispatch:
