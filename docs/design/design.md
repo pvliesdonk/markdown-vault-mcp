@@ -9605,7 +9605,12 @@ marked `small` or `medium` fails collection (#2796).
   listed; and, on the coverage run only, one that changes a path
   `postgres-range.yml` watches, because only large tests cover the
   PostgreSQL store and the patch-coverage gate would otherwise fail.
-  `scripts/test_selection.py` makes the choice. A pull request's total
+  The browser tests run only in the `Browser tests` job, part of
+  `CI Success`, which builds the docs site and installs Chromium: on every
+  event but a pull request, and on a pull request that is a release, whose
+  changed files cannot be listed, or that changes what they cover, the
+  configuration generator or the served vault app (#2849).
+  `scripts/test_selection.py` makes both choices. A pull request's total
   coverage therefore leaves the large tests out; the whole-suite total is
   the one a push run measures.
 - Property tests run deterministically on every change, under Hypothesis's

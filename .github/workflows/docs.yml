@@ -56,51 +56,6 @@ jobs:
       - name: Build documentation
         run: uv run --no-sync --no-build mkdocs build --strict
 
-      # `dev` brings the suite's pytest plugins (asyncio, randomly, timeout):
-      # pyproject.toml runs pytest in strict mode, which refuses a config
-      # option whose plugin is missing (#2794).
-      - name: Install browser test deps
-        run: uv sync --no-default-groups --all-extras --group dev --group docs --group browser --frozen  # NOSONAR(githubactions:S8541): installs this project, which --no-build refuses (#694)
-
-      # Playwright's browser archives only change when the pinned version
-      # does, so cache them rather than pulling ~300 MB from the CDN each run.
-      # `playwright install` checks this directory itself and skips the
-      # download when it is populated, so no cache-hit conditional is needed.
-      - name: Cache Playwright browsers
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('uv.lock') }}
-          restore-keys: playwright-${{ runner.os }}-
-
-      # Split from the dependency install below, which is the unreliable half.
-      # This half only talks to Playwright's CDN, so the browser the tests need
-      # no longer depends on apt being reachable.
-      - name: Install Chromium
-        timeout-minutes: 8
-        run: uv run --no-sync --no-build playwright install chromium
-
-      # apt on the hosted runners intermittently stalls (template#430, and
-      # upstream actions/runner-images#11347 / microsoft/playwright#34297, both
-      # unresolved).  On ubuntu-latest this step installs font packages only —
-      # the Chromium shared libraries already ship on the image — so a mirror
-      # outage should cost glyph coverage for CJK/Cyrillic/Thai text, not the
-      # whole job.  The failure stays visible in the log rather than silent.
-      #
-      # Projects doing visual or screenshot comparison, where fallback glyphs
-      # would be a real regression, should drop `continue-on-error` here.
-      - name: Install Chromium system dependencies (fonts)
-        timeout-minutes: 5
-        continue-on-error: true
-        run: uv run --no-sync --no-build playwright install-deps chromium
-
-      - name: Run config-wizard browser tests
-        # Both the template-owned smoke suite and the project-owned domain suite
-        # (test_config_wizard_domain.py). -m browser selects the browser-marked
-        # tests in each; the seeded domain placeholder is skipped until a
-        # consumer replaces it with real assertions.
-        run: uv run --no-sync --no-build pytest tests/test_config_wizard_smoke.py tests/test_config_wizard_domain.py -v -m browser
-
   deploy:
     # Publish versioned docs with mike, serving from the gh-pages branch:
     #   stable release -> version <major.minor>; the `latest` alias (and

@@ -291,6 +291,83 @@ jobs:
               target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
             });
 
+  browser:
+    name: Browser tests
+    # The browser tests (the config wizard on the built docs site, the served
+    # vault app) run here and nowhere else in CI (#2849).  Every event but a
+    # pull request runs them; a pull request runs them when it is a release,
+    # its diff cannot be listed, or it changes a path in
+    # scripts/test_selection.py's BROWSER_PATHS.  Otherwise the steps after
+    # the choice are skipped and the job passes, so CI Success can need it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          # A pull request's checkout is GitHub's merge commit; the choice
+          # below diffs it against its first parent, the base.
+          fetch-depth: 2
+
+      - name: Set up project environment
+        uses: ./.github/actions/setup-project-env
+        with:
+          python-version: "3.14"
+
+      - name: Choose whether to run
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          args=(--event "$EVENT" --head-ref "$HEAD_REF" --browser)
+          changed=""
+          if [ "$EVENT" = pull_request ] && ! changed=$(git diff --name-only HEAD^1 HEAD); then
+            args+=(--diff-unavailable)
+          fi
+          browser=$(printf '%s\n' "$changed" | uv run --no-sync --no-build python scripts/test_selection.py "${args[@]}")
+          echo "Browser tests: $browser"
+          echo "browser=$browser" >> "$GITHUB_OUTPUT"
+
+      # The wizard tests drive the generator page of the built site.
+      - name: Build documentation
+        if: steps.select.outputs.browser == 'run'
+        run: uv run --no-sync --no-build mkdocs build --strict
+
+      # Playwright's browser archives only change when the pinned version
+      # does, so cache them rather than pulling ~300 MB from the CDN each run.
+      # `playwright install` checks this directory itself and skips the
+      # download when it is populated, so no cache-hit conditional is needed.
+      - name: Cache Playwright browsers
+        if: steps.select.outputs.browser == 'run'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: playwright-${{ runner.os }}-
+
+      # Split from the dependency install below, which is the unreliable half.
+      # This half only talks to Playwright's CDN.
+      - name: Install Chromium
+        if: steps.select.outputs.browser == 'run'
+        timeout-minutes: 8
+        run: uv run --no-sync --no-build playwright install chromium
+
+      # apt on the hosted runners intermittently stalls (template#430, and
+      # upstream actions/runner-images#11347 / microsoft/playwright#34297).
+      # On ubuntu-latest this installs font packages only, so a mirror outage
+      # costs glyph coverage, not the job; the failure stays in the log.
+      - name: Install Chromium system dependencies (fonts)
+        if: steps.select.outputs.browser == 'run'
+        timeout-minutes: 5
+        continue-on-error: true
+        run: uv run --no-sync --no-build playwright install-deps chromium
+
+      - name: Run browser tests
+        if: steps.select.outputs.browser == 'run'
+        run: uv run --no-sync --no-build pytest -m "browser and not quarantine" --durations=20
+
   quarantine:
     name: Quarantined tests
     # Flaky tests marked `quarantine(issue=N)` are left out of every other run
@@ -622,6 +699,7 @@ jobs:
       - lint
       - typecheck
       - test
+      - browser
       - sonar
       - secrets
       - vale
