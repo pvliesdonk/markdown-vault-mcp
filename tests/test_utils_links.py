@@ -14,6 +14,7 @@ from markdown_vault_mcp.utils.links import (
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestComputeNewRawTarget:
     def test_wikilink_without_md_extension(self) -> None:
         result = compute_new_raw_target(
@@ -163,6 +164,7 @@ class TestComputeNewRawTarget:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestApplyLinkReplacement:
     def test_markdown_link(self) -> None:
         content = "See [my link](old.md) for details."
@@ -211,6 +213,7 @@ class TestApplyLinkReplacement:
         assert result == "[[new]] and [[new]]"
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("link_type", "content", "expected"),
     [

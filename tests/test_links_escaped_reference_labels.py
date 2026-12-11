@@ -116,6 +116,7 @@ def _has_a_whitespace_only_destination(text: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestEscapedBracketsInReferenceLabels:
     def test_an_escaped_bracket_in_the_link_text_no_longer_ends_it(self) -> None:
         assert _links("See [Bra\\]cket][ref].\n\n[ref]: notes/x.md\n") == [
@@ -160,6 +161,7 @@ class TestEscapedBracketsInReferenceLabels:
         assert _links("a [^1][^2] b\n\n[^1]: one\n[^2]: two\n") == []
 
 
+@pytest.mark.small
 class TestWhatThisModuleOnceDidNotClaim:
     """Two gaps recorded here as standing, and closed by #1531."""
 
@@ -198,6 +200,7 @@ class TestWhatThisModuleOnceDidNotClaim:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestTheScansAgreeWithThePatternsTheyReplaced:
     """Backslash-free *definitions* parse as they did before.
 
@@ -270,6 +273,7 @@ class TestTheScansAgreeWithThePatternsTheyReplaced:
         ]
 
 
+@pytest.mark.small
 class TestTheScansStayLinear:
     def test_a_paragraph_of_escaped_labels_does_not_blow_up(self) -> None:
         # The reason both are scans and not wider character classes: an

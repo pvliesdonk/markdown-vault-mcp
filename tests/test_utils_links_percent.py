@@ -17,6 +17,7 @@ from markdown_vault_mcp.utils import (
 )
 
 
+@pytest.mark.small
 class TestComputeNewRawTargetEncoded:
     def test_root_relative_encoded_target_is_recognised(self) -> None:
         """The encoded spelling must compare equal to old_path, not fall
@@ -166,6 +167,7 @@ class TestComputeNewRawTargetEncoded:
         )
 
 
+@pytest.mark.small
 class TestDecodeLinkTarget:
     """One row per member of the percent-escape class, as enumerated on #1332."""
 
@@ -220,6 +222,7 @@ class TestDecodeLinkTarget:
         assert decode_link_target(written) == written
 
 
+@pytest.mark.small
 class TestComputeNewRawTargetRefusals:
     """A target the decoder refuses must not be treated as encoded."""
 
@@ -238,6 +241,7 @@ class TestComputeNewRawTargetRefusals:
         )
 
 
+@pytest.mark.small
 class TestApplyReplacementEncoded:
     def test_the_encoded_occurrence_is_rewritten_in_place(self) -> None:
         content = "See [x](/probe/b%5B1%5D.md) and [y](/probe/other.md)\n"

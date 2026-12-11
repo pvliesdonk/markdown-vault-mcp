@@ -39,6 +39,7 @@ def texts(content: str) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestIssueReproduction:
     """The report's inputs, exactly."""
 
@@ -91,6 +92,7 @@ SEPARATORS = {
 }
 
 
+@pytest.mark.small
 class TestSeparators:
     """Boundary lines that carry no link content of their own."""
 
@@ -121,6 +123,7 @@ QUOTED_SEPARATORS = {
 }
 
 
+@pytest.mark.small
 class TestSeparatorsInsideAQuote:
     """The same boundaries, with quoted prose on both sides (#1348, Codex)."""
 
@@ -158,6 +161,7 @@ OPENERS = {
 }
 
 
+@pytest.mark.small
 class TestOpeners:
     """Boundary lines that carry inline content: the #1348 requirement."""
 
@@ -223,6 +227,7 @@ CONTINUATIONS = {
 }
 
 
+@pytest.mark.small
 class TestContinuations:
     """Rows the table marks 'not a boundary': one link across the break."""
 
@@ -264,6 +269,7 @@ class TestContinuations:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestReferenceDefinitionsAreDocumentWide:
     def test_a_definition_after_a_blank_line_resolves_an_earlier_usage(
         self,
@@ -289,6 +295,7 @@ class TestReferenceDefinitionsAreDocumentWide:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestLineEndings:
     """CRLF and lone CR are line endings (§2.1); the scanner normalises them."""
 
@@ -319,6 +326,7 @@ class TestLineEndings:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestPreserved:
     def test_the_result_stays_grouped_by_kind(self) -> None:
         content = "[[w]] then [a](x.md) then [t][r]\n\n[r]: y.md\n\n[b](z.md) [[v]]"

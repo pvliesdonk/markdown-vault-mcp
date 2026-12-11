@@ -91,6 +91,9 @@ class TestTheScanIsLinear:
     #: so the bound separates *growth* rather than policing a constant.
     BOUND = 2.0
 
+    # Medium: the wall-clock bound below is this regression test's only
+    # observable of the quadratic defect it guards (#2860, #2861).
+    @pytest.mark.medium
     def test_the_issue_input_no_longer_stalls(self) -> None:
         # 40000 unmatched ``[`` — the issue's own headline case, measured
         # there at about 29 s. The scan now costs about 0.2 ms.
@@ -98,6 +101,7 @@ class TestTheScanIsLinear:
         assert _extract_wikilinks("[" * 40000, SRC, frozenset()) == []
         assert time.perf_counter() - started < self.BOUND
 
+    @pytest.mark.small
     def test_the_whole_extraction_still_reads_that_input(self) -> None:
         # The end-to-end case the timing tests used to carry, kept as a
         # correctness check with no clock on it.
@@ -119,6 +123,9 @@ class TestTheScanIsLinear:
     # trade: a future regression milder than the bound would slip through
     # where a working ratio test would have caught it.
 
+    # Medium: the wall-clock bound below is this regression test's only
+    # observable of the quadratic defect it guards (#2860, #2861).
+    @pytest.mark.medium
     @pytest.mark.parametrize(
         "region",
         ["[[a|" * 100000, "[[a|b" * 100000 + "]", "[[a]" * 100000],
@@ -141,6 +148,7 @@ class TestTheScanIsLinear:
         assert _extract_wikilinks(region, SRC, frozenset()) == []
         assert time.perf_counter() - started < self.BOUND
 
+    @pytest.mark.small
     def test_an_unclosed_run_inside_real_prose_is_still_scanned(self) -> None:
         # The run must not swallow the links around it.
         note = "See [[real note]].\n\n" + "[" * 5000 + "\n\nAnd [[other]].\n"
@@ -155,6 +163,7 @@ class TestTheScanIsLinear:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestTheScanAgreesWithTheGrammar:
     @pytest.mark.parametrize("length", range(9), ids=lambda n: f"len{n}")
     def test_all_short_inputs_follow_the_grammar(self, length: int) -> None:
@@ -235,6 +244,7 @@ class TestTheScanAgreesWithTheGrammar:
         ]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("text", "target", "display", "fragment"),
     [
@@ -256,6 +266,7 @@ def test_single_bracket_in_target(
     ]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "text",
     [
@@ -271,6 +282,9 @@ def test_failed_alias_keeps_inner_single_bracket_target(text: str) -> None:
     assert [link.target_path for link in extract_links(text, SRC)] == ["Sq]uare.md"]
 
 
+# Medium: the wall-clock bound below is this regression test's only
+# observable of the quadratic defect it guards (#2860, #2861).
+@pytest.mark.medium
 def test_failed_alias_retries_share_the_same_closing_bracket() -> None:
     """Retrying inner targets remains linear after an outer alias fails."""
     text = "[[a|" * 100000 + "[[Sq]uare]]"
