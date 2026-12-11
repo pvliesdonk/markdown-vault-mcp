@@ -6,12 +6,12 @@ This repository keeps GitHub repository rulesets that gate the branches a releas
 
 Four rulesets, one file each:
 
-| Ruleset                        | Targets                  | Rules                                                                                         |
-| ------------------------------ | ------------------------ | --------------------------------------------------------------------------------------------- |
-| `protect-main`                 | the default branch       | pull request required (zero approvals), `CI Success` status check, no deletion, no force push |
-| `protect-release-branches`     | `release/*` branches     | same gates as the default branch                                                              |
-| `protect-integration-branches` | `integration/*` branches | pull request required (zero approvals), `CI Success` status check, no force push              |
-| `protect-release-tags`         | `v*` tags                | no deletion, no force move (creation stays open)                                              |
+| Ruleset                        | Targets                  | Rules                                                                                                                            |
+| ------------------------------ | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `protect-main`                 | the default branch       | pull request required (zero approvals), `CI Success` status check on a branch up to date with `main`, no deletion, no force push |
+| `protect-release-branches`     | `release/*` branches     | same gates as the default branch, except that a branch need not be up to date                                                    |
+| `protect-integration-branches` | `integration/*` branches | pull request required (zero approvals), `CI Success` status check, no force push                                                 |
+| `protect-release-tags`         | `v*` tags                | no deletion, no force move (creation stays open)                                                                                 |
 
 The reasoning per branch class:
 
@@ -20,11 +20,13 @@ The reasoning per branch class:
 - **`integration/*`** branches park an epic's child pull requests until the whole epic goes to `main` at once; the [integration branches](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/integration-branches/index.md) page covers the workflow. Child pull requests need a pull request and `CI Success`, and force pushes are blocked because a rebase would rewrite the commits every open child is based on. Deletion stays open, so GitHub's automatic head-branch deletion can remove the branch once its final pull request merges. The extra checks the main and release rulesets require (below) are not required here: they come from workflows the project owns, which may not run on `integration/*`, and the final pull request to `main` has to pass them anyway.
 - **`v*` tags** are the identity of every shipped release: package registries, Docker tags, and install instructions all point at them. The ruleset blocks deleting or force-moving them. Creating tags stays unrestricted because the release workflow creates one per release.
 
-### Branches need not be up to date
+### Pull requests to `main` must be up to date
 
-The required checks are not *strict*: a pull request whose checks passed can merge even after its base branch has moved on. The strict setting, GitHub's **Require branches to be up to date before merging**, makes every merge to `main` turn each open pull request's green check stale, so each one waits for an **Update branch** round trip and a full CI re-run before it can merge. On a busy trunk that happens once per sibling merge.
+The required checks on `main` are *strict* (GitHub's **Require branches to be up to date before merging**): a pull request can merge only when its branch contains the head of `main`, so the tree CI tested is the tree that lands (#2790). Without it, two pull requests that each pass alone can break `main` together. Before the switch, 31 of 73 merges to `main` had never been tested in their merged form, and a burst of six merges broke `main` for 87 minutes.
 
-The cost of turning it off is the semantic conflict: two pull requests that each pass alone and break together. CI runs on every push to `main`, `release/*` and `integration/*`, so such a break shows up on the merged commit rather than slipping through unseen. A release pull request is the one place this needs care: nothing stops it merging after its base moved on, so re-dispatch Release Prepare first (see the release process page). GitHub's merge queue is the tool that closes the gap without the update chore, but it needs a `merge_group` trigger in every required workflow and is not available on repositories owned by a personal account.
+The cost is a round trip: each merge to `main` makes every other open pull request to `main` stale, and it waits for **Update branch** and a CI re-run before it can merge. Renovate sets `rebaseWhen` to `behind-base-branch`, so its pull requests rebase themselves when they fall behind. A release pull request is the exception to **Update branch**: re-dispatch Release Prepare instead (see the release process page). The final pull request of an integration branch merges `main` in first, as the integration branches page describes.
+
+The `release/*` and `integration/*` rulesets are not strict: pull requests to them merge while their base has moved on. CI runs on every push to both, so a semantic conflict shows up on the merged commit, and an integration branch's final pull request passes the strict check on its way to `main`. On `release/*` a stale release pull request can merge, so check that the base has not moved before you merge it. GitHub's merge queue would test the merged form without the update chore, but it needs a `merge_group` trigger in every required workflow and is not available on repositories owned by a personal account.
 
 ## Who bypasses, and how
 

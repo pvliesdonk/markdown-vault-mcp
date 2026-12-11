@@ -2858,8 +2858,10 @@ and merges it with a merge commit.</p>
 <li>
 <p><strong>Finish with a merge commit.</strong> Before merging the final pull request,
    check that no child pull request is still open: once the base branch is
-   deleted, GitHub retargets open children to <code>main</code>. Then merge with
-   <strong>Create a merge commit</strong>, never with squash.</p>
+   deleted, GitHub retargets open children to <code>main</code>. The <code>main</code> ruleset
+   requires the final pull request to be up to date with <code>main</code>, so merge
+   <code>main</code> in first, as in step 4. Then merge with <strong>Create a merge commit</strong>,
+   never with squash.</p>
 <p>knope computes the next version and the changelog from every commit
 reachable from <code>main</code> since the last release, including the ones a merge
 commit brings in, and counts each commit once. With a merge commit, the

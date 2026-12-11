@@ -37,7 +37,7 @@ Reach for one when an epic spans many pull requests that must ship together, whi
 
    A rebase rewrites every child commit already on the branch, so each open child pull request would suddenly show its siblings' changes as its own, and the reviewed commits would no longer exist. A merge keeps them, and it records any conflict resolution where a reviewer can find it. Pushing the merge directly relies on the ruleset bypass that the repository admin role holds; anyone else opens a pull request from `main` into the integration branch and merges it with a merge commit.
 
-1. **Finish with a merge commit.** Before merging the final pull request, check that no child pull request is still open: once the base branch is deleted, GitHub retargets open children to `main`. Then merge with **Create a merge commit**, never with squash.
+1. **Finish with a merge commit.** Before merging the final pull request, check that no child pull request is still open: once the base branch is deleted, GitHub retargets open children to `main`. The `main` ruleset requires the final pull request to be up to date with `main`, so merge `main` in first, as in step 4. Then merge with **Create a merge commit**, never with squash.
 
    knope computes the next version and the changelog from every commit reachable from `main` since the last release, including the ones a merge commit brings in, and counts each commit once. With a merge commit, the changelog keeps one entry per child, and any child's `!` still decides the version bump. A squash would collapse the whole epic into the final pull request's single title. It also keeps the project's rule that roughly every issue and pull request maps to one commit on `main`.
 
