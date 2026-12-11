@@ -9529,6 +9529,16 @@ guarded yet; that waits for the in-memory filesystem fake. A test without a
 size marker is not checked until its subsystem is migrated under
 [#2797](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2797).
 
+`tests/migrated_subsystems.toml` lists the migrated subsystems, each by the
+source files it owns and its test files, as path patterns; a source file
+belongs to one subsystem (#2858). A migration batch adds its subsystem to the
+list in the pull request that migrates its tests. From then on, the plugin
+`tests/fixtures/migrated_subsystems.py` fails collection when a test in one of
+the subsystem's test files carries no size marker, and the subsystem's source
+files have their patch coverage measured from small tests (§ Coverage).
+`scripts/migrated_subsystems.py` reads the list, and a test checks that every
+pattern in it still matches a file.
+
 The `large` marker is added by `tests/fixtures/large_tests.py` to every test
 that requests the `postgres_server` fixture, directly or through
 `postgres_schema`, and to every test marked `browser`. A test that reaches
@@ -9633,6 +9643,11 @@ marked `small` or `medium` fails collection (#2796).
   coverage for silver, and 90% statement plus 80% branch coverage for gold.
 - Once a subsystem is migrated, its patch coverage is measured from small
   tests only, so that a medium or large test no longer counts towards it.
+  When a pull request changes a migrated subsystem's source file, the
+  coverage run runs the small tests a second time, with coverage and no total
+  floor. The patch gate then checks those files against that run alone, and
+  every other changed file against the whole run; the worse of the two
+  results is the gate's (#2858).
 - Mutation testing on changed lines, as a measure of whether tests check
   behaviour, is being trialled on one subsystem
   ([#2784](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2784)).

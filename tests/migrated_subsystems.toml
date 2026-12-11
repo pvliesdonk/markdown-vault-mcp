@@ -1,0 +1,20 @@
+# The subsystems whose tests are migrated to sizes (#2797, #2858).
+#
+# Once a subsystem is listed here:
+# - every test in its test files must carry a size marker (small, medium or
+#   large); tests/fixtures/migrated_subsystems.py fails collection otherwise;
+# - on a pull request, the patch coverage of its source files counts tests
+#   marked small only (.github/workflows/ci.yml, "Check patch coverage").
+#
+# A migration batch adds its subsystem in the same pull request that migrates
+# its tests. Patterns are repository-relative POSIX paths matched with
+# fnmatch, where `*` also matches `/`. A source file belongs to one
+# subsystem; every pattern must match a file. scripts/migrated_subsystems.py
+# reads this file; `git ls-files | python3 scripts/migrated_subsystems.py
+# --check` validates it, and tests/test_migrated_subsystems.py runs that check.
+#
+# [[subsystem]]
+# name = "parsing"
+# issue = 2861
+# source = ["src/markdown_vault_mcp/utils/links.py"]
+# tests = ["tests/test_utils_links*.py"]
