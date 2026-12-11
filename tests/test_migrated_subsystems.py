@@ -188,9 +188,23 @@ def test_the_repositorys_list_is_sound() -> None:
     assert problems(subsystems, files) == []
 
 
+#: Load the plugin under test and leave out the plugins whose state the inner
+#: run would nest, as tests/test_large_tests.py does: playwright's soft
+#: assertion scope cannot nest, and the inner runs need no event loop or
+#: random order.
+_PLUGIN = (
+    "-p",
+    "tests.fixtures.migrated_subsystems",
+    "-p",
+    "no:playwright",
+    "-p",
+    "no:asyncio",
+    "-p",
+    "no:randomly",
+)
+
 _INI = """
 [pytest]
-asyncio_default_fixture_loop_scope = function
 markers =
     small: s
     medium: m
@@ -233,7 +247,7 @@ def test_collection_fails_on_a_migrated_test_without_a_size(
         "def test_unmigrated():\n    pass\n", encoding="utf-8"
     )
 
-    result = migrated_root.runpytest("-p", "tests.fixtures.migrated_subsystems")
+    result = migrated_root.runpytest(*_PLUGIN)
 
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     result.stderr.fnmatch_lines(["*no size marker*tests/test_links_a.py::test_bare"])
@@ -248,7 +262,7 @@ def test_a_sized_migrated_file_runs(migrated_root: pytest.Pytester) -> None:
         encoding="utf-8",
     )
 
-    result = migrated_root.runpytest("-p", "tests.fixtures.migrated_subsystems")
+    result = migrated_root.runpytest(*_PLUGIN)
 
     result.assert_outcomes(passed=1)
 
@@ -260,7 +274,7 @@ def test_a_malformed_list_fails_collection(migrated_root: pytest.Pytester) -> No
         "def test_x():\n    pass\n", encoding="utf-8"
     )
 
-    result = migrated_root.runpytest("-p", "tests.fixtures.migrated_subsystems")
+    result = migrated_root.runpytest(*_PLUGIN)
 
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     result.stderr.fnmatch_lines(["*migrated_subsystems.toml: not valid TOML*"])
