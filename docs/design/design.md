@@ -9593,9 +9593,10 @@ size marker is not checked until its subsystem is migrated under
 - Property tests run deterministically on every change, under Hypothesis's
   built-in `ci` profile, and with ten times the examples and fresh inputs
   under the `nightly` profile in the `Property tests` workflow (#2795): on
-  every push to `main`, so each commit a release can be cut from has its own
-  run, and weekly as a backstop (#2842). Work lands in bursts that end in a
-  release, which a daily run would miss. A test's own example cap goes through `examples(n)` in
+  every push to `main` and `release/**`, so each commit a release can be cut
+  from has its own run, which Release Prepare requires (#2843), and weekly as
+  a backstop (#2842). Work lands in bursts that end in a release, which a
+  daily run would miss. A test's own example cap goes through `examples(n)` in
   `tests/fixtures/hypothesis_budget.py`, which scales it by the loaded
   profile, because a test's own settings take precedence over a profile.
 
