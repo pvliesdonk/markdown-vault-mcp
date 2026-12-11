@@ -12,29 +12,40 @@ import json
 
 
 class FakeGh:
-    """Records gh calls; serves one canned ``issue list`` response."""
+    """Records gh calls; serves canned ``issue list`` and ``run list`` responses."""
 
-    def __init__(self, open_issues: list[dict[str, object]]) -> None:
-        """Serve *open_issues* to every ``gh issue list`` call.
+    def __init__(
+        self,
+        open_issues: list[dict[str, object]] | None = None,
+        runs: list[dict[str, object]] | None = None,
+    ) -> None:
+        """Serve *open_issues* to ``gh issue list`` and *runs* to ``gh run list``.
 
         Args:
             open_issues: The issues ``gh issue list --json ...`` returns.
+            runs: The workflow runs ``gh run list --json ...`` returns.
         """
-        self.open_issues = open_issues
+        self.open_issues = open_issues or []
+        self.runs = runs or []
         self.calls: list[tuple[list[str], str | None]] = []
 
     def __call__(self, args: list[str], stdin: str | None) -> str:
-        """Record the call, and answer ``issue list`` with the canned issues.
+        """Record the call, and answer the two list commands with canned JSON.
 
         Args:
             args: The ``gh`` arguments.
             stdin: Text passed on standard input, if any.
 
         Returns:
-            The JSON list for ``issue list``, otherwise an empty string.
+            The JSON list for ``issue list`` or ``run list``, otherwise an
+            empty string.
         """
         self.calls.append((args, stdin))
-        return json.dumps(self.open_issues) if args[:2] == ["issue", "list"] else ""
+        if args[:2] == ["issue", "list"]:
+            return json.dumps(self.open_issues)
+        if args[:2] == ["run", "list"]:
+            return json.dumps(self.runs)
+        return ""
 
     def writes(self) -> list[list[str]]:
         """Return the first two arguments of every call that changes state."""

@@ -9281,7 +9281,10 @@ write the `CHANGELOG.md` section, stamp the version-coupled files, and
 open (or force-refresh) a release PR from the per-base prep branch
 `knope/prepare/<base>`; merging that PR is the release decision, and
 `release.yml` (`Release`) then tags the merge commit via knope's
-tag-release workflow and runs the publish fan-out.
+tag-release workflow and runs the publish fan-out. Prepare refuses a
+dispatched commit whose `Property tests` run (Hypothesis with ten times the
+examples, on every push to `main` and `release/**`) has not passed, so each
+release has had dynamic analysis before it (#2843).
 **Prerelease-ness is a property of the reviewed diff, not a dispatch
 flag**: the prepare `channel` input (`auto`/`rc`/`stable`, rc being the
 `release/*` derivation default) picks the series at prepare time, an
@@ -9590,9 +9593,10 @@ size marker is not checked until its subsystem is migrated under
 - Property tests run deterministically on every change, under Hypothesis's
   built-in `ci` profile, and with ten times the examples and fresh inputs
   under the `nightly` profile in the `Property tests` workflow (#2795): on
-  every push to `main`, so each commit a release can be cut from has its own
-  run, and weekly as a backstop (#2842). Work lands in bursts that end in a
-  release, which a daily run would miss. A test's own example cap goes through `examples(n)` in
+  every push to `main` and `release/**`, so each commit a release can be cut
+  from has its own run, which Release Prepare requires (#2843), and weekly as
+  a backstop (#2842). Work lands in bursts that end in a release, which a
+  daily run would miss. A test's own example cap goes through `examples(n)` in
   `tests/fixtures/hypothesis_budget.py`, which scales it by the loaded
   profile, because a test's own settings take precedence over a profile.
 

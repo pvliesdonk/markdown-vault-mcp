@@ -140,7 +140,11 @@ replaces the computed version with an explicit one, for the rare range
 whose commits the tool counts nothing in; the workflow refuses a
 dispatch on any branch other than the default branch or `release/X.Y`,
 and refuses a computed version whose tag already exists, or a release
-candidate whose stable version is already tagged.
+candidate whose stable version is already tagged. It also refuses when the
+dispatched commit has no passing run of the `Property tests` workflow, which
+runs the Hypothesis property tests with ten times the examples on every push
+to `main` and `release/**`: wait for a running one to finish, or re-run a
+failure that was not the code.
 
 The release pull request is an ordinary pull request: full CI runs on it,
 and the reviewer checks the computed version against the breaking-change
