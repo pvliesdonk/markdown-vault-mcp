@@ -95,10 +95,31 @@ def test_every_scheduled_workflow_is_watched() -> None:
 
 
 @pytest.mark.medium
-def test_the_sync_runs_only_for_scheduled_runs_and_takes_no_event_text_inline() -> None:
+def test_the_sync_acts_on_scheduled_runs_and_property_test_pushes_only() -> None:
+    condition = " ".join(
+        _workflow("scheduled-failure.yml")["jobs"]["sync"]["if"].split()
+    )
+
+    assert condition == (
+        "github.event.workflow_run.event == 'schedule' "
+        "|| (github.event.workflow_run.event == 'push' "
+        "&& github.event.workflow_run.name == 'Property tests')"
+    )
+
+
+@pytest.mark.medium
+def test_the_sync_takes_no_event_text_inline() -> None:
     job = _workflow("scheduled-failure.yml")["jobs"]["sync"]
 
-    assert job["if"] == "github.event.workflow_run.event == 'schedule'"
     step = next(s for s in job["steps"] if "run" in s)
     assert "${{" not in step["run"]
     assert set(step["env"]) >= {"WORKFLOW_NAME", "CONCLUSION", "RUN_URL"}
+
+
+@pytest.mark.medium
+def test_property_tests_run_on_every_push_to_main_without_cancelling_a_commit() -> None:
+    workflow = _workflow("property-tests.yml")
+
+    assert workflow[True]["push"]["branches"] == ["main"]
+    assert "${{ github.sha }}" in workflow["concurrency"]["group"]
+    assert workflow["concurrency"]["cancel-in-progress"] is False

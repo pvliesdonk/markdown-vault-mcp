@@ -1,9 +1,10 @@
-"""Open, refresh or close one tracking issue per scheduled workflow (#2792).
+"""Open, refresh or close one tracking issue per watched workflow (#2792, #2842).
 
-Run by `.github/workflows/scheduled-failure.yml` after a scheduled run of a
-listed workflow completes. A failed run opens the workflow's tracking issue,
-or comments on the open one; a successful run closes it. Any other conclusion
-(cancelled, skipped) changes nothing.
+Run by `.github/workflows/scheduled-failure.yml` after a watched run on `main`
+completes: a scheduled run of a listed workflow, or a push run of Property
+tests. A failed run opens the workflow's tracking issue, or comments on the
+open one; a successful run closes it. Any other conclusion (cancelled,
+skipped) changes nothing.
 
 Usage (the workflow passes these from ``github.event.workflow_run``)::
 
@@ -42,7 +43,7 @@ def issue_title(workflow: str) -> str:
     Returns:
         The title, the same for every run of that workflow.
     """
-    return f"Scheduled run of {workflow} failed"
+    return f"{workflow} failed on main"
 
 
 def _open_issue(gh: Gh, title: str) -> dict[str, object] | None:
@@ -67,7 +68,7 @@ def _open_issue(gh: Gh, title: str) -> dict[str, object] | None:
 
 
 def sync_issue(workflow: str, conclusion: str, run_url: str, gh: Gh) -> str:
-    """Bring *workflow*'s tracking issue in line with a scheduled run's conclusion.
+    """Bring *workflow*'s tracking issue in line with a run's conclusion.
 
     Args:
         workflow: The workflow's ``name:``.
@@ -86,7 +87,7 @@ def sync_issue(workflow: str, conclusion: str, run_url: str, gh: Gh) -> str:
     if conclusion == "success":
         if issue is None:
             return "none"
-        comment = f"The scheduled run {run_url} succeeded.\n\n"
+        comment = f"The run {run_url} succeeded.\n\n"
         gh(
             ["issue", "close", str(issue["number"]), "--comment", comment + FOOTER],
             None,
@@ -94,15 +95,15 @@ def sync_issue(workflow: str, conclusion: str, run_url: str, gh: Gh) -> str:
         return "closed"
     if issue is None:
         body = (
-            f"The scheduled run of the `{workflow}` workflow failed "
+            f"A run of the `{workflow}` workflow on `main` failed "
             f"({conclusion}): {run_url}\n\n"
-            "Each later failed scheduled run adds a comment here, and the next "
-            "successful one closes this issue.\n\n" + FOOTER
+            "Each later failed run adds a comment here, and the next successful "
+            "one closes this issue.\n\n" + FOOTER
         )
         args = ["issue", "create", "--title", title, "--label", ISSUE_LABEL]
         gh([*args, "--body-file", "-"], body)
         return "created"
-    comment = f"The scheduled run {run_url} failed again ({conclusion}).\n\n"
+    comment = f"The run {run_url} failed again ({conclusion}).\n\n"
     gh(["issue", "comment", str(issue["number"]), "--body-file", "-"], comment + FOOTER)
     return "commented"
 
@@ -118,7 +119,7 @@ def _run_gh(args: list[str], stdin: str | None) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Sync the tracking issue for one completed scheduled run.
+    """Sync the tracking issue for one completed watched run.
 
     Args:
         argv: Command-line arguments; ``None`` reads ``sys.argv``.
@@ -127,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
         The process exit status.
     """
     parser = argparse.ArgumentParser(
-        description="Sync the tracking issue for one completed scheduled run."
+        description="Sync the tracking issue for one completed watched run."
     )
     parser.add_argument("--workflow", required=True)
     parser.add_argument("--conclusion", required=True)
