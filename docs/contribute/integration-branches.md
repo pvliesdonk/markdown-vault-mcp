@@ -77,8 +77,10 @@ throughout.
 
 5. **Finish with a merge commit.** Before merging the final pull request,
    check that no child pull request is still open: once the base branch is
-   deleted, GitHub retargets open children to `main`. Then merge with
-   **Create a merge commit**, never with squash.
+   deleted, GitHub retargets open children to `main`. The `main` ruleset
+   requires the final pull request to be up to date with `main`, so merge
+   `main` in first, as in step 4. Then merge with **Create a merge commit**,
+   never with squash.
 
     knope computes the next version and the changelog from every commit
     reachable from `main` since the last release, including the ones a merge

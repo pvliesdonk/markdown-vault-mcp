@@ -63,7 +63,7 @@ sources:
 ## Scope
 
 This page supports `docs/contribute/integration-branches.md`, the
-non-strict required checks in `.github/rulesets/`, and the `integration/**`
+required checks in `.github/rulesets/`, strict on `main` only, and the `integration/**`
 triggers in `ci.yml`. It covers what GitHub, git and knope do when an epic's
 pull requests merge into a non-default branch that later merges into the
 default branch. It does not cover GitHub Enterprise Server or stacked-PR
@@ -76,8 +76,10 @@ tools.
 - A ruleset's required status checks can require the pull request branch to
   be up to date with its base before merging; that is the
   `strict_required_status_checks_policy` parameter. [source: ruleset-rules]
-  The shipped rulesets leave it off.
-  [pins: tests/test_branch_protection_contract.py::test_branch_rulesets_do_not_require_up_to_date_branches]
+  The shipped `protect-main` ruleset turns it on; the `release/*` and
+  `integration/*` rulesets leave it off.
+  [pins: tests/test_branch_protection_contract.py::test_main_requires_up_to_date_branches]
+  [pins: tests/test_branch_protection_contract.py::test_other_branch_rulesets_do_not_require_up_to_date_branches]
 - A merge queue "provides the same benefits as the Require branches to be up
   to date before merging branch protection, but does not require a pull
   request author to update their pull request branch and wait for status

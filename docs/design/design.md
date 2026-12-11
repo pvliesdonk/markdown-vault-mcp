@@ -9322,8 +9322,9 @@ and `docs/releases/**` — any other commit landing in between forces a
 new rc, and a refusal fails before any tag exists. Two operator rules
 are load-bearing: never use GitHub's "Update branch" on a release PR
 (the only refresh is re-dispatching prepare, which recreates the prep
-branch from base), and the ruleset's strict required checks hard-block
-merging a stale release PR anyway.
+branch from base), and on `main` the ruleset's strict required checks
+hard-block merging a stale release PR (#2790); `release/*` is not strict,
+so check the base there before merging.
 
 **The cut criterion — when trunk is safe to release.** An epic that
 ships atomically makes trunk unreleasable while it is open: preparing a
