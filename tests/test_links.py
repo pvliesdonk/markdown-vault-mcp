@@ -73,6 +73,7 @@ def make_note(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestExtractInlineLinks:
     def test_simple_inline_link(self) -> None:
         """Basic [text](path.md) is extracted as a markdown link."""
@@ -189,6 +190,7 @@ class TestExtractInlineLinks:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestExtractReferenceLinks:
     def test_reference_link_basic(self) -> None:
         """[text][ref] with [ref]: path.md definition is extracted."""
@@ -288,6 +290,7 @@ class TestExtractReferenceLinks:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestExtractWikilinks:
     def test_wikilink_basic(self) -> None:
         """[[Note Title]] is extracted with .md extension appended."""
@@ -453,6 +456,7 @@ class TestExtractWikilinks:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestCodeBlockExclusion:
     def test_link_in_fenced_code_excluded(self) -> None:
         """Links inside fenced code blocks are not extracted."""
@@ -485,6 +489,7 @@ class TestCodeBlockExclusion:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestMixedLinks:
     def test_all_three_types_together(self) -> None:
         """All three link types in one document are all extracted."""
@@ -511,6 +516,7 @@ class TestMixedLinks:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestFTSIndexLinks:
     def test_upsert_stores_links(self) -> None:
         """upsert_note persists link rows and get_outlinks returns them."""
@@ -708,6 +714,7 @@ class TestFTSIndexLinks:
 
 
 class TestRawTargetInFTS:
+    @pytest.mark.small
     def test_raw_target_stored_and_returned_by_outlinks(self) -> None:
         """raw_target is stored in the links table and returned by get_outlinks."""
         idx = FTSIndex(":memory:")
@@ -726,6 +733,7 @@ class TestRawTargetInFTS:
         rows = idx.get_outlinks("source.md")
         assert rows[0]["raw_target"] == "../notes/topic.md"
 
+    @pytest.mark.small
     def test_raw_target_returned_by_backlinks(self) -> None:
         """raw_target is included in get_backlinks results."""
         idx = FTSIndex(":memory:")
@@ -744,6 +752,7 @@ class TestRawTargetInFTS:
         rows = idx.get_backlinks("target.md")
         assert rows[0]["raw_target"] == "target.md"
 
+    @pytest.mark.small
     def test_raw_target_empty_string_default(self) -> None:
         """LinkInfo with no explicit raw_target defaults to empty string."""
         idx = FTSIndex(":memory:")
@@ -762,6 +771,7 @@ class TestRawTargetInFTS:
         rows = idx.get_outlinks("source.md")
         assert rows[0]["raw_target"] == ""
 
+    @pytest.mark.small
     def test_raw_target_wikilink_no_md_extension(self) -> None:
         """Wikilink raw_target is the stem without .md, per extract_links convention."""
         links = extract_links("[[My Note]]", "index.md")
@@ -769,6 +779,7 @@ class TestRawTargetInFTS:
         assert links[0].raw_target == "My Note"
         assert links[0].target_path == "My Note.md"
 
+    @pytest.mark.small
     def test_raw_target_wikilink_with_fragment(self) -> None:
         """Wikilink raw_target re-attaches the fragment to the stem."""
         links = extract_links("[[My Note#heading]]", "index.md")
@@ -776,6 +787,7 @@ class TestRawTargetInFTS:
         assert links[0].raw_target == "My Note#heading"
         assert links[0].fragment == "heading"
 
+    @pytest.mark.medium
     def test_schema_migration_adds_column_to_existing_db(self, tmp_path: Path) -> None:
         """Opening an existing DB without raw_target column applies migration."""
         import sqlite3
@@ -824,6 +836,7 @@ class TestRawTargetInFTS:
         rows = idx.get_outlinks("src.md")
         assert rows[0]["raw_target"] == "tgt.md"
 
+    @pytest.mark.small
     def test_raw_target_returned_by_get_broken_links(self) -> None:
         """raw_target is included in get_broken_links results."""
         idx = FTSIndex(":memory:")
@@ -877,6 +890,7 @@ def linked_vault(tmp_path: Path) -> Path:
     return vault
 
 
+@pytest.mark.medium
 class TestVaultBacklinks:
     def test_get_backlinks_returns_backlink_info(self, linked_vault: Path) -> None:
         """get_backlinks returns BacklinkInfo objects for documents linking to path."""
@@ -940,6 +954,7 @@ class TestVaultBacklinks:
             col.graph.get_backlinks("../etc/passwd")
 
 
+@pytest.mark.medium
 class TestVaultOutlinks:
     def test_get_outlinks_returns_outlink_info(self, linked_vault: Path) -> None:
         """get_outlinks returns OutlinkInfo objects for links from a document."""
@@ -1016,6 +1031,7 @@ class TestVaultOutlinks:
             col.graph.get_outlinks("../../secret.md")
 
 
+@pytest.mark.small
 class TestLinkLimitSQL:
     """SQL LIMIT is pushed into get_backlinks/get_outlinks queries."""
 
@@ -1092,6 +1108,7 @@ class TestLinkLimitSQL:
         assert len(idx.get_outlinks("source.md")) == 5
 
 
+@pytest.mark.medium
 class TestVaultReindex:
     def test_reindex_updates_links(self, tmp_path: Path) -> None:
         """reindex() refreshes link data for modified documents."""
@@ -1144,6 +1161,7 @@ class TestVaultReindex:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestParsedNoteDefault:
     def test_links_field_defaults_to_empty_list(self) -> None:
         """ParsedNote constructed without links= has links=[]."""
@@ -1186,6 +1204,7 @@ class TestParsedNoteDefault:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 class TestVaultGetContext:
     """Tests for ReaderFacet.get_context(), including graceful degradation."""
 
@@ -1361,6 +1380,7 @@ def rename_vault(tmp_path: Path) -> Path:
     return vault
 
 
+@pytest.mark.medium
 class TestRenameUpdateLinks:
     def test_update_links_false_default_does_not_modify_sources(
         self, rename_vault: Path
@@ -1639,6 +1659,7 @@ class TestRenameUpdateLinks:
 class TestStatsLinkCounts:
     """stats() returns link_count, broken_link_count, and orphan_count."""
 
+    @pytest.mark.medium
     def test_link_count_reflects_total_links(self, linked_vault: Path) -> None:
         """link_count equals total rows in the links table."""
         col = Vault(source_dir=linked_vault)
@@ -1647,12 +1668,14 @@ class TestStatsLinkCounts:
         # index.md → 2 links, notes/topic.md → 2 links, notes/other.md → 0
         assert s.link_count == 4
 
+    @pytest.mark.medium
     def test_broken_link_count_zero_when_all_resolve(self, linked_vault: Path) -> None:
         """broken_link_count is 0 when every link target exists."""
         col = Vault(source_dir=linked_vault)
         col.index.build_index()
         assert col.reader.stats().broken_link_count == 0
 
+    @pytest.mark.medium
     def test_broken_link_count_nonzero_for_missing_targets(
         self, tmp_path: Path
     ) -> None:
@@ -1667,6 +1690,7 @@ class TestStatsLinkCounts:
         col.index.build_index()
         assert col.reader.stats().broken_link_count == 2
 
+    @pytest.mark.medium
     def test_orphan_count_for_unlinked_notes(self, tmp_path: Path) -> None:
         """orphan_count counts notes with no inbound or outbound links."""
         vault = tmp_path / "vault"
@@ -1681,6 +1705,7 @@ class TestStatsLinkCounts:
         # island.md has no links in or out; other.md has a backlink
         assert col.reader.stats().orphan_count == 1
 
+    @pytest.mark.small
     def test_link_counts_zero_without_links_table(self) -> None:
         """count_* methods return 0 when the links table does not exist.
 
@@ -1704,6 +1729,7 @@ class TestStatsLinkCounts:
 class TestResolveVaultWikilinks:
     """FTSIndex.resolve_vault_wikilinks() and Vault integration tests."""
 
+    @pytest.mark.medium
     def test_bare_wikilink_resolves_vault_wide(self, tmp_path: Path) -> None:
         """[[Note]] resolves to notes/Note.md anywhere in the vault."""
         vault = tmp_path / "vault"
@@ -1728,6 +1754,7 @@ class TestResolveVaultWikilinks:
         assert col.graph.get_broken_links() == []
         assert col.reader.stats().broken_link_count == 0
 
+    @pytest.mark.medium
     def test_same_note_heading_wikilink_is_not_broken(self, tmp_path: Path) -> None:
         """[[#Heading]] never reaches the broken-link report (#1107).
 
@@ -1750,6 +1777,7 @@ class TestResolveVaultWikilinks:
         assert col.graph.get_broken_links() == []
         assert col.reader.stats().broken_link_count == 0
 
+    @pytest.mark.medium
     def test_bare_wikilink_shortest_path_wins(self, tmp_path: Path) -> None:
         """When multiple vault documents match, shortest path is selected."""
         vault = tmp_path / "vault"
@@ -1771,6 +1799,7 @@ class TestResolveVaultWikilinks:
         assert outlinks[0].target_path == "a/Note.md"
         assert outlinks[0].exists is True
 
+    @pytest.mark.medium
     def test_bare_wikilink_genuine_broken(self, tmp_path: Path) -> None:
         """[[NonExistent]] where no document matches stays broken."""
         vault = tmp_path / "vault"
@@ -1787,6 +1816,7 @@ class TestResolveVaultWikilinks:
         assert broken[0].raw_target == "NonExistent"
         assert col.reader.stats().broken_link_count == 1
 
+    @pytest.mark.medium
     def test_wikilink_with_path_separator_resolves_vault_wide(
         self, tmp_path: Path
     ) -> None:
@@ -1809,6 +1839,7 @@ class TestResolveVaultWikilinks:
         assert outlinks[0].exists is True
         assert col.graph.get_broken_links() == []
 
+    @pytest.mark.medium
     def test_reindex_resolves_new_wikilinks(self, tmp_path: Path) -> None:
         """resolve_vault_wikilinks() runs after reindex(), fixing new documents."""
         vault = tmp_path / "vault"
@@ -1834,6 +1865,7 @@ class TestResolveVaultWikilinks:
         assert outlinks[0].target_path == "notes/Target.md"
         assert outlinks[0].exists is True
 
+    @pytest.mark.small
     def test_resolve_vault_wikilinks_returns_count(self) -> None:
         """resolve_vault_wikilinks() returns the number of rows updated."""
         idx = FTSIndex(":memory:")
@@ -1863,6 +1895,7 @@ class TestResolveVaultWikilinks:
         # Second call is idempotent: already at correct path, nothing to update.
         assert idx.resolve_vault_wikilinks() == 0
 
+    @pytest.mark.medium
     def test_reindex_resolves_moved_target(self, tmp_path: Path) -> None:
         """resolve_vault_wikilinks() re-resolves after a target document is moved.
 
@@ -1899,6 +1932,7 @@ class TestResolveVaultWikilinks:
         assert outlinks[0].exists is True
         assert col.reader.stats().broken_link_count == 0
 
+    @pytest.mark.medium
     def test_root_level_exact_match_preferred_over_subdir(self, tmp_path: Path) -> None:
         """[[Note]] where Note.md exists at vault root resolves to root."""
         vault = tmp_path / "vault"
@@ -1918,6 +1952,7 @@ class TestResolveVaultWikilinks:
         # Note.md (length 7) is shorter than sub/Note.md (length 11).
         assert outlinks[0].target_path == "Note.md"
 
+    @pytest.mark.medium
     def test_write_resolves_new_wikilinks(self, tmp_path: Path) -> None:
         """write() re-runs vault-wide resolution so new wikilinks aren't broken."""
         vault = tmp_path / "vault"
@@ -1937,6 +1972,7 @@ class TestResolveVaultWikilinks:
         assert outlinks[0].exists is True
         assert col.graph.get_broken_links() == []
 
+    @pytest.mark.medium
     def test_edit_resolves_new_wikilinks(self, tmp_path: Path) -> None:
         """edit() re-runs vault-wide resolution after the source content changes."""
         vault = tmp_path / "vault"
@@ -1961,6 +1997,7 @@ class TestResolveVaultWikilinks:
         assert outlinks[0].exists is True
         assert col.graph.get_broken_links() == []
 
+    @pytest.mark.medium
     def test_delete_target_falls_back_to_basename_twin(self, tmp_path: Path) -> None:
         """delete() re-resolves inlinks; if a basename twin exists, they pick it up."""
         vault = tmp_path / "vault"
@@ -1993,6 +2030,7 @@ class TestResolveVaultWikilinks:
         assert outlinks[0].exists is True
         assert col.graph.get_broken_links() == []
 
+    @pytest.mark.medium
     def test_rename_target_keeps_inlinks_resolved(self, tmp_path: Path) -> None:
         """rename() re-resolves inlinks after the target moves to a new path."""
         vault = tmp_path / "vault"
@@ -2029,6 +2067,7 @@ class TestResolveVaultWikilinks:
 class TestAliasResolution:
     """Wikilinks can resolve via frontmatter aliases (Obsidian behaviour)."""
 
+    @pytest.mark.small
     def test_wikilink_resolves_via_alias(self) -> None:
         """[[AI]] resolves to a document with aliases: [AI]."""
         idx = FTSIndex(":memory:")
@@ -2056,6 +2095,7 @@ class TestAliasResolution:
         outlinks = idx.get_outlinks("source.md")
         assert outlinks[0]["target_path"] == "artificial-intelligence.md"
 
+    @pytest.mark.small
     def test_alias_resolution_case_insensitive(self) -> None:
         """Alias matching is case-insensitive."""
         idx = FTSIndex(":memory:")
@@ -2083,6 +2123,7 @@ class TestAliasResolution:
         outlinks = idx.get_outlinks("source.md")
         assert outlinks[0]["target_path"] == "artificial-intelligence.md"
 
+    @pytest.mark.small
     def test_path_match_takes_priority_over_alias(self) -> None:
         """If a path matches, alias is not used (path wins)."""
         idx = FTSIndex(":memory:")
@@ -2113,6 +2154,7 @@ class TestAliasResolution:
         outlinks = idx.get_outlinks("source.md")
         assert outlinks[0]["target_path"] == "AI.md"
 
+    @pytest.mark.small
     def test_alias_singular_key(self) -> None:
         """Frontmatter ``alias`` (singular) is also supported."""
         idx = FTSIndex(":memory:")
@@ -2140,6 +2182,7 @@ class TestAliasResolution:
         outlinks = idx.get_outlinks("source.md")
         assert outlinks[0]["target_path"] == "machine-learning.md"
 
+    @pytest.mark.medium
     def test_alias_not_broken_link(self, tmp_path: Path) -> None:
         """A wikilink resolved via alias is not reported as broken."""
         vault = tmp_path / "vault"
@@ -2157,6 +2200,7 @@ class TestAliasResolution:
         assert broken == []
         assert col.reader.stats().broken_link_count == 0
 
+    @pytest.mark.small
     def test_alias_resolution_shortest_path_wins(self) -> None:
         """When multiple documents share an alias, shortest path wins.
 
@@ -2193,6 +2237,7 @@ class TestAliasResolution:
         outlinks = idx.get_outlinks("src/source.md")
         assert outlinks[0]["target_path"] == "javascript.md"
 
+    @pytest.mark.small
     def test_alias_with_fragment(self) -> None:
         """[[AI#history]] resolves via alias and preserves fragment."""
         idx = FTSIndex(":memory:")
@@ -2228,6 +2273,7 @@ class TestAliasResolution:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestExternalUriSchemes:
     @pytest.mark.parametrize(
         "target",
