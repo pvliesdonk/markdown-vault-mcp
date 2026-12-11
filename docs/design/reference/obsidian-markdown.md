@@ -235,7 +235,7 @@ name a version only for properties (1.4 deprecates `alias`/`tag`/`cssclass`,
   headings within the note to link to. For example, `[[#Preview a linked
   file]]`". The help presents it as intra-note navigation, not a link to a
   file. [source: help-links]
-  [pins: tests/test_links.py::TestExtractWikilinks::test_fragment_only_wikilink_skipped, tests/test_links.py::TestExtractWikilinks::test_fragment_only_wikilink_with_alias_skipped, tests/test_links.py::TestResolveVaultWikilinks::test_same_note_heading_wikilink_is_not_broken]
+  [pins: tests/test_links.py::TestExtractWikilinks::test_fragment_only_wikilink_skipped, tests/test_links.py::TestExtractWikilinks::test_fragment_only_wikilink_with_alias_skipped]
 - Obsidian records `[[#Heading]]` as a self-edge: a note holding `## H` and
   `[[#H]]` has `resolvedLinks[note] == {note: 1}`, so its own backlink and
   graph counts include it. [observed: Obsidian 1.13.7 on Windows, scratch vault, `metadataCache` via the developer console, 2026-09-07; console output verbatim on issue #1358] The project skips it (#1107), a deliberate
@@ -289,7 +289,7 @@ name a version only for properties (1.4 deprecates `alias`/`tag`/`cssclass`,
   even on Windows: `[[Projects/Three laws of motion]]`". So a folder-qualified
   wikilink is vault-root-relative, not relative to the source note, and a
   bare name is looked up vault-wide. [source: help-links]
-  [pins: tests/test_links.py::TestExtractWikilinks::test_wikilink_path_stored_as_is, tests/test_links.py::TestResolveVaultWikilinks::test_bare_wikilink_resolves_vault_wide, tests/test_links.py::TestResolveVaultWikilinks::test_wikilink_with_path_separator_resolves_vault_wide]
+  [pins: tests/test_links.py::TestExtractWikilinks::test_wikilink_path_stored_as_is, tests/test_links.py::TestLinkRowsInTheIndex::test_a_bare_wikilink_takes_the_shortest_matching_path, tests/test_links.py::TestLinkRowsInTheIndex::test_a_wikilink_with_a_folder_matches_by_path_suffix]
 - `[[./note]]` and `[[../note]]` are not documented as wikilink forms. The
   API's `normalizePath` "resolv[es] . and .. references" and `fileToLinktext`
   takes a `sourcePath` "used to compute relative links", so relative
