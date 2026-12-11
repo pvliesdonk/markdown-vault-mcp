@@ -146,6 +146,7 @@ class TestTheEngine:
         assert NO_HISTORY.nested_histories() == ()
         assert NO_HISTORY.is_history_root(tmp_path) is False
 
+    @pytest.mark.small
     @pytest.mark.parametrize(
         ("ask", "what"),
         [
@@ -171,6 +172,18 @@ class TestTheEngine:
             ),
             (lambda e: e.advance("a"), "the vault moves to no revision"),
             (lambda e: e.nesting_record(), "no file records nested histories"),
+        ],
+        ids=[
+            "root",
+            "read_object",
+            "render",
+            "render_first",
+            "record",
+            "current_revision",
+            "integrate",
+            "record_integration",
+            "advance",
+            "nesting_record",
         ],
     )
     def test_it_declines_what_needs_a_history_in_its_own_words(

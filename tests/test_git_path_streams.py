@@ -17,6 +17,7 @@ from markdown_vault_mcp.git.types import (
     RevisionQuery,
 )
 from tests.fixtures.git import GitRepoPair, _git_clone, _git_commit, _run_git
+from tests.fixtures.hypothesis_budget import examples
 
 _MARKERS = ["\r", "\r\n", "\n", "\t", "é", "plain"]
 _BODY = "".join(f"line {i}\n" for i in range(30))
@@ -122,7 +123,7 @@ def test_capture_defaults_and_error_contract(git_repo: Path) -> None:
     assert configured.stdout == "from\renv\n"
 
 
-@settings(max_examples=25, deadline=None)
+@settings(max_examples=examples(25), deadline=None)
 @example(name="\rnote.md")
 @example(name="\r\nnote.md")
 @given(name=st.text(alphabet="abcXYZé\r\n\t", min_size=1, max_size=24))

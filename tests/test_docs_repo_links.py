@@ -52,7 +52,8 @@ def _links() -> list[tuple[str, str, str | None]]:
                 continue
             target = (path or "README.md").rstrip("/")
             found.append((rel, target, anchor))
-    return found
+    # A page may link the same target twice; one test per distinct link.
+    return sorted(set(found), key=lambda link: (link[0], link[1], link[2] or ""))
 
 
 def test_links_are_found() -> None:
@@ -60,6 +61,7 @@ def test_links_are_found() -> None:
     assert ("docs/index.md", "README.md", "does-it-fit") in _links()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("page", "target", "anchor"),
     _links(),

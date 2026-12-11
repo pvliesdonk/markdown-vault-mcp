@@ -1,0 +1,47 @@
+name: Property tests
+
+# The property tests (Hypothesis, selected by its `hypothesis` marker) with ten
+# times the examples and fresh random inputs (#2795). CI runs them
+# deterministically on every change, under Hypothesis's built-in `ci` profile;
+# this run explores further under the `nightly` profile registered in
+# tests/fixtures/hypothesis_budget.py. A failure prints the input to reproduce
+# it; add that input to the test as `@example(...)`.
+#
+# It runs on every push to main and release/**, so every commit a release can
+# be cut from has its own run (#2842), which Release Prepare requires (#2843).
+# Work lands in bursts that end in a release, which a daily run would miss. A
+# weekly run explores new inputs in quiet weeks. A failed run on main opens a
+# tracking issue (scheduled-failure.yml).
+on:
+  push:
+    branches: [main, "release/**"]
+  schedule:
+    - cron: "43 2 * * 3"  # weekly, Wednesday 02:43 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One group per commit, never cancelled: a later push must not leave an
+# earlier commit without its run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  nightly:
+    name: Property tests (many examples)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+
+      - name: Set up project environment
+        uses: ./.github/actions/setup-project-env
+        with:
+          python-version: "3.14"
+
+      - name: Run the property tests under the nightly profile
+        env:
+          HYPOTHESIS_PROFILE: nightly
+        run: uv run --no-sync --no-build pytest -n logical -m hypothesis --durations=10

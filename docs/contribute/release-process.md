@@ -140,7 +140,11 @@ replaces the computed version with an explicit one, for the rare range
 whose commits the tool counts nothing in; the workflow refuses a
 dispatch on any branch other than the default branch or `release/X.Y`,
 and refuses a computed version whose tag already exists, or a release
-candidate whose stable version is already tagged.
+candidate whose stable version is already tagged. It also refuses when the
+dispatched commit has no passing run of the `Property tests` workflow, which
+runs the Hypothesis property tests with ten times the examples on every push
+to `main` and `release/**`: wait for a running one to finish, or re-run a
+failure that was not the code.
 
 The release pull request is an ordinary pull request: full CI runs on it,
 and the reviewer checks the computed version against the breaking-change
@@ -154,11 +158,12 @@ Two rules keep the flow sound:
 - Never press GitHub's "Update branch" button on a release pull request.
   If the base branch moves while the pull request is open, dispatch
   Release Prepare again: it recreates the preparation branch from the
-  base and refreshes the same pull request in place. Nothing blocks the
-  merge of a stale release pull request, because the rulesets do not
-  require branches to be up to date. Merged anyway, it ships the newer
-  commits without counting them in its version or changelog, so check
-  that the base has not moved before you merge.
+  base and refreshes the same pull request in place. On `main` the
+  ruleset blocks merging a stale release pull request, because it
+  requires branches to be up to date. The `release/X.Y` ruleset does not,
+  and a stale release pull request merged there ships the newer commits
+  without counting them in its version or changelog, so check that the
+  base has not moved before you merge.
 - A release candidate promotes through a plain `channel: stable` dispatch
   over the same commits. A guard verifies that nothing but release stamps
   and release-notes pages changed since the last candidate, first when

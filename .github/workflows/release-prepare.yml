@@ -46,6 +46,8 @@ jobs:
       issues: read
       # For the version-reservation check's open-release-PR listing.
       pull-requests: read
+      # For the Property tests check's run listing (#2843).
+      actions: read
     # ONE global bucket, deliberately not per base: the version-reservation
     # step below reads the open release PRs BEFORE CreatePullRequest writes
     # this run's own, so two concurrent prepares on DIFFERENT bases
@@ -115,6 +117,18 @@ jobs:
             echo "::error::'${REF}' is not a releasable ref — dispatch Release Prepare on '${DEFAULT}' or a release/X.Y stabilisation branch (exactly X.Y, the documented form). Other branches release nothing (their ancestry would compute a bogus version)."
             exit 1
           fi
+
+      # The commit being released must have passed the Property tests
+      # workflow (Hypothesis with ten times the examples), which runs on every
+      # push to main and release/**: dynamic analysis before release, the
+      # OpenSSF Best Practices `dynamic_analysis` criterion (#2843). Refused
+      # here, before a release PR exists to merge.
+      - name: Refuse a commit whose Property tests run has not passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: python3 scripts/check_property_test_run.py --sha "$SHA"
 
       # Advisory only (never blocks — the cut may be intentional, or belong
       # on a release/X.Y branch cut from an earlier commit).  Runs at

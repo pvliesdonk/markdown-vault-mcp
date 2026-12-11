@@ -15,6 +15,7 @@
   ],
   "semanticCommits": "enabled",
   "rangeStrategy": "update-lockfile",
+  "rebaseWhen": "behind-base-branch",
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": [

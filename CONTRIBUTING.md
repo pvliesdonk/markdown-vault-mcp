@@ -87,6 +87,9 @@ merge an integration branch's final PR with a merge commit.
 - A pull request that adds or changes behaviour adds or changes tests in the
   automated test suite under `tests/` that fail if that behaviour breaks.
 - A bug fix adds a regression test that fails without the fix.
+- A test found flaky gets a bug issue and the mark
+  `@pytest.mark.quarantine(issue=<number>)`. Quarantined tests run only on
+  CI's weekly schedule; fixing or deleting the test closes the issue.
 - Run the suite with `uv run pytest -n logical -x -q`.
 - How tests are written: the `writing-tests` skill and
   `docs/design/design.md` § Testing Strategy.

@@ -5,8 +5,9 @@ check only works when the workflow behind it runs on the branches the
 ruleset protects.  The two live in different files, so a change to one can
 silently deadlock or unguard the other.  The posture asserted here:
 
-- No branch ruleset requires a pull request to be up to date with its base
-  before merging (`docs/contribute/repository-protection.md`).
+- A pull request to `main` must be up to date with `main` before merging;
+  no other branch ruleset requires that
+  (`docs/contribute/repository-protection.md`).
 - `integration/*` branches require `CI Success` alone, and `ci.yml` runs
   on pull requests to them and pushes to them, so an epic's child pull
   requests are gated without waiting on a domain check that never reports
@@ -50,13 +51,26 @@ def _triggers(workflow: str) -> dict[str, Any]:
     return dict(data.get("on", data.get(True)))
 
 
-@pytest.mark.parametrize("path", _branch_rulesets(), ids=lambda p: p.name)
-def test_branch_rulesets_do_not_require_up_to_date_branches(path: Path) -> None:
+@pytest.mark.medium
+def test_main_requires_up_to_date_branches() -> None:
+    ruleset = json.loads((RULESETS / "protect-main.json").read_text(encoding="utf-8"))
+    assert _status_rule(ruleset)["strict_required_status_checks_policy"] is True, (
+        "protect-main must require pull requests to be up to date with main, "
+        "so the tree CI tested is the tree that lands (#2790)"
+    )
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    "path",
+    [p for p in _branch_rulesets() if p.name != "protect-main.json"],
+    ids=lambda p: p.name,
+)
+def test_other_branch_rulesets_do_not_require_up_to_date_branches(path: Path) -> None:
     ruleset = json.loads(path.read_text(encoding="utf-8"))
     assert _status_rule(ruleset)["strict_required_status_checks_policy"] is False, (
         f"{path.name} requires pull requests to be up to date with their base; "
-        "every merge would then force an update-branch round trip on each "
-        "open pull request"
+        "only main does (#2790)"
     )
 
 

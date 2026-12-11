@@ -5644,7 +5644,10 @@ declared drivers on the lowest supported Python. That run found psycopg
 3.3.0's broken named-cursor iteration, so the floor is 3.3.1; the bug was
 latent, because only a search with a `predicate` reads through a named
 cursor and the server passes none. A third job checks on a real pgvector
-0.6.2 that the store refuses it. PostgreSQL 14 and older are neither tested
+0.6.2 that the store refuses it. The workflow runs on pull requests that
+change the store or its tests; a dependency change (`pyproject.toml`,
+`uv.lock`) runs it after merging to `main` and weekly, not on its pull
+request (#2791). PostgreSQL 14 and older are neither tested
 nor refused. It finds the
 extension's schema in `pg_extension`, sets `search_path` to the vault
 schema and that one itself, and checks the vault schema exists in
@@ -9278,7 +9281,10 @@ write the `CHANGELOG.md` section, stamp the version-coupled files, and
 open (or force-refresh) a release PR from the per-base prep branch
 `knope/prepare/<base>`; merging that PR is the release decision, and
 `release.yml` (`Release`) then tags the merge commit via knope's
-tag-release workflow and runs the publish fan-out.
+tag-release workflow and runs the publish fan-out. Prepare refuses a
+dispatched commit whose `Property tests` run (Hypothesis with ten times the
+examples, on every push to `main` and `release/**`) has not passed, so each
+release has had dynamic analysis before it (#2843).
 **Prerelease-ness is a property of the reviewed diff, not a dispatch
 flag**: the prepare `channel` input (`auto`/`rc`/`stable`, rc being the
 `release/*` derivation default) picks the series at prepare time, an
@@ -9316,8 +9322,9 @@ and `docs/releases/**` — any other commit landing in between forces a
 new rc, and a refusal fails before any tag exists. Two operator rules
 are load-bearing: never use GitHub's "Update branch" on a release PR
 (the only refresh is re-dispatching prepare, which recreates the prep
-branch from base), and the ruleset's strict required checks hard-block
-merging a stale release PR anyway.
+branch from base), and on `main` the ruleset's strict required checks
+hard-block merging a stale release PR (#2790); `release/*` is not strict,
+so check the base there before merging.
 
 **The cut criterion — when trunk is safe to release.** An epic that
 ships atomically makes trunk unreleasable while it is open: preparing a
@@ -9522,6 +9529,13 @@ guarded yet; that waits for the in-memory filesystem fake. A test without a
 size marker is not checked until its subsystem is migrated under
 [#2797](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2797).
 
+The `large` marker is added by `tests/fixtures/large_tests.py` to every test
+that requests the `postgres_server` fixture, directly or through
+`postgres_schema`, and to every test marked `browser`. A test that reaches
+PostgreSQL or Docker any other way (`getfixturevalue`, a direct `docker`
+call) marks itself `large`. A test that is large by that rule and also
+marked `small` or `medium` fails collection (#2796).
+
 ### The level a behaviour is tested at
 
 - Each condition of a behaviour is tested once, at the lowest level that can
@@ -9572,6 +9586,42 @@ size marker is not checked until its subsystem is migrated under
   The OpenSSF badge's silver level requires a written test policy there
   (`test_policy_mandated`, `tests_documented_added`), and regression tests
   for at least half of recent bug fixes (`regression_tests_added50`).
+- A test found flaky is quarantined, not retried: it gets a bug issue and
+  the mark `quarantine(issue=<number>)`, which `tests/fixtures/quarantine.py`
+  requires. `pyproject.toml` leaves quarantined tests out of every run that
+  names no `-m` of its own, and CI runs them only on its weekly schedule, in
+  a job outside `CI Success`. Fixing or deleting the test closes its issue
+  (#2793).
+- Every run is strict (#2794): pytest-randomly shuffles test order, with the
+  seed in the run's header; every warning is an error except
+  `ResourceWarning`, which is ignored until the suite's unclosed SQLite
+  connections and files are fixed (#2839); pytest's `strict` mode is on; and
+  pytest-timeout fails a test, fixtures included, after 300 seconds with
+  every thread's stack printed.
+- A pull request runs small and medium tests; large tests run after merge,
+  on the weekly schedule and on manual dispatch (#2796). Three kinds of pull
+  request run them as well: a release pull request, because nothing tests
+  the tree again before it is tagged; one whose changed files cannot be
+  listed; and, on the coverage run only, one that changes a path
+  `postgres-range.yml` watches, because only large tests cover the
+  PostgreSQL store and the patch-coverage gate would otherwise fail.
+  The browser tests run only in the `Browser tests` job, part of
+  `CI Success`, which builds the docs site and installs Chromium: on every
+  event but a pull request, and on a pull request that is a release, whose
+  changed files cannot be listed, or that changes what they cover, the
+  configuration generator or the served vault app (#2849).
+  `scripts/test_selection.py` makes both choices. A pull request's total
+  coverage therefore leaves the large tests out; the whole-suite total is
+  the one a push run measures.
+- Property tests run deterministically on every change, under Hypothesis's
+  built-in `ci` profile, and with ten times the examples and fresh inputs
+  under the `nightly` profile in the `Property tests` workflow (#2795): on
+  every push to `main` and `release/**`, so each commit a release can be cut
+  from has its own run, which Release Prepare requires (#2843), and weekly as
+  a backstop (#2842). Work lands in bursts that end in a release, which a
+  daily run would miss. A test's own example cap goes through `examples(n)` in
+  `tests/fixtures/hypothesis_budget.py`, which scales it by the loaded
+  profile, because a test's own settings take precedence over a profile.
 
 ### Coverage
 

@@ -55,6 +55,7 @@ from markdown_vault_mcp._file_watcher import (
     _WatchRoot,
     should_start_file_watcher,
 )
+from tests.fixtures.hypothesis_budget import examples
 
 
 def _make_test_lifespan(config: object, transport: str = "stdio") -> object:
@@ -292,7 +293,7 @@ def test_mutating_event_in_hidden_dir_still_ignored(tmp_path: Path) -> None:
     ],
 )
 @settings(
-    max_examples=20,
+    max_examples=examples(20),
     suppress_health_check=[HealthCheck.function_scoped_fixture],
 )
 @given(data=st.data())

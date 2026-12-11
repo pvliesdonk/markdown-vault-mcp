@@ -70,6 +70,10 @@ I/O.
 Write a medium test only when the behaviour is the I/O itself: git commands,
 a real SQLite file, the writer thread's concurrency, a localhost server.
 Tests that need the Docker PostgreSQL fixture or a browser are large.
+`tests/fixtures/large_tests.py` marks them `large` when they request
+`postgres_server` or `postgres_schema`, or are marked `browser`. A test that
+reaches PostgreSQL or Docker any other way (`getfixturevalue`, a direct
+`docker` call) must mark itself `large`: pull requests leave large tests out.
 
 ## 3. Test doubles
 
@@ -101,8 +105,10 @@ the missing seam in the PR body.
 - Use a Hypothesis property test when the behaviour holds over a whole input
   space: a round-trip, idempotence, or agreement with a reference
   implementation. Keep `max_examples` at Hypothesis's default unless the test
-  breaks the speed budget, and add each failing input Hypothesis finds as an
-  `@example(...)` on that test.
+  breaks the speed budget; write a cap as `max_examples=examples(n)` from
+  `tests/fixtures/hypothesis_budget.py`, so the `Property tests` run on `main`
+  scales it tenfold. Add each failing input Hypothesis finds, in CI or in that
+  run, as an `@example(...)` on the test.
 
 ## 6. Bug fixes
 
@@ -118,8 +124,18 @@ the missing seam in the PR body.
   globals, the working directory or logging configuration without restoring
   them in the fixture's teardown.
 - Write every test to pass in any order and on parallel workers
-  (`uv run pytest -n logical`).
+  (`uv run pytest -n logical`). Runs shuffle test order: reproduce an
+  order-dependent failure with `--randomly-seed=<n>`, the seed printed in the
+  header of a run without `-q`. Pass `-p no:randomly` only to an inner pytest
+  run whose order the test itself asserts.
+- Every warning fails a run, except `ResourceWarning` until #2839 is fixed.
+  Fix the cause of a warning; filter one only with a `filterwarnings` mark
+  that names its reason.
 - Put a fixture used by more than one test module in `tests/fixtures/`.
+- When a test proves flaky, file a bug for it and mark it
+  `@pytest.mark.quarantine(issue=<number>)`: runs leave it out, and CI's
+  weekly scheduled run still runs it. Fix the test or delete it to close that
+  issue; until then its behaviour is unchecked on pull requests.
 
 ## 8. Coverage
 
