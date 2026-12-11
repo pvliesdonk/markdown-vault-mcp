@@ -520,6 +520,7 @@ def test_docker_regression_requires_the_optional_driver(
         inspect.unwrap(isolated_docker_scope)(monkeypatch)
 
 
+@pytest.mark.large
 def test_sigkill_orphan_reclaimed_without_touching_other_containers(
     tmp_path: Path,
     isolated_docker_scope: dict[str, str],

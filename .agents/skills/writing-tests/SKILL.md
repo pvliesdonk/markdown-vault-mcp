@@ -70,6 +70,10 @@ I/O.
 Write a medium test only when the behaviour is the I/O itself: git commands,
 a real SQLite file, the writer thread's concurrency, a localhost server.
 Tests that need the Docker PostgreSQL fixture or a browser are large.
+`tests/fixtures/large_tests.py` marks them `large` when they request
+`postgres_server` or `postgres_schema`, or are marked `browser`. A test that
+reaches PostgreSQL or Docker any other way (`getfixturevalue`, a direct
+`docker` call) must mark itself `large`: pull requests leave large tests out.
 
 ## 3. Test doubles
 

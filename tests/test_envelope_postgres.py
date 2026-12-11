@@ -200,6 +200,7 @@ def test_a_failed_container_restart_is_not_reported_as_a_restart(
         postgres.restart(db)
 
 
+@pytest.mark.large
 @linux_only
 def test_a_run_on_a_throwaway_container_restarts_it_and_cleans_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
