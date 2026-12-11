@@ -1,8 +1,14 @@
-"""Choose which tests a CI test run selects (#2796).
+"""Choose which tests a CI test run selects (#2796, #2849).
 
 A pull request runs small and medium tests; large tests (the Docker
 PostgreSQL fixture and the browser, marked by ``tests/fixtures/large_tests.py``)
-run after merge and on a schedule. Three kinds of pull request run them too:
+run after merge and on a schedule. The test job never runs the browser tests:
+the browser job does, with ``--browser``, which prints ``run`` or ``skip``. It
+runs them on every event but a pull request, and on a pull request that is a
+release, whose changed files could not be listed, or that changes a path in
+``BROWSER_PATHS``.
+
+For the test job, three kinds of pull request run the large tests too:
 
 - a release pull request (head ``knope/prepare/<base>``), because merging it
   ships the tree and nothing later tests it before the tag;
@@ -11,14 +17,14 @@ run after merge and on a schedule. Three kinds of pull request run them too:
   PostgreSQL store, and the patch-coverage check would otherwise fail;
 - a pull request whose changed files could not be listed.
 
-Every other event runs everything. The output is the expression to pass to
+Every other event runs everything but the browser tests. The output is the expression to pass to
 ``pytest -m``; it always keeps quarantined tests out, as ``pyproject.toml``'s
 own ``-m`` does, because a command-line ``-m`` replaces that one.
 
 Usage::
 
     git diff --name-only HEAD^1 HEAD | python3 scripts/test_selection.py \\
-        --event pull_request --head-ref <branch> [--coverage]
+        --event pull_request --head-ref <branch> [--coverage | --browser]
 
 The changed paths arrive on standard input, one per line; pass
 ``--diff-unavailable`` when they could not be listed.
@@ -34,9 +40,26 @@ from typing import TextIO
 
 import yaml
 
-EVERYTHING = "not quarantine"
+EVERYTHING = "not quarantine and not browser"
 WITHOUT_LARGE = "not quarantine and not large"
 RELEASE_HEAD_PREFIX = "knope/prepare/"
+#: What the browser tests exercise, and what they run with: the config
+#: wizard on the built docs site, the served vault app, the tests and their
+#: host page, the Playwright pin, and the job that runs them.
+BROWSER_PATHS = (
+    "docs/javascripts/config-wizard/**",
+    "docs/stylesheets/config-wizard.css",
+    "docs/reference/configuration-generator.md",
+    "mkdocs.yml",
+    "src/markdown_vault_mcp/static/**",
+    "tests/test_config_wizard_*.py",
+    "tests/test_vault_apps_accessibility.py",
+    "tests/fixtures/vault_app_host.html",
+    "pyproject.toml",
+    "uv.lock",
+    ".github/workflows/ci.yml",
+    "scripts/test_selection.py",
+)
 RANGE_WORKFLOW = Path(__file__).resolve().parents[1] / (
     ".github/workflows/postgres-range.yml"
 )
@@ -95,17 +118,42 @@ def selection(
     Returns:
         ``EVERYTHING`` or ``WITHOUT_LARGE``.
     """
-    if event != "pull_request" or head_ref.startswith(RELEASE_HEAD_PREFIX):
+    if _runs_all(event, head_ref, changed):
         return EVERYTHING
-    if changed is None:
-        return EVERYTHING
-    if coverage and touches(changed, patterns):
+    if coverage and changed is not None and touches(changed, patterns):
         return EVERYTHING
     return WITHOUT_LARGE
 
 
+def runs_browser_tests(event: str, head_ref: str, changed: list[str] | None) -> bool:
+    """Return whether the browser job runs its tests.
+
+    Args:
+        event: The GitHub event name.
+        head_ref: The pull request's head branch; empty for other events.
+        changed: The paths the pull request changes, or ``None`` when they
+            could not be listed.
+
+    Returns:
+        ``True`` unless the event is an ordinary pull request that changes
+        no path in ``BROWSER_PATHS``.
+    """
+    if _runs_all(event, head_ref, changed):
+        return True
+    return changed is not None and touches(changed, list(BROWSER_PATHS))
+
+
+def _runs_all(event: str, head_ref: str, changed: list[str] | None) -> bool:
+    return (
+        event != "pull_request"
+        or head_ref.startswith(RELEASE_HEAD_PREFIX)
+        or changed is None
+    )
+
+
 def main(argv: list[str] | None = None, stdin: TextIO | None = None) -> int:
-    """Print the ``pytest -m`` expression for one CI test run.
+    """Print the ``pytest -m`` expression for one CI test run, or with
+    ``--browser``, whether the browser job runs its tests.
 
     Args:
         argv: Command-line arguments; ``None`` reads ``sys.argv``.
@@ -122,12 +170,18 @@ def main(argv: list[str] | None = None, stdin: TextIO | None = None) -> int:
         action="store_true",
         help="the changed paths could not be listed; stdin is not read",
     )
-    parser.add_argument("--coverage", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--coverage", action="store_true")
+    mode.add_argument("--browser", action="store_true")
     args = parser.parse_args(argv)
     changed = None
     if not args.diff_unavailable:
         source = sys.stdin if stdin is None else stdin
         changed = [line for line in source.read().splitlines() if line]
+    if args.browser:
+        run = runs_browser_tests(args.event, args.head_ref, changed)
+        sys.stdout.write(("run" if run else "skip") + "\n")
+        return 0
     sys.stdout.write(
         selection(
             args.event,

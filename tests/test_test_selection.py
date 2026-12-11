@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import io
 from pathlib import Path
 from typing import Any
@@ -9,10 +10,12 @@ from typing import Any
 import pytest
 import yaml
 from scripts.test_selection import (
+    BROWSER_PATHS,
     EVERYTHING,
     WITHOUT_LARGE,
     main,
     postgres_paths,
+    runs_browser_tests,
     selection,
     touches,
 )
@@ -108,3 +111,88 @@ def test_ci_runs_each_test_step_with_the_chosen_tests() -> None:
         assert names.index(name) > chooser
         assert step["env"]["MARKS"] == "${{ steps.select.outputs.marks }}"
         assert '-m "$MARKS"' in step["run"]
+
+
+_WIZARD = "docs/javascripts/config-wizard/wizard.js"
+
+
+@pytest.mark.small
+def test_the_test_job_never_selects_browser_tests() -> None:
+    assert "not browser" in EVERYTHING
+    assert "not large" in WITHOUT_LARGE
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("event", "head_ref", "changed", "runs"),
+    [
+        ("push", "", [_OTHER], True),
+        ("pull_request", "knope/prepare/main", [_OTHER], True),
+        ("pull_request", "feat/x", None, True),
+        ("pull_request", "feat/x", [_OTHER, _WIZARD], True),
+        ("pull_request", "feat/x", ["src/markdown_vault_mcp/static/app.html"], True),
+        ("pull_request", "feat/x", [_OTHER], False),
+    ],
+    ids=["push", "release", "unreadable-diff", "wizard", "vault-app", "unrelated"],
+)
+def test_the_browser_job_runs_after_merge_and_on_pull_requests_that_touch_it(
+    event: str, head_ref: str, changed: list[str] | None, runs: bool
+) -> None:
+    assert runs_browser_tests(event, head_ref, changed) is runs
+
+
+@pytest.mark.medium
+def test_main_prints_whether_the_browser_job_runs(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    argv = ["--event", "pull_request", "--head-ref", "feat/x", "--browser"]
+
+    main(argv, io.StringIO(f"{_WIZARD}\n"))
+    main(argv, io.StringIO(f"{_OTHER}\n"))
+
+    assert capsys.readouterr().out.splitlines() == ["run", "skip"]
+
+
+def _marks_browser(path: Path) -> bool:
+    """Return whether *path*'s code, not a string in it, uses ``pytest.mark.browser``."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return any(
+        isinstance(node, ast.Attribute)
+        and node.attr == "browser"
+        and isinstance(node.value, ast.Attribute)
+        and node.value.attr == "mark"
+        for node in ast.walk(tree)
+    )
+
+
+@pytest.mark.medium
+def test_every_browser_test_file_is_a_browser_path() -> None:
+    files = sorted(
+        path.relative_to(_REPO_ROOT).as_posix()
+        for path in (_REPO_ROOT / "tests").glob("test_*.py")
+        if _marks_browser(path)
+    )
+    assert files, "no browser-marked test file found"
+    missing = [path for path in files if not touches([path], list(BROWSER_PATHS))]
+    assert not missing, f"add these to BROWSER_PATHS: {missing}"
+
+
+def _ci() -> dict[str, Any]:
+    return dict(
+        yaml.safe_load(
+            (_REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        )
+    )
+
+
+@pytest.mark.medium
+def test_ci_success_needs_the_browser_job_and_its_steps_follow_the_choice() -> None:
+    jobs = _ci()["jobs"]
+    assert "browser" in jobs["ci-success"]["needs"]
+    steps = jobs["browser"]["steps"]
+    names = [step.get("name") for step in steps]
+    chooser = names.index("Choose whether to run")
+    assert "--browser" in steps[chooser]["run"]
+    for step in steps[chooser + 1 :]:
+        assert step["if"] == "steps.select.outputs.browser == 'run'", step["name"]
+    assert '-m "browser and not quarantine"' in steps[-1]["run"]
