@@ -34,6 +34,7 @@ import pytest
 
 from markdown_vault_mcp.scanner import extract_links
 from markdown_vault_mcp.utils.links import apply_link_replacement, iter_inline_links
+from tests.fixtures.sizes import sized_lengths
 
 SRC = "source.md"
 
@@ -162,10 +163,10 @@ def _oracle(markdown_it, src: str) -> list[tuple[str, str]]:
     return found
 
 
-@pytest.mark.small
 class TestAgreementWithACommonMarkReader:
     """Every bracket arrangement is read the way a reader reads it."""
 
+    @pytest.mark.small
     def test_a_link_inside_an_image_is_seen(self) -> None:
         # Guards the oracle, not the scanner. A top-level token walk
         # reports no link for this input, because markdown-it nests the
@@ -175,7 +176,9 @@ class TestAgreementWithACommonMarkReader:
         assert _oracle(markdown_it, content) == [("a", "x.md")]
         assert _links(content) == [("a", "x.md")]
 
-    @pytest.mark.parametrize("length", range(8), ids=lambda n: f"len{n}")
+    @pytest.mark.parametrize(
+        "length", sized_lengths(range(8), medium_from=4), ids=lambda n: f"len{n}"
+    )
     def test_every_short_bracket_arrangement_agrees(self, length: int) -> None:
         # Exhaustive over the characters that decide the question: both
         # brackets, both parentheses, and the ``!`` that would make an
@@ -199,6 +202,7 @@ class TestAgreementWithACommonMarkReader:
                     continue
                 assert _links(content) == expected, content
 
+    @pytest.mark.small
     def test_the_rewrite_agrees_with_the_index_on_these_too(self) -> None:
         # #1521's property, restated over the shapes this change moved: the
         # rewrite must replace exactly the destinations the index stored,
@@ -223,7 +227,6 @@ class TestAgreementWithACommonMarkReader:
             ], content
 
 
-@pytest.mark.small
 class TestTheOffsetsItReports:
     """Each link is reported at the offsets it actually occupies.
 
@@ -236,7 +239,9 @@ class TestTheOffsetsItReports:
     it was not among anybody's examples.
     """
 
-    @pytest.mark.parametrize("length", range(7), ids=lambda n: f"len{n}")
+    @pytest.mark.parametrize(
+        "length", sized_lengths(range(7), medium_from=6), ids=lambda n: f"len{n}"
+    )
     def test_every_short_string_reports_honest_offsets(self, length: int) -> None:
         for chars in itertools.product("[]!()\\", repeat=length):
             base = "".join(chars)
@@ -251,6 +256,7 @@ class TestTheOffsetsItReports:
                     ), region
                     assert region[link.end - 1] == ")", region
 
+    @pytest.mark.small
     @pytest.mark.parametrize(
         "region",
         [

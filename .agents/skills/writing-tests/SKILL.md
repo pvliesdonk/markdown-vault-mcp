@@ -65,7 +65,9 @@ I/O.
   seam is more than a local change, write the test at medium size and name
   the missing seam in the PR body.
 - A small test finishes in under 100 ms. A slower one is doing hidden I/O or
-  work that belongs in a different test.
+  work that belongs in a different test; when the work is the point, as in an
+  exhaustive sweep, mark the slow cases `medium` and keep the fast ones small
+  with `sized_lengths` from `tests/fixtures/sizes.py`.
 
 Write a medium test only when the behaviour is the I/O itself: git commands,
 a real SQLite file, the writer thread's concurrency, a localhost server.
@@ -95,6 +97,10 @@ the missing seam in the PR body.
   condition with a timeout.
 - Never assert on elapsed wall-clock time. Assert on the observable outcome,
   or inject a clock and assert on what it was asked.
+- The one exception is a regression test for a cost defect, such as a
+  quadratic scan, whose only observable is the time it takes. Bound the time
+  generously, far from both the defect's cost and the fixed code's, mark the
+  test `medium`, and say why in a comment beside the marker.
 
 ## 5. Cases: parametrize and property tests
 

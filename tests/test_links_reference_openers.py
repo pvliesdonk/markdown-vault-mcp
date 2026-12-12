@@ -62,6 +62,7 @@ import pytest
 
 from markdown_vault_mcp.scanner import extract_links
 from markdown_vault_mcp.utils.links import find_bracket_span, iter_bracket_links
+from tests.fixtures.sizes import sized_lengths
 
 SRC = "source.md"
 
@@ -227,9 +228,10 @@ class TestWhatStaysAsItWas:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.small
 class TestAgreementWithACommonMarkReader:
-    @pytest.mark.parametrize("length", range(1, 8), ids=lambda n: f"len{n}")
+    @pytest.mark.parametrize(
+        "length", sized_lengths(range(1, 8), medium_from=4), ids=lambda n: f"len{n}"
+    )
     def test_every_short_bracket_arrangement_agrees(self, length: int) -> None:
         # Exhaustive over the characters that decide the opener question: the
         # two brackets, the ``!`` that makes an image, and the two letters
@@ -250,7 +252,9 @@ class TestAgreementWithACommonMarkReader:
                 continue
             assert _links(body) == _oracle(markdown_it, body), body
 
-    @pytest.mark.parametrize("length", range(1, 8), ids=lambda n: f"len{n}")
+    @pytest.mark.parametrize(
+        "length", sized_lengths(range(1, 8), medium_from=4), ids=lambda n: f"len{n}"
+    )
     def test_the_wider_corpus_agrees_too(self, length: int) -> None:
         # The corpus where both filler letters are defined labels, so the
         # shapes this family's fixes are about actually fit inside seven
@@ -269,6 +273,7 @@ class TestAgreementWithACommonMarkReader:
                 body
             )
 
+    @pytest.mark.small
     @pytest.mark.parametrize(
         ("body", "expected"),
         [

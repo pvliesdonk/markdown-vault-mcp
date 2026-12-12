@@ -26,6 +26,7 @@ from markdown_vault_mcp.scanner import (
     _find_wikilink,
     extract_links,
 )
+from tests.fixtures.sizes import sized_lengths
 
 SRC = "source.md"
 
@@ -101,7 +102,8 @@ class TestTheScanIsLinear:
         assert _extract_wikilinks("[" * 40000, SRC, frozenset()) == []
         assert time.perf_counter() - started < self.BOUND
 
-    @pytest.mark.small
+    # Medium: pure, but slower than the small budget of 100 ms.
+    @pytest.mark.medium
     def test_the_whole_extraction_still_reads_that_input(self) -> None:
         # The end-to-end case the timing tests used to carry, kept as a
         # correctness check with no clock on it.
@@ -163,9 +165,10 @@ class TestTheScanIsLinear:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.small
 class TestTheScanAgreesWithTheGrammar:
-    @pytest.mark.parametrize("length", range(9), ids=lambda n: f"len{n}")
+    @pytest.mark.parametrize(
+        "length", sized_lengths(range(9), medium_from=7), ids=lambda n: f"len{n}"
+    )
     def test_all_short_inputs_follow_the_grammar(self, length: int) -> None:
         # Exhaustive over the characters the pattern can distinguish: the
         # bracket that opens, the one that closes, the pipe that starts an
@@ -177,6 +180,7 @@ class TestTheScanAgreesWithTheGrammar:
             text = "".join(chars)
             assert _scan(text) == _regex(text), text
 
+    @pytest.mark.small
     @pytest.mark.parametrize(
         "text",
         [
@@ -215,6 +219,7 @@ class TestTheScanAgreesWithTheGrammar:
     def test_the_named_shapes_agree_too(self, text: str) -> None:
         assert _scan(text) == _regex(text)
 
+    @pytest.mark.small
     def test_the_leftmost_opener_still_wins(self) -> None:
         # ``[[[a]]`` links ``[a``, not ``a``: the pattern's leftmost match
         # starts at the first ``[[``, and the target class admits ``[``.
@@ -222,6 +227,7 @@ class TestTheScanAgreesWithTheGrammar:
         # visible in the stored row.
         assert _scan("[[[a]]") == [(6, "[a", None)]
 
+    @pytest.mark.small
     def test_a_note_of_real_wikilinks_indexes_identically(self) -> None:
         note = (
             "# Title\n\n"
