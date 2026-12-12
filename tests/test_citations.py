@@ -21,7 +21,7 @@ from markdown_vault_mcp.exceptions import (
     NoteTooLargeError,
 )
 from markdown_vault_mcp.facets.reader import ReaderFacet
-from markdown_vault_mcp.types import NoteContent
+from markdown_vault_mcp.types import NoteContent, ParsedNote
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.server_factory import make_server
 
@@ -33,6 +33,7 @@ def _note(sources: object, body: str) -> str:
     return f"---\n{yaml.safe_dump({'sources': sources})}---\n{body}"
 
 
+@pytest.mark.small
 def test_literal_join_and_stable_ids() -> None:
     sources = [
         {"id": "a", "resource": "all queries in project X", "unknown": {"keep": 1}},
@@ -57,6 +58,7 @@ def test_literal_join_and_stable_ids() -> None:
     assert "not support or truth" in report.scope
 
 
+@pytest.mark.small
 def test_duplicate_ids_are_ambiguous_even_when_resources_equal() -> None:
     sources = [{"id": "a", "resource": "same"}] * 2
     report = inspect_citation_text("one.md", _note(sources, "claim[^a]"))
@@ -68,6 +70,7 @@ def test_duplicate_ids_are_ambiguous_even_when_resources_equal() -> None:
     assert unused.duplicate_ids == ["a"]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("sources", ["wrong", 42])
 def test_a_single_non_mapping_source_is_visible(sources: object) -> None:
     # OKF 0.3 §11.2 rule 2: one item is a list with one item (#2429).
@@ -77,6 +80,7 @@ def test_a_single_non_mapping_source_is_visible(sources: object) -> None:
     assert report.citations[0].status == "unmatched"
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("sources", [None, "", []])
 def test_an_absent_source_collection_reports_nothing(sources: object) -> None:
     # §11.2 rule 1: null, "" and [] are the same as an absent key.
@@ -85,6 +89,7 @@ def test_an_absent_source_collection_reports_nothing(sources: object) -> None:
     assert report.citations[0].status == "unmatched"
 
 
+@pytest.mark.small
 def test_a_single_source_mapping_is_joined() -> None:
     source = {"id": "a", "resource": "urn:s"}
     report = inspect_citation_text("one.md", _note(source, "[^a]"))
@@ -98,6 +103,7 @@ def test_a_single_source_mapping_is_joined() -> None:
     ]
 
 
+@pytest.mark.small
 def test_a_single_source_mapping_yields_citation_edges() -> None:
     from markdown_vault_mcp.citations import citation_edges
 
@@ -108,6 +114,7 @@ def test_a_single_source_mapping_yields_citation_edges() -> None:
     ]
 
 
+@pytest.mark.small
 def test_malformed_records_do_not_hide_literal_matches() -> None:
     sources = [
         False,
@@ -124,6 +131,7 @@ def test_malformed_records_do_not_hide_literal_matches() -> None:
     assert report.citations[1].status == "unmatched"
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "body",
     [
@@ -157,6 +165,7 @@ def test_non_citation_contexts(body: str) -> None:
     assert inspect_citation_text("one.md", body).citations == []
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "body",
     [
@@ -179,6 +188,7 @@ def test_prose_around_excluded_contexts(body: str) -> None:
     assert [c.id for c in inspect_citation_text("one.md", body).citations] == ["a"]
 
 
+@pytest.mark.small
 def test_frontmatter_is_not_scanned_and_digest_covers_returned_text() -> None:
     content = _note([{"id": "a", "resource": "[^hidden]"}], "Claim[^a]\n").replace(
         "\n", "\r\n"
@@ -192,6 +202,7 @@ def test_frontmatter_is_not_scanned_and_digest_covers_returned_text() -> None:
     assert inspect_citation_text("one.md", "plain").source_issues == []
 
 
+@pytest.mark.small
 def test_long_delimiters_and_repeated_markers() -> None:
     body = "`" * 16000 + "\n[^hidden]\n" + "`" * 16000 + "\n\n" + "[^a]" * 4000
     report = inspect_citation_text("one.md", body)
@@ -199,6 +210,7 @@ def test_long_delimiters_and_repeated_markers() -> None:
     assert report.citations[0].occurrences == 4000
 
 
+@pytest.mark.small
 def test_facet_uses_only_returned_content_snapshot() -> None:
     content = _note([{"id": "new", "resource": "new-scope"}], "Claim[^new]")
     manager = Mock()
@@ -223,6 +235,7 @@ def test_facet_uses_only_returned_content_snapshot() -> None:
     assert "etag" not in asdict(report)
 
 
+@pytest.mark.medium
 def test_facet_keeps_existing_access_and_size_limits(tmp_path: Path) -> None:
     (tmp_path / "one.md").write_text("Claim[^a]", encoding="utf-8")
     (tmp_path / "other.txt").write_text("Claim[^a]", encoding="utf-8")
@@ -240,6 +253,7 @@ def test_facet_keeps_existing_access_and_size_limits(tmp_path: Path) -> None:
         vault.close()
 
 
+@pytest.mark.medium
 async def test_tool_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     content = _note([{"id": "a", "resource": "never fetched"}], "Claim[^a]")
     (tmp_path / "one.md").write_text(content, encoding="utf-8")
@@ -260,6 +274,7 @@ async def test_tool_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
             await client.call_tool("inspect_citations", {"path": "missing.md"})
 
 
+@pytest.mark.small
 def test_newer_unparseable_snapshot_is_unreadable_not_empty() -> None:
     manager = Mock()
     manager.read.return_value = NoteContent(
@@ -279,6 +294,7 @@ def test_newer_unparseable_snapshot_is_unreadable_not_empty() -> None:
     assert isinstance(exc.value.__cause__, yaml.YAMLError)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "body", ["[^a](", "[^a][]", "[^a][undefined]", "[text][^a]", "[t][ref][^a]"]
 )
@@ -286,6 +302,7 @@ def test_incomplete_navigation_shapes_are_not_citations(body: str) -> None:
     assert inspect_citation_text("one.md", body).citations == []
 
 
+@pytest.mark.small
 def test_definition_interrupts_paragraph_without_becoming_a_marker() -> None:
     report = inspect_citation_text(
         "one.md", "Claim[^a]\n[^definition]: prose[^hidden]\n"
@@ -293,6 +310,7 @@ def test_definition_interrupts_paragraph_without_becoming_a_marker() -> None:
     assert [citation.id for citation in report.citations] == ["a"]
 
 
+@pytest.mark.small
 def test_unresolved_labels_are_stored_once_per_note() -> None:
     from markdown_vault_mcp.citations import citation_edges
 
@@ -335,6 +353,7 @@ def test_unresolved_labels_are_stored_once_per_note() -> None:
         assert citation_edges(text.replace("\n", newline))[1].resource == "urn:s"
 
 
+@pytest.mark.medium
 def test_unresolved_rows_are_linear_and_reach_each_declared_resource(
     tmp_path: Path,
 ) -> None:
@@ -362,6 +381,7 @@ def test_unresolved_rows_are_linear_and_reach_each_declared_resource(
         vault.close()
 
 
+@pytest.mark.medium
 def test_reverse_citations_are_distinct_from_links(tmp_path: Path) -> None:
     resource = "https://example.invalid/source"
     for name in ("one", "two", "three"):
@@ -401,23 +421,20 @@ def test_reverse_citations_are_distinct_from_links(tmp_path: Path) -> None:
         vault.close()
 
 
-def test_citation_rows_follow_replacement_and_deletion(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_citation_rows_follow_replacement_and_deletion() -> None:
     from markdown_vault_mcp.fts_index import FTSIndex
-    from markdown_vault_mcp.scanner import parse_note
+    from markdown_vault_mcp.scanner import parse_note_content
 
-    path = tmp_path / "one.md"
-    path.write_text(
-        _note([{"id": "a", "resource": "urn:one"}], "[^a]"), encoding="utf-8"
-    )
+    def parsed(text: str) -> ParsedNote:
+        return parse_note_content(text.encode("utf-8"), "one.md", 0.0)
+
     index = FTSIndex(":memory:")
     try:
-        index.upsert_note(parse_note(path, tmp_path))
+        index.upsert_note(parsed(_note([{"id": "a", "resource": "urn:one"}], "[^a]")))
         index.set_chunking_meta(model=None, max_chunk_chars_override=None)
         assert len(index.get_citation_rows("urn:one")[0]) == 1
-        path.write_text(
-            _note([{"id": "b", "resource": "urn:two"}], "[^b]"), encoding="utf-8"
-        )
-        index.upsert_note(parse_note(path, tmp_path))
+        index.upsert_note(parsed(_note([{"id": "b", "resource": "urn:two"}], "[^b]")))
         assert index.get_citation_rows("urn:one")[0] == []
         assert len(index.get_citation_rows("urn:two")[0]) == 1
         index.delete_by_path("one.md")
@@ -426,6 +443,7 @@ def test_citation_rows_follow_replacement_and_deletion(tmp_path: Path) -> None:
         index.close()
 
 
+@pytest.mark.medium
 async def test_reverse_lookup_tool(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -439,6 +457,7 @@ async def test_reverse_lookup_tool(
         assert reply.meta is not None and "index_stale" in reply.meta
 
 
+@pytest.mark.medium
 def test_reserved_paths_follow_effective_okf_mode(tmp_path: Path) -> None:
     for name in ("index.md", "log.md"):
         (tmp_path / name).write_text(
@@ -455,6 +474,7 @@ def test_reserved_paths_follow_effective_okf_mode(tmp_path: Path) -> None:
             vault.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("version", ["12", "14", "missing_table", "missing_column"])
 def test_citation_lookup_refuses_incompatible_semantics(
     tmp_path: Path, version: str
@@ -499,6 +519,7 @@ def test_citation_lookup_refuses_incompatible_semantics(
             writer.close()
 
 
+@pytest.mark.medium
 @pytest.mark.skipif(
     hasattr(os, "geteuid") and os.geteuid() == 0,
     reason="root bypasses directory permissions",
@@ -591,6 +612,7 @@ _SHAPES = {
 }
 
 
+@pytest.mark.medium
 class TestCitationLookupOverTheInventory:
     """Citation lookup covers every served note, not what search admits (#1442).
 

@@ -326,7 +326,6 @@ handling on the same path is in [commonmark-gfm.md](commonmark-gfm.md)
   `utf-8`, so a BOM file parses, is indexed and audited on its frontmatter,
   and loses its BOM on its next rewrite; fetched and uploaded bodies are
   decoded the same way. [pins:
-  tests/test_utils_text.py::TestUtf8BomHelpers::test_read_text_utf8_strips_leading_bom,
   tests/test_utils_text.py::TestReadTextUtf8::test_strips_a_leading_bom,
   tests/test_scanner.py::test_parse_note_strips_bom_so_frontmatter_parses,
   tests/test_okf.py::TestOkfDetector::test_declaration_behind_a_bom_is_detected,

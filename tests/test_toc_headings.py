@@ -20,8 +20,9 @@ from markdown_vault_mcp.scanner import (
     WholeDocumentChunker,
     extract_section,
     parse_note,
+    parse_note_content,
 )
-from markdown_vault_mcp.types import TocEntry
+from markdown_vault_mcp.types import ParsedNote, TocEntry
 
 _PARA = "word " * 40 + "\n\n"
 _FILLER = "\n".join(["filler"] * 30) + "\n\n"
@@ -71,43 +72,48 @@ _CASES: list[tuple[str, str, ChunkStrategy, list[TocEntry]]] = [
 ]
 
 
-def _index(tmp_path: Path, body: str, chunker: ChunkStrategy) -> FTSIndex:
-    note_path = tmp_path / "note.md"
-    note_path.write_text(body, encoding="utf-8")
+def _note(body: str, chunker: ChunkStrategy | None = None) -> ParsedNote:
+    return parse_note_content(body.encode("utf-8"), "note.md", 0.0, chunker)
+
+
+def _index(body: str, chunker: ChunkStrategy) -> FTSIndex:
     fts = FTSIndex(db_path=":memory:")
-    fts.upsert_note(parse_note(note_path, tmp_path, chunk_strategy=chunker))
+    fts.upsert_note(_note(body, chunker))
     return fts
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("body", "chunker", "expected"),
     [case[1:] for case in _CASES],
     ids=[case[0] for case in _CASES],
 )
 def test_outline_lists_every_heading(
-    tmp_path: Path, body: str, chunker: ChunkStrategy, expected: list[TocEntry]
+    body: str, chunker: ChunkStrategy, expected: list[TocEntry]
 ) -> None:
-    fts = _index(tmp_path, body, chunker)
+    fts = _index(body, chunker)
     assert fts.get_toc("note.md") == expected
     notes, _ = fts.get_subtree_toc("")
     assert [n.headings for n in notes] == [expected]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("body", "chunker"),
     [case[1:3] for case in _CASES],
     ids=[case[0] for case in _CASES],
 )
 def test_every_outline_heading_is_readable_as_a_section(
-    tmp_path: Path, body: str, chunker: ChunkStrategy
+    body: str, chunker: ChunkStrategy
 ) -> None:
-    fts = _index(tmp_path, body, chunker)
+    fts = _index(body, chunker)
     for entry in fts.get_toc("note.md"):
         assert extract_section(body, entry.heading) is not None, entry
 
 
-def test_repeated_heading_is_listed_once_per_occurrence(tmp_path: Path) -> None:
-    fts = _index(tmp_path, "## Notes\na\n## Other\nb\n## Notes\nc\n", HeadingChunker())
+@pytest.mark.small
+def test_repeated_heading_is_listed_once_per_occurrence() -> None:
+    fts = _index("## Notes\na\n## Other\nb\n## Notes\nc\n", HeadingChunker())
     assert fts.get_toc("note.md") == [
         TocEntry("Notes", 2),
         TocEntry("Other", 2),
@@ -115,24 +121,26 @@ def test_repeated_heading_is_listed_once_per_occurrence(tmp_path: Path) -> None:
     ]
 
 
-def test_max_level_filters_stored_headings(tmp_path: Path) -> None:
-    fts = _index(tmp_path, "## A\n### A1\n#### A1a\nx\n", HeadingChunker())
+@pytest.mark.small
+def test_max_level_filters_stored_headings() -> None:
+    fts = _index("## A\n### A1\n#### A1a\nx\n", HeadingChunker())
     assert fts.get_toc("note.md", max_level=3) == [
         TocEntry("A", 2),
         TocEntry("A1", 3),
     ]
 
 
-def test_reindexing_a_note_replaces_its_headings(tmp_path: Path) -> None:
-    fts = _index(tmp_path, "## Old\nx\n", HeadingChunker())
-    (tmp_path / "note.md").write_text("## New\ny\n", encoding="utf-8")
-    fts.upsert_note(parse_note(tmp_path / "note.md", tmp_path))
+@pytest.mark.small
+def test_reindexing_a_note_replaces_its_headings() -> None:
+    fts = _index("## Old\nx\n", HeadingChunker())
+    fts.upsert_note(_note("## New\ny\n"))
     assert fts.get_toc("note.md") == [TocEntry("New", 2)]
     fts.delete_by_path("note.md")
     rows = fts._conn().execute("SELECT COUNT(*) FROM note_headings").fetchone()
     assert rows[0] == 0
 
 
+@pytest.mark.medium
 def test_read_only_index_without_heading_table_falls_back_to_chunks(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -162,6 +170,7 @@ def test_read_only_index_without_heading_table_falls_back_to_chunks(
     assert len(warnings) == 1
 
 
+@pytest.mark.medium
 def test_read_only_reader_picks_up_heading_table_once_a_writer_adds_it(
     tmp_path: Path,
 ) -> None:

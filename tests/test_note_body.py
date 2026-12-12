@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import itertools
 import time
-from pathlib import Path  # noqa: TC003
 
 import pytest
 
@@ -19,7 +18,7 @@ from markdown_vault_mcp.scanner import (
     list_section_headings,
     note_body,
     parse_frontmatter,
-    parse_note,
+    parse_note_content,
 )
 
 _CASES = [
@@ -37,6 +36,7 @@ _CASES = [
 ]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("text", "expected"), [c[1:] for c in _CASES], ids=[c[0] for c in _CASES]
 )
@@ -44,12 +44,16 @@ def test_note_body(text: str, expected: str) -> None:
     assert note_body(text) == expected
 
 
+@pytest.mark.small
 def test_only_spaces_and_tabs_are_restored() -> None:
     # A non-breaking space is content to CommonMark, not indentation; the
     # stripped body is kept as python-frontmatter returns it.
     assert note_body("\u00a0x\n") == parse_frontmatter("\u00a0x\n").content
 
 
+# Medium: the wall-clock bound below is this regression test's only
+# observable of the cost defect it guards (#2861).
+@pytest.mark.medium
 def test_long_leading_whitespace_is_linear() -> None:
     # 200,000 spaces then a line break: a regex search for the trailing
     # indentation backtracks quadratically on this (seconds); slicing does not.
@@ -66,20 +70,22 @@ def _unindented_corpus() -> list[str]:
     return [s + f + r for s, f, r in itertools.product(starts, firsts, rests)]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("text", _unindented_corpus())
 def test_unindented_note_reads_exactly_as_before(text: str) -> None:
     assert note_body(text) == parse_frontmatter(text).content
 
 
-def test_indexed_note_keeps_indented_code(tmp_path: Path) -> None:
-    (tmp_path / "n.md").write_text("    # not a heading\n\ntext\n", encoding="utf-8")
-    note = parse_note(tmp_path / "n.md", tmp_path)
+@pytest.mark.small
+def test_indexed_note_keeps_indented_code() -> None:
+    note = parse_note_content(b"    # not a heading\n\ntext\n", "n.md", 0.0)
     assert note.title == "n"
     assert note.headings == []
     assert note.chunks[0].content.startswith("    # not a heading")
     assert note.content_chars == len("    # not a heading\n\ntext")
 
 
+@pytest.mark.small
 def test_section_scan_and_read_see_the_same_body() -> None:
     text = "    # code\n\n# Real\nbody\n"
     assert list_section_headings(text) == ["Real"]
@@ -87,6 +93,7 @@ def test_section_scan_and_read_see_the_same_body() -> None:
     assert extract_section(text, "Real") == "body"
 
 
+@pytest.mark.small
 def test_headings_agree_with_a_commonmark_parser_on_indented_openings() -> None:
     md = pytest.importorskip("markdown_it").MarkdownIt("commonmark")
     indents = ["", " ", "   ", "    ", "\t", "      "]
