@@ -152,6 +152,7 @@ def _oracle(markdown_it, body: str, defs: str = DEFS) -> list[tuple[str, str]]:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestTheNearestOpenerWins:
     def test_an_inner_bracket_opens_the_link(self) -> None:
         # The issue's own reproduction. Was ``a[b``.
@@ -180,6 +181,7 @@ class TestTheNearestOpenerWins:
         assert _links("![an [a][ar] alt][ar]") == [("a", "x.md")]
 
 
+@pytest.mark.small
 class TestWhatStaysAsItWas:
     def test_a_plain_reference_is_untouched(self) -> None:
         assert _links("[a][ar]") == [("a", "x.md")]
@@ -225,6 +227,7 @@ class TestWhatStaysAsItWas:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestAgreementWithACommonMarkReader:
     @pytest.mark.parametrize("length", range(1, 8), ids=lambda n: f"len{n}")
     def test_every_short_bracket_arrangement_agrees(self, length: int) -> None:
@@ -301,6 +304,7 @@ class TestAgreementWithACommonMarkReader:
         assert _oracle(markdown_it, body) == expected
 
 
+@pytest.mark.small
 class TestLinksMayNotContainLinks:
     def test_only_the_inner_reference_links(self) -> None:
         # §6.3 Ex. 518. The outer opener is deactivated the moment the
@@ -311,6 +315,7 @@ class TestLinksMayNotContainLinks:
         assert _links("[a [b][ar] c][ar]") == [("b", "x.md"), ("ar", "x.md")]
 
 
+@pytest.mark.small
 class TestTheBracketSpanPrimitive:
     """``find_bracket_span`` is now only ever entered at a ``[``.
 
@@ -347,6 +352,9 @@ class TestTheBracketSpanPrimitive:
 
 
 class TestTheWalkStaysLinear:
+    # Medium: the wall-clock bound below is this regression test's only
+    # observable of the quadratic defect it guards (#2860, #2861).
+    @pytest.mark.medium
     @pytest.mark.parametrize(
         ("unit", "label"),
         [("[", "openers"), ("[a\\]b", "escaped"), ("[a][ar] ", "real-links")],
@@ -362,6 +370,9 @@ class TestTheWalkStaysLinear:
         list(iter_bracket_links(region, lambda _region, _open, _close: None))
         assert time.perf_counter() - started < 5.0, label
 
+    # Medium: the wall-clock bound below is this regression test's only
+    # observable of the quadratic defect it guards (#2860, #2861).
+    @pytest.mark.medium
     def test_a_body_of_reference_usages_does_not_stall(self) -> None:
         started = time.perf_counter()
         assert extract_links("[a][ar] " * 50000 + DEFS, SRC) != []

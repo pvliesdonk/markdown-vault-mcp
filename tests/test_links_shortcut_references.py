@@ -68,6 +68,7 @@ def _links(body: str, defs: str = DEFS) -> list[tuple[str, str]]:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestTheShortcutForm:
     def test_a_defined_label_alone_is_a_link(self) -> None:
         assert _links("See [ar] here.") == [("ar", "x.md")]
@@ -95,6 +96,7 @@ class TestTheShortcutForm:
         assert _links("[ar] and [ar]") == [("ar", "x.md"), ("ar", "x.md")]
 
 
+@pytest.mark.small
 class TestTheLadderIsOrdered:
     def test_a_full_reference_still_wins_over_the_shortcut(self) -> None:
         # ``[a][ar]`` is the full form: the text is ``a``, not ``ar``.
@@ -124,6 +126,7 @@ class TestTheLadderIsOrdered:
         assert _links("[ar][[]") == [("ar", "x.md")]
 
 
+@pytest.mark.small
 class TestDefinitionsAreNotUsages:
     def test_a_definition_line_is_not_a_link_to_itself(self) -> None:
         # The trap the form springs: every definition is a label standing
@@ -147,6 +150,7 @@ class TestDefinitionsAreNotUsages:
         assert _links("See [ar] here.") == [("ar", "x.md")]
 
 
+@pytest.mark.small
 class TestWhatStaysAsItWas:
     def test_two_footnote_references_are_still_not_a_link(self) -> None:
         # #1104's deliberate departure, which the shortcut rung could have
@@ -171,6 +175,9 @@ class TestWhatStaysAsItWas:
 
 
 class TestTheLadderStaysLinear:
+    # Medium: the wall-clock bound below is this regression test's only
+    # observable of the quadratic defect it guards (#2860, #2861).
+    @pytest.mark.medium
     @pytest.mark.parametrize(
         ("unit", "label"),
         [
@@ -210,6 +217,7 @@ class TestTheLadderStaysLinear:
         assert time.perf_counter() - started < 30.0, label
 
 
+@pytest.mark.small
 class TestAgreementWithACommonMarkReader:
     @pytest.mark.parametrize("length", range(1, 7), ids=lambda n: f"len{n}")
     def test_the_ladder_agrees_over_a_label_shaped_alphabet(self, length: int) -> None:
@@ -257,6 +265,7 @@ class TestAgreementWithACommonMarkReader:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestTheOtherFormsKeepTheirSpans:
     """Found by self-review, not by the corpora — see the class below.
 
@@ -404,6 +413,7 @@ class TestTheOtherFormsKeepTheirSpans:
         assert _links("[ar](unclosed") == [("ar", "x.md")]
 
 
+@pytest.mark.small
 class TestADefinitionOnlyHidesItsOwnDestination:
     """The greedy definition tail over-matches, so the cut has to be short.
 
@@ -458,6 +468,7 @@ class TestADefinitionOnlyHidesItsOwnDestination:
         assert _links("[zz]: <a b.md>\n\nSee [ar].") == [("ar", "x.md")]
 
 
+@pytest.mark.small
 class TestLabelsThatDefineNothing:
     def test_a_whitespace_only_label_defines_nothing(self) -> None:
         # §4.7 wants a non-whitespace character in the label. The old
@@ -479,6 +490,7 @@ class TestLabelsThatDefineNothing:
         assert _links("[ar]\n[\n   \n", "\n[ar]: x.md\n") == [("ar", "x.md")]
 
 
+@pytest.mark.small
 class TestFootnotesStayProse:
     def test_a_footnote_reference_is_not_a_links_text(self) -> None:
         # #1104's *text*-side guard. The ladder subsumes the label side —
@@ -491,6 +503,7 @@ class TestFootnotesStayProse:
         assert extract_links("See [^a][ar] here." + DEFS, SRC) == []
 
 
+@pytest.mark.small
 class TestAgreementWhereTheOtherFormsMeet:
     r"""The corpus that would have caught the class above.
 

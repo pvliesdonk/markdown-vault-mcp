@@ -182,6 +182,33 @@ jobs:
           MARKS: ${{ steps.select.outputs.marks }}
         run: uv run --no-sync --no-build pytest -n logical -m "$MARKS" --cov --cov-report=xml --durations=20
 
+      # Once a subsystem's tests are migrated to sizes, the patch coverage of
+      # its source files counts small tests only (#2858). This step lists
+      # those files from tests/migrated_subsystems.toml and finds whether the
+      # pull request changes one; the next step then measures coverage again,
+      # from the small tests alone. A pull request whose changed files cannot
+      # be listed is treated as changing them.
+      - name: Find the migrated source files a pull request changes
+        id: migrated
+        if: matrix.python-version == '3.14' && github.event_name == 'pull_request'
+        run: |
+          git ls-files | uv run --no-sync --no-build python scripts/migrated_subsystems.py --source-files > migrated-source-files.txt
+          touched=false
+          if [ -s migrated-source-files.txt ]; then
+            if ! changed=$(git diff --name-only HEAD^1 HEAD); then
+              touched=true
+            elif printf '%s\n' "$changed" | grep -qxF -f migrated-source-files.txt; then
+              touched=true
+            fi
+          fi
+          echo "Migrated source files changed: $touched"
+          echo "touched=$touched" >> "$GITHUB_OUTPUT"
+
+      - name: Run small tests with coverage
+        # The whole-run total is not this run's concern, so its floor is off.
+        if: steps.migrated.outputs.touched == 'true'
+        run: uv run --no-sync --no-build pytest -n logical -m "small and not quarantine" --cov --cov-report=xml:coverage-small.xml --cov-fail-under=0
+
       - name: Upload coverage report
         # For the `sonar` job below, on every event: a push to main needs it
         # as much as a pull request does, since that analysis is the one the
@@ -203,6 +230,7 @@ jobs:
         if: matrix.python-version == '3.14' && github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
+          TOUCHED: ${{ steps.migrated.outputs.touched }}
         run: |
           # Check if PR has Python source changes
           HAS_PY=$(git diff --name-only "origin/${BASE_REF}...HEAD" | grep -c '\.py$' || true)
@@ -211,40 +239,69 @@ jobs:
             echo "description=Coverage not affected" >> "$GITHUB_OUTPUT"
             echo "No Python source changes — skipping diff-cover"
           else
-            OUTPUT=$(uv run --no-sync --no-build diff-cover coverage.xml --compare-branch="origin/${BASE_REF}" --fail-under=80 2>&1) && RC=0 || RC=$?
-            echo "$OUTPUT"
-            # `Coverage:`, NOT `Total:` — diff-cover's summary carries both,
-            # and `Total:` is the coverable-LINE COUNT, not a percentage:
-            #
-            #   Total:   4 lines
-            #   Missing: 0 lines
-            #   Coverage: 100%
-            #
-            # Reading `Total:` posted the line count with a `%` suffix (#562's
-            # sibling, #561): a small fully-covered diff read `Patch coverage:
-            # 4%`, and — worse, because it is the one a reader acts on — an
-            # 80-line diff at 50% posted `Patch coverage: 80% (minimum 80%)`
-            # on a FAILING status. Both keys appear only inside diff-cover's
-            # `{% if src_stats %}` block, so they are absent together when the
-            # diff has no coverable lines — which is what keeps the two
-            # empty-value branches below meaning what they say.
-            #
-            # The pass/fail decision has never come from here: it is RC, from
-            # diff-cover's own --fail-under. This value is the description only.
-            PCT=$(echo "$OUTPUT" | grep -oP 'Coverage:\s+\K[\d.]+' || true)
-            if [ -z "$PCT" ] && [ "$RC" -ne 0 ]; then
-              echo "state=error" >> "$GITHUB_OUTPUT"
-              echo "description=diff-cover failed to compute patch coverage" >> "$GITHUB_OUTPUT"
-            elif [ -z "$PCT" ]; then
-              echo "state=success" >> "$GITHUB_OUTPUT"
-              echo "description=No coverable lines in diff" >> "$GITHUB_OUTPUT"
-            elif [ "$RC" -eq 0 ]; then
-              echo "state=success" >> "$GITHUB_OUTPUT"
-              echo "description=Patch coverage: ${PCT}%" >> "$GITHUB_OUTPUT"
+            # check_patch XML LABEL [ARG...]: one diff-cover pass over the
+            # report XML, passing ARG through; sets STATE, and DESC (empty
+            # when the pass found no coverable lines).
+            check_patch() {
+              local xml=$1 label=$2
+              shift 2
+              OUTPUT=$(uv run --no-sync --no-build diff-cover "$xml" --compare-branch="origin/${BASE_REF}" --fail-under=80 "$@" 2>&1) && RC=0 || RC=$?
+              echo "$OUTPUT"
+              # `Coverage:`, NOT `Total:` — diff-cover's summary carries both,
+              # and `Total:` is the coverable-LINE COUNT, not a percentage:
+              #
+              #   Total:   4 lines
+              #   Missing: 0 lines
+              #   Coverage: 100%
+              #
+              # Reading `Total:` posted the line count with a `%` suffix (#562's
+              # sibling, #561): a small fully-covered diff read `Patch coverage:
+              # 4%`, and — worse, because it is the one a reader acts on — an
+              # 80-line diff at 50% posted `Patch coverage: 80% (minimum 80%)`
+              # on a FAILING status. Both keys appear only inside diff-cover's
+              # `{% if src_stats %}` block, so they are absent together when the
+              # diff has no coverable lines — which is what keeps the two
+              # empty-value branches below meaning what they say.
+              #
+              # The pass/fail decision has never come from here: it is RC, from
+              # diff-cover's own --fail-under. This value is the description only.
+              PCT=$(echo "$OUTPUT" | grep -oP 'Coverage:\s+\K[\d.]+' || true)
+              if [ -z "$PCT" ] && [ "$RC" -ne 0 ]; then
+                STATE=error DESC="diff-cover failed to compute ${label,}"
+              elif [ -z "$PCT" ]; then
+                STATE=success DESC=""
+              elif [ "$RC" -eq 0 ]; then
+                STATE=success DESC="${label}: ${PCT}%"
+              else
+                STATE=failure DESC="${label}: ${PCT}% (minimum 80%)"
+              fi
+            }
+            # The migrated subsystems' source files are measured from the
+            # small tests only (#2858), so the whole-run pass leaves them out.
+            mapfile -t MIGRATED < migrated-source-files.txt
+            STATES=() DESCS=()
+            if [ "${#MIGRATED[@]}" -gt 0 ]; then
+              check_patch coverage.xml "Patch coverage" --exclude "${MIGRATED[@]}"
             else
-              echo "state=failure" >> "$GITHUB_OUTPUT"
-              echo "description=Patch coverage: ${PCT}% (minimum 80%)" >> "$GITHUB_OUTPUT"
+              check_patch coverage.xml "Patch coverage"
             fi
+            STATES+=("$STATE")
+            if [ -n "$DESC" ]; then DESCS+=("$DESC"); fi
+            if [ "$TOUCHED" = true ]; then
+              check_patch coverage-small.xml "Small-test patch coverage" --include "${MIGRATED[@]}"
+              STATES+=("$STATE")
+              if [ -n "$DESC" ]; then DESCS+=("$DESC"); fi
+            fi
+            # The worst state wins: error, then failure, then success.
+            STATE=success
+            for s in "${STATES[@]}"; do
+              if [ "$s" = error ]; then STATE=error
+              elif [ "$s" = failure ] && [ "$STATE" != error ]; then STATE=failure
+              fi
+            done
+            DESC=$(IFS=';'; echo "${DESCS[*]}" | sed 's/;/; /g')
+            echo "state=$STATE" >> "$GITHUB_OUTPUT"
+            echo "description=${DESC:-No coverable lines in diff}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Save patch coverage result

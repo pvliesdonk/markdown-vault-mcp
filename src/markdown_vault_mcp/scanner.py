@@ -67,7 +67,7 @@ from markdown_vault_mcp.utils.text import decode_utf8
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping
-    from pathlib import Path
+    from pathlib import Path, PurePath
 
 logger = logging.getLogger(__name__)
 
@@ -1015,7 +1015,7 @@ def _frontmatter_title(metadata: dict[str, Any], key: str) -> str | None:
 def _resolve_title(
     metadata: dict[str, Any],
     content: str,
-    path: Path,
+    path: PurePath,
     title_field: str = "title",
 ) -> str:
     """Resolve the document title using the priority order from the design spec.
@@ -1027,7 +1027,8 @@ def _resolve_title(
     Args:
         metadata: Parsed frontmatter dict.
         content: Markdown body (frontmatter stripped).
-        path: Absolute path to the file (used for filename fallback).
+        path: The note's path, absolute or vault-relative; only its stem is
+            read, as the filename fallback.
         title_field: Frontmatter key consulted first for the title.
 
     Returns:
@@ -2050,9 +2051,9 @@ def parse_note(
 ) -> ParsedNote:
     """Parse a single markdown file into a ParsedNote.
 
-    Reads raw bytes for hash computation, decodes as UTF-8, parses frontmatter
-    with ``python-frontmatter``, resolves title, chunks content, and derives
-    literal citation edges from the same snapshot.
+    Reads the file's raw bytes and modification time, and hands them with
+    the note's vault-relative path to :func:`parse_note_content`, which does
+    the parsing.
 
     Args:
         path: Absolute path to the markdown file.
@@ -2072,15 +2073,61 @@ def parse_note(
         UnicodeDecodeError: If the file cannot be decoded as UTF-8. Callers
             such as :func:`scan_directory` catch this and skip the file.
     """
+    raw_bytes = path.read_bytes()
+    modified_at = path.stat().st_mtime
+    # Relative path from source_dir, always using forward slashes.
+    rel_str = path.relative_to(source_dir).as_posix()
+    return parse_note_content(
+        raw_bytes,
+        rel_str,
+        modified_at,
+        chunk_strategy,
+        title_field=title_field,
+        attachment_extensions=attachment_extensions,
+    )
+
+
+def parse_note_content(
+    raw_bytes: bytes,
+    rel_path: str,
+    modified_at: float,
+    chunk_strategy: ChunkStrategy | None = None,
+    *,
+    title_field: str = "title",
+    attachment_extensions: frozenset[str] | None = None,
+) -> ParsedNote:
+    """Parse one note's bytes into a ParsedNote, without reading any store.
+
+    Computes the content hash over the raw bytes, decodes them as UTF-8,
+    parses frontmatter with ``python-frontmatter``, resolves the title,
+    chunks the body, and derives links, headings and literal citation edges
+    from the same snapshot. :func:`parse_note` reads a file and calls this;
+    any other store can hand it a note's bytes the same way.
+
+    Args:
+        raw_bytes: The note's content as stored, a byte-order mark included.
+        rel_path: The note's vault-relative POSIX path, its identity.
+        modified_at: The note's last-modified time, as a Unix timestamp.
+        chunk_strategy: Chunking strategy to apply. Defaults to
+            :class:`HeadingChunker`.
+        title_field: Frontmatter key consulted first when resolving the
+            document title (see :func:`_resolve_title`).
+        attachment_extensions: Effective attachment allowlist, forwarded to
+            :func:`extract_links` (``None`` = the default set).
+
+    Returns:
+        A :class:`~markdown_vault_mcp.types.ParsedNote` instance.
+
+    Raises:
+        UnicodeDecodeError: If the bytes cannot be decoded as UTF-8.
+    """
     if chunk_strategy is None:
         chunk_strategy = HeadingChunker()
 
-    raw_bytes = path.read_bytes()
     content_hash = compute_etag(raw_bytes)
-    modified_at = path.stat().st_mtime
 
     # Decode for frontmatter parsing, stripping a leading BOM (#673). The hash
-    # above is over the raw on-disk bytes (BOM included). May raise
+    # above is over the raw stored bytes (BOM included). May raise
     # UnicodeDecodeError — propagated to caller.
     text = decode_utf8(raw_bytes)
 
@@ -2090,14 +2137,10 @@ def parse_note(
     # As note_body reads it: the first line keeps its indentation (#2036).
     body: str = _restore_first_indent(text, post.content)
 
-    title = _resolve_title(metadata, body, path, title_field)
-
-    # Relative path from source_dir, always using forward slashes.
-    rel_path = path.relative_to(source_dir)
-    rel_str = rel_path.as_posix()
+    title = _resolve_title(metadata, body, PurePosixPath(rel_path), title_field)
 
     chunks = chunk_strategy.chunk(body, metadata)
-    links = extract_links(body, rel_str, attachment_extensions=attachment_extensions)
+    links = extract_links(body, rel_path, attachment_extensions=attachment_extensions)
     # Measured here rather than summed from `chunks`: overlap duplicates text
     # across chunk boundaries, so a sum would over-count multi-chunk notes.
     content_chars = len(body)
@@ -2111,7 +2154,7 @@ def parse_note(
     from markdown_vault_mcp.citations import citation_edges
 
     note = ParsedNote(
-        path=rel_str,
+        path=rel_path,
         frontmatter=metadata,
         title=title,
         chunks=chunks,
@@ -2124,7 +2167,7 @@ def parse_note(
     )
     logger.debug(
         "parse_note path=%s title=%r chunks=%d links=%d",
-        rel_str,
+        rel_path,
         title,
         len(chunks),
         len(links),
