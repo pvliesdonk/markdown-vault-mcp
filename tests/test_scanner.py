@@ -1059,10 +1059,18 @@ class TestContentChars:
             ),
         )
 
+        unoverlapped = _parse(
+            body,
+            chunk_strategy=HeadingChunker(
+                short_doc_lines=0, max_chunk_words=50, chunk_overlap_words=0
+            ),
+        )
+
         assert len(overlapped.chunks) > 1
         summed = sum(len(c.content) for c in overlapped.chunks)
         assert summed > len(body)  # the shortcut would over-count
         assert overlapped.content_chars == len(body)
+        assert overlapped.content_chars == unoverlapped.content_chars
 
     def test_empty_body_is_zero(self) -> None:
         assert _parse("---\ntitle: T\n---\n").content_chars == 0
