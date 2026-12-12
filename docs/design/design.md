@@ -5043,7 +5043,17 @@ def scan_directory(
 ) -> Iterator[ParsedNote]: ...
 
 def parse_note(path: Path, source_dir: Path) -> ParsedNote: ...
+
+def parse_note_content(
+    raw_bytes: bytes, rel_path: str, modified_at: float
+) -> ParsedNote: ...
 ```
+
+`parse_note` reads a file's bytes and modification time and hands them, with
+the note's vault-relative path, to `parse_note_content`, which does all the
+parsing and reads no store. A store that is not a file tree can hand it a
+note's bytes the same way, and the parser's tests are small tests on bytes
+(#2861).
 
 **Frontmatter parsing**: use `python-frontmatter` library. Schema-agnostic.
 Documents without frontmatter get an empty dict and proceed normally.

@@ -1,14 +1,21 @@
-"""Tests for markdown_vault_mcp.scanner module."""
+"""Tests for markdown_vault_mcp.scanner module.
+
+Parsing is tested small, on bytes, through :func:`parse_note_content`; only
+the file wrapper :func:`parse_note`, directory discovery and the skip
+classification of :func:`parse_note_categorized` read the disk, and those
+tests are medium.
+"""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
+import yaml
 
 from markdown_vault_mcp.scanner import (
     ChunkStrategy,
@@ -19,24 +26,80 @@ from markdown_vault_mcp.scanner import (
     normalize_heading,
     parse_frontmatter,
     parse_note,
+    parse_note_content,
     scan_directory,
     strip_frontmatter_block,
 )
-from markdown_vault_mcp.types import Chunk
+from markdown_vault_mcp.types import Chunk, ParsedNote
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
+SIMPLE = """# Simple Document
 
-def _derive_folder(path: str) -> str:
-    """Derive the folder string from a relative document path.
+This is a simple document with no frontmatter.
 
-    Mirrors the logic in fts_index._derive_folder: parent directory of the
-    path, with "." replaced by "" for root-level documents.
-    """
-    parent = Path(path).parent.as_posix()
-    return "" if parent == "." else parent
+## Section Two
+
+More content here. See also [no frontmatter](no_frontmatter.md).
+"""
+
+FULL_FRONTMATTER = """---
+title: Full Frontmatter Note
+cluster: fiction
+topics:
+  - horror
+  - gothic
+tags:
+  - dark
+  - atmospheric
+author: Test Author
+---
+
+# Full Frontmatter Note
+
+This document has complete frontmatter with all fields.
+
+## Characters
+
+The characters in this story are complex.
+"""
+
+DEEP_HEADINGS = """---
+title: Deep Headings
+---
+
+# Heading 1
+
+Content under h1.
+
+## Heading 2
+
+Content under h2.
+
+### Heading 3
+
+Content under h3.
+
+#### Heading 4
+
+Content under h4.
+"""
+
+
+def _parse(
+    content: str | bytes,
+    rel_path: str = "note.md",
+    chunk_strategy: ChunkStrategy | None = None,
+    **kwargs: Any,
+) -> ParsedNote:
+    """Parse *content* as the note at *rel_path*, with no file behind it."""
+    raw = content.encode("utf-8") if isinstance(content, str) else content
+    return parse_note_content(raw, rel_path, 0.0, chunk_strategy, **kwargs)
 
 
 # ---------------------------------------------------------------------------
@@ -44,6 +107,7 @@ def _derive_folder(path: str) -> str:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 def test_scan_directory_discovers_all_md_files(fixtures_path: Path) -> None:
     """scan_directory yields all .md files except invalid_utf8 and malformed_yaml.
 
@@ -51,12 +115,7 @@ def test_scan_directory_discovers_all_md_files(fixtures_path: Path) -> None:
     malformed_yaml.md is skipped due to YAML parse error.
     Both are handled gracefully without aborting the scan.
     """
-    notes = list(
-        scan_directory(
-            fixtures_path,
-        )
-    )
-    paths = {n.path for n in notes}
+    paths = {n.path for n in scan_directory(fixtures_path)}
 
     expected = {
         "simple.md",
@@ -72,6 +131,7 @@ def test_scan_directory_discovers_all_md_files(fixtures_path: Path) -> None:
     assert paths == expected
 
 
+@pytest.mark.medium
 @pytest.mark.skipif(
     sys.version_info < (3, 13),
     reason="recurse_symlinks kwarg added in 3.13",
@@ -94,6 +154,7 @@ def test_scan_directory_follows_symlinked_subdirs(tmp_path: Path) -> None:
     assert "via_symlink/linked.md" in paths
 
 
+@pytest.mark.medium
 def test_scan_directory_non_default_glob_uses_raw_glob(tmp_path: Path) -> None:
     """A non-default glob_pattern falls back to the raw glob, not the walker.
 
@@ -111,54 +172,112 @@ def test_scan_directory_non_default_glob_uses_raw_glob(tmp_path: Path) -> None:
     assert paths == {"top.md"}
 
 
+@pytest.mark.medium
+def test_required_frontmatter_filters(fixtures_path: Path) -> None:
+    """scan_directory excludes documents missing required frontmatter fields.
+
+    Requiring both 'title' and 'cluster' should match only full_frontmatter.md,
+    since it is the only fixture that contains a 'cluster' field.
+    """
+    notes = list(
+        scan_directory(fixtures_path, required_frontmatter=["title", "cluster"])
+    )
+
+    assert [n.path for n in notes] == ["full_frontmatter.md"]
+
+
+@pytest.mark.medium
+def test_exclude_patterns(fixtures_path: Path) -> None:
+    """scan_directory excludes files whose relative path matches exclude_patterns.
+
+    Using patterns 'subfolder/*' and 'subfolder/**/*' excludes both direct
+    children and deeper descendants of subfolder/.
+    """
+    notes = scan_directory(
+        fixtures_path, exclude_patterns=["subfolder/*", "subfolder/**/*"]
+    )
+    paths = {n.path for n in notes}
+
+    assert "subfolder/nested.md" not in paths
+    assert "subfolder/deep/doc.md" not in paths
+    # Root-level documents are unaffected.
+    assert "simple.md" in paths
+
+
+# ---------------------------------------------------------------------------
+# The file wrapper
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.medium
+def test_parse_note_reads_the_file_under_its_vault_relative_path(
+    tmp_path: Path,
+) -> None:
+    """parse_note hands the file's bytes, mtime and relative path to the parser."""
+    target = tmp_path / "sub" / "deep" / "doc.md"
+    target.parent.mkdir(parents=True)
+    raw = b"\xef\xbb\xbfbody without a heading\n"
+    target.write_bytes(raw)
+    mtime = 1_700_000_000.5
+    os.utime(target, (mtime, mtime))
+
+    note = parse_note(target, tmp_path, title_field="name")
+
+    assert note.path == "sub/deep/doc.md"
+    assert note.modified_at == mtime
+    assert note.content_hash == hashlib.sha256(raw).hexdigest()
+    assert note.title == "doc"
+
+
 # ---------------------------------------------------------------------------
 # Frontmatter and title resolution
 # ---------------------------------------------------------------------------
 
 
-def test_parse_note_with_frontmatter(fixtures_path: Path) -> None:
-    """parse_note reads frontmatter fields and derives title from them."""
-    note = parse_note(fixtures_path / "full_frontmatter.md", fixtures_path)
+@pytest.mark.small
+def test_parse_note_with_frontmatter() -> None:
+    """Frontmatter fields are read and the title derives from them."""
+    note = _parse(FULL_FRONTMATTER, "full_frontmatter.md")
 
     assert note.title == "Full Frontmatter Note"
     assert note.frontmatter["cluster"] == "fiction"
     assert note.frontmatter["author"] == "Test Author"
-    assert "horror" in note.frontmatter["topics"]
-    assert "gothic" in note.frontmatter["topics"]
+    assert note.frontmatter["topics"] == ["horror", "gothic"]
     assert "dark" in note.frontmatter["tags"]
-    # Must produce at least one chunk.
     assert len(note.chunks) >= 1
 
 
-def test_parse_note_without_frontmatter(fixtures_path: Path) -> None:
-    """parse_note returns an empty frontmatter dict when no YAML block exists."""
-    note = parse_note(fixtures_path / "no_frontmatter.md", fixtures_path)
+@pytest.mark.small
+def test_parse_note_without_frontmatter() -> None:
+    """A note with no YAML block has an empty frontmatter dict."""
+    note = _parse("A document with no YAML frontmatter at all.\n")
 
     assert note.frontmatter == {}
 
 
-def test_parse_note_minimal_frontmatter(fixtures_path: Path) -> None:
-    """parse_note correctly parses a frontmatter block with only a title field."""
-    note = parse_note(fixtures_path / "minimal_frontmatter.md", fixtures_path)
+@pytest.mark.small
+def test_parse_note_minimal_frontmatter() -> None:
+    """A frontmatter block with only a title field parses to that field."""
+    note = _parse("---\ntitle: Minimal Note\n---\n\nJust a title.\n")
 
     assert note.title == "Minimal Note"
     assert list(note.frontmatter.keys()) == ["title"]
 
 
-def test_title_from_h1(fixtures_path: Path) -> None:
+@pytest.mark.small
+def test_title_from_h1() -> None:
     """When there is no frontmatter title, the first H1 heading becomes the title."""
-    note = parse_note(fixtures_path / "simple.md", fixtures_path)
+    note = _parse(SIMPLE, "simple.md")
 
-    # simple.md has no frontmatter; its first line is "# Simple Document".
     assert note.title == "Simple Document"
     assert note.frontmatter == {}
 
 
-def test_title_from_filename(fixtures_path: Path) -> None:
-    """When there is no frontmatter title and no H1, the filename stem is the title."""
-    note = parse_note(fixtures_path / "no_frontmatter.md", fixtures_path)
+@pytest.mark.small
+def test_title_from_filename() -> None:
+    """With no frontmatter title and no H1, the path's stem is the title."""
+    note = _parse("Just plain markdown content.\n", "sub/no_frontmatter.md")
 
-    # no_frontmatter.md has no frontmatter and no H1 heading.
     assert note.title == "no_frontmatter"
 
 
@@ -167,51 +286,37 @@ def test_title_from_filename(fixtures_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_heading_chunker_splits_on_h1_h2(fixtures_path: Path) -> None:
-    """HeadingChunker splits simple.md into two chunks at H1 and H2 boundaries.
+@pytest.mark.small
+def test_heading_chunker_splits_on_h1_h2() -> None:
+    """HeadingChunker splits at H1 and H2 boundaries.
 
-    short_doc_lines=0 disables the short-document bypass so the 7-line fixture
-    is actually split.
+    short_doc_lines=0 disables the short-document bypass so the 7-line
+    document is actually split.
     """
-    chunker = HeadingChunker(short_doc_lines=0)
-    note = parse_note(fixtures_path / "simple.md", fixtures_path, chunker)
+    note = _parse(SIMPLE, "simple.md", HeadingChunker(short_doc_lines=0))
 
-    assert len(note.chunks) == 2
-
-    h1_chunk = note.chunks[0]
-    assert h1_chunk.heading == "Simple Document"
-    assert h1_chunk.heading_level == 1
-
-    h2_chunk = note.chunks[1]
-    assert h2_chunk.heading == "Section Two"
-    assert h2_chunk.heading_level == 2
+    assert [(c.heading, c.heading_level) for c in note.chunks] == [
+        ("Simple Document", 1),
+        ("Section Two", 2),
+    ]
 
 
-def test_heading_chunker_deep_headings(fixtures_path: Path) -> None:
-    """HeadingChunker only splits on H1/H2; H3 and H4 do not create new chunks.
+@pytest.mark.small
+def test_heading_chunker_deep_headings() -> None:
+    """HeadingChunker only splits on H1/H2; H3 and H4 do not create new chunks."""
+    note = _parse(DEEP_HEADINGS, "deep_headings.md", HeadingChunker(short_doc_lines=0))
 
-    deep_headings.md has H1, H2, H3, H4 headings.  Only the H1 and H2 form
-    chunk boundaries, so the result must have exactly 2 chunks.
-    """
-    chunker = HeadingChunker(short_doc_lines=0)
-    note = parse_note(fixtures_path / "deep_headings.md", fixtures_path, chunker)
-
-    assert len(note.chunks) == 2
-
-    levels = [c.heading_level for c in note.chunks]
-    assert levels == [1, 2]
-
+    assert [c.heading_level for c in note.chunks] == [1, 2]
     # H3/H4 content must appear inside the H2 chunk, not as a separate chunk.
-    h2_chunk = note.chunks[1]
-    assert "### Heading 3" in h2_chunk.content
-    assert "#### Heading 4" in h2_chunk.content
+    assert "### Heading 3" in note.chunks[1].content
+    assert "#### Heading 4" in note.chunks[1].content
 
 
-def test_heading_chunker_short_doc_bypass(fixtures_path: Path) -> None:
+@pytest.mark.small
+def test_heading_chunker_short_doc_bypass() -> None:
     """HeadingChunker returns a single chunk for documents under short_doc_lines."""
-    # simple.md has 7 lines, well under the default 30-line threshold.
-    chunker = HeadingChunker()  # default short_doc_lines=30
-    note = parse_note(fixtures_path / "simple.md", fixtures_path, chunker)
+    # SIMPLE has 7 lines, well under the default 30-line threshold.
+    note = _parse(SIMPLE, "simple.md", HeadingChunker())
 
     assert len(note.chunks) == 1
     assert note.chunks[0].heading is None
@@ -223,142 +328,50 @@ def test_heading_chunker_short_doc_bypass(fixtures_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_whole_document_chunker(fixtures_path: Path) -> None:
+@pytest.mark.small
+def test_whole_document_chunker() -> None:
     """WholeDocumentChunker always returns exactly one chunk for any document."""
-    chunker = WholeDocumentChunker()
-    note = parse_note(fixtures_path / "full_frontmatter.md", fixtures_path, chunker)
+    note = _parse(FULL_FRONTMATTER, "full_frontmatter.md", WholeDocumentChunker())
 
     assert len(note.chunks) == 1
     chunk = note.chunks[0]
     assert chunk.heading is None
     assert chunk.heading_level == 0
-    # The single chunk must include the body content.
     assert "Full Frontmatter Note" in chunk.content
 
 
 # ---------------------------------------------------------------------------
-# Required-frontmatter filtering
+# Decoding, hashing, Unicode
 # ---------------------------------------------------------------------------
 
 
-def test_required_frontmatter_filters(fixtures_path: Path) -> None:
-    """scan_directory excludes documents missing required frontmatter fields.
-
-    Requiring both 'title' and 'cluster' should match only full_frontmatter.md,
-    since it is the only fixture that contains a 'cluster' field.
-    """
-    notes = list(
-        scan_directory(
-            fixtures_path,
-            required_frontmatter=["title", "cluster"],
-        )
-    )
-
-    assert len(notes) == 1
-    assert notes[0].path == "full_frontmatter.md"
-
-
-# ---------------------------------------------------------------------------
-# UTF-8 fault tolerance
-# ---------------------------------------------------------------------------
-
-
-def test_utf8_fault_tolerance(fixtures_path: Path) -> None:
-    """scan_directory skips files that cannot be decoded as UTF-8.
-
-    invalid_utf8.md contains raw non-UTF-8 bytes.  The scan must complete
-    without raising, and that file must be absent from the results.
-    """
-    notes = list(
-        scan_directory(
-            fixtures_path,
-        )
-    )
-    paths = {n.path for n in notes}
-    assert "invalid_utf8.md" not in paths
-    assert "malformed_yaml.md" not in paths
-
-
-def test_parse_note_invalid_utf8_raises(fixtures_path: Path) -> None:
-    """parse_note propagates UnicodeDecodeError for non-UTF-8 files."""
+@pytest.mark.small
+def test_parse_note_invalid_utf8_raises() -> None:
+    """Bytes that are not UTF-8 raise UnicodeDecodeError."""
     with pytest.raises(UnicodeDecodeError):
-        parse_note(fixtures_path / "invalid_utf8.md", fixtures_path)
+        _parse(b"Valid start\n\xff\xfe\x80 invalid\n")
 
 
-# ---------------------------------------------------------------------------
-# Exclude patterns
-# ---------------------------------------------------------------------------
+@pytest.mark.small
+def test_content_hash_is_sha256() -> None:
+    """content_hash is the SHA-256 hex digest of the raw bytes (64 chars)."""
+    raw = SIMPLE.encode("utf-8")
+
+    note = _parse(raw, "simple.md")
+
+    assert note.content_hash == hashlib.sha256(raw).hexdigest()
 
 
-def test_exclude_patterns(fixtures_path: Path) -> None:
-    """scan_directory excludes files whose relative path matches exclude_patterns.
-
-    Using patterns 'subfolder/*' and 'subfolder/**/*' excludes both direct
-    children and deeper descendants of subfolder/.
-    """
-    notes = list(
-        scan_directory(
-            fixtures_path,
-            exclude_patterns=[
-                "subfolder/*",
-                "subfolder/**/*",
-            ],
-        )
+@pytest.mark.small
+def test_unicode_content() -> None:
+    """Unicode content (Japanese, accented, emoji) is preserved."""
+    note = _parse(
+        "---\ntitle: ユニコード文書\n---\n\n# 日本語テスト\n\n## Ñoño Español\n\n"
+        "## Emoji Section 🎉\n",
+        "unicode.md",
     )
-    paths = {n.path for n in notes}
 
-    assert "subfolder/nested.md" not in paths
-    assert "subfolder/deep/doc.md" not in paths
-    # Root-level documents are unaffected.
-    assert "simple.md" in paths
-
-
-# ---------------------------------------------------------------------------
-# Folder derivation
-# ---------------------------------------------------------------------------
-
-
-def test_folder_derivation(fixtures_path: Path) -> None:
-    """Folder is derived as the parent directory of the relative path.
-
-    Root-level documents have folder '', nested documents have their parent
-    directory as folder (e.g. 'subfolder').
-    """
-    note_root = parse_note(fixtures_path / "simple.md", fixtures_path)
-    note_sub = parse_note(fixtures_path / "subfolder/nested.md", fixtures_path)
-
-    assert _derive_folder(note_root.path) == ""
-    assert _derive_folder(note_sub.path) == "subfolder"
-
-
-# ---------------------------------------------------------------------------
-# Content hash
-# ---------------------------------------------------------------------------
-
-
-def test_content_hash_is_sha256(fixtures_path: Path) -> None:
-    """content_hash is the SHA-256 hex digest of the raw file bytes (64 chars)."""
-    target = fixtures_path / "simple.md"
-    note = parse_note(target, fixtures_path)
-
-    expected = hashlib.sha256(target.read_bytes()).hexdigest()
-
-    assert len(note.content_hash) == 64
-    assert note.content_hash == expected
-
-
-# ---------------------------------------------------------------------------
-# Unicode content
-# ---------------------------------------------------------------------------
-
-
-def test_unicode_content(fixtures_path: Path) -> None:
-    """parse_note preserves Unicode content (Japanese, accented, emoji)."""
-    note = parse_note(fixtures_path / "unicode.md", fixtures_path)
-
-    # Title comes from frontmatter.
     assert note.title == "ユニコード文書"
-
     full_content = " ".join(c.content for c in note.chunks)
     assert "日本語テスト" in full_content
     assert "Ñoño" in full_content
@@ -370,22 +383,12 @@ def test_unicode_content(fixtures_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_chunk_start_lines(fixtures_path: Path) -> None:
-    """Each chunk's start_line is a non-negative integer.
+@pytest.mark.small
+def test_chunk_start_lines() -> None:
+    """The H1 chunk starts at line 0 and the H2 chunk at a later line."""
+    note = _parse(SIMPLE, "simple.md", HeadingChunker(short_doc_lines=0))
 
-    When HeadingChunker splits a document the second chunk must start after
-    the first heading line (start_line > 0).
-    """
-    chunker = HeadingChunker(short_doc_lines=0)
-    note = parse_note(fixtures_path / "simple.md", fixtures_path, chunker)
-
-    for chunk in note.chunks:
-        assert isinstance(chunk.start_line, int)
-        assert chunk.start_line >= 0
-
-    # The H1 chunk starts at line 0 (the heading itself).
     assert note.chunks[0].start_line == 0
-    # The H2 chunk must start at a later line.
     assert note.chunks[1].start_line > 0
 
 
@@ -394,15 +397,14 @@ def test_chunk_start_lines(fixtures_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 def test_chunk_strategy_protocol() -> None:
     """HeadingChunker and WholeDocumentChunker satisfy the ChunkStrategy Protocol."""
-    heading_chunker = HeadingChunker()
-    whole_chunker = WholeDocumentChunker()
-
-    assert isinstance(heading_chunker, ChunkStrategy)
-    assert isinstance(whole_chunker, ChunkStrategy)
+    assert isinstance(HeadingChunker(), ChunkStrategy)
+    assert isinstance(WholeDocumentChunker(), ChunkStrategy)
 
 
+@pytest.mark.small
 def test_chunk_strategy_protocol_custom() -> None:
     """A custom class with a matching chunk() signature satisfies ChunkStrategy."""
 
@@ -418,38 +420,21 @@ def test_chunk_strategy_protocol_custom() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_empty_file(fixtures_path: Path) -> None:
-    """parse_note handles a 0-byte file without raising."""
-    note = parse_note(fixtures_path / "empty.md", fixtures_path)
+@pytest.mark.small
+def test_empty_file() -> None:
+    """Zero bytes parse without raising, titled by the path's stem."""
+    note = _parse(b"", "empty.md")
 
-    # Title falls back to filename stem.
     assert note.title == "empty"
     assert note.frontmatter == {}
     assert len(note.chunks) == 1
 
 
-def test_malformed_yaml_raises(fixtures_path: Path) -> None:
-    """parse_note propagates ParserError for malformed YAML frontmatter."""
-    import yaml
-
+@pytest.mark.small
+def test_malformed_yaml_raises() -> None:
+    """Malformed YAML frontmatter raises the YAML error."""
     with pytest.raises(yaml.YAMLError):
-        parse_note(fixtures_path / "malformed_yaml.md", fixtures_path)
-
-
-def test_relative_path_uses_forward_slashes(fixtures_path: Path) -> None:
-    """ParsedNote.path always uses forward slashes regardless of OS."""
-    note = parse_note(fixtures_path / "subfolder" / "deep" / "doc.md", fixtures_path)
-
-    assert note.path == "subfolder/deep/doc.md"
-    assert "\\" not in note.path
-
-
-def test_parse_note_path_relative_to_source_dir(fixtures_path: Path) -> None:
-    """ParsedNote.path is relative to source_dir, not absolute."""
-    note = parse_note(fixtures_path / "subfolder/nested.md", fixtures_path)
-
-    assert not Path(note.path).is_absolute()
-    assert note.path == "subfolder/nested.md"
+        _parse("---\ntitle: [unclosed bracket\nthis is: not: valid: yaml\n---\n")
 
 
 # ---------------------------------------------------------------------------
@@ -457,10 +442,9 @@ def test_parse_note_path_relative_to_source_dir(fixtures_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestHeadingChunkerPreamble:
-    def test_preamble_before_first_heading_is_its_own_chunk(
-        self, tmp_path: Path
-    ) -> None:
+    def test_preamble_before_first_heading_is_its_own_chunk(self) -> None:
         """Text before the first H1/H2 becomes a preamble chunk with heading=None."""
         # Build a document long enough to avoid the short-doc bypass (>30 lines).
         intro_lines = ["Introductory text — no heading yet.\n"] * 5
@@ -472,11 +456,7 @@ class TestHeadingChunkerPreamble:
         ]
         content = "".join(intro_lines + padding + heading_section)
 
-        doc = tmp_path / "with_preamble.md"
-        doc.write_text(content, encoding="utf-8")
-
-        chunker = HeadingChunker(short_doc_lines=0)
-        note = parse_note(doc, tmp_path, chunker)
+        note = _parse(content, "with_preamble.md", HeadingChunker(short_doc_lines=0))
 
         # There must be at least two chunks: a preamble and the first section.
         assert len(note.chunks) >= 2
@@ -490,18 +470,14 @@ class TestHeadingChunkerPreamble:
         assert section.heading == "First Section"
         assert section.heading_level == 1
 
-    def test_no_preamble_when_heading_is_first_line(self, tmp_path: Path) -> None:
+    def test_no_preamble_when_heading_is_first_line(self) -> None:
         """When the document starts immediately with a heading, no preamble chunk."""
         # 35+ lines starting directly with a heading.
         lines = ["# Opening Heading\n"]
         lines += [f"body line {i}\n" for i in range(35)]
         content = "".join(lines)
 
-        doc = tmp_path / "heading_first.md"
-        doc.write_text(content, encoding="utf-8")
-
-        chunker = HeadingChunker(short_doc_lines=0)
-        note = parse_note(doc, tmp_path, chunker)
+        note = _parse(content, "heading_first.md", HeadingChunker(short_doc_lines=0))
 
         # All chunks must have a non-None heading (no preamble).
         assert all(c.heading is not None for c in note.chunks)
@@ -512,8 +488,9 @@ class TestHeadingChunkerPreamble:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestHeadingChunkerEmptySection:
-    def test_empty_body_section_not_in_chunks(self, tmp_path: Path) -> None:
+    def test_empty_body_section_not_in_chunks(self) -> None:
         """A heading immediately followed by the next heading (no body) is skipped."""
         # Three headings; the first has no body content.
         lines = ["# Ghost Heading\n"]  # line 0 — empty body
@@ -521,11 +498,7 @@ class TestHeadingChunkerEmptySection:
         lines += [f"Real content line {i}.\n" for i in range(35)]
 
         content = "".join(lines)
-        doc = tmp_path / "empty_section.md"
-        doc.write_text(content, encoding="utf-8")
-
-        chunker = HeadingChunker(short_doc_lines=0)
-        note = parse_note(doc, tmp_path, chunker)
+        note = _parse(content, "empty_section.md", HeadingChunker(short_doc_lines=0))
 
         headings = [c.heading for c in note.chunks]
         # "Ghost Heading" had no body — it must not appear as a chunk.
@@ -533,7 +506,7 @@ class TestHeadingChunkerEmptySection:
         # "Real Section" has body content — it must appear.
         assert "Real Section" in headings
 
-    def test_multiple_consecutive_empty_sections_skipped(self, tmp_path: Path) -> None:
+    def test_multiple_consecutive_empty_sections_skipped(self) -> None:
         """Multiple consecutive heading-only sections are all skipped."""
         lines = [
             "# Empty A\n",
@@ -544,11 +517,7 @@ class TestHeadingChunkerEmptySection:
         lines += [f"content {i}\n" for i in range(35)]
 
         content = "".join(lines)
-        doc = tmp_path / "multi_empty.md"
-        doc.write_text(content, encoding="utf-8")
-
-        chunker = HeadingChunker(short_doc_lines=0)
-        note = parse_note(doc, tmp_path, chunker)
+        note = _parse(content, "multi_empty.md", HeadingChunker(short_doc_lines=0))
 
         headings = [c.heading for c in note.chunks]
         assert "Empty A" not in headings
@@ -562,6 +531,12 @@ class TestHeadingChunkerEmptySection:
 # ---------------------------------------------------------------------------
 
 
+def _within_budget(content: str, *, words: int, chars: int) -> bool:
+    """Return whether *content* fits the chunker's word and character caps."""
+    return len(content.split()) <= words and len(content) <= chars
+
+
+@pytest.mark.small
 def test_char_cap_splits_token_dense_chunk_under_word_cap() -> None:
     """A chunk under the word cap but over the char cap is split."""
     dense = " ".join("x" * 40 for _ in range(300))  # 300 words, ~12k chars
@@ -571,6 +546,7 @@ def test_char_cap_splits_token_dense_chunk_under_word_cap() -> None:
     assert all(len(c.content) <= 8000 for c in chunks)
 
 
+@pytest.mark.small
 def test_char_cap_none_preserves_word_only_behaviour() -> None:
     """No char cap means a chunk under the word cap stays a single chunk."""
     dense = " ".join("x" * 40 for _ in range(300))
@@ -579,6 +555,7 @@ def test_char_cap_none_preserves_word_only_behaviour() -> None:
     assert len(chunks) == 1
 
 
+@pytest.mark.small
 def test_normal_prose_unaffected_by_generous_char_cap() -> None:
     """A generous char cap does not split normal prose under it."""
     body = "\n\n".join("word " * 50 for _ in range(3))
@@ -589,13 +566,13 @@ def test_normal_prose_unaffected_by_generous_char_cap() -> None:
     )
 
 
+@pytest.mark.small
 def test_char_cap_invariant_and_metadata_preserved_on_mixed_doc() -> None:
     """Every fragment satisfies the char budget and keeps heading/start_line.
 
     Mixes a heading section, a token-dense paragraph well over the char cap,
-    and a giant heading-less table-like block. The invariant
-    ``not _over_budget(chunk.content)`` must hold for every emitted chunk and
-    each fragment must carry the parent section's ``heading`` plus a
+    and a giant heading-less table-like block. Every emitted chunk must stay
+    within both caps, and each fragment must carry the parent section's ``heading`` plus a
     monotone, in-range ``start_line``.
     """
     dense_para = " ".join("x" * 30 for _ in range(200))  # ~6k chars, 200 words
@@ -618,13 +595,14 @@ def test_char_cap_invariant_and_metadata_preserved_on_mixed_doc() -> None:
         # Invariant: no emitted chunk exceeds either budget (the only allowed
         # exception is a single unsplittable token longer than the cap, which
         # this fixture does not contain).
-        assert not chunker._over_budget(c.content)
+        assert _within_budget(c.content, words=400, chars=3000)
         assert 0 <= c.start_line < total_lines
         # Every fragment keeps a heading attribution (None only for a true
         # preamble; this doc has none before its first heading).
         assert c.heading in {"Heading One", "Heading Two"}
 
 
+@pytest.mark.small
 def test_unsplittable_token_emitted_intact_over_budget() -> None:
     """The one allowed invariant exception: a single whitespace-free token
     longer than max_chunk_chars is emitted alone and intact (not corrupted by
@@ -638,7 +616,7 @@ def test_unsplittable_token_emitted_intact_over_budget() -> None:
     assert any(c.content == giant for c in chunks)
     # Every other chunk respects the budget; only the giant token may exceed.
     for c in chunks:
-        assert c.content == giant or not chunker._over_budget(c.content)
+        assert c.content == giant or _within_budget(c.content, words=400, chars=1000)
 
 
 # ---------------------------------------------------------------------------
@@ -646,12 +624,10 @@ def test_unsplittable_token_emitted_intact_over_budget() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_parse_note_strips_bom_so_frontmatter_parses(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_parse_note_strips_bom_so_frontmatter_parses() -> None:
     """A UTF-8 BOM before the frontmatter fence must not prevent parsing (#673)."""
-    p = tmp_path / "bom.md"
-    p.write_bytes(b"\xef\xbb\xbf---\ntitle: BOM Note\ntags: [x]\n---\n\n# Body\n")
-
-    note = parse_note(p, tmp_path)
+    note = _parse(b"\xef\xbb\xbf---\ntitle: BOM Note\ntags: [x]\n---\n\n# Body\n")
 
     # BOM must not swallow the frontmatter — title and tags must be parsed.
     assert note.frontmatter.get("title") == "BOM Note"
@@ -666,6 +642,7 @@ def test_parse_note_strips_bom_so_frontmatter_parses(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestExtractSection:
     def test_spans_subsections_until_next_same_level(self) -> None:
         """A section's span includes its sub-sections and stops at the next
@@ -764,6 +741,7 @@ class TestExtractSection:
         assert "second body." not in out
 
 
+@pytest.mark.small
 class TestListSectionHeadings:
     def test_returns_headings_in_order(self) -> None:
         text = "# A\n## One\nx\n### Deep\ny\n## Two\nz\n"
@@ -777,11 +755,13 @@ class TestListSectionHeadings:
         assert list_section_headings(text) == ["Only"]
 
 
+@pytest.mark.small
 def test_normalize_heading_collapses_whitespace() -> None:
     assert normalize_heading("1.3.   Reducing   deps  ") == "1.3. Reducing deps"
     assert normalize_heading("\tA\nB\t") == "A B"
 
 
+@pytest.mark.medium
 class TestScanDirectoryOnSkip:
     """scan_directory reports surfaced skips through on_skip (#775)."""
 
@@ -852,25 +832,25 @@ class TestScanDirectoryOnSkip:
         assert {s.category for s in skips} <= SKIP_CATEGORIES
 
     def test_reports_unexpected_exception_as_internal_error(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path
     ) -> None:
-        # A non-YAML/non-decode/non-OSError failure inside parse_note (e.g. a
+        # A non-YAML/non-decode/non-OSError failure while parsing (here a
         # chunker bug raising RuntimeError) hits the generic ``except
         # Exception`` branch and is surfaced as ``internal_error`` via on_skip.
-        import markdown_vault_mcp.scanner as scanner_module
-        from markdown_vault_mcp.scanner import scan_directory
         from markdown_vault_mcp.types import SkippedFile
 
+        class ExplodingChunker:
+            def chunk(self, _content: str, _metadata: dict[str, Any]) -> list[Chunk]:
+                raise RuntimeError("chunker exploded")
+
         (tmp_path / "boom.md").write_text("---\ntitle: ok\n---\nbody", encoding="utf-8")
-
-        def exploding_parse(abs_path, source_dir, chunk_strategy, **kwargs):  # noqa: ARG001
-            raise RuntimeError("chunker exploded")
-
-        monkeypatch.setattr(scanner_module, "parse_note", exploding_parse)
         skips: list[SkippedFile] = []
         notes = list(
             scan_directory(
-                tmp_path, required_frontmatter=["title"], on_skip=skips.append
+                tmp_path,
+                required_frontmatter=["title"],
+                chunk_strategy=ExplodingChunker(),
+                on_skip=skips.append,
             )
         )
         assert notes == []
@@ -885,54 +865,51 @@ class TestScanDirectoryOnSkip:
 
 
 class TestTitleField:
-    """parse_note resolves titles via the configured frontmatter field."""
+    """Titles resolve via the configured frontmatter field."""
 
-    def test_custom_field_wins_over_title(self, tmp_path: Path) -> None:
-        (tmp_path / "n.md").write_text(
+    @pytest.mark.small
+    def test_custom_field_wins_over_title(self) -> None:
+        note = _parse(
             "---\nname: Custom Name\ntitle: Standard Title\n---\n# H1 Heading\n",
-            encoding="utf-8",
+            title_field="name",
         )
-        note = parse_note(tmp_path / "n.md", tmp_path, title_field="name")
         assert note.title == "Custom Name"
 
-    def test_missing_custom_field_falls_back_to_title(self, tmp_path: Path) -> None:
-        (tmp_path / "n.md").write_text(
-            "---\ntitle: Standard Title\n---\n# H1 Heading\n", encoding="utf-8"
+    @pytest.mark.small
+    def test_missing_custom_field_falls_back_to_title(self) -> None:
+        note = _parse(
+            "---\ntitle: Standard Title\n---\n# H1 Heading\n", title_field="name"
         )
-        note = parse_note(tmp_path / "n.md", tmp_path, title_field="name")
         assert note.title == "Standard Title"
 
-    def test_falls_back_to_h1_then_stem(self, tmp_path: Path) -> None:
-        (tmp_path / "h1.md").write_text("# From Heading\n\nbody\n", encoding="utf-8")
-        note = parse_note(tmp_path / "h1.md", tmp_path, title_field="name")
+    @pytest.mark.small
+    def test_falls_back_to_h1_then_stem(self) -> None:
+        note = _parse("# From Heading\n\nbody\n", "h1.md", title_field="name")
         assert note.title == "From Heading"
 
-        (tmp_path / "bare.md").write_text("just a body\n", encoding="utf-8")
-        note = parse_note(tmp_path / "bare.md", tmp_path, title_field="name")
+        note = _parse("just a body\n", "bare.md", title_field="name")
         assert note.title == "bare"
 
-    def test_non_string_custom_value_is_skipped(self, tmp_path: Path) -> None:
-        (tmp_path / "n.md").write_text(
-            "---\nname: 42\ntitle: Standard Title\n---\nbody\n", encoding="utf-8"
+    @pytest.mark.small
+    def test_non_string_custom_value_is_skipped(self) -> None:
+        note = _parse(
+            "---\nname: 42\ntitle: Standard Title\n---\nbody\n", title_field="name"
         )
-        note = parse_note(tmp_path / "n.md", tmp_path, title_field="name")
         assert note.title == "Standard Title"
 
-    def test_empty_custom_value_is_skipped(self, tmp_path: Path) -> None:
-        (tmp_path / "n.md").write_text(
-            "---\nname: '   '\ntitle: Standard Title\n---\nbody\n", encoding="utf-8"
+    @pytest.mark.small
+    def test_empty_custom_value_is_skipped(self) -> None:
+        note = _parse(
+            "---\nname: '   '\ntitle: Standard Title\n---\nbody\n", title_field="name"
         )
-        note = parse_note(tmp_path / "n.md", tmp_path, title_field="name")
         assert note.title == "Standard Title"
 
-    def test_default_title_field_unchanged(self, tmp_path: Path) -> None:
-        (tmp_path / "n.md").write_text(
-            "---\nname: Custom Name\ntitle: Standard Title\n---\nbody\n",
-            encoding="utf-8",
-        )
-        note = parse_note(tmp_path / "n.md", tmp_path)
+    @pytest.mark.small
+    def test_default_title_field_unchanged(self) -> None:
+        note = _parse("---\nname: Custom Name\ntitle: Standard Title\n---\nbody\n")
         assert note.title == "Standard Title"
 
+    @pytest.mark.medium
     def test_scan_directory_passes_title_field_through(self, tmp_path: Path) -> None:
         (tmp_path / "a.md").write_text(
             "---\nname: A Name\ntitle: A Title\n---\nbody\n", encoding="utf-8"
@@ -944,8 +921,13 @@ class TestTitleField:
         assert titles == {"a.md": "A Name", "b.md": "B Title"}
 
 
+@pytest.mark.medium
 class TestParseNoteCategorized:
-    """The shared parse-and-categorize skip primitive (#762)."""
+    """The shared parse-and-categorize skip primitive (#762).
+
+    Medium: the function reads the file itself and classifies an ``OSError``
+    from that read, so it has no seam to hand it bytes.
+    """
 
     def test_missing_frontmatter_carries_parse_time_hash(self, tmp_path: Path) -> None:
         """The skip reuses the parsed note's hash — no second disk read.
@@ -1007,6 +989,7 @@ class TestParseNoteCategorized:
         assert outcome.content_hash is None
 
 
+@pytest.mark.small
 class TestParseFrontmatter:
     """#1408: one exception for a block no handler could read."""
 
@@ -1040,55 +1023,44 @@ class TestParseFrontmatter:
         assert post.metadata == {"title": "T"}
 
 
+@pytest.mark.small
 class TestContentChars:
     """Body-size measurement backing the enumeration signal (#1039)."""
 
-    def test_excludes_frontmatter(self, tmp_path: Path) -> None:
+    def test_excludes_frontmatter(self) -> None:
         """The same body measures the same with or without a frontmatter block."""
         body = "# Title\n\nSome body text.\n"
-        (tmp_path / "bare.md").write_text(body, encoding="utf-8")
-        (tmp_path / "fm.md").write_text(
-            f"---\ntitle: T\ncluster: fiction\n---\n{body}", encoding="utf-8"
-        )
 
-        bare = parse_note(tmp_path / "bare.md", tmp_path)
-        with_fm = parse_note(tmp_path / "fm.md", tmp_path)
+        bare = _parse(body)
+        with_fm = _parse(f"---\ntitle: T\ncluster: fiction\n---\n{body}")
 
         assert with_fm.content_chars == bare.content_chars
         assert with_fm.content_chars > 0
 
-    def test_tracks_body_length(self, tmp_path: Path) -> None:
+    def test_tracks_body_length(self) -> None:
         short = "short body"
         long = "a much longer body " * 20
-        (tmp_path / "s.md").write_text(short, encoding="utf-8")
-        (tmp_path / "l.md").write_text(long, encoding="utf-8")
 
-        s_note = parse_note(tmp_path / "s.md", tmp_path)
-        l_note = parse_note(tmp_path / "l.md", tmp_path)
+        assert _parse(short).content_chars == len(short)
+        assert _parse(long).content_chars == len(long.rstrip())
 
-        assert s_note.content_chars == len(short)
-        assert l_note.content_chars == len(long.rstrip())
-        assert l_note.content_chars > s_note.content_chars
-
-    def test_is_not_inflated_by_chunk_overlap(self, tmp_path: Path) -> None:
+    def test_is_not_inflated_by_chunk_overlap(self) -> None:
         """Overlap duplicates text across chunks; the count must not follow.
 
         Summing the stored chunks is the tempting shortcut and is wrong for
         exactly this reason, so the property is pinned rather than assumed.
         """
         body = " ".join(f"word{i}" for i in range(400))
-        (tmp_path / "n.md").write_text(body, encoding="utf-8")
 
-        overlapped = parse_note(
-            tmp_path / "n.md",
-            tmp_path,
+        overlapped = _parse(
+            body,
             chunk_strategy=HeadingChunker(
                 short_doc_lines=0, max_chunk_words=50, chunk_overlap_words=20
             ),
         )
-        unoverlapped = parse_note(
-            tmp_path / "n.md",
-            tmp_path,
+
+        unoverlapped = _parse(
+            body,
             chunk_strategy=HeadingChunker(
                 short_doc_lines=0, max_chunk_words=50, chunk_overlap_words=0
             ),
@@ -1100,12 +1072,11 @@ class TestContentChars:
         assert overlapped.content_chars == len(body)
         assert overlapped.content_chars == unoverlapped.content_chars
 
-    def test_empty_body_is_zero(self, tmp_path: Path) -> None:
-        (tmp_path / "n.md").write_text("---\ntitle: T\n---\n", encoding="utf-8")
-
-        assert parse_note(tmp_path / "n.md", tmp_path).content_chars == 0
+    def test_empty_body_is_zero(self) -> None:
+        assert _parse("---\ntitle: T\n---\n").content_chars == 0
 
 
+@pytest.mark.small
 class TestStripFrontmatterBlock:
     """The read side of a ``write(body, frontmatter=...)`` round-trip (#1391)."""
 
@@ -1171,6 +1142,7 @@ class TestStripFrontmatterBlock:
         assert strip_frontmatter_block(text).lstrip("\r\n").startswith("# T")
 
 
+@pytest.mark.medium
 def test_an_unreadable_directory_is_reported_not_swallowed(tmp_path: Path) -> None:
     """A walk error reaches the caller instead of passing for a complete scan (#1785)."""
     (tmp_path / "ok.md").write_text("# Ok\n\nbody\n")
@@ -1187,9 +1159,9 @@ def test_an_unreadable_directory_is_reported_not_swallowed(tmp_path: Path) -> No
     assert len(errors) == 1
 
 
-def test_scanner_populates_citations(tmp_path: Path) -> None:
-    text = "---\nsources:\n  - id: a\n    resource: urn:s\n---\n[^a]\n"
-    path = tmp_path / "one.md"
-    path.write_bytes(text.encode())
-    note = parse_note(path, tmp_path)
+@pytest.mark.small
+def test_scanner_populates_citations() -> None:
+    note = _parse(
+        "---\nsources:\n  - id: a\n    resource: urn:s\n---\n[^a]\n", "one.md"
+    )
     assert note.citations[0].resource == "urn:s"
