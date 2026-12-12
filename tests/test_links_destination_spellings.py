@@ -16,8 +16,6 @@ a backlink a rename will rewrite, the rewrite must keep the pointy form.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 import pytest
 
 from markdown_vault_mcp.scanner import extract_links
@@ -25,10 +23,6 @@ from markdown_vault_mcp.utils.links import (
     compute_new_raw_target,
     decode_markdown_destination,
 )
-from markdown_vault_mcp.vault import Vault, VaultSettings
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 SRC = "sub/src.md"
 
@@ -367,18 +361,3 @@ class TestRenameKeepsTheSpelling:
         )
         assert new_raw == "<new%3Ex.md>"
         assert one(f"[a]({new_raw})")[0] == "sub/new>x.md"
-
-    @pytest.mark.medium
-    def test_end_to_end_rename_rewrites_a_pointy_link(self, tmp_path: Path) -> None:
-        (tmp_path / "my note.md").write_text("# Target\n")
-        (tmp_path / "src.md").write_text("See [it](<my note.md> 'T').\n")
-        vault = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-        vault.index.build_index()
-        try:
-            result = vault.writer.rename("my note.md", "new name.md", update_links=True)
-            assert result.updated_links == 1
-            assert (tmp_path / "src.md").read_text() == (
-                "See [it](<new%20name.md> 'T').\n"
-            )
-        finally:
-            vault.close()

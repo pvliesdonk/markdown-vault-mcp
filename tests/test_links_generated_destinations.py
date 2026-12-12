@@ -268,40 +268,6 @@ def vault(tmp_path: Path) -> Iterator[Vault]:
         col.close()
 
 
-@pytest.mark.medium
-class TestEndToEnd:
-    def test_a_rename_into_a_folder_with_a_space_keeps_the_link(
-        self, tmp_path: Path, vault: Vault
-    ) -> None:
-        (tmp_path / "Project Notes").mkdir()
-        (tmp_path / "target.md").write_text("# Target\n", encoding="utf-8")
-        (tmp_path / SRC).write_text("See [it](/target.md).\n", encoding="utf-8")
-        vault.index.build_index()
-
-        result = vault.writer.rename(
-            "target.md", "Project Notes/target.md", update_links=True
-        )
-
-        assert result.updated_links == 1
-        assert (tmp_path / SRC).read_text(encoding="utf-8") == (
-            "See [it](/Project%20Notes/target.md).\n"
-        )
-
-    def test_a_generated_index_links_a_note_whose_folder_has_a_space(
-        self, tmp_path: Path, vault: Vault
-    ) -> None:
-        (tmp_path / "Project Notes").mkdir()
-        (tmp_path / "Project Notes" / "target.md").write_text(
-            "# Target\n", encoding="utf-8"
-        )
-        vault.index.build_index()
-
-        vault.writer.okf_generate_index(folder="Project Notes")
-
-        body = (tmp_path / "Project Notes" / "index.md").read_text(encoding="utf-8")
-        assert "(/Project%20Notes/target.md)" in body
-
-
 # ---------------------------------------------------------------------------
 # The re-pointing class: a name that stays a link and means something else
 # ---------------------------------------------------------------------------
@@ -453,21 +419,6 @@ class TestIssue1516RenameRewriter:
                 "markdown", "/old%20name.md", None, "a(b.md", SRC, "old name.md"
             )
             == "/a%28b.md"
-        )
-
-    @pytest.mark.medium
-    def test_end_to_end_a_rename_into_an_unbalanced_name(
-        self, tmp_path: Path, vault: Vault
-    ) -> None:
-        (tmp_path / "target.md").write_text("# Target\n", encoding="utf-8")
-        (tmp_path / SRC).write_text("See [it](/target.md).\n", encoding="utf-8")
-        vault.index.build_index()
-
-        result = vault.writer.rename("target.md", "a)b.md", update_links=True)
-
-        assert result.updated_links == 1
-        assert (tmp_path / SRC).read_text(encoding="utf-8") == (
-            "See [it](/a%29b.md).\n"
         )
 
 

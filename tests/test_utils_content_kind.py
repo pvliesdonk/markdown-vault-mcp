@@ -172,6 +172,11 @@ class TestEffectiveAttachmentExtensions:
     def test_none_means_defaults(self) -> None:
         assert effective_attachment_extensions(None) is DEFAULT_ATTACHMENT_EXTENSIONS
 
+    @pytest.mark.small
+    def test_an_empty_list_allowlists_nothing(self) -> None:
+        """Explicitly empty is not "unset": no reference is an attachment."""
+        assert effective_attachment_extensions([]) == frozenset()
+
     def test_explicit_list_is_used(self) -> None:
         assert effective_attachment_extensions(["pdf"]) == frozenset({"pdf"})
 

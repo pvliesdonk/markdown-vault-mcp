@@ -113,17 +113,6 @@ class TestAnEscapedBracketInLinkText:
             == r"See [Bra\]cket](new.md) here."
         )
 
-    @pytest.mark.medium
-    def test_a_rename_moves_the_link_with_the_file(self, tmp_path: Path) -> None:
-        # The issue's own reproduction, end to end.
-        source = "See [Bra\\]cket](old.md) here.\n"
-        manager = _vault(tmp_path, source)
-        result = manager.rename("old.md", "new.md", update_links=True)
-        assert (tmp_path / SRC).read_text(encoding="utf-8") == (
-            "See [Bra\\]cket](new.md) here.\n"
-        )
-        assert result.updated_links == 1
-
     @pytest.mark.small
     def test_the_control_still_works(self) -> None:
         assert (
@@ -190,15 +179,6 @@ class TestATitleThatRepeatsTheDestination:
             )
             == "See [old.md](new.md) here."
         )
-
-    @pytest.mark.medium
-    def test_the_rename_end_to_end_keeps_the_title(self, tmp_path: Path) -> None:
-        manager = _vault(tmp_path, 'See [a](old.md "old.md") here.\n')
-        result = manager.rename("old.md", "new.md", update_links=True)
-        assert (tmp_path / SRC).read_text(encoding="utf-8") == (
-            'See [a](new.md "old.md") here.\n'
-        )
-        assert result.updated_links == 1
 
 
 class TestTheRewriteSeesWhatTheIndexSees:

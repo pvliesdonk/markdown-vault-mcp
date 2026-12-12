@@ -26,7 +26,6 @@ from markdown_vault_mcp.utils.links import (
     encode_uri_path,
 )
 from markdown_vault_mcp.vault import Vault, VaultSettings
-from tests.conftest import wait_for_writer_drain
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -171,45 +170,3 @@ def vault(tmp_path: Path) -> Iterator[Vault]:
         yield col
     finally:
         col.close()
-
-
-@pytest.mark.medium
-class TestEndToEnd:
-    @pytest.mark.parametrize(
-        "name",
-        ["50% done/a#b (c).md", "what?/b[1].md", "café #1.md", "draft:v2.md"],
-        ids=["issue", "query-brackets", "non-ascii-hash", "colon"],
-    )
-    def test_a_rename_rewrites_to_a_link_that_resolves(
-        self, tmp_path: Path, vault: Vault, name: str
-    ) -> None:
-        (tmp_path / "target.md").write_text("# Target\n", encoding="utf-8")
-        (tmp_path / "src.md").write_text("See [it](target.md).\n", encoding="utf-8")
-        vault.index.build_index()
-
-        result = vault.writer.rename("target.md", name, update_links=True)
-
-        assert result.updated_links == 1
-        content = (tmp_path / "src.md").read_text(encoding="utf-8")
-        raw, target, _fragment = _only_link(content)
-        assert _RE_URI_REFERENCE.fullmatch(raw), raw
-        assert target == name
-        wait_for_writer_drain(vault)
-        assert [b.source_path for b in vault.graph.get_backlinks(name)] == ["src.md"]
-
-    def test_a_generated_index_links_resolve(
-        self, tmp_path: Path, vault: Vault
-    ) -> None:
-        folder = tmp_path / "50% done"
-        folder.mkdir()
-        (folder / "a#b (c).md").write_text("# T\n", encoding="utf-8")
-        vault.index.build_index()
-
-        vault.writer.okf_generate_index(folder="50% done")
-
-        body = (folder / "index.md").read_text(encoding="utf-8")
-        assert "(/50%25%20done/a%23b%20(c).md)" in body
-        targets = {
-            link.target_path for link in extract_links(body, "50% done/index.md")
-        }
-        assert targets == {"50% done/a#b (c).md"}

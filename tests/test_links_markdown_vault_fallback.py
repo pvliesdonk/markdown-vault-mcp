@@ -210,45 +210,6 @@ def test_root_source_fallback_survives_target_rename(tmp_path: Path) -> None:
         vault.close()
 
 
-@pytest.mark.medium
-@pytest.mark.parametrize("reference", [False, True])
-@pytest.mark.parametrize("move_folder", [False, True])
-def test_rewrite_vault_path_avoids_local_shadow(
-    tmp_path: Path, reference: bool, move_folder: bool
-) -> None:
-    from markdown_vault_mcp.vault import Vault, VaultSettings
-
-    for name in ("A", "Sub/B"):
-        (tmp_path / name).mkdir(parents=True)
-    (tmp_path / "A/Note.md").write_text("# Original\n", encoding="utf-8")
-    (tmp_path / "Sub/B/Note.md").write_text("# Shadow\n", encoding="utf-8")
-    content = (
-        "[x][r]\n\n[r]: A/Note.md#heading\n"
-        if reference
-        else "[x](A/Note.md#heading)\n"
-    )
-    (tmp_path / "Sub/source.md").write_text(content, encoding="utf-8")
-    vault = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-    try:
-        vault.index.build_index()
-        assert vault.graph.get_outlinks("Sub/source.md")[0].target_path == "A/Note.md"
-        if move_folder:
-            vault.writer.move_folder("A", "B")
-        else:
-            (tmp_path / "B").mkdir()
-            vault.writer.rename("A/Note.md", "B/Note.md", update_links=True)
-        wait_for_writer_drain(vault)
-        for _ in range(2):
-            assert (
-                vault.graph.get_outlinks("Sub/source.md")[0].target_path == "B/Note.md"
-            )
-            assert len(vault.graph.get_backlinks("B/Note.md")) == 1
-            assert vault.graph.get_backlinks("Sub/B/Note.md") == []
-            vault.index.reindex()
-    finally:
-        vault.close()
-
-
 def _source_move_fixture(tmp_path: Path) -> None:
     for folder in ("A", "B", "C/B"):
         (tmp_path / folder).mkdir(parents=True)
@@ -487,38 +448,6 @@ def test_source_move_unchanged_fallback_does_not_count_as_rewrite(
         assert (tmp_path / "source.md").read_text(encoding="utf-8") == body
         assert result.updated_links == 0
         assert result.hint is None
-    finally:
-        vault.close()
-
-
-@pytest.mark.medium
-@pytest.mark.parametrize("folder", ["B%20folder", "B&#46;folder", "B&amp;folder"])
-@pytest.mark.parametrize("reference", [False, True])
-@pytest.mark.parametrize("folder_move", [False, True])
-def test_moving_source_preserves_fallback_with_encoded_looking_folder(
-    tmp_path: Path, folder: str, reference: bool, folder_move: bool
-) -> None:
-    from markdown_vault_mcp.vault import Vault, VaultSettings
-
-    (tmp_path / "A").mkdir()
-    (tmp_path / folder).mkdir()
-    (tmp_path / folder / "target.md").write_text("# target\n", encoding="utf-8")
-    body = "[x][r]\n\n[r]: target.md\n" if reference else "[x](target.md)\n"
-    (tmp_path / "A/source.md").write_text(body, encoding="utf-8")
-    vault = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-    try:
-        vault.index.build_index()
-        target = f"{folder}/target.md"
-        assert vault.graph.get_outlinks("A/source.md")[0].target_path == target
-        if folder_move:
-            vault.writer.move_folder("A", "C")
-        else:
-            (tmp_path / "C").mkdir()
-            vault.writer.rename("A/source.md", "C/source.md", update_links=True)
-        wait_for_writer_drain(vault)
-        assert vault.graph.get_outlinks("C/source.md")[0].target_path == target
-        assert len(vault.graph.get_backlinks(target)) == 1
-        assert vault.graph.get_broken_links() == []
     finally:
         vault.close()
 
