@@ -230,6 +230,10 @@ def main(argv: list[str], stdin: TextIO, stdout: TextIO) -> int:
 
     Returns:
         The exit status: 1 when ``--check`` finds a problem, else 0.
+
+    Raises:
+        SystemExit: With status 2, through argparse, when the arguments are
+            wrong or the registry is malformed.
     """
     parser = argparse.ArgumentParser(
         description="Print or check the migrated subsystems' files."
@@ -239,7 +243,10 @@ def main(argv: list[str], stdin: TextIO, stdout: TextIO) -> int:
     mode.add_argument("--check", action="store_true")
     parser.add_argument("--registry", type=Path, default=REGISTRY)
     args = parser.parse_args(argv)
-    subsystems = parse(args.registry.read_text(encoding="utf-8"))
+    try:
+        subsystems = parse(args.registry.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        parser.error(f"{args.registry}: {exc}")
     files = [line.strip() for line in stdin if line.strip()]
     if args.source_files:
         lines = source_files(subsystems, files)
