@@ -49,7 +49,8 @@ def test_inline_code_keeps_the_same_spans(length: int) -> None:
         ], text
 
 
-@pytest.mark.small
+# Medium: pure, but slower than the small budget of 100 ms.
+@pytest.mark.medium
 def test_titles_keep_the_same_spans_and_fullmatches() -> None:
     # Each title delimiter, escapes, both separators and a non-separator
     # whitespace character are included. Longer inputs cover escaped

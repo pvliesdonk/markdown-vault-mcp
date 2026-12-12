@@ -49,6 +49,7 @@ import time
 import pytest
 
 from markdown_vault_mcp.scanner import extract_links
+from tests.fixtures.sizes import sized_lengths
 
 SRC = "source.md"
 DEFS = "\n\n[ar]: x.md\n"
@@ -217,9 +218,10 @@ class TestTheLadderStaysLinear:
         assert time.perf_counter() - started < 30.0, label
 
 
-@pytest.mark.small
 class TestAgreementWithACommonMarkReader:
-    @pytest.mark.parametrize("length", range(1, 7), ids=lambda n: f"len{n}")
+    @pytest.mark.parametrize(
+        "length", sized_lengths(range(1, 7), medium_from=4), ids=lambda n: f"len{n}"
+    )
     def test_the_ladder_agrees_over_a_label_shaped_alphabet(self, length: int) -> None:
         # ``tests/test_links_reference_openers.py`` carries the exhaustive
         # comparison over bracket arrangements. This one narrows the
@@ -503,7 +505,6 @@ class TestFootnotesStayProse:
         assert extract_links("See [^a][ar] here." + DEFS, SRC) == []
 
 
-@pytest.mark.small
 class TestAgreementWhereTheOtherFormsMeet:
     r"""The corpus that would have caught the class above.
 
@@ -589,7 +590,9 @@ class TestAgreementWhereTheOtherFormsMeet:
                 walk(token.children)
         return sorted(pair for pair in out if pair[1])
 
-    @pytest.mark.parametrize("length", range(1, 7), ids=lambda n: f"len{n}")
+    @pytest.mark.parametrize(
+        "length", sized_lengths(range(1, 7), medium_from=4), ids=lambda n: f"len{n}"
+    )
     def test_both_families_agree_over_a_parenthesis_alphabet(self, length: int) -> None:
         markdown_it = pytest.importorskip("markdown_it").MarkdownIt("commonmark")
         trailing_open = re.compile(r"\([ \t]*$")
@@ -611,6 +614,7 @@ class TestAgreementWhereTheOtherFormsMeet:
                 continue
             assert self._ours(body) == self._theirs(markdown_it, body), body
 
+    @pytest.mark.small
     def test_a_body_ending_in_an_open_paren_is_a_shortcut(self) -> None:
         # The first excluded class, pinned. §6.3 falls back when the
         # inline attempt fails, and nothing closes this one.
@@ -619,6 +623,7 @@ class TestAgreementWhereTheOtherFormsMeet:
         # which is the departure, 2026-09-18]
         assert _links("[ar](") == [("ar", "x.md")]
 
+    @pytest.mark.small
     def test_a_whitespace_only_second_span_falls_through(self) -> None:
         # The second. ``[ ]`` holds no non-whitespace character, so §4.7
         # says it is not a label at all and the ladder reaches the text.

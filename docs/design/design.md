@@ -9522,7 +9522,10 @@ by how much code it covers.
 
 - **Small:** one process and one thread. It may not sleep, start a
   subprocess, open a socket, or touch the disk except through a hermetic
-  in-memory stand-in. Whatever does I/O is replaced by a test double.
+  in-memory stand-in. Whatever does I/O is replaced by a test double. It
+  also finishes in under 100 ms: size caps time as well as resources, as
+  Google's sizes do, so a pure test that runs longer, such as the long
+  lengths of an exhaustive sweep, is medium (#2861).
 - **Medium:** one machine. It may start subprocesses (git), threads (a
   `Vault` starts its writer thread), localhost servers and real files.
 - **Large:** anything else, including the Docker PostgreSQL fixture and a

@@ -51,6 +51,7 @@ import re
 import pytest
 
 from markdown_vault_mcp.scanner import _iter_reference_definitions, extract_links
+from tests.fixtures.sizes import sized_lengths
 
 SRC = "source.md"
 
@@ -200,7 +201,6 @@ class TestWhatThisModuleOnceDidNotClaim:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.small
 class TestTheScansAgreeWithThePatternsTheyReplaced:
     """Backslash-free *definitions* parse as they did before.
 
@@ -213,7 +213,9 @@ class TestTheScansAgreeWithThePatternsTheyReplaced:
     that did not exist before, which is the change, not a violation of it.
     """
 
-    @pytest.mark.parametrize("length", range(7), ids=lambda n: f"len{n}")
+    @pytest.mark.parametrize(
+        "length", sized_lengths(range(7), medium_from=6), ids=lambda n: f"len{n}"
+    )
     def test_no_backslash_free_definition_changed_meaning(self, length: int) -> None:
         # The definition alphabet needs four more characters than the
         # usage one: the ``:`` that makes a definition, the newline the
@@ -227,6 +229,7 @@ class TestTheScansAgreeWithThePatternsTheyReplaced:
                 text
             ), text
 
+    @pytest.mark.small
     @pytest.mark.parametrize(
         "text",
         [
@@ -255,6 +258,7 @@ class TestTheScansAgreeWithThePatternsTheyReplaced:
     def test_the_named_definition_shapes_agree_too(self, text: str) -> None:
         assert list(_iter_reference_definitions(text)) == _regex_definitions(text)
 
+    @pytest.mark.small
     def test_a_backslash_free_note_indexes_as_a_reader_reads_it(self) -> None:
         note = (
             "# Title\n\n"
@@ -273,8 +277,9 @@ class TestTheScansAgreeWithThePatternsTheyReplaced:
         ]
 
 
-@pytest.mark.small
 class TestTheScansStayLinear:
+    # Medium: pure, but slower than the small budget of 100 ms.
+    @pytest.mark.medium
     def test_a_paragraph_of_escaped_labels_does_not_blow_up(self) -> None:
         # The reason both are scans and not wider character classes: an
         # escape-aware class has to read past every escaped ``]``, so the
@@ -283,6 +288,7 @@ class TestTheScansStayLinear:
         # runner — the quadratic version exceeds it by orders of magnitude.
         assert extract_links("[a\\]b][r" * 8000, SRC) == []
 
+    @pytest.mark.small
     def test_a_body_of_bracket_openers_does_not_blow_up(self) -> None:
         # The definition scan runs over the whole body rather than one
         # paragraph, so its pathological shape is a run of line-opening
