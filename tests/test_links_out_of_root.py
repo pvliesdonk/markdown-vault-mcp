@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("target", "source"),
     [
@@ -43,6 +44,7 @@ def test_resolver_reports_an_out_of_root_target_as_external(
     assert _resolve_link_path(target, source) == (None, None)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("target", "source", "expected"),
     [
@@ -59,6 +61,7 @@ def test_resolver_keeps_a_target_that_reaches_the_root(
     assert _resolve_link_path(target, source) == (expected, None)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "body",
     [
@@ -78,6 +81,7 @@ def test_extraction_keeps_an_out_of_root_target_above_the_root(body: str) -> Non
     assert is_out_of_root_target(link.target_path)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("path", "expected"),
     [("..", True), ("../x.md", True), ("x.md", False), ("..x.md", False)],
@@ -86,11 +90,13 @@ def test_is_out_of_root_target(path: str, expected: bool) -> None:
     assert is_out_of_root_target(path) is expected
 
 
+@pytest.mark.small
 def test_an_in_root_neighbour_resolves_beside_it() -> None:
     links = extract_links("[x](../../x.md) and [y](../y.md)", "a/n.md")
     assert [link.target_path for link in links] == ["../x.md", "y.md"]
 
 
+@pytest.mark.small
 def test_vault_wide_lookup_does_not_climb_out() -> None:
     """``b/../../x.md`` stays in the vault from ``a/``, but not from the root.
 
@@ -114,6 +120,7 @@ def test_vault_wide_lookup_does_not_climb_out() -> None:
         idx.close()
 
 
+@pytest.mark.medium
 class TestThroughAVault:
     """External for every link surface, except the broken-link report."""
 
@@ -172,6 +179,7 @@ class TestThroughAVault:
         assert len(vault.graph.get_broken_links()) == 2
 
 
+@pytest.mark.medium
 def test_a_write_reports_it_unresolved(tmp_path: Path) -> None:
     """The write-time check counts it with the broken links, not the outlinks."""
     (tmp_path / "x.md").write_text("# X\n", encoding="utf-8")

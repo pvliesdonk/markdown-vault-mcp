@@ -97,6 +97,7 @@ def _one(line: str) -> tuple[str, str | None, str]:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestIssueTable:
     def test_the_index_builder_encodes_the_space(self) -> None:
         assert (
@@ -132,6 +133,7 @@ class TestIssueTable:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestNothingForbiddenSurvives:
     @pytest.mark.parametrize(
         "path",
@@ -176,6 +178,7 @@ class TestNothingForbiddenSurvives:
         assert extract_links(new, SRC)[0].target_path == "Project Notes/t.md"
 
 
+@pytest.mark.small
 class TestWhatEncodePlainDestinationLeavesAlone:
     @pytest.mark.parametrize(
         "path",
@@ -209,6 +212,7 @@ class TestWhatEncodePlainDestinationLeavesAlone:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestTheOtherSpellingsAreUnchanged:
     def test_the_pointy_form_keeps_its_brackets_around_a_uri_reference(
         self,
@@ -264,6 +268,7 @@ def vault(tmp_path: Path) -> Iterator[Vault]:
         col.close()
 
 
+@pytest.mark.medium
 class TestEndToEnd:
     def test_a_rename_into_a_folder_with_a_space_keeps_the_link(
         self, tmp_path: Path, vault: Vault
@@ -302,6 +307,7 @@ class TestEndToEnd:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestIssue1513Table:
     """The three rows #1513 reported, through the index builder."""
 
@@ -324,6 +330,7 @@ class TestIssue1513Table:
         assert _one(line) == ("notes/a)b.md", None, "P")
 
 
+@pytest.mark.small
 class TestOnlyWhatWouldNotParseIsEscaped:
     def test_balanced_parentheses_stay_literal(self) -> None:
         # Legal in the plain form and readable, so escaping them would be
@@ -358,6 +365,7 @@ class TestOnlyWhatWouldNotParseIsEscaped:
         assert (target, fragment) == ("notes/a#b.md", "My%20Heading")
 
 
+@pytest.mark.small
 class TestTheConverterSharesTheRepairs:
     def test_a_resolved_path_with_a_hash_is_encoded(self) -> None:
         new, _, _ = convert_wikilinks_to_markdown("[[T]]", [_wl("T", "notes/a#b.md")])
@@ -374,6 +382,7 @@ class TestTheConverterSharesTheRepairs:
         assert extract_links(new, SRC)[0].target_path == "notes/x.md"
 
 
+@pytest.mark.small
 class TestGeneratedLinkText:
     @pytest.mark.parametrize(
         ("text", "expected"),
@@ -408,6 +417,7 @@ class TestGeneratedLinkText:
 class TestIssue1516RenameRewriter:
     """A rename into a name whose parentheses would not parse (#1516)."""
 
+    @pytest.mark.small
     @pytest.mark.parametrize(
         ("new_path", "expected"),
         [
@@ -426,6 +436,7 @@ class TestIssue1516RenameRewriter:
         assert raw == expected
         assert extract_links(f"[t]({raw})", SRC)[0].target_path == new_path
 
+    @pytest.mark.small
     def test_the_pointy_form_needs_no_paren_escape(self) -> None:
         # ``<…>`` admits a parenthesis, so the author's spelling survives.
         assert (
@@ -435,6 +446,7 @@ class TestIssue1516RenameRewriter:
             == "<a(b.md>"
         )
 
+    @pytest.mark.small
     def test_an_encoded_original_is_still_re_encoded_not_escaped(self) -> None:
         assert (
             compute_new_raw_target(
@@ -443,6 +455,7 @@ class TestIssue1516RenameRewriter:
             == "/a%28b.md"
         )
 
+    @pytest.mark.medium
     def test_end_to_end_a_rename_into_an_unbalanced_name(
         self, tmp_path: Path, vault: Vault
     ) -> None:
@@ -458,6 +471,7 @@ class TestIssue1516RenameRewriter:
         )
 
 
+@pytest.mark.small
 class TestParenthesesBalanceAcrossTheWholeDestination:
     """§6.3 reads a destination's parentheses as one run (#1516).
 
@@ -504,6 +518,7 @@ class TestParenthesesBalanceAcrossTheWholeDestination:
         assert _one(f"[t]({raw})")[0] == "Project Notes/a.md"
 
 
+@pytest.mark.small
 class TestTheRepairsReachTheAuthorsFragment:
     def test_a_fragment_the_author_left_unparsable_is_repaired_on_rename(
         self,
@@ -527,6 +542,7 @@ class TestTheRepairsReachTheAuthorsFragment:
         assert raw == "new.md#Top"
 
 
+@pytest.mark.small
 class TestAnAlreadyEscapedParenthesisIsLeftAlone:
     """§6.3 admits a parenthesis "escaped *or* balanced" (#1518 review).
 

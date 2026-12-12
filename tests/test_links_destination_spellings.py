@@ -46,6 +46,7 @@ def one(content: str) -> tuple[str, str, str | None]:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestIssueTable:
     def test_pointy_brackets_hold_spaces(self) -> None:
         assert one("[x](<my note.md>)") == ("sub/my note.md", "<my note.md>", None)
@@ -68,6 +69,7 @@ class TestIssueTable:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestPointyForm:
     def test_may_hold_a_closing_parenthesis(self) -> None:
         # Ex. 492: <b)c> is a destination.
@@ -102,6 +104,7 @@ class TestPointyForm:
         assert extract_links("[x](<>)", SRC) == []
 
 
+@pytest.mark.small
 class TestPlainForm:
     def test_three_levels_of_balanced_parentheses(self) -> None:
         # Ex. 496-498.
@@ -224,6 +227,7 @@ class TestPlainForm:
         assert extract_links("[x](note.md\n'T')", SRC) == []
 
 
+@pytest.mark.small
 class TestAnchorsAreJudgedAsWritten:
     """A leading literal ``#`` in a file name is not a same-document anchor."""
 
@@ -250,6 +254,7 @@ class TestAnchorsAreJudgedAsWritten:
         assert one("[r]: %23x.md\n\nSee [a][r].")[0] == "sub/#x.md"
 
 
+@pytest.mark.small
 class TestReferenceDefinitions:
     def test_pointy_destination(self) -> None:
         content = "[r]: <my note.md>\n\nSee [x][r]."
@@ -269,6 +274,7 @@ class TestReferenceDefinitions:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestAttachmentRows:
     PDF = frozenset({"pdf"})
 
@@ -291,6 +297,7 @@ class TestAttachmentRows:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestDecodeMarkdownDestination:
     def test_pointy_brackets_are_removed(self) -> None:
         assert decode_markdown_destination("<my note.md>") == "my note.md"
@@ -313,6 +320,7 @@ class TestDecodeMarkdownDestination:
 
 
 class TestRenameKeepsTheSpelling:
+    @pytest.mark.small
     def test_pointy_root_relative_stays_pointy(self) -> None:
         assert (
             compute_new_raw_target(
@@ -326,6 +334,7 @@ class TestRenameKeepsTheSpelling:
             == "</new%20name.md>"
         )
 
+    @pytest.mark.small
     def test_pointy_relative_with_fragment_stays_pointy(self) -> None:
         assert (
             compute_new_raw_target(
@@ -339,6 +348,7 @@ class TestRenameKeepsTheSpelling:
             == "<new%20name.md#Top>"
         )
 
+    @pytest.mark.small
     def test_a_new_name_with_a_hash_is_encoded_so_it_stays_a_file(self) -> None:
         # Written literally, ``#y.md`` would re-parse as an anchor and the
         # backlink would vanish; RFC 3986 spells the name's ``#`` ``%23``.
@@ -348,6 +358,7 @@ class TestRenameKeepsTheSpelling:
         assert new_raw == "%23y.md"
         assert one(f"[a]({new_raw})")[0] == "sub/#y.md"
 
+    @pytest.mark.small
     def test_a_new_name_with_an_angle_bracket_is_encoded_in_the_pointy_form(
         self,
     ) -> None:
@@ -357,6 +368,7 @@ class TestRenameKeepsTheSpelling:
         assert new_raw == "<new%3Ex.md>"
         assert one(f"[a]({new_raw})")[0] == "sub/new>x.md"
 
+    @pytest.mark.medium
     def test_end_to_end_rename_rewrites_a_pointy_link(self, tmp_path: Path) -> None:
         (tmp_path / "my note.md").write_text("# Target\n")
         (tmp_path / "src.md").write_text("See [it](<my note.md> 'T').\n")

@@ -58,6 +58,7 @@ def vault_1(tmp_path: Path) -> Path:
     return vault
 
 
+@pytest.mark.medium
 class TestVault1RootPresent:
     def test_the_exact_root_path_wins_from_every_folder(self, vault_1: Path) -> None:
         col = Vault(source_dir=vault_1)
@@ -91,6 +92,7 @@ class TestVault1RootPresent:
             col.close()
 
 
+@pytest.mark.medium
 class TestVault2RootDeleted:
     def test_own_folder_then_shortest_string(self, vault_1: Path) -> None:
         (vault_1 / "Note.md").unlink()
@@ -107,6 +109,7 @@ class TestVault2RootDeleted:
             col.close()
 
 
+@pytest.mark.medium
 class TestVault3MoreCandidates:
     def test_shortest_string_not_tree_order_and_no_ancestor_preference(
         self, vault_1: Path
@@ -129,6 +132,7 @@ class TestVault3MoreCandidates:
             col.close()
 
 
+@pytest.mark.medium
 class TestVault4ExactPathBeatsOwnFolder:
     def test_an_exact_path_beats_the_own_folder_suffix_match(
         self, vault_1: Path
@@ -145,6 +149,7 @@ class TestVault4ExactPathBeatsOwnFolder:
             col.close()
 
 
+@pytest.mark.medium
 class TestAliasesShareTheTieBreak:
     """By analogy, not observed: own folder, then shortest path."""
 

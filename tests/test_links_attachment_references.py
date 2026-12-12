@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+
 from markdown_vault_mcp.scanner import extract_links
 from markdown_vault_mcp.types import DEFAULT_ATTACHMENT_EXTENSIONS
 from markdown_vault_mcp.utils import (
@@ -33,6 +35,7 @@ PNG_PDF = frozenset({"png", "pdf"})
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestNamesAttachment:
     """The name's kind, decided from its suffix and the allowlist alone."""
 
@@ -82,6 +85,7 @@ class TestNamesAttachment:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestCanonicalAttachmentExtensions:
     """The rendering the index records, so a change rejects a warm restart."""
 
@@ -120,6 +124,7 @@ class TestCanonicalAttachmentExtensions:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestWikilinkSite:
     """``[[target]]`` and ``![[target]]`` share one grammar and one rule."""
 
@@ -193,6 +198,7 @@ class TestWikilinkSite:
         assert link.target_path == "Other.md"
 
 
+@pytest.mark.small
 class TestInlineSite:
     """``[text](target)`` — the non-image spelling of an attachment reference."""
 
@@ -234,6 +240,7 @@ class TestInlineSite:
         assert link.target_path == "data.csv"
 
 
+@pytest.mark.small
 class TestReferenceSite:
     """``[text][ref]`` with ``[ref]: target``."""
 
@@ -283,6 +290,7 @@ def _build(tmp_path: Path, attachment_extensions: list[str] | None) -> Vault:
     return col
 
 
+@pytest.mark.medium
 class TestBuiltVault:
     def test_attachment_references_are_not_outlinks(self, tmp_path: Path) -> None:
         col = _build(tmp_path, ["png", "pdf"])

@@ -26,6 +26,7 @@ def _index(source: str, body: str, paths: list[str]) -> FTSIndex:
     return idx
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("source", "destination", "reference"),
     [
@@ -45,6 +46,7 @@ def test_reported_destinations(source: str, destination: str, reference: bool) -
         idx.close()
 
 
+@pytest.mark.small
 def test_local_path_wins_and_refresh_converges() -> None:
     idx = _index("a/source.md", "[x](Note.md)", ["b/Note.md", "Note.md"])
     try:
@@ -64,6 +66,7 @@ def test_local_path_wins_and_refresh_converges() -> None:
         idx.close()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "destination",
     ["./Note.md", "%2E/Note.md", "<./Note.md>", "../Note.md", "/Note.md"],
@@ -76,6 +79,7 @@ def test_explicit_prefix_does_not_fallback(destination: str) -> None:
         idx.close()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "destination",
     ["My%23Note.md#heading", r"My\#Note.md#heading", "<My%23Note.md#heading>"],
@@ -89,6 +93,7 @@ def test_literal_hash_and_fragment(destination: str) -> None:
         idx.close()
 
 
+@pytest.mark.small
 def test_suffix_tie_break_and_no_extension_inference() -> None:
     idx = _index(
         "src/source.md",
@@ -115,6 +120,7 @@ def test_suffix_tie_break_and_no_extension_inference() -> None:
         idx.close()
 
 
+@pytest.mark.small
 def test_markdown_does_not_infer_aliases() -> None:
     idx = _index("src/source.md", "[x](Alias.md)", [])
     try:
@@ -128,6 +134,7 @@ def test_markdown_does_not_infer_aliases() -> None:
         idx.close()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("link_type", ["markdown", "reference"])
 def test_default_empty_raw_target_preserves_public_link(link_type: str) -> None:
     idx = FTSIndex(":memory:")
@@ -152,6 +159,7 @@ def test_default_empty_raw_target_preserves_public_link(link_type: str) -> None:
         idx.close()
 
 
+@pytest.mark.medium
 def test_version_12_index_rebuilds_markdown_target(tmp_path: Path) -> None:
     import sqlite3
     from contextlib import closing
@@ -185,6 +193,7 @@ def test_version_12_index_rebuilds_markdown_target(tmp_path: Path) -> None:
         coord._fts.close()
 
 
+@pytest.mark.medium
 def test_root_source_fallback_survives_target_rename(tmp_path: Path) -> None:
     from markdown_vault_mcp.vault import Vault, VaultSettings
 
@@ -201,6 +210,7 @@ def test_root_source_fallback_survives_target_rename(tmp_path: Path) -> None:
         vault.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("reference", [False, True])
 @pytest.mark.parametrize("move_folder", [False, True])
 def test_rewrite_vault_path_avoids_local_shadow(
@@ -246,6 +256,7 @@ def _source_move_fixture(tmp_path: Path) -> None:
     (tmp_path / "C/B/target.md").write_text("# shadow\n", encoding="utf-8")
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("reference", [False, True])
 @pytest.mark.parametrize("folder_move", [False, True])
 def test_moving_source_preserves_fallback_targets(
@@ -308,6 +319,7 @@ def test_moving_source_preserves_fallback_targets(
         vault.close()
 
 
+@pytest.mark.medium
 def test_rename_without_link_updates_keeps_source_bytes(tmp_path: Path) -> None:
     from markdown_vault_mcp.vault import Vault, VaultSettings
 
@@ -325,6 +337,7 @@ def test_rename_without_link_updates_keeps_source_bytes(tmp_path: Path) -> None:
         vault.close()
 
 
+@pytest.mark.medium
 def test_source_move_does_not_cascade_rewrites(tmp_path: Path) -> None:
     from markdown_vault_mcp.vault import Vault, VaultSettings
 
@@ -347,6 +360,7 @@ def test_source_move_does_not_cascade_rewrites(tmp_path: Path) -> None:
         vault.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("raw", "literal", "refused"),
     [
@@ -383,6 +397,7 @@ def test_escaped_destinations_report_or_resolve(
         vault.close()
 
 
+@pytest.mark.medium
 def test_folder_move_does_not_cascade_suffix_rewrites(tmp_path: Path) -> None:
     from markdown_vault_mcp.vault import Vault, VaultSettings
 
@@ -407,6 +422,7 @@ def test_folder_move_does_not_cascade_suffix_rewrites(tmp_path: Path) -> None:
         vault.close()
 
 
+@pytest.mark.medium
 def test_moved_source_frontmatter_fence_does_not_mask_body(tmp_path: Path) -> None:
     from markdown_vault_mcp.vault import Vault, VaultSettings
 
@@ -429,6 +445,7 @@ def test_moved_source_frontmatter_fence_does_not_mask_body(tmp_path: Path) -> No
         vault.close()
 
 
+@pytest.mark.medium
 def test_moved_source_reports_unmatched_rewrite_hint(
     tmp_path: Path,
 ) -> None:
@@ -450,6 +467,7 @@ def test_moved_source_reports_unmatched_rewrite_hint(
         vault.close()
 
 
+@pytest.mark.medium
 def test_source_move_unchanged_fallback_does_not_count_as_rewrite(
     tmp_path: Path,
 ) -> None:
@@ -473,6 +491,7 @@ def test_source_move_unchanged_fallback_does_not_count_as_rewrite(
         vault.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("folder", ["B%20folder", "B&#46;folder", "B&amp;folder"])
 @pytest.mark.parametrize("reference", [False, True])
 @pytest.mark.parametrize("folder_move", [False, True])
@@ -504,6 +523,7 @@ def test_moving_source_preserves_fallback_with_encoded_looking_folder(
         vault.close()
 
 
+@pytest.mark.medium
 def test_target_rename_rewrites_table_wikilink_and_markdown_sibling(
     tmp_path: Path,
 ) -> None:

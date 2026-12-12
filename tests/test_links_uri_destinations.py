@@ -103,6 +103,7 @@ def _written_by_every_producer(name: str) -> list[tuple[str, str]]:
     ]
 
 
+@pytest.mark.small
 class TestTheIssueExample:
     def test_the_reported_name_is_written_as_rfc_3986_requires(self) -> None:
         assert (
@@ -111,6 +112,7 @@ class TestTheIssueExample:
         )
 
 
+@pytest.mark.small
 class TestEveryProducerWritesAUriReference:
     @pytest.mark.parametrize("name", NAMES.values(), ids=NAMES.keys())
     def test_the_destination_matches_the_rfc_3986_grammar(self, name: str) -> None:
@@ -133,6 +135,7 @@ class TestEveryProducerWritesAUriReference:
         assert target == "n.md"
 
 
+@pytest.mark.small
 class TestWhatAPathSegmentKeepsLiteral:
     @pytest.mark.parametrize(
         "path",
@@ -170,6 +173,7 @@ def vault(tmp_path: Path) -> Iterator[Vault]:
         col.close()
 
 
+@pytest.mark.medium
 class TestEndToEnd:
     @pytest.mark.parametrize(
         "name",

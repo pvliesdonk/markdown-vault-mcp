@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+
 from markdown_vault_mcp.scanner import extract_links
 from markdown_vault_mcp.vault import Vault, VaultSettings
 
@@ -25,6 +27,7 @@ if TYPE_CHECKING:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestPercentEncodedTargets:
     """A markdown destination is a URL, so its escapes name the same file.
 
@@ -138,6 +141,7 @@ class TestPercentEncodedTargets:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 class TestRenameRewritesEncodedLinks:
     """The half of #1332 that silently left a link dangling.
 
