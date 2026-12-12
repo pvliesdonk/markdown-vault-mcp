@@ -17,145 +17,122 @@ are that run, verbatim, and the rule they fix is:
 
 from __future__ import annotations
 
+from contextlib import closing
 from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.vault import Vault
+from tests.fixtures.link_index import link_index, targets
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Callable
+
+    from markdown_vault_mcp.fts_index import FTSIndex
+
+VAULT_1 = {
+    "Note.md": "root\n",
+    "zzzz/Note.md": "zzzz\n",
+    "a/b/Note.md": "a-b\n",
+    "src-root.md": "[[Note]]\n",
+    "zzzz/src-zzzz.md": "[[Note]]\n",
+    "a/b/src-ab.md": "[[Note]]\n",
+    "y.md": "y\n",
+    "a/x.md": "[[../y]]\n",
+    "suffix.md": "[[b/Note]]\n",
+}
+"""Root ``Note.md`` present; the observed answer is root from everywhere."""
+
+VAULT_2 = {path: text for path, text in VAULT_1.items() if path != "Note.md"}
+"""The root ``Note.md`` deleted."""
+
+VAULT_3 = {
+    **VAULT_2,
+    "b/Note.md": "b\n",
+    "aaaaaaaa/Note.md": "aaaaaaaa\n",
+    "zzzz/deep/src-deep.md": "[[Note]]\n",
+}
+VAULT_4 = {**VAULT_2, "b/Note.md": "b\n", "a/b/src-ab-path.md": "[[b/Note]]\n"}
 
 
-def _write(vault: Path, rel: str, body: str) -> None:
-    path = vault / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(body, encoding="utf-8")
+def _resolver(vault: dict[str, str]) -> tuple[FTSIndex, Callable[[str], str]]:
+    idx = link_index(vault)
+
+    def target(source: str) -> str:
+        found = targets(idx, source)
+        assert len(found) == 1, found
+        return found[0]
+
+    return idx, target
 
 
-def _target(col: Vault, source: str) -> str:
-    outlinks = col.graph.get_outlinks(source)
-    assert len(outlinks) == 1, outlinks
-    return outlinks[0].target_path
-
-
-@pytest.fixture
-def vault_1(tmp_path: Path) -> Path:
-    """Root ``Note.md`` present; the observed answer is root from everywhere."""
-    vault = tmp_path / "vault"
-    for rel, body in {
-        "Note.md": "root\n",
-        "zzzz/Note.md": "zzzz\n",
-        "a/b/Note.md": "a-b\n",
-        "src-root.md": "[[Note]]\n",
-        "zzzz/src-zzzz.md": "[[Note]]\n",
-        "a/b/src-ab.md": "[[Note]]\n",
-        "y.md": "y\n",
-        "a/x.md": "[[../y]]\n",
-        "suffix.md": "[[b/Note]]\n",
-    }.items():
-        _write(vault, rel, body)
-    return vault
-
-
+@pytest.mark.small
 class TestVault1RootPresent:
-    def test_the_exact_root_path_wins_from_every_folder(self, vault_1: Path) -> None:
-        col = Vault(source_dir=vault_1)
-        col.index.build_index()
-        try:
-            assert _target(col, "src-root.md") == "Note.md"
-            assert _target(col, "zzzz/src-zzzz.md") == "Note.md"
+    def test_the_exact_root_path_wins_from_every_folder(self) -> None:
+        idx, target = _resolver(VAULT_1)
+        with closing(idx):
+            assert target("src-root.md") == "Note.md"
+            assert target("zzzz/src-zzzz.md") == "Note.md"
             # Even from a/b/, where a/b/Note.md sits beside the source.
-            assert _target(col, "a/b/src-ab.md") == "Note.md"
-        finally:
-            col.close()
+            assert target("a/b/src-ab.md") == "Note.md"
 
-    def test_a_relative_wikilink_resolves_against_the_source(
-        self, vault_1: Path
-    ) -> None:
-        col = Vault(source_dir=vault_1)
-        col.index.build_index()
-        try:
-            assert _target(col, "a/x.md") == "y.md"
-        finally:
-            col.close()
+    def test_a_relative_wikilink_resolves_against_the_source(self) -> None:
+        idx, target = _resolver(VAULT_1)
+        with closing(idx):
+            assert target("a/x.md") == "y.md"
 
-    def test_a_path_suffix_matches_when_no_exact_path_exists(
-        self, vault_1: Path
-    ) -> None:
-        col = Vault(source_dir=vault_1)
-        col.index.build_index()
-        try:
-            assert _target(col, "suffix.md") == "a/b/Note.md"
-        finally:
-            col.close()
+    def test_a_path_suffix_matches_when_no_exact_path_exists(self) -> None:
+        idx, target = _resolver(VAULT_1)
+        with closing(idx):
+            assert target("suffix.md") == "a/b/Note.md"
 
 
+@pytest.mark.small
 class TestVault2RootDeleted:
-    def test_own_folder_then_shortest_string(self, vault_1: Path) -> None:
-        (vault_1 / "Note.md").unlink()
-        col = Vault(source_dir=vault_1)
-        col.index.build_index()
-        try:
+    def test_own_folder_then_shortest_string(self) -> None:
+        idx, target = _resolver(VAULT_2)
+        with closing(idx):
             # No own-folder match at the root: shortest string, and it is
             # a/b/Note.md (11) over zzzz/Note.md (12) — not fewest components.
-            assert _target(col, "src-root.md") == "a/b/Note.md"
+            assert target("src-root.md") == "a/b/Note.md"
             # Own folder beats the shorter string.
-            assert _target(col, "zzzz/src-zzzz.md") == "zzzz/Note.md"
-            assert _target(col, "a/b/src-ab.md") == "a/b/Note.md"
-        finally:
-            col.close()
+            assert target("zzzz/src-zzzz.md") == "zzzz/Note.md"
+            assert target("a/b/src-ab.md") == "a/b/Note.md"
 
 
+@pytest.mark.small
 class TestVault3MoreCandidates:
-    def test_shortest_string_not_tree_order_and_no_ancestor_preference(
-        self, vault_1: Path
-    ) -> None:
-        (vault_1 / "Note.md").unlink()
-        _write(vault_1, "b/Note.md", "b\n")
-        _write(vault_1, "aaaaaaaa/Note.md", "aaaaaaaa\n")
-        _write(vault_1, "zzzz/deep/src-deep.md", "[[Note]]\n")
-        col = Vault(source_dir=vault_1)
-        col.index.build_index()
-        try:
+    def test_shortest_string_not_tree_order_and_no_ancestor_preference(self) -> None:
+        idx, target = _resolver(VAULT_3)
+        with closing(idx):
             # b/Note.md (9) is the shortest string; a/b/Note.md would be
             # tree order; aaaaaaaa/Note.md would be fewest components.
-            assert _target(col, "src-root.md") == "b/Note.md"
-            assert _target(col, "zzzz/src-zzzz.md") == "zzzz/Note.md"
+            assert target("src-root.md") == "b/Note.md"
+            assert target("zzzz/src-zzzz.md") == "zzzz/Note.md"
             # zzzz/ is an ancestor of the source, and that counts for nothing.
-            assert _target(col, "zzzz/deep/src-deep.md") == "b/Note.md"
-            assert _target(col, "a/b/src-ab.md") == "a/b/Note.md"
-        finally:
-            col.close()
+            assert target("zzzz/deep/src-deep.md") == "b/Note.md"
+            assert target("a/b/src-ab.md") == "a/b/Note.md"
 
 
+@pytest.mark.small
 class TestVault4ExactPathBeatsOwnFolder:
-    def test_an_exact_path_beats_the_own_folder_suffix_match(
-        self, vault_1: Path
-    ) -> None:
-        (vault_1 / "Note.md").unlink()
-        _write(vault_1, "b/Note.md", "b\n")
-        _write(vault_1, "a/b/src-ab-path.md", "[[b/Note]]\n")
-        col = Vault(source_dir=vault_1)
-        col.index.build_index()
-        try:
-            assert _target(col, "a/b/src-ab-path.md") == "b/Note.md"
-            assert _target(col, "suffix.md") == "b/Note.md"
-        finally:
-            col.close()
+    def test_an_exact_path_beats_the_own_folder_suffix_match(self) -> None:
+        idx, target = _resolver(VAULT_4)
+        with closing(idx):
+            assert target("a/b/src-ab-path.md") == "b/Note.md"
+            assert target("suffix.md") == "b/Note.md"
 
 
+@pytest.mark.small
 class TestAliasesShareTheTieBreak:
     """By analogy, not observed: own folder, then shortest path."""
 
-    def test_own_folder_alias_wins(self, tmp_path: Path) -> None:
-        vault = tmp_path / "vault"
-        _write(vault, "short.md", "---\naliases: [AI]\n---\n# S\n")
-        _write(vault, "topic/long-name.md", "---\naliases: [AI]\n---\n# L\n")
-        _write(vault, "topic/src.md", "See [[AI]].\n")
-        col = Vault(source_dir=vault)
-        col.index.build_index()
-        try:
-            assert _target(col, "topic/src.md") == "topic/long-name.md"
-        finally:
-            col.close()
+    def test_own_folder_alias_wins(self) -> None:
+        idx, target = _resolver(
+            {
+                "short.md": "---\naliases: [AI]\n---\n# S\n",
+                "topic/long-name.md": "---\naliases: [AI]\n---\n# L\n",
+                "topic/src.md": "See [[AI]].\n",
+            }
+        )
+        with closing(idx):
+            assert target("topic/src.md") == "topic/long-name.md"

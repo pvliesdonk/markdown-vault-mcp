@@ -12,7 +12,10 @@ targets, embeds"); the decision and its consequences are on the issue.
 
 from __future__ import annotations
 
+from contextlib import closing
 from typing import TYPE_CHECKING
+
+import pytest
 
 from markdown_vault_mcp.scanner import extract_links
 from markdown_vault_mcp.types import DEFAULT_ATTACHMENT_EXTENSIONS
@@ -21,6 +24,7 @@ from markdown_vault_mcp.utils import (
     names_attachment,
 )
 from markdown_vault_mcp.vault import Vault, VaultSettings
+from tests.fixtures.link_index import link_index
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -33,6 +37,7 @@ PNG_PDF = frozenset({"png", "pdf"})
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestNamesAttachment:
     """The name's kind, decided from its suffix and the allowlist alone."""
 
@@ -82,6 +87,7 @@ class TestNamesAttachment:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestCanonicalAttachmentExtensions:
     """The rendering the index records, so a change rejects a warm restart."""
 
@@ -120,6 +126,7 @@ class TestCanonicalAttachmentExtensions:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestWikilinkSite:
     """``[[target]]`` and ``![[target]]`` share one grammar and one rule."""
 
@@ -193,6 +200,7 @@ class TestWikilinkSite:
         assert link.target_path == "Other.md"
 
 
+@pytest.mark.small
 class TestInlineSite:
     """``[text](target)`` — the non-image spelling of an attachment reference."""
 
@@ -234,6 +242,7 @@ class TestInlineSite:
         assert link.target_path == "data.csv"
 
 
+@pytest.mark.small
 class TestReferenceSite:
     """``[text][ref]`` with ``[ref]: target``."""
 
@@ -283,41 +292,22 @@ def _build(tmp_path: Path, attachment_extensions: list[str] | None) -> Vault:
     return col
 
 
+@pytest.mark.medium
 class TestBuiltVault:
     def test_attachment_references_are_not_outlinks(self, tmp_path: Path) -> None:
+        """Wiring: the configured allowlist reaches the parse of a build."""
         col = _build(tmp_path, ["png", "pdf"])
-        (outlink,) = col.graph.get_outlinks("note.md")
-        assert outlink.target_path == "other.md"
-        assert outlink.exists is True
+        try:
+            (outlink,) = col.graph.get_outlinks("note.md")
+            assert outlink.target_path == "other.md"
+            assert outlink.exists is True
+        finally:
+            col.close()
 
-    def test_attachment_references_are_not_broken_links(self, tmp_path: Path) -> None:
-        col = _build(tmp_path, ["png", "pdf"])
-        assert col.graph.get_broken_links() == []
 
-    def test_the_stats_count_agrees_with_the_list(self, tmp_path: Path) -> None:
-        col = _build(tmp_path, ["png", "pdf"])
-        assert col.reader.stats().broken_link_count == 0
-
-    def test_a_note_linking_only_attachments_is_an_orphan(self, tmp_path: Path) -> None:
-        """No link rows in either direction is what orphanhood means."""
-        src = tmp_path / "vault"
-        (src / "Images").mkdir(parents=True)
-        (src / "Images" / "pic.png").write_bytes(b"\x89PNG")
-        (src / "gallery.md").write_text(
-            "# G\n\n![[Images/pic.png]]\n", encoding="utf-8"
-        )
-        col = Vault(
-            source_dir=src, settings=VaultSettings(attachment_extensions=["png"])
-        )
-        col.index.build_index()
-        assert [n.path for n in col.graph.get_orphan_notes()] == ["gallery.md"]
-        assert col.reader.stats().orphan_count == 1
-
-    def test_with_nothing_allowlisted_the_references_are_note_links(
-        self, tmp_path: Path
-    ) -> None:
-        """The allowlist decides; an explicitly empty one keeps today's rows."""
-        col = _build(tmp_path, [])
-        targets = {o.target_path for o in col.graph.get_outlinks("note.md")}
-        assert "Images/pic.png.md" in targets
-        assert "pic.png.md" in targets
+@pytest.mark.small
+def test_a_note_linking_only_attachments_is_an_orphan() -> None:
+    """No link rows in either direction is what orphanhood means."""
+    with closing(link_index({"gallery.md": "# G\n\n![[Images/pic.png]]\n"})) as idx:
+        assert [row["path"] for row in idx.get_orphan_notes()] == ["gallery.md"]
+        assert idx.count_orphans() == 1

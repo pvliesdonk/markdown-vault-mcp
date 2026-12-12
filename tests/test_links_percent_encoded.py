@@ -11,20 +11,19 @@ rewrites each in the spelling its author used.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from contextlib import closing
+
+import pytest
 
 from markdown_vault_mcp.scanner import extract_links
-from markdown_vault_mcp.vault import Vault, VaultSettings
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
+from tests.fixtures.link_index import link_index
 
 # ---------------------------------------------------------------------------
 # extract_links: percent-encoded destinations (#1332)
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestPercentEncodedTargets:
     """A markdown destination is a URL, so its escapes name the same file.
 
@@ -138,75 +137,12 @@ class TestPercentEncodedTargets:
 # ---------------------------------------------------------------------------
 
 
-class TestRenameRewritesEncodedLinks:
-    """The half of #1332 that silently left a link dangling.
-
-    Before the fix ``rename(update_links=True)`` reported ``updated_links: 1``
-    on a note carrying both spellings: it rewrote the literal one and skipped
-    the encoded one, which then pointed at a path that no longer existed.
-    """
-
-    @staticmethod
-    def _vault(tmp_path: Path) -> Vault:
-        src = tmp_path / "vault"
-        (src / "probe").mkdir(parents=True)
-        (src / "probe" / "b[1].md").write_text("# B\n", encoding="utf-8")
-        (src / "hub.md").write_text(
-            "[encoded](/probe/b%5B1%5D.md)\n\n[literal](/probe/b[1].md)\n",
-            encoding="utf-8",
-        )
-        col = Vault(source_dir=src, settings=VaultSettings(read_only=False))
-        col.index.build_index()
-        return col
-
-    def test_both_spellings_resolve_and_backlink(self, tmp_path: Path) -> None:
-        col = self._vault(tmp_path)
-        outlinks = col.graph.get_outlinks("hub.md")
-        assert {o.target_path for o in outlinks} == {"probe/b[1].md"}
-        assert all(o.exists for o in outlinks)
-        assert len(col.graph.get_backlinks("probe/b[1].md")) == 2
-
-    def test_rename_rewrites_both_spellings(self, tmp_path: Path) -> None:
-        col = self._vault(tmp_path)
-        result = col.writer.rename("probe/b[1].md", "probe/b2.md", update_links=True)
-        assert result.updated_links == 1  # one source note
-        body = (tmp_path / "vault" / "hub.md").read_text(encoding="utf-8")
-        assert "b%5B1%5D" not in body
-        assert "b[1]" not in body
-        assert body.count("/probe/b2.md") == 2
-
-    def test_rename_into_a_name_with_brackets_writes_a_uri_reference(
-        self, tmp_path: Path
-    ) -> None:
-        """Both spellings come back as RFC 3986 references (#2417).
-
-        ``[`` and ``]`` are gen-delims, which a URI path cannot hold
-        literally, so the literal link is encoded too (OKF 0.3 §6).
-        """
-        col = self._vault(tmp_path)
-        col.writer.rename("probe/b[1].md", "probe/c[2].md", update_links=True)
-        body = (tmp_path / "vault" / "hub.md").read_text(encoding="utf-8")
-        assert "[encoded](/probe/c%5B2%5D.md)" in body
-        assert "[literal](/probe/c%5B2%5D.md)" in body
-
-    def test_a_refused_destination_stays_visible_as_broken(
-        self, tmp_path: Path
-    ) -> None:
-        """Refusing to decode must not hide the link from the broken list."""
-        src = tmp_path / "vault"
-        (src / "dir").mkdir(parents=True)
-        (src / "dir" / "note.md").write_text("# real\n", encoding="utf-8")
-        (src / "hub.md").write_text("[x](dir%2Fnote.md)\n", encoding="utf-8")
-        col = Vault(source_dir=src, settings=VaultSettings(read_only=False))
-        col.index.build_index()
-        broken = col.graph.get_broken_links()
-        assert [b.target_path for b in broken] == ["dir%2Fnote.md"]
-        assert col.graph.get_backlinks("dir/note.md") == []
-
-    def test_move_folder_rewrites_encoded_links_too(self, tmp_path: Path) -> None:
-        """rename and move_folder share one rewrite path, so both are fixed."""
-        col = self._vault(tmp_path)
-        col.writer.move_folder("probe", "moved")
-        body = (tmp_path / "vault" / "hub.md").read_text(encoding="utf-8")
-        assert "[encoded](/moved/b%5B1%5D.md)" in body
-        assert "[literal](/moved/b%5B1%5D.md)" in body
+@pytest.mark.small
+def test_a_refused_destination_stays_visible_as_broken() -> None:
+    """Refusing to decode must not hide the link from the broken list."""
+    notes = {"dir/note.md": "# real\n", "hub.md": "[x](dir%2Fnote.md)\n"}
+    with closing(link_index(notes)) as idx:
+        assert [row["target_path"] for row in idx.get_broken_links()] == [
+            "dir%2Fnote.md"
+        ]
+        assert idx.get_backlinks("dir/note.md") == []

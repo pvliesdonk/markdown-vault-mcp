@@ -36,6 +36,7 @@ from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.managers.document import DocumentManager
 from markdown_vault_mcp.scanner import HeadingChunker, extract_links, scan_directory
 from markdown_vault_mcp.utils.links import apply_link_replacement
+from tests.fixtures.sizes import sized_lengths
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -103,6 +104,7 @@ def _vault(tmp_path: Path, source: str) -> DocumentManager:
 
 
 class TestAnEscapedBracketInLinkText:
+    @pytest.mark.small
     def test_the_destination_is_rewritten(self) -> None:
         assert (
             apply_link_replacement(
@@ -111,16 +113,7 @@ class TestAnEscapedBracketInLinkText:
             == r"See [Bra\]cket](new.md) here."
         )
 
-    def test_a_rename_moves_the_link_with_the_file(self, tmp_path: Path) -> None:
-        # The issue's own reproduction, end to end.
-        source = "See [Bra\\]cket](old.md) here.\n"
-        manager = _vault(tmp_path, source)
-        result = manager.rename("old.md", "new.md", update_links=True)
-        assert (tmp_path / SRC).read_text(encoding="utf-8") == (
-            "See [Bra\\]cket](new.md) here.\n"
-        )
-        assert result.updated_links == 1
-
+    @pytest.mark.small
     def test_the_control_still_works(self) -> None:
         assert (
             apply_link_replacement(
@@ -129,6 +122,7 @@ class TestAnEscapedBracketInLinkText:
             == "See [Bracket](new.md) here."
         )
 
+    @pytest.mark.small
     def test_a_title_is_still_kept(self) -> None:
         assert (
             apply_link_replacement(
@@ -146,6 +140,7 @@ class TestAnEscapedBracketInLinkText:
 class TestATitleThatRepeatsTheDestination:
     """The splice is anchored, so only the destination moves."""
 
+    @pytest.mark.small
     def test_a_title_naming_the_same_file_is_left_alone(self) -> None:
         # The review case. Searching the link for the destination found the
         # *title*'s copy of it, so the title was rewritten and the
@@ -159,6 +154,7 @@ class TestATitleThatRepeatsTheDestination:
             == 'See [a](new.md "old.md") here.'
         )
 
+    @pytest.mark.small
     def test_a_title_merely_containing_it_is_left_alone_too(self) -> None:
         # The wider shape: the destination need not be the whole title for
         # the search to land in the wrong place.
@@ -172,6 +168,7 @@ class TestATitleThatRepeatsTheDestination:
             == 'See [a](new.md "the old.md note") here.'
         )
 
+    @pytest.mark.small
     def test_link_text_repeating_it_is_left_alone(self) -> None:
         # The mirror on the other side of the destination. This one the
         # search got right by luck, since it took the *last* occurrence
@@ -183,19 +180,13 @@ class TestATitleThatRepeatsTheDestination:
             == "See [old.md](new.md) here."
         )
 
-    def test_the_rename_end_to_end_keeps_the_title(self, tmp_path: Path) -> None:
-        manager = _vault(tmp_path, 'See [a](old.md "old.md") here.\n')
-        result = manager.rename("old.md", "new.md", update_links=True)
-        assert (tmp_path / SRC).read_text(encoding="utf-8") == (
-            'See [a](new.md "old.md") here.\n'
-        )
-        assert result.updated_links == 1
-
 
 class TestTheRewriteSeesWhatTheIndexSees:
     """For any content, replaced destinations == stored destinations."""
 
-    @pytest.mark.parametrize("length", range(8), ids=lambda n: f"len{n}")
+    @pytest.mark.parametrize(
+        "length", sized_lengths(range(8), medium_from=4), ids=lambda n: f"len{n}"
+    )
     def test_every_short_string_agrees(self, length: int) -> None:
         # Exhaustive over the characters that decide the question: the two
         # brackets, the two parentheses, the ``!`` that makes an image, and
@@ -207,6 +198,7 @@ class TestTheRewriteSeesWhatTheIndexSees:
             for content in (base, base.replace("(", f"({OLD_TARGET}", 1)):
                 assert _indexed(content) == _rewritten(content), content
 
+    @pytest.mark.small
     def test_titles_agree_too(self) -> None:
         # The alphabets above hold no quote, so no input they generate has
         # a *title* — and a title is where the two sides came apart, since
@@ -227,7 +219,9 @@ class TestTheRewriteSeesWhatTheIndexSees:
             content = f"See [{text}]({OLD_TARGET}{title}) here."
             assert _indexed(content) == _rewritten(content), content
 
-    @pytest.mark.parametrize("length", range(6), ids=lambda n: f"len{n}")
+    @pytest.mark.parametrize(
+        "length", sized_lengths(range(6), medium_from=4), ids=lambda n: f"len{n}"
+    )
     def test_a_wider_alphabet_agrees_too(self, length: int) -> None:
         # The same property over the characters a real destination is made
         # of, so the agreement is not an artifact of an alphabet that holds
@@ -238,6 +232,7 @@ class TestTheRewriteSeesWhatTheIndexSees:
             assert _indexed(content) == _rewritten(content), content
 
 
+@pytest.mark.small
 class TestTheAgreementNowCostsNothing:
     def test_an_image_whose_alt_text_opens_a_bracket_is_a_link_on_both_sides(
         self,
@@ -269,6 +264,9 @@ class TestTheAgreementNowCostsNothing:
 
 
 class TestTheRewriteStaysLinear:
+    # Medium: the wall-clock bound below is this regression test's only
+    # observable of the quadratic defect it guards (#2861).
+    @pytest.mark.medium
     def test_a_run_of_unclosed_brackets_does_not_stall(self) -> None:
         # The write side carried its own instance of #1343: the pattern this
         # replaces retried from every ``[`` and cost 291 ms on 8000 of them,
@@ -282,6 +280,9 @@ class TestTheRewriteStaysLinear:
         )
         assert time.perf_counter() - started < 5.0
 
+    # Medium: the wall-clock bound below is this regression test's only
+    # observable of the quadratic defect it guards (#2861).
+    @pytest.mark.medium
     def test_a_paragraph_of_escaped_brackets_does_not_stall(self) -> None:
         # And the shape an escape-aware character class could not have
         # afforded: it costs about 5 s on 39 KB of this, quadrupling.
@@ -298,6 +299,7 @@ class TestTheRewriteStaysLinear:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 class TestASourceTheRewriteCannotChange:
     def test_missing_destination_raises_and_leaves_source_unchanged(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture

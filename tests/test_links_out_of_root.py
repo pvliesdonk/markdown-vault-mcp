@@ -11,6 +11,7 @@ row is kept, led by ``..`` (``../x.md``), so the broken-link report lists it.
 
 from __future__ import annotations
 
+from contextlib import closing
 from typing import TYPE_CHECKING
 
 import pytest
@@ -22,12 +23,14 @@ from markdown_vault_mcp.scanner import (
     is_out_of_root_target,
 )
 from markdown_vault_mcp.vault import Vault, VaultSettings
+from tests.fixtures.link_index import link_index
 from tests.test_links import make_note
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("target", "source"),
     [
@@ -43,6 +46,7 @@ def test_resolver_reports_an_out_of_root_target_as_external(
     assert _resolve_link_path(target, source) == (None, None)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("target", "source", "expected"),
     [
@@ -59,6 +63,7 @@ def test_resolver_keeps_a_target_that_reaches_the_root(
     assert _resolve_link_path(target, source) == (expected, None)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "body",
     [
@@ -78,6 +83,7 @@ def test_extraction_keeps_an_out_of_root_target_above_the_root(body: str) -> Non
     assert is_out_of_root_target(link.target_path)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("path", "expected"),
     [("..", True), ("../x.md", True), ("x.md", False), ("..x.md", False)],
@@ -86,11 +92,13 @@ def test_is_out_of_root_target(path: str, expected: bool) -> None:
     assert is_out_of_root_target(path) is expected
 
 
+@pytest.mark.small
 def test_an_in_root_neighbour_resolves_beside_it() -> None:
     links = extract_links("[x](../../x.md) and [y](../y.md)", "a/n.md")
     assert [link.target_path for link in links] == ["../x.md", "y.md"]
 
 
+@pytest.mark.small
 def test_vault_wide_lookup_does_not_climb_out() -> None:
     """``b/../../x.md`` stays in the vault from ``a/``, but not from the root.
 
@@ -114,70 +122,72 @@ def test_vault_wide_lookup_does_not_climb_out() -> None:
         idx.close()
 
 
-class TestThroughAVault:
+_ABOVE_THE_ROOT = {"x.md": "# X\n", "a/n.md": "[out](../../x.md)\n\n[[../../x]]\n"}
+
+
+@pytest.mark.small
+class TestInTheIndex:
     """External for every link surface, except the broken-link report."""
 
-    @staticmethod
-    def _vault(tmp_path: Path) -> Vault:
-        src = tmp_path / "vault"
-        (src / "a").mkdir(parents=True)
-        (src / "x.md").write_text("# X\n", encoding="utf-8")
-        (src / "a" / "n.md").write_text(
-            "[out](../../x.md)\n\n[[../../x]]\n", encoding="utf-8"
-        )
-        vault = Vault(source_dir=src, settings=VaultSettings(read_only=False))
-        vault.index.build_index()
-        return vault
+    def test_no_outlink_backlink_or_edge(self) -> None:
+        with closing(link_index(_ABOVE_THE_ROOT)) as idx:
+            assert idx.get_outlinks("a/n.md") == []
+            assert idx.get_backlinks("x.md") == []
+            assert idx.get_most_linked() == []
+            assert idx.get_connection_path("a/n.md", "x.md") is None
 
-    def test_no_outlink_backlink_or_edge(self, tmp_path: Path) -> None:
-        vault = self._vault(tmp_path)
-        assert vault.graph.get_outlinks("a/n.md") == []
-        assert vault.graph.get_backlinks("x.md") == []
-        assert vault.graph.get_most_linked() == []
-        assert vault.graph.get_connection_path("a/n.md", "x.md") is None
+    def test_reported_as_broken_links(self) -> None:
+        with closing(link_index(_ABOVE_THE_ROOT)) as idx:
+            assert [
+                (b["source_path"], b["target_path"], b["link_type"], b["raw_target"])
+                for b in idx.get_broken_links()
+            ] == [
+                ("a/n.md", "../x.md", "markdown", "../../x.md"),
+                ("a/n.md", "../x.md", "wikilink", "../../x"),
+            ]
+            assert idx.count_broken_links() == 2
 
-    def test_reported_as_broken_links(self, tmp_path: Path) -> None:
-        vault = self._vault(tmp_path)
-        broken = vault.graph.get_broken_links()
-        assert [
-            (b.source_path, b.target_path, b.link_type, b.raw_target) for b in broken
-        ] == [
-            ("a/n.md", "../x.md", "markdown", "../../x.md"),
-            ("a/n.md", "../x.md", "wikilink", "../../x"),
-        ]
-        assert vault._fts.count_broken_links() == 2
-
-    def test_its_source_is_an_orphan(self, tmp_path: Path) -> None:
+    def test_its_source_is_an_orphan(self) -> None:
         """An external target is no outgoing edge, so ``a/n.md`` links nowhere."""
-        vault = self._vault(tmp_path)
-        orphans = {note.path for note in vault.graph.get_orphan_notes()}
-        assert orphans == {"a/n.md", "x.md"}
+        with closing(link_index(_ABOVE_THE_ROOT)) as idx:
+            assert {row["path"] for row in idx.get_orphan_notes()} == {"a/n.md", "x.md"}
 
-    def test_rename_leaves_the_external_link_alone(self, tmp_path: Path) -> None:
-        vault = self._vault(tmp_path)
-        source = tmp_path / "vault" / "a" / "n.md"
+    def test_refresh_keeps_the_row_above_the_root(self) -> None:
+        """A second vault-wide pass never re-points it onto ``x.md``."""
+        with closing(link_index(_ABOVE_THE_ROOT)) as idx:
+            idx.resolve_vault_wikilinks()
+            assert idx.count_broken_links() == 2
+
+
+@pytest.mark.medium
+def test_a_rename_leaves_the_external_link_alone(tmp_path: Path) -> None:
+    """Wiring: a rename's candidate sources come from backlinks, which exclude it."""
+    src = tmp_path / "vault"
+    (src / "a").mkdir(parents=True)
+    (src / "x.md").write_text("# X\n", encoding="utf-8")
+    source = src / "a" / "n.md"
+    source.write_text(_ABOVE_THE_ROOT["a/n.md"], encoding="utf-8")
+    vault = Vault(source_dir=src, settings=VaultSettings(read_only=False))
+    try:
+        vault.index.build_index()
         before = source.read_bytes()
         result = vault.writer.rename("x.md", "y.md", update_links=True)
         assert result.updated_links == 0
         assert source.read_bytes() == before
-        assert [b.target_path for b in vault.graph.get_broken_links()] == [
-            "../x.md",
-            "../x.md",
-        ]
-
-    def test_refresh_keeps_the_row_above_the_root(self, tmp_path: Path) -> None:
-        """A rescan's vault-wide pass never re-points it onto ``x.md``."""
-        vault = self._vault(tmp_path)
-        vault._fts.resolve_vault_wikilinks()
-        assert len(vault.graph.get_broken_links()) == 2
+    finally:
+        vault.close()
 
 
+@pytest.mark.medium
 def test_a_write_reports_it_unresolved(tmp_path: Path) -> None:
     """The write-time check counts it with the broken links, not the outlinks."""
     (tmp_path / "x.md").write_text("# X\n", encoding="utf-8")
     vault = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-    vault.index.build_index()
-    result = vault.writer.write(
-        "a/n.md", "[x](../../x.md)\n", report_unresolved_links=True
-    )
-    assert result.unresolved_links == ["../../x.md"]
+    try:
+        vault.index.build_index()
+        result = vault.writer.write(
+            "a/n.md", "[x](../../x.md)\n", report_unresolved_links=True
+        )
+        assert result.unresolved_links == ["../../x.md"]
+    finally:
+        vault.close()
