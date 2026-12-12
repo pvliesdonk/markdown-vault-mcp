@@ -175,6 +175,20 @@ def test_the_command_prints_source_files_and_reports_problems(tmp_path: Path) ->
 
 
 @pytest.mark.medium
+def test_the_command_reports_a_malformed_list_without_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    registry = tmp_path / "registry.toml"
+    registry.write_text("[[subsystem]]\nname = 'x'\n", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--check", "--registry", str(registry)], io.StringIO(""), io.StringIO())
+
+    assert exit_info.value.code == 2
+    assert f"{registry}: " in capsys.readouterr().err
+
+
+@pytest.mark.medium
 def test_the_repositorys_list_is_sound() -> None:
     files = subprocess.run(
         ["git", "ls-files"],
