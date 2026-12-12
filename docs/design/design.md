@@ -9527,7 +9527,10 @@ by how much code it covers.
   Google's sizes do, so a pure test that runs longer, such as the long
   lengths of an exhaustive sweep, is medium (#2861).
 - **Medium:** one machine. It may start subprocesses (git), threads (a
-  `Vault` starts its writer thread), localhost servers and real files.
+  `Vault` starts its writer thread), localhost servers and real files. A
+  test that reads the real clock is medium too: one that bounds a
+  computation's elapsed time, because that bound is the only observable of
+  the slowdown it guards, says so beside its marker (#2861).
 - **Large:** anything else, including the Docker PostgreSQL fixture and a
   browser.
 

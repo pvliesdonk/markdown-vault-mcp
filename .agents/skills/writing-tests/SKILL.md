@@ -97,6 +97,10 @@ the missing seam in the PR body.
   condition with a timeout.
 - Never assert on elapsed wall-clock time. Assert on the observable outcome,
   or inject a clock and assert on what it was asked.
+- The one exception is a regression test for a cost defect, such as a
+  quadratic scan, whose only observable is the time it takes. Bound the time
+  generously, far from both the defect's cost and the fixed code's, mark the
+  test `medium`, and say why in a comment beside the marker.
 
 ## 5. Cases: parametrize and property tests
 
