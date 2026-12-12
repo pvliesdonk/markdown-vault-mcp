@@ -23,6 +23,8 @@ stronger claim and the one a semantics note should rest on.
 
 from __future__ import annotations
 
+import pytest
+
 from markdown_vault_mcp.scanner import extract_links
 
 SRC = "source.md"
@@ -38,6 +40,7 @@ def _links(content: str) -> list[tuple[str, str]]:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestEscapedBracketsInLinkText:
     def test_an_escaped_closing_bracket_no_longer_ends_the_text(self) -> None:
         assert _links(r"[Bra\]cket](x.md)") == [(r"Bra\]cket", "x.md")]
@@ -70,6 +73,7 @@ class TestEscapedBracketsInLinkText:
         assert _links(r"![Bra\]cket](x.png)") == []
 
 
+@pytest.mark.small
 class TestWhatIsNotClaimed:
     def test_link_text_keeps_the_backslash_as_written(self) -> None:
         # ``raw_target`` keeps the destination's spelling, and link_text
@@ -91,6 +95,7 @@ class TestWhatIsNotClaimed:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestTheScanStaysLinear:
     def test_a_paragraph_of_escaped_brackets_does_not_blow_up(self) -> None:
         # The reason the opener is a scan and not a wider character class:

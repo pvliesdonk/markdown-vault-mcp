@@ -21,6 +21,9 @@ _OLD_TITLE = re.compile(
 )
 
 
+# Medium: the wall-clock bound below is this regression test's only
+# observable of the quadratic defect it guards (#2860, #2861).
+@pytest.mark.medium
 @pytest.mark.parametrize("kind", ["backticks", "spaces", "tabs"])
 def test_a_failed_run_does_not_stall(kind: str) -> None:
     # Measure only the owner, not unrelated parsing work. The old patterns
@@ -36,6 +39,7 @@ def test_a_failed_run_does_not_stall(kind: str) -> None:
     assert time.perf_counter() - started < 1.0
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("length", range(9))
 def test_inline_code_keeps_the_same_spans(length: int) -> None:
     for chars in itertools.product("`\na", repeat=length):
@@ -45,6 +49,7 @@ def test_inline_code_keeps_the_same_spans(length: int) -> None:
         ], text
 
 
+@pytest.mark.small
 def test_titles_keep_the_same_spans_and_fullmatches() -> None:
     # Each title delimiter, escapes, both separators and a non-separator
     # whitespace character are included. Longer inputs cover escaped
@@ -72,6 +77,7 @@ def test_titles_keep_the_same_spans_and_fullmatches() -> None:
         )
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("body", "targets"),
     [

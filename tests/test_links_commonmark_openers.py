@@ -52,6 +52,7 @@ def _links(content: str) -> list[tuple[str, str]]:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestTheNearestOpenerWins:
     def test_an_inner_bracket_opens_the_link(self) -> None:
         # Was ``a[b``: the outer ``[`` opened the text.
@@ -65,6 +66,7 @@ class TestTheNearestOpenerWins:
         assert _links("[[a]](x.md)") == [("[a]", "x.md")]
 
 
+@pytest.mark.small
 class TestBracketBalancing:
     def test_a_balanced_pair_inside_the_text_is_a_link(self) -> None:
         # The departure #1517 and #1519 both left standing.
@@ -80,6 +82,7 @@ class TestBracketBalancing:
         assert _links("[a]b](x.md)") == []
 
 
+@pytest.mark.small
 class TestImagesAndTheirDescriptions:
     def test_an_ordinary_image_is_still_not_a_link(self) -> None:
         assert _links("![alt](x.md)") == []
@@ -98,6 +101,7 @@ class TestImagesAndTheirDescriptions:
         assert _links("![a [b](y.md)](i.png)") == [("b", "y.md")]
 
 
+@pytest.mark.small
 class TestLinksMayNotContainLinks:
     def test_only_the_inner_link_is_stored(self) -> None:
         # §6.3 Ex. 518. Once a link is found, every opener still on the
@@ -105,6 +109,7 @@ class TestLinksMayNotContainLinks:
         assert _links("[a [b](y.md) c](x.md)") == [("b", "y.md")]
 
 
+@pytest.mark.small
 class TestEscapesStillHold:
     def test_an_escaped_closing_bracket_does_not_close_the_text(self) -> None:
         assert _links(r"[Bra\]cket](x.md)") == [(r"Bra\]cket", "x.md")]
@@ -157,6 +162,7 @@ def _oracle(markdown_it, src: str) -> list[tuple[str, str]]:
     return found
 
 
+@pytest.mark.small
 class TestAgreementWithACommonMarkReader:
     """Every bracket arrangement is read the way a reader reads it."""
 
@@ -217,6 +223,7 @@ class TestAgreementWithACommonMarkReader:
             ], content
 
 
+@pytest.mark.small
 class TestTheOffsetsItReports:
     """Each link is reported at the offsets it actually occupies.
 
@@ -278,6 +285,9 @@ class TestTheOffsetsItReports:
 
 
 class TestTheWalkStaysLinear:
+    # Medium: the wall-clock bound below is this regression test's only
+    # observable of the quadratic defect it guards (#2860, #2861).
+    @pytest.mark.medium
     @pytest.mark.parametrize(
         ("unit", "label"),
         [("[", "openers"), ("[a\\]b", "escaped"), ("[a](x.md) ", "real-links")],
