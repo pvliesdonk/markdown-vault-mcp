@@ -267,7 +267,7 @@ jobs:
               # diff-cover's own --fail-under. This value is the description only.
               PCT=$(echo "$OUTPUT" | grep -oP 'Coverage:\s+\K[\d.]+' || true)
               if [ -z "$PCT" ] && [ "$RC" -ne 0 ]; then
-                STATE=error DESC="diff-cover failed to compute ${label}"
+                STATE=error DESC="diff-cover failed to compute ${label,}"
               elif [ -z "$PCT" ]; then
                 STATE=success DESC=""
               elif [ "$RC" -eq 0 ]; then
