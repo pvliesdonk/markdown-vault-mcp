@@ -29,6 +29,7 @@ from markdown_vault_mcp.utils.content_kind import (
 _WILDCARD = frozenset({"*"})
 
 
+@pytest.mark.small
 class TestIsNote:
     """The routing predicate: case-sensitive, by design."""
 
@@ -50,6 +51,7 @@ class TestIsNote:
         assert is_note(path) is expected
 
 
+@pytest.mark.small
 class TestHasMdSuffix:
     """The case-insensitive variant, used only by SearchManager."""
 
@@ -72,6 +74,7 @@ class TestHasMdSuffix:
         assert has_md_suffix(Path("notes/a.MD")) is True
 
 
+@pytest.mark.small
 class TestArtifactSuffix:
     @pytest.mark.parametrize(
         ("path", "expected"),
@@ -91,22 +94,28 @@ class TestArtifactSuffix:
 
 
 class TestAllowlist:
+    @pytest.mark.small
     def test_wildcard_allows_anything(self) -> None:
         assert is_allowed_artifact_suffix("xyz", _WILDCARD) is True
         assert is_allowed_artifact_suffix("", _WILDCARD) is True
 
+    @pytest.mark.small
     def test_membership(self) -> None:
         assert is_allowed_artifact_suffix("pdf", frozenset({"pdf"})) is True
         assert is_allowed_artifact_suffix("xyz", frozenset({"pdf"})) is False
 
+    @pytest.mark.small
     def test_empty_suffix_not_in_named_allowlist(self) -> None:
         assert is_allowed_artifact_suffix("", frozenset({"pdf"})) is False
 
+    @pytest.mark.small
     def test_is_allowed_artifact_says_nothing_about_md(self) -> None:
         """A note passes whenever ``md`` is allowlisted — that is why the
         routing sites combine this with :func:`is_note` rather than replacing it."""
         assert is_allowed_artifact("a.md", frozenset({"md"})) is True
 
+    # Medium: the condition is how a real symlink on disk is judged.
+    @pytest.mark.medium
     def test_does_not_resolve_symlinks(self, tmp_path: Path) -> None:
         """The caller chooses name-vs-target; the helper never resolves.
 
@@ -127,6 +136,7 @@ class TestAllowlist:
         assert is_allowed_artifact(link.resolve(), allow_pdf) is False
 
 
+@pytest.mark.small
 class TestNonNoteAllowlistedComposition:
     """The concept the deleted ``_is_attachment`` named, composed at the call site.
 
@@ -168,11 +178,11 @@ class TestNonNoteAllowlistedComposition:
         assert is_note("file.xyz") is False
 
 
+@pytest.mark.small
 class TestEffectiveAttachmentExtensions:
     def test_none_means_defaults(self) -> None:
         assert effective_attachment_extensions(None) is DEFAULT_ATTACHMENT_EXTENSIONS
 
-    @pytest.mark.small
     def test_an_empty_list_allowlists_nothing(self) -> None:
         """Explicitly empty is not "unset": no reference is an attachment."""
         assert effective_attachment_extensions([]) == frozenset()

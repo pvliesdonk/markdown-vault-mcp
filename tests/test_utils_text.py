@@ -130,6 +130,15 @@ class TestBuildPositionMap:
         assert len(pm) == len(normalized) + 1
         assert pm[-1] == len(original)
 
+    def test_a_decomposed_character_maps_to_its_first_code_point(self) -> None:
+        original = "éx"
+        normalized = normalize_text(original)
+        assert normalized == "éx"
+        assert build_position_map(original, normalized) == [0, 2, 3]
+
+    def test_an_unmatched_character_advances_both_streams_by_one(self) -> None:
+        assert build_position_map("ab", "zb") == [0, 1, 2]
+
 
 # ---------------------------------------------------------------------------
 # find_closest_match
