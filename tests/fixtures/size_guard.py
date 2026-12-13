@@ -240,8 +240,10 @@ def _guard_disk(patcher: pytest.MonkeyPatch, owner: int) -> None:
         def listing(
             path: Any = ".", *, _original: Any = original, _name: str = name
         ) -> Any:
-            if on_owner() and not _readable(path):
-                _fail(f"listed a folder (os.{_name} {path!r})")
+            # None means the working directory, as "." does.
+            where = "." if path is None else path
+            if on_owner() and not _readable(where):
+                _fail(f"listed a folder (os.{_name} {where!r})")
             return _original(path)
 
         patcher.setattr(os, name, listing)
