@@ -100,12 +100,9 @@ the missing seam in the PR body.
   condition with a timeout.
 - Never assert on elapsed wall-clock time. Assert on the observable outcome,
   or inject a clock and assert on what it was asked.
-- Run asyncio deadlines, timeouts and sleeps on virtual loop time: request
-  the `virtual_loop_time` fixture (`@pytest.mark.usefixtures("virtual_loop_time")`
-  on a class or module) and the event loop's clock fast-forwards, so
-  `asyncio.sleep`, `asyncio.wait(timeout=)` and `loop.time()` cost nothing.
-  It does not fake `time.monotonic()` or `time.time()`; inject a clock for
-  those. Do not use looptime's `@pytest.mark.looptime`: its plugin is off.
+- An asyncio deadline, timeout or sleep runs on the real event loop: mark
+  its test `medium`, keep the waits short, and end them on an `Event` or a
+  future where you can. There is no virtual loop time (#2889).
 - The one exception is a regression test for a cost defect, such as a
   quadratic scan, whose only observable is the time it takes. Bound the time
   generously, far from both the defect's cost and the fixed code's, mark the
