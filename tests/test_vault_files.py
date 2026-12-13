@@ -70,3 +70,13 @@ def test_disk_reports_a_pipe_as_other(tmp_path: Path) -> None:
     facts = DISK_FILES.facts(pipe)
     assert facts is not None
     assert facts.kind == "other"
+
+
+@pytest.mark.small
+def test_after_read_runs_between_a_read_and_the_next_call() -> None:
+    files = MemoryFiles()
+    note = files.root / "n.md"
+    files.add(note, "text")
+    files.after_read = files.remove_file
+    assert files.read_bytes(note) == b"text"
+    assert files.facts(note) is None

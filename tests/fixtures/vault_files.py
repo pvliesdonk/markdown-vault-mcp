@@ -9,7 +9,9 @@ folder, so a unit sees the same answers and errors from both.
 
 Paths are absolute, under a root that exists from the start. A test makes a
 folder unreadable with :meth:`MemoryFiles.refuse`, as mode ``000`` does on
-disk. Modification times come from a counter, not the clock: each
+disk. ``after_read`` runs once after each successful read, so a test can
+change the files between a read and the call that follows it, as another
+writer would. Modification times come from a counter, not the clock: each
 write is later than the last.
 """
 
@@ -18,8 +20,12 @@ from __future__ import annotations
 import errno
 import os
 from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING
 
 from markdown_vault_mcp._vault_files import FileFacts
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def _error(code: int, path: PurePosixPath) -> OSError:
@@ -49,6 +55,7 @@ class MemoryFiles:
         self._folders: set[PurePosixPath] = {PurePosixPath("/")}
         self._refused: set[PurePosixPath] = set()
         self._clock = 0.0
+        self.after_read: Callable[[Path], None] | None = None
         self.make_folders(root)
 
     # -- test controls -------------------------------------------------
@@ -83,7 +90,10 @@ class MemoryFiles:
             raise _error(errno.EISDIR, key)
         if key not in self._files:
             raise _error(errno.ENOENT, key)
-        return self._files[key]
+        data = self._files[key]
+        if self.after_read is not None:
+            self.after_read(path)
+        return data
 
     def facts(self, path: Path) -> FileFacts | None:
         """Return what is at *path*, or ``None``; see ``VaultFiles``."""
