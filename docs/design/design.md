@@ -9624,8 +9624,8 @@ marked `small` or `medium` fails collection (#2796).
   `SYSTEM_CLOCK`. In a small test it gets `tests/fixtures/clock.py`'s
   `FakeClock`, whose `sleep` returns at once and records the wait, and the
   test asserts on the waits instead of on elapsed time. The SQLite lock retry
-  in `_fts_connection.py` is the first such unit. Asyncio deadlines need
-  virtual loop time, not a clock (#2889).
+  in `_fts_connection.py` is the first such unit. Asyncio deadlines are not
+  covered: they run on the real event loop (#2889).
 - Work run after a delay goes through `_scheduler.py`'s `Scheduler`, whose
   `call_later` returns a cancellable handle; `THREAD_SCHEDULER` starts a
   daemon `threading.Timer` (#2890). `Debouncer` builds a debounce on it, and
