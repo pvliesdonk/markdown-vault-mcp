@@ -53,7 +53,7 @@ I/O.
   | a document store (the keyword index) | the real index in memory, `SqliteKeywordBackend().open(None)` from `markdown_vault_mcp.stores.sqlite_keyword`; its class passes `tests/fixtures/store_contract.py` |
   | a vector store | the real store in memory, `NumpySidecarBackend().open(None, identity)` from `markdown_vault_mcp.stores.numpy_sidecar`, which passes `tests/fixtures/vector_store_contract.py` |
   | an embedding provider | `tests.fixtures.embedding_provider.MockEmbeddingProvider`, which passes `tests/fixtures/embedding_provider_contract.py` |
-  | the clock or a wait | an injected clock, or a `threading.Event` the test sets |
+  | the clock or a wait | `tests.fixtures.clock.FakeClock`, through the unit's `clock` parameter (`markdown_vault_mcp._clock.Clock`), which passes `tests/fixtures/clock_contract.py`; or a `threading.Event` the test sets |
 
 - When the shared fake does not exist yet, add it to `tests/fixtures/` and run
   it through the real implementation's contract suite in the same PR. Never
