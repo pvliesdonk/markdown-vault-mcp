@@ -116,6 +116,7 @@ _PROHIBITED = {
         "changed the disk (os.mkdir)",
     ),
     "list_folder": ("os.listdir('.')", "listed a folder (os.listdir '.')"),
+    "list_cwd": ("os.scandir(None)", "listed a folder (os.scandir '.')"),
 }
 
 _IMPORTS = (
