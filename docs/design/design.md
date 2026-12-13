@@ -4491,6 +4491,21 @@ isolated unit testing and clear dependency boundaries. Pure utility functions
 live in ``utils/text.py`` (normalization, position mapping, fuzzy matching) and
 ``utils/links.py`` (link target computation and replacement).
 
+#### The file layer
+
+`_vault_files.py` names the file operations the vault's units make: read,
+stat, atomic write, make folders, remove, move and list (#2859). `DiskFiles`
+implements them on the real filesystem, delegating the atomic write to the
+write kernel below. A unit takes a `VaultFiles` through a seam that defaults
+to `DISK_FILES`, so a small test hands it the in-memory double in
+`tests/fixtures/vault_files.py` instead; both pass one contract suite. A
+refused check is an error and never "absent" (#1625), which keeps the
+storage north star's rule that an unreadable store is unavailable, never
+empty. The layer is the file store's own encoding, below the store model: a
+database store would not implement it (storage north star, "Content
+stores"). The directory walk and path admission stay on `pathlib`, because
+their symlink and real-location rules are filesystem behaviour.
+
 #### Atomic file permissions
 
 `managers/_write_kernel.py` owns atomic note and attachment writes (#2054).
