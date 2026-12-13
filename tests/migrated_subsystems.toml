@@ -18,3 +18,31 @@
 # issue = 2861
 # source = ["src/markdown_vault_mcp/utils/links.py"]
 # tests = ["tests/test_utils_links*.py"]
+
+[[subsystem]]
+name = "parsing"
+issue = 2861
+source = [
+    "src/markdown_vault_mcp/scanner.py",
+    "src/markdown_vault_mcp/citations.py",
+    "src/markdown_vault_mcp/_frontmatter_splice.py",
+    "src/markdown_vault_mcp/_trivial_edit.py",
+    "src/markdown_vault_mcp/_yaml12.py",
+    "src/markdown_vault_mcp/utils/content_kind.py",
+    "src/markdown_vault_mcp/utils/links.py",
+    "src/markdown_vault_mcp/utils/text.py",
+]
+tests = [
+    "tests/test_citations.py",
+    "tests/test_frontmatter_splice.py",
+    "tests/test_headings_fenced_code.py",
+    "tests/test_links*.py",
+    "tests/test_note_body.py",
+    "tests/test_scanner*.py",
+    "tests/test_toc_headings.py",
+    "tests/test_trivial_edit.py",
+    "tests/test_utils_content_kind.py",
+    "tests/test_utils_links*.py",
+    "tests/test_utils_text.py",
+    "tests/test_yaml12.py",
+]
