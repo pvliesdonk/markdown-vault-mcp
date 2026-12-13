@@ -1,7 +1,8 @@
 """Pytest plugin that fails a test marked ``small`` when it leaves one process and one thread.
 
 A small test (``docs/design/design.md`` § Testing Strategy, "Test sizes") may
-not start a subprocess, open a network socket, start a thread or sleep.
+not start a subprocess, open a network socket, start a thread, sleep or touch
+the disk.
 During the setup and call phases of a test marked ``small``, this plugin
 replaces the calls that do those things with ones that fail the test, naming
 the prohibited action. Everything is restored when the phase ends, whether
@@ -11,9 +12,21 @@ The guard patches class attributes where it can (``subprocess.Popen.__init__``,
 ``threading.Thread.start``, ``socket.socket.__init__``,
 ``multiprocessing.process.BaseProcess.start``), so it also catches callers
 that imported the name directly. ``os.spawn*`` is covered on POSIX, where it
-starts its process through the patched ``os.fork``. It does not see:
+starts its process through the patched ``os.fork``.
 
-- disk access, which waits for the in-memory filesystem fake;
+Disk access is refused where a file is opened (``open``, ``io.open``,
+``os.open``), a folder is listed (``os.scandir``, ``os.listdir``) or the tree
+changes (``os.mkdir``, ``os.unlink``, ``os.remove``, ``os.rmdir``,
+``os.rename``, ``os.replace``), so ``pathlib`` is covered too. Reading the
+interpreter's files, installed packages, this package's own files and any
+``.py`` source stays allowed, and so does an open of an existing descriptor.
+Session-scoped fixtures set up without the disk check: they are shared
+infrastructure, built once, such as pytest's base temporary directory, which
+this plugin creates up front. A small test that reads what such a fixture
+wrote is still refused. It does not see:
+
+- ``os.stat`` and the calls built on it (``Path.exists``, ``Path.resolve``);
+- SQLite opening a database file, which does not go through Python's ``open``;
 - ``time.sleep`` bound by ``from time import sleep`` before the test ran;
 - threads started through ``_thread`` directly;
 - the teardown phase;
@@ -26,13 +39,19 @@ so a small async test keeps working.
 
 from __future__ import annotations
 
+import builtins
+import functools
+import io
 import multiprocessing.process
 import os
 import socket
 import subprocess
+import sys
+import sysconfig
 import threading
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import pytest
@@ -132,6 +151,102 @@ def _guard_socket(patcher: pytest.MonkeyPatch, owner: int) -> None:
     patcher.setattr(socket.socket, "connect_ex", guarded_connect_ex)
 
 
+# Flags of an os.open call that writes or creates.
+_WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+
+# os functions that change the tree, and those that list a folder.
+_TREE_CHANGES = ("mkdir", "unlink", "remove", "rmdir", "rename", "replace")
+_LISTINGS = ("scandir", "listdir")
+
+
+@functools.cache
+def _read_only_roots() -> tuple[Path, ...]:
+    """Return the folders a small test may read: interpreter, packages, this package.
+
+    Returns:
+        Absolute folder paths.
+    """
+    import markdown_vault_mcp
+
+    paths = sysconfig.get_paths()
+    roots = {
+        sys.prefix,
+        sys.base_prefix,
+        paths["stdlib"],
+        paths["purelib"],
+        paths["platlib"],
+        Path(markdown_vault_mcp.__file__).parent,
+    }
+    return tuple(Path(root).absolute() for root in roots)
+
+
+def _readable(target: Any) -> bool:
+    """Whether a small test may read *target*: code, or a file it already holds.
+
+    Args:
+        target: The path or descriptor passed to ``open`` or ``os.open``.
+
+    Returns:
+        ``True`` for a descriptor, a ``.py`` file, or a file under a
+        read-only root.
+    """
+    if isinstance(target, int):
+        return True
+    try:
+        # absolute(), not resolve(): no filesystem calls inside the guard.
+        path = Path(os.fsdecode(target)).absolute()
+    except TypeError:
+        return True
+    return path.suffix == ".py" or any(
+        path.is_relative_to(root) for root in _read_only_roots()
+    )
+
+
+def _guard_disk(patcher: pytest.MonkeyPatch, owner: int) -> None:
+    """Refuse opening, listing or changing files on *owner*, except reads it may make.
+
+    Args:
+        patcher: The monkeypatch that restores the originals.
+        owner: ``threading.get_ident()`` of the thread running the test.
+    """
+    original_open = builtins.open
+    original_os_open = os.open
+
+    def on_owner() -> bool:
+        return threading.get_ident() == owner
+
+    def guarded_open(file: Any, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        # A descriptor is already open: wrapping it touches no disk.
+        writes = not isinstance(file, int) and any(flag in mode for flag in "wax+")
+        if on_owner() and (writes or not _readable(file)):
+            _fail(f"opened a file (open {file!r}, mode {mode!r})")
+        return original_open(file, mode, *args, **kwargs)
+
+    def guarded_os_open(path: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+        if on_owner() and (flags & _WRITE_FLAGS or not _readable(path)):
+            _fail(f"opened a file (os.open {path!r})")
+        return original_os_open(path, flags, *args, **kwargs)
+
+    patcher.setattr(builtins, "open", guarded_open)
+    patcher.setattr(io, "open", guarded_open)
+    patcher.setattr(os, "open", guarded_os_open)
+    for name in _TREE_CHANGES:
+        patcher.setattr(
+            os, name, _refuse(f"changed the disk (os.{name})", getattr(os, name), owner)
+        )
+    for name in _LISTINGS:
+        original = getattr(os, name)
+
+        def listing(
+            path: Any = ".", *, _original: Any = original, _name: str = name
+        ) -> Any:
+            if on_owner() and not _readable(path):
+                _fail(f"listed a folder (os.{_name} {path!r})")
+            return _original(path)
+
+        patcher.setattr(os, name, listing)
+
+
 def _install(patcher: pytest.MonkeyPatch) -> None:
     """Replace every prohibited call with one that fails the test.
 
@@ -161,6 +276,35 @@ def _install(patcher: pytest.MonkeyPatch) -> None:
     _guard_socket(patcher, owner)
 
 
+class _DiskGuard:
+    """The disk check of the running phase, which session fixtures suspend.
+
+    Attributes:
+        patcher: The monkeypatch holding the disk check, or ``None`` when no
+            small test's phase is running or the check is suspended.
+        owner: ``threading.get_ident()`` of the thread running the test.
+    """
+
+    patcher: pytest.MonkeyPatch | None = None
+    owner: int = 0
+
+    @classmethod
+    def install(cls, owner: int) -> None:
+        """Start the disk check for the thread *owner*."""
+        cls.owner = owner
+        cls.patcher = pytest.MonkeyPatch()
+        _guard_disk(cls.patcher, owner)
+
+    @classmethod
+    def remove(cls) -> bool:
+        """Stop the disk check; return whether one was running."""
+        if cls.patcher is None:
+            return False
+        cls.patcher.undo()
+        cls.patcher = None
+        return True
+
+
 @contextmanager
 def _phase(item: pytest.Item) -> Iterator[None]:
     """Replace the prohibited calls for one test phase, if *item* is small.
@@ -176,10 +320,43 @@ def _phase(item: pytest.Item) -> Iterator[None]:
         return
     patcher = pytest.MonkeyPatch()
     _install(patcher)
+    _DiskGuard.install(threading.get_ident())
     try:
         yield
     finally:
+        _DiskGuard.remove()
         patcher.undo()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_fixture_setup(
+    fixturedef: pytest.FixtureDef[Any],
+) -> Generator[None, Any, Any]:
+    """Set up a session-scoped fixture without the disk check.
+
+    Args:
+        fixturedef: The fixture being set up.
+
+    Yields:
+        Control to the fixture's setup.
+    """
+    if fixturedef.scope != "session" or not _DiskGuard.remove():
+        return (yield)
+    owner = _DiskGuard.owner
+    try:
+        return (yield)
+    finally:
+        _DiskGuard.install(owner)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _size_guard_basetemp(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Create pytest's base temporary directory before any small test runs.
+
+    Other autouse fixtures ask for it on every test; creating it here, in a
+    session fixture, keeps that one-time write out of a small test's phase.
+    """
+    tmp_path_factory.getbasetemp()
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
