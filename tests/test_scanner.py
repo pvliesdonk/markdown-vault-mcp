@@ -890,7 +890,7 @@ class TestParseNoteCategorized:
         chunk_strategy: ChunkStrategy | None = None,
         required: list[str] | None = None,
     ) -> ParsedNote | CategorizedSkip | None:
-        """Categorize ``/vault/n.md`` holding *data*; ``None`` leaves it absent."""
+        """Categorize ``/vault/f/n.md`` holding *data*; ``None`` leaves it absent."""
         files = MemoryFiles()
         folder = files.root / "f"
         files.make_folders(folder)
