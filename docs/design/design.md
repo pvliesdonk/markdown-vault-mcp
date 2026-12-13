@@ -9624,8 +9624,15 @@ marked `small` or `medium` fails collection (#2796).
   `SYSTEM_CLOCK`. In a small test it gets `tests/fixtures/clock.py`'s
   `FakeClock`, whose `sleep` returns at once and records the wait, and the
   test asserts on the waits instead of on elapsed time. The SQLite lock retry
-  in `_fts_connection.py` is the first such unit. Asyncio deadlines and thread
-  timers need virtual loop time and a scheduler, not a clock (#2889, #2890).
+  in `_fts_connection.py` is the first such unit. Asyncio deadlines need
+  virtual loop time, not a clock (#2889).
+- Work run after a delay goes through `_scheduler.py`'s `Scheduler`, whose
+  `call_later` returns a cancellable handle; `THREAD_SCHEDULER` starts a
+  daemon `threading.Timer` (#2890). `Debouncer` builds a debounce on it, and
+  the file watcher owns one. In a small test, `tests/fixtures/scheduler.py`'s
+  `FakeScheduler` runs the due callbacks on the test's own thread when the
+  test advances its `FakeClock`, so a debounce or expiry is tested without a
+  thread or a wait.
 - A stub or an interaction assertion is used only where no fake fits, or
   where the interaction itself is the behaviour under test.
 

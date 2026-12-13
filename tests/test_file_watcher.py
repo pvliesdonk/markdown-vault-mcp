@@ -2,18 +2,19 @@
 
 Failure modes covered:
 - File change triggers on_change after debounce window
-- Rapid changes within debounce window → single on_change call
 - stop() before debounce fires → on_change not called
 - stop() is idempotent (no exception on double-stop)
 - start() double-call is a no-op (no resource leak)
 - Changes inside hidden dirs (.git/, ._state/) are ignored
 - watchdog not installed → start() logs warning and returns cleanly
-- _stopped flag prevents post-stop events from calling on_change
 - should_start_file_watcher() logic (all four config combinations)
 - Lifespan gate: a webhook credential stands the watcher down on http,
   but not on stdio, where its route is never mounted (#1263)
 - Config: debounce validation (invalid, non-positive, valid custom)
 - Config: FILE_WATCHER=false is honoured
+
+The debounce conditions themselves (one call per burst, stop, resume, a
+raising callback) are tested small on the Debouncer in test_scheduler.py.
 """
 
 from __future__ import annotations
@@ -385,29 +386,6 @@ def test_file_change_triggers_on_change(tmp_path: Path) -> None:
         watcher.stop()
 
 
-def test_rapid_changes_trigger_single_on_change(tmp_path: Path) -> None:
-    """Multiple rapid file writes within the debounce window result in one on_change call."""
-    call_count = 0
-    lock = threading.Lock()
-
-    def counter() -> None:
-        nonlocal call_count
-        with lock:
-            call_count += 1
-
-    watcher = _make_watcher(tmp_path, counter, debounce_s=0.2)
-    watcher.start()
-    try:
-        for i in range(10):
-            (tmp_path / f"note{i}.md").write_text(f"content {i}")
-            time.sleep(0.01)
-        time.sleep(0.5)
-        with lock:
-            assert call_count == 1, f"expected 1 call, got {call_count}"
-    finally:
-        watcher.stop()
-
-
 def test_stop_before_debounce_cancels_callback(tmp_path: Path) -> None:
     """Stopping the watcher before the debounce timer fires does not invoke on_change."""
     called = threading.Event()
@@ -592,36 +570,6 @@ def test_visible_file_after_hidden_change_triggers_callback(tmp_path: Path) -> N
         assert called.wait(timeout=2.0), "on_change should fire for visible file change"
     finally:
         watcher.stop()
-
-
-# ---------------------------------------------------------------------------
-# _stopped flag
-# ---------------------------------------------------------------------------
-
-
-def test_stopped_flag_prevents_schedule_after_stop(tmp_path: Path) -> None:
-    """Events delivered while stop() is in progress do not resurrect the timer."""
-    called = threading.Event()
-    watcher = _make_watcher(tmp_path, lambda: called.set(), debounce_s=0.1)
-    watcher.start()
-
-    # Force _stopped = True and then try to schedule
-    watcher.stop()
-    watcher._schedule()  # must be a no-op because _stopped is True
-
-    assert not called.wait(timeout=0.3), "on_change must not fire after stop()"
-
-
-def test_stopped_flag_prevents_fire_after_stop(tmp_path: Path) -> None:
-    """_fire() returns early when _stopped is True."""
-    called = threading.Event()
-    watcher = _make_watcher(tmp_path, lambda: called.set(), debounce_s=0.1)
-    watcher.start()
-    watcher.stop()
-
-    # Directly invoke _fire() — must not call on_change
-    watcher._fire()
-    assert not called.is_set(), "_fire() must not invoke on_change after stop()"
 
 
 # ---------------------------------------------------------------------------

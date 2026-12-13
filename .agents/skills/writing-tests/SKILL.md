@@ -57,6 +57,7 @@ I/O.
   | an embedding provider | `tests.fixtures.embedding_provider.MockEmbeddingProvider`, which passes `tests/fixtures/embedding_provider_contract.py` |
   | vault files (read, write, move, list) | `tests.fixtures.vault_files.MemoryFiles`, passed through the unit's `VaultFiles` seam; it passes `tests/fixtures/vault_files_contract.py` with `DiskFiles` |
   | the clock or a wait | `tests.fixtures.clock.FakeClock`, through the unit's `clock` parameter (`markdown_vault_mcp._clock.Clock`), which passes `tests/fixtures/clock_contract.py`; or a `threading.Event` the test sets |
+  | a timer or delayed callback | `tests.fixtures.scheduler.FakeScheduler`, through the unit's `scheduler` parameter (`markdown_vault_mcp._scheduler.Scheduler`), which passes `tests/fixtures/scheduler_contract.py`; `advance()` runs what falls due on the test's thread |
 
 - When the shared fake does not exist yet, add it to `tests/fixtures/` and run
   it through the real implementation's contract suite in the same PR. Never
