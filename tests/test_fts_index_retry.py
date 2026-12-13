@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sqlite3
-import time
 from unittest.mock import patch
 
 import pytest
@@ -12,22 +11,22 @@ from markdown_vault_mcp.fts_index import (
     FTSIndex,
     _retry_on_sqlite_locked,
 )
+from tests.fixtures.clock import FakeClock
 
 
+def _locked() -> None:
+    raise sqlite3.OperationalError("database table is locked: documents")
+
+
+@pytest.mark.small
 class TestRetryOnSqliteLocked:
-    """Unit tests for the retry helper."""
+    """Unit tests for the retry helper, on the fake clock (#2860)."""
 
     def test_passthrough_on_success(self) -> None:
-        """No locked error → operation runs once and returns."""
-        calls = [0]
-
-        def op() -> str:
-            calls[0] += 1
-            return "ok"
-
-        result = _retry_on_sqlite_locked(op, timeout=1.0)
-        assert result == "ok"
-        assert calls[0] == 1
+        """No locked error → operation runs once and returns, without waiting."""
+        clock = FakeClock()
+        assert _retry_on_sqlite_locked(lambda: "ok", timeout=1.0, clock=clock) == "ok"
+        assert clock.sleeps == []
 
     def test_retries_on_locked_then_succeeds(self) -> None:
         """Operation fails twice with 'locked', third call succeeds."""
@@ -36,72 +35,45 @@ class TestRetryOnSqliteLocked:
         def op() -> str:
             calls[0] += 1
             if calls[0] < 3:
-                raise sqlite3.OperationalError("database table is locked: documents")
+                _locked()
             return "ok"
 
-        result = _retry_on_sqlite_locked(op, timeout=1.0)
-        assert result == "ok"
+        clock = FakeClock()
+        assert _retry_on_sqlite_locked(op, timeout=1.0, clock=clock) == "ok"
         assert calls[0] == 3
+        # Exponential backoff from the initial wait.
+        assert clock.sleeps == [0.01, 0.02]
 
     def test_passes_through_non_locked_operational_error(self) -> None:
         """Other OperationalErrors propagate immediately without retry."""
-        calls = [0]
 
         def op() -> None:
-            calls[0] += 1
             raise sqlite3.OperationalError("syntax error")
 
+        clock = FakeClock()
         with pytest.raises(sqlite3.OperationalError, match="syntax error"):
-            _retry_on_sqlite_locked(op, timeout=1.0)
-        assert calls[0] == 1
+            _retry_on_sqlite_locked(op, timeout=1.0, clock=clock)
+        assert clock.sleeps == []
 
-    def test_raises_after_timeout(self) -> None:
-        """Operation that keeps raising 'locked' eventually times out."""
-        calls = [0]
-
-        def op() -> None:
-            calls[0] += 1
-            raise sqlite3.OperationalError("database table is locked: documents")
-
-        start = time.monotonic()
+    def test_raises_once_the_budget_is_spent(self) -> None:
+        """Waits double, are capped at the maximum, and stop at the budget."""
+        clock = FakeClock()
         with pytest.raises(sqlite3.OperationalError, match="locked"):
-            _retry_on_sqlite_locked(op, timeout=0.1)
-        elapsed = time.monotonic() - start
-        assert elapsed >= 0.1
-        # Some retries happened (10ms initial sleep doubles to 20, 40, 80...).
-        assert calls[0] >= 2
+            _retry_on_sqlite_locked(_locked, timeout=2.0, clock=clock)
+        assert clock.sleeps[:7] == [0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.5]
+        assert clock.monotonic() == pytest.approx(2.0)
 
     def test_does_not_overshoot_timeout(self) -> None:
-        """The retry loop must not sleep past the declared timeout.
+        """The last wait is cut to what is left of the budget.
 
-        With max_sleep=500ms, an earlier implementation could check the
-        deadline at e.g. 4.999s, then sleep the full 500ms, waking at
-        5.5s — busting a 5s timeout by half a second. Cap the sleep to
-        the remaining budget so the deadline is honoured.
+        Without the cap, the wait due at 0.07 s into a 0.1 s budget is 0.08 s,
+        which would end the retries at 0.15 s.
         """
-        calls = [0]
-
-        def op() -> None:
-            calls[0] += 1
-            raise sqlite3.OperationalError("database table is locked: documents")
-
-        # Use a tiny timeout so the test is fast but the overshoot
-        # window matters relative to it. With exponential backoff
-        # starting at 10ms, by the 5th retry sleep would be 160ms —
-        # well past a 50ms timeout if not capped.
-        start = time.monotonic()
+        clock = FakeClock()
         with pytest.raises(sqlite3.OperationalError, match="locked"):
-            _retry_on_sqlite_locked(op, timeout=0.05)
-        elapsed = time.monotonic() - start
-        # Allow a small fudge for scheduler latency, but the overshoot
-        # without the cap was ~MAX_SLEEP_S (500ms). With the cap, the
-        # last sleep is at most `remaining`, so total elapsed should
-        # be within roughly 2x the timeout (the timeout itself plus
-        # the post-deadline check overhead).
-        assert elapsed < 0.15, (
-            f"retry overshot timeout: elapsed={elapsed:.3f}s, "
-            f"timeout=0.05s, calls={calls[0]}"
-        )
+            _retry_on_sqlite_locked(_locked, timeout=0.1, clock=clock)
+        assert clock.sleeps == pytest.approx([0.01, 0.02, 0.04, 0.03])
+        assert clock.monotonic() == pytest.approx(0.1)
 
 
 class _FailingCursor:
