@@ -106,6 +106,7 @@ src/markdown_vault_mcp/
   query_types.py       -- validated note/path requests and typed population/discovery results
   _path_search.py      -- exact/prefix/substring path tiers and bounded ASCII edit matching over indexed metadata
   _path_policy.py      -- PathPolicy: admits every client-supplied vault path at the facets and returns its canonical spelling; refuses `..` segments (#2605); closes the paths the server does not serve (by default every dot path, always `.git`) to clients, by spelling and by real location (#2602)
+  _vault_files.py      -- VaultFiles / DiskFiles / DISK_FILES / FileFacts: the file operations vault units make (read, facts, atomic write, folders, remove, move, list), so a unit can take the in-memory double through a seam; refused is an error, never absent (#2859)
   _required_fields.py  -- RequiredFieldsGuard: names the required frontmatter fields a content write leaves out of a note it creates or removes from one, as advice for the write result; excluded paths and, in an active OKF bundle, reserved files exempt (#1606)
   _clock.py            -- Clock / SystemClock / SYSTEM_CLOCK: the time a unit reads and waits on (monotonic, now, sleep), so a small test passes the fake clock through a seam (#2860)
   _fts_connection.py   -- per-thread sqlite connection registry + SQLITE_LOCKED retry (#760); the retry waits on a Clock (#2860)

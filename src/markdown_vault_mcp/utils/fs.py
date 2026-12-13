@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 
 
 # pathlib's own "not there" set, so only a refused stat changes meaning (#1625).
-_ABSENT_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP})
+ABSENT_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP})
 
 
 def _mode(path: Path) -> int | None:
@@ -41,7 +41,7 @@ def _mode(path: Path) -> int | None:
     try:
         return path.stat().st_mode
     except OSError as exc:
-        if exc.errno in _ABSENT_ERRNOS:
+        if exc.errno in ABSENT_ERRNOS:
             return None
         raise
 
@@ -55,7 +55,7 @@ def file_bytes(path: Path) -> int:
     try:
         return path.stat().st_size
     except OSError as exc:
-        if exc.errno in _ABSENT_ERRNOS:
+        if exc.errno in ABSENT_ERRNOS:
             return 0
         raise
 

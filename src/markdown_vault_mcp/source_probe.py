@@ -42,7 +42,7 @@ from markdown_vault_mcp.utils.content_kind import (
     is_allowed_artifact,
     is_note,
 )
-from markdown_vault_mcp.utils.fs import _ABSENT_ERRNOS, _WALK_FOLLOWLINKS
+from markdown_vault_mcp.utils.fs import _WALK_FOLLOWLINKS, ABSENT_ERRNOS
 from markdown_vault_mcp.utils.text import read_text_utf8
 
 if TYPE_CHECKING:
@@ -295,7 +295,7 @@ class FileContentEnumerator:
         try:
             stat = item.stat()
         except OSError as exc:
-            if exc.errno in _ABSENT_ERRNOS:
+            if exc.errno in ABSENT_ERRNOS:
                 return None
             logger.debug("content_entry_stat_refused path=%s err=%s", place.rel, exc)
             return ContentEntry(place.rel, kind, None)
