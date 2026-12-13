@@ -9,8 +9,10 @@ a rule the reference does not settle is research first, not a guess.
 
 from __future__ import annotations
 
+import errno
 import fnmatch
 import logging
+import os
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -20,6 +22,7 @@ import frontmatter
 import yaml
 from frontmatter.default_handlers import BaseHandler, YAMLHandler
 
+from markdown_vault_mcp._vault_files import DISK_FILES
 from markdown_vault_mcp._yaml12 import YAML12_HANDLER
 from markdown_vault_mcp.hashing import compute_etag
 from markdown_vault_mcp.types import (
@@ -68,6 +71,8 @@ from markdown_vault_mcp.utils.text import decode_utf8
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping
     from pathlib import Path, PurePath
+
+    from markdown_vault_mcp._vault_files import VaultFiles
 
 logger = logging.getLogger(__name__)
 
@@ -2048,12 +2053,13 @@ def parse_note(
     *,
     title_field: str = "title",
     attachment_extensions: frozenset[str] | None = None,
+    files: VaultFiles = DISK_FILES,
 ) -> ParsedNote:
     """Parse a single markdown file into a ParsedNote.
 
-    Reads the file's raw bytes and modification time, and hands them with
-    the note's vault-relative path to :func:`parse_note_content`, which does
-    the parsing.
+    Reads the file's raw bytes and modification time through *files*, and
+    hands them with the note's vault-relative path to
+    :func:`parse_note_content`, which does the parsing.
 
     Args:
         path: Absolute path to the markdown file.
@@ -2065,6 +2071,8 @@ def parse_note(
             document title (see :func:`_resolve_title`).
         attachment_extensions: Effective attachment allowlist, forwarded to
             :func:`extract_links` (``None`` = the default set).
+        files: The file layer to read through; the real filesystem by
+            default, the in-memory double in a small test (#2859).
 
     Returns:
         A :class:`~markdown_vault_mcp.types.ParsedNote` instance.
@@ -2072,9 +2080,14 @@ def parse_note(
     Raises:
         UnicodeDecodeError: If the file cannot be decoded as UTF-8. Callers
             such as :func:`scan_directory` catch this and skip the file.
+        OSError: If the file cannot be read, or is gone by the time its
+            modification time is read.
     """
-    raw_bytes = path.read_bytes()
-    modified_at = path.stat().st_mtime
+    raw_bytes = files.read_bytes(path)
+    facts = files.facts(path)
+    if facts is None:
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(path))
+    modified_at = facts.modified_at
     # Relative path from source_dir, always using forward slashes.
     rel_str = path.relative_to(source_dir).as_posix()
     return parse_note_content(
@@ -2206,6 +2219,7 @@ def parse_note_categorized(
     attachment_extensions: frozenset[str] | None = None,
     required_frontmatter: list[str] | None = None,
     log_context: str = "scan",
+    files: VaultFiles = DISK_FILES,
 ) -> ParsedNote | CategorizedSkip | None:
     """Parse one markdown file, classifying failures into the skip taxonomy.
 
@@ -2236,6 +2250,8 @@ def parse_note_categorized(
             :func:`parse_note`.
         required_frontmatter: Frontmatter keys that must be present.
         log_context: Prefix identifying the calling pipeline in logs.
+        files: The file layer to read through, forwarded to
+            :func:`parse_note`.
 
     Returns:
         The parsed note on success, a :class:`CategorizedSkip` for a
@@ -2248,6 +2264,7 @@ def parse_note_categorized(
             chunk_strategy,
             title_field=title_field,
             attachment_extensions=attachment_extensions,
+            files=files,
         )
     except UnicodeDecodeError as exc:
         logger.warning(

@@ -4498,8 +4498,9 @@ stat, atomic write, make folders, remove, move and list (#2859). `DiskFiles`
 implements them on the real filesystem, delegating the atomic write to the
 write kernel below. A unit takes a `VaultFiles` through a seam that defaults
 to `DISK_FILES`, so a small test hands it the in-memory double in
-`tests/fixtures/vault_files.py` instead; both pass one contract suite. A
-refused check is an error and never "absent" (#1625), which keeps the
+`tests/fixtures/vault_files.py` instead; both pass one contract suite. The
+scanner's note read (`parse_note`, and `parse_note_categorized` through it)
+is the first such seam. A refused check is an error and never "absent" (#1625), which keeps the
 storage north star's rule that an unreadable store is unavailable, never
 empty. The layer is the file store's own encoding, below the store model: a
 database store would not implement it (storage north star, "Content
