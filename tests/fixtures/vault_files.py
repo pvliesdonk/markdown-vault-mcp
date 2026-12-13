@@ -145,6 +145,8 @@ class MemoryFiles:
             return
         if src not in self._folders:
             raise _error(errno.ENOENT, src)
+        if dst != src and dst.is_relative_to(src):
+            raise _error(errno.EINVAL, dst)
         if dst in self._files:
             raise _error(errno.ENOTDIR, dst)
         if dst in self._folders and self._children(dst):

@@ -10,6 +10,7 @@ so a unit handed the double sees the answers and errors the disk gives.
 
 from __future__ import annotations
 
+import errno
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -121,6 +122,12 @@ class VaultFilesContract:
         with pytest.raises(FileNotFoundError):
             subject.files.remove_file(path)
 
+    def test_removing_a_folder_as_a_file_fails(self, subject: FilesUnderTest) -> None:
+        subject.files.make_folders(subject.root / "folder")
+        with pytest.raises(IsADirectoryError):
+            subject.files.remove_file(subject.root / "folder")
+        assert subject.files.list_folder(subject.root) == ["folder"]
+
     def test_a_move_replaces_the_target_file(self, subject: FilesUnderTest) -> None:
         source, target = subject.root / "a.md", subject.root / "b.md"
         subject.files.write_atomic(source, b"new")
@@ -147,6 +154,13 @@ class VaultFilesContract:
         subject.files.make_folders(subject.root / "taken")
         with pytest.raises(IsADirectoryError):
             subject.files.move(subject.root / "a.md", subject.root / "taken")
+
+    def test_a_folder_cannot_move_inside_itself(self, subject: FilesUnderTest) -> None:
+        subject.files.make_folders(subject.root / "a")
+        with pytest.raises(OSError) as raised:
+            subject.files.move(subject.root / "a", subject.root / "a" / "b")
+        assert raised.value.errno == errno.EINVAL
+        assert subject.files.list_folder(subject.root / "a") == []
 
     # -- listing ---------------------------------------------------------
 

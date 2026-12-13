@@ -88,6 +88,7 @@ class VaultFiles(Protocol):
 
         Raises:
             FileNotFoundError: Nothing is at *path*.
+            IsADirectoryError: *path* is a folder.
             PermissionError: The removal was refused.
         """
         ...
@@ -98,6 +99,8 @@ class VaultFiles(Protocol):
         Raises:
             FileNotFoundError: *source*, or *target*'s folder, does not exist.
             IsADirectoryError: *source* is a file and *target* a folder.
+            OSError: *source* is a folder and *target* is inside it
+                (``EINVAL``).
             PermissionError: The move was refused.
         """
         ...
