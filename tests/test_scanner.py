@@ -17,7 +17,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import yaml
 
+from markdown_vault_mcp.hashing import compute_etag
 from markdown_vault_mcp.scanner import (
+    CategorizedSkip,
     ChunkStrategy,
     HeadingChunker,
     WholeDocumentChunker,
@@ -26,11 +28,13 @@ from markdown_vault_mcp.scanner import (
     normalize_heading,
     parse_frontmatter,
     parse_note,
+    parse_note_categorized,
     parse_note_content,
     scan_directory,
     strip_frontmatter_block,
 )
-from markdown_vault_mcp.types import Chunk, ParsedNote
+from markdown_vault_mcp.types import SKIP_CATEGORIES, Chunk, ParsedNote
+from tests.fixtures.vault_files import MemoryFiles
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -763,7 +767,11 @@ def test_normalize_heading_collapses_whitespace() -> None:
 
 @pytest.mark.medium
 class TestScanDirectoryOnSkip:
-    """scan_directory reports surfaced skips through on_skip (#775)."""
+    """scan_directory reports surfaced skips through on_skip (#775).
+
+    Which category a file gets is the categoriser's, tested small in
+    :class:`TestParseNoteCategorized`; these check what only the walk does.
+    """
 
     def _collect(self, source_dir: Path) -> tuple[list, list]:
         from markdown_vault_mcp.scanner import scan_directory
@@ -789,19 +797,6 @@ class TestScanDirectoryOnSkip:
         assert skips[0].path == "bad.md"
         assert skips[0].detail
 
-    def test_reports_encoding_error(self, tmp_path: Path) -> None:
-        (tmp_path / "latin.md").write_bytes(b"\xff\xfe not utf-8")
-        _notes, skips = self._collect(tmp_path)
-        assert [s.category for s in skips] == ["encoding_error"]
-        assert skips[0].path == "latin.md"
-
-    def test_reports_missing_frontmatter(self, tmp_path: Path) -> None:
-        (tmp_path / "nomatter.md").write_text("no frontmatter here", encoding="utf-8")
-        _notes, skips = self._collect(tmp_path)
-        assert [s.category for s in skips] == ["missing_frontmatter"]
-        assert skips[0].path == "nomatter.md"
-        assert "title" in skips[0].detail
-
     def test_not_called_for_excluded(self, tmp_path: Path) -> None:
         (tmp_path / "excluded").mkdir()
         (tmp_path / "excluded" / "bad.md").write_text(
@@ -819,44 +814,6 @@ class TestScanDirectoryOnSkip:
         )
         notes = list(scan_directory(tmp_path, required_frontmatter=["title"]))
         assert [n.path for n in notes] == ["good.md"]
-
-    def test_every_reported_category_is_legal(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.types import SKIP_CATEGORIES
-
-        (tmp_path / "bad.md").write_text(
-            "---\ntitle: [unclosed\n---\n", encoding="utf-8"
-        )
-        (tmp_path / "latin.md").write_bytes(b"\xff\xfe")
-        (tmp_path / "nomatter.md").write_text("plain", encoding="utf-8")
-        _notes, skips = self._collect(tmp_path)
-        assert {s.category for s in skips} <= SKIP_CATEGORIES
-
-    def test_reports_unexpected_exception_as_internal_error(
-        self, tmp_path: Path
-    ) -> None:
-        # A non-YAML/non-decode/non-OSError failure while parsing (here a
-        # chunker bug raising RuntimeError) hits the generic ``except
-        # Exception`` branch and is surfaced as ``internal_error`` via on_skip.
-        from markdown_vault_mcp.types import SkippedFile
-
-        class ExplodingChunker:
-            def chunk(self, _content: str, _metadata: dict[str, Any]) -> list[Chunk]:
-                raise RuntimeError("chunker exploded")
-
-        (tmp_path / "boom.md").write_text("---\ntitle: ok\n---\nbody", encoding="utf-8")
-        skips: list[SkippedFile] = []
-        notes = list(
-            scan_directory(
-                tmp_path,
-                required_frontmatter=["title"],
-                chunk_strategy=ExplodingChunker(),
-                on_skip=skips.append,
-            )
-        )
-        assert notes == []
-        assert [s.category for s in skips] == ["internal_error"]
-        assert skips[0].path == "boom.md"
-        assert "chunker exploded" in skips[0].detail
 
 
 # ---------------------------------------------------------------------------
@@ -921,72 +878,111 @@ class TestTitleField:
         assert titles == {"a.md": "A Name", "b.md": "B Title"}
 
 
-@pytest.mark.medium
+@pytest.mark.small
 class TestParseNoteCategorized:
-    """The shared parse-and-categorize skip primitive (#762).
+    """The shared parse-and-categorize skip primitive (#762), on the in-memory file layer."""
 
-    Medium: the function reads the file itself and classifies an ``OSError``
-    from that read, so it has no seam to hand it bytes.
-    """
+    @staticmethod
+    def _outcome(
+        data: bytes | None,
+        *,
+        refused: bool = False,
+        chunk_strategy: ChunkStrategy | None = None,
+        required: list[str] | None = None,
+    ) -> ParsedNote | CategorizedSkip | None:
+        """Categorize ``/vault/f/n.md`` holding *data*; ``None`` leaves it absent."""
+        files = MemoryFiles()
+        folder = files.root / "f"
+        files.make_folders(folder)
+        if data is not None:
+            files.add(folder / "n.md", data)
+        if refused:
+            files.refuse(folder)
+        return parse_note_categorized(
+            folder / "n.md",
+            files.root,
+            chunk_strategy,
+            rel_path="f/n.md",
+            required_frontmatter=required,
+            files=files,
+        )
 
-    def test_missing_frontmatter_carries_parse_time_hash(self, tmp_path: Path) -> None:
-        """The skip reuses the parsed note's hash — no second disk read.
+    def test_a_readable_note_parses_with_its_modification_time(self) -> None:
+        outcome = self._outcome(b"---\ntitle: T\n---\nbody\n", required=["title"])
+        assert isinstance(outcome, ParsedNote)
+        assert (outcome.path, outcome.title) == ("f/n.md", "T")
+        assert outcome.modified_at > 0
 
-        Recording the hash of the exact bytes that were evaluated keeps a
-        file that gains valid frontmatter mid-scan from getting stuck in
-        the skip state (#888 review).
+    def test_missing_frontmatter_carries_the_hash_of_the_bytes_evaluated(
+        self,
+    ) -> None:
+        """The skip reuses the parsed note's hash: no second read.
+
+        Recording the hash of the exact bytes evaluated keeps a file that
+        gains valid frontmatter mid-scan from getting stuck in the skip
+        state (#888 review).
         """
-        from markdown_vault_mcp.hashing import compute_file_hash
-        from markdown_vault_mcp.scanner import (
-            CategorizedSkip,
-            parse_note_categorized,
-        )
-
-        note = tmp_path / "nofm.md"
-        note.write_text("# No frontmatter\n\nbody\n", encoding="utf-8")
-        outcome = parse_note_categorized(
-            note,
-            tmp_path,
-            None,
-            rel_path="nofm.md",
-            required_frontmatter=["title"],
-        )
+        data = b"# No frontmatter\n\nbody\n"
+        outcome = self._outcome(data, required=["title"])
         assert isinstance(outcome, CategorizedSkip)
         assert outcome.skip.category == "missing_frontmatter"
-        assert outcome.content_hash == compute_file_hash(note)
+        assert "title" in outcome.skip.detail
+        assert outcome.content_hash == compute_etag(data)
 
-    def test_malformed_json_block_is_a_parse_error(self, tmp_path: Path) -> None:
-        """A ``{``-delimited block the JSON handler rejects is a parse error.
-
-        ``python-frontmatter`` picks its handler by the opening delimiter, so
-        this raises ``json.JSONDecodeError`` where a broken YAML block raises
-        ``yaml.YAMLError`` — it used to fall through to the generic branch and
-        be recorded as ``internal_error`` (#1408).
-        """
-        from markdown_vault_mcp.scanner import (
-            CategorizedSkip,
-            parse_note_categorized,
-        )
-
-        note = tmp_path / "bad.md"
-        note.write_text("{\n  not json,\n}\n# body\n", encoding="utf-8")
-        outcome = parse_note_categorized(note, tmp_path, None, rel_path="bad.md")
+    @pytest.mark.parametrize(
+        ("data", "category"),
+        [
+            pytest.param(b"---\ntitle: [unclosed\n---\nbody", "parse_error", id="yaml"),
+            # python-frontmatter picks its handler by the opening delimiter, so
+            # a "{" block raises json.JSONDecodeError, which used to fall
+            # through to internal_error (#1408).
+            pytest.param(b"{\n  not json,\n}\n# body\n", "parse_error", id="json"),
+            pytest.param(b"\xff\xfe\x00\x00 not utf-8", "encoding_error", id="bytes"),
+        ],
+    )
+    def test_a_failed_parse_is_a_skip_without_a_hash(
+        self, data: bytes, category: str
+    ) -> None:
+        outcome = self._outcome(data)
         assert isinstance(outcome, CategorizedSkip)
-        assert outcome.skip.category == "parse_error"
-
-    def test_exception_categories_have_no_hash(self, tmp_path: Path) -> None:
-        """Exception skips carry no hash — parsing never produced a note."""
-        from markdown_vault_mcp.scanner import (
-            CategorizedSkip,
-            parse_note_categorized,
-        )
-
-        binary = tmp_path / "binary.md"
-        binary.write_bytes(b"\xff\xfe\x00\x00 not utf-8")
-        outcome = parse_note_categorized(binary, tmp_path, None, rel_path="binary.md")
-        assert isinstance(outcome, CategorizedSkip)
-        assert outcome.skip.category == "encoding_error"
+        assert (outcome.skip.category, outcome.skip.path) == (category, "f/n.md")
+        assert outcome.skip.category in SKIP_CATEGORIES
         assert outcome.content_hash is None
+
+    def test_an_unexpected_failure_is_an_internal_error(self) -> None:
+        class ExplodingChunker:
+            def chunk(self, _content: str, _metadata: dict[str, Any]) -> list[Chunk]:
+                raise RuntimeError("chunker exploded")
+
+        outcome = self._outcome(
+            b"---\ntitle: ok\n---\nbody", chunk_strategy=ExplodingChunker()
+        )
+        assert isinstance(outcome, CategorizedSkip)
+        assert outcome.skip.category == "internal_error"
+        assert "chunker exploded" in outcome.skip.detail
+
+    @pytest.mark.parametrize(
+        ("data", "refused"),
+        [
+            pytest.param(b"x", True, id="refused"),
+            pytest.param(None, False, id="vanished"),
+        ],
+    )
+    def test_a_failed_read_records_nothing_so_the_file_retries(
+        self, data: bytes | None, refused: bool
+    ) -> None:
+        # Possibly transient: no skip is recorded, so the next scan retries (#775).
+        assert self._outcome(data, refused=refused) is None
+
+    def test_a_note_removed_after_its_read_records_nothing(self) -> None:
+        files = MemoryFiles()
+        note = files.root / "n.md"
+        files.add(note, "---\ntitle: T\n---\nbody\n")
+        files.after_read = files.remove_file
+        outcome = parse_note_categorized(
+            note, files.root, HeadingChunker(), rel_path="n.md", files=files
+        )
+        assert outcome is None
 
 
 @pytest.mark.small
