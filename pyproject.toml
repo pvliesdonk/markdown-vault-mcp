@@ -147,7 +147,6 @@ dev = [
     "pytest-randomly>=5.1",
     "pytest-timeout>=2.4",
     # PROJECT-DEV-DEPS-END
-    "looptime>=0.9",
 ]
 docs = [
     "mike>=2",
@@ -448,14 +447,7 @@ max-statements = 50
 testpaths = ["tests"]
 # `-m "not quarantine"` keeps quarantined (flaky) tests out of every run that
 # names no -m of its own; a later -m on the command line replaces it (#2793).
-# looptime's pytest entry points are off: tests/fixtures/loop_time.py patches
-# the loop itself, only for the tests that ask (#2889).
-addopts = [
-    "--strict-markers", "-ra", "-m", "not quarantine",
-    "-p", "no:looptime_plugin",
-    "-p", "no:looptime_chronometers",
-    "-p", "no:looptime_timeproxies",
-]
+addopts = ["--strict-markers", "-ra", "-m", "not quarantine"]
 # strict: strict_config, strict_markers, strict_parametrization_ids and
 # strict_xfail (#2794).
 strict = true

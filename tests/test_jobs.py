@@ -25,10 +25,6 @@ from markdown_vault_mcp._tool_boundary import FAULT_MESSAGE
 from markdown_vault_mcp.config_sections import JobsConfig
 from markdown_vault_mcp.config_sections.server import ServerConfig
 
-# Deadlines, TTLs and the work's own sleeps run on virtual loop time, so no
-# test waits in real time (#2889).
-pytestmark = pytest.mark.usefixtures("virtual_loop_time")
-
 _LOGGER = "markdown_vault_mcp._jobs"
 _FAST_CONFIG = JobsConfig(soft_deadline_s=0.15, result_ttl_s=60.0)
 
@@ -48,7 +44,7 @@ def _job_failed(caplog: pytest.LogCaptureFixture) -> logging.LogRecord:
     return record
 
 
-@pytest.mark.small
+@pytest.mark.medium  # real event-loop waits: asyncio deadline tests stay medium (#2889)
 class TestRunWithDeadline:
     async def test_fast_work_returns_inline(self) -> None:
         async def work() -> dict[str, Any]:
@@ -253,7 +249,7 @@ class TestRunWithDeadline:
         assert not jobs._background
 
 
-@pytest.mark.small
+@pytest.mark.medium  # real event-loop waits (#2889)
 class TestSubjectScoping:
     async def test_scope_captured_at_promotion_isolated_on_poll(
         self, monkeypatch: pytest.MonkeyPatch

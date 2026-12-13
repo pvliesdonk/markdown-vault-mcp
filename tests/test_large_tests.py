@@ -6,8 +6,6 @@ import pytest
 
 # pytest-playwright keeps a process-global assertion scope that an in-process
 # inner run would nest, and the inner runs need no event loop or random order.
-# looptime's plugin goes with asyncio: it looks pytest-asyncio up and fails
-# without it.
 _PLUGIN = (
     "-p",
     "tests.fixtures.large_tests",
@@ -15,8 +13,6 @@ _PLUGIN = (
     "no:playwright",
     "-p",
     "no:asyncio",
-    "-p",
-    "no:looptime_plugin",
     "-p",
     "no:randomly",
 )
