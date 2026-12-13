@@ -9618,6 +9618,14 @@ marked `small` or `medium` fails collection (#2796).
   implementations, so it stays faithful: for example the store and vector
   conformance suites, and the scenarios that run against every registered
   version-control engine.
+- The clock is `_clock.py`'s `Clock`: `monotonic()` for deadlines, `now()`
+  as an aware UTC datetime for stamps, and `sleep()` (#2860). A unit that
+  waits or retries on time takes one through a parameter that defaults to
+  `SYSTEM_CLOCK`. In a small test it gets `tests/fixtures/clock.py`'s
+  `FakeClock`, whose `sleep` returns at once and records the wait, and the
+  test asserts on the waits instead of on elapsed time. The SQLite lock retry
+  in `_fts_connection.py` is the first such unit. Asyncio deadlines and thread
+  timers need virtual loop time and a scheduler, not a clock (#2889, #2890).
 - A stub or an interaction assertion is used only where no fake fits, or
   where the interaction itself is the behaviour under test.
 

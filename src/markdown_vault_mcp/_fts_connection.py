@@ -20,13 +20,16 @@ import functools
 import logging
 import sqlite3
 import threading
-import time
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
+from markdown_vault_mcp._clock import SYSTEM_CLOCK
+
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from markdown_vault_mcp._clock import Clock
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +53,7 @@ def retry_on_sqlite_locked(
     operation: Callable[[], _T],
     *,
     timeout: float = _SQLITE_LOCKED_RETRY_TIMEOUT_S,
+    clock: Clock = SYSTEM_CLOCK,
 ) -> _T:
     """Retry *operation* on transient SQLite "locked" errors.
 
@@ -68,7 +72,9 @@ def retry_on_sqlite_locked(
             caller is responsible for any state reset (e.g. running
             inside a fresh ``with conn:`` transaction that auto-rolls
             back).
-        timeout: Maximum total wall-clock retry budget in seconds.
+        timeout: Maximum total retry budget in seconds, on *clock*.
+        clock: The clock the budget is measured and waited on; the real
+            clock by default, the fake in a small test (#2860).
 
     Returns:
         Whatever *operation* returns on success.
@@ -78,7 +84,7 @@ def retry_on_sqlite_locked(
             "locked" error past *timeout*, or if it raises an
             ``OperationalError`` that does not mention "locked".
     """
-    deadline = time.monotonic() + timeout
+    deadline = clock.monotonic() + timeout
     sleep = _SQLITE_LOCKED_INITIAL_SLEEP_S
     while True:
         try:
@@ -86,14 +92,14 @@ def retry_on_sqlite_locked(
         except sqlite3.OperationalError as exc:
             if "locked" not in str(exc).lower():
                 raise
-            remaining = deadline - time.monotonic()
+            remaining = deadline - clock.monotonic()
             if remaining <= 0:
                 raise
             # Cap the sleep to the remaining budget so the contract
             # "retry for at most *timeout* seconds" is honoured even
             # near the deadline — without this, the final sleep could
             # push us up to _SQLITE_LOCKED_MAX_SLEEP_S past *timeout*.
-            time.sleep(min(sleep, _SQLITE_LOCKED_MAX_SLEEP_S, remaining))
+            clock.sleep(min(sleep, _SQLITE_LOCKED_MAX_SLEEP_S, remaining))
             sleep *= 2
 
 
