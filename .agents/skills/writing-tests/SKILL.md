@@ -41,8 +41,10 @@ I/O.
 - Mark every test you add or change with its size: `@pytest.mark.small`,
   `@pytest.mark.medium` or `@pytest.mark.large`.
 - A test marked `small` fails when it starts a subprocess, opens a network
-  socket, starts a thread or calls `time.sleep`. When it fails, replace the
-  I/O with a double, or mark the test `medium` if the I/O is the behaviour.
+  socket, starts a thread, calls `time.sleep`, or opens, lists or changes a
+  file outside code and installed packages, `tmp_path` included. When it
+  fails, replace the I/O with a double, or mark the test `medium` if the I/O
+  is the behaviour.
 - Pass the unit content, not paths: a unit that parses or transforms text
   takes `str` or `bytes` in its test.
 - Replace each kind of I/O with the shared double in `tests/fixtures/`:

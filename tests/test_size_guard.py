@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import builtins
 import multiprocessing.process
 import os
 import socket
@@ -40,6 +41,10 @@ _ORIGINALS = {
     "multiprocessing.process.BaseProcess.start": (
         multiprocessing.process.BaseProcess.start
     ),
+    "builtins.open": builtins.open,
+    "os.open": os.open,
+    "os.mkdir": os.mkdir,
+    "os.listdir": os.listdir,
 }
 
 
@@ -55,6 +60,10 @@ def _current() -> dict[str, object]:
         "multiprocessing.process.BaseProcess.start": (
             multiprocessing.process.BaseProcess.start
         ),
+        "builtins.open": builtins.open,
+        "os.open": os.open,
+        "os.mkdir": os.mkdir,
+        "os.listdir": os.listdir,
     }
 
 
@@ -95,10 +104,23 @@ _PROHIBITED = {
         "p = multiprocessing.Process(target=print); p.start(); p.join()",
         "started a subprocess (multiprocessing.Process.start)",
     ),
+    "write_file": ("open('out.txt', 'w').close()", "opened a file (open 'out.txt'"),
+    "read_file": ("open('tox.ini').read()", "opened a file (open 'tox.ini'"),
+    "pathlib_write": (
+        "pathlib.Path('out.txt').write_text('x')",
+        "opened a file (open PosixPath('out.txt')",
+    ),
+    "temp_file": ("os.close(tempfile.mkstemp()[0])", "opened a file (os.open"),
+    "make_folder": (
+        "os.makedirs('made', exist_ok=True)",
+        "changed the disk (os.mkdir)",
+    ),
+    "list_folder": ("os.listdir('.')", "listed a folder (os.listdir '.')"),
 }
 
 _IMPORTS = (
-    "import multiprocessing, os, socket, subprocess, threading, time\nimport pytest\n"
+    "import multiprocessing, os, pathlib, socket, subprocess, tempfile, threading, time\n"
+    "import pytest\n"
 )
 
 
@@ -132,6 +154,66 @@ def test_unmarked_and_medium_tests_may_do_prohibited_actions(
     result = inner.runpytest(*_GUARD)
 
     result.assert_outcomes(passed=2)
+
+
+@pytest.mark.medium
+def test_small_tests_may_read_code_and_installed_files(inner: pytest.Pytester) -> None:
+    inner.makepyfile(
+        f"""{_IMPORTS}
+import markdown_vault_mcp
+
+@pytest.mark.small
+def test_reads():
+    with open(os.__file__) as stdlib_source:
+        assert stdlib_source.read(1)
+    with open(markdown_vault_mcp.__file__) as own_source:
+        assert own_source.read(1)
+    assert os.listdir(os.path.dirname(os.__file__))
+    read_end, write_end = os.pipe()
+    with open(read_end, "rb") as pipe, open(write_end, "wb") as feed:
+        feed.write(b"x")
+"""
+    )
+
+    result = inner.runpytest(*_GUARD)
+
+    result.assert_outcomes(passed=1)
+
+
+@pytest.mark.medium
+def test_a_small_test_may_not_use_tmp_path(inner: pytest.Pytester) -> None:
+    inner.makepyfile(
+        f"{_IMPORTS}\n@pytest.mark.small\ndef test_it(tmp_path):\n    pass\n"
+    )
+
+    result = inner.runpytest(*_GUARD)
+
+    result.assert_outcomes(errors=1)
+    result.stdout.fnmatch_lines(["*small test changed the disk (os.mkdir)*"])
+
+
+@pytest.mark.medium
+def test_session_fixtures_may_write_but_small_tests_may_not_read_it(
+    inner: pytest.Pytester,
+) -> None:
+    inner.makepyfile(
+        f"""{_IMPORTS}
+@pytest.fixture(scope="session")
+def written(tmp_path_factory):
+    path = tmp_path_factory.mktemp("shared") / "note.md"
+    path.write_text("x")
+    return path
+
+@pytest.mark.small
+def test_it(written):
+    written.read_text()
+"""
+    )
+
+    result = inner.runpytest(*_GUARD)
+
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["*small test opened a file (open *note.md*"])
 
 
 @pytest.mark.medium
