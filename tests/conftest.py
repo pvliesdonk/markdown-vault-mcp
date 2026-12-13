@@ -33,7 +33,6 @@ from tests.fixtures.logging import (  # noqa: F401
     isolated_root_logging,
     restore_logging_topology,
 )
-from tests.fixtures.loop_time import virtual_loop_time  # noqa: F401
 from tests.fixtures.permissions import (  # noqa: F401
     acl_directory,
     minimal_acl_directory,
