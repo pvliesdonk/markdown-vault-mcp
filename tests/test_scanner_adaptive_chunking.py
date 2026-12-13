@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from markdown_vault_mcp.scanner import HeadingChunker
 from markdown_vault_mcp.types import Chunk
 
@@ -16,6 +18,7 @@ def _doc(*sections: tuple[int, str, int]) -> str:
     return "\n".join(parts) + "\n"
 
 
+@pytest.mark.small
 def test_max_chunk_words_none_preserves_h1_h2_only_behavior():
     """max_chunk_words=None keeps today's H1/H2-only splitting."""
     # Use one word per line so the fixture clears the 30-line short-doc bypass.
@@ -35,6 +38,7 @@ def test_max_chunk_words_none_preserves_h1_h2_only_behavior():
     assert headings == ["Top", "Sub A"]
 
 
+@pytest.mark.small
 def test_oversize_h1_splits_at_h2():
     """An H1 chunk exceeding max_chunk_words is re-split at H2."""
     # Sub_body sized to fit within the budget once split at H2, isolating
@@ -47,6 +51,7 @@ def test_oversize_h1_splits_at_h2():
     assert all(c.heading_level == 2 for c in chunks)
 
 
+@pytest.mark.small
 def test_recursion_descends_to_h6():
     """An H1 chunk with deeply nested oversized sub-headings descends to H6."""
     # Use a long enough body to clear the 30-line short-doc bypass.
@@ -66,6 +71,7 @@ def test_recursion_descends_to_h6():
     assert "L6a" in headings and "L6b" in headings
 
 
+@pytest.mark.small
 def test_oversize_h6_leaf_falls_back_to_word_budget_split():
     """An oversize H6 leaf with no deeper headings splits on word budget."""
     body = "###### Solo\n" + "\n".join(["lorem"] * 100) + "\n"
@@ -77,6 +83,7 @@ def test_oversize_h6_leaf_falls_back_to_word_budget_split():
     assert all(len(c.content.split()) <= 50 for c in chunks)
 
 
+@pytest.mark.small
 def test_oversize_preamble_falls_back_to_word_budget_split():
     """Preamble (no heading) that exceeds the budget is fragmented."""
     # One word per line so the body clears the 30-line short-doc bypass and
@@ -98,6 +105,7 @@ def test_oversize_preamble_falls_back_to_word_budget_split():
     assert total == preamble_words
 
 
+@pytest.mark.small
 def test_no_headings_oversize_doc_falls_back_to_word_budget_split():
     """A long doc with no headings at all still respects the budget."""
     # 60 lines (clears 30-line short-doc bypass), no markdown headings.
@@ -110,6 +118,7 @@ def test_no_headings_oversize_doc_falls_back_to_word_budget_split():
     assert sum(len(c.content.split()) for c in chunks) == 60
 
 
+@pytest.mark.small
 def test_subsplit_preamble_inherits_parent_heading():
     """A parent section's body-before-first-subheading inherits the parent's
     heading attribution rather than dropping to None when the parent's
@@ -142,6 +151,7 @@ def test_subsplit_preamble_inherits_parent_heading():
         )
 
 
+@pytest.mark.small
 def test_budget_split_preserves_line_structure_in_oversize_paragraph():
     """An oversize paragraph keeps line boundaries — tables stay tabular."""
     # 30 consecutive table rows (no blank lines → one paragraph).  Each
@@ -160,6 +170,7 @@ def test_budget_split_preserves_line_structure_in_oversize_paragraph():
     assert all(len(c.content.split()) <= 60 for c in chunks)
 
 
+@pytest.mark.small
 def test_budget_split_word_splits_only_individual_oversize_lines():
     """Word-split fires only for a single line that itself exceeds budget;
     surrounding normal lines line-bin-pack and keep their newlines.
@@ -182,6 +193,7 @@ def test_budget_split_word_splits_only_individual_oversize_lines():
     assert no_newline, "no word-split chunk emitted for the oversize single line"
 
 
+@pytest.mark.small
 def test_budget_split_preserves_blank_line_separators():
     """Bin-packed paragraphs keep their blank-line separators in chunk content.
 
@@ -208,6 +220,7 @@ def test_budget_split_preserves_blank_line_separators():
     )
 
 
+@pytest.mark.small
 def test_budget_split_bin_packs_small_paragraphs():
     """Sub-budget paragraphs accumulate then flush before the next overflow."""
     # Build a body with 6 distinct paragraphs of ~40 words each, separated by
@@ -231,6 +244,7 @@ def test_budget_split_bin_packs_small_paragraphs():
     assert all(c.heading is None for c in chunks)
 
 
+@pytest.mark.small
 def test_no_chunk_exceeds_budget_anywhere():
     """Short-doc bypass also honours the budget when content is oversize.
 
@@ -251,6 +265,7 @@ def test_no_chunk_exceeds_budget_anywhere():
     assert all(len(c.content.split()) <= 300 for c in chunks)
 
 
+@pytest.mark.small
 def test_short_doc_bypass_still_applies():
     """Documents <= 30 lines return as one chunk."""
     body = "# A\nbody\n## B\nmore body\n"
@@ -259,6 +274,7 @@ def test_short_doc_bypass_still_applies():
     assert len(chunks) == 1
 
 
+@pytest.mark.small
 def test_heading_level_and_start_line_propagated_through_recursion():
     """Refined sub-chunks carry correct heading_level and start_line."""
     # Use one word per line so the fixture clears the 30-line short-doc bypass.
@@ -273,6 +289,7 @@ def test_heading_level_and_start_line_propagated_through_recursion():
     assert body_lines[inner.start_line].lstrip().startswith("## Inner")
 
 
+@pytest.mark.small
 def test_legacy_mode_h3_only_doc_returns_single_chunk_no_heading():
     """Legacy mode (max_chunk_words=None) preserves pre-PR behaviour:
     a doc with only H3 headings returns one chunk with heading=None
@@ -295,6 +312,7 @@ def test_legacy_mode_h3_only_doc_returns_single_chunk_no_heading():
     assert chunks[0].heading is None
 
 
+@pytest.mark.small
 def test_adaptive_mode_h3_only_doc_splits_at_h3():
     """Adaptive mode descends to H3 when H1/H2 are absent.
 
@@ -321,6 +339,7 @@ def _frag(content: str, start_line: int = 0) -> Chunk:
     return Chunk(heading="S", heading_level=2, content=content, start_line=start_line)
 
 
+@pytest.mark.small
 def test_overlap_can_exceed_char_budget_without_resplitting() -> None:
     """Overlap is applied after the char-budget split and is not re-checked: an
     overlapped fragment may exceed max_chunk_chars, and no extra split occurs
@@ -340,6 +359,7 @@ def test_overlap_can_exceed_char_budget_without_resplitting() -> None:
     assert any(len(c.content) > 40 for c in overlapped)
 
 
+@pytest.mark.small
 def test_overlap_can_exceed_word_budget_without_resplitting() -> None:
     """Word-budget mirror of the char-budget test: overlap is applied after the
     word-budget split and is not re-checked, so an overlapped fragment may exceed
@@ -359,6 +379,7 @@ def test_overlap_can_exceed_word_budget_without_resplitting() -> None:
     assert any(len(c.content.split()) > 8 for c in overlapped)
 
 
+@pytest.mark.small
 def test_apply_overlap_prepends_previous_tail() -> None:
     """Fragment i begins with the last N words of the ORIGINAL fragment i-1."""
     chunker = HeadingChunker(max_chunk_words=10, chunk_overlap_words=2)
@@ -370,6 +391,7 @@ def test_apply_overlap_prepends_previous_tail() -> None:
     assert out[2].content == "e f\n\ng h i"
 
 
+@pytest.mark.small
 def test_apply_overlap_disabled_is_identity() -> None:
     """chunk_overlap_words=0 leaves fragments untouched."""
     chunker = HeadingChunker(max_chunk_words=10, chunk_overlap_words=0)
@@ -378,6 +400,7 @@ def test_apply_overlap_disabled_is_identity() -> None:
     assert [c.content for c in out] == ["a b c", "d e f"]
 
 
+@pytest.mark.small
 def test_apply_overlap_clamps_to_available_words() -> None:
     """An overlap larger than the previous fragment uses all its words."""
     chunker = HeadingChunker(max_chunk_words=10, chunk_overlap_words=100)
@@ -386,6 +409,7 @@ def test_apply_overlap_clamps_to_available_words() -> None:
     assert out[1].content == "a b\n\nc d"
 
 
+@pytest.mark.small
 def test_apply_overlap_single_fragment_unchanged() -> None:
     """A one-element list is returned as-is."""
     chunker = HeadingChunker(max_chunk_words=10, chunk_overlap_words=3)
@@ -393,6 +417,7 @@ def test_apply_overlap_single_fragment_unchanged() -> None:
     assert chunker._apply_overlap(frags) == frags
 
 
+@pytest.mark.small
 def test_apply_overlap_preserves_start_line() -> None:
     """Overlapped fragments keep their own start_line."""
     chunker = HeadingChunker(max_chunk_words=10, chunk_overlap_words=1)
@@ -401,6 +426,7 @@ def test_apply_overlap_preserves_start_line() -> None:
     assert out[1].start_line == 9
 
 
+@pytest.mark.small
 def test_overlap_within_section_via_chunk() -> None:
     """A single oversize section: adjacent chunks share the overlap words."""
     chunker = HeadingChunker(max_chunk_words=10, chunk_overlap_words=3)
@@ -410,6 +436,7 @@ def test_overlap_within_section_via_chunk() -> None:
     assert chunks[1].content.split()[:3] == chunks[0].content.split()[-3:]
 
 
+@pytest.mark.small
 def test_overlap_not_applied_across_heading_sections() -> None:
     """The first fragment of section B is not prefixed with section A's tail.
 
@@ -428,6 +455,7 @@ def test_overlap_not_applied_across_heading_sections() -> None:
     assert "a39" not in b_chunks[0].content
 
 
+@pytest.mark.small
 def test_apply_overlap_no_accumulation_sharp() -> None:
     """Overlap for fragment i reads the ORIGINAL fragment i-1, never the
     already-overlapped one. With n=3 a naive (accumulating) implementation would
@@ -439,6 +467,7 @@ def test_apply_overlap_no_accumulation_sharp() -> None:
     assert out[2].content == "d e f\n\ng h i"
 
 
+@pytest.mark.small
 def test_apply_overlap_empty_previous_fragment() -> None:
     """A previous fragment with no words yields no prefix (no leading blank)."""
     chunker = HeadingChunker(max_chunk_words=10, chunk_overlap_words=3)
@@ -446,6 +475,7 @@ def test_apply_overlap_empty_previous_fragment() -> None:
     assert out[1].content == "d e f"
 
 
+@pytest.mark.small
 def test_overlap_not_applied_between_small_adjacent_sections() -> None:
     """Two adjacent heading sections that each fit the budget stay separate
     chunks with no overlap between them (overlap is wired only in _budget_split).

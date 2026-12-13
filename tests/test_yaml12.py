@@ -24,6 +24,7 @@ def _meta(block: str) -> dict[str, Any]:
     return dict(parse_frontmatter(f"---\n{block}\n---\nbody\n").metadata)
 
 
+@pytest.mark.small
 def test_example_10_9_core_tag_resolution() -> None:
     """YAML 1.2.2 Example 10.9, resolved as the spec's JSON shows."""
     loaded = load_yaml(
@@ -46,6 +47,7 @@ def test_example_10_9_core_tag_resolution() -> None:
     assert math.isnan(nan)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("plain", "expected"),
     [
@@ -67,10 +69,12 @@ def test_plain_scalars_resolve_by_the_core_schema(plain: str, expected: Any) -> 
     assert _meta(f"a: {plain}")["a"] == expected
 
 
+@pytest.mark.small
 def test_an_explicit_tag_still_applies() -> None:
     assert _meta("a: !!timestamp 2026-06-30")["a"] == dt.date(2026, 6, 30)
 
 
+@pytest.mark.small
 def test_a_leap_second_note_is_readable_and_its_stale_after_parses() -> None:
     meta = _meta("type: Note\nstale_after: 2016-12-31T23:59:60Z")
     now = dt.datetime(2026, 11, 21, tzinfo=dt.UTC)
@@ -78,6 +82,7 @@ def test_a_leap_second_note_is_readable_and_its_stale_after_parses() -> None:
     assert annotation["freshness"]["state"] == "expired"
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "text",
     ["0o17", "1e3", "+12e03", "yes", "on", "1_000", "12", "true", "~", "1:30", "0x3A"],
@@ -92,6 +97,7 @@ def test_a_written_string_reads_back_as_the_same_string(text: str) -> None:
     assert yaml.safe_load(reread)["a"] == text
 
 
+@pytest.mark.small
 def test_a_parsed_post_writes_back_with_the_same_handler() -> None:
     post = parse_frontmatter("---\na: '0o17'\nb: 2026-06-30\n---\nbody\n")
     assert post.handler is YAML12_HANDLER
@@ -99,17 +105,20 @@ def test_a_parsed_post_writes_back_with_the_same_handler() -> None:
     assert dict(reread.metadata) == {"a": "0o17", "b": "2026-06-30"}
 
 
+@pytest.mark.small
 def test_the_loader_constructs_no_python_objects() -> None:
     with pytest.raises(yaml.constructor.ConstructorError):
         yaml.load("a: !!python/object:os.system x", Loader=Core12Loader)  # noqa: S506, RUF100 - asserts the refusal; S506 is gate-only.
 
 
+@pytest.mark.small
 def test_a_yaml_1_2_directive_is_accepted() -> None:
     """§6.8.1: a 1.2 processor "must accept" ``%YAML 1.2`` and ``%YAML 1.1``."""
     assert load_yaml("%YAML 1.2\n---\na: yes\n") == {"a": "yes"}
     assert load_yaml("%YAML 1.1\n---\na: 1\n") == {"a": 1}
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("block", "tag"),
     [
@@ -127,10 +136,12 @@ def test_an_explicit_tag_on_a_non_core_spelling_is_a_yaml_error(
         load_yaml(block)
 
 
+@pytest.mark.small
 def test_an_explicit_core_tag_on_a_core_spelling_still_constructs() -> None:
     assert load_yaml("a: !!bool FALSE\nb: !!int 0o17") == {"a": False, "b": 15}
 
 
+@pytest.mark.small
 def test_a_tagged_timestamp_round_trips_as_the_string_it_reads_back_as() -> None:
     post = parse_frontmatter("---\na: !!timestamp 2026-06-30\n---\nbody\n")
     assert post.metadata["a"] == dt.date(2026, 6, 30)

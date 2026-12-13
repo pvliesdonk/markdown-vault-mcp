@@ -19,6 +19,7 @@ HEAD = "---\ntitle: T\ntags: [a]\ngenerated: {by: old/1, at: '2026-01-01T00:00:0
 NOW = dt.datetime(2026, 11, 21, 12, 0, tzinfo=dt.UTC)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("before", "after"),
     [
@@ -35,6 +36,7 @@ def test_a_format_or_whitespace_change_is_trivial(before: str, after: str) -> No
     assert is_trivial_edit(HEAD + before, HEAD + after)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("before", "after"),
     [
@@ -52,10 +54,12 @@ def test_a_visible_change_is_meaningful(before: str, after: str) -> None:
     assert not is_trivial_edit(HEAD + before, HEAD + after)
 
 
+@pytest.mark.small
 def test_a_frontmatter_change_is_meaningful() -> None:
     assert not is_trivial_edit(HEAD + "x\n", HEAD.replace("[a]", "[a, b]") + "x\n")
 
 
+@pytest.mark.small
 def test_a_change_to_only_the_server_keys_is_trivial() -> None:
     other = HEAD.replace("old/1", "other/2") + "x\n"
     head_without_closing = HEAD.removesuffix("---\n")
@@ -66,10 +70,12 @@ def test_a_change_to_only_the_server_keys_is_trivial() -> None:
     assert is_trivial_edit(HEAD + "x\n", with_review + "x\n")
 
 
+@pytest.mark.small
 def test_unreadable_frontmatter_is_never_trivial() -> None:
     assert not is_trivial_edit("---\n: [bad\n---\nx\n", "---\n: [bad\n---\nx\n")
 
 
+@pytest.mark.small
 def test_a_trivial_edit_keeps_the_stored_generated() -> None:
     stored = HEAD + "Some *text*.\n"
     out = apply_okf_write_stamp(
@@ -82,6 +88,7 @@ def test_a_trivial_edit_keeps_the_stored_generated() -> None:
     assert out.endswith("Some _text_.\n")
 
 
+@pytest.mark.small
 def test_a_trivial_edit_adds_no_generated_where_the_note_had_none() -> None:
     stored = "---\ntitle: T\n---\nSome text.\n"
     out = apply_okf_write_stamp(
@@ -90,6 +97,7 @@ def test_a_trivial_edit_adds_no_generated_where_the_note_had_none() -> None:
     assert "generated" not in parse_frontmatter(out).metadata
 
 
+@pytest.mark.small
 def test_a_meaningful_edit_still_moves_generated() -> None:
     stored = HEAD + "Some text.\n"
     out = apply_okf_write_stamp(

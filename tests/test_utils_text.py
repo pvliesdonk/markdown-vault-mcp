@@ -22,6 +22,7 @@ from markdown_vault_mcp.utils.text import (
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestCharSubs:
     def test_contains_expected_keys(self) -> None:
         assert "\u2013" in CHAR_SUBS  # en-dash
@@ -37,6 +38,7 @@ class TestCharSubs:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestNormalizeText:
     def test_smart_quotes_replaced(self) -> None:
         assert normalize_text("\u201chello\u201d") == '"hello"'
@@ -77,6 +79,7 @@ class TestNormalizeText:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestBuildPositionMap:
     def test_identity(self) -> None:
         """When original == normalized, positions are 0..n."""
@@ -133,6 +136,7 @@ class TestBuildPositionMap:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestFindClosestMatch:
     def test_exact_match_returns_empty(self) -> None:
         """A fully-matching old_text has no divergence to report."""
@@ -206,13 +210,7 @@ class TestFindClosestMatch:
 
 
 class TestUtf8BomHelpers:
-    def test_read_text_utf8_strips_leading_bom(self, tmp_path) -> None:
-        from markdown_vault_mcp.utils.text import read_text_utf8
-
-        p = tmp_path / "bom.md"
-        p.write_bytes(b"\xef\xbb\xbf# Title\n\nbody\n")  # UTF-8 BOM + content
-        assert read_text_utf8(p) == "# Title\n\nbody\n"
-
+    @pytest.mark.medium
     def test_read_text_utf8_passes_through_without_bom(self, tmp_path) -> None:
         from markdown_vault_mcp.utils.text import read_text_utf8
 
@@ -220,16 +218,7 @@ class TestUtf8BomHelpers:
         p.write_text("# Title\n\nbody\n", encoding="utf-8")
         assert read_text_utf8(p) == "# Title\n\nbody\n"
 
-    def test_read_text_utf8_raises_on_non_utf8(self, tmp_path) -> None:
-        import pytest
-
-        from markdown_vault_mcp.utils.text import read_text_utf8
-
-        p = tmp_path / "bad.bin"
-        p.write_bytes(b"\xff\xfe not valid utf-8 \x80\n")
-        with pytest.raises(UnicodeDecodeError):
-            read_text_utf8(p)
-
+    @pytest.mark.small
     def test_decode_utf8_strips_leading_bom(self) -> None:
         from markdown_vault_mcp.utils.text import decode_utf8
 
@@ -237,11 +226,13 @@ class TestUtf8BomHelpers:
             decode_utf8(b"\xef\xbb\xbf---\ntitle: x\n---\n") == "---\ntitle: x\n---\n"
         )
 
+    @pytest.mark.small
     def test_decode_utf8_passes_through_without_bom(self) -> None:
         from markdown_vault_mcp.utils.text import decode_utf8
 
         assert decode_utf8(b"plain text\n") == "plain text\n"
 
+    @pytest.mark.small
     def test_decode_utf8_raises_on_non_utf8(self) -> None:
         import pytest
 
@@ -256,6 +247,7 @@ class TestUtf8BomHelpers:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 class TestReadTextUtf8:
     def test_strips_a_leading_bom(self, tmp_path: Path) -> None:
         p = tmp_path / "note.md"
