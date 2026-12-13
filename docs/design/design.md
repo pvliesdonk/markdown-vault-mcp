@@ -9635,6 +9635,16 @@ marked `small` or `medium` fails collection (#2796).
   thread or a wait.
 - A stub or an interaction assertion is used only where no fake fits, or
   where the interaction itself is the behaviour under test.
+- An asyncio deadline, timeout or sleep runs on virtual loop time: a small
+  test requests the `virtual_loop_time` fixture (`tests/fixtures/loop_time.py`),
+  which uses looptime (a test-only dependency, account holder, #2889) to
+  fast-forward the event loop's own clock whenever the loop would wait. It
+  fakes nothing else, so code that reads `time.monotonic()` or `time.time()`
+  takes the clock instead. looptime's own pytest plugin is off (`-p
+  no:looptime_plugin` and its two sibling entry points), because it calls `get_event_loop()` for every synchronous
+  test and the DeprecationWarning that raises fails the suite.
+  `tests/test_loop_time.py` runs the timing cases units rely on, on a real
+  loop and on virtual time, so the virtual loop stays faithful.
 
 ### Test policy
 
