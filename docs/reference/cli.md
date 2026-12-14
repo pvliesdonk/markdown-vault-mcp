@@ -33,6 +33,23 @@ Pass the complete MCP URL, including its path. `--server` overrides `MARKDOWN_VA
 
 The optional profile is `$XDG_CONFIG_HOME/markdown-vault-mcp/client.toml`, defaulting to `~/.config/markdown-vault-mcp/client.toml`. `MARKDOWN_VAULT_MCP_CLIENT_CONFIG` selects another file; a missing selected file, malformed TOML or unknown field fails. An absent default file is fine.
 
+### Local profile
+
+For a vault on this machine, the same file can hold defaults for one local vault:
+
+```toml
+[local]
+source_dir = "/home/user/notes"
+index_path = "/home/user/vault-index/index.db"
+index_exclude = "drafts/**,private/**"
+embedding_provider = "fastembed"
+fastembed_model = "BAAI/bge-small-en-v1.5"
+```
+
+Both paths must be absolute; `~` expands to the home directory. All values are strings written as their environment variables would be. The allowed keys are `source_dir`, `index_path`, `index_exclude`, `embedding_provider`, `fastembed_model`, `ollama_model`, `voyage_model` and `openai_embedding_model`. Other settings, including provider credentials, `OLLAMA_HOST` and chunking settings, stay in the environment. A nonempty environment variable takes precedence for each key. The profile applies only when the selected source directory resolves to its `source_dir`; selecting another vault ignores the entire local table. It applies to local CLI commands, not `serve` or remote reads. See [Query a vault from the terminal](../use/terminal.md#on-this-machine) for the indexing workflow.
+
+### Remote profile
+
 ```toml
 [remote]
 url = "https://vault.example/proxy/mcp"
