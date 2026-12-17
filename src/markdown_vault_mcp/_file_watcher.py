@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from markdown_vault_mcp._path_policy import closed_patterns
+from markdown_vault_mcp._scheduler import Debouncer
 from markdown_vault_mcp.utils.fs import (
     ClosedPattern,
     _dir_prune_rules,
@@ -466,9 +467,10 @@ class VaultFileWatcher:
     self-feedback reindex loop.  A folder the server does not serve, by
     default every dot folder, is not watched either (#2602).
 
-    A ``_stopped`` flag prevents watchdog events delivered *during* ``stop()``
-    from resurrecting the debounce timer or invoking ``on_change`` after the
-    watcher has been stopped.
+    The debounce is a :class:`~markdown_vault_mcp._scheduler.Debouncer`
+    (#2890): once ``stop()`` has begun, watchdog events delivered during it
+    neither restart the wait nor invoke ``on_change``, and an exception from
+    ``on_change`` is logged (``debounce_action_raised name=file_watcher``).
 
     Args:
         source_dir: Root directory to watch.  Each non-excluded immediate child
@@ -500,42 +502,20 @@ class VaultFileWatcher:
         internal_dirs: Sequence[Path] = (),
     ) -> None:
         self._source_dir = source_dir
-        self._on_change = on_change
         self._debounce_s = debounce_s
         self._exclude_patterns = exclude_patterns
         self._root_floor = root_floor
         self._internal_dirs = tuple(internal_dirs)
         self._observer: Any = None
-        self._timer: threading.Timer | None = None
         self._lock = threading.Lock()
-        self._stopped = False
-
-    def _schedule(self) -> None:
-        """Reset the debounce timer — no-op after stop()."""
-        with self._lock:
-            if self._stopped:
-                return
-            if self._timer is not None:
-                self._timer.cancel()
-            self._timer = threading.Timer(self._debounce_s, self._fire)
-            self._timer.daemon = True
-            self._timer.start()
-
-    def _fire(self) -> None:
-        with self._lock:
-            if self._stopped:
-                return
-            self._timer = None
-        try:
-            self._on_change()
-        except Exception:
-            logger.error("file_watcher_on_change_raised", exc_info=True)
+        # Collapses a burst of events into one on_change call (#2890).
+        self._debouncer = Debouncer(debounce_s, on_change, name="file_watcher")
 
     def start(self) -> None:
         """Start watching *source_dir*.
 
         No-op when watchdog is not installed.  Safe to call on a stopped
-        watcher — resets the stopped flag and starts a fresh observer.
+        watcher — the debouncer accepts events again and a fresh observer starts.
         A no-op if the observer is already running (double-call guard).
         """
         if not _WATCHDOG_AVAILABLE:
@@ -545,7 +525,7 @@ class VaultFileWatcher:
         with self._lock:
             if self._observer is not None:
                 return  # already running
-            self._stopped = False
+            self._debouncer.resume()
 
         roots = _derive_watch_roots(
             self._source_dir,
@@ -556,7 +536,7 @@ class VaultFileWatcher:
         observer = Observer()
         scheduled: list[_WatchRoot] = []
         for root in roots:
-            handler = _VaultEventHandler(self._schedule, root.path)
+            handler = _VaultEventHandler(self._debouncer.poke, root.path)
             try:
                 observer.schedule(
                     handler,
@@ -615,11 +595,8 @@ class VaultFileWatcher:
 
     def stop(self) -> None:
         """Stop watching and cancel any pending debounce timer."""
+        self._debouncer.stop()
         with self._lock:
-            self._stopped = True
-            if self._timer is not None:
-                self._timer.cancel()
-                self._timer = None
             observer, self._observer = self._observer, None
 
         if observer is not None:

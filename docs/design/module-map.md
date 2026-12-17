@@ -109,6 +109,7 @@ src/markdown_vault_mcp/
   _vault_files.py      -- VaultFiles / DiskFiles / DISK_FILES / FileFacts: the file operations vault units make (read, facts, atomic write, folders, remove, move, list), so a unit can take the in-memory double through a seam; refused is an error, never absent (#2859)
   _required_fields.py  -- RequiredFieldsGuard: names the required frontmatter fields a content write leaves out of a note it creates or removes from one, as advice for the write result; excluded paths and, in an active OKF bundle, reserved files exempt (#1606)
   _clock.py            -- Clock / SystemClock / SYSTEM_CLOCK: the time a unit reads and waits on (monotonic, now, sleep), so a small test passes the fake clock through a seam (#2860)
+  _scheduler.py        -- Scheduler / ThreadScheduler / THREAD_SCHEDULER: delayed, cancellable callbacks; Debouncer: one action after a quiet period, owned by the file watcher; a small test passes the fake scheduler (#2890)
   _fts_connection.py   -- per-thread sqlite connection registry + SQLITE_LOCKED retry (#760); the retry waits on a Clock (#2860)
   embed_text.py        -- EmbedTextBuilder: single shared builder for (context-enriched) embedding input text
   providers.py         -- embedding provider ABC + implementations
@@ -204,7 +205,7 @@ src/markdown_vault_mcp/
   _transfer_store.py   -- TransferStore: single-use capability tokens in the transfer KV namespace (claim lease, release-on-failure, grace-settle, fencing) (#2320)
   _transfer_links.py   -- register_transfer_routes / build_transfer_links / TransferLinks / add_transfer_workflow: the /transfer route mount, the create_*_link tools and the transfer workflow snippet (#2318)
   _transfer_sink.py    -- VaultTransferSink: domain sink + validator hooks for the transfer routes in _transfer_routes / _transfer_links (#979)
-  _file_watcher.py     -- watchdog external-change watcher with debounce; used when git pull is off and no webhook can deliver on this transport (#558, #1263)
+  _file_watcher.py     -- watchdog external-change watcher, debounced through a Debouncer (#2890); used when git pull is off and no webhook can deliver on this transport (#558, #1263)
   _webhooks.py         -- GitHub + GitLab push-webhook routes and their mounting: per-host verify → force_pull + reindex + retry of a pending push (#530, #1178, #2506)
   _health.py           -- register_health_routes / HealthCheck: unauthenticated /health liveness and /health/ready readiness (KV write probe + domain checks, HEALTH_DETAIL) (#2334)
   _http_path.py        -- normalise_http_path: HTTP mount-path normalisation for serve and the health prefix (#2334)
