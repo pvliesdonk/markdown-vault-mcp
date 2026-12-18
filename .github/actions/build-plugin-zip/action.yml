@@ -55,7 +55,7 @@ runs:
       if: steps.detect.outputs.present == 'true'
       uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       with:
-        version: "0.13"
+        version: "0.14"
 
     - name: Build the wheel to vendor
       if: steps.detect.outputs.present == 'true'
