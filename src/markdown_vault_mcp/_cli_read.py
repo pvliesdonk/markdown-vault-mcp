@@ -41,10 +41,12 @@ def local_read(tool: str, arguments: dict[str, Any], source_dir: str | None) -> 
     from pydantic import TypeAdapter
     from pydantic_core import PydanticSerializationError
 
+    from markdown_vault_mcp._cli_client import apply_local_profile
     from markdown_vault_mcp._read_payloads import ReadPayloadError
     from markdown_vault_mcp.cli import _require_index_file
     from markdown_vault_mcp.config import ProjectConfig
 
+    apply_local_profile(source_dir)
     config = ProjectConfig.from_env()
     if tool in _GRAPH_TOOLS or tool == "search_paths":
         from dataclasses import replace
