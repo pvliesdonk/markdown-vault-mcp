@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
@@ -10,16 +10,12 @@ from markdown_vault_mcp.exceptions import (
     EmbeddingsNotConfiguredError,
     InvalidRequestError,
 )
-from markdown_vault_mcp.vault import VaultSettings
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
 from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.managers.link import LinkManager
 from markdown_vault_mcp.managers.search import SearchManager
 from markdown_vault_mcp.providers import EmbeddingProvider
-from markdown_vault_mcp.scanner import scan_directory
+from markdown_vault_mcp.scanner import parse_note_content, scan_directory
+from markdown_vault_mcp.stores.sqlite_keyword import SqliteKeywordBackend
 from markdown_vault_mcp.types import (
     AttachmentInfo,
     GroupedResult,
@@ -28,6 +24,7 @@ from markdown_vault_mcp.types import (
 )
 from markdown_vault_mcp.utils import folder_matches
 from markdown_vault_mcp.utils.fts import fts_row_to_note_info as _fts_row_to_note_info
+from markdown_vault_mcp.vault import VaultSettings
 from tests.fixtures.vectors import StoreWriter
 
 # ---------------------------------------------------------------------------
@@ -109,6 +106,38 @@ class TestStats:
 
 
 class TestKeywordSearch:
+    @pytest.mark.small
+    def test_snippets_follow_ranked_sections_with_repeated_headings(self) -> None:
+        """A later section with the same heading must not supply the excerpt (#2909)."""
+        note = parse_note_content(
+            b"# Log\n## Updates\n"
+            + b"Beacon north\n" * 16
+            + b"## Updates\nBeacon south\n"
+            + b"Routine check\n" * 15,
+            rel_path="log.md",
+            modified_at=0,
+        )
+        fts = SqliteKeywordBackend().open(None)
+        try:
+            fts.upsert_note(note)
+            manager = SearchManager(fts=fts, source_dir=Path("vault"))
+            (full,) = manager.search(
+                "beacon", mode="keyword", chunks_per_file=2, snippet_words=0
+            )
+            (both,) = manager.search(
+                "beacon", mode="keyword", chunks_per_file=2, snippet_words=5
+            )
+            (best,) = manager.search("beacon", mode="keyword", chunks_per_file=1)
+        finally:
+            fts.close()
+
+        assert [s.content.splitlines()[0] for s in both.sections] == [
+            "Beacon north",
+            "Beacon south",
+        ]
+        assert [s.score for s in both.sections] == [s.score for s in full.sections]
+        assert best.sections[0].content.startswith("Beacon north")
+
     def test_search_returns_results(self, search_mgr: SearchManager) -> None:
         """Keyword search returns GroupedResult objects."""
         results = search_mgr.search("world")
