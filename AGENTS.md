@@ -79,7 +79,7 @@ A review from another workflow (a plan executor's reviewer, a code-review skill 
 
 - Install once per clone with `uv run pre-commit install`; run `uv run pre-commit run --all-files` before pushing.
 - The `structural-diff-gate` hook runs `scripts/structural_gate.sh` at push time.
-- The `self-review` hook fails a push whose commit has no review recorded by the `self-reviewing` skill; clear it by running the skill, which records the review as its last step.
+- The `self-review` hook fails a push when the tip of a branch it sends has no review recorded by the `self-reviewing` skill; clear it by running the skill on that branch, which records the review as its last step.
 - Fix a failing hook; never bypass it with `--no-verify`, because the same check fails in CI.
 - Add domain hooks (shellcheck, yamllint, project linters) between the `DOMAIN-HOOKS` markers at the end of the config, never outside them; hooks inside that block on top of the shipped defaults are yours to maintain.
 

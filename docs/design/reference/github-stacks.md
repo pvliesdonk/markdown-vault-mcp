@@ -196,8 +196,11 @@ was linked, reviewed and merged on 2026-12-26.
 - `gh stack push`, `submit`, `sync` and `link` each send several branches in
   one `git push`. [source: commands] ("Pushes every active branch (excluding
   merged and queued branches) in one atomic `git push`") This project's
-  `self-review` pre-push hook checks the first branch of such a push only
-  (#2937).
+  `self-review` pre-push check reads every branch of such a push
+  ([pre-commit and the refs of a push](pre-commit-pre-push.md)).
+- `gh stack sync` rebases the stack's branches when the trunk has moved, and
+  then pushes them. [source: commands] (`gh stack sync`: "rebases all stack
+  branches onto their updated parents (only if trunk moved)")
 
 ### Merging
 
@@ -309,9 +312,9 @@ was linked, reviewed and merged on 2026-12-26.
 - `submit --open` is not used: a pull request leaves draft one at a time,
   when it is finished, because that is when its one automatic review runs
   (`AGENTS.md`, "PR Discipline").
-- `gh stack push`, `submit` and `sync` are not used while the `self-review`
-  hook checks one branch of a push (#2937); pull requests are opened one by
-  one and linked with `gh stack link`.
+- `gh stack submit` and `sync` are not used. Pull requests are opened one by
+  one, each with its own description, and linked with `gh stack link`; and a
+  settled pull request is not rebased unless the owner asks (#2932).
 
 ## Not covered
 

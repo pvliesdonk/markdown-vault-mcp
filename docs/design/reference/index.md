@@ -38,6 +38,9 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   up-to-date requirements, merge queue, workflow branch filters, closing
   keywords, retargeting, merge methods, knope's commit walk and git's
   review tools, as the integration-branch workflow relies on them.
+- [pre-commit and the refs of a push](pre-commit-pre-push.md) — what git
+  gives a pre-push hook, the one ref pre-commit passes on to its hooks, and
+  the legacy hook that receives them all.
 - [How GitHub stacks pull requests](github-stacks.md) — what makes a chain
   of pull requests a stack, linking one through the extension or the REST
   API, and what merging, rebasing and CI do with it. Read before changing
