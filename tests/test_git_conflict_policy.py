@@ -49,21 +49,23 @@ def _decide(
     return resolve_conflicts([conflict], read, lambda path: path in taken, _WHEN)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("case", _EXPECTED["cases"], ids=lambda case: case["name"])
-def test_a_note_is_marked_as_the_earlier_resolver_marked_it(
+def test_readable_sides_keep_the_earlier_resolvers_markings(
     case: dict[str, str],
 ) -> None:
     conflict = Conflict(case["path"], "contents", None, _OURS, _THEIRS)
 
     decided = _decide(conflict, case["here"].encode(), case["there"].encode())
 
-    assert decided == Resolution(
-        (
-            Standing(case["path"], content=case["original"].encode()),
-            Standing(case["sibling_path"], content=case["sibling"].encode()),
-        ),
-        (case["sibling_path"],),
-    )
+    original = Standing(case["path"], content=case["original"].encode())
+    sibling = Standing(case["sibling_path"], content=case["sibling"].encode())
+    # The earlier resolver buried an unreadable block in the body (#2553).
+    if case["name"] == "unparsable-local":
+        sibling = Standing(case["sibling_path"], _OURS)
+    elif case["name"] == "unparsable-remote":
+        original = Standing(case["path"], _THEIRS)
+    assert decided == Resolution((original, sibling), (case["sibling_path"],))
 
 
 def test_the_revision_says_what_the_earlier_one_said() -> None:
@@ -157,19 +159,24 @@ def test_a_byte_order_mark_is_not_part_of_the_note() -> None:
     assert kept is not None and kept.startswith(b"---\ntitle: Ours\n")
 
 
-def test_frontmatter_that_cannot_be_read_is_kept_as_body_and_logged(
+@pytest.mark.small
+def test_two_unreadable_notes_are_kept_as_stored_and_logged(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
-        _decide(
+        decided = _decide(
             Conflict("n.md", "contents", None, _OURS, _THEIRS),
-            b"---\ntitle: [unclosed\n---\nours\n",
+            b"\xef\xbb\xbf---\r\ntitle: [unclosed\r\n---\r\nours\r\n",
             b"---\ntitle: [unclosed\n---\ntheirs\n",
         )
 
+    sibling = f"n.conflict-mcp-{_STAMP}.md"
+    assert decided == Resolution(
+        (Standing("n.md", _THEIRS), Standing(sibling, _OURS)), (sibling,)
+    )
     warned = [(r.msg.split()[0], r.args) for r in caplog.records]
     assert warned == [
-        ("git_conflict_frontmatter_parse_failed", (f"n.conflict-mcp-{_STAMP}.md",)),
+        ("git_conflict_frontmatter_parse_failed", (sibling,)),
         ("git_conflict_original_frontmatter_parse_failed", ("n.md",)),
     ]
 

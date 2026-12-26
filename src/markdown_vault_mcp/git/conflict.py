@@ -102,19 +102,20 @@ def _note_text(
 
 
 def _marked(
-    text: str, path: str, points_at: str, date: str, *, sibling: bool = False
-) -> bytes:
-    """Return the note *text* with the two conflict keys in its frontmatter.
+    text: str, note: Standing, points_at: str, date: str, *, sibling: bool = False
+) -> Standing:
+    """Mark a note with the two conflict keys when its frontmatter is readable.
 
-    Unreadable frontmatter is kept as body under a new block.  A note whose
-    every line ends in CRLF keeps CRLF; any other comes out with LF.
+    Keep the stored object on a parse failure. Writing a new block above
+    the unreadable one would turn the author's frontmatter into body text.
+    A marked note whose every line ends in CRLF keeps CRLF.
 
     Args:
-        text: The note.
-        path: Where the result is to stand.
+        text: The decoded note.
+        note: The stored note at its destination.
         points_at: The path of the other file of the pair.
         date: The pull's time.
-        sibling: Whether *path* is the sibling, which decides the name of
+        sibling: Whether *note* is the sibling, which decides the name of
             the line that reports unreadable frontmatter.
     """
     crlf = "\r\n" in text and "\n" not in text.replace("\r\n", "")
@@ -124,22 +125,23 @@ def _marked(
     except Exception:
         if sibling:
             logger.warning(
-                "git_conflict_frontmatter_parse_failed path=%s fallback=plain_content",
-                path,
+                "git_conflict_frontmatter_parse_failed path=%s fallback=unchanged",
+                note.path,
                 exc_info=True,
             )
         else:
             logger.warning(
                 "git_conflict_original_frontmatter_parse_failed "
-                "path=%s fallback=plain_content",
-                path,
+                "path=%s fallback=unchanged",
+                note.path,
                 exc_info=True,
             )
-        post = frontmatter.Post(text)
+        return note
     post.metadata[CONFLICT_WITH_KEY] = points_at
     post.metadata[CONFLICT_DATE_KEY] = date
     marked = frontmatter.dumps(post, handler=YAML12_HANDLER, sort_keys=False)
-    return (marked.replace("\n", "\r\n") if crlf else marked).encode("utf-8")
+    content = (marked.replace("\n", "\r\n") if crlf else marked).encode("utf-8")
+    return Standing(note.path, content=content)
 
 
 def _undecided(conflict: Conflict) -> bool:
@@ -156,22 +158,19 @@ def _kept_beside(
 ) -> tuple[Standing, Standing]:
     """Return what stands at *conflict*'s path, and this copy's side at *sibling*.
 
-    Two Markdown notes that both read as UTF-8 get the conflict keys; any
-    other pair is the two stored objects, unchanged.
+    When both sides read as UTF-8 Markdown, mark each readable side.
+    Otherwise keep the two stored objects unchanged.
     """
-    here, there = conflict.here, conflict.there
-    ours = _note_text(conflict.path, here, read)
-    theirs = _note_text(conflict.path, there, read)
+    original = Standing(conflict.path, conflict.there)
+    kept = Standing(sibling, conflict.here)
+    ours = _note_text(conflict.path, conflict.here, read)
+    theirs = _note_text(conflict.path, conflict.there, read)
     if ours is None or theirs is None:
-        return Standing(conflict.path, there), Standing(sibling, here)
-    kept = Standing(
-        sibling,
-        content=_marked(ours, sibling, conflict.path, date, sibling=True),
-    )
-    if there is None:
-        return Standing(conflict.path), kept
-    marked = _marked(theirs, conflict.path, sibling, date)
-    return Standing(conflict.path, content=marked), kept
+        return original, kept
+    kept = _marked(ours, kept, conflict.path, date, sibling=True)
+    if conflict.there is not None:
+        original = _marked(theirs, original, sibling, date)
+    return original, kept
 
 
 def resolve_conflicts(

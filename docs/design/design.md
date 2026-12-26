@@ -8906,11 +8906,13 @@ do instead is #1395). The rules:
   whose two versions both decode as UTF-8 gets
   `x-markdown-vault-mcp-conflict-with` (the other file of the pair, as a
   repository-relative path) and `x-markdown-vault-mcp-conflict-date` in the
-  frontmatter of both, written as the earlier resolver wrote them
-  (`tests/fixtures/conflict_frontmatter_expected.json` is its captured
-  output); a note whose every line ends in CRLF keeps CRLF. Any other file,
-  and a note that is not UTF-8 on either side, is the two stored objects
-  unchanged, with no frontmatter and no re-hashing.
+  frontmatter of each side that parses. For those sides the output still
+  matches the examples in `tests/fixtures/conflict_frontmatter_expected.json`.
+  A marked note keeps CRLF if every line ends in CRLF. When parsing fails,
+  the policy logs a warning and keeps that side's stored object. A second
+  block would push the author's frontmatter into the body (#2553). For any
+  other file, or a note that is not UTF-8 on either side, the policy keeps
+  both stored objects unchanged, with no frontmatter and no re-hashing.
 - `removed`: the other copy's side stands. Removed there, the path is gone
   and this copy's version is kept as the sibling; removed here, the file
   stands as the other copy has it and nothing is kept.

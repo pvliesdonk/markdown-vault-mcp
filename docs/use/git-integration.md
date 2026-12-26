@@ -548,9 +548,12 @@ same merge commit settles it, following the Syncthing-style flow of
   lists those files by their vault-relative paths. Each pull makes one such
   file per conflicting path, holding the local version as it was when the
   pull ran, however many local commits changed it.
-- For a Markdown note, both files get two frontmatter keys:
+- For a Markdown note, each copy with readable frontmatter gets two keys:
   `x-markdown-vault-mcp-conflict-with` names the other file of the pair, and
   `x-markdown-vault-mcp-conflict-date` holds the time of the pull.
+  A copy without frontmatter gets a new block. If the server cannot parse
+  a copy's frontmatter, it keeps that copy byte for byte and logs a warning.
+  Use `pull.conflict_files` to find the local copy. Fix the YAML in place.
 - Any other file is kept byte for byte, with nothing added to either copy.
   That covers images and other attachments, and a Markdown note that is not
   valid UTF-8.
