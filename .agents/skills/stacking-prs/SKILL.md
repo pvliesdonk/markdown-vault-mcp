@@ -8,7 +8,7 @@ description: >-
 
 A stack is a chain of dependent pull requests, each based on the branch of the one below it, that GitHub lists as one stack and the owner merges at once. Chained bases alone are not a stack. Until the chain is linked, a PR above the bottom one merges into the branch below it instead of the stack's base, and CI does not run on it (`docs/design/reference/github-stacks.md`).
 
-The bottom PR targets `main`, or the integration branch of an epic that runs on one (`docs/contribute/integration-branches.md`).
+The bottom PR targets `main`, or the integration branch of an epic that runs on one (`docs/contribute/integration-branches.md`). No stack has been built on an integration branch in this repository yet: after linking one, check that the bottom PR's base is still the integration branch.
 
 ## 1. Plan the stack before the first edit
 
@@ -47,7 +47,7 @@ Open each PR yourself, with the branch below as its base: `gh pr create --draft 
    gh api repos/OWNER/REPO/stacks/<stack number>/add --input - <<<'{"pull_requests": [<new PR>]}'
    ```
 
-   The first call creates the stack and answers with its `number`; the second adds a PR on top.
+   The first call creates the stack and answers with its `number`; the second adds a PR on top. Each `<...>` stands for a number, written as a bare integer: `{"pull_requests": [101, 102]}`.
 3. **The owner, on the website.** Ask them to link the PRs, and name them from bottom to top.
 
 Then check that `gh api repos/OWNER/REPO/pulls/<PR> --jq .stack` names the stack and that CI started on the PR. Joining the stack starts CI without a push. The bottom PR can settle before the stack exists. From the second PR on, a PR that is not in the stack is not settled.

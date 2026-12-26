@@ -11,6 +11,8 @@ stale_after: 2027-06-26T21:44:38+01:00
 verified:
   - by: process:researching-references
     at: 2026-12-26T22:11:14+01:00
+  - by: process:researching-references
+    at: 2026-12-26T22:31:51+01:00
 status: stable
 sources:
   - id: overview
@@ -147,16 +149,20 @@ was linked, reviewed and merged on 2026-12-26.
   `gh stack link 2938 2946` created stack 2947 from two open drafts, and
   `gh stack link 2947 2948` added a third; neither pull request's title,
   body or draft state changed]
-- **Without `--base`, `link` takes the repository's default branch as the
-  base of the bottom pull request, and changes the base of an existing
-  bottom pull request that names another branch.** That holds each time it
-  is given the pull requests themselves, also to extend a stack. For a stack on any other
-  trunk, pass `--base <trunk>`. Given a stack number first, `link` ignores
-  the flag. [source: commands] ("Base branch for the bottom of the
-  stack (defaults to the repository's default branch); ignored when adding
-  to an existing stack") [source: link-go] ("Fix base branches for
-  existing PRs with wrong bases.") Stack 2947's trunk was the default branch, so no base changed
+- **Given pull requests or branches, `link` sets the base of the bottom
+  one: to `--base`, or without the flag to the repository's default
+  branch. It changes an existing pull request whose base differs.** That
+  also holds when the list repeats a stack's members to extend it. For a
+  stack on any trunk but the default branch, pass `--base <trunk>`.
+  [source: commands] ("Base branch for the bottom of the stack (defaults to
+  the repository's default branch); ignored when adding to an existing
+  stack") [source: link-go] ("Fix base branches for existing PRs with wrong
+  bases.") Stack 2947's trunk was the default branch, so no base changed
   there.
+- Given a stack number first, `link` never changes the base of a pull
+  request that is in the stack already. It ignores `--base`, and gives only
+  the pull requests it puts on top their base. [source: link-go] ("its base
+  is fixed by the existing stack")
 - `link --open` marks the pull requests it is given ready for review.
   [source: commands] ("Mark new and existing PRs as ready for review")
 - `gh stack init --base <trunk> <branch>` starts tracking a stack locally

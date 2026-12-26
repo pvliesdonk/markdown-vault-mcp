@@ -15,7 +15,9 @@
   claim against its source; five claims that a source supported only in
   part were narrowed or given the source that carries them, and one
   behaviour of git was added: `git rebase --update-refs` leaves out a
-  branch checked out in another worktree. The REST calls that create, extend and
+  branch checked out in another worktree. The review of the pull request
+  (#2968) then had the claim on `link --base` split in two, one for a
+  list of pull requests and one for a stack number. The REST calls that create, extend and
   dissolve a stack were not made here, and no partial merge has been seen:
   both are marked unverified. A stack on an integration branch is not
   covered yet.
