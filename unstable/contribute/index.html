@@ -2864,14 +2864,14 @@ uv<span class="w"> </span>sync<span class="w"> </span>--all-extras<span class="w
 </tr>
 <tr>
 <td><code>CLAUDE_CODE_OAUTH_TOKEN</code></td>
-<td><code>claude.yml</code></td>
-<td>Optional. Run <code>claude setup-token</code> locally; configure it only for <code>@claude</code> or opted-in automatic review.</td>
+<td><code>claude.yml</code>, <code>claude-code-review.yml</code></td>
+<td>Optional. Run <code>claude setup-token</code> locally; configure it only for <code>@claude</code> and the automatic review. Only an <code>@claude</code> mention written by the repository owner starts a run; on a pull request from a contributor that run reads and comments only. The automatic review runs once, when the owner opens a pull request ready or marks it ready; without the secret it leaves a notice on the pull request and passes.</td>
 </tr>
 </tbody>
 </table>
 <div class="highlight"><pre><span></span><code>gh<span class="w"> </span>secret<span class="w"> </span><span class="nb">set</span><span class="w"> </span>RELEASE_TOKEN
 gh<span class="w"> </span>secret<span class="w"> </span><span class="nb">set</span><span class="w"> </span>SONAR_TOKEN
-<span class="c1"># Optional: enables @claude and opted-in automatic review.</span>
+<span class="c1"># Optional: enables @claude and the automatic review.</span>
 gh<span class="w"> </span>secret<span class="w"> </span><span class="nb">set</span><span class="w"> </span>CLAUDE_CODE_OAUTH_TOKEN
 </code></pre></div>
 <p><code>GITHUB_TOKEN</code> is provided by GitHub; nothing to configure. Dependency updates come from Renovate (<code>renovate.yml</code>), which reuses <code>RELEASE_TOKEN</code>, maintains <code>uv.lock</code> and merges patch and minor bumps once <code>CI Success</code> is green. <code>bootstrap.yml</code> enables auto-merge, applies the rulesets under <code>.github/rulesets/</code>, turns on private vulnerability reporting and Dependabot alerts, and fills the repository's About block from <code>pyproject.toml</code> on the first push; <a href="repository-protection/">repository protection</a> has the per-branch posture. Renovate also updates GitHub Actions, keeping each pinned to a commit SHA. It opens <code>hatchling</code> build-backend bumps as pull requests that never merge on their own: the Lint job checks that the pinned PyPI publisher accepts the new metadata version, and <code>packaging/mcpb/pyproject.toml.in</code> takes the same bump by hand.</p>

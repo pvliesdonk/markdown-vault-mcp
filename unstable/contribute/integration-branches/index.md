@@ -7,7 +7,7 @@ Reach for one when an epic spans many pull requests that must ship together, whi
 ## What this repository provides
 
 - `integration/*` branches are protected: child pull requests need a green `CI Success`, and force pushes are blocked. Checks added to the main and release rulesets' `required_status_checks` are required only on the final pull request to `main`. See [Repository Protection](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/repository-protection/index.md).
-- `ci.yml`, `docs.yml`, `codeql.yml` and the automatic review run on pull requests that target an `integration/*` branch, and CI also runs on every push to one.
+- `ci.yml`, `docs.yml`, `codeql.yml` and the automatic review (`claude-code-review.yml`) run on pull requests that target an `integration/*` branch, and CI also runs on every push to one.
 - The local structural gate measures a child branch against the integration branch it was cut from, not against `main`.
 - The release workflows ignore integration branches. Nothing is released from one, and merging a child pull request releases nothing.
 
@@ -59,7 +59,7 @@ Every child was reviewed when it merged into the integration branch. The final r
 
 - **Release impact.** The breaking markers among the children, and the `Closes` lines in the final pull request's body.
 
-The automatic review, where enabled, sees the whole diff against `main`. Its findings on code a child review already accepted can be dismissed with a pointer to that child pull request.
+The final pull request gets no automatic review: the whole diff against `main` is too large to review, and each child was reviewed on its way in. It is settled on green CI and on the self-review described above.
 
 If the branch was rebased after all, the reviewed commits no longer exist and GitHub's "changes since last review" view cannot be relied on. Compare the old series with the new one instead, using the branch tip from before the rebase:
 

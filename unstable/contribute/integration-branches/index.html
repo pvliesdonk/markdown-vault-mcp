@@ -2806,9 +2806,9 @@ throughout.</p>
   rulesets' <code>required_status_checks</code> are required only on the final pull
   request to <code>main</code>. See
   <a href="../repository-protection/">Repository Protection</a>.</li>
-<li><code>ci.yml</code>, <code>docs.yml</code>, <code>codeql.yml</code> and the automatic review run on pull
-  requests that target an <code>integration/*</code> branch, and CI also runs on every
-  push to one.</li>
+<li><code>ci.yml</code>, <code>docs.yml</code>, <code>codeql.yml</code> and the automatic review
+  (<code>claude-code-review.yml</code>) run on pull requests that target an
+  <code>integration/*</code> branch, and CI also runs on every push to one.</li>
 <li>The local structural gate measures a child branch
   against the integration branch it was cut from, not against <code>main</code>.</li>
 <li>The release workflows ignore integration branches. Nothing is released
@@ -2899,9 +2899,9 @@ final review covers what those reviews could not see:</p>
 <li><strong>Release impact.</strong> The breaking markers among the children, and the
   <code>Closes</code> lines in the final pull request's body.</li>
 </ul>
-<p>The automatic review, where enabled, sees the whole diff against <code>main</code>. Its
-findings on code a child review already accepted can be dismissed with a
-pointer to that child pull request.</p>
+<p>The final pull request gets no automatic review: the whole diff against
+<code>main</code> is too large to review, and each child was reviewed on its way in.
+It is settled on green CI and on the self-review described above.</p>
 <p>If the branch was rebased after all, the reviewed commits no longer exist
 and GitHub's "changes since last review" view cannot be relied on. Compare the old series
 with the new one instead, using the branch tip from before the rebase:</p>
