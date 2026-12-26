@@ -38,10 +38,9 @@ jobs:
     # `claude-contribution` below instead; a mention in a review of one
     # starts nothing. A pull request this job opened itself, as
     # `claude[bot]`, stays here, so a follow-up on it can still push. As a
-    # second
-    # guard the action itself skips every pull request from a fork in this
-    # job, before it checks anything out, because `allow_fork_prs` stays off
-    # here (docs/design/reference/claude-code-action.md).
+    # second guard the action itself skips every pull request from a fork in
+    # this job, before it checks anything out, because `allow_fork_prs` stays
+    # off here (docs/design/reference/claude-code-action.md).
     #
     # The same-repo head guard on the two review events bounds only the PR
     # branch's ORIGIN, not who commented, so the association gate is needed

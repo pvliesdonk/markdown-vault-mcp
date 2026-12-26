@@ -15,6 +15,8 @@ verified:
     at: 2026-12-26T19:47:06+01:00
   - by: process:researching-references
     at: 2026-12-26T20:14:01+01:00
+  - by: process:researching-references
+    at: 2026-12-26T21:08:21+01:00
 status: stable
 sources:
   - id: action-yml
@@ -105,6 +107,10 @@ each carries `[unverified]` with what would settle it.
   it sets `conclusion`, so the step succeeds with an empty conclusion.
   [source: run] (`core.setOutput("skipped_due_to_workflow_validation_mismatch",
   "true");` in the `WorkflowValidationSkipError` branch)
+  [observed: run 51997686430 of `claude-code-review.yml` on #2948, which
+  changes that workflow: the action's log ends with "Exiting due to workflow
+  validation skip", the step `Review` succeeded, the notice step ran and the
+  job ended with success]
 - A workflow cannot read that skip output. The action is composite and its
   `outputs` declare `conclusion`, `execution_file`, `branch_name`,
   `github_token`, `structured_output` and `session_id` only; the one reader
@@ -130,6 +136,17 @@ each carries `[unverified]` with what would settle it.
   request has no review: the skip above, and a `success` whose session
   posted nothing (see "A run that puts agents in the background ends
   early").
+- A run can end with success and leave its comment unfinished. [observed:
+  run 51997811633, a review asked for in a comment on #2948, so it ran the
+  default branch's `claude.yml` at `0d3e1cc7d` with the pinned Claude Code
+  2.1.197: the session's result was `"subtype": "success"` after 33 turns
+  with `"permission_denials_count": 5`, the step and the job succeeded, and
+  the comment still reads "Review in progress" with its last step, "Run
+  full local gate, post findings", unchecked] Which calls were denied, and
+  whether they are why the session stopped, is not in the log, which hides
+  the session's output. [unverified: the run's
+  `claude-execution-output.json` would show it; the workflow does not keep
+  that file]
 - Which of these a spent subscription or a revoked login token produces was
   not observed. [unverified: a run with an invalid
   `CLAUDE_CODE_OAUTH_TOKEN` would show it]
@@ -287,10 +304,10 @@ read from the action's source.
 
 ## Not covered
 
-- No run of `claude-code-review.yml` has been observed in this repository.
-  The pull request that adds it changes the workflow, so its own run ends in
-  the workflow-validation skip; that run settles the skip and the notice,
-  and nothing else.
+- No review by `claude-code-review.yml` has been observed in this
+  repository. Its one run so far is the workflow-validation skip on the
+  pull request that adds it, which settles the skip and the notice and
+  nothing else.
 - What the sandbox allows of file writes and network.
 - Whether a review that times out leaves its tracking comment in a state
   that reads as a report. `AGENTS.md` asks for a verdict in the report for
