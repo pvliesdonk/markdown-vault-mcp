@@ -56,4 +56,4 @@ gh secret set CLAUDE_CODE_OAUTH_TOKEN
 - [Documentation structure](docs-structure.md): where documentation goes and who owns it.
 - [Release process](release-process.md): how a release is cut and what it publishes.
 - [Repository protection](repository-protection.md): rulesets, required checks and bypass.
-- [Integration branches](integration-branches.md): landing an epic as one merge.
+- [Integration branches](integration-branches.md): which work runs on one, and how it reaches `main`.
