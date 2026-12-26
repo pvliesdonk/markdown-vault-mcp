@@ -7,7 +7,8 @@ kind: how-to
 
 An integration branch parks an epic's pull requests until the whole epic is
 done, then brings it to `main` in one pull request. A single pull request
-and a short stack merge straight to `main`.
+and a short stack merge straight to `main`, as long as no other agent work
+is open there.
 
 Reach for one in three cases:
 

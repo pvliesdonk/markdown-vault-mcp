@@ -272,9 +272,9 @@ was linked, reviewed and merged on 2026-12-26.
   first CI run was created at 18:23:57Z; for #2948 the three times are
   19:17:43Z, 19:18:03Z and 19:18:05Z; for #2972, in stack 2973 on an
   integration branch, they are 22:07:10Z, 22:08:13Z and 22:08:16Z]
-- Joining a stack started no new run on the bottom pull request, whose
-  checks had already run. [observed: #2968 joined stack 2973 at 22:08:13Z,
-  and the newest CI run on its head is from 21:34:29Z]
+- Joining stack 2973 started no new run on its bottom pull request, whose
+  checks had already run. [observed: #2968 joined at 22:08:13Z; at 22:35Z
+  the newest CI run on its head was still the one from 21:34:29Z]
 - An unlinked chain gets none of that above its bottom pull request: its
   upper pull requests target a feature branch, which those filters do not
   name. [observed: the `pull_request` trigger of `ci.yml`]
