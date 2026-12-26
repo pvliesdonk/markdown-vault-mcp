@@ -681,11 +681,13 @@ it will not run in that pr. So likely we want that as a standalone" (owner,
 26 December 2026, quoted on [#2924][2924]).
 
 `evidenced` — The two workflow children therefore went to `main` first and
-on their own: [#2931][2931] and [#2930][2930], through pull requests #2938,
-#2946 and #2948. The review workflow's first run, on the pull request that
-adds it, shows the reason: the action declines to sign in when the workflow
-differs from the default branch's copy
-([reference page](reference/claude-code-action-run.md)).
+on their own: [#2931][2931] and [#2930][2930], through pull requests
+[#2938][2938], [#2946][2946] and [#2948][2948]. The review workflow's first
+run, on the pull request that adds it, shows the reason: the action declines
+to sign in when the workflow differs from the default branch's copy
+([reference page](reference/claude-code-action-run.md)). Its first review
+with a verdict came on the pull request that added this section,
+[#2958][2958], into `integration/work-lifecycle`.
 
 `derived` — Every other child runs on `integration/work-lifecycle` and
 reaches `main` in one pull request, because the skills and pages name each
@@ -1079,7 +1081,6 @@ verified implementation findings.
 | Do attachment graph nodes require non-Markdown search admission? | Scope decision in [#1359][1359], with [#1234][1234] | Not knowing does not change the first cut or OKF foundation refinement; no speculative dependency is created. |
 | Does the built-in backend stay within a documented memory and latency envelope on every supported install route, including SQLite builds without the WAL-reset fix? | Answered by [#1899][1899]'s measurements ([operating-envelope.md](operating-envelope.md)) and the runtime policy in [#1896][1896]; no number proposed on [#1506][1506] is adopted as a budget | The owner chose streamed SQLite as the default ([#1900][1900]). The release kind of `015` follows from its commits. |
 | How many test files fit one reviewable pull request when a subsystem's tests are migrated? | The pilot batch [#2861][2861] | Batches larger than that are split into child features when they are picked up; the order does not change. |
-| Does the automatic review run to a report with a verdict on a pull request into an integration branch? | The first child of [#2924][2924] marked ready on `integration/work-lifecycle`; no review had run when the workflow merged | If it does not, the children are settled on green CI and their self-reviews, and the workflow is repaired on `main` before the branch's final pull request. |
 | Does keeping a submodule current on pull need an operator switch, and what happens when the submodule tree is dirty? | [#1565][1565], under [refinement #1563][1563] | Decide before committing the read-only slice to a cut; the refusal in [#1564][1564] does not depend on it. |
 | Which branch and credentials does a writable submodule use, given the detached HEAD `submodule update` leaves and a remote of its own? | [Refinement #1567][1567] | Not knowing does not change the read-only slice; do not shape the write path before it lands. |
 | How does the docs migration interact with the `020 first-class-library` package's documentation work? | [Refinement #1666][1666] of [#1665][1665], with [#1436][1436] | Not knowing does not change the template-first order; decide at refinement whether library docs move with `020` or with the migration. |
@@ -2389,8 +2390,12 @@ children as one sequence, is the implementing session's choice within that.
 [2935]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2935
 [2936]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2936
 [2937]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2937
+[2938]: https://github.com/pvliesdonk/markdown-vault-mcp/pull/2938
 [2940]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2940
 [2941]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2941
 [2942]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2942
 [2943]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2943
 [2944]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2944
+[2946]: https://github.com/pvliesdonk/markdown-vault-mcp/pull/2946
+[2948]: https://github.com/pvliesdonk/markdown-vault-mcp/pull/2948
+[2958]: https://github.com/pvliesdonk/markdown-vault-mcp/pull/2958
