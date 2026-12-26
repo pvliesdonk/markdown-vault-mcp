@@ -38,10 +38,9 @@ jobs:
     # `claude-contribution` below instead; a mention in a review of one
     # starts nothing. A pull request this job opened itself, as
     # `claude[bot]`, stays here, so a follow-up on it can still push. As a
-    # second
-    # guard the action itself skips every pull request from a fork in this
-    # job, before it checks anything out, because `allow_fork_prs` stays off
-    # here (docs/design/reference/claude-code-action.md).
+    # second guard the action itself skips every pull request from a fork in
+    # this job, before it checks anything out, because `allow_fork_prs` stays
+    # off here (docs/design/reference/claude-code-action.md).
     #
     # The same-repo head guard on the two review events bounds only the PR
     # branch's ORIGIN, not who commented, so the association gate is needed
@@ -174,10 +173,12 @@ jobs:
           display_report: true
           include_fix_links: false
 
-          # This responder deliberately mirrors claude-code-review.yml's grant
-          # set (template#279 keeps the two aligned; template#535 is what a
-          # divergence costs): the GitHub read/search/CI MCP tools, the
-          # inline-comment tool, `gh api`, gh pr/run read commands, scoped
+          # This responder's grants were written to mirror the review
+          # workflow's (template#279, template#535). claude-code-review.yml
+          # as it is now (#2930) runs a newer Claude Code and a narrower set,
+          # so the two are no longer kept in step. Here: the GitHub
+          # read/search/CI MCP tools, the inline-comment tool, `gh api`,
+          # gh pr/run read commands, scoped
           # `uv run` for targeted verification, plus Skill (launch the
           # review skill on "@claude review") and Task (dispatch its
           # review subagents — synchronous under the pinned 2.1.197; unpin and

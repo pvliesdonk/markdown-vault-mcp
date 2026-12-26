@@ -252,6 +252,11 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   a fork or from an author without write access, which token Claude works
   with, tag mode's tools, and what Claude Code reads and runs without a
   rule. Read before changing `.github/workflows/claude.yml`.
+- [claude-code-action: how a run ends, subprocess isolation and the action's commits](claude-code-action-run.md) —
+  the outputs that tell a review that came from one that did not, the Claude
+  Code the action installs, why a run with background agents ends early, and
+  what the subprocess scrub does without the sandbox's programs. Read before
+  changing `.github/workflows/claude-code-review.yml`.
 
 See the [research log](log.md) for completed research passes. Add project
 references here as they are written.

@@ -108,7 +108,10 @@ Size a PR from its plan before coding: one behaviour, named in the title without
 
 Request Claude on a pull request or issue with an explicit `@claude` mention.
 Write `@claude` in an issue title or body, a comment or a review only to request a run: every such post under the owner's account starts one on the owner's Claude subscription.
-Automatic agent review is disabled; deterministic CI remains the merge gate.
+Claude reviews a pull request of the owner's account once, when that account opens it ready or marks it ready (`.github/workflows/claude-code-review.yml`); a later push starts no review. The review is never a required check: deterministic CI remains the merge gate.
+A pull request is settled when every finding of that review is fixed or answered in a reply and CI is green on the latest commit.
+When the `Review` job of that workflow ran and ended, and no report with a verdict is on the pull request, the pull request is settled on green CI alone: say so in a comment on it, unless the job's own notice already does. A `Review` job that was skipped on a draft settles nothing: the review comes when the draft is marked ready.
+A pull request from a `knope/` or `integration/` head gets no review: it is settled on green CI, and one from an `integration/` head also on the self-review in `docs/contribute/integration-branches.md`.
 
 ## GitHub Review Types
 

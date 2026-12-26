@@ -20,6 +20,10 @@ What it asks instead is honest convergence:
 every finding you report gets fixed or explicitly justified, in writing,
 before the push.
 
+The hosted review is not a second opinion. Its expected verdict is an
+immediate `Ready to merge`; `Actions required` means this review missed
+something.
+
 The review confirms preparation; it rarely discovers. Every criterion
 below is derived from files already open to you — the rules files, the
 diff, the code's own comments, the git history — so a clean first pass

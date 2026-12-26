@@ -13,6 +13,8 @@ verified:
     at: 2026-12-26T18:27:13+01:00
   - by: process:researching-references
     at: 2026-12-26T19:18:13+01:00
+  - by: process:researching-references
+    at: 2026-12-26T21:08:21+01:00
 status: stable
 sources:
   - id: action-yml
@@ -106,8 +108,9 @@ of a fork's pull request runs the fork's code beside repository secrets.
   permission mode of tag mode; what Claude Code reads and runs without a
   rule, and how a deny rule stops it; when the action skips a run without
   failing.
-- Does not cover: commit signing; agent mode; the sandbox; sign-in through a
-  cloud provider.
+- Does not cover: commit signing; agent mode; sign-in through a cloud
+  provider. How a run ends, the subprocess scrub, the sandbox and the
+  action's commits are on [the second page](claude-code-action-run.md).
 - Depended on by: `.github/workflows/claude.yml` and
   `tests/test_claude_workflow.py`.
 
@@ -368,15 +371,19 @@ job uses.
 
 ### Runs the action skips without failing
 
-- When the token exchange is refused for workflow validation, the action
-  sets the output `skipped_due_to_workflow_validation_mismatch` and ends
-  green. Its log calls this "expected when adding Claude Code workflows to
-  new repositories or on PRs with workflow changes."
+- When the token exchange is refused for workflow validation, the action's
+  inner step sets the output `skipped_due_to_workflow_validation_mismatch`,
+  which a calling workflow cannot read, and ends green. Its log calls this
+  "expected when adding Claude Code workflows to new repositories or on PRs
+  with workflow changes."
   [source: token] (`isWorkflowValidationError`) [source: run]
-- What the endpoint compares is not in the action's source. [unverified]
-  That it wants the workflow file to equal the default branch's copy is the
-  reading of the error code `workflow_not_found_on_default_branch`; a pull
-  request that edits a Claude workflow and then triggers it would settle it.
+- What the endpoint compares is not in the action's source, which prints
+  the endpoint's own message in its warning. [source: token]
+  (`getAppTokenExchangeErrorMessage`) That message names it: "The workflow
+  file must exist and have identical content to the version on the
+  repository's default branch." [observed: run 51997686430 of
+  `claude-code-review.yml` on #2948, the pull request that adds that
+  workflow; the warning in the step `Review`]
 - The exchange happens only without a `github_token` input, so a job that
   passes its own token is not subject to that validation. [source: token]
 

@@ -2,6 +2,29 @@
 
 ## 2026-12-26
 
+- New: [claude-code-action: how a run ends, subprocess isolation and the action's commits](claude-code-action-run.md),
+  for #2930. It carries over the page of the work-lifecycle kit
+  (`pvliesdonk/claude-plugins` at 1d27c2c) and adds how a run ends: the
+  action's outputs, the Claude Code it installs, tag mode under
+  `track_progress`, and the early end of a run with background agents. Every
+  claim with a source was read again in the downloaded tree of the pinned
+  commit (bbf0250c), in downloaded copies of Claude Code's environment and
+  sandbox pages, and in the text of the action's issue 1499; one agent wrote
+  the claims and ran the refute pass, in the same session, and a search found
+  all 67 quotations and code fragments. Two later passes the same day each
+  corrected a claim after a review. Every unsuccessful ending of a session
+  fails the step, so two endings, not three, leave a step green without a
+  review. And a calling workflow cannot read the output that marks the
+  workflow-validation skip, because the composite action does not declare
+  it; the first page's sentence on that output was corrected with it. The
+  kit's four observations of runs
+  were not repeated here and are marked unverified, each with the run that
+  would settle it. The first run of `claude-code-review.yml`, on the pull
+  request that adds it (#2948), was read afterwards: the action declined to
+  sign in, its step succeeded, and the job left its notice and ended green.
+  That run also settles what the token endpoint compares, on the first
+  page. No review has run yet.
+  Next review: 2027-06-26.
 - New: [claude-code-action: who may start a run, forks, tokens and tools](claude-code-action.md),
   for #2931. Read the action's source and `docs/security.md` at the commit
   `.github/workflows/claude.yml` pins (bbf0250c), from a downloaded copy of
@@ -9,8 +32,8 @@
   the same session: a search of that tree found every quotation and every
   cited code fragment. Two claims about Anthropic's token endpoint stay
   unverified: whether it narrows a requested permission, and what its
-  workflow validation compares. A second
-  pass the same day added what Claude Code reads and runs without a rule,
+  workflow validation compares. A second pass the same day added what
+  Claude Code reads and runs without a rule,
   from its permissions and environment-variable pages, and matched each
   quotation against downloaded copies of those pages; they describe the
   current release, so the page marks as unverified that they held in the

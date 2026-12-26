@@ -1,6 +1,34 @@
 # Review instructions
 
 <!-- DOMAIN-REVIEW-START -->
+## CI result
+
+Read CI's result for the commit you review: the run of the workflow `CI` on
+that commit, the latest one that was not cancelled. Runs of other workflows
+do not count.
+
+## Verdict
+
+Open the report with the commit you reviewed and one of three verdicts:
+
+- `Ready to merge`: that CI run succeeded and no finding is an action.
+- `Waiting for CI`: no finding is an action, and that CI run has not
+  finished.
+- `Actions required`: followed by the actions as a numbered list, each with
+  its place (`file:line`) and what to do. An action is a finding that needs
+  a change, or a CI run that failed or does not exist. A run that has not
+  finished is never an action.
+
+After the verdict, list each nit under `Nits`, by its place and in one line.
+A nit is a finding the `code-review` skill marks as a nit: it needs no
+action and leaves the verdict as it is.
+
+Then list each finding the skill marks as pre-existing under `Pre-existing`,
+by its place and in one line. It is not an action and leaves the verdict as
+it is. For each one that is not a nit, propose a Decay issue
+(`.github/ISSUE_TEMPLATE/decay.yml`): its What, Where, Why it compounds and
+Suggested direction, for the account holder to file.
+
 ## Changes to a governed subsystem
 
 For a diff that touches a subsystem listed in `docs/design/north-stars.md`,
@@ -37,7 +65,7 @@ CI already enforces the full gate: ruff (lint + format), mypy, the pytest
 matrix, secret scan, Vale prose, and — when enabled — the structural gate. It
 also runs a dependency audit that reports without gating. Do **not** report
 findings those checks already cover, and do **not** re-run them. When you need a check's result, read it from CI
-(`gh run view`) instead of running it yourself.
+(`gh run view`, or the CI tools you are given) instead of running it yourself.
 
 ## Investigate narrowly
 
