@@ -38,6 +38,10 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   up-to-date requirements, merge queue, workflow branch filters, closing
   keywords, retargeting, merge methods, knope's commit walk and git's
   review tools, as the integration-branch workflow relies on them.
+- [How GitHub stacks pull requests](github-stacks.md) — what makes a chain
+  of pull requests a stack, linking one through the extension or the REST
+  API, and what merging, rebasing and CI do with it. Read before changing
+  the `stacking-prs` skill or telling anyone what merging a stack does.
 - [GitHub planning objects](github-planning-objects.md) — milestones,
   issue relationships, and PR design material used by roadmapping and releases.
 - [GitHub repository security settings](github-repository-security-settings.md) —

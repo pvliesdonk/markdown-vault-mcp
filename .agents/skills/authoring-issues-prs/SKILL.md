@@ -104,8 +104,8 @@ split after the fact keeps the defects that grew in it. The limits are
   children must ship together, run the epic on `integration/<epic>`
   (`docs/contribute/integration-branches.md`) so trunk stays releasable.
 - **One PR at a time.** Run the `self-reviewing` skill on the current PR
-  and push it before starting the next; a stacked child branches from the pushed one. The
-  `stacking-prs` skill runs a stack.
+  and push it before starting the next. The `stacking-prs` skill runs a
+  stack: there the next PR starts only when the one below is settled.
 - **The line count is the backstop.** Count the changed lines in the files
   the file test counts, so tests, docs and reference pages stay out of it.
   Past 400, check the diff against the one-behaviour test and say in the
