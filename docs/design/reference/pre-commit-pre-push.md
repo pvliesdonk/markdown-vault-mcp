@@ -3,7 +3,7 @@ type: Reference
 title: "pre-commit and the refs of a push"
 description: What git gives a pre-push hook, how much of it pre-commit passes on to the hooks it runs, and the one hook that receives all of it.
 subject_version: "pre-commit 4.7.0, the version uv.lock pins, and git 2.98.0"
-valid_for: "pre-commit 4.x installed as a hook script in the hooks directory; re-research when uv.lock moves to 5.x"
+valid_for: "pre-commit 3.0 to 4.x installed as a hook script in the hooks directory; re-research when uv.lock moves to 5.x"
 generated:
   by: process:researching-references
   at: 2026-12-26T23:56:22+01:00
@@ -13,6 +13,8 @@ verified:
     at: 2026-12-26T23:57:56+01:00
   - by: process:researching-references
     at: 2026-12-27T00:19:03+01:00
+  - by: process:researching-references
+    at: 2026-12-27T00:45:09+01:00
 status: stable
 sources:
   - id: git-hooks
@@ -27,6 +29,10 @@ sources:
     title: "pre-commit 4.7.0, pre_commit/commands/hook_impl.py"
     resource: https://github.com/pre-commit/pre-commit/blob/v4.7.0/pre_commit/commands/hook_impl.py
     accessed: 2026-12-26
+  - id: hook-impl-3
+    title: "pre-commit 3.0.0, pre_commit/commands/hook_impl.py"
+    resource: https://github.com/pre-commit/pre-commit/blob/v3.0.0/pre_commit/commands/hook_impl.py
+    accessed: 2026-12-27
   - id: install
     title: "pre-commit 4.7.0, pre_commit/commands/install_uninstall.py"
     resource: https://github.com/pre-commit/pre-commit/blob/v4.7.0/pre_commit/commands/install_uninstall.py
@@ -146,6 +152,11 @@ clone with a bare repository as its remote, on git 2.98.0 with pre-commit
   origin a b` the legacy hook ran and its environment held
   `SKIP=self-review`]
   [pins: tests/test_check_self_review.py::test_skip_reaches_the_check_through_pre_commit]
+- pre-commit 3.0.0, the oldest version `pyproject.toml` allows, does the
+  same: `_pre_push_ns` is the same text as in 4.7.0, and `_run_legacy`
+  differs only in the branch for a call without `--hook-dir`.
+  [source: hook-impl-3] (`_run_legacy`: `subprocess.run(cmd, input=stdin)`)
+  `uv run pre-commit install` installs the locked 4.7.0.
 - Called without `--hook-dir`, `hook-impl` runs no legacy hook; a comment in
   the source names that path ("git 2.54+ hooks"). [source: hook-impl]
   (`_run_legacy`: `if hook_dir is None`) The script that `pre-commit install` 4.7.0 writes

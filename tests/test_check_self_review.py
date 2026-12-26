@@ -222,19 +222,18 @@ def test_a_tip_ahead_of_the_remote_needs_a_review(
 # The legacy hook: where pre-commit hands over every ref
 
 
-class _Terminal(io.StringIO):
-    def isatty(self) -> bool:
-        return True
-
-
 @pytest.mark.medium
 @pytest.mark.usefixtures("repo")
 @pytest.mark.parametrize("terminal", [False, True], ids=["empty", "terminal"])
 def test_without_refs_the_check_installs_its_legacy_hook_and_refuses_once(
-    terminal: bool, git_repo: Path, capsys: pytest.CaptureFixture[str]
+    terminal: bool,
+    git_repo: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     hook = git_repo / ".git" / "hooks" / "pre-push.legacy"
-    stdin = _Terminal("unread") if terminal else io.StringIO("")
+    stdin = io.StringIO("unread" if terminal else "")
+    monkeypatch.setattr(stdin, "isatty", lambda: terminal, raising=False)
 
     assert main(["--hook"], stdin=stdin) == 1
 
@@ -332,7 +331,8 @@ def _push(local: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def legacy_hook_path_of(local: Path) -> Path:
+def _legacy_hook_of(local: Path) -> Path:
+    """Where the legacy hook of the clone ``local`` is."""
     return local / ".git" / "hooks" / "pre-push.legacy"
 
 
@@ -441,7 +441,7 @@ def test_the_name_of_the_remote_reaches_the_check_through_pre_commit(
     # so that push installs nothing: an earlier one did.
     _branch(local, "unreviewed", recorded=False)
     _push(local, "unreviewed")
-    assert legacy_hook_path_of(local).is_file()
+    assert _legacy_hook_of(local).is_file()
 
     pushed = _push(local, "main:refs/heads/cut")
 
