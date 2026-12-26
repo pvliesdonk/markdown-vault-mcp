@@ -40,7 +40,7 @@ The workflows read two required repository secrets and one optional token. Confi
 |---|---|---|
 | `RELEASE_TOKEN` | `release-prepare.yml`, `release.yml`, `renovate.yml`, `bootstrap.yml` | A fine-grained personal access token from <https://github.com/settings/personal-access-tokens/new> with `contents: write`, `pull_requests: write` and `administration: write` (bootstrap applies the repository rulesets, auto-merge, the security settings and the About block). It must belong to a repository admin: the shipped rulesets grant bypass to the admin role, and the tag and GitHub release that knope creates after a release pull request merges rely on it. Scoped to this repository. |
 | `SONAR_TOKEN` | `ci.yml` | <https://sonarcloud.io>: after importing the repository, open **Administration → Analysis Method**. Turn Automatic Analysis off first, because SonarQube Cloud refuses a CI scan while it is on; choosing GitHub Actions then shows the token. Until the secret exists, CI skips the scan. |
-| `CLAUDE_CODE_OAUTH_TOKEN` | `claude.yml` | Optional. Run `claude setup-token` locally; configure it only for `@claude` or opted-in automatic review. Only an `@claude` mention written by the repository owner starts a run. |
+| `CLAUDE_CODE_OAUTH_TOKEN` | `claude.yml` | Optional. Run `claude setup-token` locally; configure it only for `@claude` or opted-in automatic review. Only an `@claude` mention written by the repository owner starts a run; on a pull request from a contributor that run reads and comments only. |
 
 ```bash
 gh secret set RELEASE_TOKEN

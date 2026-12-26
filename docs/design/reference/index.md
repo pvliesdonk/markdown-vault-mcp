@@ -247,6 +247,11 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   path filters and skipped jobs against required checks, concurrency, runner
   sizes and job limits, caching, timeouts, reusable workflows, artifacts,
   schedules and merge-queue availability, as documented on 2026-12-09.
+- [claude-code-action: who may start a run, forks, tokens and tools](claude-code-action.md) —
+  the action's own checks on the actor, what it does with a pull request from
+  a fork or from an author without write access, which token Claude works
+  with, tag mode's tools, and what Claude Code reads and runs without a
+  rule. Read before changing `.github/workflows/claude.yml`.
 
 See the [research log](log.md) for completed research passes. Add project
 references here as they are written.
