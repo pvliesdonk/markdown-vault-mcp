@@ -133,9 +133,11 @@ def held_by_remote(sha: str, remote: str | None) -> bool:
     ``remote`` is the first argument git gives a pre-push hook: the remote's
     name, or its URL when the push names none, and then no branch is known.
     """
-    if not remote:
+    # The name given to git is one of git's own list, never the argument.
+    known = [name for name in _git("remote").splitlines() if name == remote]
+    if not known:
         return False
-    new = _git("rev-list", "--max-count=1", sha, "--not", f"--remotes={remote}")
+    new = _git("rev-list", "--max-count=1", sha, "--not", f"--remotes={known[0]}")
     return not new
 
 
