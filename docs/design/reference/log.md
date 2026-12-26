@@ -1,5 +1,22 @@
 # Reference research log
 
+## 2026-12-26
+
+- New: [claude-code-action: who may start a run, forks, tokens and tools](claude-code-action.md),
+  for #2931. Read the action's source and `docs/security.md` at the commit
+  `.github/workflows/claude.yml` pins (bbf0250c), from a downloaded copy of
+  that commit's tree. One agent wrote the claims and ran the refute pass, in
+  the same session: a search of that tree found every quotation and every
+  cited code fragment. Two claims about Anthropic's token endpoint stay
+  unverified: whether it narrows a requested permission, and what its
+  workflow validation compares. A second
+  pass the same day added what Claude Code reads and runs without a rule,
+  from its permissions and environment-variable pages, and matched each
+  quotation against downloaded copies of those pages; they describe the
+  current release, so the page marks as unverified that they held in the
+  pinned 2.1.197. No run of the read-only job has been observed. Next
+  review: 2027-06-26.
+
 ## 2026-12-10
 
 - New: [OpenSSF Best Practices criteria on tests](openssf-best-practices-testing.md),
