@@ -17,6 +17,8 @@ verified:
     at: 2026-12-26T20:14:01+01:00
   - by: process:researching-references
     at: 2026-12-26T21:08:21+01:00
+  - by: process:researching-references
+    at: 2026-12-26T22:35:23+01:00
 status: stable
 sources:
   - id: action-yml
@@ -199,10 +201,13 @@ each carries `[unverified]` with what would settle it.
   commands to the background automatically." [source: cc-env-vars]
   (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`)
   [pins: tests/test_claude_review_workflow.py::test_the_review_keeps_one_comment_and_reads_ci]
-- That a review with this variable set runs to its report on Claude Code
-  2.1.345 was seen elsewhere, not here. [unverified: the first run of
-  `Claude Code Review` on a pull request that does not change the workflow
-  settles it]
+- A review with this variable set ran to its report on Claude Code 2.1.345.
+  [observed: runs 52005517539 and 52011381327 of `claude-code-review.yml`,
+  on #2958 and #2968, 2026-12-26: each log shows "Installing Claude Code
+  v2.1.345" and a result with `subtype` `success`, `num_turns` 6 and
+  `permission_denials_count` 0, after 19.7 and 31.9 seconds; each pull
+  request has one comment by the Claude app that opens with the reviewed
+  commit and the verdict "Ready to merge"]
 
 ### The subprocess environment scrub and the sandbox
 
@@ -263,6 +268,14 @@ each carries `[unverified]` with what would settle it.
   review run without that step would show the report that REVIEW.md was not
   followed]
   [pins: tests/test_claude_review_workflow.py::test_the_review_reads_the_rules_after_the_default_branch_is_recorded]
+- A review applied sections of REVIEW.md that the workflow's prompt does
+  not name: the prompt names "CI result" and "Verdict" only. [observed: the
+  report of run 52011381327 on #2968 ends with the sentence "The diff
+  touches no subsystem in `docs/design/north-stars.md`, and it adds no
+  tests." That answers the sections "Changes to a governed subsystem" and
+  "Tests"] The log does not show whether the `code-review` skill carried
+  those sections or the session's own reading of
+  `git show origin/main:REVIEW.md` did.
 
 ### The action's commits
 
@@ -304,10 +317,12 @@ read from the action's source.
 
 ## Not covered
 
-- No review by `claude-code-review.yml` has been observed in this
-  repository. Its one run so far is the workflow-validation skip on the
-  pull request that adds it, which settles the skip and the notice and
-  nothing else.
+- Whether a review's session starts the agents of the `code-review` skill.
+  The log hides the session's output; both reviews observed here took six
+  turns.
+- A review that ends in `Actions required` or `Waiting for CI`, and one
+  that posts inline comments. Both reviews observed here gave `Ready to
+  merge`, with nits in the one comment.
 - What the sandbox allows of file writes and network.
 - Whether a review that times out leaves its tracking comment in a state
   that reads as a report. `AGENTS.md` asks for a verdict in the report for
