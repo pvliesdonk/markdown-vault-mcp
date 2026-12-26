@@ -174,10 +174,12 @@ jobs:
           display_report: true
           include_fix_links: false
 
-          # This responder deliberately mirrors claude-code-review.yml's grant
-          # set (template#279 keeps the two aligned; template#535 is what a
-          # divergence costs): the GitHub read/search/CI MCP tools, the
-          # inline-comment tool, `gh api`, gh pr/run read commands, scoped
+          # This responder's grants were written to mirror the review
+          # workflow's (template#279, template#535). claude-code-review.yml
+          # as it is now (#2930) runs a newer Claude Code and a narrower set,
+          # so the two are no longer kept in step. Here: the GitHub
+          # read/search/CI MCP tools, the inline-comment tool, `gh api`,
+          # gh pr/run read commands, scoped
           # `uv run` for targeted verification, plus Skill (launch the
           # review skill on "@claude review") and Task (dispatch its
           # review subagents — synchronous under the pinned 2.1.197; unpin and

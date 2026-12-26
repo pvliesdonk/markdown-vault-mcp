@@ -106,8 +106,9 @@ of a fork's pull request runs the fork's code beside repository secrets.
   permission mode of tag mode; what Claude Code reads and runs without a
   rule, and how a deny rule stops it; when the action skips a run without
   failing.
-- Does not cover: commit signing; agent mode; the sandbox; sign-in through a
-  cloud provider.
+- Does not cover: commit signing; agent mode; sign-in through a cloud
+  provider. How a run ends, the subprocess scrub, the sandbox and the
+  action's commits are on [the second page](claude-code-action-run.md).
 - Depended on by: `.github/workflows/claude.yml` and
   `tests/test_claude_workflow.py`.
 
@@ -368,9 +369,9 @@ job uses.
 
 ### Runs the action skips without failing
 
-- When the token exchange is refused for workflow validation, the action
-  sets the output `skipped_due_to_workflow_validation_mismatch` and ends
-  green. Its log calls this "expected when adding Claude Code workflows to
+- When the token exchange is refused for workflow validation, the action's
+  inner step sets the output `skipped_due_to_workflow_validation_mismatch`,
+  which a calling workflow cannot read, and ends green. Its log calls this "expected when adding Claude Code workflows to
   new repositories or on PRs with workflow changes."
   [source: token] (`isWorkflowValidationError`) [source: run]
 - What the endpoint compares is not in the action's source. [unverified]
