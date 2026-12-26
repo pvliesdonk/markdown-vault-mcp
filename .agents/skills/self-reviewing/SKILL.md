@@ -266,3 +266,21 @@ other commit, so review and record again after every later commit.
 Then push, with the report where the project expects it. The post-push
 reviewers — human or hosted — see a diff that has already answered its
 own first round.
+
+## Pushing without a record
+
+`uv run pre-commit install` installs the hook. It checks the tip of every
+branch a push sends (a `gh stack push` sends several). A deleted branch
+needs no record. Neither does a ref that is not a branch (a tag, a note),
+nor a branch whose tip the remote already holds. The first push in a clone
+is refused once, while the hook installs the file that reads the refs: push
+again. Skip the hook only by name, for one push:
+
+```bash
+SKIP=self-review git push
+```
+
+Do that only when a person pushes without an agent, and say so in the pull
+request.
+
+An agent never skips the hook to get past a review it has not finished.

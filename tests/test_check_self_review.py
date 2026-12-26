@@ -20,6 +20,7 @@ from scripts.check_self_review import (
     HOOK_ID,
     LEGACY_HOOK,
     SKIP_HINT,
+    SKIP_SECTION,
     legacy_hook_path,
     main,
     pushed_commits,
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "check_self_review.py"
 PRE_COMMIT_CONFIG = REPO_ROOT / ".pre-commit-config.yaml"
+SKILL = REPO_ROOT / ".agents" / "skills" / "self-reviewing" / "SKILL.md"
 
 HEAD = "1a2b3c4d5e6f" + "0" * 27 + "9"
 OTHER = "f" * 40
@@ -139,6 +141,15 @@ def test_a_push_of_an_unreviewed_commit_is_refused(
     assert f"no recorded self-review of {repo[:12]}" in err
     assert "refs/heads/topic" in err
     assert SKIP_HINT in err
+    assert SKIP_SECTION in err
+
+
+@pytest.mark.medium
+def test_the_refusal_names_a_section_the_skill_has() -> None:
+    skill = SKILL.read_text()
+
+    assert f"## {SKIP_SECTION}\n" in skill
+    assert SKIP_HINT in skill
 
 
 @pytest.mark.medium

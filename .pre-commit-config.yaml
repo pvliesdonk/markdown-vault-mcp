@@ -35,8 +35,8 @@ repos:
       # about the first ref of a push only, so the check itself runs from
       # .git/hooks/pre-push.legacy, which pre-commit hands every ref.  This
       # hook makes sure that file is installed: it writes it, and refuses the
-      # push once, when it is missing.  A person pushing without an agent:
-      # SKIP=self-review git push.
+      # push once, when it is missing.  The self-reviewing skill says when a
+      # push may skip it ("Pushing without a record"): SKIP=self-review git push.
       - id: self-review
         name: self-review check is installed
         entry: python3 scripts/check_self_review.py --hook
