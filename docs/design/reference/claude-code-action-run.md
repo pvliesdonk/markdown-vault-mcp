@@ -19,6 +19,8 @@ verified:
     at: 2026-12-26T21:08:21+01:00
   - by: process:researching-references
     at: 2026-12-26T22:35:23+01:00
+  - by: process:researching-references
+    at: 2026-12-26T23:13:31+01:00
 status: stable
 sources:
   - id: action-yml
@@ -202,12 +204,12 @@ each carries `[unverified]` with what would settle it.
   (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`)
   [pins: tests/test_claude_review_workflow.py::test_the_review_keeps_one_comment_and_reads_ci]
 - A review with this variable set ran to its report on Claude Code 2.1.345.
-  [observed: runs 52005517539 and 52011381327 of `claude-code-review.yml`,
-  on #2958 and #2968, 2026-12-26: each log shows "Installing Claude Code
-  v2.1.345" and a result with `subtype` `success`, `num_turns` 6 and
-  `permission_denials_count` 0, after 19.7 and 31.9 seconds; each pull
-  request has one comment by the Claude app that opens with the reviewed
-  commit and the verdict "Ready to merge"]
+  [observed: runs 52005517539, 52011381327 and 52015618556 of
+  `claude-code-review.yml`, on #2958, #2968 and #2971, 2026-12-26: each log
+  shows "Installing Claude Code v2.1.345" and a result with `subtype`
+  `success`, `num_turns` 6 and `permission_denials_count` 0, after 19.7,
+  31.9 and 21.8 seconds; each pull request has one comment by the Claude
+  app that opens with the reviewed commit and the verdict "Ready to merge"]
 
 ### The subprocess environment scrub and the sandbox
 
@@ -318,11 +320,14 @@ read from the action's source.
 ## Not covered
 
 - Whether a review's session starts the agents of the `code-review` skill.
-  The log hides the session's output; both reviews observed here took six
-  turns.
+  The log hides the session's output; the three reviews observed here took
+  six turns each. The report on #2971 speaks of the skill's own report ("The
+  `code-review` skill said it did not check the run IDs and counts the
+  reference page cites."). That says the skill ran, not whether its agents
+  did.
 - A review that ends in `Actions required` or `Waiting for CI`, and one
-  that posts inline comments. Both reviews observed here gave `Ready to
-  merge`, with nits in the one comment.
+  that posts inline comments. The three reviews observed here gave `Ready
+  to merge`, with nits in the one comment.
 - What the sandbox allows of file writes and network.
 - Whether a review that times out leaves its tracking comment in a state
   that reads as a report. `AGENTS.md` asks for a verdict in the report for
