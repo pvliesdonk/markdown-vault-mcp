@@ -651,6 +651,70 @@ release.
 `derived` — Mutation testing ([#2784][2784]) waits for the pilot, because
 its trial needs a subsystem with small tests.
 
+### Work that says when it may start and when it is finished
+
+`stated` — "Q1-3 agreed" (owner, 26 December 2026, in session; recorded
+under Decisions on [#2924][2924]). The first of those questions was whether
+this work borrows single ideas from the `work-lifecycle` plugin in
+`pvliesdonk/claude-plugins` into this repository's own skills, with epics as
+parent issues and packages as milestones untouched, and without running the
+plugin's installer.
+
+`derived` — [#2924][2924] is the epic. Its outcome is that an agent picking
+up an issue can tell from the repository alone whether it may start, what the
+owner has decided and what is left to it, and when its pull request is
+finished; that a stack reaches the owner as one linked, settled unit; and
+that an empty Claude subscription blocks nothing. Nothing in the released
+server changes.
+
+`stated` — On why the automatic review had been switched off: "That was
+because it makes a relatively public repo *dependent* on my Claude
+subscription. If it runs out of credit then the workflow is broken, including
+renovate. And there are a lot of contributions." (owner, 26 December 2026,
+quoted on [#2930][2930]).
+
+`derived` — The review [#2930][2930] brought back is therefore never a
+required check, and it ends green with a notice when it cannot run.
+
+`stated` — "One point of attention is that changing the Claude workflow means
+it will not run in that pr. So likely we want that as a standalone" (owner,
+26 December 2026, quoted on [#2924][2924]).
+
+`evidenced` — The two workflow children therefore went to `main` first and
+on their own: [#2931][2931] and [#2930][2930], through pull requests #2938,
+#2946 and #2948. The review workflow's first run, on the pull request that
+adds it, shows the reason: the action declines to sign in when the workflow
+differs from the default branch's copy
+([reference page](reference/claude-code-action-run.md)).
+
+`derived` — Every other child runs on `integration/work-lifecycle` and
+reaches `main` in one pull request, because the skills and pages name each
+other: a split skill, a new label and the pages that point at them are wrong
+in every intermediate state.
+
+`derived` — On that branch, linked stacks ([#2932][2932]) come first. The
+children after it are built as stacks, and what the `stacking-prs` skill says
+about GitHub's stacks is not backed by a reference page until that child
+writes one. The limit on open pull requests ([#2933][2933]), the hook that
+checks every pushed branch ([#2937][2937]) and the rule for skipping it
+([#2944][2944]) follow, because each changes how the later children are
+shipped. The states page with the definition of ready ([#2926][2926]) comes
+before the two skills that use the `ready` label: `refining`
+([#2928][2928]), which also needs the `grilling` copy ([#2927][2927]), and
+the split of `authoring-issues-prs` ([#2929][2929], with [#2368][2368]). The
+contribution checklist ([#2943][2943]) follows the split, because it points
+at one of the new skills. The documentation rules for a review
+([#2940][2940]) can come at any point after [#2930][2930].
+
+`derived` — The protection children share the ruleset files, so they run as
+one sequence: the merge-method check ([#2936][2936]) with the reference page
+on what a ruleset can select, which also settles claims that
+[#2941][2941] and [#2942][2942] mark as unverified; then the pull-request-only
+bypass on `main` ([#2942][2942]), the pinned required checks
+([#2941][2941]) and the integration branches without a bypass
+([#2934][2934]). The weekly comparison with the live settings
+([#2935][2935]) comes last, because it reads the files the others change.
+
 ### Other ambitions remain available
 
 `derived` — Vault creation ([#1245][1245]) deserves a mechanism decision before
@@ -831,6 +895,11 @@ is one higher, so that OKF v0.3 conformance takes `025` (§ Revisions).
   (§ Tests that are small and at the right level). Test-only and CI changes,
   which cut no release on their own. The milestone carries no ordinal, so a
   stable cut never closes it; it is closed by hand.
+- **[work-lifecycle](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/45)**
+  (not a release package): the children of [#2924][2924] (§ Work that says
+  when it may start and when it is finished). Instructions, skills, workflows
+  and repository protection, which cut no release on their own. The milestone
+  carries no ordinal, so a stable cut never closes it; it is closed by hand.
 - **[north-star-governance](https://github.com/pvliesdonk/markdown-vault-mcp/milestone/43)**
   (formerly `020`; not a release package):
   epic [#2460][2460], refinement [#2461][2461], the OKF north star's
@@ -1010,6 +1079,7 @@ verified implementation findings.
 | Do attachment graph nodes require non-Markdown search admission? | Scope decision in [#1359][1359], with [#1234][1234] | Not knowing does not change the first cut or OKF foundation refinement; no speculative dependency is created. |
 | Does the built-in backend stay within a documented memory and latency envelope on every supported install route, including SQLite builds without the WAL-reset fix? | Answered by [#1899][1899]'s measurements ([operating-envelope.md](operating-envelope.md)) and the runtime policy in [#1896][1896]; no number proposed on [#1506][1506] is adopted as a budget | The owner chose streamed SQLite as the default ([#1900][1900]). The release kind of `015` follows from its commits. |
 | How many test files fit one reviewable pull request when a subsystem's tests are migrated? | The pilot batch [#2861][2861] | Batches larger than that are split into child features when they are picked up; the order does not change. |
+| Does the automatic review run to a report with a verdict on a pull request into an integration branch? | The first child of [#2924][2924] marked ready on `integration/work-lifecycle`; no review had run when the workflow merged | If it does not, the children are settled on green CI and their self-reviews, and the workflow is repaired on `main` before the branch's final pull request. |
 | Does keeping a submodule current on pull need an operator switch, and what happens when the submodule tree is dirty? | [#1565][1565], under [refinement #1563][1563] | Decide before committing the read-only slice to a cut; the refusal in [#1564][1564] does not depend on it. |
 | Which branch and credentials does a writable submodule use, given the detached HEAD `submodule update` leaves and a remote of its own? | [Refinement #1567][1567] | Not knowing does not change the read-only slice; do not shape the write path before it lands. |
 | How does the docs migration interact with the `020 first-class-library` package's documentation work? | [Refinement #1666][1666] of [#1665][1665], with [#1436][1436] | Not knowing does not change the template-first order; decide at refinement whether library docs move with `020` or with the migration. |
@@ -1993,6 +2063,21 @@ right level and the `test-practice` milestone, with no ordinal, because the
 work cuts no release. [#2797][2797] was refined into [#2858][2858] to
 [#2869][2869] ([#2798][2798]); the refinement record is on the epic.
 
+### 26 December 2026 — chart the work-lifecycle epic
+
+`derived` — [#2924][2924] was filed and refined on 26 December 2026 without an
+index entry; its body proposed that the entry come with the first pull request
+on the integration branch, and this is that entry: § Work that says when it
+may start and when it is finished, and the `work-lifecycle` milestone, with no
+ordinal, because the work cuts no release. The refinement record is on
+[#2925][2925]; each child carries the owner's answers under Decisions.
+
+`derived` — The epic's own order names three constraints ([#2926][2926] before
+[#2928][2928] and [#2929][2929]; [#2927][2927] before [#2928][2928];
+[#2930][2930] before [#2932][2932] and [#2940][2940]) and leaves the rest
+free. Putting [#2932][2932] first on the branch, and running the protection
+children as one sequence, is the implementing session's choice within that.
+
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
 [1198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1198
@@ -2289,3 +2374,23 @@ work cuts no release. [#2797][2797] was refined into [#2858][2858] to
 [2865]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2865
 [2868]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2868
 [2869]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2869
+[2368]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2368
+[2924]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2924
+[2925]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2925
+[2926]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2926
+[2927]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2927
+[2928]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2928
+[2929]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2929
+[2930]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2930
+[2931]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2931
+[2932]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2932
+[2933]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2933
+[2934]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2934
+[2935]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2935
+[2936]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2936
+[2937]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2937
+[2940]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2940
+[2941]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2941
+[2942]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2942
+[2943]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2943
+[2944]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/2944
