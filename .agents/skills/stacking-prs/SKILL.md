@@ -8,7 +8,7 @@ description: >-
 
 A stack is a chain of dependent pull requests, each based on the branch of the one below it, that GitHub lists as one stack and the owner merges at once. Chained bases alone are not a stack. Until the chain is linked, a PR above the bottom one merges into the branch below it instead of the stack's base, and CI does not run on it (`docs/design/reference/github-stacks.md`).
 
-The bottom PR targets `main`, or the integration branch of an epic that runs on one (`docs/contribute/integration-branches.md`). No stack has been built on an integration branch in this repository yet: after linking one, check that the bottom PR's base is still the integration branch.
+The bottom PR targets `main`, or an integration branch. Build a stack planned at more than three PRs on an integration branch, as well as a stack of an epic that runs on one (`docs/contribute/integration-branches.md`). No stack has been built on an integration branch in this repository yet: after linking one, check that the bottom PR's base is still the integration branch.
 
 ## 1. Plan the stack before the first edit
 

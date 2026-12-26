@@ -101,8 +101,9 @@ split after the fact keeps the defects that grew in it. The limits are
   behaviour is bigger than one PR.
 - **Past either limit**, file the work as an epic (step 6) whose children
   each pass both tests, stacked when one depends on another. When the
-  children must ship together, run the epic on `integration/<epic>`
-  (`docs/contribute/integration-branches.md`) so trunk stays releasable.
+  children have to ship together or a stack of them would be longer than
+  three PRs, run the epic on `integration/<epic>`
+  (`docs/contribute/integration-branches.md`).
 - **One PR at a time.** Run the `self-reviewing` skill on the current PR
   and push it before starting the next. The `stacking-prs` skill runs a
   stack: there the next PR starts only when the one below is settled.
