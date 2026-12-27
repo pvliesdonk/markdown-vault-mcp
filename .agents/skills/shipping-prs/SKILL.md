@@ -75,11 +75,21 @@ step 2), then follow
 
 Pick the base branch before creating the PR: when the epic the work
 belongs to runs on an integration branch (its body names
-`integration/<epic>`), pass `--base integration/<epic>` and write
-`Part of #<epic>` or `Refs #N` in the body instead of `Closes #N`, which
-does nothing on a non-default base. The final `integration/<epic>` →
-`main` PR carries every `Closes` line and is merged with a merge commit;
+`integration/<epic>`), pass `--base integration/<epic>`.
+
+Write `Closes #N` in the body for each issue the PR completes, whatever
+its base, and `Refs #N` for an issue it only advances. An issue or feature
+PR is squash-merged, whatever its base, and the squash commit's message is
+the PR body. An integration branch reaches `main` through a merge commit,
+and GitHub closes an issue when a commit that names it with `Closes`
+reaches `main`. So the final `integration/<epic>` → `main` PR writes
+`Closes` only for an issue no child closes, and `Refs` for the epic, which
+the owner closes (`docs/contribute/work-states.md`, "Epic");
 `docs/contribute/integration-branches.md` has the whole workflow.
+
+GitHub reads a closing keyword wherever it stands in the body. For an
+issue the PR leaves open, write `#N is not fixed here`, never `Fix #N` or
+`does not close: #N`.
 
 ### 4. Identify yourself on every post
 

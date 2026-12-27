@@ -1,5 +1,21 @@
 # Reference research log
 
+## 2026-12-27
+
+- Updated: [GitHub and git behaviour behind integration branches](github-integration-branches.md)
+  for #2368. The page said a closing keyword in a child pull request "links
+  the issue"; GitHub's page says no link is created, and two open children
+  confirm it. GitHub's page was read again for this section only, so only
+  that source has a new access date. New claims: a keyword in a commit
+  message closes the issue when the commit reaches the default branch, and
+  this repository's squash commits carry the pull request body. The merge
+  of `integration/028-git-contracts` (#2730) shows both end to end. A
+  keyword counts where the sentence says the issue stays open, and with a
+  colon after it: GitHub's page gives the colon form, and a commit of
+  2026-08-31 on `main` closed an issue that way. Unverified: the same after a rebase of the integration branch,
+  and what a squash of the final pull request would lose. The page's other
+  sections were not read again, and its review date stays 2027-03-26.
+
 ## 2026-12-26
 
 - New: [pre-commit and the refs of a push](pre-commit-pre-push.md) for #2937.

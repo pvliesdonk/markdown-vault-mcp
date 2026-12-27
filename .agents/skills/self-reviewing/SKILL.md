@@ -63,7 +63,8 @@ sees — never "since my last push".
    (`git log --remerge-diff --merges "origin/$BASE_REF..HEAD"`, git 2.36+),
    semantic conflicts with `main`, whether the children fit together and
    the docs describe the finished result, and the release impact (breaking
-   markers, the `Closes` lines). `docs/contribute/integration-branches.md`
+   markers, and whether every issue of the epic gets closed).
+   `docs/contribute/integration-branches.md` has the command for that, and
    covers the rebased case.
 2. Compute and **check** the endpoints before reviewing:
 
