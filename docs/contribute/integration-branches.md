@@ -143,7 +143,8 @@ final review covers what those reviews could not see:
 - **Release impact.** The breaking markers among the children, and
   whether every issue of the epic gets closed. The final pull request lists
   only the issues its own body closes. This lists the ones the children
-  close:
+  close with a keyword and `#N`, the form the pull request template gives.
+  It errs on the side of listing too much:
 
     ```bash
     git log --no-merges --format=%B origin/main..origin/integration/<epic> |
