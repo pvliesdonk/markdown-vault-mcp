@@ -57,3 +57,4 @@ gh secret set CLAUDE_CODE_OAUTH_TOKEN
 - [Release process](release-process.md): how a release is cut and what it publishes.
 - [Repository protection](repository-protection.md): rulesets, required checks and bypass.
 - [Integration branches](integration-branches.md): which work runs on one, and how it reaches `main`.
+- [The states of work](work-states.md): how to recognise each state of work, and when an issue is ready to build.

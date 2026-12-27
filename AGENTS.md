@@ -102,7 +102,7 @@ A review from another workflow (a plan executor's reviewer, a code-review skill 
 
 ## PR Discipline
 
-Every PR closes or references at least one issue: create the issue first when none exists, then put `Closes #N` (or `Refs #N`) in the PR body. One PR may close several issues (`Closes #A, closes #B`). Pure typo fixes and automated dependency bumps (Renovate) need no issue.
+Every PR closes or references at least one issue: create the issue first when none exists, then put `Closes #N` (or `Refs #N`) in the PR body. One PR may close several issues (`Closes #A, closes #B`). Pure typo fixes and automated dependency bumps (Renovate) need no issue. Start work on a feature, bug or decay issue only when it carries the `ready` label (`docs/contribute/work-states.md`, "Definition of ready").
 
 Size a PR from its plan before coding: one behaviour, named in the title without `and`, in at most five source files (tests, docs, generated files and files that only gain a pointer uncounted; one mechanical edit repeated across files counts as one). Larger work is split into child issues, one PR each, or run as an epic on an integration branch. The changed lines in the counted files are the backstop: past 400, the PR body says why the change is still one behaviour; past 1,000, it is re-planned and reimplemented, never carved. Procedure: the `authoring-issues-prs` skill, "Size the change before coding"; evidence: `docs/design/reference/pull-request-size.md`.
 
@@ -111,9 +111,7 @@ Before you open a pull request to `main`, run `gh pr list --base main --state op
 Request Claude on a pull request or issue with an explicit `@claude` mention.
 Write `@claude` in an issue title or body, a comment or a review only to request a run: every such post under the owner's account starts one on the owner's Claude subscription.
 Claude reviews a pull request of the owner's account once, when that account opens it ready or marks it ready (`.github/workflows/claude-code-review.yml`); a later push starts no review. The review is never a required check: deterministic CI remains the merge gate.
-A pull request is settled when every finding of that review is fixed or answered in a reply and CI is green on the latest commit.
-When the `Review` job of that workflow ran and ended, and no report with a verdict is on the pull request, the pull request is settled on green CI alone: say so in a comment on it, unless the job's own notice already does. A `Review` job that was skipped on a draft settles nothing: the review comes when the draft is marked ready.
-A pull request from a `knope/` or `integration/` head gets no review: it is settled on green CI, and one from an `integration/` head also on the self-review in `docs/contribute/integration-branches.md`.
+When a pull request is settled: `docs/contribute/work-states.md`, "Settled".
 
 ## GitHub Review Types
 
@@ -143,7 +141,7 @@ Vale lints `docs/` and `README.md` in pre-commit and CI; keep them clean. Intern
 
 ## Roadmap
 
-Read `docs/design/roadmap.md` before planning work, and update its argument when direction changes. GitHub owns status (epics are parent issues with native sub-issues; release packages are ordinal-named milestones); the index owns the argument.
+Read `docs/design/roadmap.md` before planning work, and update its argument when direction changes. GitHub owns status (epics are parent issues with native sub-issues; release packages are ordinal-named milestones); the index owns the argument. The states of epics, packages, issues and pull requests, and when an issue is `ready`: `docs/contribute/work-states.md`.
 
 ## Where fixes go
 

@@ -133,7 +133,8 @@ final review covers what those reviews could not see:
 
 The final pull request gets no automatic review: the whole diff against
 `main` is too large to review, and each child was reviewed on its way in.
-It is settled on green CI and on the self-review described above.
+It is settled on green CI and on the self-review described above
+([The states of work](work-states.md#settled)).
 
 If the branch was rebased after all, the reviewed commits no longer exist
 and GitHub's "changes since last review" view cannot be relied on. Compare the old series

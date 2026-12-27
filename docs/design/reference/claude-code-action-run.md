@@ -288,8 +288,8 @@ read from the action's source.
 - `claude-code-review.yml` does not rely on the step's result alone to know
   that a review came. It posts a notice when the step did not succeed or its
   `conclusion` is not `success`, which covers the skip. The run that ends
-  with success and posts nothing is left to `AGENTS.md` ("PR Discipline")
-  (#2930).
+  with success and posts nothing is left to
+  `docs/contribute/work-states.md` ("Settled") (#2930).
 - Neither workflow sets the scrub. `claude.yml`'s `claude-contribution` job
   keeps the job's secrets from a contribution by refusing the shell
   altogether (#2931). `claude-code-review.yml` runs only on the owner's own
