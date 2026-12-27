@@ -41,6 +41,7 @@ def _failing_call_next(exc):
     return _call_next
 
 
+@pytest.mark.small
 async def test_tool_call_started_and_completed(caplog):
     mw = RequestLoggingMiddleware()
     ctx = _context(method="tools/call", message=_ToolParams("read"))
@@ -57,6 +58,7 @@ async def test_tool_call_started_and_completed(caplog):
     assert "duration_ms=" in messages[1]
 
 
+@pytest.mark.small
 async def test_request_uses_method_vocabulary(caplog):
     mw = RequestLoggingMiddleware()
     ctx = _context(method="initialize")
@@ -70,6 +72,7 @@ async def test_request_uses_method_vocabulary(caplog):
     assert "duration_ms=" in messages[1]
 
 
+@pytest.mark.small
 async def test_notification_uses_notification_vocabulary(caplog):
     mw = RequestLoggingMiddleware()
     ctx = _context(method="notifications/initialized", type_="notification")
@@ -82,6 +85,7 @@ async def test_notification_uses_notification_vocabulary(caplog):
     assert caplog.records[1].getMessage().startswith("notification_completed ")
 
 
+@pytest.mark.small
 async def test_tool_call_failed_line(caplog):
     # The middleware emits a record; render_rich (the root formatter, Tasks
     # 1-2) renders it — that rendered form, not record.getMessage(), is what
@@ -104,6 +108,7 @@ async def test_tool_call_failed_line(caplog):
     assert failed.levelno == logging.ERROR
 
 
+@pytest.mark.small
 async def test_failed_error_value_unquoted_when_no_whitespace(caplog):
     mw = RequestLoggingMiddleware()
     ctx = _context(method="tools/call", message=_ToolParams("read"))
@@ -116,6 +121,7 @@ async def test_failed_error_value_unquoted_when_no_whitespace(caplog):
     assert "error=oneword" in caplog.records[-1].getMessage()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("exc", "level"),
     [
@@ -144,6 +150,7 @@ async def test_failed_line_level_follows_log_level(caplog, exc, level):
     assert failed.levelno == level
 
 
+@pytest.mark.small
 async def test_failed_line_level_applies_to_non_tool_messages(caplog):
     mw = RequestLoggingMiddleware()
     ctx = _context(method="resources/read")
@@ -159,6 +166,7 @@ async def test_failed_line_level_applies_to_non_tool_messages(caplog):
     assert failed.levelno == logging.INFO
 
 
+@pytest.mark.small
 async def test_include_traceback_attaches_exc_info(caplog):
     mw = RequestLoggingMiddleware(include_traceback=True)
     ctx = _context(method="tools/call", message=_ToolParams("read"))
@@ -171,6 +179,7 @@ async def test_include_traceback_attaches_exc_info(caplog):
     assert caplog.records[-1].exc_info is not None
 
 
+@pytest.mark.small
 async def test_no_traceback_when_include_traceback_false(caplog):
     mw = RequestLoggingMiddleware(include_traceback=False)
     ctx = _context(method="tools/call", message=_ToolParams("read"))
@@ -183,6 +192,7 @@ async def test_no_traceback_when_include_traceback_false(caplog):
     assert caplog.records[-1].exc_info is None
 
 
+@pytest.mark.small
 async def test_unknown_tool_name_falls_back(caplog):
     mw = RequestLoggingMiddleware()
     ctx = _context(method="tools/call", message=object())
@@ -191,6 +201,7 @@ async def test_unknown_tool_name_falls_back(caplog):
     assert "tool=unknown" in caplog.records[0].getMessage()
 
 
+@pytest.mark.small
 async def test_json_formatter_renders_tool_call_pair(caplog):
     """The middleware no longer builds JSON itself — ``JsonFormatter`` from
     ``_log_render`` (Tasks 1-2) renders its conforming record, same as any
@@ -211,6 +222,7 @@ async def test_json_formatter_renders_tool_call_pair(caplog):
     assert "duration_ms" in completed
 
 
+@pytest.mark.small
 async def test_json_formatter_renders_failed_record(caplog):
     mw = RequestLoggingMiddleware()
     ctx = _context(method="tools/call", message=_ToolParams("read"))
@@ -226,6 +238,7 @@ async def test_json_formatter_renders_failed_record(caplog):
     assert failed["error"] == "bad section here"
 
 
+@pytest.mark.small
 async def test_exception_is_reraised_unchanged(caplog):
     mw = RequestLoggingMiddleware()
     ctx = _context(method="tools/call", message=_ToolParams("read"))
@@ -239,6 +252,7 @@ async def test_exception_is_reraised_unchanged(caplog):
     assert excinfo.value is sentinel
 
 
+@pytest.mark.small
 async def test_custom_logger_is_used(caplog):
     mw = RequestLoggingMiddleware(logger=logging.getLogger("test.custom.requests"))
     ctx = _context(method="tools/call", message=_ToolParams("read"))
@@ -251,6 +265,7 @@ async def test_custom_logger_is_used(caplog):
 # --- logs through the grammar, not its own renderer (Task 3) -----------------
 
 
+@pytest.mark.small
 async def test_emitted_record_is_conforming(caplog):
     """``bind_record`` recovers the same event and fields the old
     ``structured`` payload carried, straight from the template/args pair —
@@ -268,6 +283,7 @@ async def test_emitted_record_is_conforming(caplog):
     assert [f.value for f in fields] == ["read", "tools/call", "client"]
 
 
+@pytest.mark.small
 async def test_field_order_is_tool_then_duration_then_trace_ids_last(caplog):
     """README documents ``tool=`` before ``duration_ms=``, with trace ids
     trailing when present — the field order the grammar recovers must match."""
@@ -300,6 +316,7 @@ async def _rich_started_line_for_whitespace_tool(caplog) -> str:
     return render_rich(caplog.records[0])
 
 
+@pytest.mark.small
 async def test_whitespace_value_renders_quoted_via_render_rich(caplog):
     """The sibling of ``test_tool_name_with_whitespace_is_quoted`` below,
     probed at the point where quoting now actually happens:
@@ -311,6 +328,7 @@ async def test_whitespace_value_renders_quoted_via_render_rich(caplog):
     assert 'tool="read section"' in await _rich_started_line_for_whitespace_tool(caplog)
 
 
+@pytest.mark.small
 async def test_tool_name_with_whitespace_is_quoted(caplog):
     # See the comment on test_tool_call_failed_line: the middleware emits a
     # record, render_rich renders it, and that rendered form — not
@@ -318,6 +336,7 @@ async def test_tool_name_with_whitespace_is_quoted(caplog):
     assert 'tool="read section"' in await _rich_started_line_for_whitespace_tool(caplog)
 
 
+@pytest.mark.small
 async def test_render_value_escapes_embedded_quotes(caplog):
     # See the comment on test_tool_call_failed_line: render_rich, not
     # record.getMessage(), is where quoting/escaping happens.
@@ -332,6 +351,7 @@ async def test_render_value_escapes_embedded_quotes(caplog):
     assert r'error="say\"hi\""' in render_rich(caplog.records[-1])
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("raw", "escaped"),
     [("\n", "\\n"), ("\r", "\\r"), ("\t", "\\t")],
@@ -373,11 +393,14 @@ def _tracer():
     local provider; ``start_as_current_span`` still attaches to the ambient
     context, which is what the middleware reads.
     """
+    from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import TracerProvider
 
-    return TracerProvider().get_tracer("test")
+    # Without a resource the provider looks up the host's in a thread pool.
+    return TracerProvider(resource=Resource.get_empty()).get_tracer("test")
 
 
+@pytest.mark.small
 async def test_tool_call_lines_carry_trace_and_span_ids(caplog):
     mw = RequestLoggingMiddleware()
     ctx = _context(method="tools/call", message=_ToolParams("read"))
@@ -392,6 +415,7 @@ async def test_tool_call_lines_carry_trace_and_span_ids(caplog):
     assert re.search(r"\bspan_id=[0-9a-f]{16}\b", started), started
 
 
+@pytest.mark.small
 async def test_started_and_completed_share_the_same_trace(caplog):
     """The whole point: the pair must be joinable to one trace."""
     mw = RequestLoggingMiddleware()
@@ -410,6 +434,7 @@ async def test_started_and_completed_share_the_same_trace(caplog):
     assert ids[0] == ids[1]
 
 
+@pytest.mark.small
 async def test_json_formatter_carries_trace_ids_as_json_keys(caplog):
     mw = RequestLoggingMiddleware()
     ctx = _context(method="tools/call", message=_ToolParams("read"))
@@ -424,6 +449,7 @@ async def test_json_formatter_carries_trace_ids_as_json_keys(caplog):
     assert re.fullmatch(r"[0-9a-f]{16}", payload["span_id"])
 
 
+@pytest.mark.small
 async def test_failed_line_carries_trace_ids(caplog):
     mw = RequestLoggingMiddleware()
     ctx = _context(method="tools/call", message=_ToolParams("read"))
@@ -440,6 +466,7 @@ async def test_failed_line_carries_trace_ids(caplog):
     assert re.search(r"\btrace_id=[0-9a-f]{32}\b", failed), failed
 
 
+@pytest.mark.small
 async def test_no_trace_fields_when_no_span_is_active(caplog):
     """Servers without tracing must see byte-identical output to before."""
     mw = RequestLoggingMiddleware()
@@ -452,6 +479,7 @@ async def test_no_trace_fields_when_no_span_is_active(caplog):
         assert "span_id=" not in record.getMessage()
 
 
+@pytest.mark.small
 async def test_no_trace_fields_in_json_output_without_span(caplog):
     mw = RequestLoggingMiddleware()
     ctx = _context(method="tools/call", message=_ToolParams("read"))
@@ -463,6 +491,7 @@ async def test_no_trace_fields_in_json_output_without_span(caplog):
     assert "span_id" not in payload
 
 
+@pytest.mark.small
 async def test_inbound_traceparent_correlates_without_an_sdk(caplog):
     """A propagated trace must correlate even with no SDK configured.
 
@@ -504,7 +533,7 @@ async def _client_records(caplog, mode: str, client_info=None) -> list:
     mcp.add_middleware(RequestLoggingMiddleware())
 
     @mcp.tool
-    def echo() -> str:
+    async def echo() -> str:
         return "ok"
 
     with caplog.at_level(logging.INFO, logger=_LOGGER_NAME):
@@ -513,6 +542,7 @@ async def _client_records(caplog, mode: str, client_info=None) -> list:
     return [r for r in caplog.records if r.name == _LOGGER_NAME]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("mode", "version"), [("legacy", "2025-11-25"), ("2026-07-28", "2026-07-28")]
 )
@@ -536,6 +566,7 @@ async def test_started_line_carries_protocol_and_client(caplog, mode, version):
     assert fields["client_version"] == "9.9"
 
 
+@pytest.mark.small
 async def test_terminal_lines_do_not_repeat_connection_fields(caplog):
     records = await _client_records(caplog, "2026-07-28")
     completed = next(
@@ -544,6 +575,7 @@ async def test_terminal_lines_do_not_repeat_connection_fields(caplog):
     assert "protocol_version" not in _bound_fields(completed)
 
 
+@pytest.mark.small
 async def test_initialize_line_carries_no_connection_fields(caplog):
     """``initialize`` precedes negotiation: the SDK's value then is a seed."""
     records = await _client_records(caplog, "legacy")
@@ -555,6 +587,7 @@ async def test_initialize_line_carries_no_connection_fields(caplog):
     assert set(_bound_fields(started)) == {"method", "source"}
 
 
+@pytest.mark.small
 async def test_no_connection_fields_without_request_context(caplog):
     mw = RequestLoggingMiddleware()
     with caplog.at_level(logging.INFO, logger=_LOGGER_NAME):
@@ -562,6 +595,7 @@ async def test_no_connection_fields_without_request_context(caplog):
     assert set(_bound_fields(caplog.records[0])) == {"method", "source"}
 
 
+@pytest.mark.small
 async def test_unidentified_client_gets_protocol_version_only(caplog):
     """A modern client may omit its identity; the line says nothing about it
     rather than inventing a value."""

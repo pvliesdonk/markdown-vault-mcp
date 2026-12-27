@@ -62,6 +62,7 @@ NON_CONFORMING = [
 ]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("template", "event", "fields", "placeholders"),
     CONFORMING,
@@ -75,17 +76,20 @@ def test_conforming_template_parses(template, event, fields, placeholders):
     assert parsed.placeholder_count == placeholders
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("template", NON_CONFORMING, ids=range(len(NON_CONFORMING)))
 def test_non_conforming_template_returns_none(template):
     assert parse_log_template(template) is None
 
 
+@pytest.mark.small
 def test_field_order_is_source_order():
     parsed = parse_log_template("event z=%s a=%s m=%s")
     assert parsed is not None
     assert [f.name for f in parsed.fields] == ["z", "a", "m"]
 
 
+@pytest.mark.small
 def test_repeated_parse_is_cached():
     first = parse_log_template("event key=%s")
     second = parse_log_template("event key=%s")

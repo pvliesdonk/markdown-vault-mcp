@@ -5,9 +5,12 @@ Ported from fastmcp-pvl-core v10.2.0 ``tests/test_cli.py`` (``TestNormaliseHttpP
 
 from __future__ import annotations
 
+import pytest
+
 from markdown_vault_mcp._http_path import normalise_http_path
 
 
+@pytest.mark.small
 class TestNormaliseHttpPath:
     def test_none_returns_default(self):
         assert normalise_http_path(None) == "/mcp"

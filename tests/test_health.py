@@ -83,6 +83,7 @@ def _kv_store_in_tmp(
     )
 
 
+@pytest.mark.medium
 def test_liveness_answers_outside_the_mcp_mount() -> None:
     """``/health`` is a static 200 carrying the server's identity."""
     response = _get(make_server(transport="http"), "/health")
@@ -93,6 +94,7 @@ def test_liveness_answers_outside_the_mcp_mount() -> None:
     assert "version" in body["server"]
 
 
+@pytest.mark.medium
 def test_readiness_runs_the_kv_store_check() -> None:
     """``/health/ready`` reports the built-in ``kv_store`` verdict.
 
@@ -107,6 +109,7 @@ def test_readiness_runs_the_kv_store_check() -> None:
     assert body["checks"]["kv_store"] is True
 
 
+@pytest.mark.medium
 def test_health_prefix_follows_the_mount_path() -> None:
     """A namespaced mount publishes namespaced routes, and nothing at the root.
 
@@ -124,6 +127,7 @@ def test_health_prefix_follows_the_mount_path() -> None:
     assert _get(server, "/health", http_path=mount).status_code == 404
 
 
+@pytest.mark.medium
 def test_mount_path_env_var_is_the_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     """Without an explicit ``http_path``, ``MARKDOWN_VAULT_MCP_HTTP_PATH`` decides.
 
@@ -137,6 +141,7 @@ def test_mount_path_env_var_is_the_fallback(monkeypatch: pytest.MonkeyPatch) -> 
     assert _get(server, health, http_path=mount).status_code == 200
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("transport", ["stdio", "sse"])
 def test_other_transports_register_no_health_routes(transport: str) -> None:
     """Only http registers them: under stdio there is no HTTP app to serve

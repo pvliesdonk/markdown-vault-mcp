@@ -62,9 +62,11 @@ def _read_error(uri: str) -> str:
     return asyncio.run(_read())
 
 
+@pytest.mark.medium
 def test_unexpected_resource_error_is_masked() -> None:
     assert _LEAKED_DETAIL not in _read_error("masking-test://fault")
 
 
+@pytest.mark.medium
 def test_resource_error_text_reaches_the_client() -> None:
     assert "Note not found: a.md" in _read_error("masking-test://outcome")

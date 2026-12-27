@@ -146,6 +146,7 @@ def _running_server_via_run_http(monkeypatch):
         thread.join(timeout=10)
 
 
+@pytest.mark.small
 def test_pins_the_fixed_settings():
     built = _build_uvicorn_config(_app, host="127.0.0.1", port=8000, shutdown_grace_s=3)
     assert built.log_config is None
@@ -153,6 +154,7 @@ def test_pins_the_fixed_settings():
     assert built.timeout_graceful_shutdown == 3
 
 
+@pytest.mark.small
 def test_takes_host_and_port_from_config(monkeypatch):
     captured = {}
     monkeypatch.setattr(
@@ -165,6 +167,7 @@ def test_takes_host_and_port_from_config(monkeypatch):
     assert built.timeout_graceful_shutdown == 7
 
 
+@pytest.mark.small
 def test_explicit_host_and_port_override_config(monkeypatch):
     captured = {}
     monkeypatch.setattr(
@@ -181,6 +184,7 @@ def test_explicit_host_and_port_override_config(monkeypatch):
     assert (built.host, built.port) == ("0.0.0.0", 9999)  # noqa: S104, RUF100 - Asserted host value; S104 is gate-only.
 
 
+@pytest.mark.small
 def test_zero_port_is_an_override_not_a_fallback(monkeypatch):
     """0 is a real request (bind any free port), not "unset"."""
     captured = {}
@@ -192,6 +196,7 @@ def test_zero_port_is_an_override_not_a_fallback(monkeypatch):
     assert captured["built"].port == 0
 
 
+@pytest.mark.medium
 def test_end_to_end_access_log_policy(configured_logging_capture, monkeypatch):
     """A real server, real requests: successes silent, failures logged and redacted.
 
@@ -215,6 +220,7 @@ def test_end_to_end_access_log_policy(configured_logging_capture, monkeypatch):
     assert any("transfer/<redacted>" in m for m in access)
 
 
+@pytest.mark.medium
 @pytest.mark.usefixtures("configured_logging_capture")
 def test_uvicorn_never_installs_its_own_handlers():
     """log_config=None is what makes the logging topology hold at runtime."""
@@ -230,6 +236,7 @@ def test_uvicorn_never_installs_its_own_handlers():
         assert access.level == logging.NOTSET
 
 
+@pytest.mark.small
 class TestRunServerEpilogue:
     """``_run_server`` mirrors the epilogue ``uvicorn.run(...)`` wraps
     ``server.run()`` in — without it, a failed startup exits 0 instead of
