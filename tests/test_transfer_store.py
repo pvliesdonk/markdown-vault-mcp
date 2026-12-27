@@ -80,6 +80,7 @@ async def _mint(
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_claim_returns_opaque_handle_and_caps() -> None:
     store = _store()
     token = await _mint(store)
@@ -91,6 +92,7 @@ async def test_claim_returns_opaque_handle_and_caps() -> None:
     assert claim.caps == {"max_bytes": 10}
 
 
+@pytest.mark.small
 async def test_complete_grace_settles_link_reclaimable_within_grace() -> None:
     # complete() does NOT burn — it grace-settles back to available, so a
     # served-but-stalled transfer can re-claim within the grace window.
@@ -102,6 +104,7 @@ async def test_complete_grace_settles_link_reclaimable_within_grace() -> None:
     assert reclaim.token == token
 
 
+@pytest.mark.small
 async def test_complete_after_settle_without_reclaim_raises() -> None:
     # After grace-settle the token is available (not in_flight); completing it
     # again without re-claiming is completing something you no longer hold.
@@ -113,6 +116,7 @@ async def test_complete_after_settle_without_reclaim_raises() -> None:
         await store.complete(token, claim.fence)
 
 
+@pytest.mark.small
 async def test_complete_without_claim_raises() -> None:
     store = _store()
     token = await _mint(store)
@@ -125,6 +129,7 @@ async def test_complete_without_claim_raises() -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_complete_shrinks_ttl_to_grace() -> None:
     # A long-lived link's TTL is cut to the grace window on success.
     kv = MemoryStore()
@@ -139,6 +144,7 @@ async def test_complete_shrinks_ttl_to_grace() -> None:
     assert 0.0 < remaining <= 5.0
 
 
+@pytest.mark.small
 async def test_complete_never_extends_ttl_below_grace() -> None:
     # min(remaining, grace): a link already shorter than grace keeps its
     # remaining life — complete must never *extend* it up to the grace window.
@@ -152,6 +158,7 @@ async def test_complete_never_extends_ttl_below_grace() -> None:
     assert 0.0 < remaining <= 2.0
 
 
+@pytest.mark.medium
 async def test_grace_settle_does_not_slide_absolute_expiry() -> None:
     # The absolute expiry is pinned at the first settle: re-claiming and
     # re-completing within the grace window keeps the shrinking remaining TTL
@@ -177,6 +184,7 @@ async def test_grace_settle_does_not_slide_absolute_expiry() -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_claim_release_keeps_the_link_claimable() -> None:
     store = _store()
     token = await _mint(store)
@@ -187,6 +195,7 @@ async def test_claim_release_keeps_the_link_claimable() -> None:
     assert reclaim.token == token
 
 
+@pytest.mark.small
 async def test_release_on_unclaimed_token_is_a_noop() -> None:
     store = _store()
     token = await _mint(store)
@@ -200,6 +209,7 @@ async def test_release_on_unclaimed_token_is_a_noop() -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_burn_consumes_and_second_claim_raises() -> None:
     store = _store()
     token = await _mint(store)
@@ -209,6 +219,7 @@ async def test_burn_consumes_and_second_claim_raises() -> None:
         await store.claim(token, "download")
 
 
+@pytest.mark.small
 async def test_burn_is_idempotent() -> None:
     store = _store()
     token = await _mint(store)
@@ -217,6 +228,7 @@ async def test_burn_is_idempotent() -> None:
     await store.burn(token, claim.fence)  # already consumed — no-op
 
 
+@pytest.mark.small
 async def test_burn_preserves_remaining_ttl_not_grace() -> None:
     # burn keeps the full remaining TTL as a consumed tombstone — unlike
     # complete, it does not shrink to the (shorter) grace window.
@@ -233,6 +245,7 @@ async def test_burn_preserves_remaining_ttl_not_grace() -> None:
     assert remaining <= 3600.0
 
 
+@pytest.mark.small
 async def test_late_release_after_burn_does_not_resurrect() -> None:
     store = _store()
     token = await _mint(store)
@@ -248,6 +261,7 @@ async def test_late_release_after_burn_does_not_resurrect() -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_live_lease_blocks_a_second_claim() -> None:
     clock = _Clock()
     store = _store(lease_seconds=30.0, clock=clock)
@@ -258,6 +272,7 @@ async def test_live_lease_blocks_a_second_claim() -> None:
         await store.claim(token, "download")
 
 
+@pytest.mark.small
 async def test_lapsed_lease_is_reclaimable_without_release() -> None:
     clock = _Clock()
     store = _store(lease_seconds=30.0, clock=clock)
@@ -273,6 +288,7 @@ async def test_lapsed_lease_is_reclaimable_without_release() -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_superseded_holder_cannot_mutate_reclaimed_reservation() -> None:
     # A slow-but-alive handler A whose lease lapsed and was reclaimed by B must
     # not be able to revert (release) or settle (complete) B's active
@@ -307,6 +323,7 @@ async def test_superseded_holder_cannot_mutate_reclaimed_reservation() -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_wrong_kind_claim_rejected_and_not_consumed() -> None:
     store = _store()
     token = await _mint(store, kind="download")
@@ -322,12 +339,14 @@ async def test_wrong_kind_claim_rejected_and_not_consumed() -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_claim_unknown_token_raises_not_found() -> None:
     store = _store()
     with pytest.raises(TokenNotFoundError):
         await store.claim("no-such-token", "download")
 
 
+@pytest.mark.medium
 async def test_ttl_expiry_removes_the_token() -> None:
     store = _store()
     token = await _mint(store, ttl=0.05)
@@ -336,6 +355,7 @@ async def test_ttl_expiry_removes_the_token() -> None:
         await store.claim(token, "download")
 
 
+@pytest.mark.medium
 async def test_complete_on_expired_token_is_a_noop() -> None:
     store = _store()
     token = await _mint(store, ttl=0.05)
@@ -350,6 +370,7 @@ async def test_complete_on_expired_token_is_a_noop() -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_claim_preserves_the_token_ttl() -> None:
     # A mutating op must re-put with the remaining TTL. If it dropped the TTL,
     # the link would live forever — defeating the security bound.
@@ -364,6 +385,7 @@ async def test_claim_preserves_the_token_ttl() -> None:
     assert 0.0 < remaining <= 3600.0
 
 
+@pytest.mark.small
 async def test_release_preserves_the_token_ttl() -> None:
     kv = MemoryStore()
     store = TransferStore(kv, lease_seconds=30.0, grace_seconds=60.0, clock=_Clock())
@@ -406,6 +428,7 @@ class _YieldingKV:
         return await self._inner.put(*args, **kwargs)
 
 
+@pytest.mark.small
 async def test_racing_claims_yield_exactly_one_holder() -> None:
     # Uses _YieldingKV so the two claims genuinely interleave; without the
     # lock this yields two holders (double-claim of the link).
@@ -434,6 +457,7 @@ async def test_racing_claims_yield_exactly_one_holder() -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_mint_returns_distinct_unguessable_tokens() -> None:
     store = _store()
     a = await _mint(store)
@@ -447,6 +471,7 @@ async def test_mint_returns_distinct_unguessable_tokens() -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("bad", [0.0, -1.0])
 async def test_mint_rejects_non_positive_ttl(bad: float) -> None:
     store = _store()
@@ -454,18 +479,21 @@ async def test_mint_rejects_non_positive_ttl(bad: float) -> None:
         await store.mint(kind="download", sink_handle={}, caps={}, ttl_seconds=bad)
 
 
+@pytest.mark.small
 async def test_mint_rejects_empty_kind() -> None:
     store = _store()
     with pytest.raises(ValueError):
         await store.mint(kind="", sink_handle={}, caps={}, ttl_seconds=60.0)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("bad", [0.0, -1.0])
 def test_constructor_rejects_non_positive_lease(bad: float) -> None:
     with pytest.raises(ValueError):
         TransferStore(MemoryStore(), lease_seconds=bad, grace_seconds=60.0)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("bad", [0.0, -1.0])
 def test_constructor_rejects_non_positive_grace(bad: float) -> None:
     with pytest.raises(ValueError):
@@ -477,6 +505,7 @@ def test_constructor_rejects_non_positive_grace(bad: float) -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_from_config_wires_a_working_store() -> None:
     config = ServerConfig(kv_store_url="memory://")
     store = TransferStore.from_config(config, lease_seconds=30.0, grace_seconds=60.0)
@@ -491,6 +520,7 @@ async def test_from_config_wires_a_working_store() -> None:
     assert reclaim.token == token
 
 
+@pytest.mark.small
 async def test_from_config_pins_the_transfer_namespace(monkeypatch) -> None:
     # The keyspace is fixed, not the caller's: from_config
     # must always request namespace="transfer" from build_kv_store.
@@ -507,6 +537,7 @@ async def test_from_config_pins_the_transfer_namespace(monkeypatch) -> None:
     assert seen["namespace"] == "transfer"
 
 
+@pytest.mark.medium
 async def test_opaque_fields_round_trip_through_a_serialising_backend(tmp_path) -> None:
     # The docstring promises sink_handle/caps "round-trip through the KV
     # backend". MemoryStore keeps live objects; a file:// backend actually
