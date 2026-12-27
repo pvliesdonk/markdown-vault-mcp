@@ -188,7 +188,7 @@ if [[ "$mode" == ancestry ]]; then
       git merge --abort
       mode=files
       fallback="$(printf '%s\n' "${code[@]}")"
-      echo "::warning::${TAG}'s ancestry merge conflicts outside the release bookkeeping — falling back to a files-only port; merge ${MERGE_SHA} into ${DEFAULT} by hand (merge commit) to land the ancestry"
+      echo "::warning::${TAG}'s ancestry merge conflicts outside the release bookkeeping — falling back to a files-only port; merge ${MERGE_SHA} into ${DEFAULT} by hand (a pull request from the branch ${BRANCH}-ancestry, merged with a merge commit) to land the ancestry"
       printf 'port_bookkeeping:   %s\n' "${code[@]}"
     else
       for f in "${conflicted[@]}"; do
@@ -344,7 +344,7 @@ if [[ "$mode" == files ]]; then
     if [[ -n "$fallback" ]]; then
       # Nothing to carry, so no PR to carry the conflict report in — fail
       # the job instead, loudly: the ancestry still has to land by hand.
-      echo "::error::${DEFAULT} already carries ${TAG}'s bookkeeping, but its ancestry merge conflicts outside the release bookkeeping — merge ${MERGE_SHA} into ${DEFAULT} by hand (merge commit) before the next Release Prepare there. Conflicting files:"
+      echo "::error::${DEFAULT} already carries ${TAG}'s bookkeeping, but its ancestry merge conflicts outside the release bookkeeping — merge ${MERGE_SHA} into ${DEFAULT} by hand (a pull request from the branch ${BRANCH}-ancestry, merged with a merge commit) before the next Release Prepare there. Conflicting files:"
       printf 'port_bookkeeping:   %s\n' "${code[@]}"
       exit 1
     fi
@@ -367,7 +367,7 @@ else
   if [[ -n "$fallback" ]]; then
     body="${body}
 
-**The ancestry merge of ${TAG} conflicted outside the release bookkeeping**, so this port carries files only. Land the ancestry by hand — \`git merge --no-ff ${MERGE_SHA}\` on a branch from \`${DEFAULT}\`, resolve, open a PR and merge it with a merge commit — before the next Release Prepare on \`${DEFAULT}\`, which refuses until then. Conflicting files:
+**The ancestry merge of ${TAG} conflicted outside the release bookkeeping**, so this port carries files only. Land the ancestry by hand — \`git merge --no-ff ${MERGE_SHA}\` on a branch named \`${BRANCH}-ancestry\` cut from \`${DEFAULT}\`, resolve, open a PR and merge it with a merge commit; the Merge method CI job fails on \`${DEFAULT}\` after a merge commit from a branch outside \`knope/port/\` — before the next Release Prepare on \`${DEFAULT}\`, which refuses until then. Conflicting files:
 
 $(printf -- '- %s\n' "${code[@]}")
 

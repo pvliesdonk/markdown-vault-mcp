@@ -286,6 +286,8 @@ ignore = ["E501"]
 "scripts/check_pins.py" = ["S310"]  # urlopen on a validated api.github.com URL
 # The self-review hook resolves commits with fixed-argv `git rev-parse`.
 "scripts/check_self_review.py" = ["S603", "S607"]
+# The merge-method check runs `git rev-list` and `gh api` with fixed argv.
+"scripts/check_merge_method.py" = ["S603", "S607"]
 
 # PROJECT-RUFF-IGNORES-START — replace, extend, or override the entries below
 # Phase 1 write stubs: method signatures define the public API but bodies are
