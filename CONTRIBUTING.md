@@ -102,7 +102,8 @@ Each item names the rule it summarises; the rule decides.
   How to apply them: the `shipping-prs` skill ("Size the change before
   coding").
 - It passes the gates (`AGENTS.md`, "Hard PR Acceptance Gates"). CI runs
-  those a machine can check, and its `CI Success` check is green.
+  those a machine can check, and the pull request's required checks must be
+  green.
 - It updates the documentation it touches in the same pull request
   (`AGENTS.md`, "Documentation Discipline"). Where documentation goes:
   [`docs/contribute/docs-structure.md`](docs/contribute/docs-structure.md).
