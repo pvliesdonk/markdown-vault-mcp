@@ -12,9 +12,10 @@
   of `integration/028-git-contracts` (#2730) shows both end to end. A
   keyword counts where the sentence says the issue stays open, and with a
   colon after it: GitHub's page gives the colon form, and a commit of
-  2026-08-31 on `main` closed an issue that way. Unverified: the same after a rebase of the integration branch,
-  and what a squash of the final pull request would lose. The page's other
-  sections were not read again, and its review date stays 2027-03-26.
+  2026-08-31 on `main` closed an issue that way. Unverified: the same after
+  a rebase of the integration branch, and what a squash of the final pull
+  request would lose. The page's other sections were not read again, and
+  its review date stays 2027-03-26.
 
 ## 2026-12-26
 
