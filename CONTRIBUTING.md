@@ -92,6 +92,26 @@ breaking-change policy, and fill every section of
 `.github/PULL_REQUEST_TEMPLATE.md`. Squash-merge issue and feature PRs;
 merge an integration branch's final PR with a merge commit.
 
+### What a contribution needs to be accepted
+
+Each item names the rule it summarises; the rule decides.
+
+- It closes or references an issue, unless it is a typo fix or a Renovate
+  update (`AGENTS.md`, "PR Discipline").
+- It is one behaviour within the size limits (`AGENTS.md`, "PR Discipline").
+  How to apply them: the `shipping-prs` skill ("Size the change before
+  coding").
+- It passes the gates (`AGENTS.md`, "Hard PR Acceptance Gates"). CI runs
+  those a machine can check, and its `CI Success` check is green.
+- It updates the documentation it touches in the same pull request
+  (`AGENTS.md`, "Documentation Discipline"). Where documentation goes:
+  [`docs/contribute/docs-structure.md`](docs/contribute/docs-structure.md).
+- It conforms to [`docs/design/design.md`](docs/design/design.md), or
+  changes it in the same pull request (`AGENTS.md`, "Design"). A change to
+  a subsystem listed in
+  [`docs/design/north-stars.md`](docs/design/north-stars.md) follows that
+  subsystem's north star.
+
 ### Tests
 
 - A pull request that adds or changes behaviour adds or changes tests in the
