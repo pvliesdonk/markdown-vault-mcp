@@ -43,6 +43,8 @@ from typing import TextIO
 REPORT_HEADING = "## Self-review"
 HOOK_ID = "self-review"
 SKIP_HINT = f"SKIP={HOOK_ID} git push"
+# The section of the self-reviewing skill that says when a push may skip.
+SKIP_SECTION = "Pushing without a record"
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _ZERO = re.compile(r"0{40}|0{64}")
 _FIELDS = 4
@@ -193,7 +195,8 @@ def check_refs(pre_push_input: str, remote: str | None = None) -> int:
         "Run the self-reviewing skill on the branch's cumulative diff. Once "
         "every finding is fixed or justified and committed, it records the "
         "review of that commit, and the push passes.\n"
-        f"A person pushing without an agent: {SKIP_HINT}",
+        "Only a person pushing without an agent skips this check (the "
+        f'self-reviewing skill, "{SKIP_SECTION}"): {SKIP_HINT}',
         file=sys.stderr,
     )
     return 1
