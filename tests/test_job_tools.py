@@ -142,21 +142,24 @@ class TestRegistration:
     @pytest.mark.medium
     async def test_wrapped_tool_inline_and_promoted(self) -> None:
         mcp = FastMCP("t")
-        jobs = _jobs(soft_deadline_s=0.1)
+        jobs = _jobs(soft_deadline_s=_PROMOTE_S)
         release = asyncio.Event()
 
+        @register_long_running_tool(mcp, _jobs())
+        async def quick(text: str) -> dict[str, Any]:
+            return {"echo": text}
+
         @register_long_running_tool(mcp, jobs)
-        async def echo(text: str, wait: bool = False) -> dict[str, Any]:
-            if wait:
-                await release.wait()
+        async def slow(text: str) -> dict[str, Any]:
+            await release.wait()
             return {"echo": text}
 
         register_job_tools(mcp, jobs)
 
-        inline = await mcp.call_tool("echo", {"text": "hi"})
+        inline = await mcp.call_tool("quick", {"text": "hi"})
         assert inline.structured_content == {"echo": "hi"}
 
-        promoted = await mcp.call_tool("echo", {"text": "later", "wait": True})
+        promoted = await mcp.call_tool("slow", {"text": "later"})
         handle = promoted.structured_content
         assert handle is not None
         assert handle["status"] == "working"
