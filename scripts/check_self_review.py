@@ -195,8 +195,8 @@ def check_refs(pre_push_input: str, remote: str | None = None) -> int:
         "Run the self-reviewing skill on the branch's cumulative diff. Once "
         "every finding is fixed or justified and committed, it records the "
         "review of that commit, and the push passes.\n"
-        f"{SKIP_SECTION} (the self-reviewing skill says when that is "
-        f"right): {SKIP_HINT}",
+        "Only a person pushing without an agent skips this check (the "
+        f'self-reviewing skill, "{SKIP_SECTION}"): {SKIP_HINT}',
         file=sys.stderr,
     )
     return 1

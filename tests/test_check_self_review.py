@@ -142,6 +142,7 @@ def test_a_push_of_an_unreviewed_commit_is_refused(
     assert "refs/heads/topic" in err
     assert SKIP_HINT in err
     assert SKIP_SECTION in err
+    assert "Only a person pushing without an agent" in err
 
 
 @pytest.mark.medium
