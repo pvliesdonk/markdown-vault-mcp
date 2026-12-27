@@ -9349,7 +9349,9 @@ clean-up of spent release branches and pre-release tags relies on
 Each required status check in the rulesets names the GitHub Actions app as
 its source (`integration_id` 15368). A status of the same name set by
 another app or through a personal access token is then not accepted for the
-merge; an entry without the key names no source at all (#2941).
+merge; an entry without the key names no source at all (#2941;
+`docs/design/reference/github-rulesets.md`, "Required status checks and the
+app that reports them").
 
 Three channels, with distinct identities and promises:
 
