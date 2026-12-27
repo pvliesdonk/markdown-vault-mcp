@@ -9,12 +9,15 @@
   ruleset guides on 2026-12-27. Each observation was made again on this
   repository's four live rulesets with read-only calls. One claim changed
   its marker: the kit's page had it as unverified that a status from any
-  poster satisfies a required check that names no app. GitHub's page of
-  available rules says so and the claim now cites it. Added here: the
+  poster satisfies a required check that names no app. It now follows
+  from GitHub's page of available rules taken with the `integration_id`
+  parameter and cites both. Added here: the
   allowed merge methods of the pull request rule and what the list and
   update endpoints return and take. Left out: the kit's claims on code
-  scanning merge protection because no ruleset here uses that rule. The
-  up-to-date requirement stays on the integration-branches page.
+  scanning merge protection because no ruleset here uses that rule. Left
+  out too: its claim on the `allow_update_branch` setting with the source
+  it cited because nothing here sets it. The up-to-date requirement stays
+  on the integration-branches page.
   A second agent then tried to break each claim against the fetched pages
   and ran each observation again. No quotation and no observation failed.
   Its findings are in the page: the REST reference is now at API version
@@ -23,9 +26,10 @@
   source. Its list of ruleset keys the page had no claim for led to the
   section on which refs a ruleset targets. That section records that
   `refs/heads/integration/**` does not match a branch name with a second
-  slash after the prefix. It was written after the second agent's pass
-  and has had none of its own.
-
+  slash after the prefix. It was written after the second agent's pass.
+  A third agent reviewing the commit checked its quotations and ran its
+  observation again. That review also found the admin role's id in
+  GraphQL and the claim is now an observation. Next review: 2027-06-27.
 - Updated: [Pull request size and review effectiveness](pull-request-size.md)
   for #2929. The page now follows the copy in the work-lifecycle kit
   (`pvliesdonk/claude-plugins` at 1d27c2c). That copy was ported from this

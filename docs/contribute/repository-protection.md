@@ -83,8 +83,9 @@ account.
 
 ## Who bypasses, and how
 
-Ruleset bypass lists name roles, teams, apps, or deploy keys, not user
-accounts. The shipped entry grants bypass to the **repository admin role**
+A ruleset bypass list names roles, teams, apps or deploy keys. The REST
+API also has a `User` actor type, which GitHub's guide to bypass
+permissions leaves out and this repository does not use. The shipped entry grants bypass to the **repository admin role**
 (`actor_id` 5, the one actor a checked-in file can name without knowing an
 account), with `bypass_mode: always`.
 
