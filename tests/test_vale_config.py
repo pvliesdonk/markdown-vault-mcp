@@ -75,6 +75,10 @@ def test_no_style_applies_to_an_agent_skill() -> None:
     Vale gives a file the `BasedOnStyles` of the last section that matches
     it, so a section written after this one, or a style named in it, would
     put the docs styles back on the skills.
+
+    This checks the form of the section, not what Vale does with it. It does
+    not see a rule that `[*.md]` switches on by name, which the pinned Vale
+    still runs on the skills.
     """
     ini = (REPO_ROOT / ".vale.ini").read_text(encoding="utf-8")
     pattern, settings = _sections(ini)[-1]
