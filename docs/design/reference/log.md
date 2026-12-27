@@ -1,7 +1,163 @@
 # Reference research log
 
+## 2026-12-27
+
+- Updated: [GitHub repository rulesets, as the protection files use them](github-rulesets.md)
+  for the weekly check of #2935. Added "Comparing the live state with the
+  files". Observed with `GET` calls only: the files on `main` match the live
+  state, and the files of the epic's branch differ from it in nine places.
+  Observed too: a bootstrap run whose last `PATCH` named the About fields
+  left `allow_auto_merge` on. Observed as well: a request without a token
+  gets a ruleset without its bypass list. Unverified: what the read
+  endpoint returns for an empty bypass list.
+  Next review: 2027-06-27.
+- Updated: [GitHub repository rulesets, as the protection files use them](github-rulesets.md)
+  for #2935. `.github/repository-settings.json` holds the repository's
+  merge settings. Read: GitHub's REST reference for repositories. Added
+  under "Merge methods": the settings that offer each method and
+  auto-merge with their defaults. Added too: the values the default
+  title and message of a squash commit and of a merge commit take.
+  Observed: the live repository reads the eight values the file states. Unverified: that a `PATCH` leaves a setting it
+  does not name as it was.
+  Next review: 2027-06-27.
+- Updated: [GitHub repository rulesets, as the protection files use them](github-rulesets.md)
+  for #2934. `protect-integration-branches.json` names no bypass actor.
+  Read: GitHub's page of available rules and its REST references for
+  rules and for rule suites. Observed in the rule suites of the past
+  month: each of four integration branches was created with every rule
+  passing, and each of six direct pushes of a merge of `main` was let
+  through on the bypass. Corrected: the response schema does describe
+  `current_user_can_bypass`. Unverified: that an update with an empty
+  `bypass_actors` removes the admin entry, that a branch can still be
+  created once it has, and that **Update branch** is then refused.
+  Next review: 2027-06-27.
+- New: [Which styles Vale applies to a file](vale-format-sections.md) for
+  #3006. `.vale.ini` gains a last section that takes the agent skills out.
+  Read: Vale's documentation for `.vale.ini` and for `BasedOnStyles`.
+  Read too: its page for `IgnoredPaths`. Observed with Vale 3.14.2 and
+  3.33.1: an empty `BasedOnStyles` in the last matching section leaves a
+  file without alerts, a header needs a leading `**/` to match an absolute
+  path, and a run from inside a skill directory is not matched. Vale 3.14.2
+  keeps a rule an earlier section switched on by name, and it ignores
+  `IgnoredPaths` without an error.
+  Next review: 2027-06-27.
+- New: [How Vale resolves and installs style packages](vale-style-packages.md)
+  for #2939. `.vale.ini` named three packs by bare name, and a fresh
+  checkout received a `proselint` release the pinned Vale refuses. Read:
+  Vale's documentation for the `Packages` key and the package library's
+  `library.json`. Observed: a bare name maps to the `releases/latest`
+  download of the pack. Vale 3.14.2 exits 2 on `proselint` v0.4.0, v0.4.1
+  and v0.4.2 and loads v0.3.4, `Google` v0.7.2 and v0.8.0, `write-good`
+  v0.4.1 and v0.5.2. Not covered: which Vale release first loads
+  `proselint` 0.4.
+  Next review: 2027-06-27.
+- New: [Which pull request GitHub lists for a commit](github-commit-pull-requests.md)
+  for #2936. `scripts/check_merge_method.py` decides from this answer
+  whether a merge commit on `main` is allowed. Read: GitHub's REST
+  reference for commits and for pull requests. Observed on four merge
+  commits of `main`: the list holds the pull request merged as the commit
+  and no open one, and it is empty for a merge made by hand. Unverified:
+  that a deleted fork shows as a `null` head repository.
+  Next review: 2027-06-27.
+- New: [GitHub repository rulesets, as the protection files use them](github-rulesets.md)
+  for #2936. The page follows the one in the work-lifecycle kit
+  (`pvliesdonk/claude-plugins` at 1d27c2c) written on 2026-12-17. Each
+  claim kept from it was read again in GitHub's REST reference and its two
+  ruleset guides. Each observation was made again on this repository's
+  four live rulesets with read-only calls. One claim changed its marker:
+  the kit's page had it as unverified that a status from any poster
+  satisfies a required check that names no app. It now follows from
+  GitHub's page of available rules taken with the `integration_id`
+  parameter and cites both. Added here: the allowed merge methods of the
+  pull request rule and the admin role's id as GraphQL returns it. Added
+  too: which branch names a pattern matches and what the list and update
+  endpoints return and take. `refs/heads/integration/**` does not match a
+  branch name with a second slash after the prefix. The REST reference is
+  at API version 2026-03-10 while `gh` calls version 2022-11-28. Left out:
+  the kit's claims on code scanning merge protection because no ruleset
+  here uses that rule. Left out too: its claim on the `allow_update_branch`
+  setting with the source it cited because nothing here sets it. The
+  up-to-date requirement stays on the integration-branches page.
+  Next review: 2027-06-27.
+- Updated: [Pull request size and review effectiveness](pull-request-size.md)
+  for #2929. The page now follows the copy in the work-lifecycle kit
+  (`pvliesdonk/claude-plugins` at 1d27c2c). That copy was ported from this
+  page. The kit's log has its refute pass of 2026-12-16: the sources read
+  and the corrections made. Kept from this repository's page: the scope
+  paragraph and the list of dependents. The words "this project's own
+  history" stay too where the kit's copy names the repository it was
+  written in. On 2026-12-27 a second agent read the claims that differ from
+  the October page against their sources again. Two were out of reach:
+  Graphite's post still returns 404 and the sentence on Graphite's guides
+  names no source. Four claims of the kit's copy did not match and are
+  corrected here. One is on SmartBear's page. The kit's copy said it gives
+  none of the Cisco study's figures; it gives three of them and leaves out
+  the study's size and duration. The others are on Kudrjavets 2022. The
+  medians that "differ by approximately two times" are those with and
+  without outliers. The sentence on "orders of magnitude" and the finding
+  on size and time to merge now carry the paper's own words. The kit's copy
+  still has those four (`pvliesdonk/claude-plugins` issue 64). The
+  SmartBear and Kudrjavets sources have the new access date because every
+  claim citing them was read again; the other sources keep 2026-12-16. Not
+  read again: the claims that did not change and what Claude Code's page
+  said in October. The page is now `stable`. The kit promoted it after its
+  pass and the page's account of the rule's revision on 2026-10-21 is the
+  project report the October entry waited for. Next review: 2027-06-16.
+- Updated: [GitHub and git behaviour behind integration branches](github-integration-branches.md)
+  for #2368. The page said a closing keyword in a child pull request "links
+  the issue"; GitHub's page says no link is created, and two open children
+  confirm it. GitHub's page was read again for this section only, so only
+  that source has a new access date. New claims: a keyword in a commit
+  message closes the issue when the commit reaches the default branch, and
+  this repository's squash commits carry the pull request body. The merge
+  of `integration/028-git-contracts` (#2730) shows both end to end. A
+  keyword counts where the sentence says the issue stays open, and with a
+  colon after it: GitHub's page gives the colon form, and a commit of
+  2026-08-31 on `main` closed an issue that way. Unverified: the same after
+  a rebase of the integration branch, and what a squash of the final pull
+  request would lose. The page's other sections were not read again, and
+  its review date stays 2027-03-26.
+
 ## 2026-12-26
 
+- New: [pre-commit and the refs of a push](pre-commit-pre-push.md) for #2937.
+  The sources are git's own manual page for hooks, pre-commit's
+  documentation, and four files of pre-commit 4.7.0 downloaded at the tag
+  and compared with the installed package. The observations come from a
+  throwaway clone in which a configured hook and a legacy hook each printed
+  what they were given. One agent wrote the claims and ran the refute pass.
+  A search found every cited quotation and name in the sources. How
+  pre-commit behaves when it is set up through git's configuration instead
+  of a hook script is marked unverified. The review of the pull request
+  asked about versions below the locked one: `hook_impl.py` at 3.0.0, the
+  floor in `pyproject.toml`, was compared with 4.7.0 function by function.
+  Next review: 2027-06-26.
+- Updated: [How GitHub stacks pull requests](github-stacks.md) for #2933.
+  Stack 2973 is the first one here whose trunk is an integration branch.
+  Linking it left the bottom pull request's base alone and started CI on the
+  upper one. Three claims gained that observation. One claim is new: the
+  bottom pull request got no new run. What remains uncovered is the merge of
+  such a stack.
+- New: [How GitHub stacks pull requests](github-stacks.md), for #2932. The
+  sources are a downloaded copy of the `gh-stack` documentation and of three
+  source files of the extension at the commit its default branch had that
+  day (80b6d6e). The observations are this repository's own two cases. One
+  is the unlinked chain #2688 and #2689, whose upper merge never reached
+  `main`. The other is stack 2947, linked with the extension and merged
+  whole. The work-lifecycle kit's page (`pvliesdonk/claude-plugins` at
+  1d27c2c) gave the questions; every claim was read again in the sources. One agent wrote the claims and
+  ran the refute pass, in the same session, and a search found all 40 cited
+  quotations and section names. A second agent then read every sourced
+  claim against its source; five claims that a source supported only in
+  part were narrowed or given the source that carries them, and one
+  behaviour of git was added: `git rebase --update-refs` leaves out a
+  branch checked out in another worktree. The review of the pull request
+  (#2968) then had the claim on `link --base` split in two, one for a
+  list of pull requests and one for a stack number. The REST calls that create, extend and
+  dissolve a stack were not made here, and no partial merge has been seen:
+  both are marked unverified. A stack on an integration branch is not
+  covered yet.
+  Next review: 2027-06-26.
 - New: [claude-code-action: how a run ends, subprocess isolation and the action's commits](claude-code-action-run.md),
   for #2930. It carries over the page of the work-lifecycle kit
   (`pvliesdonk/claude-plugins` at 1d27c2c) and adds how a run ends: the
@@ -25,6 +181,17 @@
   That run also settles what the token endpoint compares, on the first
   page. No review has run yet.
   Next review: 2027-06-26.
+- Updated: [claude-code-action: how a run ends, subprocess isolation and the action's commits](claude-code-action-run.md),
+  for #2940. The first two reviews by `claude-code-review.yml` ran, on
+  #2958 and #2968, and both reached a report with a verdict. Their logs
+  settle the claim that a review with background tasks disabled runs to
+  its report on Claude Code 2.1.345. That claim was marked unverified. One
+  claim is new: the review of #2968 applied sections of `REVIEW.md` that the
+  workflow's prompt does not name. "Not covered" now names two things those
+  runs do not show. One is whether the session starts the skill's agents.
+  The other is a review with another verdict or with inline comments. The
+  review of this change (#2971) was the third to run; its figures and one
+  sentence of its report were added afterwards.
 - New: [claude-code-action: who may start a run, forks, tokens and tools](claude-code-action.md),
   for #2931. Read the action's source and `docs/security.md` at the commit
   `.github/workflows/claude.yml` pins (bbf0250c), from a downloaded copy of

@@ -2,3 +2,8 @@
 # frontend SDK vendored inline).  Do not edit it directly — edit
 # static/app.src.html and re-run the vendor script.
 src/markdown_vault_mcp/static/app.html linguist-generated=true
+
+# The grilling skill is an exact copy of someone else's file (the NOTICE.md
+# beside it). `-text` keeps git from converting its line endings on checkout,
+# so the bytes in a working tree are the bytes that were copied.
+.agents/skills/grilling/SKILL.md -text

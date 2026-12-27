@@ -18,6 +18,8 @@ words and move on; do not pad.
 
 ## 1. Over-specification
 
+Applies to items at direction resolution only.
+
 For every item, compare its content against its derived resolution.
 
 At direction resolution, flag any of: file paths, module names, API
@@ -28,6 +30,8 @@ The fix is always the same shape: delete the detail, and if it was load
 bearing, restate it as a known unknown with a resolved-by pointer.
 
 ## 2. Research-to-promote
+
+Applies to items at direction resolution only; refining looks its facts up.
 
 The hardest check, and the most valuable.
 
@@ -180,9 +184,9 @@ found, so the next pass knows this was considered rather than skipped.
 ## 10. Handoff boundary
 
 - Is anything here actually a defect or an investigation rather than planned
-  work? That belongs in `authoring-issues-prs`, not the roadmap.
-- Is any item ready and therefore due to leave this skill for the
-  project's feature-design workflow?
+  work? That belongs in `filing-issues`, not the roadmap.
+- Is any issue `ready` and therefore due to leave for building? Does any
+  issue carry `ready` with a major question open?
 - Has anything been refined that had no reason to be refined yet? Parallel
   work makes multiple simultaneously refined epics legitimate, so the
   test is never positional. Ask whether the evidence existed, not whether the

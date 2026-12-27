@@ -57,6 +57,31 @@ behaviour needs, another unit's private attributes asserted on or a unit's
 own helpers patched, a fake defined inside one test file, a `time.sleep` or a
 wall-clock assertion, a parametrized case that repeats another's branch, or a
 bug fix without a regression test.
+
+## Design as built
+
+`docs/design/` describes the system as built (`AGENTS.md`, "Design"). Report
+as an action, citing the place in the diff:
+
+- a change in behaviour that a page in `docs/design/` describes, without
+  that page changed to match;
+- a part of the product built in the diff that no page in `docs/design/`
+  describes.
+
+## Beyond the diff
+
+Pages restate one another, so a change is often described in files the diff
+does not touch. List the names the diff removes, renames or changes the
+meaning of: settings, routes, functions, tests, user-facing text, and issues
+whose state the change settles. Search the whole repository for each one,
+with whatever search tool you are given, and read every hit outside the
+diff. Report as an action a hit in `README.md`, `docs/`, `AGENTS.md`, a
+skill or a code comment that still describes the old behaviour. The diff
+made that place stale, so the finding is not pre-existing.
+
+Leave alone what records history: `CHANGELOG.md`, `docs/releases/`,
+`docs/decisions/`, `docs/design/reference/log.md`, and the "Revisions"
+section of `docs/design/roadmap.md`.
 <!-- DOMAIN-REVIEW-END -->
 
 ## Don't reproduce CI

@@ -29,7 +29,7 @@ demand, not context every session needs.
 
 ## Skills
 
-Skills live under `.agents/skills/`; Claude Code reads them through the `.claude/skills/` symlinks. They load only when invoked, so invoke the one that matches before you start:
+Skills live under `.agents/skills/`; Claude Code reads them through the `.claude/skills/` symlinks. They load only when invoked, so invoke the one that matches before you start. Where a plugin's or a personal skill covers the same moment, use the one listed here:
 
 - `releasing` — before any release, release-candidate, unstable-channel, plugin-channel, or release-notes work.
 - `config-contract` — before adding a config field, env var, Dockerfile extension point, mcpb install-screen entry, or release-manifest stamp.
@@ -39,16 +39,19 @@ Skills live under `.agents/skills/`; Claude Code reads them through the `.claude
 - `writing-model-facing-text` — before writing or changing a tool, parameter, resource or prompt description, or a server-instructions snippet.
 - `writing-documentation` — before adding, moving or substantially changing a page in `docs/` or `README.md`: whether the knowledge is domain or general, and where it goes.
 - `designing-tool-outcomes` — before writing or changing a tool that can fail, refuse, find nothing or hit a conflict: what it returns, raises and logs in each case.
-- `repository-protection` — before changing rulesets, required checks, or the bootstrap workflow.
-- `authoring-issues-prs` — when filing an issue, sizing a change before coding, or opening a PR.
+- `repository-protection` — before changing rulesets, required checks, the repository's merge settings, or the bootstrap workflow.
+- `filing-issues` — when filing an issue or an epic.
+- `shipping-prs` — when starting work on an issue, sizing a change before coding, opening a PR, marking it ready for review, or answering its hosted review, until the PR is settled.
 - `self-reviewing` — before opening a PR, marking one ready, or pushing further commits to a branch with an open PR: self-review the cumulative diff.
-- `stacking-prs` — when work ships as several dependent PRs (a stack): plan it, run `self-reviewing` on each PR before starting the next, and restack after a squash merge.
+- `stacking-prs` — when work ships as several dependent PRs (a stack), from its plan to the hand-over of the whole linked stack to the owner: each PR is settled before the next one starts.
 - `writing-release-notes` — when drafting a `docs/releases/` page.
-- `roadmapping` — when charting, refining or revisiting epics and release packages; before planning work that spans PRs.
+- `roadmapping` — when charting or revisiting epics and release packages; before planning work that spans PRs.
+- `refining` — when turning an epic into feature issues, or getting an issue ready to build.
 - `researching-references` — when a change depends on how something outside the repo behaves (a markdown dialect, git, a file format, a vendor API) and `docs/design/reference/` has no current page for it.
 - `working-under-a-north-star` — before planning, changing or reviewing a subsystem listed in `docs/design/north-stars.md`, and when such a change needs a decision its north star may not settle.
+- `grilling` — when a plan or decision needs questioning until every open choice is settled, or the owner asks to be grilled on one. It is copied from `mattpocock/skills`; do not edit it here.
 
-Project-owned skills follow the same shape: a directory under `.agents/skills/` plus a relative symlink in `.claude/skills/`. Project-specific issue and PR conventions go inside the `authoring-issues-prs` skill's `DOMAIN-AUTHORING` block.
+Project-owned skills follow the same shape: a directory under `.agents/skills/` plus a relative symlink in `.claude/skills/`.
 
 ## Breaking Changes and the `!` Marker
 
@@ -79,7 +82,7 @@ A review from another workflow (a plan executor's reviewer, a code-review skill 
 
 - Install once per clone with `uv run pre-commit install`; run `uv run pre-commit run --all-files` before pushing.
 - The `structural-diff-gate` hook runs `scripts/structural_gate.sh` at push time.
-- The `self-review` hook fails a push whose commit has no review recorded by the `self-reviewing` skill; clear it by running the skill, which records the review as its last step.
+- The `self-review` hook fails a push when the tip of a branch it sends has no review recorded by the `self-reviewing` skill; clear it by running the skill on that branch, which records the review as its last step. Skip it only where that skill's "Pushing without a record" allows.
 - Fix a failing hook; never bypass it with `--no-verify`, because the same check fails in CI.
 - Add domain hooks (shellcheck, yamllint, project linters) between the `DOMAIN-HOOKS` markers at the end of the config, never outside them; hooks inside that block on top of the shipped defaults are yours to maintain.
 
@@ -102,22 +105,22 @@ A review from another workflow (a plan executor's reviewer, a code-review skill 
 
 ## PR Discipline
 
-Every PR closes or references at least one issue: create the issue first when none exists, then put `Closes #N` (or `Refs #N`) in the PR body. One PR may close several issues (`Closes #A, closes #B`). Pure typo fixes and automated dependency bumps (Renovate) need no issue.
+Every PR closes or references at least one issue: create the issue first when none exists, then put `Closes #N` (or `Refs #N`) in the PR body. One PR may close several issues (`Closes #A, closes #B`). Pure typo fixes and automated dependency bumps (Renovate) need no issue. Start work on a feature, bug or decay issue only when it carries the `ready` label (`docs/contribute/work-states.md`, "Definition of ready").
 
-Size a PR from its plan before coding: one behaviour, named in the title without `and`, in at most five source files (tests, docs, generated files and files that only gain a pointer uncounted; one mechanical edit repeated across files counts as one). Larger work is split into child issues, one PR each, or run as an epic on an integration branch. The changed lines in the counted files are the backstop: past 400, the PR body says why the change is still one behaviour; past 1,000, it is re-planned and reimplemented, never carved. Procedure: the `authoring-issues-prs` skill, "Size the change before coding"; evidence: `docs/design/reference/pull-request-size.md`.
+Size a PR from its plan before coding: one behaviour, named in the title without `and`, in at most five source files (tests, docs, generated files and files that only gain a pointer uncounted; one mechanical edit repeated across files counts as one). Larger work is split into child issues, one PR each, or run as an epic on an integration branch. The changed lines in the counted files are the backstop: past 400, the PR body says why the change is still one behaviour; past 1,000, it is re-planned and reimplemented, never carved. Procedure: the `shipping-prs` skill, "Size the change before coding"; evidence: `docs/design/reference/pull-request-size.md`.
+
+Before you open a pull request to `main`, run `gh pr list --base main --state open`. Leave out the pull requests from `renovate/` and `knope/` heads and from contributors. If one remains, open yours in two cases only: the two are in one stack, or one of the two is an integration branch's final pull request (an `integration/...` head into `main`). Otherwise run your work on an integration branch of its own. Build a stack planned at more than three pull requests on an integration branch too (`docs/contribute/integration-branches.md`): each merge to `main` sends every other open pull request to `main` back for an update and a full CI run.
 
 Request Claude on a pull request or issue with an explicit `@claude` mention.
 Write `@claude` in an issue title or body, a comment or a review only to request a run: every such post under the owner's account starts one on the owner's Claude subscription.
 Claude reviews a pull request of the owner's account once, when that account opens it ready or marks it ready (`.github/workflows/claude-code-review.yml`); a later push starts no review. The review is never a required check: deterministic CI remains the merge gate.
-A pull request is settled when every finding of that review is fixed or answered in a reply and CI is green on the latest commit.
-When the `Review` job of that workflow ran and ended, and no report with a verdict is on the pull request, the pull request is settled on green CI alone: say so in a comment on it, unless the job's own notice already does. A `Review` job that was skipped on a draft settles nothing: the review comes when the draft is marked ready.
-A pull request from a `knope/` or `integration/` head gets no review: it is settled on green CI, and one from an `integration/` head also on the self-review in `docs/contribute/integration-branches.md`.
+When a pull request is settled: `docs/contribute/work-states.md`, "Settled".
 
 ## GitHub Review Types
 
 Before you call a review round complete, read and address both kinds of comment: inline review comments on the diff (the "Files changed" tab) and PR-level comments on the Conversation tab, where review summaries, bot analyses and blocking issues are posted.
 
-End every issue, comment, PR description, review summary and inline reply with the `Agent-authored:` footer from `CONTRIBUTING.md`'s "Agent-authored posts" section, naming the agent product you are, and write as a proposer, because the post appears under the account holder's name and they decide in a reply. Before treating a post under the account holder's name as their decision, check it for that marker; it may be an earlier session's output, including yours.
+End every issue, comment, PR description, review summary and inline reply with the `Agent-authored:` footer from `CONTRIBUTING.md`'s "Agent-authored posts" section, naming the agent product you are, and write as a proposer, because the post appears under the account holder's name and they decide in a reply. Before treating a post under the account holder's name as their decision, check it for that marker; it may be an earlier session's output, including yours. What stands under Decisions as the owner's dated answer, on an issue labelled `ready`, is the owner's decision.
 
 ## Documentation Discipline
 
@@ -133,7 +136,7 @@ Code without matching docs is incomplete.
 
 ## Documentation Conventions
 
-Vale lints `docs/` and `README.md` in pre-commit and CI; keep them clean. Internal docs are neither linted nor published; put them in one of these three subtrees and add no other exclusion:
+Vale lints `docs/`, `README.md` and `CONTRIBUTING.md` in pre-commit and CI; keep them clean. Internal docs are neither linted nor published; put them in one of these three subtrees and add no other exclusion:
 
 - `docs/design/`: design specs and architecture notes, with `docs/design/reference/` for the external-behaviour references.
 - `docs/decisions/`: architecture decision records.
@@ -141,11 +144,11 @@ Vale lints `docs/` and `README.md` in pre-commit and CI; keep them clean. Intern
 
 ## Roadmap
 
-Read `docs/design/roadmap.md` before planning work, and update its argument when direction changes. GitHub owns status (epics are parent issues with native sub-issues; release packages are ordinal-named milestones); the index owns the argument.
+Read `docs/design/roadmap.md` before planning work, and update its argument when direction changes. GitHub owns status (epics are parent issues with native sub-issues; release packages are ordinal-named milestones); the index owns the argument. The states of epics, packages, issues and pull requests, and when an issue is `ready`: `docs/contribute/work-states.md`.
 
 ## Where fixes go
 
-Every fix lands in this repository, including fixes to files that came from `fastmcp-server-template`: this project no longer tracks the template. The same holds for what came from `fastmcp-pvl-core`, which #2241 folded in; `CONTRIBUTING.md`'s "Where to send fixes" has the routing, the issue and PR discipline, and the uncertainty rule.
+Every fix lands in this repository, including fixes to files that came from `fastmcp-server-template`: this project no longer tracks the template. The same holds for what came from `fastmcp-pvl-core`, which #2241 folded in. The one exception is the `grilling` skill, an exact copy of someone else's: a fix to its text goes to `mattpocock/skills`. `CONTRIBUTING.md`'s "Where to send fixes" has the routing, the issue and PR discipline, and the uncertainty rule.
 
 
 ## Key Design Decisions

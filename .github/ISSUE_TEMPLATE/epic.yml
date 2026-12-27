@@ -89,8 +89,8 @@ body:
         ### After filing (issue forms cannot do these)
 
         Forms cannot create sub-issue links or assign milestones, so finish
-        the epic setup after submitting. The `authoring-issues-prs` skill
-        (`.agents/skills/authoring-issues-prs/SKILL.md`) performs these
+        the epic setup after submitting. The `filing-issues` skill
+        (`.agents/skills/filing-issues/SKILL.md`) performs these
         steps mechanically.
 
         1. **Create the refinement sub-issue** — one issue labelled
@@ -98,7 +98,8 @@ body:
            epic's entry in `docs/design/roadmap.md` and the "Done when"
            above. It is the only executable thing an unrefined epic
            offers; it closes when feature issues exist that plausibly
-           satisfy "Done when".
+           satisfy "Done when" and every major question that can be
+           answered now has been.
         2. **Link the children as native sub-issues** — issue sidebar
            ("Create sub-issue" / "Add existing issue") or the sub-issues
            API. This makes the grouping queryable (`parent-issue:`,

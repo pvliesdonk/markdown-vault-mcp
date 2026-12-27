@@ -9324,6 +9324,73 @@ reads a body line opening with `BREAKING CHANGE:` as a footer, taking it
 and every line after it into the changelog. The `PR Title` CI job therefore
 also runs `scripts/check_pr_body.py`, which refuses such a line (#2685).
 
+Two kinds of pull request reach `main` as a merge commit, an integration
+branch's final one and a release port. Every other pull request is
+squashed, so that knope reads one conventional subject for it.
+A ruleset names the merge methods a branch allows and cannot tie one to
+the head branch, so the rule is checked after the fact: the `Merge method`
+CI job runs `scripts/check_merge_method.py` on each push to `main` and
+fails when a new merge commit on the first-parent line is the merge of any
+other pull request, or of none (#2936). The `main` and `integration/*`
+rulesets allow a merge commit and a squash, and no rebase merge.
+
+Every change is to reach `main` through a pull request, the owner's
+included. The `main` ruleset grants the repository admin role its bypass
+with `bypass_mode: pull_request`, the mode in which an actor bypasses the
+rules on a pull request only. A direct push from an admin, from a token of
+an admin or from an agent session under the owner's credentials then has no
+bypass to use; `docs/design/reference/github-rulesets.md` holds GitHub's
+wording and what of it is still unobserved here. One override is left to the
+owner: merging a pull request whose required checks have not passed
+(#2942). The release-branch and tag rulesets keep `always`, which the
+clean-up of spent release branches and pre-release tags relies on
+(`docs/contribute/repository-protection.md`, "Who bypasses, and how").
+
+The `integration/*` ruleset names no bypass actor (#2934). An integration
+branch serves no release flow, and the one push it took was a merge of
+`main`. That merge reaches the branch through a pull request from
+`sync/<epic>`, merged with a merge commit so that the branch keeps the
+ancestry of `main` (`docs/contribute/integration-branches.md`, step 4). The
+owner gives up the override there too: a child pull request whose
+`CI Success` has not passed cannot be merged. Creating an integration
+branch needs no bypass; `docs/design/reference/github-rulesets.md` records
+that as observed, with what is still unobserved while the live ruleset has
+its admin entry.
+
+The repository's merge settings are a checked-in file as well,
+`.github/repository-settings.json`, which `bootstrap.yml` applies with one
+`PATCH` (#2935). It names auto-merge, the three merge methods and the
+default title and message of a squash commit and of a merge commit. The
+values are the ones the repository had when the file was written, so the
+first apply changes none of them. The file exists so that a setting the
+changelog and the `Closes` lines rest on is reviewed like a ruleset, and so
+that a check can compare the live values with it. Two settings the same
+endpoint takes are left out because nothing here depends on their value:
+`delete_branch_on_merge` and `allow_update_branch`.
+
+Bootstrap applies the files whenever it runs: on a push to `main` that
+touches one of its trigger paths, `pyproject.toml` among them, and on
+demand. A ruleset or a setting changed by hand stays changed until that
+next run, which resets it without a report, and a ruleset that no file
+names is never reset. The `Protection check` workflow reads the live state
+every week and `scripts/check_protection.py` compares it with the files
+(#2935). The check is a workflow of its own and not a job of
+`bootstrap.yml`: it only reads, and it needs a schedule, which bootstrap
+must not have, because a weekly apply would reset every change before a
+check could report it. A value matches when every key the file sets has
+the same value live. GitHub adds keys of its own to what it returns, so a
+key the file leaves out is not compared. A live ruleset that no file names
+is a difference. A failed scheduled run opens a tracking issue through
+`scheduled-failure.yml`; what to do about a difference is left to a person,
+so the check repairs nothing.
+
+Each required status check in the rulesets names the GitHub Actions app as
+its source (`integration_id` 15368). A status of the same name set by
+another app or through a personal access token is then not accepted for the
+merge; an entry without the key names no source at all (#2941;
+`docs/design/reference/github-rulesets.md`, "Required status checks and the
+app that reports them").
+
 Three channels, with distinct identities and promises:
 
 | Channel | Identity | Built from | Promise |

@@ -38,6 +38,33 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   up-to-date requirements, merge queue, workflow branch filters, closing
   keywords, retargeting, merge methods, knope's commit walk and git's
   review tools, as the integration-branch workflow relies on them.
+- [pre-commit and the refs of a push](pre-commit-pre-push.md) — what git
+  gives a pre-push hook, the one ref pre-commit passes on to its hooks, and
+  the legacy hook that receives them all.
+- [GitHub repository rulesets, as the protection files use them](github-rulesets.md) —
+  bypass modes, the calling account's bypass, the app behind a required
+  status check, allowed merge methods, which branch names a pattern
+  matches, what creating a matching branch takes, what the ruleset
+  endpoints return, GitHub's record of rule evaluations and the merge
+  settings of the repository itself. Read before changing a file under
+  `.github/rulesets/`, `.github/repository-settings.json` or
+  `scripts/check_protection.py`.
+- [Which pull request GitHub lists for a commit](github-commit-pull-requests.md) —
+  what the endpoint for the pull requests of a commit returns for a commit
+  on the default branch, and what `merge_commit_sha` holds after a merge.
+  Read before changing `scripts/check_merge_method.py`.
+- [How Vale resolves and installs style packages](vale-style-packages.md) —
+  what an entry of `Packages` resolves to, what `vale sync` replaces, and
+  which pack releases the pinned Vale loads. Read before changing
+  `Packages` in `.vale.ini` or the Vale version.
+- [Which styles Vale applies to a file](vale-format-sections.md) — how a
+  section of `.vale.ini` is matched against a path, which section's
+  `BasedOnStyles` wins, and what an empty one does. Read before adding or
+  reordering a section of `.vale.ini`.
+- [How GitHub stacks pull requests](github-stacks.md) — what makes a chain
+  of pull requests a stack, linking one through the extension or the REST
+  API, and what merging, rebasing and CI do with it. Read before changing
+  the `stacking-prs` skill or telling anyone what merging a stack does.
 - [GitHub planning objects](github-planning-objects.md) — milestones,
   issue relationships, and PR design material used by roadmapping and releases.
 - [GitHub repository security settings](github-repository-security-settings.md) —
@@ -61,7 +88,7 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
 - [Pull request size and review effectiveness](pull-request-size.md) — what
   review studies, practice guides and coding-agent benchmarks say about
   lines, files and concerns per change; the evidence behind the PR sizing
-  rule in `AGENTS.md` and the `authoring-issues-prs` skill.
+  rule in `AGENTS.md` and the `shipping-prs` skill.
 - [Obsidian markdown dialect and link resolution](obsidian-markdown.md) —
   wikilinks, embeds, aliases, tags, link resolution as observed on 1.13.7
   (#1350, #1358: the tie-break, aliases never resolving, markdown destinations

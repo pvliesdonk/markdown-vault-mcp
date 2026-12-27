@@ -8,15 +8,23 @@ name: Bootstrap repo
 #      `ships-atomically` label the epic workflow uses as the fallback
 #      release-cut signal when no package milestone exists yet, and the
 #      `research`/`refinement`/`breaking` labels the roadmapping skill and
-#      the research form apply.
+#      the research form apply, and the `ready` label an agent puts on an
+#      issue that meets the definition of ready
+#      (docs/contribute/work-states.md).
 #   2. Repository settings that make Renovate auto-merge SAFE — "Allow
 #      auto-merge" plus the checked-in rulesets (`.github/rulesets/*.json`)
 #      requiring PRs and the `CI Success` check on `main`, `release/*` and
-#      `integration/*`.
+#      `integration/*`. "Allow auto-merge" is one of the merge settings in
+#      `.github/repository-settings.json`, beside the merge methods the
+#      repository offers and the title and message a squash commit and a
+#      merge commit get by default.
 #      Without a required check, enabling auto-merge on a PR merges it
 #      immediately; the gate is what holds the merge until CI is green.
 #      Posture, bypass model, and per-branch rules are documented in
 #      docs/contribute/repository-protection.md.
+#      How GitHub's rulesets behave (bypass modes, merge methods, ref
+#      patterns, the app behind a required check):
+#      docs/design/reference/github-rulesets.md.
 #   3. Security reporting and alerts: private vulnerability reporting (the
 #      "Report a vulnerability" button SECURITY.md points at; public
 #      repositories only), Dependabot alerts, and secret scanning push
@@ -31,8 +39,11 @@ name: Bootstrap repo
 # ruleset apply upserts by name (PUT onto the existing id, POST otherwise), so
 # every run converges to the checked-in state. The first push to the default
 # branch applies everything; a push touching this workflow, a ruleset file,
-# renovate.json, pyproject.toml or scripts/repo_about.py re-applies;
-# `workflow_dispatch` re-applies on demand.
+# the merge settings file, renovate.json, pyproject.toml or
+# scripts/repo_about.py re-applies;
+# `workflow_dispatch` re-applies on demand. Between two runs nothing
+# re-applies: protection-check.yml reads the live rulesets and merge settings
+# every week and fails when they differ from the files.
 #
 # Auth: the settings, ruleset and security calls need `administration:write`,
 # which the default GITHUB_TOKEN lacks — they use RELEASE_TOKEN.
@@ -43,6 +54,7 @@ on:
     paths:
       - .github/workflows/bootstrap.yml
       - .github/rulesets/**
+      - .github/repository-settings.json
       - renovate.json
       - pyproject.toml
       - scripts/repo_about.py
@@ -106,20 +118,33 @@ jobs:
             --color e11d21 \
             --description "Breaks an operator or library surface; lands in a major" \
             --force
+          gh label create ready \
+            --color 1d76db \
+            --description "Meets the definition of ready: an agent may start work" \
+            --force
 
   settings:
-    name: Enable auto-merge + repository rulesets + About block
+    name: Merge settings + repository rulesets + About block
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
-      - name: Allow auto-merge
+      - name: Apply the merge settings
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           REPO: ${{ github.repository }}
         run: |
-          # Enable repository-level auto-merge.
-          gh api -X PATCH "repos/${REPO}" -F allow_auto_merge=true
+          # .github/repository-settings.json OWNS the settings it names:
+          # auto-merge, the merge methods the repository offers, and the
+          # default title and message of a squash commit and of a merge
+          # commit. Either commit carries the title and body of its pull
+          # request to the base branch, which the changelog and each
+          # `Closes #N` line rest on. Only the
+          # settings the file names are sent; one of them changed by hand in
+          # the GitHub UI is reset on the next run, so change the file
+          # instead.
+          gh api -X PATCH "repos/${REPO}" \
+            --input .github/repository-settings.json >/dev/null
 
       - name: Set description, website and topics
         env:
@@ -149,16 +174,19 @@ jobs:
           # single drift-proof CI Success context; the repository-admin bypass
           # entry keeps the release workflow's RELEASE_TOKEN operations (the
           # vX.Y.Z tag + GitHub release knope creates after a release PR
-          # merges, under the v* tag ruleset) and the owner's direct-push
-          # hotfix path working — the ruleset equivalent of the old classic
-          # protection's enforce_admins=false.
+          # merges, under the v* tag ruleset) working. On main that entry is
+          # bypass_mode: pull_request (#2942): an admin can merge a pull
+          # request whose required checks have not passed, and a direct push
+          # to main is refused for the admin as for everyone else. The
+          # integration/* ruleset has no bypass entry at all (#2934): main
+          # reaches an integration branch through a sync/<epic> pull request.
           #
           # DESTRUCTIVE-IDEMPOTENT: each PUT replaces the whole ruleset with
           # the checked-in state, not a read-merge-write. Bootstrap
           # declaratively OWNS these rulesets — edits made by hand in the
           # GitHub UI are reset on the next run. Change the JSON files
           # instead, or the edits will not stick. Rulesets with other names
-          # are left alone.
+          # are left alone here; protection-check.yml reports each one.
           #
           # includes_parents=false keeps org-level rulesets out of the name
           # match — an org ruleset that happens to share a name must not

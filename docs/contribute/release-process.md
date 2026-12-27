@@ -207,11 +207,15 @@ Release Prepare on `main` refuses until the port has landed. If the
 merge hits a conflict outside the release's own files (its version
 stamps, its notes page, the notes index and the staging notes), the job
 opens the files-only pull request instead and its description names the
-conflicting files: merge the release commit by hand, with a merge
-commit, before the next release from `main`. When the release patches
-an older series, or a higher release has merged but not yet tagged, the
-pull request carries only the changelog section, the notes page and the
-index entry, and merges any way you like.
+conflicting files. In that case, merge the release commit by hand before
+the next release from `main`. Do it on a branch named
+`knope/port/<tag>-ancestry` and merge its pull request with a merge
+commit, because the `Merge method` CI job fails on `main` after a merge
+commit from a branch outside `knope/port/`. The name `knope/port/<tag>`
+itself belongs to the files-only pull request. When the release
+patches an older series, or a higher release has merged but not yet
+tagged, the pull request carries only the changelog section, the notes
+page and the index entry, and merges as a squash or as a merge commit.
 Release candidates port nothing: the stable's changelog section covers
 the whole cycle.
 
