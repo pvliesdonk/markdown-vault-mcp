@@ -181,6 +181,17 @@
   That run also settles what the token endpoint compares, on the first
   page. No review has run yet.
   Next review: 2027-06-26.
+- Updated: [claude-code-action: how a run ends, subprocess isolation and the action's commits](claude-code-action-run.md),
+  for #2940. The first two reviews by `claude-code-review.yml` ran, on
+  #2958 and #2968, and both reached a report with a verdict. Their logs
+  settle the claim that a review with background tasks disabled runs to
+  its report on Claude Code 2.1.345. That claim was marked unverified. One
+  claim is new: the review of #2968 applied sections of `REVIEW.md` that the
+  workflow's prompt does not name. "Not covered" now names two things those
+  runs do not show. One is whether the session starts the skill's agents.
+  The other is a review with another verdict or with inline comments. The
+  review of this change (#2971) was the third to run; its figures and one
+  sentence of its report were added afterwards.
 - New: [claude-code-action: who may start a run, forks, tokens and tools](claude-code-action.md),
   for #2931. Read the action's source and `docs/security.md` at the commit
   `.github/workflows/claude.yml` pins (bbf0250c), from a downloaded copy of
