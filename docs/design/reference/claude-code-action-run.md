@@ -330,5 +330,5 @@ read from the action's source.
   to merge`, with nits in the one comment.
 - What the sandbox allows of file writes and network.
 - Whether a review that times out leaves its tracking comment in a state
-  that reads as a report. `AGENTS.md` asks for a verdict in the report for
-  this reason.
+  that reads as a report. `docs/contribute/work-states.md` ("Settled")
+  counts a report only when it carries a verdict, for this reason.

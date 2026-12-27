@@ -171,8 +171,8 @@ Creating an integration branch needs no bypass. GitHub recorded each
 creation of one here as passing the ruleset, and each direct push of a
 merge as let through on the bypass alone
 (`docs/design/reference/github-rulesets.md`, "Creating a branch a ruleset
-targets"). The same section lists what GitHub has yet to show here once
-the empty list is live.
+targets"). The same section lists what GitHub has yet to show here now
+that the empty list is live.
 
 ### Release branches and tags: always
 
