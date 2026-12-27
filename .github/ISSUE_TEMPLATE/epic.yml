@@ -98,7 +98,8 @@ body:
            epic's entry in `docs/design/roadmap.md` and the "Done when"
            above. It is the only executable thing an unrefined epic
            offers; it closes when feature issues exist that plausibly
-           satisfy "Done when".
+           satisfy "Done when" and every major question that can be
+           answered now has been.
         2. **Link the children as native sub-issues** — issue sidebar
            ("Create sub-issue" / "Add existing issue") or the sub-issues
            API. This makes the grouping queryable (`parent-issue:`,

@@ -14,7 +14,8 @@ observation; if it is on file, comment there instead.
 
 Describe what you observed: the concrete behaviour, the exact error text or
 trace, where it occurred, and the version or commit you checked. Leave out
-diagnosis, architecture proposals and implementation steps.
+diagnosis, architecture proposals and implementation steps. This governs
+filing; refinement later adds the owner's decisions to the issue.
 
 ### The uncertainty rule
 
@@ -45,8 +46,9 @@ path, add one line under Open Questions:
 An **epic** is a story: a parent issue labelled `epic`, with its children
 linked as native sub-issues. A **package** is the payload of one release
 cut: a milestone titled `NNN content-name`, and the current package is the
-lowest open ordinal. Before charting, refining or revisiting either, or
-`docs/design/roadmap.md`, read the `roadmapping` skill.
+lowest open ordinal. Before charting or revisiting either, or
+`docs/design/roadmap.md`, read the `roadmapping` skill; before refining an
+epic or an issue, the `refining` skill.
 
 An agent starts work that changes the project's behaviour or structure (a
 feature, a bug or decay) only from an issue labelled `ready`; a contributed
@@ -77,7 +79,9 @@ Commits keep their `Co-Authored-By:` trailer instead.
 **Reading.** Before treating a post under a human's name as their decision,
 check it for the `Agent-authored:` marker, since it may be an earlier
 session's output, including yours. Treat a marked post as a proposal until a
-human's reply adopts it.
+human's reply adopts it. One exception: what stands under Decisions as the
+owner's dated answer, on an issue labelled `ready`, is the account holder's
+decision, recorded for them.
 
 ## Pull requests
 

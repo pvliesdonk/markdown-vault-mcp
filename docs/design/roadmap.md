@@ -4,7 +4,9 @@ This is agent-authored synthesis, not a record of decisions. Arguments are
 tagged `stated` (the user's words), `derived` (synthesis), or
 `evidenced` (with a durable locator). Read the
 [`roadmapping` skill](../../.agents/skills/roadmapping/SKILL.md) before
-charting or refining work.
+charting work, and the
+[`refining` skill](../../.agents/skills/refining/SKILL.md) before refining
+it.
 
 Epics are parent issues for stories; packages are milestones for single
 release cuts. GitHub holds membership, dependencies and progress. This

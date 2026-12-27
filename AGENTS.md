@@ -44,7 +44,8 @@ Skills live under `.agents/skills/`; Claude Code reads them through the `.claude
 - `self-reviewing` — before opening a PR, marking one ready, or pushing further commits to a branch with an open PR: self-review the cumulative diff.
 - `stacking-prs` — when work ships as several dependent PRs (a stack), from its plan to the hand-over of the whole linked stack to the owner: each PR is settled before the next one starts.
 - `writing-release-notes` — when drafting a `docs/releases/` page.
-- `roadmapping` — when charting, refining or revisiting epics and release packages; before planning work that spans PRs.
+- `roadmapping` — when charting or revisiting epics and release packages; before planning work that spans PRs.
+- `refining` — when turning an epic into feature issues, or getting an issue ready to build.
 - `researching-references` — when a change depends on how something outside the repo behaves (a markdown dialect, git, a file format, a vendor API) and `docs/design/reference/` has no current page for it.
 - `working-under-a-north-star` — before planning, changing or reviewing a subsystem listed in `docs/design/north-stars.md`, and when such a change needs a decision its north star may not settle.
 - `grilling` — when a plan or decision needs questioning until every open choice is settled, or the owner asks to be grilled on one. It is copied from `mattpocock/skills`; do not edit it here.
@@ -118,7 +119,7 @@ When a pull request is settled: `docs/contribute/work-states.md`, "Settled".
 
 Before you call a review round complete, read and address both kinds of comment: inline review comments on the diff (the "Files changed" tab) and PR-level comments on the Conversation tab, where review summaries, bot analyses and blocking issues are posted.
 
-End every issue, comment, PR description, review summary and inline reply with the `Agent-authored:` footer from `CONTRIBUTING.md`'s "Agent-authored posts" section, naming the agent product you are, and write as a proposer, because the post appears under the account holder's name and they decide in a reply. Before treating a post under the account holder's name as their decision, check it for that marker; it may be an earlier session's output, including yours.
+End every issue, comment, PR description, review summary and inline reply with the `Agent-authored:` footer from `CONTRIBUTING.md`'s "Agent-authored posts" section, naming the agent product you are, and write as a proposer, because the post appears under the account holder's name and they decide in a reply. Before treating a post under the account holder's name as their decision, check it for that marker; it may be an earlier session's output, including yours. What stands under Decisions as the owner's dated answer, on an issue labelled `ready`, is the owner's decision.
 
 ## Documentation Discipline
 

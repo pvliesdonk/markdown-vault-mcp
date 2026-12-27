@@ -115,7 +115,7 @@ same numbers.
   protection.
 - Depended on by: `AGENTS.md` § PR Discipline, the `authoring-issues-prs`
   skill § Size the change before coding, the `self-reviewing` skill § Select
-  the range, the `roadmapping` skill § Refining an epic.
+  the range, the `refining` skill § Refining an epic.
 
 ## Claims
 
