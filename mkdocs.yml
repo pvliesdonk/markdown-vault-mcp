@@ -236,6 +236,7 @@ nav:
       - Repository protection: contribute/repository-protection.md
       - Integration branches: contribute/integration-branches.md
       # PROJECT-NAV-CONTRIBUTE-START — kept across copier update
+      - The states of work: contribute/work-states.md
       # PROJECT-NAV-CONTRIBUTE-END
   # PROJECT-NAV-UNSORTED-START — entries the nav migration could not place; move each into a section above
   # PROJECT-NAV-UNSORTED-END

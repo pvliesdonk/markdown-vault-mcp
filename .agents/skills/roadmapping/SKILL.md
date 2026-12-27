@@ -69,9 +69,11 @@ than prose telling you to stay vague.
 
 Resolution is derived, never stored:
 
-- epic whose only open child is its refinement issue → **direction**
-- epic with feature issues, not yet ready → **refined**
-- feature marked ready → hand off (see *Handing off*)
+- epic whose refinement issue is open → **direction** (Charted)
+- epic with a closed refinement issue and no open one → **refined**
+- issue labelled `ready` → hand off (see *Handing off*)
+
+`docs/contribute/work-states.md` holds every state and how to recognise it.
 
 Do not add a resolution field. A stored value drifts; the graph does not.
 

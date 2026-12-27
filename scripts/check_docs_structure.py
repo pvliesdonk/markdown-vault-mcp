@@ -71,6 +71,7 @@ TEMPLATE_PAGES = frozenset(
         "contribute/release-process.md",
         "contribute/repository-protection.md",
         "contribute/integration-branches.md",
+        "contribute/work-states.md",
         "reference/configuration.md",
         "reference/configuration-generator.md",
         "reference/tools/index.md",

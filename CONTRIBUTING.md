@@ -48,6 +48,11 @@ cut: a milestone titled `NNN content-name`, and the current package is the
 lowest open ordinal. Before charting, refining or revisiting either, or
 `docs/design/roadmap.md`, read the `roadmapping` skill.
 
+An agent starts work that changes the project's behaviour or structure (a
+feature, a bug or decay) only from an issue labelled `ready`; a contributed
+pull request needs no such issue. The states of work and the definition of
+ready: [`docs/contribute/work-states.md`](docs/contribute/work-states.md).
+
 ## Agent-authored posts
 
 These rules cover everything an agent posts through a human's credentials:

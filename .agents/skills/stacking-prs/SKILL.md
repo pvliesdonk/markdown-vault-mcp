@@ -24,7 +24,7 @@ The bottom PR targets `main`, or an integration branch. The stack goes on an int
 
 ## 2. Build one PR at a time
 
-- Take each PR to settled before you start the next one. The "PR Discipline" section of `AGENTS.md` says when a PR is settled.
+- Take each PR to settled before you start the next one. `docs/contribute/work-states.md`, "Settled", says when a PR is settled.
 - Open each PR as a draft. When CI is green on it and nothing is left to do, mark it ready for review with `gh pr ready <PR>`: that starts its one automatic review. Mark one PR ready at a time.
 - Create a PR's branch only when the PR below is settled, and create it on that PR's pushed branch. Use `gh stack add <branch>` where the extension tracks the stack (step 3), and `git switch -c <branch>` where it does not. While the review or CI below still runs, start no work on the next PR, on a local branch either. Never wait for the owner's merge.
 - With one subagent per PR, the same gate holds. The session that started them waits for CI and the review, and sends each finding to the subagent that built that PR. It starts the next subagent once the PR is settled.

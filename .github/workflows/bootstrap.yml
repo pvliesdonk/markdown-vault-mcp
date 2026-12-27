@@ -8,7 +8,9 @@ name: Bootstrap repo
 #      `ships-atomically` label the epic workflow uses as the fallback
 #      release-cut signal when no package milestone exists yet, and the
 #      `research`/`refinement`/`breaking` labels the roadmapping skill and
-#      the research form apply.
+#      the research form apply, and the `ready` label an agent puts on an
+#      issue that meets the definition of ready
+#      (docs/contribute/work-states.md).
 #   2. Repository settings that make Renovate auto-merge SAFE — "Allow
 #      auto-merge" plus the checked-in rulesets (`.github/rulesets/*.json`)
 #      requiring PRs and the `CI Success` check on `main`, `release/*` and
@@ -105,6 +107,10 @@ jobs:
           gh label create breaking \
             --color e11d21 \
             --description "Breaks an operator or library surface; lands in a major" \
+            --force
+          gh label create ready \
+            --color 1d76db \
+            --description "Meets the definition of ready: an agent may start work" \
             --force
 
   settings:
