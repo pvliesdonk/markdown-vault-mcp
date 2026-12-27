@@ -26,10 +26,12 @@ from markdown_vault_mcp.exceptions import ConfigurationError
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.small
 def test_override_none_returns_none() -> None:
     assert _resolve_explicit_override(None) is None
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("raw", ["", "   ", "\t\n"])
 def test_override_blank_returns_none_without_warning(
     raw: str, caplog: pytest.LogCaptureFixture
@@ -39,6 +41,7 @@ def test_override_blank_returns_none_without_warning(
     assert not [r for r in caplog.records if "auth_mode_unknown" in r.getMessage()]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
@@ -52,6 +55,7 @@ def test_override_valid_is_normalised(raw: str, expected: str) -> None:
     assert _resolve_explicit_override(raw) == expected
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("raw", ["bearer-single", "multi", "none", "garbage"])
 def test_override_invalid_returns_none_and_warns(
     raw: str, caplog: pytest.LogCaptureFixture
@@ -68,25 +72,30 @@ def test_override_invalid_returns_none_and_warns(
 _P = Path("/tmp/tokens.toml")
 
 
+@pytest.mark.small
 def test_coerce_subject_valid_returns_subject() -> None:
     assert _coerce_token_subject(_P, "tok", "alice") == "alice"
 
 
+@pytest.mark.small
 def test_coerce_subject_blank_token_key_raises() -> None:
     with pytest.raises(ConfigurationError, match="token key is empty"):
         _coerce_token_subject(_P, "   ", "alice")
 
 
+@pytest.mark.small
 def test_coerce_subject_nested_table_raises() -> None:
     with pytest.raises(ConfigurationError, match="nested table"):
         _coerce_token_subject(_P, "tok", {"sub": "alice"})
 
 
+@pytest.mark.small
 def test_coerce_subject_non_string_raises() -> None:
     with pytest.raises(ConfigurationError, match="must be a string"):
         _coerce_token_subject(_P, "tok", 123)
 
 
+@pytest.mark.small
 def test_coerce_subject_empty_string_raises() -> None:
     with pytest.raises(ConfigurationError, match="subject is empty"):
         _coerce_token_subject(_P, "tok", "   ")
@@ -97,12 +106,14 @@ def test_coerce_subject_empty_string_raises() -> None:
 # --------------------------------------------------------------------------
 
 
+@pytest.mark.small
 def test_caveats_warns_missing_openid_scope(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp._auth"):
         _warn_oidc_caveats(required_scopes=["email"], verify_id_token=True)
     assert [r for r in caplog.records if "scope_warning" in r.getMessage()]
 
 
+@pytest.mark.small
 def test_caveats_no_scope_warning_when_openid_present(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -111,6 +122,7 @@ def test_caveats_no_scope_warning_when_openid_present(
     assert not [r for r in caplog.records if "scope_warning" in r.getMessage()]
 
 
+@pytest.mark.small
 def test_caveats_no_scope_warning_when_verifying_access_token(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -119,6 +131,7 @@ def test_caveats_no_scope_warning_when_verifying_access_token(
     assert not [r for r in caplog.records if "scope_warning" in r.getMessage()]
 
 
+@pytest.mark.small
 def test_caveats_no_ephemeral_warning_regardless_of_signing_key(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

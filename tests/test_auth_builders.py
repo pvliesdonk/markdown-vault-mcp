@@ -32,6 +32,7 @@ def _oidc_config(**overrides: object) -> ServerConfig:
     return ServerConfig(**base)  # type: ignore[arg-type]
 
 
+@pytest.mark.small
 class TestBuildBearerAuth:
     def test_returns_none_when_no_token(self):
         assert build_bearer_auth(ServerConfig()) is None
@@ -54,6 +55,7 @@ class TestBuildBearerAuth:
         assert entry["scopes"] == ["read", "write"]
 
 
+@pytest.mark.small
 class TestBuildOIDCProxyAuth:
     def test_returns_none_when_all_vars_missing(self):
         assert build_oidc_proxy_auth(ServerConfig()) is None
@@ -141,6 +143,7 @@ class TestBuildOIDCProxyAuth:
         )
 
 
+@pytest.mark.small
 class TestBuildOIDCProxyAuthDiscoveryFailure:
     """Discovery-time failures inside ``OIDCProxy.__init__`` surface as
     :class:`ConfigurationError`, matching ``build_remote_auth`` (fastmcp-pvl-core#69)."""
@@ -219,6 +222,7 @@ class TestBuildOIDCProxyAuthDiscoveryFailure:
             build_oidc_proxy_auth(config)
 
 
+@pytest.mark.small
 class TestBuildRemoteAuth:
     def test_returns_none_when_config_missing(self):
         assert build_remote_auth(ServerConfig()) is None
@@ -339,6 +343,7 @@ _BUILDER_FOR_MODE = {
 }
 
 
+@pytest.mark.small
 class TestMissingForModeTracksTheBuilders:
     """`_missing_for_mode` must agree with the precondition each builder applies.
 

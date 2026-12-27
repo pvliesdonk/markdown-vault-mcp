@@ -24,6 +24,7 @@ from unittest.mock import patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from key_value.aio.stores.memory import MemoryStore
 from starlette.applications import Starlette
 
 from markdown_vault_mcp._auth import build_auth, build_remote_auth
@@ -84,6 +85,7 @@ async def _published_metadata(auth: Any) -> dict[str, Any]:
     return response.json()
 
 
+@pytest.mark.small
 class TestRemoteModeAdvertisedScopes:
     async def test_advertises_openid_and_offline_access_by_default(self, discovery):
         """The regression: an empty list here means no refresh token, ever."""
@@ -174,6 +176,7 @@ class TestRemoteModeAdvertisedScopes:
         assert metadata["scopes_supported"] == ["openid", "offline_access"]
 
 
+@pytest.mark.small
 class TestMultiModeAdvertisedScopes:
     """``multi`` mode is where fastmcp-pvl-core#280 was observed: ``required_scopes=[]``."""
 
@@ -189,6 +192,7 @@ class TestMultiModeAdvertisedScopes:
         assert metadata["scopes_supported"] == ["openid", "offline_access"]
 
 
+@pytest.mark.small
 class TestOIDCProxyAdvertisedScopes:
     """``oidc-proxy`` mode has the same failure one hop further upstream.
 
@@ -216,11 +220,19 @@ class TestOIDCProxyAdvertisedScopes:
         }
         document.update(discovery_extra)
         oidc_config = OIDCConfiguration(**document)
-        with patch.object(
-            OIDCProxy,
-            "get_oidc_configuration",
-            classmethod(lambda _cls, *_a, **_kw: oidc_config),
-        ):
+
+        class _InMemoryProxy(OIDCProxy):
+            """The real proxy, with its discovery and client store in memory."""
+
+            def __init__(self, **kwargs: Any) -> None:
+                super().__init__(client_storage=MemoryStore(), **kwargs)
+
+            def get_oidc_configuration(
+                self, *_args: Any, **_kwargs: Any
+            ) -> OIDCConfiguration:
+                return oidc_config
+
+        with patch("fastmcp.server.auth.oidc_proxy.OIDCProxy", _InMemoryProxy):
             return build_oidc_proxy_auth(config)
 
     @staticmethod

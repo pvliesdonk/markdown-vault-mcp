@@ -106,6 +106,7 @@ def _mock_discovery() -> MagicMock:
 
 
 class TestAnnouncementOnEveryPath:
+    @pytest.mark.small
     def test_auto_detected_mode_is_announced_at_info(self, caplog):
         caplog.set_level(logging.DEBUG)
         build_auth(ServerConfig(bearer_token="x"))
@@ -116,6 +117,7 @@ class TestAnnouncementOnEveryPath:
             contains=("mode=bearer-single", "source=auto-detected"),
         )
 
+    @pytest.mark.small
     def test_explicit_override_is_announced_once_not_twice(self, caplog):
         """Regression guard for the duplicate emission in fastmcp-pvl-core#310."""
         caplog.set_level(logging.DEBUG)
@@ -126,6 +128,7 @@ class TestAnnouncementOnEveryPath:
             caplog, level=logging.INFO, contains=("mode=remote", "source=explicit")
         )
 
+    @pytest.mark.medium
     def test_bearer_mapped_mode_is_announced(self, caplog, tmp_path):
         tokens = tmp_path / "tokens.toml"
         tokens.write_text('[tokens]\n"tok" = "user:alice"\n', encoding="utf-8")
@@ -136,6 +139,7 @@ class TestAnnouncementOnEveryPath:
             caplog, level=logging.INFO, contains=("mode=bearer-mapped",)
         )
 
+    @pytest.mark.small
     def test_normalised_override_still_reports_explicit_provenance(self, caplog):
         """Provenance must survive the case/whitespace normalisation.
 
@@ -151,6 +155,7 @@ class TestAnnouncementOnEveryPath:
             caplog, level=logging.INFO, contains=("mode=remote", "source=explicit")
         )
 
+    @pytest.mark.small
     def test_multi_mode_is_announced(self, caplog):
         caplog.set_level(logging.DEBUG)
         with patch("httpx.get", return_value=_mock_discovery()):
@@ -159,6 +164,7 @@ class TestAnnouncementOnEveryPath:
         _assert_sole_announcement(caplog, level=logging.INFO, contains=("mode=multi",))
 
 
+@pytest.mark.small
 class TestUnauthenticatedServersWarn:
     """The level is chosen by the provider, not by the mode.
 
@@ -206,6 +212,7 @@ class TestUnauthenticatedServersWarn:
         )
 
 
+@pytest.mark.small
 class TestFailedBuildStillAnnounces:
     """A builder that raises must still name the mode it was building.
 
@@ -269,6 +276,7 @@ class TestFailedBuildStillAnnounces:
         )
 
 
+@pytest.mark.small
 class TestResolverStaysSilent:
     def test_resolve_auth_mode_alone_announces_nothing(self, caplog):
         """A caller invoking the resolver directly must not announce.
@@ -294,6 +302,7 @@ class TestResolverStaysSilent:
         assert warnings[0].levelno == logging.WARNING
 
 
+@pytest.mark.small
 class TestResolvedModeIsRetrievable:
     def test_none_before_build_auth(self):
         assert get_current_auth_mode() is None
