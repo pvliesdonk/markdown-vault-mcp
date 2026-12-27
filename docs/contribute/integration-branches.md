@@ -104,7 +104,7 @@ Reach for one in three cases:
     to it. Before the push, self-review what nobody has read yet. That is
     the conflicts the merge resolved by hand, and later any commit added
     on top of the merge to turn its CI green. Git 2.36 and later shows
-    both and nothing else:
+    both:
 
     ```bash
     git log --first-parent --remerge-diff -p origin/integration/<epic>..sync/<epic>
@@ -117,9 +117,8 @@ Reach for one in three cases:
     git push -u origin sync/<epic>
     ```
 
-    When the `sync/<epic>` branch of an earlier merge is still on GitHub,
-    delete it there first. Open a draft pull request from `sync/<epic>`
-    into `integration/<epic>`. Its title is a conventional commit such as
+    Open a draft pull request from `sync/<epic>` into
+    `integration/<epic>`. Its title is a conventional commit such as
     `chore: bring main into integration/<epic>`, and its body names the epic
     with `Refs`. It is settled on green CI and on that self-review. The
     owner merges it with **Create a merge commit**. A squash would leave
