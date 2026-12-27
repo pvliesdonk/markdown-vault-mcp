@@ -161,7 +161,9 @@ jobs:
           # merges, under the v* tag ruleset) working. On main that entry is
           # bypass_mode: pull_request (#2942): an admin can merge a pull
           # request whose required checks have not passed, and a direct push
-          # to main is refused for the admin as for everyone else.
+          # to main is refused for the admin as for everyone else. The
+          # integration/* ruleset has no bypass entry at all (#2934): main
+          # reaches an integration branch through a sync/<epic> pull request.
           #
           # DESTRUCTIVE-IDEMPOTENT: each PUT replaces the whole ruleset with
           # the checked-in state, not a read-merge-write. Bootstrap

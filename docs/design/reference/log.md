@@ -2,6 +2,17 @@
 
 ## 2026-12-27
 
+- Updated: [GitHub repository rulesets, as the protection files use them](github-rulesets.md)
+  for #2934. `protect-integration-branches.json` names no bypass actor.
+  Read: GitHub's page of available rules and its REST references for
+  rules and for rule suites. Observed in the rule suites of the past
+  month: each of four integration branches was created with every rule
+  passing, and each of six direct pushes of a merge of `main` was let
+  through on the bypass. Corrected: the response schema does describe
+  `current_user_can_bypass`. Unverified: that an update with an empty
+  `bypass_actors` removes the admin entry, that a branch can still be
+  created once it has, and that **Update branch** is then refused.
+  Next review: 2027-06-27.
 - New: [Which styles Vale applies to a file](vale-format-sections.md) for
   #3006. `.vale.ini` gains a last section that takes the agent skills out.
   Read: Vale's documentation for `.vale.ini` and for `BasedOnStyles`.

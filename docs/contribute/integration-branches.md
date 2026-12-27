@@ -35,9 +35,12 @@ Reach for one in three cases:
   rulesets' `required_status_checks` are required only on the final pull
   request to `main`. See
   [Repository Protection](repository-protection.md).
-- `ci.yml`, `docs.yml`, `codeql.yml` and the automatic review
-  (`claude-code-review.yml`) run on pull requests that target an
-  `integration/*` branch, and CI also runs on every push to one.
+- The `integration/*` ruleset names no bypass. Every change is to reach
+  the branch through a pull request, a merge of `main` included.
+- `ci.yml`, `docs.yml` and `codeql.yml` run on pull requests that target an
+  `integration/*` branch, and CI also runs on every push to one. The
+  automatic review (`claude-code-review.yml`) runs on the child pull
+  requests among them.
 - The local structural gate measures a child branch
   against the integration branch it was cut from, not against `main`.
 - The release workflows ignore integration branches. Nothing is released
@@ -46,7 +49,11 @@ Reach for one in three cases:
 ## Running an epic on an integration branch
 
 1. **Create the branch** from `main` and push it. Status checks are not
-   enforced on branch creation.
+   enforced on branch creation. GitHub's record of the integration
+   branches created here shows the pull request rule passing as well. The
+   account that created them held a bypass then, so the first branch
+   created without one is still to confirm it
+   (`docs/design/reference/github-rulesets.md`).
 
     ```bash
     git switch -c integration/<epic> origin/main
@@ -80,30 +87,58 @@ Reach for one in three cases:
     `Fix #N` or `does not close: #N` under what the pull request leaves
     out closes that issue too: write `#N is not fixed here`.
 
-4. **Merge `main` in; never rebase.** Bring `main` into the integration
-   branch after each release and whenever a conflict appears:
+4. **Merge `main` in through a pull request; never rebase.** Bring `main`
+   into the integration branch after each release and whenever a conflict
+   appears. The `integration/*` ruleset names no bypass, so a push of that
+   merge has none to use, from the owner or from anyone else. Make the
+   merge on a `sync/<epic>` branch instead:
 
     ```bash
-    git switch integration/<epic>
-    git pull --ff-only
+    git fetch origin
+    git switch -C sync/<epic> origin/integration/<epic>
     git merge origin/main
-    git push
     ```
+
+    What the merge brings in was reviewed on its way into `main`, so the
+    pull request gets no automatic review and the size limits do not apply
+    to it. Before the push, self-review what nobody has read yet. That is
+    the conflicts the merge resolved by hand, and later any commit added
+    on top of the merge to turn its CI green. Git 2.36 and later shows
+    both:
+
+    ```bash
+    git log --first-parent --remerge-diff -p origin/integration/<epic>..sync/<epic>
+    ```
+
+    Record the self-review, which the pre-push hook asks for. Then push
+    the branch:
+
+    ```bash
+    git push -u origin sync/<epic>
+    ```
+
+    Open a draft pull request from `sync/<epic>` into
+    `integration/<epic>`. Its title is a conventional commit such as
+    `chore: bring main into integration/<epic>`, and its body names the epic
+    with `Refs`. It is settled on green CI and on that self-review. The
+    owner merges it with **Create a merge commit**. A squash would leave
+    the commits of `main` out of the branch's history. The final pull
+    request would then still be behind `main`, and the next merge of `main`
+    would meet the same changes again.
 
     A rebase rewrites every child commit already on the branch, so each open
     child pull request would suddenly show its siblings' changes as its own,
     and the reviewed commits would no longer exist. A merge keeps them, and
-    it records any conflict resolution where a reviewer can find it. Pushing
-    the merge directly relies on the ruleset bypass that the repository
-    admin role holds; anyone else opens a pull request from `main` into the integration branch
-    and merges it with a merge commit.
+    it records any conflict resolution where a reviewer can find it.
 
-5. **Finish with a merge commit.** Before merging the final pull request,
-   check that no child pull request is still open: once the base branch is
-   deleted, GitHub retargets open children to `main`. The `main` ruleset
-   requires the final pull request to be up to date with `main`, so merge
-   `main` in first, as in step 4. Then merge with **Create a merge commit**,
-   never with squash.
+5. **Finish with a merge commit.** Check first that no child pull request
+   is still open. GitHub retargets open children to `main` once the base
+   branch is deleted. The `main` ruleset requires the final pull request to
+   be up to date with `main`, so bring `main` in through the pull request
+   of step 4. GitHub's **Update branch** button on the final pull request
+   is no shortcut. It would put the merge on the integration branch with no
+   pull request. The ruleset is there to refuse that. Then merge with
+   **Create a merge commit** and never with squash.
 
     knope computes the next version and the changelog from every commit
     reachable from `main` since the last release, including the ones a merge
