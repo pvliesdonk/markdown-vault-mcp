@@ -20,6 +20,9 @@ silently deadlock or unguard the other.  The posture asserted here:
 - On `main` the admin role bypasses the rules on a pull request only, so a
   direct push is refused for the owner too; the release branches and the
   release tags keep the bypass on a push (#2942).
+- Every required status check names the GitHub Actions app as its source,
+  so a status of the same name from another app or from a personal access
+  token does not satisfy it (#2941).
 """
 
 from __future__ import annotations
@@ -34,6 +37,8 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RULESETS = REPO_ROOT / ".github" / "rulesets"
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+# `gh api /apps/github-actions --jq .id`
+GITHUB_ACTIONS_APP_ID = 15368
 
 
 def _branch_rulesets() -> list[Path]:
@@ -178,3 +183,25 @@ def test_no_push_to_main_goes_without_a_ci_run() -> None:
         ),
         "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
     }
+
+
+@pytest.mark.medium
+def test_every_required_check_names_the_github_actions_app() -> None:
+    checks = [
+        (path.name, check)
+        for path in sorted(RULESETS.glob("*.json"))
+        for rule in json.loads(path.read_text(encoding="utf-8"))["rules"]
+        if rule["type"] == "required_status_checks"
+        for check in rule["parameters"]["required_status_checks"]
+    ]
+
+    # An entry without `integration_id` names no source for its check, and
+    # anyone with write access can post a status under any name
+    # (`docs/design/reference/github-rulesets.md`).  Both required checks are
+    # jobs of workflows here, so the app is GitHub Actions for each.
+    assert checks
+    assert [
+        (name, check["context"])
+        for name, check in checks
+        if check.get("integration_id") != GITHUB_ACTIONS_APP_ID
+    ] == []

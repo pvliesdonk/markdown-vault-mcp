@@ -9346,6 +9346,11 @@ owner: merging a pull request whose required checks have not passed
 clean-up of spent release branches and pre-release tags relies on
 (`docs/contribute/repository-protection.md`, "Who bypasses, and how").
 
+Each required status check in the rulesets names the GitHub Actions app as
+its source (`integration_id` 15368). A status of the same name set by
+another app or through a personal access token is then not accepted for the
+merge; an entry without the key names no source at all (#2941).
+
 Three channels, with distinct identities and promises:
 
 | Channel | Identity | Built from | Promise |
