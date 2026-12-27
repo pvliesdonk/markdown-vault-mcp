@@ -46,6 +46,10 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   status check, allowed merge methods, which branch names a pattern
   matches and what the ruleset endpoints return. Read before changing a
   file under `.github/rulesets/`.
+- [Which pull request GitHub lists for a commit](github-commit-pull-requests.md) —
+  what the endpoint for the pull requests of a commit returns for a commit
+  on the default branch, and what `merge_commit_sha` holds after a merge.
+  Read before changing `scripts/check_merge_method.py`.
 - [How GitHub stacks pull requests](github-stacks.md) — what makes a chain
   of pull requests a stack, linking one through the extension or the REST
   API, and what merging, rebasing and CI do with it. Read before changing

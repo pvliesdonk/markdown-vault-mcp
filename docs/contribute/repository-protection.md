@@ -84,31 +84,42 @@ account.
 ### Merge methods
 
 The `main` and `integration/*` rulesets allow two merge methods, a squash
-and a merge commit. A rebase merge is refused there: it would put every
-commit of a pull request on the branch under its own subject, and the
-changelog is built from those subjects. The `release/*` ruleset still
-allows all three.
+and a merge commit. Neither allows a rebase merge, which puts every commit
+of a pull request on the branch under its own subject: the changelog is
+built from those subjects. GitHub then refuses a rebase merge for an
+account that holds no bypass. Whether it refuses one for the repository
+admin has not been tried; that role holds a bypass.
+
+The `release/*` ruleset still allows all three. A pull request to a
+release branch carries commits cherry-picked from `main`. Each is already
+one squashed change with its own subject, and a rebase merge keeps them
+apart in that branch's changelog.
 
 Which pull request gets which method is a convention a ruleset cannot
 hold, because its pull request rule names the allowed methods for the
 target branch and no head branch. On `main`:
 
-- an issue or feature pull request is squashed;
 - an integration branch's final pull request (head `integration/...`) and
   a release port pull request (head `knope/port/...`) are merged with a
-  merge commit.
+  merge commit;
+- every other pull request is squashed, a release pull request and the
+  ones Renovate opens included.
 
 The `Merge method` job of `ci.yml` checks this on every push to `main`. It
 reads the merge commits the push added to `main` itself and fails when one
 is the merge of a pull request from any other branch, from a fork, or of
-no pull request at all.
+no pull request at all. Only merge commits are read: an integration or
+port pull request that was squashed by mistake passes this job, and so
+does a rebase merge.
 
 The job runs after the merge, so it cannot prevent one. A failure turns
 that push's CI run red, which also keeps the `edge` channel from publishing
 that commit. The next push is checked on its own commits only, so `main`
 goes green again without the merge being undone. Read a red run before the
 next release: the changelog range then holds every commit of the merged
-branch under its own subject.
+branch under its own subject. When the job says a merge commit is no pull
+request's merge although it was merged as an integration or port pull
+request, re-run the job: it asks GitHub again.
 
 ## Who bypasses, and how
 

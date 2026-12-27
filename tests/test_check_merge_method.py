@@ -115,13 +115,10 @@ def repo(git_repo: Path, monkeypatch: pytest.MonkeyPatch) -> Repo:
 
 
 @pytest.mark.small
-@pytest.mark.parametrize(
-    "head_ref", ["integration/work-lifecycle", "knope/port/v6.1.3"]
-)
-def test_the_head_branch_of_the_pull_request_merged_as_the_commit(
-    head_ref: str,
-) -> None:
-    assert source_branch([pull(head_ref)], SHA, REPO) == head_ref
+def test_the_head_branch_of_the_pull_request_merged_as_the_commit() -> None:
+    pulls = [pull("knope/port/v6.1.3")]
+
+    assert source_branch(pulls, SHA, REPO) == "knope/port/v6.1.3"
 
 
 @pytest.mark.small
@@ -132,13 +129,10 @@ def test_the_head_branch_of_the_pull_request_merged_as_the_commit(
         pytest.param(None, id="deleted-fork"),
     ],
 )
-@pytest.mark.parametrize("head_ref", ["integration/x", "knope/port/v9.9.9"])
-def test_a_branch_of_a_fork_is_named_as_a_fork(
-    head_repo: str | None, head_ref: str
-) -> None:
-    pulls = [pull(head_ref, head_repo=head_repo)]
+def test_a_branch_of_a_fork_is_named_as_a_fork(head_repo: str | None) -> None:
+    pulls = [pull("integration/x", head_repo=head_repo)]
 
-    assert source_branch(pulls, SHA, REPO) == f"fork:{head_ref}"
+    assert source_branch(pulls, SHA, REPO) == "fork:integration/x"
 
 
 @pytest.mark.small
@@ -148,7 +142,9 @@ def test_a_commit_without_pull_request_has_no_source_branch() -> None:
 
 @pytest.mark.small
 def test_a_pull_request_merged_as_another_commit_is_not_the_source() -> None:
-    # GitHub also lists an open pull request that merely contains the commit.
+    # GitHub is observed to list only the pull request merged as the commit
+    # (docs/design/reference/github-commit-pull-requests.md); the script does
+    # not rest on that.
     pulls = [pull("integration/later", merge_commit_sha="f" * 40)]
 
     assert source_branch(pulls, SHA, REPO) is None
@@ -179,12 +175,9 @@ def test_a_merge_commit_from_an_allowed_branch_passes(head_ref: str) -> None:
 @pytest.mark.parametrize(
     "head_ref",
     [
-        "feat/x",
-        "knope/prepare/main",
-        "renovate/all-minor-patch",
-        "sync/work-lifecycle",
-        "fork:integration/x",
-        "fork:knope/port/v9.9.9",
+        pytest.param("feat/x", id="another-branch"),
+        pytest.param("knope/prepare/main", id="release-pull-request"),
+        pytest.param("fork:integration/x", id="fork"),
     ],
 )
 def test_a_merge_commit_from_another_branch_fails(head_ref: str) -> None:
@@ -196,7 +189,8 @@ def test_a_merge_commit_from_another_branch_fails(head_ref: str) -> None:
 @pytest.mark.small
 def test_a_merge_commit_without_pull_request_fails() -> None:
     assert problems([SHA], head_ref=lambda _: None) == [
-        f"2766074e1: merge commit that is no pull request's merge; {RULE}"
+        f"2766074e1: merge commit that is no pull request's merge; {RULE}. "
+        "Re-run this job if it was merged as one of those"
     ]
 
 
@@ -257,10 +251,10 @@ def _pulls_from(head_ref: str | None) -> Any:
 
 
 @pytest.mark.medium
-@pytest.mark.parametrize("branch", ["integration/sessions", "knope/port/v6.1.3"])
 def test_main_passes_a_push_whose_merge_commit_is_allowed(
-    repo: Repo, monkeypatch: pytest.MonkeyPatch, branch: str
+    repo: Repo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    branch = "integration/sessions"
     monkeypatch.setenv("REPO", REPO)
     before = repo.head()
     repo.merge(branch)

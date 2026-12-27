@@ -122,8 +122,10 @@ def problems(shas: Sequence[str], head_ref: Callable[[str], str | None]) -> list
     for sha in shas:
         ref = head_ref(sha)
         if ref is None:
+            # GitHub may not have tied the commit to its pull request yet.
             found.append(
-                f"{sha[:9]}: merge commit that is no pull request's merge; {RULE}"
+                f"{sha[:9]}: merge commit that is no pull request's merge; {RULE}. "
+                "Re-run this job if it was merged as one of those"
             )
         elif not ref.startswith(MERGE_COMMIT_PREFIXES):
             found.append(f"{sha[:9]}: merge commit from `{ref}`; {RULE}")
@@ -131,7 +133,11 @@ def problems(shas: Sequence[str], head_ref: Callable[[str], str | None]) -> list
 
 
 def _pulls_of_commit(repo: str, sha: str) -> Pulls:
-    """Ask GitHub for the pull requests associated with ``sha``."""
+    """Ask GitHub for the pull requests associated with ``sha``.
+
+    What the endpoint lists for a commit on the default branch:
+    ``docs/design/reference/github-commit-pull-requests.md``.
+    """
     pulls: Pulls = json.loads(_run("gh", "api", f"repos/{repo}/commits/{sha}/pulls"))
     return pulls
 

@@ -2,6 +2,14 @@
 
 ## 2026-12-27
 
+- New: [Which pull request GitHub lists for a commit](github-commit-pull-requests.md)
+  for #2936. `scripts/check_merge_method.py` decides from this answer
+  whether a merge commit on `main` is allowed. Read: GitHub's REST
+  reference for commits and for pull requests. Observed on four merge
+  commits of `main`: the list holds the pull request merged as the commit
+  and no open one, and it is empty for a merge made by hand. Unverified:
+  that a deleted fork shows as a `null` head repository.
+  Next review: 2027-06-27.
 - New: [GitHub repository rulesets, as the protection files use them](github-rulesets.md)
   for #2936. The page follows the one in the work-lifecycle kit
   (`pvliesdonk/claude-plugins` at 1d27c2c) written on 2026-12-17. Each

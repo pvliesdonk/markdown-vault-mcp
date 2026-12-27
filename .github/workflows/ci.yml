@@ -701,6 +701,43 @@ jobs:
         run: bash scripts/structural_gate.sh
 
 
+  merge-method:
+    name: Merge method
+    # `main` takes a merge commit from an integration branch's final pull
+    # request and from a release port pull request, and a squash from every
+    # other one. A ruleset cannot say so: it names the allowed merge methods
+    # for the target branch, whatever the head branch
+    # (docs/design/reference/github-rulesets.md). This job reads each push
+    # to `main` and fails after a merge commit from any other pull request,
+    # or from none; it cannot prevent one (#2936).
+    #
+    # A push to `main` only: on `integration/**` a merge of `main` is how
+    # the branch is kept current, and on a pull request there is no merge
+    # to read yet. Everywhere else the job is skipped, which the
+    # `ci-success` aggregate below treats as a pass.
+    #
+    # A re-run asks GitHub again which pull request each commit belongs to.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          # The whole first-parent line of the push, not its last commit.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check how each new commit on main was merged
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: python3 scripts/check_merge_method.py "$BEFORE" "$AFTER"
+
   pr-title:
     name: PR Title
     # A squash merge takes the pull-request title as the commit subject, and
@@ -749,43 +786,6 @@ jobs:
           set -euo pipefail
           gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.body // ""' \
             | python3 scripts/check_pr_body.py
-
-  merge-method:
-    name: Merge method
-    # `main` takes a merge commit from an integration branch's final pull
-    # request and from a release port pull request, and a squash from every
-    # other one. A ruleset cannot say so: it names the allowed merge methods
-    # for the target branch, whatever the head branch
-    # (docs/design/reference/github-rulesets.md). This job reads each push
-    # to `main` and fails after a merge commit from any other pull request,
-    # or from none; it cannot prevent one (#2936).
-    #
-    # A push to `main` only: on `integration/**` a merge of `main` is how
-    # the branch is kept current, and on a pull request there is no merge
-    # to read yet. Everywhere else the job is skipped, which the
-    # `ci-success` aggregate below treats as a pass.
-    #
-    # A re-run asks GitHub again which pull request each commit belongs to.
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-        with:
-          # The whole first-parent line of the push, not its last commit.
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Check how each new commit on main was merged
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
-        run: python3 scripts/check_merge_method.py "$BEFORE" "$AFTER"
 
   ci-success:
     name: CI Success
