@@ -223,8 +223,8 @@ is replaced wholesale with the checked-in state; a missing one is created.
 The next run resets an edit made by hand in the GitHub UI, so change the
 JSON files instead. A push that touches `.github/rulesets/` or the bootstrap
 workflow re-applies automatically; `workflow_dispatch` re-applies on demand.
-Rulesets with other names are never touched, so you can add your own
-alongside.
+Bootstrap never touches a ruleset with another name. The weekly check
+below reports one, because a ruleset belongs in a file.
 
 The merge settings of the repository have a file too,
 `.github/repository-settings.json`, and the same workflow applies it on a
@@ -239,9 +239,23 @@ how a pull request title reaches the changelog and a `Closes` line reaches
 `tests/test_branch_protection_contract.py` holds the file against the
 rulesets.
 
+Between two bootstrap runs nothing re-applies the files. A change made by
+hand in the GitHub UI stays until the next run, which resets it without a
+report. The `Protection check` workflow
+(`protection-check.yml`) reads the live rulesets and merge settings every
+Monday. It fails when one differs from its file and when a live ruleset has
+no file. The workflow only reads. When a scheduled run fails, a tracking
+issue with the `ci` label opens, and the run lists each difference. To
+reset the live state to the files, run `bootstrap.yml` by hand. To keep the
+change, put it in the file. A manual run of the check on a branch compares
+that branch's files, which shows what merging the branch would change.
+
 The apply step needs `administration: write`, a permission the default
 `GITHUB_TOKEN` cannot be granted, so it runs with `RELEASE_TOKEN`,
-matching the permission set the README already asks for.
+matching the permission set the README already asks for. The check reads
+with the same token. GitHub returns a ruleset's bypass list only to a
+caller who may edit the ruleset, and the merge settings only to a caller
+with write access to the repository's contents.
 
 ## Requiring a check outside `ci.yml`
 

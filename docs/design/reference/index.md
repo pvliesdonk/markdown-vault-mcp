@@ -47,7 +47,8 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   matches, what creating a matching branch takes, what the ruleset
   endpoints return, GitHub's record of rule evaluations and the merge
   settings of the repository itself. Read before changing a file under
-  `.github/rulesets/` or `.github/repository-settings.json`.
+  `.github/rulesets/`, `.github/repository-settings.json` or
+  `scripts/check_protection.py`.
 - [Which pull request GitHub lists for a commit](github-commit-pull-requests.md) —
   what the endpoint for the pull requests of a commit returns for a commit
   on the default branch, and what `merge_commit_sha` holds after a merge.

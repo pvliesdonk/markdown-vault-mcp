@@ -41,7 +41,9 @@ name: Bootstrap repo
 # branch applies everything; a push touching this workflow, a ruleset file,
 # the merge settings file, renovate.json, pyproject.toml or
 # scripts/repo_about.py re-applies;
-# `workflow_dispatch` re-applies on demand.
+# `workflow_dispatch` re-applies on demand. Between two runs nothing
+# re-applies: protection-check.yml reads the live rulesets and merge settings
+# every week and fails when they differ from the files.
 #
 # Auth: the settings, ruleset and security calls need `administration:write`,
 # which the default GITHUB_TOKEN lacks — they use RELEASE_TOKEN.
@@ -184,7 +186,7 @@ jobs:
           # declaratively OWNS these rulesets — edits made by hand in the
           # GitHub UI are reset on the next run. Change the JSON files
           # instead, or the edits will not stick. Rulesets with other names
-          # are left alone.
+          # are left alone here; protection-check.yml reports each one.
           #
           # includes_parents=false keeps org-level rulesets out of the name
           # match — an org ruleset that happens to share a name must not

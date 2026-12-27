@@ -1,0 +1,82 @@
+name: Protection check
+
+# Reports where the live repository protection differs from its files (#2935):
+#   - .github/repository-settings.json: the merge settings;
+#   - .github/rulesets/*.json: the rulesets, matched by name.
+#
+# bootstrap.yml applies both whenever it runs: on a push to main that touches
+# one of its trigger paths, and on demand. A setting or a ruleset changed by
+# hand in GitHub's settings stays changed until that next run, which resets it
+# without a report, and a ruleset that no file names is never reset. This
+# workflow reads the live state once a week and fails when it differs from the
+# files, or when a live ruleset has no file. scripts/check_protection.py makes
+# the comparison and says what counts as a difference.
+#
+# It only reads: every call is a GET, and it changes neither a setting nor a
+# ruleset. To reset the live state to the files, run bootstrap.yml by hand; to
+# keep a change made by hand, put it in the file.
+#
+# Triggers: the schedule, and workflow_dispatch on demand. A scheduled run
+# reads the files of main. A manual run reads the files of the branch it is
+# started on, which shows what merging that branch would change.
+# scheduled-failure.yml opens a tracking issue when a scheduled run fails.
+#
+# Auth: RELEASE_TOKEN, a repository admin's token, for two reads this
+# workflow's read-only GITHUB_TOKEN cannot make. GitHub returns a ruleset's
+# bypass list only to a caller who may edit the ruleset, which GITHUB_TOKEN
+# cannot be allowed to, and the merge settings only to one with write access
+# to the contents
+# (docs/design/reference/github-rulesets.md).
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"  # weekly, Monday 06:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Named explicitly, bash runs with pipefail as well as -e. Without it a failed
+# ruleset fetch in a pipe would leave the live list short and still pass.
+# tests/test_check_protection.py holds every step to it.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: Compare live protection with the files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch the live settings and rulesets
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          # The repository, without the clone credential GitHub may add.
+          gh api "repos/${REPO}" --jq 'del(.temp_clone_token)' \
+            > "${RUNNER_TEMP}/live-settings.json"
+          # The list gives a summary of each ruleset; its rules and bypass
+          # list come only from the ruleset's own address.
+          # includes_parents=false leaves out the rulesets of an owner
+          # organisation, which no file here could name.
+          ids=$(gh api \
+            "repos/${REPO}/rulesets?per_page=100&includes_parents=false" \
+            --jq '.[].id')
+          for id in $ids; do
+            gh api "repos/${REPO}/rulesets/${id}"
+          done | jq -s . > "${RUNNER_TEMP}/live-rulesets.json"
+          # One object, as the script reads it on standard input.
+          jq -n \
+            --slurpfile settings "${RUNNER_TEMP}/live-settings.json" \
+            --slurpfile rulesets "${RUNNER_TEMP}/live-rulesets.json" \
+            '{settings: $settings[0], rulesets: $rulesets[0]}' \
+            > "${RUNNER_TEMP}/live.json"
+
+      - name: Compare them with the files
+        run: python3 scripts/check_protection.py < "${RUNNER_TEMP}/live.json"
