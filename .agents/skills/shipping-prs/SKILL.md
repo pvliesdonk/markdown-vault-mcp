@@ -67,9 +67,9 @@ split after the fact keeps the defects that grew in it. The limits are
   children have to ship together or a stack of them would be longer than
   three PRs, run the epic on `integration/<epic>`
   (`docs/contribute/integration-branches.md`).
-- **One PR at a time.** Run the `self-reviewing` skill on the current PR
-  and push it before starting the next. The `stacking-prs` skill runs a
-  stack: there the next PR starts only when the one below is settled.
+- **One PR at a time.** Take the current PR to settled (step 6) before you
+  start the next; `AGENTS.md`, "PR Discipline", has the reasons and what
+  holds with a subagent per PR. The `stacking-prs` skill runs a stack.
 - **The line count is the backstop.** Count the changed lines in the files
   the file test counts, so tests, docs and reference pages stay out of it.
   Past 400, check the diff against the one-behaviour test and say in the
