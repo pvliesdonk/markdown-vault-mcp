@@ -9334,6 +9334,16 @@ fails when a new merge commit on the first-parent line is the merge of any
 other pull request, or of none (#2936). The `main` and `integration/*`
 rulesets allow a merge commit and a squash, and no rebase merge.
 
+Every change reaches `main` through a pull request, the owner's included.
+The `main` ruleset grants the repository admin role its bypass with
+`bypass_mode: pull_request`, so a direct push is refused for an admin, for a
+token of an admin and for an agent session under the owner's credentials.
+One override is left to the owner: merging a pull request whose required
+checks have not passed (#2942). The release-branch and tag rulesets keep
+`always`, which the release tag and the clean-up of spent branches and
+pre-release tags rely on (`docs/contribute/repository-protection.md`, "Who
+bypasses, and how").
+
 Three channels, with distinct identities and promises:
 
 | Channel | Identity | Built from | Promise |

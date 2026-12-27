@@ -126,24 +126,43 @@ request, re-run the job: it asks GitHub again.
 
 A ruleset bypass list names roles, teams, apps or deploy keys. The REST
 API also has a `User` actor type, which GitHub's guide to bypass
-permissions leaves out and this repository does not use. The shipped
-entry grants bypass to the **repository admin role** (`actor_id` 5, the
-one actor a checked-in file can name without knowing an account), with
-`bypass_mode: always`.
+permissions leaves out and this repository does not use. Each shipped
+ruleset grants bypass to the **repository admin role** alone (`actor_id` 5,
+the one actor a checked-in file can name without knowing an account). The
+mode of that bypass differs by ruleset. GitHub's wording for each mode is
+recorded in `docs/design/reference/github-rulesets.md`.
 
-The release flow depends on this. `RELEASE_TOKEN` is a personal access
-token, and a personal access token (classic or fine-grained) acts as its
-owner and holds the repository role of that owner. The release-PR flow
-shrank what the token does: version bumps reach `main` through reviewed
-pull requests now, so no release commit or merge-back is ever pushed
-directly to a protected branch. Its remaining operations still rely on
-the admin bypass:
+| Ruleset | `bypass_mode` | What the bypass allows |
+| --- | --- | --- |
+| `main` | `pull_request` | Merging a pull request whose required checks have not passed |
+| `release/*` | `always` | That merge, a push without a pull request, a force-push and deleting the branch |
+| `integration/*` | `always` | That merge, a push without a pull request and a force-push |
+| `v*` tags | `always` | Deleting a tag or moving it |
 
-- the `vX.Y.Z` tag and GitHub release that knope creates after a release
-  pull request merges (tag creation is open, but the token must satisfy
-  the `v*` tag ruleset's other rules),
-- the owner's own hotfix pushes, preserving the escape hatch the previous
-  classic protection provided via its disabled admin enforcement.
+### `main`: on a pull request only
+
+A direct push to `main` is refused for the owner as for everyone else. Every
+change reaches `main` through a pull request, a hotfix included. The owner
+keeps one override, which is merging a pull request whose required checks
+have not passed. It is there for the case where a broken check blocks its
+own fix.
+
+With `always`, a push made by mistake gets through as well. A personal
+access token acts as its owner and holds the repository role of that owner.
+An agent session works under the owner's credentials. Under `always` either
+one pushes straight to `main` with no pull request and no CI.
+
+### Release branches and tags: always
+
+The release flow depends on the bypass of these two rulesets.
+`RELEASE_TOKEN` is a personal access token, classic or fine-grained, so it
+holds the admin role when its owner does. The release-PR flow shrank what
+the token does. Version bumps reach `main` through reviewed pull requests
+now, so no release commit or merge-back is ever pushed directly to a
+protected branch. One operation of the token still relies on the admin
+bypass. It is the `vX.Y.Z` tag and GitHub release that knope creates after a
+release pull request merges. Tag creation is open, but the token must
+satisfy the `v*` tag ruleset's other rules.
 
 The token's other release-flow duties (pushing the `knope/prepare/*`
 preparation branches, and opening the release, notes, and port
@@ -156,9 +175,12 @@ too. `protect-release-branches` blocks deleting a `release/X.Y` branch, and
 `protect-release-tags` blocks deleting a `v*` tag, yet a stabilisation
 branch is short-lived, and the `Pre-release check` workflow describes its
 `v<version>-rc` pre-release as safe to delete. Both deletions are available
-only to the admin role, through the same bypass. A `RELEASE_TOKEN` that is
-not owned by a repository admin cannot perform them. Those spent branches
-and pre-release tags then accumulate until an admin removes them.
+only to the admin role, through the bypass of those two rulesets. A
+`RELEASE_TOKEN` that is not owned by a repository admin cannot perform them.
+Those spent branches and pre-release tags then accumulate until an admin
+removes them.
+
+### Everyone else
 
 Everyone below admin, including outside collaborators, write-role
 contributors, and any workflow using the default `GITHUB_TOKEN`, goes
@@ -167,7 +189,7 @@ through a pull request with green CI.
 If your release credential is a GitHub App installation token rather than
 a personal access token, the role-based entry does not cover it: add a
 bypass actor with `actor_type: Integration` and the app id to each
-ruleset file.
+ruleset file, with the mode the admin entry of that file has.
 
 ## The files own the state
 
