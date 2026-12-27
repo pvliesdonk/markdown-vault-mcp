@@ -1,11 +1,8 @@
-"""Vale configuration contract (template-owned).
+"""Vale configuration contract.
 
-`.vale.ini` is seeded once, so a template change to it reaches this project
-only by hand. The one line that matters for template prose is the
-vocabulary activation: the template's own accepted terms live in the
-re-rendered `vocabularies/Template/accept.txt` and are inert until
-`.vale.ini` lists that layer (#366). This test turns the silent gap into a
-named failure the first time the update lands.
+`.vale.ini` activates the vocabulary layers the prose needs, and names each
+style pack by one release
+(`docs/design/reference/vale-style-packages.md`).
 """
 
 from __future__ import annotations

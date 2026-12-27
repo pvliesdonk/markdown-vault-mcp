@@ -2,6 +2,16 @@
 
 ## 2026-12-27
 
+- New: [How Vale resolves and installs style packages](vale-style-packages.md)
+  for #2939. `.vale.ini` named three packs by bare name, and a fresh
+  checkout received a `proselint` release the pinned Vale refuses. Read:
+  Vale's documentation for the `Packages` key and the package library's
+  `library.json`. Observed: a bare name maps to the `releases/latest`
+  download of the pack. Vale 3.14.2 exits 2 on `proselint` v0.4.0, v0.4.1
+  and v0.4.2 and loads v0.3.4, `Google` v0.7.2 and v0.8.0, `write-good`
+  v0.4.1 and v0.5.2. Not covered: which Vale release first loads
+  `proselint` 0.4.
+  Next review: 2027-06-27.
 - New: [Which pull request GitHub lists for a commit](github-commit-pull-requests.md)
   for #2936. `scripts/check_merge_method.py` decides from this answer
   whether a merge commit on `main` is allowed. Read: GitHub's REST
