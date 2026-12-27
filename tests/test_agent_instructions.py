@@ -16,6 +16,7 @@ that must have such a symlink.
 
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -30,6 +31,7 @@ TEMPLATE_SKILLS: tuple[str, ...] = (
     "authoring-issues-prs",
     "config-contract",
     "designing-tool-outcomes",
+    "grilling",
     "logging-standard",
     "releasing",
     "repository-protection",
@@ -87,3 +89,15 @@ def test_other_claude_skills_only_constrained_when_symlinked() -> None:
             assert entry.resolve().parent == agents_skills, (
                 f"{entry} is a symlink but does not resolve inside .agents/skills/"
             )
+
+
+@pytest.mark.medium
+def test_the_grilling_skill_is_the_copy_its_notice_names() -> None:
+    skill = REPO_ROOT / ".agents" / "skills" / "grilling"
+    copy = (skill / "SKILL.md").read_bytes()
+    blob = hashlib.sha1(b"blob %d\0" % len(copy) + copy, usedforsecurity=False)
+    notice = (skill / "NOTICE.md").read_text(encoding="utf-8")
+    assert f"- Git blob: `{blob.hexdigest()}`" in notice, (
+        "SKILL.md of the grilling skill is not the file NOTICE.md names: it is "
+        "someone else's and is replaced as a whole, with the notice, never edited"
+    )
