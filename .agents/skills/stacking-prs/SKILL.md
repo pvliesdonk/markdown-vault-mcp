@@ -29,7 +29,7 @@ The bottom PR targets `main`, or an integration branch. The stack goes on an int
 - Create a PR's branch only when the PR below is settled, and create it on that PR's pushed branch. Use `gh stack add <branch>` where the extension tracks the stack (step 3), and `git switch -c <branch>` where it does not. While the review or CI below still runs, start no work on the next PR, on a local branch either. Never wait for the owner's merge.
 - With one subagent per PR, the same gate holds. The session that started them waits for CI and the review, and sends each finding to the subagent that built that PR. It starts the next subagent once the PR is settled.
 - Run the `self-reviewing` skill on each PR against its own base. A plan executor's own review step does not replace it, and one review over the whole stack is not a review of any PR in it.
-- Write `Stacked on #<PR below>` in each PR body. Close each issue from the PR that completes it, and write `Refs #<issue>` in the PRs before that one. For a stack on an integration branch, `docs/contribute/integration-branches.md` says which of the two a child PR writes.
+- Write `Stacked on #<PR below>` in each PR body. Close each issue from the PR that completes it, and write `Refs #<issue>` in the PRs before that one. A stack on an integration branch writes them the same way (`docs/contribute/integration-branches.md`).
 - A push may send several branches, as `gh stack push` does: the `self-review` hook checks the tip of each. Never run `gh stack submit`, which opens PRs with the template unfilled as their body, or `gh stack sync`, which rebases the stack's branches when its base has moved and then pushes them.
 
 ## 3. Make the chain a GitHub stack

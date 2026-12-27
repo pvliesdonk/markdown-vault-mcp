@@ -56,7 +56,9 @@ Reach for one in three cases:
 2. **Open the final pull request early**, as a draft from
    `integration/<epic>` to `main`. Its CI runs against `main` on every push,
    so a conflict or a broken build shows up while it is small, and its diff
-   is the epic's running total.
+   is the epic's running total. Its body needs `Closes` only for an issue
+   that no child closes. It names the epic with `Refs`: the owner closes
+   an epic ([The states of work](work-states.md#epic)).
 
 3. **Target each child pull request at the integration branch** and squash
    merge it, as you would into `main`. The pull request title still has to
@@ -66,10 +68,17 @@ Reach for one in three cases:
     In a stack, only the bottom pull request targets the integration branch.
     Each other one targets the branch below it (the `stacking-prs` skill).
 
-    Write `Part of #<epic>` or `Refs #N` in a child's body, not `Closes #N`.
-    GitHub closes linked issues only when a pull request merges into the
-    default branch, so a closing keyword in a child does nothing. Collect the
-    `Closes` lines in the final pull request instead.
+    Write `Closes #N` in a child's body for each issue it completes, as in
+    a pull request to `main`, and `Refs #N` for an issue it only advances.
+    On the child itself GitHub ignores the keyword, because the base is not
+    the default branch. No issue shows as linked to the child, and the issue
+    is still open after the child's merge. The keyword travels in the squash
+    commit, whose message is the body. Once that commit is on `main`, after
+    step 5, GitHub closes the issue.
+
+    GitHub reads the keyword wherever it stands in the body. A line such as
+    `Fix #N` or `does not close: #N` under what the pull request leaves
+    out closes that issue too: write `#N is not fixed here`.
 
 4. **Merge `main` in; never rebase.** Bring `main` into the integration
    branch after each release and whenever a conflict appears:
@@ -101,8 +110,11 @@ Reach for one in three cases:
     commit brings in, and counts each commit once. With a merge commit, the
     changelog keeps one entry per child, and any child's `!` still decides
     the version bump. A squash would collapse the whole epic into the final
-    pull request's single title. It also keeps the project's rule that
-    roughly every issue and pull request maps to one commit on `main`.
+    pull request's single title, with the children's `Closes` lines left
+    off `main`. It also keeps the project's rule that
+    roughly every issue and pull request maps to one commit on `main`: an
+    issue or feature pull request is squash-merged, whatever its base, and
+    the final pull request is merged with a merge commit.
 
 6. **Delete the branch** through GitHub, or let automatic head-branch
    deletion do it. Deleting it with `git push --delete` while a child pull
@@ -128,8 +140,19 @@ final review covers what those reviews could not see:
 - **The epic as a whole.** Whether the children fit together, and whether
   docs, configuration and migration notes describe the finished result
   rather than an intermediate step.
-- **Release impact.** The breaking markers among the children, and the
-  `Closes` lines in the final pull request's body.
+- **Release impact.** The breaking markers among the children, and
+  whether every issue of the epic gets closed. The final pull request lists
+  only the issues its own body closes. This lists the ones the children
+  close with a keyword and `#N`, the form the pull request template gives.
+  It errs on the side of listing too much:
+
+    ```bash
+    git log --no-merges --format=%B origin/main..origin/integration/<epic> |
+      grep -ioE '(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#[0-9]+'
+    ```
+
+    An issue of the epic in neither list gets a `Closes` line in the final
+    pull request's body.
 
 The final pull request gets no automatic review: the whole diff against
 `main` is too large to review, and each child was reviewed on its way in.

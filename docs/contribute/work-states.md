@@ -51,7 +51,7 @@ This covers an issue that changes the repository's behaviour or structure: a fea
 - **Blocked is not a state.** GitHub's issue dependencies hold it. A `ready` issue can start once no blocker is left. A blocker counts as gone when it is closed, and also when its pull request is settled lower in the same stack or merged into the integration branch the work belongs to.
 - **A major question that surfaces later takes `ready` off.** The agent writes the question on the issue and brings it to the owner.
 - **An issue only the owner can do**, such as a check on their own phone, says so in its body and never gets `ready`.
-- **On an integration branch the issue stays open** until the branch's final pull request merges: GitHub closes an issue only when a pull request merges into the default branch ([Integration branches](integration-branches.md)).
+- **On an integration branch the issue stays open** until the branch's final pull request merges: GitHub closes it once the child's commit, with `Closes #N` in its message, is on the default branch ([Integration branches](integration-branches.md)).
 
 ## Research and refinement issues
 
