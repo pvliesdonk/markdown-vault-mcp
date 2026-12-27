@@ -2,6 +2,26 @@
 
 ## 2026-12-27
 
+- New: [GitHub repository rulesets, as the protection files use them](github-rulesets.md)
+  for #2936. The page follows the one in the work-lifecycle kit
+  (`pvliesdonk/claude-plugins` at 1d27c2c) written on 2026-12-17. Each
+  claim kept from it was read again in GitHub's REST reference and its two
+  ruleset guides. Each observation was made again on this repository's
+  four live rulesets with read-only calls. One claim changed its marker:
+  the kit's page had it as unverified that a status from any poster
+  satisfies a required check that names no app. It now follows from
+  GitHub's page of available rules taken with the `integration_id`
+  parameter and cites both. Added here: the allowed merge methods of the
+  pull request rule and the admin role's id as GraphQL returns it. Added
+  too: which branch names a pattern matches and what the list and update
+  endpoints return and take. `refs/heads/integration/**` does not match a
+  branch name with a second slash after the prefix. The REST reference is
+  at API version 2026-03-10 while `gh` calls version 2022-11-28. Left out:
+  the kit's claims on code scanning merge protection because no ruleset
+  here uses that rule. Left out too: its claim on the `allow_update_branch`
+  setting with the source it cited because nothing here sets it. The
+  up-to-date requirement stays on the integration-branches page.
+  Next review: 2027-06-27.
 - Updated: [Pull request size and review effectiveness](pull-request-size.md)
   for #2929. The page now follows the copy in the work-lifecycle kit
   (`pvliesdonk/claude-plugins` at 1d27c2c). That copy was ported from this
