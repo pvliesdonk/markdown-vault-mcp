@@ -2821,8 +2821,8 @@
 <h1 id="integration-branches">Integration Branches<a class="headerlink" href="#integration-branches" title="Permanent link">&para;</a></h1>
 <p>An integration branch parks an epic's pull requests until the whole epic is
 done, then brings it to <code>main</code> in one pull request. A single pull request
-and a short stack merge straight to <code>main</code>, as long as no other agent work
-is open there.</p>
+and a short stack merge straight to <code>main</code>, as long as the agent has no
+other pull request of its own open there.</p>
 <p>Reach for one in three cases:</p>
 <ul>
 <li><strong>An epic whose pull requests have to ship together</strong> while unrelated fixes
@@ -2835,11 +2835,13 @@ is open there.</p>
   branch to be up to date before it merges. Each merge to <code>main</code>, a Renovate
   update included, leaves the stack behind, and a longer stack has more
   branches to update and check again.</li>
-<li><strong>Agent work that runs beside other agent work.</strong> For the same reason an
-  agent keeps one pull request, or one stack, open to <code>main</code> at a time
-  (<code>AGENTS.md</code>, "PR Discipline"). Each further stream of work gets an
-  integration branch of its own. Pull requests from Renovate, from a release
-  and from contributors are not counted.</li>
+<li><strong>A second stream of an agent's own work.</strong> An agent keeps one pull
+  request, or one stack, that it built itself open to <code>main</code> at a time. The
+  "PR Discipline" section of <code>AGENTS.md</code> has the rule with its reasons. Each
+  further stream of its own work gets an integration branch of its own. No
+  other pull request is counted. That goes for one that a subagent or
+  another agent session built. It also goes for those from Renovate, a
+  release or a contributor.</li>
 </ul>
 <h2 id="what-this-repository-provides">What this repository provides<a class="headerlink" href="#what-this-repository-provides" title="Permanent link">&para;</a></h2>
 <ul>

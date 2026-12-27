@@ -1,12 +1,12 @@
 # Integration Branches
 
-An integration branch parks an epic's pull requests until the whole epic is done, then brings it to `main` in one pull request. A single pull request and a short stack merge straight to `main`, as long as no other agent work is open there.
+An integration branch parks an epic's pull requests until the whole epic is done, then brings it to `main` in one pull request. A single pull request and a short stack merge straight to `main`, as long as the agent has no other pull request of its own open there.
 
 Reach for one in three cases:
 
 - **An epic whose pull requests have to ship together** while unrelated fixes keep landing on `main`. Without the branch the release model in the `releasing` skill treats an open atomic epic as a dirty trunk. A release then waits, or needs a `release/X.Y` branch cut from before the epic started. With the epic parked on `integration/<epic>`, trunk stays releasable throughout.
 - **A stack planned at more than three pull requests.** `main` requires a branch to be up to date before it merges. Each merge to `main`, a Renovate update included, leaves the stack behind, and a longer stack has more branches to update and check again.
-- **Agent work that runs beside other agent work.** For the same reason an agent keeps one pull request, or one stack, open to `main` at a time (`AGENTS.md`, "PR Discipline"). Each further stream of work gets an integration branch of its own. Pull requests from Renovate, from a release and from contributors are not counted.
+- **A second stream of an agent's own work.** An agent keeps one pull request, or one stack, that it built itself open to `main` at a time. The "PR Discipline" section of `AGENTS.md` has the rule with its reasons. Each further stream of its own work gets an integration branch of its own. No other pull request is counted. That goes for one that a subagent or another agent session built. It also goes for those from Renovate, a release or a contributor.
 
 ## What this repository provides
 
