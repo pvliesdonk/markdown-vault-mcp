@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: GitHub repository rulesets, as the protection files use them
-description: Bypass modes, allowed merge methods, ref patterns and the app behind a required status check in GitHub repository rulesets, with what the ruleset endpoints return.
+description: Bypass modes, allowed merge methods, ref patterns, branch creation and the app behind a required status check in GitHub repository rulesets, with what the ruleset endpoints return.
 subject_version: "GitHub's REST reference for repository rules at API version 2026-03-10 and its ruleset guides, as read on 2026-12-27; observations made through API version 2022-11-28"
 valid_for: "GitHub.com repository rulesets, REST API versions 2022-11-28 and 2026-03-10"
 generated:
@@ -11,6 +11,8 @@ stale_after: 2027-06-27T06:02:00+00:00
 verified:
   - by: process:researching-references
     at: 2026-12-27T06:15:34+00:00
+  - by: process:researching-references
+    at: 2026-12-27T12:10:41+00:00
 status: stable
 sources:
   - id: rest-rules
@@ -25,6 +27,10 @@ sources:
     title: Creating rulesets for a repository
     resource: https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository
     accessed: 2026-12-27
+  - id: rule-suites
+    title: REST API endpoints for rule suites
+    resource: https://docs.github.com/en/rest/repos/rule-suites
+    accessed: 2026-12-27
 ---
 
 # GitHub repository rulesets, as the protection files use them
@@ -33,12 +39,11 @@ This page records how GitHub's repository rulesets behave, as far as the files u
 
 ## Scope
 
-- Covers: bypass actors and their modes; the calling account's bypass; the app behind a required status check; allowed merge methods; which refs a ruleset targets; the list, read and update endpoints.
+- Covers: bypass actors and their modes; the calling account's bypass; the app behind a required status check; allowed merge methods; which refs a ruleset targets; creating a branch a ruleset targets; the list, read and update endpoints; the record of rule evaluations.
 - Does not cover: the up-to-date requirement on a required check. [GitHub and git behaviour behind integration branches](github-integration-branches.md) records it.
 - Does not cover either: push rulesets and organization rulesets. Code scanning merge protection is left out because no ruleset here uses it.
-- Depended on by: the four files under `.github/rulesets/`; the "Apply repository rulesets" step of `.github/workflows/bootstrap.yml`; `scripts/check_merge_method.py`; `docs/contribute/repository-protection.md` ("Merge methods", "Who bypasses, and how" and "Requiring a check outside `ci.yml`").
-- Pinned: the allowed merge methods, the bypass mode of the `main`, release-branch and tag rulesets, and the app of each required check, by `tests/test_branch_protection_contract.py`.
-- Not pinned: the bypass of the `integration/*` ruleset, which #2934 decides.
+- Depended on by: the four files under `.github/rulesets/`; the "Apply repository rulesets" step of `.github/workflows/bootstrap.yml`; `scripts/check_merge_method.py`; `docs/contribute/repository-protection.md` ("Merge methods", "Who bypasses, and how" and "Requiring a check outside `ci.yml`"); steps 1, 4 and 5 of `docs/contribute/integration-branches.md`.
+- Pinned: the allowed merge methods, the bypass list of each of the four rulesets, the absence of a `creation` rule on the `integration/*` and `release/*` rulesets, and the app of each required check, by `tests/test_branch_protection_contract.py`.
 - `tests/test_branch_protection_contract.py` asserts the check names and the up-to-date requirement. It also asserts the integration ruleset's include pattern as a string, without asserting which branch names that pattern matches.
 
 ## Claims
@@ -46,18 +51,18 @@ This page records how GitHub's repository rulesets behave, as far as the files u
 ### Bypass list
 
 - A bypass actor has an `actor_type`, one of `Integration`, `OrganizationAdmin`, `RepositoryRole`, `Team`, `DeployKey` or `User`, an `actor_id`, and a `bypass_mode`, one of `always`, `pull_request` or `exempt`. The default is `always`. [source: rest-rules] ("Create a repository ruleset" body parameter `bypass_actors`)
-- "`pull_request` means that an actor can only bypass rules on pull requests." The same text calls it "only applicable to branch rulesets" and not applicable to the `DeployKey` actor type. [source: rest-rules] (`bypass_mode`) That rules it out for a tag ruleset. [pins: tests/test_branch_protection_contract.py::test_the_admin_role_alone_bypasses_and_only_main_needs_a_pull_request]
+- "`pull_request` means that an actor can only bypass rules on pull requests." The same text calls it "only applicable to branch rulesets" and not applicable to the `DeployKey` actor type. [source: rest-rules] (`bypass_mode`) That rules it out for a tag ruleset. [pins: tests/test_branch_protection_contract.py::test_only_the_admin_role_bypasses_and_not_on_integration_branches]
 - The web form offers "For pull requests only" in order "to grant bypass to an actor without allowing them to push directly to a repository" and says of the result: "The selected actor is now required to open a pull request to make changes to a repository, creating a clear trail of their changes in the pull request and audit log. The actor can then choose to bypass any branch protections and merge that pull request." [source: creating] ("Granting bypass permissions for your branch or tag ruleset" step 3) That leaves an admin with this mode able to merge a pull request whose required check failed, while a direct push to the branch is refused. `protect-main.json` uses this mode; whether GitHub then refuses the owner's direct push to `main` is [unverified] until bootstrap applies the file from `main`; the read of `current_user_can_bypass` below then shows the mode GitHub holds for the owner.
 - "When `bypass_mode` is `exempt`, rules will not be run for that actor and a bypass audit entry will not be created." [source: rest-rules] (`bypass_mode`)
 - Eligible for bypass are repository admins, organization owners and enterprise owners; the maintain or write role, or custom repository roles based on the write role; teams, excluding secret teams; GitHub Apps; and Dependabot. [source: creating] ("Granting bypass permissions for your branch or tag ruleset")
 - The REST enum has `User` and the guide's list of eligible actors names no user account. Whether a `User` entry is accepted on a repository owned by a personal account is [unverified]; a ruleset created with one on a scratch repository settles it.
-- `actor_id` 5 with `actor_type` `RepositoryRole` is the repository admin role. The three sources give no table of role ids. [observed: GraphQL `repository.rulesets.nodes.bypassActors.nodes` returned `repositoryRoleDatabaseId` 5 with `repositoryRoleName` `admin` for each of the four rulesets, 2026-12-27] [pins: tests/test_branch_protection_contract.py::test_the_admin_role_alone_bypasses_and_only_main_needs_a_pull_request]
+- `actor_id` 5 with `actor_type` `RepositoryRole` is the repository admin role. The three sources give no table of role ids. [observed: GraphQL `repository.rulesets.nodes.bypassActors.nodes` returned `repositoryRoleDatabaseId` 5 with `repositoryRoleName` `admin` for each of the four rulesets, 2026-12-27] [pins: tests/test_branch_protection_contract.py::test_only_the_admin_role_bypasses_and_not_on_integration_branches]
 
 ### Reading the bypass the calling account holds
 
-- `GET /repos/{owner}/{repo}/rulesets/{ruleset_id}` returns `current_user_can_bypass`, one of `always`, `pull_requests_only`, `never` or `exempt`. [source: rest-rules] (response schema) The source gives the name and the values without a description. The observations below read it as the bypass the calling account holds, which needs no push to find out.
+- `GET /repos/{owner}/{repo}/rulesets/{ruleset_id}` returns `current_user_can_bypass`, one of `always`, `pull_requests_only`, `never` or `exempt`. [source: rest-rules] (response schema) The schema describes it as "The bypass type of the user making the API request for this ruleset. This field is only returned when querying the repository-level endpoint." Reading it needs no push.
 - With `bypass_actors` `[{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]`, the owner's token reads `always` on each of the four rulesets. [observed: `gh api repos/pvliesdonk/markdown-vault-mcp/rulesets/<id>` for each id, 2026-12-27]
-- With `pull_request`, the same token should read `pull_requests_only`, and with an empty bypass list `never`. [unverified] No live ruleset has either until bootstrap applies such a file from `main`; the same call then settles each.
+- With `pull_request`, the same token should read `pull_requests_only`, and with an empty bypass list `never`. [unverified] `protect-main.json` has the first and `protect-integration-branches.json` the second. No live ruleset has either until bootstrap applies those files from `main`; the same call then settles each.
 - The read endpoint returns `bypass_actors` only when the caller has write access to the ruleset. [source: rest-rules] ("Get a repository ruleset")
 
 ### Required status checks and the app that reports them
@@ -81,15 +86,29 @@ This page records how GitHub's repository rulesets behave, as far as the files u
 - `conditions.ref_name.include` is an "Array of ref names or patterns to include. One of these patterns must match for the condition to pass. Also accepts `~DEFAULT_BRANCH` to include the default branch or `~ALL` to include all branches." [source: rest-rules] ("Create a repository ruleset" body parameter `conditions`)
 - Patterns use `fnmatch` syntax in which "the `*` wildcard does not match directory separators (`/`)" [source: creating] (section on `fnmatch` syntax). The guide's example for any number of slashes is `qa/**/*`. It gives no example that ends in `/**`, the form the release and integration rulesets use.
 - `refs/heads/integration/**` matches `integration/work-lifecycle`. It matches neither `integration/a/b` nor `integration`. `refs/heads/release/**` matches `release/9.9` and not `release/a/b`. [observed: `gh api repos/pvliesdonk/markdown-vault-mcp/rules/branches/<branch>` returned the matching ruleset's rules for the two names with one segment after the prefix and an empty list for the other three, 2026-12-27] A branch name with a second slash after the prefix is outside both rulesets. That endpoint "Returns all active rules that apply to the specified branch. The branch does not need to exist" [source: rest-rules] ("Get rules for a branch")
-- `do_not_enforce_on_create` on the status check rule is described as "Allow repositories and branches to be created if a check would otherwise prohibit it." [source: rest-rules] (`required_status_checks` rule parameters)
 
 ### What the endpoints return and take
 
 - `GET /repos/{owner}/{repo}/rulesets` returns a summary of each ruleset: `id`, `name`, `target`, `enforcement`, `source`, `source_type`, the timestamps, `node_id` and `_links`. It returns no `rules`, no `conditions` and no `bypass_actors`. [observed: `gh api repos/pvliesdonk/markdown-vault-mcp/rulesets`, 2026-12-27] The REST reference documents the list response with those three keys and with `current_user_can_bypass` [source: rest-rules] ("Get all repository rulesets" response schema), so the observation departs from it. Reading a ruleset's rules took one call to the read endpoint for each id.
 - The list endpoint returns 30 rulesets a page unless `per_page` asks for more, up to 100. [source: rest-rules] ("Get all repository rulesets") `bootstrap.yml` asks for 100 and reads one page.
 - The list endpoint's `includes_parents` parameter defaults to `true`, and its description reads "Include rulesets configured at higher levels that apply to this repository" [source: rest-rules] ("Get all repository rulesets") `bootstrap.yml` passes `includes_parents=false` to match by name among the repository's own rulesets.
-- On `PUT /repos/{owner}/{repo}/rulesets/{ruleset_id}` each of the six top-level body parameters is optional: `name`, `target`, `enforcement`, `bypass_actors`, `conditions` and `rules`. [source: rest-rules] ("Update a repository ruleset") Whether an update that leaves `bypass_actors` out keeps the list the ruleset had is [unverified], and so is the effect of an empty list. A file that means to grant no bypass can state `"bypass_actors": []` to avoid depending on the first; the read endpoint after bootstrap applies it shows the second. Each of the four files here states all six keys, so the comment in `bootstrap.yml` that a PUT replaces the whole ruleset rests on nothing unverified today.
+- On `PUT /repos/{owner}/{repo}/rulesets/{ruleset_id}` each of the six top-level body parameters is optional: `name`, `target`, `enforcement`, `bypass_actors`, `conditions` and `rules`. [source: rest-rules] ("Update a repository ruleset") Whether an update that leaves `bypass_actors` out keeps the list the ruleset had is [unverified], and so is the effect of an empty list: no source says that an update with `"bypass_actors": []` removes the actors a ruleset has. `protect-integration-branches.json` states the empty list, which avoids depending on the first. The read endpoint after bootstrap applies the file shows the second: `bypass_actors` is then empty, or the admin entry is still there. Each of the four files here states all six keys, so the comment in `bootstrap.yml` that a PUT replaces the whole ruleset rests on nothing unverified today.
 - `deletion` and `non_fast_forward` are rule types without parameters. Of the first: "Only allow users with bypass permissions to delete matching refs." Of the second: "Prevent users with push access from force pushing to refs." [source: rest-rules] (rule types) GitHub's page of rules describes both for "branches or tags" [source: available] (sections Restrict deletions and Block force pushes), and `protect-release-tags.json` uses both on tags.
+
+### Creating a branch a ruleset targets
+
+- One rule restricts creation, "Restrict creations" in the web form: "If selected, only users with bypass permissions can create branches or tags whose name matches the pattern you specify." [source: available] (section Restrict creations) The REST name is `creation`: "Only allow users with bypass permission to create matching refs." [source: rest-rules] (rule types) Neither the `integration/*` nor the `release/*` ruleset has it; with an empty bypass list it would leave nobody able to create an integration branch. [pins: tests/test_branch_protection_contract.py::test_no_ruleset_restricts_creating_a_branch_of_its_pattern]
+- The `pull_request` rule is described as "Require all commits be made to a non-target branch and submitted via a pull request before they can be merged." [source: rest-rules] (rule types) No source says whether creating a matching branch at a commit another branch already holds counts as a change that needs a pull request.
+- It does not, as far as GitHub's own record shows. Each of the four integration branches created here in the month before 2026-12-27 has a rule suite with `before_sha` all zeros, `result` `pass`, and `pass` for the `pull_request`, `required_status_checks` and `non_fast_forward` rules of `protect-integration-branches`. Each was created at a commit `main` already held. [observed: `gh api "repos/pvliesdonk/markdown-vault-mcp/rulesets/rule-suites?time_period=month"` and the suite of each creation, among them 6112094167 for `integration/work-lifecycle`, 2026-12-27]
+- A push of a merge commit to the same branches reads differently: the suite has `result` `bypass`, with `fail` for the `pull_request` rule. Six such pushes landed in that month, each a merge of `main` into an integration branch made under the owner's account. [observed: the same list filtered with `rule_suite_result=bypass`, and suites 5636829637 and 5723119389 among the six, 2026-12-27] With an empty bypass list that push has no bypass to use.
+- What the two observations leave open: the account that created the branches held an `always` bypass. A suite result of `pass` is read here as a creation that needed none; the source gives the values `pass`, `fail` and `bypass` without describing them. [source: rule-suites] (`rule_suite_result`) The first integration branch created after bootstrap applies the empty bypass list settles it. [unverified]
+- `do_not_enforce_on_create` on the status check rule is described as "Allow repositories and branches to be created if a check would otherwise prohibit it." [source: rest-rules] (`required_status_checks` rule parameters) The integration ruleset sets it.
+- GitHub's **Update branch** button on a pull request whose head is an integration branch would add a merge of the base to that branch with no pull request. Whether the `pull_request` rule refuses it for an account without a bypass is [unverified]; pressing it on a final pull request once the empty list is live shows it.
+
+### The record of rule evaluations
+
+- `GET /repos/{owner}/{repo}/rulesets/rule-suites` "Lists suites of rule evaluations at the repository level." It takes a `ref`, a `time_period` of `hour`, `day`, `week` or `month` (default `day`), an `actor_name` and a `rule_suite_result` of `pass`, `fail`, `bypass` or `all`. [source: rule-suites] ("List repository rule suites") `month` is the longest period it takes.
+- `GET /repos/{owner}/{repo}/rulesets/rule-suites/{rule_suite_id}` returns the suite with one entry for each rule evaluated: the ruleset it came from, the rule type and a result. [observed: suite 6112094167, 2026-12-27] Both calls only read.
 
 ## Where this project departs from the subject
 

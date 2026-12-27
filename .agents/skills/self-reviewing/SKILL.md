@@ -56,7 +56,7 @@ sees — never "since my last push".
      targeting `release/X.Y` or a stacked PR reviewed against the default
      branch sweeps in the base branch's whole divergence or misses the
      backport's scope.
-   An `integration/<epic>` → `main` PR is the one exception to reviewing
+   An `integration/<epic>` → `main` PR is one of two exceptions to reviewing
    the whole range as new: every child was reviewed on its way into the
    integration branch. Review what those reviews could not see — the
    conflict resolutions in each merge of `main`
@@ -66,6 +66,12 @@ sees — never "since my last push".
    markers, and whether every issue of the epic gets closed).
    `docs/contribute/integration-branches.md` has the command for that, and
    covers the rebased case.
+   A `sync/<epic>` → `integration/<epic>` PR, which brings `main` into the
+   integration branch, is the other: what it carries was reviewed on its
+   way into `main`. Review the conflict resolutions of its merge
+   (`git show --remerge-diff HEAD`) and nothing else.
+   The size limits apply to neither PR: every PR behind the commits it
+   carries passed them.
 2. Compute and **check** the endpoints before reviewing:
 
    ```bash

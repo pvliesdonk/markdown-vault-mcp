@@ -9346,6 +9346,17 @@ owner: merging a pull request whose required checks have not passed
 clean-up of spent release branches and pre-release tags relies on
 (`docs/contribute/repository-protection.md`, "Who bypasses, and how").
 
+The `integration/*` ruleset names no bypass actor (#2934). An integration
+branch serves no release flow, and the one push it took was a merge of
+`main`. That merge reaches the branch through a pull request from
+`sync/<epic>`, merged with a merge commit so that the branch keeps the
+ancestry of `main` (`docs/contribute/integration-branches.md`, step 4). The
+owner gives up the override there too: a child pull request whose
+`CI Success` has not passed cannot be merged. Creating an integration
+branch needs no bypass; `docs/design/reference/github-rulesets.md` records
+that as observed, with what is still unobserved while the live ruleset has
+its admin entry.
+
 Each required status check in the rulesets names the GitHub Actions app as
 its source (`integration_id` 15368). A status of the same name set by
 another app or through a personal access token is then not accepted for the

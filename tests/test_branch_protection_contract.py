@@ -20,6 +20,8 @@ silently deadlock or unguard the other.  The posture asserted here:
 - On `main` the admin role bypasses the rules on a pull request only, so a
   direct push is refused for the owner too; the release branches and the
   release tags keep the bypass on a push (#2942).
+- `integration/*` names no bypass: `main` is brought into an integration
+  branch through a pull request from `sync/<name>` (#2934).
 - Every required status check names the GitHub Actions app as its source,
   so a status of the same name from another app or from a personal access
   token does not satisfy it (#2941).
@@ -138,22 +140,38 @@ def test_rulesets_allow_the_merge_methods_the_branch_takes(
         ("protect-main.json", "pull_request"),
         ("protect-release-branches.json", "always"),
         ("protect-release-tags.json", "always"),
+        ("protect-integration-branches.json", None),
     ],
 )
-def test_the_admin_role_alone_bypasses_and_only_main_needs_a_pull_request(
-    name: str, mode: str
+def test_only_the_admin_role_bypasses_and_not_on_integration_branches(
+    name: str, mode: str | None
 ) -> None:
     ruleset = json.loads((RULESETS / name).read_text(encoding="utf-8"))
+    admin = {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": mode}
 
     # Every entry is compared, so a second actor that may push to `main`
     # fails here too.  `always` on `main` would let a push made by mistake
-    # through; `pull_request` on the other two would stop the clean-up of a
-    # spent release branch, and a tag ruleset cannot take that mode at all
-    # (`docs/design/reference/github-rulesets.md`).  The `integration/*`
-    # bypass is left out: #2934 decides it.
-    assert ruleset["bypass_actors"] == [
-        {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": mode}
-    ]
+    # through; `pull_request` on the release two would stop the clean-up of
+    # a spent release branch, and a tag ruleset cannot take that mode at all
+    # (`docs/design/reference/github-rulesets.md`).  An integration branch
+    # has no release flow to serve, so nobody pushes to one: an entry there
+    # would let a merge of `main` land with no pull request (#2934).
+    assert ruleset["bypass_actors"] == ([] if mode is None else [admin])
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    "name",
+    ["protect-release-branches.json", "protect-integration-branches.json"],
+)
+def test_no_ruleset_restricts_creating_a_branch_of_its_pattern(name: str) -> None:
+    ruleset = json.loads((RULESETS / name).read_text(encoding="utf-8"))
+
+    # GitHub's `creation` rule leaves creating a matching branch to the
+    # accounts with a bypass.  `integration/*` names none, so the rule there
+    # would stop every new epic at its first step, and on `release/*` it
+    # would tie cutting a stabilisation branch to the admin role.
+    assert "creation" not in {rule["type"] for rule in ruleset["rules"]}
 
 
 @pytest.mark.medium
