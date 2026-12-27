@@ -158,9 +158,10 @@ jobs:
           # single drift-proof CI Success context; the repository-admin bypass
           # entry keeps the release workflow's RELEASE_TOKEN operations (the
           # vX.Y.Z tag + GitHub release knope creates after a release PR
-          # merges, under the v* tag ruleset) and the owner's direct-push
-          # hotfix path working — the ruleset equivalent of the old classic
-          # protection's enforce_admins=false.
+          # merges, under the v* tag ruleset) working. On main that entry is
+          # bypass_mode: pull_request (#2942): an admin can merge a pull
+          # request whose required checks have not passed, and a direct push
+          # to main is refused for the admin as for everyone else.
           #
           # DESTRUCTIVE-IDEMPOTENT: each PUT replaces the whole ruleset with
           # the checked-in state, not a read-merge-write. Bootstrap

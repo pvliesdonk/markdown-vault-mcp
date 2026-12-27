@@ -17,6 +17,9 @@ silently deadlock or unguard the other.  The posture asserted here:
 - `main` and `integration/*` take a squash or a merge commit and no rebase
   merge, and the `Merge method` job of `ci.yml` checks on `main` alone
   which pull request a merge commit came from (#2936).
+- On `main` the admin role bypasses the rules on a pull request only, so a
+  direct push is refused for the owner too; the release branches and the
+  release tags keep the bypass on a push (#2942).
 """
 
 from __future__ import annotations
@@ -121,6 +124,31 @@ def test_rulesets_allow_the_merge_methods_the_branch_takes(
     # A rebase merge puts every commit of a pull request on the branch under
     # its own subject, and the changelog on `main` is built from subjects.
     assert rule["parameters"]["allowed_merge_methods"] == methods
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("name", "mode"),
+    [
+        ("protect-main.json", "pull_request"),
+        ("protect-release-branches.json", "always"),
+        ("protect-release-tags.json", "always"),
+    ],
+)
+def test_the_admin_role_alone_bypasses_and_only_main_needs_a_pull_request(
+    name: str, mode: str
+) -> None:
+    ruleset = json.loads((RULESETS / name).read_text(encoding="utf-8"))
+
+    # Every entry is compared, so a second actor that may push to `main`
+    # fails here too.  `always` on `main` would let a push made by mistake
+    # through; `pull_request` on the other two would stop the clean-up of a
+    # spent release branch, and a tag ruleset cannot take that mode at all
+    # (`docs/design/reference/github-rulesets.md`).  The `integration/*`
+    # bypass is left out: #2934 decides it.
+    assert ruleset["bypass_actors"] == [
+        {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": mode}
+    ]
 
 
 @pytest.mark.medium
