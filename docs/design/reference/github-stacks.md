@@ -2,7 +2,7 @@
 type: Reference
 title: How GitHub stacks pull requests
 description: What makes a chain of pull requests a GitHub stack, how one is linked, and what merging, rebasing and CI do with it.
-subject_version: "gh-stack documentation and source at 80b6d6e (2026-11-16), the gh-stack extension 0.3.0, and GitHub.com as observed on 2026-12-26"
+subject_version: "gh-stack documentation and source at 80b6d6e (2026-11-16), the gh-stack extension 0.3.0, and GitHub.com as observed on 2026-12-26 and 2026-12-27"
 valid_for: "GitHub.com stacked pull requests while rule bypass and auto-merge are unavailable for stacks; re-research when either arrives"
 generated:
   by: process:researching-references
@@ -15,6 +15,8 @@ verified:
     at: 2026-12-26T22:31:51+01:00
   - by: process:researching-references
     at: 2026-12-26T23:09:28+01:00
+  - by: process:researching-references
+    at: 2026-12-27T18:11:27+00:00
 status: stable
 sources:
   - id: overview
@@ -69,8 +71,9 @@ the owner only what GitHub does with it.
 The documentation read here is the source of the `gh-stack` documentation
 site, in the extension's repository, at the commit its default branch had on
 2026-12-26. The observations come from this repository: the unlinked chain
-#2688 and #2689, and stack 2947 (pull requests #2938, #2946 and #2948), which
-was linked, reviewed and merged on 2026-12-26.
+#2688 and #2689, stack 2947 (pull requests #2938, #2946 and #2948), which
+was linked, reviewed and merged on 2026-12-26, and stack 2973, whose 23 pull
+requests were merged into an integration branch on 2026-12-27.
 
 ## Scope
 
@@ -91,7 +94,7 @@ was linked, reviewed and merged on 2026-12-26.
   the branch of the pull request below it. [source: overview] (section "What
   Is a Stack?") [observed: stack 2973 has an integration branch as its
   trunk; `stack.base.ref` reads `integration/work-lifecycle` on #2968 and
-  #2972, which hold positions 1 and 2 of 2]
+  #2972, which held positions 1 and 2 of 2 when the stack was linked]
 - A stack holds at most 100 pull requests, and forks cannot take part.
   [source: questions] (sections "How many PRs can a stack contain?" and "Can
   stacks be created across forks?")
@@ -218,6 +221,35 @@ was linked, reviewed and merged on 2026-12-26.
   `a4c946654` is on `main`]
 - A closing keyword in each pull request's body closes its issue at that
   merge. [observed: #2931 closed at 20:20:42Z and #2930 at 20:20:44Z]
+- A stack whose trunk is an integration branch leaves the same result: one
+  squash commit for each pull request, with every base kept. Stack
+  2973 had 23 pull requests on `integration/work-lifecycle`: `mergedAt` runs
+  from 15:08:07Z for #2968 to 15:08:27Z for #3018 on 2026-12-27, and the
+  branch gained 23 consecutive squash commits, `12b93a30d` to `c420593f2`,
+  each the parent of the next. The 22 pull requests above the lowest kept
+  the base they had, and all 23 head branches still exist. [observed: `gh pr
+  view <n> --json mergedAt,mergeCommit,baseRefName,headRefName` for each,
+  `git ls-remote origin` for each head and `git log --first-parent
+  ba27a673d..c420593f2`, 2026-12-27T17:34Z]
+- On such a trunk the closing keywords do nothing at the stack's merge. The
+  18 issues those bodies name stayed open until merge commit `2b5b6146b`
+  brought the squash commits to `main`, and closed then, between 17:29:26Z
+  and 17:29:33Z. [observed: `gh issue view <n> --json closedAt` for each,
+  2026-12-27T17:34Z; #3019 has `mergedAt` 17:29:24Z]
+- GitHub recorded one rule suite on the trunk for each of the 23, each with
+  `result` `pass`. Their 23 `before_sha` values are the trunk's tip and the
+  heads of the 22 lower pull requests. No `after_sha` is a commit the branch
+  holds or a ref names. Each is a commit with two parents, the suite's
+  `before_sha` and the head of the pull request being merged, with the
+  message `Merge <head> into <before_sha>` and the tree of that pull
+  request's squash commit; their committer dates run from 15:07:36Z to
+  15:07:56Z, before the first `mergedAt`. [observed: `gh api
+  "repos/pvliesdonk/markdown-vault-mcp/rulesets/rule-suites?ref=refs/heads/integration/work-lifecycle&time_period=day"`,
+  suite 6124095779, `gh api repos/pvliesdonk/markdown-vault-mcp/commits/<after_sha>`
+  for each of the 23, `git log --first-parent --format=%T
+  ba27a673d..c420593f2` and `git ls-remote origin`, 2026-12-27T18:11Z] Why a suite names that commit
+  and not the squash commit is [unverified]; the documentation read here
+  does not say.
 - The head branches stay after the merge when the repository does not delete
   them. [observed: the three branches of stack 2947 still exist;
   `delete_branch_on_merge` is `false`]
@@ -318,9 +350,8 @@ was linked, reviewed and merged on 2026-12-26.
 
 ## Not covered
 
-- Merging a stack whose trunk is an integration branch. Stack 2973 is the
-  first one built here, and it has not been merged.
+- How the owner started the merge of stack 2973. Only its result was read.
 - What `delete_branch_on_merge` does to a stack or to an unlinked chain. The
   setting is off.
 - Whether GitHub accepts a stack merge with a merge commit under this
-  repository's rulesets. Stack 2947 was squash-merged.
+  repository's rulesets. Stacks 2947 and 2973 were squash-merged.

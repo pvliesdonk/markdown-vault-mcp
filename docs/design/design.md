@@ -9354,8 +9354,8 @@ ancestry of `main` (`docs/contribute/integration-branches.md`, step 4). The
 owner gives up the override there too: a child pull request whose
 `CI Success` has not passed cannot be merged. Creating an integration
 branch needs no bypass; `docs/design/reference/github-rulesets.md` records
-that as observed, with what is still unobserved while the live ruleset has
-its admin entry.
+that as observed, with what is still unobserved until an integration branch
+is created under the empty list.
 
 The repository's merge settings are a checked-in file as well,
 `.github/repository-settings.json`, which `bootstrap.yml` applies with one

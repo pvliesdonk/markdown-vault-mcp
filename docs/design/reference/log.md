@@ -3,6 +3,27 @@
 ## 2026-12-27
 
 - Updated: [GitHub repository rulesets, as the protection files use them](github-rulesets.md)
+  after bootstrap run 52145250825 applied the epic's files from `main`.
+  Observed with `GET` calls only: `protect-main` reads
+  `pull_requests_only` for the owner and `protect-integration-branches`
+  reads `never`. Observed too: an update with an empty bypass list removed
+  the admin entry and the read endpoint returns the empty list. Observed as
+  well: the update endpoint took the app id on each required check. The
+  script of #2935 reports no difference. Still unverified: a direct push
+  to `main` by the owner. Still unverified too: the first run of the weekly
+  workflow with `RELEASE_TOKEN`.
+  Next review: 2027-06-27.
+- Updated: [How GitHub stacks pull requests](github-stacks.md) with the merge
+  of stack 2973 into an integration branch. Observed: 23 squash commits in
+  20 seconds with every base kept. Observed too: the issues its bodies name
+  closed only when the merge commit of #3019 reached `main`. Observed as
+  well: each rule suite of that merge names a two-parent commit with the
+  tree of the squash commit. Unverified: why a suite names that commit.
+  Next review: 2027-06-26.
+- Corrected: [claude-code-action: how a run ends, subprocess isolation and the action's commits](claude-code-action-run.md)
+  named `AGENTS.md` for the rule on a verdict. That rule is in
+  `docs/contribute/work-states.md` since #2985.
+- Updated: [GitHub repository rulesets, as the protection files use them](github-rulesets.md)
   for the weekly check of #2935. Added "Comparing the live state with the
   files". Observed with `GET` calls only: the files on `main` match the live
   state, and the files of the epic's branch differ from it in nine places.
