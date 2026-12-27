@@ -15,7 +15,7 @@ it is on file, comment there instead.
 
 Describe what you observed. Give the concrete behaviour and the exact error
 text or trace. Say where it occurred and which version or commit you
-checked. Leave out diagnosis, architecture proposals and the steps of a fix.
+checked. Leave out diagnosis, architecture proposals and the steps of a change.
 This governs filing; refinement later adds the owner's decisions to the
 issue.
 

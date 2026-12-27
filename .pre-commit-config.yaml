@@ -151,8 +151,9 @@ repos:
         # working specs, design notes, ADRs) plus those two files. Matches the
         # CI step's `vale ... --glob='!docs/{superpowers,design,decisions}/**'
         # docs README.md CONTRIBUTING.md` exactly;
-        # `tests/test_vale_config.py` holds the two in step. Keep the
-        # dev-reference subtree set in sync with the CI step's `glob:` input.
+        # `tests/test_vale_config.py` checks that the two agree on a sample
+        # of paths, not on every path. Keep the dev-reference subtree set in
+        # sync with the CI step's `glob:` input.
         files: ^(docs/|(README|CONTRIBUTING)\.md$)
         exclude: ^docs/(superpowers|design|decisions)/
 
