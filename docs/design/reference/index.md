@@ -50,6 +50,10 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   what the endpoint for the pull requests of a commit returns for a commit
   on the default branch, and what `merge_commit_sha` holds after a merge.
   Read before changing `scripts/check_merge_method.py`.
+- [How Vale resolves and installs style packages](vale-style-packages.md) —
+  what an entry of `Packages` resolves to, what `vale sync` replaces, and
+  which pack releases the pinned Vale loads. Read before changing
+  `Packages` in `.vale.ini` or the Vale version.
 - [How GitHub stacks pull requests](github-stacks.md) — what makes a chain
   of pull requests a stack, linking one through the extension or the REST
   API, and what merging, rebasing and CI do with it. Read before changing
