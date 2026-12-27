@@ -5,7 +5,7 @@ kind: explanation
 
 # The states of work
 
-This page says which states work goes through and how to recognise each one. The skills say how to move work from one state to the next: `roadmapping` for epics and packages, `refining` for getting an epic refined and an issue ready, `filing-issues` for filing issues, `shipping-prs` for opening pull requests, and `self-reviewing` with `stacking-prs` for a pull request on its way to settled.
+This page says which states work goes through and how to recognise each one. The skills say how to move work from one state to the next: `roadmapping` for epics and packages, `refining` for getting an epic refined and an issue ready, `filing-issues` for filing issues, `shipping-prs` for a pull request from the start of work until it is settled, with `self-reviewing` before each push and `stacking-prs` for a stack.
 
 ## Epic
 

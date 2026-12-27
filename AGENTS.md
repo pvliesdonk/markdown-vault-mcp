@@ -29,7 +29,7 @@ demand, not context every session needs.
 
 ## Skills
 
-Skills live under `.agents/skills/`; Claude Code reads them through the `.claude/skills/` symlinks. They load only when invoked, so invoke the one that matches before you start:
+Skills live under `.agents/skills/`; Claude Code reads them through the `.claude/skills/` symlinks. They load only when invoked, so invoke the one that matches before you start. Where a plugin's or a personal skill covers the same moment, use the one listed here:
 
 - `releasing` — before any release, release-candidate, unstable-channel, plugin-channel, or release-notes work.
 - `config-contract` — before adding a config field, env var, Dockerfile extension point, mcpb install-screen entry, or release-manifest stamp.
@@ -41,7 +41,7 @@ Skills live under `.agents/skills/`; Claude Code reads them through the `.claude
 - `designing-tool-outcomes` — before writing or changing a tool that can fail, refuse, find nothing or hit a conflict: what it returns, raises and logs in each case.
 - `repository-protection` — before changing rulesets, required checks, or the bootstrap workflow.
 - `filing-issues` — when filing an issue or an epic.
-- `shipping-prs` — when sizing a change before coding, or opening a PR.
+- `shipping-prs` — when starting work on an issue, sizing a change before coding, opening a PR, marking it ready for review, or answering its hosted review, until the PR is settled.
 - `self-reviewing` — before opening a PR, marking one ready, or pushing further commits to a branch with an open PR: self-review the cumulative diff.
 - `stacking-prs` — when work ships as several dependent PRs (a stack), from its plan to the hand-over of the whole linked stack to the owner: each PR is settled before the next one starts.
 - `writing-release-notes` — when drafting a `docs/releases/` page.
