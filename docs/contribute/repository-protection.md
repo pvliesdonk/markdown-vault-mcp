@@ -31,12 +31,12 @@ The reasoning per branch class:
   change through CI and the review tooling; the check requirement is what
   holds an auto-merge until CI is green.
 - **`release/*`** stabilisation branches carry a shipped release for their
-  lifetime, so backports get the same gate class as `main`: pull request
-  plus `CI Success`, with the CI structural gate measuring the diff against
-  the release branch itself rather than `main`. The generated `ci.yml` runs
-  on pull requests targeting `release/*` for exactly this reason. Status
-  checks are not enforced on branch creation, so cutting `release/X.Y` is a
-  plain push.
+  lifetime, so backports get the same gate class as `main`. That is a pull
+  request plus `CI Success`, with the CI structural gate measuring the diff
+  against the release branch itself rather than `main`. The generated
+  `ci.yml` runs on pull requests targeting `release/*` for exactly this
+  reason. Status checks are not enforced on branch creation, which makes
+  cutting `release/X.Y` a plain push.
 - **`integration/*`** branches park an epic's child pull requests until the
   whole epic goes to `main` at once; the
   [integration branches](integration-branches.md) page covers the workflow.
@@ -47,29 +47,30 @@ The reasoning per branch class:
   the main and release rulesets require (below) are not required here: they come
   from workflows the project owns, which may not run on `integration/*`, and
   the final pull request to `main` has to pass them anyway.
-- **`v*` tags** are the identity of every shipped release: package
-  registries, Docker tags, and install instructions all point at them.
-  The ruleset blocks deleting or force-moving them. Creating tags stays
-  unrestricted because the release workflow creates one per release.
+- **`v*` tags** are the identity of every shipped release. The package
+  registries point at them, and so do the Docker tags and the install
+  instructions. The ruleset blocks deleting or force-moving them. Creating
+  tags stays unrestricted because the release workflow creates one per
+  release.
 
 ### Pull requests to `main` must be up to date
 
 The required checks on `main` are *strict* (GitHub's **Require branches to
-be up to date before merging**): a pull request can merge only when its
+be up to date before merging**). A pull request merges only when its
 branch contains the head of `main`, so the tree CI tested is the tree that
-lands (#2790). Without it, two pull requests that each pass alone can break
-`main` together. Before the switch, 31 of 73 merges to `main` had never been
-tested in their merged form, and a burst of six merges broke `main` for 87
-minutes.
+lands (#2790). Without that rule two pull requests that each pass alone can
+break `main` together. Before the switch, 31 of 73 merges to `main` had
+never been tested in their merged form. A burst of six merges broke `main`
+for 87 minutes.
 
-The cost is a round trip: each merge to `main` makes every other open pull
-request to `main` stale, and it waits for **Update branch** and a CI re-run
-before it can merge. Renovate sets `rebaseWhen` to `behind-base-branch`, so
-its pull requests rebase themselves when they fall behind. A release pull
-request is the exception to **Update branch**: re-dispatch Release Prepare
-instead (see the release process page). The final pull request of an
-integration branch merges `main` in first, as the integration branches page
-describes.
+The cost is a round trip. Each merge to `main` makes every other open pull
+request to `main` stale; such a pull request waits for **Update branch** and
+a CI re-run before it can merge. Renovate sets `rebaseWhen` to
+`behind-base-branch`, which makes its pull requests rebase themselves when
+they fall behind. A release pull request is the exception to **Update
+branch**: re-dispatch Release Prepare instead (see the release process
+page). The final pull request of an integration branch merges `main` in
+first, as the integration branches page describes.
 
 The `release/*` and `integration/*` rulesets are not strict: pull requests to
 them merge while their base has moved on. CI runs on every push to both, so
@@ -156,8 +157,8 @@ too. `protect-release-branches` blocks deleting a `release/X.Y` branch, and
 branch is short-lived, and the `Pre-release check` workflow describes its
 `v<version>-rc` pre-release as safe to delete. Both deletions are available
 only to the admin role, through the same bypass. A `RELEASE_TOKEN` that is
-not owned by a repository admin cannot perform them, and those spent
-branches and pre-release tags then accumulate until an admin removes them.
+not owned by a repository admin cannot perform them. Those spent branches
+and pre-release tags then accumulate until an admin removes them.
 
 Everyone below admin, including outside collaborators, write-role
 contributors, and any workflow using the default `GITHUB_TOKEN`, goes
@@ -170,13 +171,13 @@ ruleset file.
 
 ## The files own the state
 
-`bootstrap.yml` upserts each ruleset by name: a ruleset whose name
-matches is replaced wholesale with the checked-in state, and a missing one
-is created. Edits made by hand in the GitHub UI are reset on the next run,
-so change the JSON files instead. A
-push that touches `.github/rulesets/` or the bootstrap workflow re-applies
-automatically; `workflow_dispatch` re-applies on demand. Rulesets with
-other names are never touched, so you can add your own alongside.
+`bootstrap.yml` upserts each ruleset by name. A ruleset whose name matches
+is replaced wholesale with the checked-in state; a missing one is created.
+The next run resets an edit made by hand in the GitHub UI, so change the
+JSON files instead. A push that touches `.github/rulesets/` or the bootstrap
+workflow re-applies automatically; `workflow_dispatch` re-applies on demand.
+Rulesets with other names are never touched, so you can add your own
+alongside.
 
 The apply step needs `administration: write`, a permission the default
 `GITHUB_TOKEN` cannot be granted, so it runs with `RELEASE_TOKEN`,
@@ -185,12 +186,12 @@ matching the permission set the README already asks for.
 ## Requiring a check outside `ci.yml`
 
 `CI Success` is the only context the shipped rulesets require, and it is an
-aggregate: it passes when every job in the generated `ci.yml` passed, so
+aggregate. It passes when every job in the generated `ci.yml` passed, so
 adding a job there needs no ruleset change. A check that lives outside that
 workflow is a different matter. A workflow cannot list another workflow's
 job in its own `needs:`, so a domain workflow the project added itself
-cannot join the aggregate: it runs, it shows red on the pull request, and
-nothing stops the merge.
+cannot join the aggregate. Such a workflow runs and shows red on the pull
+request, and nothing stops the merge.
 
 List its context in the `required_status_checks` array of
 `.github/rulesets/protect-main.json` and `protect-release-branches.json`
@@ -214,8 +215,8 @@ commit them and push, and the `.github/rulesets/` path filter starts
 
 !!! warning "A required check must report on every pull request"
     A required context that never reports blocks the merge forever. The
-    pull request waits for a check that is not coming, and there is no
-    timeout. This is easy to trigger by accident, because the natural way
+    pull request waits for a check that is not coming and no timeout ends
+    the wait. This is easy to trigger by accident, because the natural way
     to write a domain workflow is to scope it:
 
     - a `paths:` filter means the check reports on the pull requests that
