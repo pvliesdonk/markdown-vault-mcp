@@ -2,6 +2,26 @@
 
 ## 2026-12-26
 
+- New: [How GitHub stacks pull requests](github-stacks.md), for #2932. The
+  sources are a downloaded copy of the `gh-stack` documentation and of three
+  source files of the extension at the commit its default branch had that
+  day (80b6d6e). The observations are this repository's own two cases. One
+  is the unlinked chain #2688 and #2689, whose upper merge never reached
+  `main`. The other is stack 2947, linked with the extension and merged
+  whole. The work-lifecycle kit's page (`pvliesdonk/claude-plugins` at
+  1d27c2c) gave the questions; every claim was read again in the sources. One agent wrote the claims and
+  ran the refute pass, in the same session, and a search found all 40 cited
+  quotations and section names. A second agent then read every sourced
+  claim against its source; five claims that a source supported only in
+  part were narrowed or given the source that carries them, and one
+  behaviour of git was added: `git rebase --update-refs` leaves out a
+  branch checked out in another worktree. The review of the pull request
+  (#2968) then had the claim on `link --base` split in two, one for a
+  list of pull requests and one for a stack number. The REST calls that create, extend and
+  dissolve a stack were not made here, and no partial merge has been seen:
+  both are marked unverified. A stack on an integration branch is not
+  covered yet.
+  Next review: 2027-06-26.
 - New: [claude-code-action: how a run ends, subprocess isolation and the action's commits](claude-code-action-run.md),
   for #2930. It carries over the page of the work-lifecycle kit
   (`pvliesdonk/claude-plugins` at 1d27c2c) and adds how a run ends: the
