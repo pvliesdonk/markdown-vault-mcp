@@ -9368,6 +9368,22 @@ that a check can compare the live values with it. Two settings the same
 endpoint takes are left out because nothing here depends on their value:
 `delete_branch_on_merge` and `allow_update_branch`.
 
+Bootstrap applies the files whenever it runs: on a push to `main` that
+touches one of its trigger paths, `pyproject.toml` among them, and on
+demand. A ruleset or a setting changed by hand stays changed until that
+next run, which resets it without a report, and a ruleset that no file
+names is never reset. The `Protection check` workflow reads the live state
+every week and `scripts/check_protection.py` compares it with the files
+(#2935). The check is a workflow of its own and not a job of
+`bootstrap.yml`: it only reads, and it needs a schedule, which bootstrap
+must not have, because a weekly apply would reset every change before a
+check could report it. A value matches when every key the file sets has
+the same value live. GitHub adds keys of its own to what it returns, so a
+key the file leaves out is not compared. A live ruleset that no file names
+is a difference. A failed scheduled run opens a tracking issue through
+`scheduled-failure.yml`; what to do about a difference is left to a person,
+so the check repairs nothing.
+
 Each required status check in the rulesets names the GitHub Actions app as
 its source (`integration_id` 15368). A status of the same name set by
 another app or through a personal access token is then not accepted for the

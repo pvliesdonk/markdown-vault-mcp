@@ -3,6 +3,15 @@
 ## 2026-12-27
 
 - Updated: [GitHub repository rulesets, as the protection files use them](github-rulesets.md)
+  for the weekly check of #2935. Added "Comparing the live state with the
+  files". Observed with `GET` calls only: the files on `main` match the live
+  state, and the files of the epic's branch differ from it in nine places.
+  Observed too: a bootstrap run whose last `PATCH` named the About fields
+  left `allow_auto_merge` on. Observed as well: a request without a token
+  gets a ruleset without its bypass list. Unverified: what the read
+  endpoint returns for an empty bypass list.
+  Next review: 2027-06-27.
+- Updated: [GitHub repository rulesets, as the protection files use them](github-rulesets.md)
   for #2935. `.github/repository-settings.json` holds the repository's
   merge settings. Read: GitHub's REST reference for repositories. Added
   under "Merge methods": the settings that offer each method and
