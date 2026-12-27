@@ -2,6 +2,18 @@
 
 ## 2026-12-26
 
+- New: [pre-commit and the refs of a push](pre-commit-pre-push.md) for #2937.
+  The sources are git's own manual page for hooks, pre-commit's
+  documentation, and four files of pre-commit 4.7.0 downloaded at the tag
+  and compared with the installed package. The observations come from a
+  throwaway clone in which a configured hook and a legacy hook each printed
+  what they were given. One agent wrote the claims and ran the refute pass.
+  A search found every cited quotation and name in the sources. How
+  pre-commit behaves when it is set up through git's configuration instead
+  of a hook script is marked unverified. The review of the pull request
+  asked about versions below the locked one: `hook_impl.py` at 3.0.0, the
+  floor in `pyproject.toml`, was compared with 4.7.0 function by function.
+  Next review: 2027-06-26.
 - Updated: [How GitHub stacks pull requests](github-stacks.md) for #2933.
   Stack 2973 is the first one here whose trunk is an integration branch.
   Linking it left the bottom pull request's base alone and started CI on the

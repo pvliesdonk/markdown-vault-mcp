@@ -29,11 +29,16 @@ repos:
         args: [src/, tests/]
 
 
-      # Self-review: fails a push whose commit has no review recorded by the
-      # self-reviewing skill (scripts/check_self_review.py --record).  A
-      # person pushing without an agent: SKIP=self-review git push.
+      # Self-review: fails a push when the tip of a branch it sends has no
+      # review recorded by the self-reviewing skill
+      # (scripts/check_self_review.py --record).  pre-commit tells a hook
+      # about the first ref of a push only, so the check itself runs from
+      # .git/hooks/pre-push.legacy, which pre-commit hands every ref.  This
+      # hook makes sure that file is installed: it writes it, and refuses the
+      # push once, when it is missing.  A person pushing without an agent:
+      # SKIP=self-review git push.
       - id: self-review
-        name: self-review recorded for the pushed commit
+        name: self-review check is installed
         entry: python3 scripts/check_self_review.py --hook
         language: system
         pass_filenames: false
