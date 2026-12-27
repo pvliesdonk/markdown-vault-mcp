@@ -57,7 +57,7 @@ This page records how GitHub's repository rulesets behave, as far as the files u
 
 - `GET /repos/{owner}/{repo}/rulesets/{ruleset_id}` returns `current_user_can_bypass`, one of `always`, `pull_requests_only`, `never` or `exempt`. [source: rest-rules] (response schema) The source gives the name and the values without a description. The observations below read it as the bypass the calling account holds, which needs no push to find out.
 - With `bypass_actors` `[{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]`, the owner's token reads `always` on each of the four rulesets. [observed: `gh api repos/pvliesdonk/markdown-vault-mcp/rulesets/<id>` for each id, 2026-12-27]
-- With `pull_request`, the same token should read `pull_requests_only`, and with an empty bypass list `never`. [unverified] No ruleset here has either yet; the same call after bootstrap applies such a file settles each.
+- With `pull_request`, the same token should read `pull_requests_only`, and with an empty bypass list `never`. [unverified] No live ruleset has either until bootstrap applies such a file from `main`; the same call then settles each.
 - The read endpoint returns `bypass_actors` only when the caller has write access to the ruleset. [source: rest-rules] ("Get a repository ruleset")
 
 ### Required status checks and the app that reports them

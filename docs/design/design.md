@@ -9340,9 +9340,9 @@ The `main` ruleset grants the repository admin role its bypass with
 token of an admin and for an agent session under the owner's credentials.
 One override is left to the owner: merging a pull request whose required
 checks have not passed (#2942). The release-branch and tag rulesets keep
-`always`, which the release tag and the clean-up of spent branches and
-pre-release tags rely on (`docs/contribute/repository-protection.md`, "Who
-bypasses, and how").
+`always`, which the clean-up of spent release branches and pre-release tags
+relies on (`docs/contribute/repository-protection.md`, "Who bypasses, and
+how").
 
 Three channels, with distinct identities and promises:
 

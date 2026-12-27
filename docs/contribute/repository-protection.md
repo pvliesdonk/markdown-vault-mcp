@@ -129,12 +129,13 @@ API also has a `User` actor type, which GitHub's guide to bypass
 permissions leaves out and this repository does not use. Each shipped
 ruleset grants bypass to the **repository admin role** alone (`actor_id` 5,
 the one actor a checked-in file can name without knowing an account). The
-mode of that bypass differs by ruleset. GitHub's wording for each mode is
-recorded in `docs/design/reference/github-rulesets.md`.
+mode of that bypass differs by ruleset. GitHub's wording for the
+`pull_request` mode is recorded in
+`docs/design/reference/github-rulesets.md`.
 
 | Ruleset | `bypass_mode` | What the bypass allows |
 | --- | --- | --- |
-| `main` | `pull_request` | Merging a pull request whose required checks have not passed |
+| `main` | `pull_request` | Merging a pull request the rules hold back, such as one whose required checks have not passed |
 | `release/*` | `always` | That merge, a push without a pull request, a force-push and deleting the branch |
 | `integration/*` | `always` | That merge, a push without a pull request and a force-push |
 | `v*` tags | `always` | Deleting a tag or moving it |
@@ -145,12 +146,15 @@ A direct push to `main` is refused for the owner as for everyone else. Every
 change reaches `main` through a pull request, a hotfix included. The owner
 keeps one override, which is merging a pull request whose required checks
 have not passed. It is there for the case where a broken check blocks its
-own fix.
+own fix. GitHub describes the mode more widely: the actor may set aside any
+rule of the branch to merge the pull request, which covers one whose branch
+is behind `main` as well.
 
 With `always`, a push made by mistake gets through as well. A personal
 access token acts as its owner and holds the repository role of that owner.
 An agent session works under the owner's credentials. Under `always` either
-one pushes straight to `main` with no pull request and no CI.
+one pushes straight to `main` with no pull request and no CI run before the
+commit lands.
 
 ### Release branches and tags: always
 
@@ -187,9 +191,11 @@ contributors, and any workflow using the default `GITHUB_TOKEN`, goes
 through a pull request with green CI.
 
 If your release credential is a GitHub App installation token rather than
-a personal access token, the role-based entry does not cover it: add a
-bypass actor with `actor_type: Integration` and the app id to each
-ruleset file, with the mode the admin entry of that file has.
+a personal access token, the role-based entry does not cover it. Add a
+bypass actor with `actor_type: Integration` and the app id to each ruleset
+file, in the mode the admin entry of that file has.
+`tests/test_branch_protection_contract.py` holds each bypass list to the
+admin entry, so that test changes in the same commit.
 
 ## The files own the state
 
