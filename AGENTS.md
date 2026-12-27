@@ -136,7 +136,7 @@ Code without matching docs is incomplete.
 
 ## Documentation Conventions
 
-Vale lints `docs/` and `README.md` in pre-commit and CI; keep them clean. Internal docs are neither linted nor published; put them in one of these three subtrees and add no other exclusion:
+Vale lints `docs/`, `README.md` and `CONTRIBUTING.md` in pre-commit and CI; keep them clean. Internal docs are neither linted nor published; put them in one of these three subtrees and add no other exclusion:
 
 - `docs/design/`: design specs and architecture notes, with `docs/design/reference/` for the external-behaviour references.
 - `docs/decisions/`: architecture decision records.

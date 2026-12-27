@@ -81,9 +81,10 @@ repos:
     hooks:
       - id: gitleaks
 
-  # Vale prose lint for docs/**. Requires Vale on PATH (`brew install vale`,
-  # `apt install vale`, or download from https://vale.sh/docs/install).
-  # First commit touching docs/ or .vale.ini auto-runs `vale sync` because
+  # Vale prose lint for docs/**, README.md and CONTRIBUTING.md. Requires Vale
+  # on PATH (`brew install vale`, `apt install vale`, or download from
+  # https://vale.sh/docs/install). First commit touching one of those or
+  # .vale.ini auto-runs `vale sync` because
   # the style-pack dirs are missing; subsequent commits are no-ops. Adding a
   # new package to .vale.ini's `Packages =` line, or bumping a pinned URL
   # version, does NOT re-sync automatically — the hard-coded pack-dir checks
@@ -130,7 +131,7 @@ repos:
             done
           '
         pass_filenames: false
-        files: ^(docs/|\.vale\.ini$)
+        files: ^(docs/|(README|CONTRIBUTING)\.md$|\.vale\.ini$)
         # Align trigger scope with the `vale` lint hook below — no point
         # checking sync state on commits that only touch the excluded
         # working-specs subtree.
@@ -145,13 +146,15 @@ repos:
         # packs aren't populated and Vale exits 2 with `E201`/`E100` — a
         # packaging failure wearing the shape of a prose failure.
         # Upstream hook has `types: [text]`; this `files:` scopes to the
-        # user-facing docs site plus the README. Net scope: any text file
-        # under docs/ (minus the dev-reference subtrees — working specs,
-        # design notes, ADRs) plus README.md. Matches the CI step's
-        # `vale ... --glob='!docs/{superpowers,design,decisions}/**'
-        # docs README.md` exactly. Keep the dev-reference subtree set in
-        # sync with the CI step's `glob:` input; template-ci asserts they match.
-        files: ^(docs/|README\.md$)
+        # user-facing docs site plus the README and CONTRIBUTING.md. Net
+        # scope: any text file under docs/ (minus the dev-reference subtrees —
+        # working specs, design notes, ADRs) plus those two files. Matches the
+        # CI step's `vale ... --glob='!docs/{superpowers,design,decisions}/**'
+        # docs README.md CONTRIBUTING.md` exactly;
+        # `tests/test_vale_config.py` checks that the two agree on a sample
+        # of paths, not on every path. Keep the dev-reference subtree set in
+        # sync with the CI step's `glob:` input.
+        files: ^(docs/|(README|CONTRIBUTING)\.md$)
         exclude: ^docs/(superpowers|design|decisions)/
 
   # Documentation structure (#715): errors fail the commit; warnings print,

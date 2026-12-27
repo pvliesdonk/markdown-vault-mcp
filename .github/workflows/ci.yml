@@ -632,13 +632,14 @@ jobs:
           # `cache-hit` is `true` ONLY on an exact key match. A miss syncs, as
           # it must — skipping the sync with no styles on disk fails the run.
           sync: ${{ steps.vale-cache.outputs.cache-hit != 'true' }}
-          # Lint the published docs site plus the user-facing README. Both are
-          # operator-facing prose and must stay Vale-clean. Internal dev docs
-          # are excluded via the glob below. Multiple paths MUST be a JSON
+          # Lint the published docs site, the user-facing README and
+          # CONTRIBUTING.md, which every contributor and agent reads. All
+          # three must stay Vale-clean. Internal dev docs are excluded via
+          # the glob below. Multiple paths MUST be a JSON
           # array: vale-action only splits the `files` string when `separator`
           # is set (it defaults to empty), so a space- or comma-joined string
           # silently falls back to linting the whole repo (".").
-          files: '["docs", "README.md"]'
+          files: '["docs", "README.md", "CONTRIBUTING.md"]'
           # Dev-reference docs (working specs, design notes, ADRs) follow
           # internal conventions, not user-facing prose style — exclude from
           # linting. This mirrors the mkdocs `exclude_docs:` block, which keeps

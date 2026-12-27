@@ -8,15 +8,16 @@ wins.
 ## Filing issues
 
 File every issue with a form from `.github/ISSUE_TEMPLATE/`. Before filing,
-search the target repo's issues, open **and** closed, for the same
-observation; if it is on file, comment there instead.
+search the target repo's open and closed issues for the same observation; if
+it is on file, comment there instead.
 
-### Observation, not work order
+### Report what you observed
 
-Describe what you observed: the concrete behaviour, the exact error text or
-trace, where it occurred, and the version or commit you checked. Leave out
-diagnosis, architecture proposals and implementation steps. This governs
-filing; refinement later adds the owner's decisions to the issue.
+Describe what you observed. Give the concrete behaviour and the exact error
+text or trace. Say where it occurred and which version or commit you
+checked. Leave out diagnosis, architecture proposals and the steps of a change.
+This governs filing; refinement later adds the owner's decisions to the
+issue.
 
 ### The uncertainty rule
 
@@ -25,7 +26,7 @@ cause is unverified, include this sentence:
 
 > I have not verified the cause.
 
-### One issue, one observed problem
+### One observed problem per issue
 
 Open a separate issue for a second suspected problem. If it may share a code
 path, add one line under Open Questions:
@@ -36,20 +37,20 @@ path, add one line under Open Questions:
 | What you wrote | What to do instead |
 |----------------|-------------------|
 | "Root cause is X; fix by doing Y" | Cause: `[unverified]` + observed behaviour only |
-| Any sentence starting with "Fix by", "We should", "Refactor", "Add a", "The solution is" | Delete the sentence |
-| "Import is probably similarly broken" | One Open Questions line: `[unverified]: import may share this path` |
+| Any sentence starting with `Fix by`, `We should`, `Refactor`, `Add a` or `The solution is` | Delete the sentence |
+| "Import is probably broken the same way" | One Open Questions line: `[unverified]: import may share this path` |
 | A cause asserted without a `[verified]` or `[unverified]` marker | Add the marker; add "I have not verified the cause" if unverified |
 | An "Additional context" section that introduces new problems | Open a separate issue |
 | Implementation steps (a numbered list of code changes) | Remove entirely |
 
 ### Epics, packages and the roadmap
 
-An **epic** is a story: a parent issue labelled `epic`, with its children
-linked as native sub-issues. A **package** is the payload of one release
-cut: a milestone titled `NNN content-name`, and the current package is the
-lowest open ordinal. Before charting or revisiting either, or
-`docs/design/roadmap.md`, read the `roadmapping` skill; before refining an
-epic or an issue, the `refining` skill.
+An **epic** is a story, filed as a parent issue labelled `epic` whose
+children are linked as native sub-issues. A **package** is the payload of
+one release cut. It is a milestone titled `NNN content-name`, and the
+current package is the lowest open ordinal. Before charting or revisiting
+either, or `docs/design/roadmap.md`, read the `roadmapping` skill; before
+refining an epic or an issue, the `refining` skill.
 
 An agent starts work that changes the project's behaviour or structure (a
 feature, a bug or decay) only from an issue labelled `ready`; a contributed
@@ -58,9 +59,9 @@ ready: [`docs/contribute/work-states.md`](docs/contribute/work-states.md).
 
 ## Agent-authored posts
 
-These rules cover everything an agent posts through a human's credentials:
-issue bodies and comments, PR descriptions and comments, review summaries
-and inline replies.
+These rules cover everything an agent posts through a human's credentials.
+That is the body of an issue or a PR, a comment on either, a review summary
+and an inline reply.
 
 **Writing.** End every such post with this footer. Keep its first words
 exactly as shown, because later readers grep for them, and name the product
@@ -141,7 +142,7 @@ Merging is not releasing. When and from where to cut: the `releasing` skill.
   links, health routes, server info, the instructions builder,
   `ServerConfig`): it lives in this repository now (#2241), so open a PR
   here too. Nothing goes to `pvliesdonk/fastmcp-pvl-core` any more.
-- **The `grilling` skill** is the exception: an exact copy from
-  [mattpocock/skills](https://github.com/mattpocock/skills), whose source
-  commit the `NOTICE.md` beside it records. A fix to its text goes there,
-  and a newer copy replaces the file here as a whole.
+- **The `grilling` skill** is the exception. It is an exact copy from
+  [mattpocock/skills](https://github.com/mattpocock/skills), and the
+  `NOTICE.md` beside it records the source commit. A fix to its text goes
+  there, and a newer copy replaces the file here as a whole.

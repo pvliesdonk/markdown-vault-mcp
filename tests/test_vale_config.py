@@ -3,15 +3,18 @@
 `.vale.ini` activates the vocabulary layers the prose needs, names each style
 pack by one release (`docs/design/reference/vale-style-packages.md`), and
 applies no style to the agent skills
-(`docs/design/reference/vale-format-sections.md`).
+(`docs/design/reference/vale-format-sections.md`). Pre-commit and CI agree
+on a sample of paths about what Vale lints.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -90,3 +93,66 @@ def test_no_style_applies_to_an_agent_skill() -> None:
         f"the agent skills section sets {settings}; it holds `BasedOnStyles =` "
         "with nothing after it, and no other key"
     )
+
+
+def _pre_commit_hook(hook_id: str) -> dict[str, object]:
+    """Return the hook with this id from `.pre-commit-config.yaml`."""
+    config = yaml.safe_load(
+        (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    )
+    hooks = [hook for repo in config["repos"] for hook in repo["hooks"]]
+    return next(hook for hook in hooks if hook["id"] == hook_id)
+
+
+def _ci_lints(path: str) -> bool:
+    """Say whether the `vale` job of `ci.yml` hands this path to Vale."""
+    workflow = yaml.safe_load(
+        (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    )
+    steps = workflow["jobs"]["vale"]["steps"]
+    inputs = next(step for step in steps if step.get("name") == "Run Vale")["with"]
+    named = any(
+        path == entry or path.startswith(f"{entry}/")
+        for entry in json.loads(inputs["files"])
+    )
+    skipped = re.fullmatch(r"!docs/\{([\w,]+)\}/\*\*", inputs["glob"])
+    assert skipped, f"`glob: {inputs['glob']}` is not `!docs/{{a,b}}/**`"
+    left_out = any(
+        path.startswith(f"docs/{subtree}/") for subtree in skipped.group(1).split(",")
+    )
+    return named and not left_out
+
+
+@pytest.mark.medium  # reads the pre-commit and workflow files
+@pytest.mark.parametrize(
+    ("path", "linted"),
+    [
+        pytest.param("README.md", True, id="readme"),
+        pytest.param("CONTRIBUTING.md", True, id="contributing"),
+        pytest.param("docs/contribute/index.md", True, id="site-page"),
+        pytest.param("docs/design/design.md", False, id="internal-doc"),
+        pytest.param("AGENTS.md", False, id="outside-the-gate"),
+    ],
+)
+def test_pre_commit_and_ci_agree_on_what_vale_lints(path: str, linted: bool) -> None:
+    """A file one of the two lints and the other skips goes red in one place.
+
+    This checks the five sample paths, one for each way a path is taken in
+    or left out. It does not compare the two file sets as a whole.
+    """
+    vale = _pre_commit_hook("vale")
+    in_pre_commit = bool(
+        re.search(str(vale["files"]), path)
+        and not re.search(str(vale["exclude"]), path)
+    )
+    assert in_pre_commit is linted, (
+        f"the `vale` pre-commit hook {'lints' if in_pre_commit else 'skips'} {path}"
+    )
+    assert _ci_lints(path) is linted, (
+        f"the `vale` job of ci.yml {'skips' if linted else 'lints'} {path}"
+    )
+    if linted:
+        assert re.search(str(_pre_commit_hook("vale-sync")["files"]), path), (
+            f"a commit of {path} alone does not run the `vale-sync` hook, so on "
+            "a fresh checkout the `vale` hook finds no style packs"
+        )
