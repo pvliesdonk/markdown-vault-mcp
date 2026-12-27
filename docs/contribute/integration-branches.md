@@ -35,11 +35,12 @@ Reach for one in three cases:
   rulesets' `required_status_checks` are required only on the final pull
   request to `main`. See
   [Repository Protection](repository-protection.md).
-- Nobody holds a bypass on an `integration/*` branch. Every change reaches
-  it through a pull request, a merge of `main` included.
-- `ci.yml`, `docs.yml`, `codeql.yml` and the automatic review
-  (`claude-code-review.yml`) run on pull requests that target an
-  `integration/*` branch, and CI also runs on every push to one.
+- The `integration/*` ruleset names no bypass. Every change is to reach
+  the branch through a pull request, a merge of `main` included.
+- `ci.yml`, `docs.yml` and `codeql.yml` run on pull requests that target an
+  `integration/*` branch, and CI also runs on every push to one. The
+  automatic review (`claude-code-review.yml`) runs on the child pull
+  requests among them.
 - The local structural gate measures a child branch
   against the integration branch it was cut from, not against `main`.
 - The release workflows ignore integration branches. Nothing is released
@@ -47,9 +48,12 @@ Reach for one in three cases:
 
 ## Running an epic on an integration branch
 
-1. **Create the branch** from `main` and push it. Creating the branch
-   needs no pull request, and status checks are not enforced on branch
-   creation.
+1. **Create the branch** from `main` and push it. Status checks are not
+   enforced on branch creation. GitHub's record of the integration
+   branches created here shows the pull request rule passing as well. The
+   account that created them held a bypass then, so the first branch
+   created without one is still to confirm it
+   (`docs/design/reference/github-rulesets.md`).
 
     ```bash
     git switch -c integration/<epic> origin/main
@@ -91,30 +95,37 @@ Reach for one in three cases:
 
     ```bash
     git fetch origin
-    git switch -c sync/<epic> origin/integration/<epic>
+    git switch -C sync/<epic> origin/integration/<epic>
     git merge origin/main
+    ```
+
+    What the merge brings in was reviewed on its way into `main`, so the
+    pull request gets no automatic review and the size limits do not apply
+    to it. Before the push, self-review what nobody has read yet. That is
+    the conflicts the merge resolved by hand, and later any commit added
+    on top of the merge to turn its CI green. Git 2.36 and later shows
+    both and nothing else:
+
+    ```bash
+    git log --first-parent --remerge-diff -p origin/integration/<epic>..sync/<epic>
+    ```
+
+    Record the self-review, which the pre-push hook asks for. Then push
+    the branch:
+
+    ```bash
     git push -u origin sync/<epic>
     ```
 
-    Open a draft pull request from `sync/<epic>` into `integration/<epic>`.
-    Its title is a conventional commit such as
+    When the `sync/<epic>` branch of an earlier merge is still on GitHub,
+    delete it there first. Open a draft pull request from `sync/<epic>`
+    into `integration/<epic>`. Its title is a conventional commit such as
     `chore: bring main into integration/<epic>`, and its body names the epic
-    with `Refs`. The owner merges it with **Create a merge commit**. A
-    squash would leave the commits of `main` out of the branch's history.
-    The final pull request would then still be behind `main`, and the next
-    merge of `main` would meet the same changes again.
-
-    What the pull request carries was reviewed on its way into `main`, so
-    it gets no automatic review and the size limits do not apply to it. It
-    is settled on green CI and on a self-review of the one thing nobody has
-    read yet, the conflicts the merge resolved by hand:
-
-    ```bash
-    git show --remerge-diff sync/<epic>
-    ```
-
-    Each merge of `main` starts from a new `sync/<epic>` branch. Delete the
-    merged one first when GitHub has not.
+    with `Refs`. It is settled on green CI and on that self-review. The
+    owner merges it with **Create a merge commit**. A squash would leave
+    the commits of `main` out of the branch's history. The final pull
+    request would then still be behind `main`, and the next merge of `main`
+    would meet the same changes again.
 
     A rebase rewrites every child commit already on the branch, so each open
     child pull request would suddenly show its siblings' changes as its own,

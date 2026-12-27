@@ -44,8 +44,9 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
 - [GitHub repository rulesets, as the protection files use them](github-rulesets.md) —
   bypass modes, the calling account's bypass, the app behind a required
   status check, allowed merge methods, which branch names a pattern
-  matches and what the ruleset endpoints return. Read before changing a
-  file under `.github/rulesets/`.
+  matches, what creating a matching branch takes, what the ruleset
+  endpoints return and GitHub's record of rule evaluations. Read before
+  changing a file under `.github/rulesets/`.
 - [Which pull request GitHub lists for a commit](github-commit-pull-requests.md) —
   what the endpoint for the pull requests of a commit returns for a commit
   on the default branch, and what `merge_commit_sha` holds after a merge.

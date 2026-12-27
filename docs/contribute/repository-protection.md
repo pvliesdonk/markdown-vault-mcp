@@ -89,7 +89,7 @@ and a merge commit. Neither allows a rebase merge, which puts every commit
 of a pull request on the branch under its own subject: the changelog is
 built from those subjects. GitHub then refuses a rebase merge for an
 account that holds no bypass. Whether it refuses one for the repository
-admin has not been tried; that role holds a bypass.
+admin on `main` has not been tried; that role holds a bypass there.
 
 The `release/*` ruleset still allows all three. A pull request to a
 release branch carries commits cherry-picked from `main`. Each is already
@@ -137,7 +137,7 @@ recorded in `docs/design/reference/github-rulesets.md`.
 | --- | --- | --- |
 | `main` | `pull_request` | Merging a pull request the rules hold back, such as one whose required checks have not passed |
 | `release/*` | `always` | That merge, a push without a pull request, a force-push and deleting the branch |
-| `integration/*` | none | Nothing: no account bypasses this ruleset |
+| `integration/*` | none | Nothing: the list is empty |
 | `v*` tags | `always` | Deleting a tag or moving it |
 
 ### `main`: on a pull request only

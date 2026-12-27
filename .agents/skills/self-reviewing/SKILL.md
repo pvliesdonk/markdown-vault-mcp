@@ -68,8 +68,9 @@ sees — never "since my last push".
    covers the rebased case.
    A `sync/<epic>` → `integration/<epic>` PR, which brings `main` into the
    integration branch, is the other: what it carries was reviewed on its
-   way into `main`. Review the conflict resolutions of its merge
-   (`git show --remerge-diff HEAD`) and nothing else.
+   way into `main`. Review the conflict resolutions of its merge and any
+   commit added after the merge, and nothing else:
+   `git log --first-parent --remerge-diff -p "origin/$BASE_REF..HEAD"`.
    The size limits apply to neither PR: every PR behind the commits it
    carries passed them.
 2. Compute and **check** the endpoints before reviewing:

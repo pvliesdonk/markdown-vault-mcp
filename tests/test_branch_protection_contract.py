@@ -21,7 +21,9 @@ silently deadlock or unguard the other.  The posture asserted here:
   direct push is refused for the owner too; the release branches and the
   release tags keep the bypass on a push (#2942).
 - `integration/*` names no bypass: `main` is brought into an integration
-  branch through a pull request from `sync/<name>` (#2934).
+  branch through a pull request from `sync/<epic>`.  Neither it nor
+  `release/*` restricts creating a branch, which would then need a bypass
+  (#2934).
 - Every required status check names the GitHub Actions app as its source,
   so a status of the same name from another app or from a personal access
   token does not satisfy it (#2941).
@@ -154,8 +156,8 @@ def test_only_the_admin_role_bypasses_and_not_on_integration_branches(
     # through; `pull_request` on the release two would stop the clean-up of
     # a spent release branch, and a tag ruleset cannot take that mode at all
     # (`docs/design/reference/github-rulesets.md`).  An integration branch
-    # has no release flow to serve, so nobody pushes to one: an entry there
-    # would let a merge of `main` land with no pull request (#2934).
+    # has no release flow to serve: an entry there would let a merge of
+    # `main` land with no pull request (#2934).
     assert ruleset["bypass_actors"] == ([] if mode is None else [admin])
 
 
