@@ -1,8 +1,9 @@
 # Contributing
 
 These rules govern every issue and pull request, and where each kind of fix
-goes. File and open both with the `authoring-issues-prs` skill; where the
-skill and this file disagree, this file wins.
+goes. File issues with the `filing-issues` skill and open pull requests with
+the `shipping-prs` skill; where a skill and this file disagree, this file
+wins.
 
 ## Filing issues
 

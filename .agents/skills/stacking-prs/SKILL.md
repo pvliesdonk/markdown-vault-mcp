@@ -13,7 +13,7 @@ The bottom PR targets `main`, or an integration branch. The stack goes on an int
 ## 1. Plan the stack before the first edit
 
 - Write the plan with one section per PR, bottom first. Head each section with the PR's title, its branch, and its base: `main` or the integration branch for the bottom PR, the branch below for every other.
-- Size each PR by the `authoring-issues-prs` skill's "Size the change before coding" step.
+- Size each PR by the `shipping-prs` skill's "Size the change before coding" step.
 - End every PR's section with these tasks, in order:
   1. Pass the gates in `AGENTS.md`.
   2. Run the `self-reviewing` skill against the PR's base, and fix or justify every finding.

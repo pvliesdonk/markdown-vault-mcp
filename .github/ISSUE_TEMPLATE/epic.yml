@@ -89,8 +89,8 @@ body:
         ### After filing (issue forms cannot do these)
 
         Forms cannot create sub-issue links or assign milestones, so finish
-        the epic setup after submitting. The `authoring-issues-prs` skill
-        (`.agents/skills/authoring-issues-prs/SKILL.md`) performs these
+        the epic setup after submitting. The `filing-issues` skill
+        (`.agents/skills/filing-issues/SKILL.md`) performs these
         steps mechanically.
 
         1. **Create the refinement sub-issue** — one issue labelled

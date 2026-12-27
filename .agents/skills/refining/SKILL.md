@@ -62,7 +62,7 @@ entry with the new dated one and say in it which answer it replaces.
 ## Refining an epic
 
 Refinement turns an epic into a set of feature issues. File them with the
-`authoring-issues-prs` skill once the questions are answered; each starts
+`filing-issues` skill once the questions are answered; each starts
 without `ready` until it meets the definition. This is ordinary agile
 refinement; calling it that helps reviewers.
 
@@ -98,7 +98,7 @@ resolution, not the features whose facts you looked up.
 ## Handing off
 
 When an issue is `ready`, this skill is finished with it. Building it starts
-with the `authoring-issues-prs` skill ("Size the change before coding"), and
+with the `shipping-prs` skill ("Size the change before coding"), and
 with a planning workflow such as `superpowers:writing-plans` when one is
 installed and the change needs a plan. A design workflow such as
 `superpowers:brainstorming` is optional and short: it starts from the
