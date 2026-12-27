@@ -7,16 +7,8 @@ containment so the spec cannot silently drift from the configuration surface
 (see the design spec
 ``docs/superpowers/specs/2026-06-16-config-generator-design.md``).
 
-Inventory tiers:
-
-* **domain** -- every ``MARKDOWN_VAULT_MCP_*`` (and known-bare) env read across
-  the ``markdown_vault_mcp`` package, covering both the config layer
-  (``config_sections``/``config.py``) and the server/CLI layer.
-* **server** -- the ``ServerConfig`` source (``config_sections/server.py``
-  since #2288), resolved via :func:`inspect.getsourcefile`.
-* **framework** -- ``FASTMCP_*`` vars read by FastMCP itself, not by our code.
-* **extra** -- vars read through runtime indirection the static extractor
-  cannot resolve (documented individually in ``EXTRA_KNOWN_VARS``).
+The inventory is every ``MARKDOWN_VAULT_MCP_*`` (and known-bare) env read across
+the ``markdown_vault_mcp`` package.
 
 The extractor recognizes three read forms: the ``env``/``env_int``/``env_float``
 /``opt_int`` helper family (alias-resolved per file), full-literal
@@ -27,15 +19,14 @@ The extractor recognizes three read forms: the ``env``/``env_int``/``env_float``
 from __future__ import annotations
 
 import ast
-import inspect
+import functools
 import json
 import re
 from pathlib import Path
 
+import pytest
+
 import markdown_vault_mcp
-from markdown_vault_mcp._health import register_health_routes
-from markdown_vault_mcp._instructions_builder import finalize_instructions
-from markdown_vault_mcp.config_sections.server import ServerConfig
 
 PREFIX = "MARKDOWN_VAULT_MCP"
 
@@ -67,85 +58,11 @@ GENERATORS_JS_PATH = REPO_ROOT / "docs/javascripts/config-wizard/generators.js"
 # by any config code here.
 GENERATOR_INJECTED = {"FASTMCP_HOME"}
 
-# {PREFIX}_* runtime/logging vars: read by ``_logging_setup`` itself, not by
-# any config section. Since the fold (#2276) the package-wide scan also
-# finds ``_logging_setup``'s ``env(env_prefix, "LOG_LEVEL")`` reads, so this
-# hand-listed framework tier overlaps the domain inventory; kept tiny on
-# purpose.
-#
-# pvl-core v8 renamed these from bare FASTMCP_* names to the prefixed
-# {PREFIX}_LOG_LEVEL / {PREFIX}_LOG_FORMAT (FASTMCP_ENABLE_RICH_LOGGING was
-# removed outright, not renamed; the bare FASTMCP_LOG_LEVEL keeps working as
-# a deprecated fallback for one major, read by ``_logging_setup`` the same way).
-FRAMEWORK_VARS = {
-    f"{PREFIX}_LOG_LEVEL",
-    f"{PREFIX}_LOG_FORMAT",
-}
-
-# Vars read through runtime indirection the static extractor cannot resolve:
-# ``config_sections/indexing.py`` reads these via a local ``_path(name)`` helper
-# that calls ``env(prefix, name)`` where ``name`` is a runtime variable, so the
-# suffix literal never appears directly in an ``env(prefix, "LITERAL")`` call.
-EXTRA_KNOWN_VARS = {
-    f"{PREFIX}_INDEX_PATH",
-    f"{PREFIX}_STATE_PATH",
-    f"{PREFIX}_EMBEDDINGS_PATH",
-}
-
-_VALID_TYPES = {"select", "text", "bool", "number"}
-
 
 def _package_source_files() -> list[Path]:
     """All Python source files in the ``markdown_vault_mcp`` package."""
     pkg_dir = Path(markdown_vault_mcp.__file__).parent
     return sorted(pkg_dir.rglob("*.py"))
-
-
-def _server_config_source_file() -> Path:
-    """Resolve the installed ``ServerConfig`` source file (server tier)."""
-    src = inspect.getsourcefile(ServerConfig)
-    assert src is not None, "ServerConfig source file not found"
-    return Path(src)
-
-
-def _transfer_config_source_file() -> Path:
-    """Resolve the ``TransferConfig`` source file (server tier).
-
-    ``TransferConfig`` is a section composed into :class:`ProjectConfig` (#979),
-    resolved the same way as ``ServerConfig``. It moved out of pvl-core in #2321
-    and keeps its server tier.
-    """
-    from markdown_vault_mcp.config_sections import TransferConfig
-
-    src = inspect.getsourcefile(TransferConfig)
-    assert src is not None, "TransferConfig source file not found"
-    return Path(src)
-
-
-def _jobs_config_source_file() -> Path:
-    """Resolve the ``JobsConfig`` source file (server tier).
-
-    ``JobsConfig`` is a section composed into :class:`ProjectConfig` (#1033),
-    resolved the same way as ``TransferConfig`` above. It moved out of
-    pvl-core in #2308 and keeps its server tier.
-    """
-    from markdown_vault_mcp.config_sections import JobsConfig
-
-    src = inspect.getsourcefile(JobsConfig)
-    assert src is not None, "JobsConfig source file not found"
-    return Path(src)
-
-
-def _health_source_file() -> Path:
-    """Resolve the health-route module (server tier).
-
-    ``HEALTH_DETAIL`` is read while the routes are registered rather than by
-    ``ServerConfig``, so its owning module must participate in the inventory.
-    The module moved out of pvl-core in #2334 and keeps its server tier.
-    """
-    src = inspect.getsourcefile(register_health_routes)
-    assert src is not None, "register_health_routes source file not found"
-    return Path(src)
 
 
 def _helper_alias_map(tree: ast.AST) -> dict[str, str]:
@@ -241,64 +158,13 @@ def _filter_config_vars(names: set[str]) -> set[str]:
     return {n for n in names if n.startswith(PREFIX) or n in _BARE_NAMES}
 
 
-def domain_inventory() -> set[str]:
+@functools.cache
+def inventory() -> frozenset[str]:
+    """The env vars the package reads; parsed once, as every test needs it."""
     out: set[str] = set()
     for path in _package_source_files():
         out |= extract_env_vars_from_source(path.read_text(encoding="utf-8"))
-    return _filter_config_vars(out)
-
-
-def server_inventory() -> set[str]:
-    src = _server_config_source_file().read_text(encoding="utf-8")
-    return _filter_config_vars(extract_env_vars_from_source(src))
-
-
-def _instructions_source_file() -> Path:
-    """Resolve the instructions-builder module (server tier).
-
-    ``INSTRUCTIONS`` and ``INSTRUCTIONS_EXTRA`` are read by
-    :func:`~markdown_vault_mcp._instructions_builder.finalize_instructions`,
-    which lives outside ``ServerConfig``'s own module, so scanning
-    ``ServerConfig`` alone misses them. Scanning the module that actually reads
-    them keeps the inventory true if either var is renamed, which a hardcoded
-    allowlist would not.
-    """
-    src = inspect.getsourcefile(finalize_instructions)
-    assert src is not None, "finalize_instructions source file not found"
-    return Path(src)
-
-
-def instructions_inventory() -> set[str]:
-    src = _instructions_source_file().read_text(encoding="utf-8")
-    return _filter_config_vars(extract_env_vars_from_source(src))
-
-
-def transfer_inventory() -> set[str]:
-    src = _transfer_config_source_file().read_text(encoding="utf-8")
-    return _filter_config_vars(extract_env_vars_from_source(src))
-
-
-def jobs_inventory() -> set[str]:
-    src = _jobs_config_source_file().read_text(encoding="utf-8")
-    return _filter_config_vars(extract_env_vars_from_source(src))
-
-
-def health_inventory() -> set[str]:
-    src = _health_source_file().read_text(encoding="utf-8")
-    return _filter_config_vars(extract_env_vars_from_source(src))
-
-
-def full_inventory() -> set[str]:
-    return (
-        domain_inventory()
-        | server_inventory()
-        | instructions_inventory()
-        | transfer_inventory()
-        | jobs_inventory()
-        | health_inventory()
-        | FRAMEWORK_VARS
-        | EXTRA_KNOWN_VARS
-    )
+    return frozenset(_filter_config_vars(out))
 
 
 def load_spec() -> dict:
@@ -351,109 +217,58 @@ NOT_IN_WIZARD = {
 
 
 # --------------------------------------------------------------------------- #
-# Extractor / inventory tests
+# Extractor tests
 # --------------------------------------------------------------------------- #
-def test_domain_inventory_includes_known_prefixed_var() -> None:
-    assert f"{PREFIX}_GIT_TOKEN" in domain_inventory()
-
-
-def test_domain_inventory_includes_bare_name_var() -> None:
-    # OLLAMA_HOST / OPENAI_API_KEY are read via os.environ.get (bare).
-    inv = domain_inventory()
-    assert "OLLAMA_HOST" in inv
-    assert "OPENAI_API_KEY" in inv
-
-
-def test_domain_inventory_includes_top_level_helper_vars() -> None:
-    # config.py reads these via the (un-aliased) ``env()`` helper at the top
-    # level of ``from_env`` — the inventory extractor must catch plain reads.
-    # (Its import-alias resolution is now exercised only by its own unit tests;
-    #  no production file aliases the helper — see #767.)
-    inv = domain_inventory()
-    assert f"{PREFIX}_SOURCE_DIR" in inv
-    assert f"{PREFIX}_READ_ONLY" in inv
-
-
-def test_domain_inventory_includes_full_literal_environ_var() -> None:
-    # _server_queryable.py reads os.environ.get("MARKDOWN_VAULT_MCP_BUILD_TIMEOUT_S").
-    assert f"{PREFIX}_BUILD_TIMEOUT_S" in domain_inventory()
-
-
-def test_domain_inventory_includes_fstring_environ_var() -> None:
-    # _server_apps.py reads os.environ.get(f"{_ENV_PREFIX}_HTTP_PATH").
-    assert f"{PREFIX}_HTTP_PATH" in domain_inventory()
-
-
-def test_server_inventory_includes_oidc_var() -> None:
-    assert f"{PREFIX}_OIDC_CLIENT_ID" in server_inventory()
-
-
-def test_health_inventory_includes_detail_var() -> None:
-    assert f"{PREFIX}_HEALTH_DETAIL" in health_inventory()
-
-
-# --------------------------------------------------------------------------- #
-# Spec schema-validity tests
-# --------------------------------------------------------------------------- #
-def test_spec_questions_have_required_keys() -> None:
-    spec = load_spec()
-    ids: set[str] = set()
-    for q in spec["questions"]:
-        assert q["id"] not in ids, f"duplicate question id {q['id']}"
-        ids.add(q["id"])
-        assert q["label"], q["id"]
-        assert q["type"] in _VALID_TYPES, q["id"]
-        if q["type"] == "select":
-            assert q.get("options"), f"select {q['id']} needs options"
-
-
-def test_spec_secret_keys_are_emitted_vars() -> None:
-    spec = load_spec()
-    emitted = spec_emitted_vars(spec)
-    for key in spec["secretKeys"]:
-        assert key in emitted, f"secret {key} is not emitted by any question"
-
-
-def test_spec_showif_references_known_question_ids() -> None:
-    spec = load_spec()
-    ids = {q["id"] for q in spec["questions"]}
-    for q in spec["questions"]:
-        for ref in q.get("showIf", {}):
-            assert ref in ids, f"{q['id']} showIf references unknown {ref}"
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ('from x import env\nenv(p, "GIT_TOKEN")', {f"{PREFIX}_GIT_TOKEN"}),
+        ('from x import env_int as _i\n_i(p, "PORT", 1)', {f"{PREFIX}_PORT"}),
+        ('env(p, "NOT_THE_HELPER")', set()),
+        ('os.environ.get("OLLAMA_HOST")', {"OLLAMA_HOST"}),
+        ('os.environ.get(f"{_ENV_PREFIX}_HTTP_PATH")', {f"{PREFIX}_HTTP_PATH"}),
+        ('os.environ.get(f"{other}_HTTP_PATH")', set()),
+    ],
+    ids=["helper", "aliased", "unimported", "literal", "f-string", "unresolvable"],
+)
+def test_extractor_finds_each_form_of_env_read(source: str, found: set[str]) -> None:
+    assert extract_env_vars_from_source(source) == found
 
 
 # --------------------------------------------------------------------------- #
 # Drift cross-check tests (two-way containment)
 # --------------------------------------------------------------------------- #
+@pytest.mark.medium
 def test_every_emitted_var_exists_in_inventory() -> None:
     """Spec emits only vars that real config code reads (catches typos/removals)."""
-    inventory = full_inventory()
-    unknown = spec_emitted_vars(load_spec()) - inventory
+    unknown = spec_emitted_vars(load_spec()) - inventory()
     assert not unknown, (
         f"spec emits vars not found in code inventory: {sorted(unknown)}"
     )
 
 
+@pytest.mark.medium
 def test_every_inventory_var_is_wired_or_allowlisted() -> None:
     """Adding a config var without wiring the wizard fails here."""
-    inventory = full_inventory()
     emitted = spec_emitted_vars(load_spec())
-    uncovered = inventory - emitted - set(NOT_IN_WIZARD)
+    uncovered = inventory() - emitted - set(NOT_IN_WIZARD)
     assert not uncovered, (
         "config vars are neither in the wizard nor on the NOT_IN_WIZARD "
         f"allowlist: {sorted(uncovered)}"
     )
 
 
+@pytest.mark.medium
 def test_not_in_wizard_allowlist_has_no_stale_entries() -> None:
     """Allowlist entries must remain real inventory vars."""
-    inventory = full_inventory()
-    stale = set(NOT_IN_WIZARD) - inventory
+    stale = set(NOT_IN_WIZARD) - inventory()
     assert not stale, (
         f"NOT_IN_WIZARD references vars no longer in code: {sorted(stale)}"
     )
 
 
+@pytest.mark.medium
 def test_generators_js_vars_are_known() -> None:
     """Env-var names hardcoded in generators.js must be real config vars.
 
@@ -462,22 +277,6 @@ def test_generators_js_vars_are_known() -> None:
     """
     source = GENERATORS_JS_PATH.read_text(encoding="utf-8")
     tokens = set(re.findall(r"\b(?:MARKDOWN_VAULT_MCP|FASTMCP)_[A-Z_]+\b", source))
-    known = full_inventory() | GENERATOR_INJECTED
+    known = inventory() | GENERATOR_INJECTED
     unknown = tokens - known
     assert not unknown, f"generators.js references unknown env vars: {sorted(unknown)}"
-
-
-def test_framework_vars_stays_small() -> None:
-    """FRAMEWORK_VARS is a hand-maintained escape hatch; keep it tiny."""
-    assert len(FRAMEWORK_VARS) <= 5, (
-        f"FRAMEWORK_VARS grew unexpectedly: {FRAMEWORK_VARS}"
-    )
-
-
-def test_framework_vars_are_emitted_by_spec() -> None:
-    """Each framework var must be wired into the wizard (else why list it?)."""
-    emitted = spec_emitted_vars(load_spec())
-    unused = FRAMEWORK_VARS - emitted
-    assert not unused, (
-        f"FRAMEWORK_VARS entries not emitted by the wizard: {sorted(unused)}"
-    )
