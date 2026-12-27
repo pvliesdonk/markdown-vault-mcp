@@ -121,7 +121,9 @@ tools.
 - This repository's squash commits carry the pull request body as their
   message. [observed: the repository settings return
   `squash_merge_commit_message: PR_BODY` and
-  `squash_merge_commit_title: PR_TITLE`]
+  `squash_merge_commit_title: PR_TITLE`] `.github/repository-settings.json`
+  states both values and `bootstrap.yml` applies them.
+  [pins: tests/test_branch_protection_contract.py::test_a_squash_commit_takes_the_title_and_body_of_its_pull_request, tests/test_branch_protection_contract.py::test_bootstrap_applies_the_merge_settings_from_their_file]
 - So a child's `Closes #N` closes its issue when the integration branch's
   merge commit brings the child's squash commit to `main`. [observed: #2730
   merged `integration/028-git-contracts` with merge commit `a04e53b09` at

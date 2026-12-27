@@ -14,7 +14,10 @@ name: Bootstrap repo
 #   2. Repository settings that make Renovate auto-merge SAFE — "Allow
 #      auto-merge" plus the checked-in rulesets (`.github/rulesets/*.json`)
 #      requiring PRs and the `CI Success` check on `main`, `release/*` and
-#      `integration/*`.
+#      `integration/*`. "Allow auto-merge" is one of the merge settings in
+#      `.github/repository-settings.json`, beside the merge methods the
+#      repository offers and the title and message a squash commit and a
+#      merge commit get by default.
 #      Without a required check, enabling auto-merge on a PR merges it
 #      immediately; the gate is what holds the merge until CI is green.
 #      Posture, bypass model, and per-branch rules are documented in
@@ -36,7 +39,8 @@ name: Bootstrap repo
 # ruleset apply upserts by name (PUT onto the existing id, POST otherwise), so
 # every run converges to the checked-in state. The first push to the default
 # branch applies everything; a push touching this workflow, a ruleset file,
-# renovate.json, pyproject.toml or scripts/repo_about.py re-applies;
+# the merge settings file, renovate.json, pyproject.toml or
+# scripts/repo_about.py re-applies;
 # `workflow_dispatch` re-applies on demand.
 #
 # Auth: the settings, ruleset and security calls need `administration:write`,
@@ -48,6 +52,7 @@ on:
     paths:
       - .github/workflows/bootstrap.yml
       - .github/rulesets/**
+      - .github/repository-settings.json
       - renovate.json
       - pyproject.toml
       - scripts/repo_about.py
@@ -117,18 +122,27 @@ jobs:
             --force
 
   settings:
-    name: Enable auto-merge + repository rulesets + About block
+    name: Merge settings + repository rulesets + About block
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
-      - name: Allow auto-merge
+      - name: Apply the merge settings
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           REPO: ${{ github.repository }}
         run: |
-          # Enable repository-level auto-merge.
-          gh api -X PATCH "repos/${REPO}" -F allow_auto_merge=true
+          # .github/repository-settings.json OWNS the settings it names:
+          # auto-merge, the merge methods the repository offers, and the
+          # default title and message of a squash commit and of a merge
+          # commit. Either commit carries the title and body of its pull
+          # request to the base branch, which the changelog and each
+          # `Closes #N` line rest on. Only the
+          # settings the file names are sent; one of them changed by hand in
+          # the GitHub UI is reset on the next run, so change the file
+          # instead.
+          gh api -X PATCH "repos/${REPO}" \
+            --input .github/repository-settings.json >/dev/null
 
       - name: Set description, website and topics
         env:

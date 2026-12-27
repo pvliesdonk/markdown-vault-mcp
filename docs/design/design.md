@@ -9357,6 +9357,17 @@ branch needs no bypass; `docs/design/reference/github-rulesets.md` records
 that as observed, with what is still unobserved while the live ruleset has
 its admin entry.
 
+The repository's merge settings are a checked-in file as well,
+`.github/repository-settings.json`, which `bootstrap.yml` applies with one
+`PATCH` (#2935). It names auto-merge, the three merge methods and the
+default title and message of a squash commit and of a merge commit. The
+values are the ones the repository had when the file was written, so the
+first apply changes none of them. The file exists so that a setting the
+changelog and the `Closes` lines rest on is reviewed like a ruleset, and so
+that a check can compare the live values with it. Two settings the same
+endpoint takes are left out because nothing here depends on their value:
+`delete_branch_on_merge` and `allow_update_branch`.
+
 Each required status check in the rulesets names the GitHub Actions app as
 its source (`integration_id` 15368). A status of the same name set by
 another app or through a personal access token is then not accepted for the

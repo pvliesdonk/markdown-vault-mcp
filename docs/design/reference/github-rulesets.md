@@ -1,8 +1,8 @@
 ---
 type: Reference
 title: GitHub repository rulesets, as the protection files use them
-description: Bypass modes, allowed merge methods, ref patterns, branch creation and the app behind a required status check in GitHub repository rulesets, with what the ruleset endpoints return.
-subject_version: "GitHub's REST reference for repository rules at API version 2026-03-10 and its ruleset guides, as read on 2026-12-27; observations made through API version 2022-11-28"
+description: Bypass modes, allowed merge methods, ref patterns, branch creation and the app behind a required status check in GitHub repository rulesets, with what the ruleset endpoints return and the merge settings of the repository itself.
+subject_version: "GitHub's REST references for repository rules and for repositories at API version 2026-03-10 and its ruleset guides, as read on 2026-12-27; observations made through API version 2022-11-28"
 valid_for: "GitHub.com repository rulesets, REST API versions 2022-11-28 and 2026-03-10"
 generated:
   by: process:researching-references
@@ -13,6 +13,8 @@ verified:
     at: 2026-12-27T06:15:34+00:00
   - by: process:researching-references
     at: 2026-12-27T12:10:41+00:00
+  - by: process:researching-references
+    at: 2026-12-27T13:37:53+00:00
 status: stable
 sources:
   - id: rest-rules
@@ -31,19 +33,23 @@ sources:
     title: REST API endpoints for rule suites
     resource: https://docs.github.com/en/rest/repos/rule-suites
     accessed: 2026-12-27
+  - id: rest-repos
+    title: REST API endpoints for repositories
+    resource: https://docs.github.com/en/rest/repos/repos
+    accessed: 2026-12-27
 ---
 
 # GitHub repository rulesets, as the protection files use them
 
-This page records how GitHub's repository rulesets behave, as far as the files under `.github/rulesets/` and the step of `bootstrap.yml` that applies them depend on it. It follows the page of the same name in the work-lifecycle kit (`pvliesdonk/claude-plugins` at 1d27c2c, written 2026-12-17). Every claim kept from that page was read against its source again on 2026-12-27, and every observation was made again on this repository.
+This page records how GitHub's repository rulesets behave, as far as the files under `.github/rulesets/` and the step of `bootstrap.yml` that applies them depend on it. It also records the repository's own merge settings, as far as `.github/repository-settings.json` and the step that applies it depend on them. It follows the page of the same name in the work-lifecycle kit (`pvliesdonk/claude-plugins` at 1d27c2c, written 2026-12-17). Every claim kept from that page was read against its source again on 2026-12-27, and every observation was made again on this repository.
 
 ## Scope
 
-- Covers: bypass actors and their modes; the calling account's bypass; the app behind a required status check; allowed merge methods; which refs a ruleset targets; creating a branch a ruleset targets; the list, read and update endpoints; the record of rule evaluations.
+- Covers: bypass actors and their modes; the calling account's bypass; the app behind a required status check; allowed merge methods, with the repository's own merge settings; which refs a ruleset targets; creating a branch a ruleset targets; the list, read and update endpoints; the record of rule evaluations.
 - Does not cover: the up-to-date requirement on a required check. [GitHub and git behaviour behind integration branches](github-integration-branches.md) records it.
 - Does not cover either: push rulesets and organization rulesets. Code scanning merge protection is left out because no ruleset here uses it.
-- Depended on by: the four files under `.github/rulesets/`; the "Apply repository rulesets" step of `.github/workflows/bootstrap.yml`; `scripts/check_merge_method.py`; `docs/contribute/repository-protection.md` ("Merge methods", "Who bypasses, and how" and "Requiring a check outside `ci.yml`"); steps 1, 4 and 5 of `docs/contribute/integration-branches.md`.
-- Pinned: the allowed merge methods, the bypass list of each of the four rulesets, the absence of a `creation` rule on the `integration/*` and `release/*` rulesets, and the app of each required check, by `tests/test_branch_protection_contract.py`.
+- Depended on by: the four files under `.github/rulesets/`; `.github/repository-settings.json`; the "Apply repository rulesets" and "Apply the merge settings" steps of `.github/workflows/bootstrap.yml`; `scripts/check_merge_method.py`; `docs/contribute/repository-protection.md` ("Merge methods", "Who bypasses, and how", "The files own the state" and "Requiring a check outside `ci.yml`"); steps 1, 4 and 5 of `docs/contribute/integration-branches.md`.
+- Pinned: the allowed merge methods, the repository's merge settings, the bypass list of each of the four rulesets, the absence of a `creation` rule on the `integration/*` and `release/*` rulesets, and the app of each required check, by `tests/test_branch_protection_contract.py`.
 - `tests/test_branch_protection_contract.py` asserts the check names and the up-to-date requirement. It also asserts the integration ruleset's include pattern as a string, without asserting which branch names that pattern matches.
 
 ## Claims
@@ -79,6 +85,11 @@ This page records how GitHub's repository rulesets behave, as far as the files u
 
 - The `pull_request` rule takes `allowed_merge_methods`: "Array of allowed merge methods. Allowed values include `merge`, `squash`, and `rebase`. At least one option must be enabled." [source: rest-rules] (`pull_request` rule parameters) [pins: tests/test_branch_protection_contract.py::test_rulesets_allow_the_merge_methods_the_branch_takes]
 - A matching branch can then be merged with an allowed method only, and a merge is blocked when "the repository has disabled a merge method and the ruleset required a different method" [source: available] ("Require a pull request before merging")
+- The repository itself offers or withholds each method. `PATCH /repos/{owner}/{repo}` takes `allow_squash_merge` ("Either `true` to allow squash-merging pull requests, or `false` to prevent squash-merging."), `allow_merge_commit` and `allow_rebase_merge`, each with default `true`, and `allow_auto_merge` ("Either `true` to allow auto-merge on pull requests, or `false` to disallow auto-merge."), with default `false`. [source: rest-repos] ("Update a repository" body parameters) Read with the claim above, a ruleset narrows the methods the repository offers and adds none. `.github/repository-settings.json` keeps all three on, because the `release/*` ruleset allows all three. [pins: tests/test_branch_protection_contract.py::test_the_repository_offers_every_merge_method_a_ruleset_allows]
+- The same endpoint sets what a squash commit is given by default; the source calls each "The default value". `squash_merge_commit_title` is "Required when using `squash_merge_commit_message`." and takes `PR_TITLE` ("default to the pull request's title") or `COMMIT_OR_PR_TITLE` ("default to the commit's title (if only one commit) or the pull request's title (when more than one commit)"). `squash_merge_commit_message` takes `PR_BODY` ("default to the pull request's body"), `COMMIT_MESSAGES` or `BLANK`. [source: rest-repos] ("Update a repository" body parameters) The settings file states `PR_TITLE` and `PR_BODY`. [pins: tests/test_branch_protection_contract.py::test_a_squash_commit_takes_the_title_and_body_of_its_pull_request]
+- It sets the same for a merge commit. `merge_commit_title` is "Required when using `merge_commit_message`." and takes `PR_TITLE` or `MERGE_MESSAGE` ("default to the classic title for a merge message (e.g., Merge pull request #123 from branch-name)"). `merge_commit_message` takes `PR_BODY`, `PR_TITLE` or `BLANK`. [source: rest-repos] ("Update a repository" body parameters) The settings file states `PR_TITLE` and `PR_BODY`. The changelog reads a merge commit's subject on `main`: merge commit `26ccd98b0` has the subject `feat(okf)!: 024 okf-evidence (#2392)`, and `CHANGELOG.md` lists "024 okf-evidence (#2392)" under the breaking changes of 7.0.0. [observed: `git log -1 --format='%p %s' 26ccd98b0` and `CHANGELOG.md`, 2026-12-27] [pins: tests/test_branch_protection_contract.py::test_a_merge_commit_takes_the_title_and_body_of_its_pull_request]
+- A fine-grained token needs the "Administration" repository permission with write access for that endpoint, and the page marks no body parameter as required outright: the two commit titles are required when their message setting is used. [source: rest-repos] ("Update a repository") Whether a setting left out of the body keeps the value it had is [unverified]: the page does not say. A read of the repository before and after a `PATCH` that names one setting shows it. `bootstrap.yml` relies on it: of its three `PATCH` calls to that endpoint, one names the eight settings of the file, one the About fields and one `security_and_analysis`. [pins: tests/test_branch_protection_contract.py::test_bootstrap_applies_the_merge_settings_from_their_file]
+- Reading the settings takes more than the metadata permission: "To view merge-related settings, you must have the `contents:read` and `contents:write` permissions." [source: rest-repos] ("Get a repository") The owner's token reads `allow_auto_merge`, `allow_squash_merge`, `allow_merge_commit` and `allow_rebase_merge` as `true`, `squash_merge_commit_title` and `merge_commit_title` as `PR_TITLE`, and `squash_merge_commit_message` and `merge_commit_message` as `PR_BODY`, the eight values of the settings file. [observed: `gh api repos/pvliesdonk/markdown-vault-mcp`, 2026-12-27T13:11Z and again 13:37Z]
 - The rule's parameters name no head branch. They hold the allowed methods and the review requirements. [source: rest-rules] (`pull_request` rule parameters) The schema gives no way for one ruleset to allow a merge commit for pull requests from some branches and refuse it for the rest; no source states that as a limit. A branch that takes squash merges from most pull requests and merge commits from a few allows both methods for every account that holds no bypass. Which pull request used which is then a matter for a check outside the ruleset. [pins: tests/test_check_merge_method.py::test_a_merge_commit_from_another_branch_fails]
 
 ### Which refs a ruleset targets
@@ -112,7 +123,7 @@ This page records how GitHub's repository rulesets behave, as far as the files u
 
 ## Where this project departs from the subject
 
-Nowhere: the four files use documented keys and rule types only.
+Nowhere: the four ruleset files use documented keys and rule types only, and the settings file documented parameters only.
 
 ## Not covered
 
