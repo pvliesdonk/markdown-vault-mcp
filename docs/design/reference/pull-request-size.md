@@ -28,7 +28,7 @@ sources:
   - id: smartbear-best-practices
     title: 'SmartBear, "Best Practices for Code Review"'
     resource: https://smartbear.com/learn/code-review/best-practices-for-peer-code-review/
-    accessed: 2026-12-16
+    accessed: 2026-12-27
   - id: bosu-2015
     title: 'Bosu, Greiler, Bird, "Characteristics of Useful Code Reviews: An Empirical Study at Microsoft", MSR 2015'
     resource: https://www.amiangshu.com/papers/CodeReview-MSR-2015.pdf
@@ -48,7 +48,7 @@ sources:
   - id: kudrjavets-2022
     title: 'Kudrjavets, Nagappan, Rastogi, "Do Small Code Changes Merge Faster? A Multi-Language Empirical Investigation", MSR 2022'
     resource: https://arxiv.org/pdf/2203.05045
-    accessed: 2026-12-16
+    accessed: 2026-12-27
   - id: dibiase-2019
     title: 'di Biase, Bruntink, van Deursen, Bacchelli, "The effects of change decomposition on code review: a controlled experiment", PeerJ Computer Science 2019'
     resource: https://arxiv.org/pdf/1805.10978
@@ -161,7 +161,7 @@ same numbers.
   a time", keeping inspection "under 500 LOC per hour", and sessions under 60
   minutes; it expects "a review of 200-400 LOC over 60 to 90 minutes" to
   yield "70-90% defect discovery". It attributes this to "a SmartBear study
-  of a Cisco Systems programming team", but says nothing of that study's
+  of a Cisco Systems programming team" but says nothing of that study's
   size or duration. [source: smartbear-best-practices]
 - The Cisco study itself (10 months, 2,500 reviews, 3.2 million lines, 50
   developers) measures how well reviewers read, not whether large changes
@@ -199,12 +199,12 @@ same numbers.
 - Across 100 popular GitHub repositories (826,259 pull requests) the median
   pull request changes 22 source lines (mean 584, outliers included), and
   the paper cites an earlier analysis of many GitHub repositories (Gousios
-  et al., 2014) at a median of 20 lines. Between the data with and without
-  its outliers, "Median values differ by approximately two times, and the
-  mean differs by orders of magnitude". From the industrial and open-source
-  projects of earlier literature the paper concludes that "actual median
-  code change size differs by orders of magnitude across projects in
-  practice".
+  et al., 2014) at a median of 20 lines. The paper writes "Median values
+  differ by approximately two times, and the mean differs by orders of
+  magnitude" of its own data with and without outliers. The sentence
+  "actual median code change size differs by orders of magnitude across
+  projects in practice" is its reading of the industrial and open-source
+  projects in earlier literature.
   [source: kudrjavets-2022]
 - LinearB's benchmark over more than 8.1 million pull requests rates "PR
   Size" under 100 code changes as Elite, 100-155 Good, 156-228 Fair and over
@@ -216,9 +216,10 @@ same numbers.
   comments per changed line; the least-reverted band was 25-50 lines, and
   the author recommended a 50-line median with a 25-100 line range.
   Correlational, on a user base that skews small. [unverified] The post
-  returned HTTP 404 on 2026-12-16 and again on 2026-12-27; Graphite's
-  guides still repeat the 40% figure against 250-line changes, but no
-  primary text was read. The rule does not adopt the figure.
+  returned HTTP 404 on 2026-12-16 and again on 2026-12-27. The pass of
+  2026-12-16 noted that Graphite's guides still repeat the 40% figure
+  against 250-line changes; no primary text was read then or since. The
+  rule does not adopt the figure.
 
 ### What size does to human review
 

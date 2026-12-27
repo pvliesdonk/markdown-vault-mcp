@@ -3,22 +3,29 @@
 ## 2026-12-27
 
 - Updated: [Pull request size and review effectiveness](pull-request-size.md)
-  for #2929, from the copy in the work-lifecycle kit
+  for #2929. The page now follows the copy in the work-lifecycle kit
   (`pvliesdonk/claude-plugins` at 1d27c2c). That copy was ported from this
-  page and went through a refute pass of every claim on 2026-12-16; the
-  kit's log lists the sources read then and what it corrected. Kept from
-  this repository's page: the scope paragraph, the list of dependents, and
-  "this project's own history". On 2026-12-27 a second agent read every
-  claim that differs from the October page against its source again. It
-  could read all of them but Graphite's post, which still returns 404. Four
-  claims of the kit's copy did not match and are corrected here: what
-  SmartBear's page leaves out of the Cisco study (its size and duration,
-  not its figures), which medians "differ by approximately two times" in
-  Kudrjavets 2022 (with and without outliers, not between repositories),
-  the wording of that paper's "orders of magnitude" sentence, and its
-  "no significant correlation" finding. Not read again: the claims that did
-  not change, and what Claude Code's page said in October. The page is now
-  `stable`. Next review: 2027-06-16.
+  page. The kit's log has its refute pass of 2026-12-16: the sources read
+  and the corrections made. Kept from this repository's page: the scope
+  paragraph and the list of dependents. The words "this project's own
+  history" stay too where the kit's copy names the repository it was
+  written in. On 2026-12-27 a second agent read the claims that differ from
+  the October page against their sources again. Two were out of reach:
+  Graphite's post still returns 404 and the sentence on Graphite's guides
+  names no source. Four claims of the kit's copy did not match and are
+  corrected here. One is on SmartBear's page: it leaves out the size and
+  duration of the Cisco study and does give figures from it. The others
+  are on Kudrjavets 2022. The medians that "differ by approximately two
+  times" are those with and without outliers. The sentence on "orders of
+  magnitude" and the finding on size and time to merge now carry the
+  paper's own words. The kit's copy still has those four
+  (`pvliesdonk/claude-plugins` issue 64). The SmartBear and Kudrjavets
+  sources have the new access date because every claim citing them was read
+  again; the other sources keep 2026-12-16. Not read again: the claims that
+  did not change and what Claude Code's page said in October. The page is
+  now `stable`. The kit promoted it after its pass and the page's account
+  of the rule's revision on 2026-10-21 is the project report the October
+  entry waited for. Next review: 2027-06-16.
 - Updated: [GitHub and git behaviour behind integration branches](github-integration-branches.md)
   for #2368. The page said a closing keyword in a child pull request "links
   the issue"; GitHub's page says no link is created, and two open children
