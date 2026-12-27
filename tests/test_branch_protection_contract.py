@@ -27,6 +27,10 @@ silently deadlock or unguard the other.  The posture asserted here:
 - Every required status check names the GitHub Actions app as its source,
   so a status of the same name from another app or from a personal access
   token does not satisfy it (#2941).
+- `.github/repository-settings.json` holds the repository's merge settings
+  and `bootstrap.yml` applies it: the repository offers every merge method
+  a ruleset allows, and a squash commit takes the title and the body of its
+  pull request (#2935).
 """
 
 from __future__ import annotations
@@ -41,6 +45,13 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RULESETS = REPO_ROOT / ".github" / "rulesets"
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+SETTINGS = REPO_ROOT / ".github" / "repository-settings.json"
+# The repository setting that offers each merge method a ruleset can allow.
+SETTING_OF_METHOD = {
+    "merge": "allow_merge_commit",
+    "squash": "allow_squash_merge",
+    "rebase": "allow_rebase_merge",
+}
 # `gh api /apps/github-actions --jq .id`
 GITHUB_ACTIONS_APP_ID = 15368
 
@@ -225,3 +236,49 @@ def test_every_required_check_names_the_github_actions_app() -> None:
         for name, check in checks
         if check.get("integration_id") != GITHUB_ACTIONS_APP_ID
     ] == []
+
+
+@pytest.mark.medium
+def test_the_repository_offers_every_merge_method_a_ruleset_allows() -> None:
+    settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+    allowed = {
+        method
+        for path in _branch_rulesets()
+        for rule in json.loads(path.read_text(encoding="utf-8"))["rules"]
+        if rule["type"] == "pull_request"
+        for method in rule["parameters"]["allowed_merge_methods"]
+    }
+
+    # A method the repository has switched off is not offered on a branch
+    # whose ruleset allows it (`docs/design/reference/github-rulesets.md`,
+    # "Merge methods").
+    assert allowed
+    assert {
+        method: settings.get(SETTING_OF_METHOD[method]) for method in sorted(allowed)
+    } == dict.fromkeys(sorted(allowed), True)
+
+
+@pytest.mark.medium
+def test_a_squash_commit_takes_the_title_and_body_of_its_pull_request() -> None:
+    settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+
+    # The changelog is built from the subjects on `main`, and a `Closes #N`
+    # line reaches `main` in the squash commit's message.
+    assert settings["squash_merge_commit_title"] == "PR_TITLE"
+    assert settings["squash_merge_commit_message"] == "PR_BODY"
+
+
+@pytest.mark.medium
+def test_bootstrap_applies_the_merge_settings_from_their_file() -> None:
+    settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+    data = yaml.safe_load((WORKFLOWS / "bootstrap.yml").read_text(encoding="utf-8"))
+    runs = [step.get("run", "") for step in data["jobs"]["settings"]["steps"]]
+    file = SETTINGS.relative_to(REPO_ROOT).as_posix()
+
+    assert file in _triggers("bootstrap.yml")["push"]["paths"]
+    assert [
+        run for run in runs if f"--input {file}" in run and '-X PATCH "repos/' in run
+    ] != []
+    # A setting given on a command line as well would be reset by one step
+    # and set by another, and a check against the file would not see it.
+    assert [key for key in settings for run in runs if key in run] == []

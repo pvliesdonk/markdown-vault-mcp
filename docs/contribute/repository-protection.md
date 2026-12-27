@@ -226,6 +226,19 @@ workflow re-applies automatically; `workflow_dispatch` re-applies on demand.
 Rulesets with other names are never touched, so you can add your own
 alongside.
 
+The merge settings of the repository have a file too,
+`.github/repository-settings.json`, and the same workflow applies it on a
+push that changes the file. It holds auto-merge, the three merge methods,
+and the title and message a squash commit gets. The repository offers all
+three methods because a ruleset can only narrow them: the `release/*`
+ruleset allows a rebase merge, and GitHub blocks a merge whose method the
+repository has switched off. A squash commit takes its title and its
+message from the pull request, which is how a pull request title reaches
+the changelog and a `Closes` line reaches `main`. The workflow sends the
+settings the file names and no others.
+`tests/test_branch_protection_contract.py` holds the file against the
+rulesets.
+
 The apply step needs `administration: write`, a permission the default
 `GITHUB_TOKEN` cannot be granted, so it runs with `RELEASE_TOKEN`,
 matching the permission set the README already asks for.
