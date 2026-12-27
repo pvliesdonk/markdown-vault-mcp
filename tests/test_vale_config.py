@@ -35,9 +35,14 @@ _RELEASE_URL = re.compile(
 )
 
 
-@pytest.mark.medium
+@pytest.mark.medium  # reads `.vale.ini`, which a small test may not open
 def test_every_style_pack_is_pinned_to_one_release() -> None:
-    """A bare pack name resolves to the newest release at each `vale sync` (#2939)."""
+    """A bare pack name resolves to the newest release at each `vale sync` (#2939).
+
+    This checks the form of each entry alone. Whether the pinned Vale loads
+    the release an entry names shows in CI's `Docs Prose (Vale)` job, which
+    downloads the packs again on the run that follows a change to `.vale.ini`.
+    """
     ini = (REPO_ROOT / ".vale.ini").read_text(encoding="utf-8")
     m = re.search(r"^Packages\s*=\s*(.+)$", ini, re.M)
     assert m, ".vale.ini has no `Packages =` line"
