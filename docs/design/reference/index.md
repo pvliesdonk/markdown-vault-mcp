@@ -54,6 +54,10 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   what an entry of `Packages` resolves to, what `vale sync` replaces, and
   which pack releases the pinned Vale loads. Read before changing
   `Packages` in `.vale.ini` or the Vale version.
+- [Which styles Vale applies to a file](vale-format-sections.md) — how a
+  section of `.vale.ini` is matched against a path, which section's
+  `BasedOnStyles` wins, and what an empty one does. Read before adding or
+  reordering a section of `.vale.ini`.
 - [How GitHub stacks pull requests](github-stacks.md) — what makes a chain
   of pull requests a stack, linking one through the extension or the REST
   API, and what merging, rebasing and CI do with it. Read before changing

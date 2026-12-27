@@ -2,6 +2,14 @@
 
 ## 2026-12-27
 
+- New: [Which styles Vale applies to a file](vale-format-sections.md) for
+  #3006. `.vale.ini` gains a last section that takes the agent skills out.
+  Read: Vale's documentation for `.vale.ini` and for `BasedOnStyles`.
+  Observed with Vale 3.14.2 and 3.33.1: an empty `BasedOnStyles` in the
+  last matching section leaves a file without alerts, and a header needs a
+  leading `**/` to match an absolute path. Not covered: whether 3.14.2
+  drops inherited rule settings too.
+  Next review: 2027-06-27.
 - New: [How Vale resolves and installs style packages](vale-style-packages.md)
   for #2939. `.vale.ini` named three packs by bare name, and a fresh
   checkout received a `proselint` release the pinned Vale refuses. Read:
