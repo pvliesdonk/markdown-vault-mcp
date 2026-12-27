@@ -291,6 +291,7 @@ class _SectionLocalRead:
         return cls(ttl_s=float(raw) if raw else 1.0)
 
 
+@pytest.mark.small
 class TestDomainEnvSuffixes:
     def test_flat_exact_surface_and_all_read_funcs(self) -> None:
         """Flat config: env/env_int/env_float all matched, ServerConfig excluded."""
@@ -366,6 +367,7 @@ class TestDomainEnvSuffixes:
 
 
 class TestDomainEnvSurface:
+    @pytest.mark.small
     @pytest.mark.parametrize(
         "cls",
         [
@@ -383,11 +385,13 @@ class TestDomainEnvSurface:
         """The surface never drops or adds a suffix the flat frozenset carries."""
         assert {v.suffix for v in domain_env_surface(cls)} == domain_env_suffixes(cls)
 
+    @pytest.mark.small
     def test_records_are_domain_env_var_instances(self) -> None:
         assert all(
             isinstance(v, DomainEnvVar) for v in domain_env_surface(_MetaComposed)
         )
 
+    @pytest.mark.small
     def test_top_level_read_carries_its_field_metadata(self) -> None:
         surface = domain_env_surface(_MetaComposed)
         label = next(v for v in surface if v.suffix == "LABEL")
@@ -397,6 +401,7 @@ class TestDomainEnvSurface:
         assert label.tags == ("top",)
         assert label.required is False
 
+    @pytest.mark.small
     def test_section_read_carries_provenance_and_field_metadata(self) -> None:
         """A composed section's prefixed suffix resolves to its field's metadata."""
         surface = domain_env_surface(_MetaComposed)
@@ -408,6 +413,7 @@ class TestDomainEnvSurface:
         assert token.wizard == {"secret": True}
         assert token.required is False
 
+    @pytest.mark.small
     def test_default_is_carried_through(self) -> None:
         count = next(
             v for v in domain_env_surface(_MetaComposed) if v.suffix == "META_COUNT"
@@ -415,6 +421,7 @@ class TestDomainEnvSurface:
         assert count.default == 3
         assert count.type_name == "int"
 
+    @pytest.mark.small
     def test_field_without_default_is_required(self) -> None:
         """A section field with no default reports required=True."""
         endpoint = next(
@@ -427,6 +434,7 @@ class TestDomainEnvSurface:
     def _req_read(suffix: str) -> DomainEnvVar:
         return next(v for v in domain_env_surface(_ReqRead) if v.suffix == suffix)
 
+    @pytest.mark.small
     def test_required_read_marks_its_field_required(self) -> None:
         """A literal ``required=True`` read is required, with no default shown."""
         token = self._req_read("RR_API_TOKEN")
@@ -435,6 +443,7 @@ class TestDomainEnvSurface:
         assert token.required is True
         assert token.default is None
 
+    @pytest.mark.small
     def test_required_read_in_a_section_is_required(self) -> None:
         token = self._req_read("RR_SEC_TOKEN")
         assert token.source == "_ReqReadSec"
@@ -442,11 +451,13 @@ class TestDomainEnvSurface:
         assert token.required is True
         assert token.default is None
 
+    @pytest.mark.small
     def test_unmapped_required_read_is_required(self) -> None:
         unmapped = self._req_read("RR_UNMAPPED")
         assert unmapped.name is None
         assert unmapped.required is True
 
+    @pytest.mark.small
     def test_reads_without_required_true_are_unchanged(self) -> None:
         retries = self._req_read("RR_RETRIES")
         assert retries.required is False
@@ -455,6 +466,7 @@ class TestDomainEnvSurface:
         assert label.required is False
         assert label.default == ""
 
+    @pytest.mark.small
     def test_throwaway_read_yields_placeholder_record(self) -> None:
         """A read not tied to a constructor field is still emitted, with name=None."""
         surface = domain_env_surface(_Composed)
@@ -465,28 +477,34 @@ class TestDomainEnvSurface:
         assert top.tags == ()
         assert top.required is False
 
+    @pytest.mark.small
     def test_order_is_depth_first_root_before_sections(self) -> None:
         """Root's own read precedes the composed section's reads."""
         order = [v.suffix for v in domain_env_surface(_MetaComposed)]
         assert order == ["LABEL", "META_TOKEN", "META_COUNT"]
 
+    @pytest.mark.small
     def test_server_config_field_is_excluded(self) -> None:
         suffixes = {v.suffix for v in domain_env_surface(_MetaComposed)}
         assert "TRANSPORT" not in suffixes
         assert "HOST" not in suffixes
 
+    @pytest.mark.small
     def test_server_config_as_root_returns_empty(self) -> None:
         assert domain_env_surface(ServerConfig) == ()
 
+    @pytest.mark.small
     def test_non_dataclass_input_raises_typeerror(self) -> None:
         with pytest.raises(TypeError, match="dataclass"):
             domain_env_surface(int)
 
+    @pytest.mark.small
     def test_dataclass_instance_raises_typeerror(self) -> None:
         instance = _Flat()
         with pytest.raises(TypeError, match="dataclass"):
             domain_env_surface(instance)  # type: ignore[arg-type]
 
+    @pytest.mark.small
     def test_source_unavailable_raises_oserror_with_context(self) -> None:
         ns: dict[str, object] = {}
         exec(  # noqa: S102, RUF100 - Builds a test-only class with no source; S102 is gate-only.
@@ -501,10 +519,12 @@ class TestDomainEnvSurface:
         with pytest.raises(OSError, match=r"ExecCfg\.from_env"):
             domain_env_surface(ns["ExecCfg"])  # type: ignore[arg-type]
 
+    @pytest.mark.small
     def test_unresolvable_forward_ref_raises_nameerror(self) -> None:
         with pytest.raises(NameError, match="domain_env_surface"):
             domain_env_surface(_BadRef)
 
+    @pytest.mark.medium
     def test_order_is_stable_under_hash_randomisation(self) -> None:
         """Byte-stability guard: record order must not vary between processes."""
         program = (
@@ -526,6 +546,7 @@ class TestDomainEnvSurface:
         assert outputs == {"LABEL,META_TOKEN,META_COUNT"}
 
 
+@pytest.mark.small
 class TestDomainEnvSurfaceNameFallback:
     """Issue #243: a read consumed via a local (or assembled from several reads)
     is not keyword-mapped, but a field whose name.upper() equals the suffix must
@@ -588,9 +609,11 @@ class TestDomainEnvSurfaceNameFallback:
 
 
 class TestServerConfigSurface:
+    @pytest.mark.small
     def test_surface_returns_config_field_records(self):
         assert all(isinstance(c, ConfigField) for c in server_config_surface())
 
+    @pytest.mark.small
     @pytest.mark.parametrize(
         ("pattern", "reason"),
         [
@@ -610,6 +633,7 @@ class TestServerConfigSurface:
         ]
         assert offenders == [], f"{reason}: {offenders}"
 
+    @pytest.mark.small
     def test_covers_every_field_in_declaration_order(self):
         """Declaration order is the contract — it makes generated output stable."""
         surface = server_config_surface()
@@ -617,22 +641,27 @@ class TestServerConfigSurface:
             f.name for f in dataclasses.fields(ServerConfig)
         )
 
+    @pytest.mark.small
     def test_returns_twenty_three_fields(self):
         assert len(server_config_surface()) == 23
 
+    @pytest.mark.small
     def test_suffix_is_the_upper_cased_field_name(self):
         assert all(c.suffix == c.name.upper() for c in server_config_surface())
 
+    @pytest.mark.small
     def test_suffixes_match_the_env_suffix_set(self):
         """The surface and the existing frozenset describe the same vars."""
         assert {
             c.suffix for c in server_config_surface()
         } == server_config_env_suffixes()
 
+    @pytest.mark.small
     def test_scalar_default_is_carried_through(self):
         host = next(c for c in server_config_surface() if c.name == "host")
         assert host.default == "127.0.0.1"
 
+    @pytest.mark.small
     def test_default_factory_is_resolved_to_a_value(self):
         """oidc_required_scopes uses default_factory=tuple; the surface reports ()."""
         scopes = next(
@@ -640,15 +669,18 @@ class TestServerConfigSurface:
         )
         assert scopes.default == ()
 
+    @pytest.mark.small
     def test_type_name_is_the_annotation_string(self):
         port = next(c for c in server_config_surface() if c.name == "port")
         assert port.type_name == "int"
 
+    @pytest.mark.small
     def test_records_are_frozen(self):
         record = server_config_surface()[0]
         with pytest.raises(dataclasses.FrozenInstanceError):
             record.help = "mutated"  # type: ignore[misc]
 
+    @pytest.mark.medium
     def test_order_is_stable_under_hash_randomisation(self):
         """Guards the generated-output byte-stability failure mode.
 
@@ -672,14 +704,17 @@ class TestServerConfigSurface:
             outputs.add(result.stdout.strip())
         assert len(outputs) == 1
 
+    @pytest.mark.small
     def test_every_field_is_documented(self):
         undocumented = [c.name for c in server_config_surface() if not c.help]
         assert undocumented == []
 
+    @pytest.mark.small
     def test_every_field_is_tagged(self):
         untagged = [c.name for c in server_config_surface() if not c.tags]
         assert untagged == []
 
+    @pytest.mark.small
     def test_inferred_fields_are_the_expert_overrides(self):
         """AUTH_MODE is an expert override and the tool visibility lists are
         deployment-specific operator knobs, so the wizard offers no control
@@ -690,15 +725,18 @@ class TestServerConfigSurface:
             "auth_mode",
         ]
 
+    @pytest.mark.small
     def test_inferred_field_carries_no_wizard_hints(self):
         auth_mode = next(c for c in server_config_surface() if c.name == "auth_mode")
         assert auth_mode.wizard == {}
 
+    @pytest.mark.small
     def test_base_url_carries_several_tags(self):
         """A field can honestly belong to several documentation sections."""
         base_url = next(c for c in server_config_surface() if c.name == "base_url")
         assert set(base_url.tags) == {"server", "oidc", "apps"}
 
+    @pytest.mark.small
     def test_secret_fields_are_marked(self):
         secrets = {c.suffix for c in server_config_surface() if c.wizard.get("secret")}
         assert secrets == {
@@ -707,6 +745,7 @@ class TestServerConfigSurface:
             "OIDC_JWT_SIGNING_KEY",
         }
 
+    @pytest.mark.small
     def test_oidc_fields_share_the_oidc_tag(self):
         tagged = {c.suffix for c in server_config_surface() if "oidc" in c.tags}
         assert tagged == {
@@ -721,11 +760,13 @@ class TestServerConfigSurface:
             "OIDC_VERIFY_ACCESS_TOKEN",
         }
 
+    @pytest.mark.small
     def test_kv_store_url_is_readme_prominent(self):
         """The consuming README shows a 3-row curated table; this is its core row."""
         kv = next(c for c in server_config_surface() if c.name == "kv_store_url")
         assert "readme" in kv.tags
 
+    @pytest.mark.small
     def test_defaults_are_unchanged_by_the_metadata_migration(self):
         """Behaviour guard: converting to field(default=...) must not alter values."""
         config = ServerConfig()
@@ -737,6 +778,7 @@ class TestServerConfigSurface:
         assert config.bearer_default_subject == DEFAULT_BEARER_SUBJECT
         assert config.base_url is None
 
+    @pytest.mark.small
     def test_unknown_wizard_string_is_rejected(self):
         """A typo like "infered" must fail loudly, not crash on .items()."""
 
@@ -748,6 +790,7 @@ class TestServerConfigSurface:
         with pytest.raises(ValueError, match="must be a mapping of hints"):
             _config_field_from(bad)
 
+    @pytest.mark.small
     def test_non_mapping_non_string_wizard_is_rejected(self):
         """The class is "any non-mapping", not just a mistyped string."""
 
@@ -759,6 +802,7 @@ class TestServerConfigSurface:
         with pytest.raises(ValueError, match="must be a mapping of hints"):
             _config_field_from(bad)
 
+    @pytest.mark.small
     def test_wizard_hints_use_only_documented_keys(self):
         """An unrecognised hint key (e.g. a typo) would be silently ignored."""
         documented = {"group", "when", "secret", "control"}
@@ -769,6 +813,7 @@ class TestServerConfigSurface:
         }
         assert offenders == {}
 
+    @pytest.mark.small
     def test_every_declared_default_is_unchanged(self):
         """Full 23-field guard; a spot check would miss a silent default change."""
         expected = {

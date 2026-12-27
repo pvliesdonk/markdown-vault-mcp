@@ -37,6 +37,7 @@ _NON_SETTINGS_PARAMS = {
 class TestConstructorContract:
     """The public constructor accepts settings and explicit collaborators only."""
 
+    @pytest.mark.small
     def test_only_root_settings_and_collaborators(self) -> None:
         params = inspect.signature(Vault.__init__).parameters
         assert set(params) == _NON_SETTINGS_PARAMS
@@ -48,12 +49,13 @@ class TestConstructorContract:
         assert params["source_dir"].default is inspect.Parameter.empty
         assert params["settings"].default is None
 
+    @pytest.mark.small
     @pytest.mark.parametrize("explicit_settings", [False, True])
     @pytest.mark.parametrize(
         "field", dataclasses.fields(VaultSettings), ids=lambda f: f.name
     )
     def test_removed_keywords_rejected_even_at_defaults(
-        self, tmp_path: Path, explicit_settings: bool, field: dataclasses.Field[Any]
+        self, absent_dir: Path, explicit_settings: bool, field: dataclasses.Field[Any]
     ) -> None:
         kwargs: dict[str, Any] = {field.name: field.default}
         if explicit_settings:
@@ -61,8 +63,9 @@ class TestConstructorContract:
         with pytest.raises(
             TypeError, match=f"unexpected keyword argument '{field.name}'"
         ):
-            Vault(source_dir=tmp_path, **kwargs)
+            Vault(source_dir=absent_dir, **kwargs)
 
+    @pytest.mark.medium
     @pytest.mark.parametrize("settings", [None, VaultSettings()])
     def test_library_defaults_preserved(
         self, tmp_path: Path, settings: VaultSettings | None
@@ -78,6 +81,7 @@ class TestConstructorContract:
         finally:
             vault.close()
 
+    @pytest.mark.medium
     def test_collaborator_combines_with_settings(self, tmp_path: Path) -> None:
         from markdown_vault_mcp.scanner import WholeDocumentChunker
 
@@ -93,6 +97,7 @@ class TestConstructorContract:
         finally:
             vault.close()
 
+    @pytest.mark.small
     def test_removed_bridge_is_not_importable(self) -> None:
         import markdown_vault_mcp.config as config
         import markdown_vault_mcp.config_sections._assembly as assembly
@@ -101,6 +106,7 @@ class TestConstructorContract:
         assert not hasattr(assembly, "to_vault_kwargs")
 
 
+@pytest.mark.small
 class TestSettingsDerivations:
     """The pure derivation methods own the construction-time normalisation."""
 
@@ -145,27 +151,29 @@ class TestSettingsDerivations:
         with pytest.raises(ValueError, match="fnmatch metacharacters"):
             settings.effective_exclude_patterns()
 
-    def test_effective_state_path_prefers_explicit(self, tmp_path: Path) -> None:
-        explicit = tmp_path / "elsewhere" / "s.json"
-        settings = VaultSettings(state_path=explicit, index_path=tmp_path / "i.db")
-        assert settings.effective_state_path(tmp_path) == explicit
+    def test_effective_state_path_prefers_explicit(self, absent_dir: Path) -> None:
+        explicit = absent_dir / "elsewhere" / "s.json"
+        settings = VaultSettings(state_path=explicit, index_path=absent_dir / "i.db")
+        assert settings.effective_state_path(absent_dir) == explicit
 
-    def test_effective_state_path_sits_beside_the_index(self, tmp_path: Path) -> None:
-        settings = VaultSettings(index_path=tmp_path / "state" / "index.db")
+    def test_effective_state_path_sits_beside_the_index(self, absent_dir: Path) -> None:
+        settings = VaultSettings(index_path=absent_dir / "state" / "index.db")
         assert (
-            settings.effective_state_path(tmp_path)
-            == tmp_path / "state" / "index.db.state.json"
+            settings.effective_state_path(absent_dir)
+            == absent_dir / "state" / "index.db.state.json"
         )
 
     def test_effective_state_path_is_none_for_a_memory_index(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
         settings = VaultSettings(index_path=Path(":memory:"))
-        assert settings.effective_state_path(tmp_path) is None
+        assert settings.effective_state_path(absent_dir) is None
 
-    def test_effective_embeddings_path_prefers_explicit(self, tmp_path: Path) -> None:
-        explicit = tmp_path / "vectors" / "emb"
-        settings = VaultSettings(embeddings_path=explicit, index_path=tmp_path / "i.db")
+    def test_effective_embeddings_path_prefers_explicit(self, absent_dir: Path) -> None:
+        explicit = absent_dir / "vectors" / "emb"
+        settings = VaultSettings(
+            embeddings_path=explicit, index_path=absent_dir / "i.db"
+        )
         assert settings.effective_embeddings_path() == explicit
 
     @pytest.mark.parametrize(
@@ -177,12 +185,12 @@ class TestSettingsDerivations:
         ],
     )
     def test_effective_embeddings_path_sits_beside_the_index(
-        self, tmp_path: Path, index_name: str, sidecar: str
+        self, absent_dir: Path, index_name: str, sidecar: str
     ) -> None:
-        settings = VaultSettings(index_path=tmp_path / "state" / index_name)
+        settings = VaultSettings(index_path=absent_dir / "state" / index_name)
         base = settings.effective_embeddings_path()
         assert base is not None
-        assert base.parent == tmp_path / "state"
+        assert base.parent == absent_dir / "state"
         # The sidecars derive with with_suffix, which must neither cut the
         # name at a dot (#819) nor let two indexes share a sidecar.
         assert base.with_suffix(".npy").name == sidecar
@@ -195,11 +203,12 @@ class TestSettingsDerivations:
         assert VaultSettings().effective_embeddings_path() is None
 
     def test_effective_state_path_is_none_without_an_index(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
-        assert VaultSettings().effective_state_path(tmp_path) is None
+        assert VaultSettings().effective_state_path(absent_dir) is None
 
 
+@pytest.mark.medium
 class TestStateLocation:
     """The vault folder holds only the owner's files by default (#1693)."""
 
@@ -415,6 +424,7 @@ class TestStateLocation:
         )
 
 
+@pytest.mark.small
 class TestFromProjectConfig:
     """from_project_config absorbs the renames and conversions."""
 
@@ -449,12 +459,12 @@ class TestFromProjectConfig:
         )
         assert derived.max_chunk_chars == round(512 * 2.8)
 
-    def test_git_pull_interval_resolution(self, tmp_path: Path) -> None:
+    def test_git_pull_interval_resolution(self, absent_dir: Path) -> None:
         """Only remote-configured modes resolve a non-zero pull interval."""
-        commit_only = ProjectConfig(source_dir=tmp_path, git_pull_interval_s=123)
+        commit_only = ProjectConfig(source_dir=absent_dir, git_pull_interval_s=123)
         assert VaultSettings.from_project_config(commit_only).git_pull_interval_s == 0
         token_mode = ProjectConfig(
-            source_dir=tmp_path, git_token="ghp_secret", git_pull_interval_s=123
+            source_dir=absent_dir, git_token="ghp_secret", git_pull_interval_s=123
         )
         assert VaultSettings.from_project_config(token_mode).git_pull_interval_s == 123
 
@@ -462,6 +472,7 @@ class TestFromProjectConfig:
 class TestAssemblyBridges:
     """Typed settings and collaborator assembly."""
 
+    @pytest.mark.medium
     def test_settings_and_instances_agree_on_pull_interval(
         self, tmp_path: Path
     ) -> None:
@@ -476,6 +487,7 @@ class TestAssemblyBridges:
             settings = to_vault_settings(config, instances=instances)
             assert settings.git_pull_interval_s == instances.git_pull_interval_s
 
+    @pytest.mark.medium
     def test_replace_override_pattern(self, tmp_path: Path) -> None:
         """The CLI-style dataclasses.replace override lands in the vault."""
         config = ProjectConfig(source_dir=tmp_path)
@@ -488,6 +500,7 @@ class TestAssemblyBridges:
         finally:
             vault.close()
 
+    @pytest.mark.small
     def test_close_closes_each_constructed_collaborator_once(self) -> None:
         """close() closes the strategy once, even when it is also on_write (#1765)."""
 
@@ -513,6 +526,7 @@ class TestAssemblyBridges:
         assert git.closed == 1
         assert provider.closed == 1
 
+    @pytest.mark.small
     def test_close_closes_a_distinct_on_write_and_is_repeatable(self) -> None:
         """A separate on_write with close() is closed; a second close() is harmless."""
 
@@ -540,6 +554,7 @@ class TestAssemblyBridges:
         assert on_write.closed == 2
 
 
+@pytest.mark.medium
 class TestServiceStart:
     """domain.Service.start builds settings+instances and uses them as oracle."""
 
@@ -602,6 +617,7 @@ class TestServiceStart:
             set_vault_singleton(None)
 
 
+@pytest.mark.medium
 class TestIndexOpensThroughTheRegistry:
     """The vault opens its keyword index through the store registry (#1766)."""
 
@@ -641,20 +657,23 @@ class TestIndexOpensThroughTheRegistry:
             vault.close()
 
 
+@pytest.mark.small
 class TestEmbeddingStoreSetting:
-    def test_reaches_vault_settings(self, tmp_path: Path) -> None:
-        settings = VaultSettings.from_project_config(ProjectConfig(source_dir=tmp_path))
+    def test_reaches_vault_settings(self, absent_dir: Path) -> None:
+        settings = VaultSettings.from_project_config(
+            ProjectConfig(source_dir=absent_dir)
+        )
         assert (settings.embedding_store, settings.embedding_search) == (
             "sqlite",
             "streamed",
         )
 
     def test_search_mode_and_workspace_reach_vault_settings(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
         settings = VaultSettings.from_project_config(
             ProjectConfig(
-                source_dir=tmp_path,
+                source_dir=absent_dir,
                 embedding_store="sqlite",
                 embedding_search="streamed",
                 embedding_search_workspace_mb=3,

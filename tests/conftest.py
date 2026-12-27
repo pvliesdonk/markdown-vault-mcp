@@ -45,6 +45,7 @@ pytest_plugins = [
     "pytester",
     "tests.fixtures.large_tests",
     "tests.fixtures.migrated_subsystems",
+    "tests.fixtures.paths",
     "tests.fixtures.quarantine",
     "tests.fixtures.size_guard",
 ]

@@ -68,6 +68,7 @@ def _mypy(tmp_path: Path, source: str) -> tuple[str, int]:
     return stdout, status
 
 
+@pytest.mark.medium
 def test_required_overloads_narrow_as_documented(tmp_path: Path) -> None:
     stdout, _status = _mypy(tmp_path, _ACCEPTED)
     errors = [line for line in stdout.splitlines() if ": error:" in line]
@@ -81,6 +82,7 @@ def test_required_overloads_narrow_as_documented(tmp_path: Path) -> None:
     assert revealed == _EXPECTED_TYPES
 
 
+@pytest.mark.medium
 def test_a_default_with_a_possibly_true_required_is_rejected(tmp_path: Path) -> None:
     stdout, status = _mypy(tmp_path, _REJECTED)
     errors = [line for line in stdout.splitlines() if ": error:" in line]

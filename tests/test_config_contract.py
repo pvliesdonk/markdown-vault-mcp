@@ -51,6 +51,7 @@ def _config_text() -> str:
     return Path(config_module.__file__).read_text(encoding="utf-8")
 
 
+@pytest.mark.small
 def test_all_three_domain_sentinels_are_present() -> None:
     """Each sentinel is a matched START/END pair, exactly once.
 
@@ -64,6 +65,7 @@ def test_all_three_domain_sentinels_are_present() -> None:
         assert text.count(f"# {name}-END") == 1, f"{name}-END fence missing"
 
 
+@pytest.mark.small
 def test_validate_sentinel_lives_inside_post_init() -> None:
     """The CONFIG-VALIDATE block must sit in `__post_init__`, not `from_env`.
 
@@ -80,6 +82,7 @@ def test_validate_sentinel_lives_inside_post_init() -> None:
     assert post_init < start < end < from_env
 
 
+@pytest.mark.small
 def test_post_init_runs_on_both_construction_paths(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -105,6 +108,7 @@ def test_post_init_runs_on_both_construction_paths(
     assert calls == ["post_init", "post_init"], "from_env did not run __post_init__"
 
 
+@pytest.mark.small
 def test_post_init_can_reject_a_value(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -127,6 +131,7 @@ def test_post_init_can_reject_a_value(
             )
 
 
+@pytest.mark.small
 def test_every_required_var_is_supplied_by_config_contract_env(
     request: pytest.FixtureRequest,
 ) -> None:
@@ -153,6 +158,7 @@ def test_every_required_var_is_supplied_by_config_contract_env(
     )
 
 
+@pytest.mark.small
 def test_validate_block_raises_configuration_error_not_value_error() -> None:
     """Live code in the CONFIG-VALIDATE block must not ``raise ValueError``.
 
@@ -176,6 +182,7 @@ def test_validate_block_raises_configuration_error_not_value_error() -> None:
     )
 
 
+@pytest.mark.small
 def test_serve_reports_a_validation_failure_in_one_line(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -204,6 +211,7 @@ def test_serve_reports_a_validation_failure_in_one_line(
     assert "\u2502" not in result.output, "Rich traceback frame detected"
 
 
+@pytest.mark.small
 def test_config_is_frozen_so_validation_must_not_assign() -> None:
     """The docstring tells domains to read, not assign — verify that's true.
 
@@ -220,6 +228,7 @@ def test_config_is_frozen_so_validation_must_not_assign() -> None:
         raise AssertionError("ProjectConfig is no longer frozen")
 
 
+@pytest.mark.small
 def test_server_name_is_declared_exactly_once() -> None:
     """No second `server_name` annotation anywhere in the class body.
 
@@ -240,6 +249,7 @@ def test_server_name_is_declared_exactly_once() -> None:
     )
 
 
+@pytest.mark.small
 def test_server_name_is_template_owned_and_outside_the_field_sentinels() -> None:
     """`server_name` belongs to the scaffold, not to a domain block.
 
@@ -258,6 +268,7 @@ def test_server_name_is_template_owned_and_outside_the_field_sentinels() -> None
     )
 
 
+@pytest.mark.small
 def test_server_name_prefers_an_explicit_value_over_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -273,6 +284,7 @@ def test_server_name_prefers_an_explicit_value_over_the_environment(
     assert ProjectConfig().server_name == "markdown-vault-mcp"
 
 
+@pytest.mark.small
 def test_server_name_is_not_read_inside_from_env() -> None:
     """The env read must stay in the module-level factory.
 
