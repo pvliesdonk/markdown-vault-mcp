@@ -33,10 +33,12 @@ def _documented_docket_vars() -> list[tuple[str, str]]:
     ]
 
 
+@pytest.mark.medium
 def test_every_documented_docket_variable_is_checked() -> None:
     assert len(_documented_docket_vars()) >= 4
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(("name", "value"), _documented_docket_vars())
 def test_documented_default_parses_to_the_effective_default(
     name: str, value: str, monkeypatch: pytest.MonkeyPatch

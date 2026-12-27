@@ -50,6 +50,7 @@ def _store(
     return store, kv
 
 
+@pytest.mark.small
 class TestLifecycle:
     async def test_create_yields_working_record(self):
         store, _kv = _store()
@@ -105,6 +106,7 @@ class TestLifecycle:
         assert record.created_at == 2_000.0
 
 
+@pytest.mark.small
 class TestTtl:
     async def test_record_carries_result_ttl(self):
         store, kv = _store(result_ttl_s=600.0)
@@ -142,6 +144,7 @@ class TestTtl:
         assert remaining is None  # and no fresh TTL was minted
 
 
+@pytest.mark.small
 class TestScopeIsolation:
     async def test_other_scope_cannot_see_job(self):
         store, _kv = _store()
@@ -163,6 +166,7 @@ class TestScopeIsolation:
             await store.get("ali", f"ce:{record.job_id}")
 
 
+@pytest.mark.small
 class TestPerSubjectCap:
     async def test_cap_rejects_when_full(self):
         store, _kv = _store(max_per_subject=2)
@@ -188,6 +192,7 @@ class TestPerSubjectCap:
         await store.create("alice")
 
 
+@pytest.mark.small
 class TestCollect:
     """A job whose outcome the caller received stops counting (#2530)."""
 

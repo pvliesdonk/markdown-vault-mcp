@@ -40,12 +40,23 @@ from markdown_vault_mcp.config_sections import JobsConfig
 from markdown_vault_mcp.config_sections.server import ServerConfig
 
 _BOUNDARY_LOGGER = "markdown_vault_mcp._tool_boundary"
-_FAST_CONFIG = JobsConfig(soft_deadline_s=0.15, result_ttl_s=60.0)
 _MEMORY = ServerConfig(kv_store_url="memory://")
 
+#: Deadlines a call cannot miss and cannot meet: the tools return at once, or
+#: wait for an event the test sets after the promotion.
+_INLINE_S = 30.0
+_PROMOTE_S = 0.01
 
-def _jobs(jobs_config: JobsConfig = _FAST_CONFIG) -> Jobs:
-    return build_jobs(_MEMORY, jobs_config)
+
+def _jobs(*, soft_deadline_s: float = _INLINE_S, max_per_subject: int = 10) -> Jobs:
+    return build_jobs(
+        _MEMORY,
+        JobsConfig(
+            soft_deadline_s=soft_deadline_s,
+            result_ttl_s=60.0,
+            max_per_subject=max_per_subject,
+        ),
+    )
 
 
 async def _drain(jobs: Jobs) -> None:
@@ -77,21 +88,17 @@ def call_path(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -
     return str(request.param)
 
 
-def _server(*, max_per_subject: int = 10) -> FastMCP:
+def _server(jobs: Jobs, *, release: asyncio.Event | None = None) -> FastMCP:
+    """A server with the poller and three tools; the slow ones await *release*."""
+    gate = release or asyncio.Event()
     mcp = FastMCP("t", mask_error_details=False)
     wire_middleware_stack(mcp)
     configure_task_backend(mcp, "APP", _MEMORY)
-    jobs = build_jobs(
-        _MEMORY,
-        JobsConfig(
-            soft_deadline_s=0.05, result_ttl_s=60.0, max_per_subject=max_per_subject
-        ),
-    )
     register_job_tools(mcp, jobs)
 
     @register_long_running_tool(mcp, jobs)
     async def slow_crash() -> dict[str, Any]:
-        await asyncio.sleep(0.2)
+        await gate.wait()
         raise RuntimeError("internal detail /srv/secret")
 
     @register_long_running_tool(mcp, jobs)
@@ -100,7 +107,7 @@ def _server(*, max_per_subject: int = 10) -> FastMCP:
 
     @register_long_running_tool(mcp, jobs)
     async def slow_ok() -> dict[str, Any]:
-        await asyncio.sleep(0.2)
+        await gate.wait()
         return {"ok": True}
 
     return mcp
@@ -132,13 +139,16 @@ async def _poll_until_done(client: Client, job_id: str) -> dict[str, Any]:
 
 
 class TestRegistration:
+    @pytest.mark.medium
     async def test_wrapped_tool_inline_and_promoted(self) -> None:
         mcp = FastMCP("t")
-        jobs = _jobs()
+        jobs = _jobs(soft_deadline_s=0.1)
+        release = asyncio.Event()
 
         @register_long_running_tool(mcp, jobs)
-        async def echo(text: str, delay: float = 0.0) -> dict[str, Any]:
-            await asyncio.sleep(delay)
+        async def echo(text: str, wait: bool = False) -> dict[str, Any]:
+            if wait:
+                await release.wait()
             return {"echo": text}
 
         register_job_tools(mcp, jobs)
@@ -146,16 +156,18 @@ class TestRegistration:
         inline = await mcp.call_tool("echo", {"text": "hi"})
         assert inline.structured_content == {"echo": "hi"}
 
-        promoted = await mcp.call_tool("echo", {"text": "later", "delay": 0.4})
+        promoted = await mcp.call_tool("echo", {"text": "later", "wait": True})
         handle = promoted.structured_content
         assert handle is not None
         assert handle["status"] == "working"
+        release.set()
         await _drain(jobs)
         polled = await mcp.call_tool(JOB_POLL_TOOL_NAME, {"job_id": handle["job_id"]})
         assert polled.structured_content is not None
         assert polled.structured_content["status"] == "completed"
         assert polled.structured_content["result"] == {"echo": "later"}
 
+    @pytest.mark.small
     async def test_wrapped_tool_registered_task_optional(self) -> None:
         mcp = FastMCP("t")
 
@@ -167,16 +179,12 @@ class TestRegistration:
         assert tool is not None
         assert tool.task_config.mode == "optional"
 
+    @pytest.mark.small
     def test_task_kwarg_rejected(self) -> None:
         with pytest.raises(ValueError, match="task"):
             register_long_running_tool(FastMCP("t"), _jobs(), task=True)
 
-    async def test_unknown_job_id_is_tool_error(self) -> None:
-        mcp = FastMCP("t")
-        register_job_tools(mcp, _jobs())
-        with pytest.raises(ToolError, match="unknown"):
-            await mcp.call_tool(JOB_POLL_TOOL_NAME, {"job_id": "nope"})
-
+    @pytest.mark.small
     async def test_note_appended_to_description(self) -> None:
         mcp = FastMCP("t")
         register_job_tools(mcp, _jobs(), note="Summaries expire nightly.")
@@ -187,6 +195,7 @@ class TestRegistration:
         assert "background job" in tool.description
 
 
+@pytest.mark.small
 class TestInstructionsSnippet:
     def test_polling_guidance_present(self) -> None:
         mcp = FastMCP("t")
@@ -210,17 +219,22 @@ class TestInstructionsSnippet:
 
 
 class TestOutcomes:
+    @pytest.mark.small
     async def test_every_registered_tool_carries_the_boundary(self) -> None:
-        mcp = _server()
+        mcp = _server(_jobs())
         for name in (JOB_POLL_TOOL_NAME, "slow_crash"):
             tool = await mcp.get_tool(name)
             assert isinstance(tool, FunctionTool), name
             assert is_tool_boundary(tool.fn), name
 
+    @pytest.mark.small
     async def test_unknown_job_id_is_a_request_to_change(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        async with Client(_server()) as client:
+        mcp = FastMCP("t", mask_error_details=False)
+        wire_middleware_stack(mcp)
+        register_job_tools(mcp, _jobs())
+        async with Client(mcp) as client:
             with caplog.at_level(logging.DEBUG):
                 result = await client.call_tool_mcp(
                     JOB_POLL_TOOL_NAME, {"job_id": "nope"}
@@ -234,11 +248,12 @@ class TestOutcomes:
         )
         assert _loud_fastmcp_records(caplog) == []
 
+    @pytest.mark.medium
     @pytest.mark.usefixtures("call_path")
     async def test_fault_before_the_deadline_is_the_fault_message(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        async with Client(_server()) as client:
+        async with Client(_server(_jobs())) as client:
             with caplog.at_level(logging.DEBUG):
                 result = await client.call_tool_mcp("fast_crash", {})
 
@@ -251,15 +266,18 @@ class TestOutcomes:
         ]
         assert "function=fast_crash" in boundary[0].getMessage()
 
+    @pytest.mark.medium
     @pytest.mark.usefixtures("non_task_client")
     async def test_fault_after_promotion_is_the_fault_message(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        async with Client(_server()) as client:
+        jobs, release = _jobs(soft_deadline_s=_PROMOTE_S), asyncio.Event()
+        async with Client(_server(jobs, release=release)) as client:
             with caplog.at_level(logging.DEBUG):
                 handle = (await client.call_tool("slow_crash", {})).structured_content
                 assert handle is not None
                 assert handle["status"] == "working"
+                release.set()
                 polled = await _poll_until_done(client, handle["job_id"])
 
         # The poller never sees the exception's text, masked or not.
@@ -276,11 +294,13 @@ class TestOutcomes:
         assert failed.levelno == logging.ERROR
         assert not failed.exc_info
 
+    @pytest.mark.medium
     @pytest.mark.usefixtures("non_task_client")
     async def test_job_cap_is_a_request_to_retry_later(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        async with Client(_server(max_per_subject=1)) as client:
+        jobs = _jobs(soft_deadline_s=_PROMOTE_S, max_per_subject=1)
+        async with Client(_server(jobs)) as client:
             first = (await client.call_tool("slow_ok", {})).structured_content
             assert first is not None
             assert first["status"] == "working"
@@ -296,25 +316,27 @@ class TestOutcomes:
         )
         assert _loud_fastmcp_records(caplog) == []
 
+    @pytest.mark.medium
     @pytest.mark.usefixtures("non_task_client")
     async def test_retrieving_a_finished_job_frees_its_slot(self) -> None:
-        async with Client(_server(max_per_subject=1)) as client:
+        jobs = _jobs(soft_deadline_s=_PROMOTE_S, max_per_subject=1)
+        release = asyncio.Event()
+        async with Client(_server(jobs, release=release)) as client:
             first = (await client.call_tool("slow_ok", {})).structured_content
             assert first is not None and first["status"] == "working"
-            await asyncio.sleep(0.3)
-            polled = await client.call_tool(
-                "get_job_result", {"job_id": first["job_id"]}
-            )
-            assert polled.structured_content is not None
-            assert polled.structured_content["status"] == "completed"
+            release.set()
+            polled = await _poll_until_done(client, first["job_id"])
+            assert polled["status"] == "completed"
+            release.clear()
             second = (await client.call_tool("slow_ok", {})).structured_content
         assert second is not None and second["status"] == "working"
 
+    @pytest.mark.medium
     @pytest.mark.usefixtures("call_path")
     async def test_domain_tool_error_passes_through(self) -> None:
         mcp = FastMCP("t")
         configure_task_backend(mcp, "APP", _MEMORY)
-        jobs = build_jobs(_MEMORY, JobsConfig(soft_deadline_s=5.0, result_ttl_s=60.0))
+        jobs = _jobs()
 
         @register_long_running_tool(mcp, jobs)
         async def refuse() -> dict[str, Any]:

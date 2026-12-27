@@ -10,6 +10,7 @@ from markdown_vault_mcp.exceptions import (
 )
 
 
+@pytest.mark.small
 class TestIndexUnavailableError:
     def test_constructs_with_never_built_reason(self) -> None:
         err = IndexUnavailableError("not built", reason="never_built")
@@ -45,6 +46,7 @@ class TestIndexUnavailableError:
             assert e.reason == "timeout"
 
 
+@pytest.mark.small
 def test_index_unavailable_reason_literal_values() -> None:
     """The Literal type carries the five expected discriminator values.
 
@@ -57,6 +59,7 @@ def test_index_unavailable_reason_literal_values() -> None:
         assert err.reason == value
 
 
+@pytest.mark.small
 class TestConfigurationErrorCanonical:
     """ConfigurationError is the project's one config error (#638, #2283)."""
 
