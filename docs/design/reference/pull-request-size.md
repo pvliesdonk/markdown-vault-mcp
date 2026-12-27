@@ -2,65 +2,69 @@
 type: Reference
 title: Pull request size and review effectiveness
 description: What published review data, engineering-practice guides and coding-agent benchmarks say about how the size of a change (lines, files, concerns) affects review quality and an agent's ability to finish it, as the pull-request sizing rule relies on them.
-subject_version: "Google eng-practices, SmartBear and LinearB guidance as of 2026-10; MSR/ICSE studies 2013-2022; SWE-bench 2024, Multi-SWE-bench 2025, SWE-Bench Pro 2025; Chroma and Anthropic context reports 2025"
+subject_version: "Google eng-practices, SmartBear, LinearB and Claude Code guidance as of 2026-12; MSR/ICSE studies 2013-2022; SWE-bench 2024, Multi-SWE-bench 2025, SWE-Bench Pro 2025; Chroma and Anthropic context reports 2025"
 valid_for: "Human review practice as published 2013-2026; coding agents of the 2025-2026 generation"
 generated:
   by: process:researching-references
   at: 2026-10-17T11:30:00+00:00
-stale_after: 2027-04-17T00:00:00+00:00
+stale_after: 2027-06-16T00:00:00+00:00
 verified:
   - by: process:researching-references
     at: 2026-10-17T12:00:00+00:00
-status: draft
+  - by: process:researching-references
+    at: 2026-12-16T12:00:00+00:00
+  - by: process:researching-references
+    at: 2026-12-27T04:34:00+00:00
+status: stable
 sources:
   - id: google-small-cls
     title: 'Google Engineering Practices, "Small CLs"'
     resource: https://google.github.io/eng-practices/review/developer/small-cls.html
-    accessed: 2026-10-17
+    accessed: 2026-12-16
   - id: google-review-speed
     title: 'Google Engineering Practices, "Speed of Code Reviews"'
     resource: https://google.github.io/eng-practices/review/reviewer/speed.html
-    accessed: 2026-10-17
+    accessed: 2026-12-16
   - id: smartbear-best-practices
     title: 'SmartBear, "Best Practices for Code Review"'
     resource: https://smartbear.com/learn/code-review/best-practices-for-peer-code-review/
-    accessed: 2026-10-17
+    accessed: 2026-12-27
   - id: bosu-2015
     title: 'Bosu, Greiler, Bird, "Characteristics of Useful Code Reviews: An Empirical Study at Microsoft", MSR 2015'
     resource: https://www.amiangshu.com/papers/CodeReview-MSR-2015.pdf
-    accessed: 2026-10-17
+    accessed: 2026-12-16
   - id: sadowski-2018
     title: 'Sadowski, Söderberg, Church, Sipko, Bacchelli, "Modern Code Review: A Case Study at Google", ICSE-SEIP 2018'
     resource: https://sback.it/publications/icse2018seip.pdf
-    accessed: 2026-10-17
+    accessed: 2026-12-16
   - id: rigby-bird-2013
     title: 'Rigby, Bird, "Convergent Contemporary Software Peer Review Practices", ESEC/FSE 2013'
     resource: https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/rigby2013convergent.pdf
-    accessed: 2026-10-17
+    accessed: 2026-12-16
   - id: macleod-2016
-    title: 'MacLeod, Greiler, Storey, Bird, Czerwonka, "Code Reviewing in the Trenches", Microsoft Research technical report MSR-TR-2016-27'
+    title: 'Greiler, Bird, Storey, MacLeod, Czerwonka, "Appendix to Code Reviewing in the Trenches: Understanding Challenges, Best Practices and Tool Needs", Microsoft Research technical report MSR-TR-2016-27'
     resource: https://www.microsoft.com/en-us/research/wp-content/uploads/2016/05/MS-Code-Review-Tech-Report-MSR-TR-2016-27.pdf
-    accessed: 2026-10-17
+    accessed: 2026-12-16
   - id: kudrjavets-2022
     title: 'Kudrjavets, Nagappan, Rastogi, "Do Small Code Changes Merge Faster? A Multi-Language Empirical Investigation", MSR 2022'
     resource: https://arxiv.org/pdf/2203.05045
-    accessed: 2026-10-17
+    accessed: 2026-12-27
   - id: dibiase-2019
     title: 'di Biase, Bruntink, van Deursen, Bacchelli, "The effects of change decomposition on code review: a controlled experiment", PeerJ Computer Science 2019'
     resource: https://arxiv.org/pdf/1805.10978
-    accessed: 2026-10-17
+    accessed: 2026-12-16
   - id: herzig-2013
     title: 'Herzig, "The Impact of Tangled Code Changes", MSR 2013 (Microsoft Research publication page, which lists Herzig alone; the paper names Zeller as co-author)'
     resource: https://www.microsoft.com/en-us/research/publication/the-impact-of-tangled-code-changes/
-    accessed: 2026-10-17
+    accessed: 2026-12-16
   - id: kernel-submitting-patches
     title: 'Linux kernel documentation, "Submitting patches", section "Separate your changes"'
     resource: https://www.kernel.org/doc/html/latest/process/submitting-patches.html
-    accessed: 2026-10-17
+    accessed: 2026-12-16
   - id: linearb-benchmarks
     title: 'LinearB, "Engineering Metrics Benchmarks"'
     resource: https://linearb.io/engineering-benchmarks/
-    accessed: 2026-10-17
+    accessed: 2026-12-16
   - id: graphite-50-lines
     title: 'Graphite, "The ideal PR is 50 lines long"'
     resource: https://graphite.com/blog/the-ideal-pr-is-50-lines-long
@@ -68,27 +72,27 @@ sources:
   - id: swe-bench-2024
     title: 'Jimenez et al., "SWE-bench: Can Language Models Resolve Real-World GitHub Issues?", ICLR 2024'
     resource: https://arxiv.org/pdf/2310.06770
-    accessed: 2026-10-17
+    accessed: 2026-12-16
   - id: multi-swe-bench-2025
     title: 'Zan et al., "Multi-SWE-bench: A Multilingual Benchmark for Issue Resolving", 2025'
     resource: https://arxiv.org/pdf/2504.02605
-    accessed: 2026-10-17
+    accessed: 2026-12-16
   - id: swe-bench-pro-2025
     title: 'Deng et al., "SWE-Bench Pro: Can AI Agents Solve Long-Horizon Software Engineering Tasks?", 2025'
     resource: https://arxiv.org/html/2509.16941
-    accessed: 2026-10-17
+    accessed: 2026-12-16
   - id: chroma-context-rot
     title: 'Hong, Troynikov, Huber, "Context Rot: How Increasing Input Tokens Impacts LLM Performance", Chroma technical report, 2025-07-14'
     resource: https://www.trychroma.com/research/context-rot
-    accessed: 2026-10-17
+    accessed: 2026-12-16
   - id: anthropic-context-engineering
     title: 'Anthropic, "Effective context engineering for AI agents"'
     resource: https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents
-    accessed: 2026-10-17
+    accessed: 2026-12-16
   - id: claude-code-best-practices
     title: 'Claude Code documentation, "Best practices for Claude Code"'
     resource: https://code.claude.com/docs/en/best-practices
-    accessed: 2026-10-17
+    accessed: 2026-12-16
 ---
 
 # Pull request size and review effectiveness
@@ -130,50 +134,58 @@ same numbers.
   number of files that a change is spread across also affects its size", and
   that "a 200-line change in one file might be okay, but spread across 50
   files it would usually be too large". [source: google-small-cls]
-- Google tells authors to "think about how to split and organize those CLs at
-  a high level before diving into coding", because "it can be a lot of work
-  to split up a change after you've already written it".
-  [source: google-small-cls]
+- Google finds it "often useful to think about how to split and organize
+  those CLs at a high level before diving into coding", and warns, in its
+  case for small changes, that "it can be a lot of work to split up a
+  change after you've already written it". [source: google-small-cls]
 - Google separates refactorings from feature changes and bug fixes ("moving
   and renaming a class should be in a different CL from fixing a bug in that
   class"); a local variable rename may ride along. [source: google-small-cls]
-- Google names four ways to split: stack one small CL on another, split by
-  groups of files that need different reviewers, split horizontally by layer
-  behind stubs, or split vertically into "smaller, full-stack, vertical
-  features". [source: google-small-cls]
+- Google names five ways to split: stack one small CL on another, split by
+  "groupings of files that will require different reviewers", split
+  horizontally by layer behind stubs, split vertically into "smaller,
+  full-stack, vertical features", or combine the horizontal and vertical
+  splits. [source: google-small-cls]
 - Google lets reviewers "reject your change outright for the sole reason of
   it being too large" [source: google-small-cls], and its reviewer guide
-  says that for a very large CL the preferred response is to ask the
-  developer to split it into several smaller CLs that build on each other,
-  rather than review the whole at once. [source: google-review-speed]
-- Google exempts two large shapes: deleting a whole file "counts as being
-  just one line of change", and a change generated by a trusted automatic
-  refactoring tool. [source: google-small-cls]
+  says that for a CL so large the reviewer cannot tell when there will be
+  time to review it, the "typical response should be to ask the developer
+  to split the CL into several smaller CLs that build on each other";
+  where it cannot be split, the reviewer at least comments on its overall
+  design. [source: google-review-speed]
+- Google exempts two large shapes: "You can usually count deletion of an
+  entire file as being just one line of change", and a change generated by
+  "an automatic refactoring tool that you trust completely".
+  [source: google-small-cls]
 - SmartBear advises reviewing "no more than 200 to 400 lines of code (LOC) at
   a time", keeping inspection "under 500 LOC per hour", and sessions under 60
   minutes; it expects "a review of 200-400 LOC over 60 to 90 minutes" to
   yield "70-90% defect discovery". It attributes this to "a SmartBear study
-  of a Cisco Systems programming team". [source: smartbear-best-practices]
+  of a Cisco Systems programming team" but says nothing of that study's
+  size or duration. [source: smartbear-best-practices]
 - The Cisco study itself (10 months, 2,500 reviews, 3.2 million lines, 50
   developers) measures how well reviewers read, not whether large changes
   ship more defects. [unverified] The primary write-up (Cohen, StickyMinds,
   "The Largest Case Study of Code Reviews—Ever") returned HTTP 403 on
-  2026-10-17; the figures above come from secondary retellings.
+  2026-10-17 and was not read on 2026-12-16 either; the figures above come
+  from secondary retellings. No claim the sizing rule relies on rests on
+  them.
 - Microsoft's survey of 911 developers lists as an author best practice "Aim
   for small, incremental changes, and easy to understand code changes" and
   "Cluster related changes", and ranks "the review size" among the five main
   challenges reviewers face. [source: macleod-2016]
 - The Linux kernel requires "Separate each logical change into a separate
-  patch": a bug fix and a performance enhancement for one driver are two
-  patches, and "an API update, and a new driver which uses that new API" are
-  two patches; conversely "a single change to numerous files" is grouped
-  into one patch, so "a single logical change is contained within a single
-  patch". Each patch must build and run on its own.
+  patch": a bug fix and a performance enhancement for one driver go into
+  "two or more patches", and "an API update, and a new driver which uses
+  that new API" are two patches; conversely "a single change to numerous
+  files" is grouped into one patch, so "a single logical change is
+  contained within a single patch". The series must keep the kernel
+  building and running "properly after each patch in the series".
   [source: kernel-submitting-patches]
-- Across industry and open source "the guidance is general and vague":
-  projects ask for "small" or "reasonable" sizes, and the only concrete
-  figures quoted are Google's 100/1000 lines and a Linux sub-rule of 100
-  lines. [source: kudrjavets-2022]
+- Kudrjavets et al. find published size guidance "general and vague":
+  projects ask for "small" or "reasonable" changes, and the few concrete
+  figures they cite include Google's 100 and 1,000 lines and a Linux rule
+  that a change "cannot be bigger than 100 lines". [source: kudrjavets-2022]
 
 ### Measured change sizes
 
@@ -184,21 +196,30 @@ same numbers.
   median churn of 44 lines at Android and AMD, 25 at Apache, 32 at Linux, 78
   lines across 5 files at Chrome, against 263 non-comment lines in
   traditional inspection at Lucent. [source: rigby-bird-2013]
-- Across 100 popular GitHub repositories the median pull request changes 22
-  source lines (mean 584, outliers included), and one GitHub-wide analysis puts
-  the median at 20 lines; medians "differ by orders of magnitude across
-  projects". [source: kudrjavets-2022]
-- LinearB's benchmark over 8.1 million pull requests rates "PR Size" under
-  100 code changes as Elite, 100-155 Good, 156-228 Fair and over 228 as
-  Needs focus. The unit is labelled "code changes", not lines; this is a
-  vendor percentile, not an outcome study. [source: linearb-benchmarks]
-- Graphite reports, on pull requests synced to its tool, that 50-line changes
-  are reviewed and merged about 40% faster than 250-line changes, are 15%
-  less likely to be reverted, and draw about 40% more review comments per
-  changed line; the least-reverted band is 25-50 lines, pull requests under
-  10 lines are reverted more often than 10-100 line ones, and the author
-  recommends a 50-line median with a 25-100 line range. Correlational, on a
-  user base that skews small. [source: graphite-50-lines]
+- Across 100 popular GitHub repositories (826,259 pull requests) the median
+  pull request changes 22 source lines (mean 584, outliers included), and
+  the paper cites an earlier analysis of many GitHub repositories (Gousios
+  et al., 2014) at a median of 20 lines. The paper writes "Median values
+  differ by approximately two times, and the mean differs by orders of
+  magnitude" of its own data with and without outliers. The sentence
+  "actual median code change size differs by orders of magnitude across
+  projects in practice" is its reading of the industrial and open-source
+  projects in earlier literature.
+  [source: kudrjavets-2022]
+- LinearB's benchmark over more than 8.1 million pull requests rates "PR
+  Size" under 100 code changes as Elite, 100-155 Good, 156-228 Fair and over
+  228 as Needs focus. The unit is labelled "code changes", not lines; this
+  is a vendor percentile, not an outcome study. [source: linearb-benchmarks]
+- Graphite reported, on pull requests synced to its tool, that 50-line
+  changes are reviewed and merged about 40% faster than 250-line changes,
+  are 15% less likely to be reverted, and draw about 40% more review
+  comments per changed line; the least-reverted band was 25-50 lines, and
+  the author recommended a 50-line median with a 25-100 line range.
+  Correlational, on a user base that skews small. [unverified] The post
+  returned HTTP 404 on 2026-12-16 and again on 2026-12-27. The pass of
+  2026-12-16 noted that Graphite's guides still repeat the 40% figure
+  against 250-line changes; no primary text was read then or since. The
+  rule does not adopt the figure.
 
 ### What size does to human review
 
@@ -214,11 +235,14 @@ same numbers.
   Bird's argument, which the Google study replicates, is that quick review
   "could only be enabled by smaller changes to review".
   [source: sadowski-2018]
-- Size does not buy merge speed: across more than 826,000 GitHub pull
-  requests in 100 repositories, pull request size and composition have only "a weak
-  correlation to time-to-accept and time-to-merge", whatever the language,
-  weekday or affiliation. Smallness is a review-quality lever, not a
-  throughput lever. [source: kudrjavets-2022]
+- Size does not buy merge speed: on the GitHub data, "the strength of the
+  relation is weak (rs = 0.26, p < .001)" between pull request size and
+  time to merge. However the pull requests are partitioned (day of
+  creation, language, affiliation), "the data shows no significant
+  correlation" between size and time to merge, and a replication on Gerrit
+  and Phabricator projects finds
+  "a weak correlation to time-to-accept and time-to-merge". Smallness is a
+  review-quality lever, not a throughput lever. [source: kudrjavets-2022]
 - Google's reasons for small changes are reviewer thoroughness ("important
   points get missed or dropped" in large ones), fewer bugs, less wasted work
   on a wrong direction, easier merges, easier design polish and simpler
@@ -227,9 +251,10 @@ same numbers.
 ### One concern per change
 
 - Up to 15% of bug fixes in five open-source Java projects consist of
-  multiple tangled changes, and at least 16.6% of files are wrongly linked to
-  bug reports as a result; the authors "recommend better change organization
-  to limit the impact of tangled changes". [source: herzig-2013]
+  multiple tangled changes, and on average at least 16.6% of files are
+  wrongly linked to bug reports as a result; the authors "recommend better
+  change organization to limit the impact of tangled changes".
+  [source: herzig-2013]
 - In a controlled experiment with 28 developers, decomposing a tangled pull
   request (a refactoring plus an enhancement) into two led to significantly
   fewer wrongly reported issues, with no significant difference in defects
@@ -270,7 +295,7 @@ same numbers.
 ### Context length degrades the author as well as the reviewer
 
 - Across 18 models, "performance grows increasingly unreliable as input
-  length grows", even on tasks designed to be simple; a model does not
+  length grows", "even on simple tasks"; a model does not
   "handle the 10,000th token just as reliably as the 100th".
   [source: chroma-context-rot]
 - "As the number of tokens in the context window increases, the model's
@@ -278,12 +303,15 @@ same numbers.
   context is "a finite resource with diminishing marginal returns", an
   "attention budget" that "every new token introduced depletes".
   [source: anthropic-context-engineering]
-- Claude Code's own guidance rests on one constraint: "Claude's context
-  window fills up fast, and performance degrades as it fills", and "a clean
-  session with a better prompt almost always outperforms a long session with
-  accumulated corrections". Planning is advised "when the change modifies
-  multiple files"; "if you could describe the diff in one sentence, skip the
-  plan". [source: claude-code-best-practices]
+- Claude Code's own guidance treats a long session as a cost: "Every request
+  sends the whole conversation, so a session that's collected three
+  unrelated tasks re-reads all three on every turn of the fourth"; it
+  advises `/clear` "between unrelated tasks", and "after two failed
+  corrections run `/clear` and write a better prompt instead of a third".
+  Earlier versions of the page, read on 2026-10-17, also said that
+  performance degrades as the context window fills and that a diff you can
+  describe in one sentence needs no plan; the page read on 2026-12-16
+  says neither. [source: claude-code-best-practices]
 
 ## How this project uses the claims
 
@@ -292,9 +320,8 @@ written, because a line count arrives only after the author's attention
 budget has been spent. Two leading measures come straight from the sources:
 
 - **One concern.** Google, the Linux kernel, Herzig and di Biase all define
-  the unit as one logical change; the one-sentence test is Claude Code's own
-  heuristic. The rule asks for a title that names one change without "and",
-  and puts a refactoring in its own pull request.
+  the unit as one logical change. The rule asks for a title that names one
+  change without "and", and puts a refactoring in its own pull request.
 - **File count.** Google weighs it, Bosu measures review usefulness falling
   with it, and all three agent benchmarks show success falling with it, with
   SWE-Bench Pro placing the cliff beyond three files. The rule counts the
@@ -312,8 +339,8 @@ above 228 changes and Google's "1000 is too large" bracket the region. Past
 past 1,000 (Google: "usually too large") the rule forces the re-plan.
 Because only source files count, a reference page never does: it is checked
 claim by claim against its sources (the `researching-references` skill's
-own process), not read as a diff, and two of the six pages already in this
-directory exceed 400 lines on their own.
+own process), not read as a diff, and a page in this directory can exceed
+400 lines on its own.
 
 The first version of the rule (2026-10-17) capped files at three and
 stopped every diff past 400 lines, tests and docs pages included. Applied
@@ -348,7 +375,8 @@ pull requests above it.
   Graphite's revert rate is a vendor correlation. A project wanting that
   claim must measure it on its own history.
 - The Cisco study's own numbers remain `[unverified]` until the StickyMinds
-  article or Cohen's book is read directly.
+  article or Cohen's book is read directly, and Graphite's figures until
+  its post is found again.
 - No source isolates an optimal sub-task size for a coding agent working
   through ordered pieces of one feature; the benchmarks measure whole-issue
   resolution. Their file counts are the best available proxy.
