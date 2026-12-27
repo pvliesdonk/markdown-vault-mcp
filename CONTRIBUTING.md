@@ -48,9 +48,9 @@ path, add one line under Open Questions:
 An **epic** is a story, filed as a parent issue labelled `epic` whose
 children are linked as native sub-issues. A **package** is the payload of
 one release cut. It is a milestone titled `NNN content-name`, and the
-current package is the lowest open ordinal. Before charting or revisiting either, or
-`docs/design/roadmap.md`, read the `roadmapping` skill; before refining an
-epic or an issue, the `refining` skill.
+current package is the lowest open ordinal. Before charting or revisiting
+either, or `docs/design/roadmap.md`, read the `roadmapping` skill; before
+refining an epic or an issue, the `refining` skill.
 
 An agent starts work that changes the project's behaviour or structure (a
 feature, a bug or decay) only from an issue labelled `ready`; a contributed
