@@ -3,15 +3,18 @@
 `.vale.ini` activates the vocabulary layers the prose needs, names each style
 pack by one release (`docs/design/reference/vale-style-packages.md`), and
 applies no style to the agent skills
-(`docs/design/reference/vale-format-sections.md`).
+(`docs/design/reference/vale-format-sections.md`). Pre-commit and CI lint
+the same files.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -89,4 +92,46 @@ def test_no_style_applies_to_an_agent_skill() -> None:
     assert settings == ["BasedOnStyles="], (
         f"the agent skills section sets {settings}; it holds `BasedOnStyles =` "
         "with nothing after it, and no other key"
+    )
+
+
+def _pre_commit_hook(hook_id: str) -> dict[str, object]:
+    """Return the hook with this id from `.pre-commit-config.yaml`."""
+    config = yaml.safe_load(
+        (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    )
+    hooks = [hook for repo in config["repos"] for hook in repo["hooks"]]
+    return next(hook for hook in hooks if hook["id"] == hook_id)
+
+
+def _ci_vale_files() -> list[str]:
+    """Return the paths the `vale` job of `ci.yml` hands to Vale."""
+    workflow = yaml.safe_load(
+        (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    )
+    steps = workflow["jobs"]["vale"]["steps"]
+    step = next(step for step in steps if step.get("name") == "Run Vale")
+    files: list[str] = json.loads(step["with"]["files"])
+    return files
+
+
+@pytest.mark.medium  # reads the pre-commit and workflow files
+@pytest.mark.parametrize(
+    "path", ["README.md", "CONTRIBUTING.md", "docs/contribute/index.md"]
+)
+def test_pre_commit_and_ci_lint_the_same_file(path: str) -> None:
+    """A file one of the two lints and the other skips goes red in one place."""
+    vale = _pre_commit_hook("vale")
+    in_pre_commit = bool(
+        re.search(str(vale["files"]), path)
+        and not re.search(str(vale["exclude"]), path)
+    )
+    in_ci = any(
+        path == entry or path.startswith(f"{entry}/") for entry in _ci_vale_files()
+    )
+    assert in_pre_commit, f"the `vale` pre-commit hook does not lint {path}"
+    assert in_ci, f"the `vale` job of ci.yml does not lint {path}"
+    assert re.search(str(_pre_commit_hook("vale-sync")["files"]), path), (
+        f"a commit of {path} alone does not run the `vale-sync` hook, so on a "
+        "fresh checkout the `vale` hook finds no style packs"
     )

@@ -22,9 +22,9 @@ forms cannot perform; it states none of the other rules itself.
 Read `CONTRIBUTING.md` (repository root) before drafting a single sentence,
 even if you believe you remember it:
 
-- "Observation, not work order" and "The uncertainty rule" — issue voice
+- "Report what you observed" and "The uncertainty rule" — issue voice
   and the `[verified: how]` / `[unverified]` markers.
-- "One issue, one observed problem" and the "Remove before posting" table —
+- "One observed problem per issue" and the "Remove before posting" table —
   run your draft through the table before submitting.
 - "Where to send fixes" — the routing walked in step 2.
 - "Agent-authored posts" — the footer every post ends with, and how to
