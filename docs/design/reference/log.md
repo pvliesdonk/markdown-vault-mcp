@@ -6,9 +6,9 @@
   for #2935. `.github/repository-settings.json` holds the repository's
   merge settings. Read: GitHub's REST reference for repositories. Added
   under "Merge methods": the settings that offer each method and
-  auto-merge with their defaults. Added too: the values a squash commit's
-  title and message take. Observed: the live repository reads the six
-  values the file states. Unverified: that a `PATCH` leaves a setting it
+  auto-merge with their defaults. Added too: the values the default
+  title and message of a squash commit and of a merge commit take.
+  Observed: the live repository reads the eight values the file states. Unverified: that a `PATCH` leaves a setting it
   does not name as it was.
   Next review: 2027-06-27.
 - Updated: [GitHub repository rulesets, as the protection files use them](github-rulesets.md)

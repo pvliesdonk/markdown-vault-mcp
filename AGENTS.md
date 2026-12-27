@@ -39,7 +39,7 @@ Skills live under `.agents/skills/`; Claude Code reads them through the `.claude
 - `writing-model-facing-text` — before writing or changing a tool, parameter, resource or prompt description, or a server-instructions snippet.
 - `writing-documentation` — before adding, moving or substantially changing a page in `docs/` or `README.md`: whether the knowledge is domain or general, and where it goes.
 - `designing-tool-outcomes` — before writing or changing a tool that can fail, refuse, find nothing or hit a conflict: what it returns, raises and logs in each case.
-- `repository-protection` — before changing rulesets, required checks, or the bootstrap workflow.
+- `repository-protection` — before changing rulesets, required checks, the repository's merge settings, or the bootstrap workflow.
 - `filing-issues` — when filing an issue or an epic.
 - `shipping-prs` — when starting work on an issue, sizing a change before coding, opening a PR, marking it ready for review, or answering its hosted review, until the PR is settled.
 - `self-reviewing` — before opening a PR, marking one ready, or pushing further commits to a branch with an open PR: self-review the cumulative diff.

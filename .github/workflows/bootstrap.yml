@@ -16,7 +16,8 @@ name: Bootstrap repo
 #      requiring PRs and the `CI Success` check on `main`, `release/*` and
 #      `integration/*`. "Allow auto-merge" is one of the merge settings in
 #      `.github/repository-settings.json`, beside the merge methods the
-#      repository offers and the title and message a squash commit gets.
+#      repository offers and the title and message a squash commit and a
+#      merge commit get by default.
 #      Without a required check, enabling auto-merge on a PR merges it
 #      immediately; the gate is what holds the merge until CI is green.
 #      Posture, bypass model, and per-branch rules are documented in
@@ -133,9 +134,10 @@ jobs:
         run: |
           # .github/repository-settings.json OWNS the settings it names:
           # auto-merge, the merge methods the repository offers, and the
-          # title and message of a squash commit. The squash commit of a
-          # pull request carries its title and body to the base branch,
-          # which the changelog and each `Closes #N` line rest on. Only the
+          # default title and message of a squash commit and of a merge
+          # commit. Either commit carries the title and body of its pull
+          # request to the base branch, which the changelog and each
+          # `Closes #N` line rest on. Only the
           # settings the file names are sent; one of them changed by hand in
           # the GitHub UI is reset on the next run, so change the file
           # instead.

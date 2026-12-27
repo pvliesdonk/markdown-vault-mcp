@@ -29,8 +29,8 @@ silently deadlock or unguard the other.  The posture asserted here:
   token does not satisfy it (#2941).
 - `.github/repository-settings.json` holds the repository's merge settings
   and `bootstrap.yml` applies it: the repository offers every merge method
-  a ruleset allows, and a squash commit takes the title and the body of its
-  pull request (#2935).
+  a ruleset allows, auto-merge is on, and a squash commit and a merge
+  commit each take the title and the body of their pull request (#2935).
 """
 
 from __future__ import annotations
@@ -269,10 +269,31 @@ def test_a_squash_commit_takes_the_title_and_body_of_its_pull_request() -> None:
 
 
 @pytest.mark.medium
+def test_a_merge_commit_takes_the_title_and_body_of_its_pull_request() -> None:
+    settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+
+    # The changelog reads the subject of a merge commit on `main` as it reads
+    # any other: `feat(okf)!: 024 okf-evidence (#2392)` is an entry of 7.0.0.
+    assert settings["merge_commit_title"] == "PR_TITLE"
+    assert settings["merge_commit_message"] == "PR_BODY"
+
+
+@pytest.mark.medium
+def test_auto_merge_is_on() -> None:
+    settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+
+    # Renovate merges its patch and minor updates through auto-merge
+    # (`renovate.json`, `automerge`).
+    assert settings["allow_auto_merge"] is True
+
+
+@pytest.mark.medium
 def test_bootstrap_applies_the_merge_settings_from_their_file() -> None:
     settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
     data = yaml.safe_load((WORKFLOWS / "bootstrap.yml").read_text(encoding="utf-8"))
-    runs = [step.get("run", "") for step in data["jobs"]["settings"]["steps"]]
+    runs = [
+        step.get("run", "") for job in data["jobs"].values() for step in job["steps"]
+    ]
     file = SETTINGS.relative_to(REPO_ROOT).as_posix()
 
     assert file in _triggers("bootstrap.yml")["push"]["paths"]

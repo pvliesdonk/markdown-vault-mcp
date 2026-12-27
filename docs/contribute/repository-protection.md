@@ -229,13 +229,13 @@ alongside.
 The merge settings of the repository have a file too,
 `.github/repository-settings.json`, and the same workflow applies it on a
 push that changes the file. It holds auto-merge, the three merge methods,
-and the title and message a squash commit gets. The repository offers all
-three methods because a ruleset can only narrow them: the `release/*`
-ruleset allows a rebase merge, and GitHub blocks a merge whose method the
-repository has switched off. A squash commit takes its title and its
-message from the pull request, which is how a pull request title reaches
-the changelog and a `Closes` line reaches `main`. The workflow sends the
-settings the file names and no others.
+and the title and message that a squash commit and a merge commit get by
+default. The repository offers all three methods because a ruleset can
+only narrow them: the `release/*` ruleset allows a rebase merge, and GitHub
+blocks a merge whose method the repository has switched off. Both kinds of
+commit take their title and their message from the pull request. That is
+how a pull request title reaches the changelog and a `Closes` line reaches
+`main`. The workflow sends the settings the file names and no others.
 `tests/test_branch_protection_contract.py` holds the file against the
 rulesets.
 
