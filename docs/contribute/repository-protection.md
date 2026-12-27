@@ -214,7 +214,7 @@ matching the permission set the README already asks for.
 
 ## Requiring a check outside `ci.yml`
 
-`CI Success` is the only context the shipped rulesets require, and it is an
+`CI Success` is the one context every branch ruleset requires, and it is an
 aggregate. It passes when every job in the generated `ci.yml` passed, so
 adding a job there needs no ruleset change. A check that lives outside that
 workflow is a different matter. A workflow cannot list another workflow's
@@ -227,8 +227,8 @@ List its context in the `required_status_checks` array of
 instead, next to `CI Success`:
 
 ```json
-{ "context": "CI Success" },
-{ "context": "SPA source up-to-date" }
+{ "context": "CI Success", "integration_id": 15368 },
+{ "context": "SPA source up-to-date", "integration_id": 15368 }
 ```
 
 The name then applies to `main` and `release/*` alike. Integration branches
@@ -237,6 +237,20 @@ require `CI Success` alone.
 Write each name as the check appears on the pull request. That is the job's
 `name:` when it has one and the job id otherwise, not the workflow's name,
 and not the file it lives in.
+
+Pin each entry to the app that reports the check, with `integration_id`. A
+job of a workflow is reported by the GitHub Actions app, whose id is 15368
+(`gh api /apps/github-actions --jq .id`). An entry without the key names no
+source. GitHub's page on ruleset rules says that any person or integration
+with write permission can set the state of any status check, and that with
+a source selected a status set by anyone else does not allow the merge.
+A status of the required name from another app or from a personal access
+token then does not count. `docs/design/reference/github-rulesets.md` holds
+both quotations.
+
+`tests/test_branch_protection_contract.py` fails when a required check
+lacks the pin or names another app. A check that another app reports
+changes that test in the same commit.
 
 The edited files reach GitHub the same way as any other ruleset change:
 commit them and push, and the `.github/rulesets/` path filter starts
@@ -285,7 +299,10 @@ Python 3.12 and 3.13 cannot use that core for branch coverage.
 
 `coverage/patch` is the one context this rule applies to that `ci.yml`
 itself posts, and it is worth knowing how it reaches a pull request before
-you add it to the rulesets' `required_status_checks`.
+you add it to the rulesets' `required_status_checks`. It is a commit status
+that a workflow step posts, not a job. Whether such a status satisfies an
+entry pinned to the GitHub Actions app has not been observed here, so check
+that on a pull request before you require it.
 
 Two workflows post it. `ci.yml` posts it directly for a pull request from a
 branch in this repository. A pull request from a fork gets a read-only token,

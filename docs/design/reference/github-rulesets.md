@@ -36,9 +36,9 @@ This page records how GitHub's repository rulesets behave, as far as the files u
 - Covers: bypass actors and their modes; the calling account's bypass; the app behind a required status check; allowed merge methods; which refs a ruleset targets; the list, read and update endpoints.
 - Does not cover: the up-to-date requirement on a required check. [GitHub and git behaviour behind integration branches](github-integration-branches.md) records it.
 - Does not cover either: push rulesets and organization rulesets. Code scanning merge protection is left out because no ruleset here uses it.
-- Depended on by: the four files under `.github/rulesets/`; the "Apply repository rulesets" step of `.github/workflows/bootstrap.yml`; `scripts/check_merge_method.py`; `docs/contribute/repository-protection.md` ("Merge methods" and "Who bypasses, and how").
-- Pinned: the allowed merge methods and the bypass mode of the `main`, release-branch and tag rulesets, by `tests/test_branch_protection_contract.py`.
-- Not pinned: the bypass of the `integration/*` ruleset, which #2934 decides, and the app of a required check, whose test is part of #2941.
+- Depended on by: the four files under `.github/rulesets/`; the "Apply repository rulesets" step of `.github/workflows/bootstrap.yml`; `scripts/check_merge_method.py`; `docs/contribute/repository-protection.md` ("Merge methods", "Who bypasses, and how" and "Requiring a check outside `ci.yml`").
+- Pinned: the allowed merge methods, the bypass mode of the `main`, release-branch and tag rulesets, and the app of each required check, by `tests/test_branch_protection_contract.py`.
+- Not pinned: the bypass of the `integration/*` ruleset, which #2934 decides.
 - `tests/test_branch_protection_contract.py` asserts the check names and the up-to-date requirement. It also asserts the integration ruleset's include pattern as a string, without asserting which branch names that pattern matches.
 
 ## Claims
@@ -62,12 +62,12 @@ This page records how GitHub's repository rulesets behave, as far as the files u
 
 ### Required status checks and the app that reports them
 
-- Each entry of `required_status_checks` has a `context`: "The status check context name that must be present on the commit." It may also have an `integration_id`: "The optional integration ID that this status check must originate from." Both the create and the update endpoints take it. [source: rest-rules] (`required_status_checks` rule parameters)
+- Each entry of `required_status_checks` has a `context`: "The status check context name that must be present on the commit." It may also have an `integration_id`: "The optional integration ID that this status check must originate from." Both the create and the update endpoints take it. [source: rest-rules] (`required_status_checks` rule parameters) [pins: tests/test_branch_protection_contract.py::test_every_required_check_names_the_github_actions_app]
 - GitHub's page of rules says that "Any person or integration with write permissions to a repository can set the state of any status check in the repository" [source: available] ("Require status checks to pass before merging"). Taken with the `integration_id` claim above [source: rest-rules], a status of the required name from any such account or app satisfies a required check that names no `integration_id`. Neither source states that in one sentence.
 - Of a check with an app selected as its expected source, the same passage says: "If the status is set by any other person or integration, merging won't be allowed." [source: available]
 - The same passage asks two things of the app chosen in the web form: it is installed in the repository with the `statuses:write` permission and has recently submitted a check run. It also "must be associated with a pre-existing required status check in the ruleset" [source: available]. Whether the REST endpoints refuse an `integration_id` that fails one of these is [unverified]; a bootstrap run that applies a pinned file shows it.
 - The read endpoint returns an unpinned check with no `integration_id` key: `[{"context": "CI Success"}, {"context": "SPA source up-to-date"}]`. [observed: the live `protect-main` ruleset, same call, 2026-12-27] A comparison of a checked-in file with the live ruleset has to read a missing key as a check that names no app.
-- The GitHub Actions app has id 15368. [observed: `gh api /apps/github-actions`, fields `id` and `slug`, 2026-12-27]
+- The GitHub Actions app has id 15368. [observed: `gh api /apps/github-actions`, fields `id` and `slug`, 2026-12-27] [pins: tests/test_branch_protection_contract.py::test_every_required_check_names_the_github_actions_app]
 - The check runs `CI Success` and `SPA source up-to-date` on the head of `main` carry that app. [observed: `gh api repos/pvliesdonk/markdown-vault-mcp/commits/ba27a673d/check-runs --paginate`, field `app.id`, 2026-12-27]
 
 ### Merge methods
