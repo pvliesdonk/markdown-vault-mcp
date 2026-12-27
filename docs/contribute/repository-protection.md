@@ -194,8 +194,9 @@ If your release credential is a GitHub App installation token rather than
 a personal access token, the role-based entry does not cover it. Add a
 bypass actor with `actor_type: Integration` and the app id to each ruleset
 file, in the mode the admin entry of that file has.
-`tests/test_branch_protection_contract.py` holds each bypass list to the
-admin entry, so that test changes in the same commit.
+`tests/test_branch_protection_contract.py` holds the bypass lists of the
+`main`, release-branch and tag rulesets to the admin entry, so that test
+changes in the same commit.
 
 ## The files own the state
 
