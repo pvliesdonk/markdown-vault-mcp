@@ -2,6 +2,12 @@
 
 ## 2026-12-26
 
+- Updated: [How GitHub stacks pull requests](github-stacks.md) for #2933.
+  Stack 2973 is the first one here whose trunk is an integration branch.
+  Linking it left the bottom pull request's base alone and started CI on the
+  upper one. Three claims gained that observation. One claim is new: the
+  bottom pull request got no new run. What remains uncovered is the merge of
+  such a stack.
 - New: [How GitHub stacks pull requests](github-stacks.md), for #2932. The
   sources are a downloaded copy of the `gh-stack` documentation and of three
   source files of the extension at the commit its default branch had that

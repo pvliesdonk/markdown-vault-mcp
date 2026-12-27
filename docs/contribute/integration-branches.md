@@ -6,16 +6,27 @@ kind: how-to
 # Integration Branches
 
 An integration branch parks an epic's pull requests until the whole epic is
-done, then brings it to `main` in one pull request. It is optional. Most work
-merges straight to `main`, and an epic whose children can ship one at a time
-needs no integration branch at all.
+done, then brings it to `main` in one pull request. A single pull request
+and a short stack merge straight to `main`, as long as no other agent work
+is open there.
 
-Reach for one when an epic spans many pull requests that must ship together,
-while unrelated fixes keep landing on `main`. Without it, the release model
-in the `releasing` skill treats an open atomic epic as a dirty trunk: a
-release waits, or needs a `release/X.Y` branch cut from before the epic
-started. With the epic parked on `integration/<epic>`, trunk stays releasable
-throughout.
+Reach for one in three cases:
+
+- **An epic whose pull requests have to ship together** while unrelated fixes
+  keep landing on `main`. Without the branch the release model in the
+  `releasing` skill treats an open atomic epic as a dirty trunk. A release
+  then waits, or needs a `release/X.Y` branch cut from before the epic
+  started. With the epic parked on `integration/<epic>`, trunk stays
+  releasable throughout.
+- **A stack planned at more than three pull requests.** `main` requires a
+  branch to be up to date before it merges. Each merge to `main`, a Renovate
+  update included, leaves the stack behind, and a longer stack has more
+  branches to update and check again.
+- **Agent work that runs beside other agent work.** For the same reason an
+  agent keeps one pull request, or one stack, open to `main` at a time
+  (`AGENTS.md`, "PR Discipline"). Each further stream of work gets an
+  integration branch of its own. Pull requests from Renovate, from a release
+  and from contributors are not counted.
 
 ## What this repository provides
 
@@ -51,6 +62,9 @@ throughout.
    merge it, as you would into `main`. The pull request title still has to
    be a conventional commit: the squash commit carries it to `main` later,
    where the changelog reads it.
+
+    In a stack, only the bottom pull request targets the integration branch.
+    Each other one targets the branch below it (the `stacking-prs` skill).
 
     Write `Part of #<epic>` or `Refs #N` in a child's body, not `Closes #N`.
     GitHub closes linked issues only when a pull request merges into the

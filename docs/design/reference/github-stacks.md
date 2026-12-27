@@ -13,6 +13,8 @@ verified:
     at: 2026-12-26T22:11:14+01:00
   - by: process:researching-references
     at: 2026-12-26T22:31:51+01:00
+  - by: process:researching-references
+    at: 2026-12-26T23:09:28+01:00
 status: stable
 sources:
   - id: overview
@@ -87,7 +89,9 @@ was linked, reviewed and merged on 2026-12-26.
 - A stack is two or more pull requests in one repository. The bottom one
   targets the stack's trunk, which can be any branch. Each other one targets
   the branch of the pull request below it. [source: overview] (section "What
-  Is a Stack?")
+  Is a Stack?") [observed: stack 2973 has an integration branch as its
+  trunk; `stack.base.ref` reads `integration/work-lifecycle` on #2968 and
+  #2972, which hold positions 1 and 2 of 2]
 - A stack holds at most 100 pull requests, and forks cannot take part.
   [source: questions] (sections "How many PRs can a stack contain?" and "Can
   stacks be created across forks?")
@@ -158,7 +162,10 @@ was linked, reviewed and merged on 2026-12-26.
   the repository's default branch); ignored when adding to an existing
   stack") [source: link-go] ("Fix base branches for existing PRs with wrong
   bases.") Stack 2947's trunk was the default branch, so no base changed
-  there.
+  there. Stack 2973 was created with `--base integration/work-lifecycle`,
+  the base its bottom pull request had already. [observed: the base of
+  #2968 read `integration/work-lifecycle` before and after `gh stack link
+  --base integration/work-lifecycle 2968 2972`]
 - Given a stack number first, `link` never changes the base of a pull
   request that is in the stack already. It ignores `--base`, and gives only
   the pull requests it puts on top their base. [source: link-go] ("its base
@@ -263,7 +270,11 @@ was linked, reviewed and merged on 2026-12-26.
   no push after the pull request opened. [observed: #2946 opened at
   18:23:38Z, its timeline shows `added_to_stack` at 18:23:55Z, and its
   first CI run was created at 18:23:57Z; for #2948 the three times are
-  19:17:43Z, 19:18:03Z and 19:18:05Z]
+  19:17:43Z, 19:18:03Z and 19:18:05Z; for #2972, in stack 2973 on an
+  integration branch, they are 22:07:10Z, 22:08:13Z and 22:08:16Z]
+- Joining stack 2973 started no new run on its bottom pull request, whose
+  checks had already run. [observed: #2968 joined at 22:08:13Z; at 22:35Z
+  the newest CI run on its head was still the one from 21:34:29Z]
 - An unlinked chain gets none of that above its bottom pull request: its
   upper pull requests target a feature branch, which those filters do not
   name. [observed: the `pull_request` trigger of `ci.yml`]
@@ -304,8 +315,8 @@ was linked, reviewed and merged on 2026-12-26.
 
 ## Not covered
 
-- A stack whose trunk is an integration branch. The documentation says any
-  branch can be the trunk; none has been built here yet.
+- Merging a stack whose trunk is an integration branch. Stack 2973 is the
+  first one built here, and it has not been merged.
 - What `delete_branch_on_merge` does to a stack or to an unlinked chain. The
   setting is off.
 - Whether GitHub accepts a stack merge with a merge commit under this
