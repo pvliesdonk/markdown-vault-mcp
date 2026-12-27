@@ -19,7 +19,10 @@ Usage, with ``REPO`` set to ``owner/name`` and ``gh`` signed in::
     python3 scripts/check_merge_method.py BEFORE AFTER
 
 Exits 0 when every new merge commit is allowed, 1 otherwise, after printing
-one GitHub workflow error annotation for each commit that is not.
+one GitHub workflow error annotation for each commit that is not.  It also
+exits 1, naming the command that failed, when git does not have ``BEFORE``:
+that is a force-push to ``main``, which the ruleset refuses without a bypass
+and which is worth a red run of its own.
 """
 
 from __future__ import annotations

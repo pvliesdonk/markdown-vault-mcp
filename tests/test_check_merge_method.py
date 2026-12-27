@@ -331,8 +331,9 @@ def test_main_refuses_to_run_without_a_repository(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("REPO", raising=False)
+    no_pulls = _pulls_from(None)
 
     with pytest.raises(SystemExit) as stopped:
-        main(["a" * 40, "b" * 40], pulls_of_commit=_pulls_from(None))
+        main(["a" * 40, "b" * 40], pulls_of_commit=no_pulls)
 
     assert stopped.value.code == 2
