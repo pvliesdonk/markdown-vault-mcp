@@ -9324,6 +9324,16 @@ reads a body line opening with `BREAKING CHANGE:` as a footer, taking it
 and every line after it into the changelog. The `PR Title` CI job therefore
 also runs `scripts/check_pr_body.py`, which refuses such a line (#2685).
 
+Two kinds of pull request reach `main` as a merge commit, an integration
+branch's final one and a release port. Every other pull request is
+squashed, so that knope reads one conventional subject for it.
+A ruleset names the merge methods a branch allows and cannot tie one to
+the head branch, so the rule is checked after the fact: the `Merge method`
+CI job runs `scripts/check_merge_method.py` on each push to `main` and
+fails when a new merge commit on the first-parent line is the merge of any
+other pull request, or of none (#2936). The `main` and `integration/*`
+rulesets allow a merge commit and a squash, and no rebase merge.
+
 Three channels, with distinct identities and promises:
 
 | Channel | Identity | Built from | Promise |

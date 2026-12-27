@@ -116,6 +116,11 @@ Reach for one in three cases:
     issue or feature pull request is squash-merged, whatever its base, and
     the final pull request is merged with a merge commit.
 
+    CI checks the method after the merge: the `Merge method` job fails on
+    `main` when a merge commit came from a pull request whose head is
+    neither an `integration/...` branch nor a release port
+    ([repository protection](repository-protection.md#merge-methods)).
+
 6. **Delete the branch** through GitHub, or let automatic head-branch
    deletion do it. Deleting it with `git push --delete` while a child pull
    request is still open closes that pull request instead of retargeting

@@ -14,6 +14,9 @@ silently deadlock or unguard the other.  The posture asserted here:
   (`docs/contribute/integration-branches.md`).
 - The release workflow never fires for a pull request merged into an
   integration branch.
+- `main` and `integration/*` take a squash or a merge commit and no rebase
+  merge, and the `Merge method` job of `ci.yml` checks on `main` alone
+  which pull request a merge commit came from (#2936).
 """
 
 from __future__ import annotations
@@ -98,3 +101,34 @@ def test_release_ignores_integration_branches() -> None:
     assert "github.event.repository.default_branch" in guards
     assert "startsWith(github.event.pull_request.base.ref, 'release/')" in guards
     assert "integration" not in guards
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("name", "methods"),
+    [
+        ("protect-main.json", ["merge", "squash"]),
+        ("protect-integration-branches.json", ["merge", "squash"]),
+        ("protect-release-branches.json", ["merge", "squash", "rebase"]),
+    ],
+)
+def test_rulesets_allow_the_merge_methods_the_branch_takes(
+    name: str, methods: list[str]
+) -> None:
+    ruleset = json.loads((RULESETS / name).read_text(encoding="utf-8"))
+    (rule,) = (r for r in ruleset["rules"] if r["type"] == "pull_request")
+
+    # A rebase merge puts every commit of a pull request on the branch under
+    # its own subject, and the changelog on `main` is built from subjects.
+    assert rule["parameters"]["allowed_merge_methods"] == methods
+
+
+@pytest.mark.medium
+def test_the_merge_method_check_runs_on_pushes_to_main_alone() -> None:
+    data = yaml.safe_load((WORKFLOWS / "ci.yml").read_text(encoding="utf-8"))
+    job = data["jobs"]["merge-method"]
+
+    # ci.yml also runs on pushes to integration/**, where a merge of main is
+    # how the branch is kept current.
+    assert job["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    assert "merge-method" in data["jobs"]["ci-success"]["needs"]

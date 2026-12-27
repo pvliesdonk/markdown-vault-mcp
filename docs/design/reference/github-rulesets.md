@@ -36,8 +36,9 @@ This page records how GitHub's repository rulesets behave, as far as the files u
 - Covers: bypass actors and their modes; the calling account's bypass; the app behind a required status check; allowed merge methods; which refs a ruleset targets; the list, read and update endpoints.
 - Does not cover: the up-to-date requirement on a required check. [GitHub and git behaviour behind integration branches](github-integration-branches.md) records it.
 - Does not cover either: push rulesets and organization rulesets. Code scanning merge protection is left out because no ruleset here uses it.
-- Depended on by: the four files under `.github/rulesets/`; the "Apply repository rulesets" step of `.github/workflows/bootstrap.yml`; `docs/contribute/repository-protection.md` ("Who bypasses, and how").
-- Not pinned: the bypass mode, the allowed merge methods and the app of a required check. No test in this repository asserts them. The tests are part of #2942, #2936 and #2941 in that order.
+- Depended on by: the four files under `.github/rulesets/`; the "Apply repository rulesets" step of `.github/workflows/bootstrap.yml`; `scripts/check_merge_method.py`; `docs/contribute/repository-protection.md` ("Merge methods" and "Who bypasses, and how").
+- Pinned: the allowed merge methods, by `tests/test_branch_protection_contract.py`.
+- Not pinned: the bypass mode and the app of a required check. No test in this repository asserts them. The tests are part of #2942 and #2941 in that order.
 - `tests/test_branch_protection_contract.py` asserts the check names and the up-to-date requirement. It also asserts the integration ruleset's include pattern as a string, without asserting which branch names that pattern matches.
 
 ## Claims
@@ -71,9 +72,9 @@ This page records how GitHub's repository rulesets behave, as far as the files u
 
 ### Merge methods
 
-- The `pull_request` rule takes `allowed_merge_methods`: "Array of allowed merge methods. Allowed values include `merge`, `squash`, and `rebase`. At least one option must be enabled." [source: rest-rules] (`pull_request` rule parameters)
+- The `pull_request` rule takes `allowed_merge_methods`: "Array of allowed merge methods. Allowed values include `merge`, `squash`, and `rebase`. At least one option must be enabled." [source: rest-rules] (`pull_request` rule parameters) [pins: tests/test_branch_protection_contract.py::test_rulesets_allow_the_merge_methods_the_branch_takes]
 - A matching branch can then be merged with an allowed method only, and a merge is blocked when "the repository has disabled a merge method and the ruleset required a different method" [source: available] ("Require a pull request before merging")
-- The rule's parameters name no head branch. They hold the allowed methods and the review requirements. [source: rest-rules] (`pull_request` rule parameters) The schema gives no way for one ruleset to allow a merge commit for pull requests from some branches and refuse it for the rest; no source states that as a limit. A branch that takes squash merges from most pull requests and merge commits from a few allows both methods for every account that holds no bypass. Which pull request used which is then a matter for a check outside the ruleset.
+- The rule's parameters name no head branch. They hold the allowed methods and the review requirements. [source: rest-rules] (`pull_request` rule parameters) The schema gives no way for one ruleset to allow a merge commit for pull requests from some branches and refuse it for the rest; no source states that as a limit. A branch that takes squash merges from most pull requests and merge commits from a few allows both methods for every account that holds no bypass. Which pull request used which is then a matter for a check outside the ruleset. [pins: tests/test_check_merge_method.py::test_a_merge_commit_from_another_branch_fails]
 
 ### Which refs a ruleset targets
 

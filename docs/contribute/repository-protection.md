@@ -81,6 +81,35 @@ form without the update chore, but it needs a `merge_group` trigger in every
 required workflow and is not available on repositories owned by a personal
 account.
 
+### Merge methods
+
+The `main` and `integration/*` rulesets allow two merge methods, a squash
+and a merge commit. A rebase merge is refused there: it would put every
+commit of a pull request on the branch under its own subject, and the
+changelog is built from those subjects. The `release/*` ruleset still
+allows all three.
+
+Which pull request gets which method is a convention a ruleset cannot
+hold, because its pull request rule names the allowed methods for the
+target branch and no head branch. On `main`:
+
+- an issue or feature pull request is squashed;
+- an integration branch's final pull request (head `integration/...`) and
+  a release port pull request (head `knope/port/...`) are merged with a
+  merge commit.
+
+The `Merge method` job of `ci.yml` checks this on every push to `main`. It
+reads the merge commits the push added to `main` itself and fails when one
+is the merge of a pull request from any other branch, from a fork, or of
+no pull request at all.
+
+The job runs after the merge, so it cannot prevent one. A failure turns
+that push's CI run red, which also keeps the `edge` channel from publishing
+that commit. The next push is checked on its own commits only, so `main`
+goes green again without the merge being undone. Read a red run before the
+next release: the changelog range then holds every commit of the merged
+branch under its own subject.
+
 ## Who bypasses, and how
 
 A ruleset bypass list names roles, teams, apps or deploy keys. The REST
