@@ -114,3 +114,7 @@ Merging is not releasing. When and from where to cut: the `releasing` skill.
   links, health routes, server info, the instructions builder,
   `ServerConfig`): it lives in this repository now (#2241), so open a PR
   here too. Nothing goes to `pvliesdonk/fastmcp-pvl-core` any more.
+- **The `grilling` skill** is the exception: an exact copy from
+  [mattpocock/skills](https://github.com/mattpocock/skills), whose source
+  commit the `NOTICE.md` beside it records. A fix to its text goes there,
+  and a newer copy replaces the file here as a whole.
