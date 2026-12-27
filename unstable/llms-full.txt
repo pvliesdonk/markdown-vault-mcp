@@ -15411,11 +15411,11 @@ uv sync --all-extras --all-groups
 
 The workflows read two required repository secrets and one optional token. Configure them under **Settings → Secrets and variables → Actions**, or with `gh secret set`:
 
-| Secret                    | Used by                                                               | How to generate                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RELEASE_TOKEN`           | `release-prepare.yml`, `release.yml`, `renovate.yml`, `bootstrap.yml` | A fine-grained personal access token from <https://github.com/settings/personal-access-tokens/new> with `contents: write`, `pull_requests: write` and `administration: write` (bootstrap applies the repository rulesets, auto-merge, the security settings and the About block). It must belong to a repository admin: the shipped rulesets grant bypass to the admin role, and the tag and GitHub release that knope creates after a release pull request merges rely on it. Scoped to this repository. |
-| `SONAR_TOKEN`             | `ci.yml`                                                              | <https://sonarcloud.io>: after importing the repository, open **Administration → Analysis Method**. Turn Automatic Analysis off first, because SonarQube Cloud refuses a CI scan while it is on; choosing GitHub Actions then shows the token. Until the secret exists, CI skips the scan.                                                                                                                                                                                                                |
-| `CLAUDE_CODE_OAUTH_TOKEN` | `claude.yml`, `claude-code-review.yml`                                | Optional. Run `claude setup-token` locally; configure it only for `@claude` and the automatic review. Only an `@claude` mention written by the repository owner starts a run; on a pull request from a contributor that run reads and comments only. The automatic review runs once, when the owner opens a pull request ready or marks it ready; without the secret it leaves a notice on the pull request and passes.                                                                                   |
+| Secret                    | Used by                                                                                       | How to generate                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RELEASE_TOKEN`           | `release-prepare.yml`, `release.yml`, `renovate.yml`, `bootstrap.yml`, `protection-check.yml` | A fine-grained personal access token from <https://github.com/settings/personal-access-tokens/new> with `contents: write`, `pull_requests: write` and `administration: write` (bootstrap applies the repository rulesets, the merge settings, the security settings and the About block; the weekly protection check reads the first two back). It must belong to a repository admin: the `main`, release-branch and tag rulesets grant bypass to the admin role, and the tag and GitHub release that knope creates after a release pull request merges rely on it. Scoped to this repository. |
+| `SONAR_TOKEN`             | `ci.yml`                                                                                      | <https://sonarcloud.io>: after importing the repository, open **Administration → Analysis Method**. Turn Automatic Analysis off first, because SonarQube Cloud refuses a CI scan while it is on; choosing GitHub Actions then shows the token. Until the secret exists, CI skips the scan.                                                                                                                                                                                                                                                                                                     |
+| `CLAUDE_CODE_OAUTH_TOKEN` | `claude.yml`, `claude-code-review.yml`                                                        | Optional. Run `claude setup-token` locally; configure it only for `@claude` and the automatic review. Only an `@claude` mention written by the repository owner starts a run; on a pull request from a contributor that run reads and comments only. The automatic review runs once, when the owner opens a pull request ready or marks it ready; without the secret it leaves a notice on the pull request and passes.                                                                                                                                                                        |
 
 ```
 gh secret set RELEASE_TOKEN
@@ -15424,14 +15424,15 @@ gh secret set SONAR_TOKEN
 gh secret set CLAUDE_CODE_OAUTH_TOKEN
 ```
 
-`GITHUB_TOKEN` is provided by GitHub; nothing to configure. Dependency updates come from Renovate (`renovate.yml`), which reuses `RELEASE_TOKEN`, maintains `uv.lock` and merges patch and minor bumps once `CI Success` is green. `bootstrap.yml` enables auto-merge, applies the rulesets under `.github/rulesets/`, turns on private vulnerability reporting and Dependabot alerts, and fills the repository's About block from `pyproject.toml` on the first push; [repository protection](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/repository-protection/index.md) has the per-branch posture. Renovate also updates GitHub Actions, keeping each pinned to a commit SHA. It opens `hatchling` build-backend bumps as pull requests that never merge on their own: the Lint job checks that the pinned PyPI publisher accepts the new metadata version, and `packaging/mcpb/pyproject.toml.in` takes the same bump by hand.
+`GITHUB_TOKEN` is provided by GitHub; nothing to configure. Dependency updates come from Renovate (`renovate.yml`), which reuses `RELEASE_TOKEN`, maintains `uv.lock` and merges patch and minor bumps once `CI Success` is green. `bootstrap.yml` applies the merge settings in `.github/repository-settings.json`, auto-merge among them, and the rulesets under `.github/rulesets/`. It also turns on private vulnerability reporting and Dependabot alerts, and it fills the repository's About block from `pyproject.toml` on the first push; [repository protection](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/repository-protection/index.md) has the per-branch posture. Renovate also updates GitHub Actions, keeping each pinned to a commit SHA. It opens `hatchling` build-backend bumps as pull requests that never merge on their own: the Lint job checks that the pinned PyPI publisher accepts the new metadata version, and `packaging/mcpb/pyproject.toml.in` takes the same bump by hand.
 
 ## The other pages here
 
 - [Documentation structure](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/docs-structure/index.md): where documentation goes and who owns it.
 - [Release process](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/release-process/index.md): how a release is cut and what it publishes.
 - [Repository protection](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/repository-protection/index.md): rulesets, required checks and bypass.
-- [Integration branches](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/integration-branches/index.md): landing an epic as one merge.
+- [Integration branches](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/integration-branches/index.md): which work runs on one, and how it reaches `main`.
+- [The states of work](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/work-states/index.md): how to recognise each state of work, and when an issue is ready to build.
 
 # Documentation structure
 
@@ -15620,7 +15621,7 @@ A short-lived `release/X.Y` branch is the exception tool, for two cases:
 1. **Trunk carries unfinished work** that the release must exclude. The branch is cut from the last quiescent commit behind the head, release candidates are cut there while fixes land, and a plain `channel: stable` dispatch promotes the final `X.Y.Z`.
 1. **A shipped release needs a patch** while `main` has moved on. The branch can be created retroactively from the release tag, so no branch needs to exist in advance of the need.
 
-Fixes flow from trunk to the branch: they land on `main` first and are cherry-picked over. After a stable release cut from a `release/X.Y` branch, an automated job opens an ordinary pull request back to `main`, reviewed and CI-gated like any other change, with no direct pushes to protected branches. When that release is the newest stable, the pull request is a merge of the release commit together with its version stamps, because the next release on `main` computes its version and its changelog range from the last stable in its own history. Merge it with a merge commit; the other merge methods discard that history, and the next Release Prepare on `main` refuses until the port has landed. If the merge hits a conflict outside the release's own files (its version stamps, its notes page, the notes index and the staging notes), the job opens the files-only pull request instead and its description names the conflicting files: merge the release commit by hand, with a merge commit, before the next release from `main`. When the release patches an older series, or a higher release has merged but not yet tagged, the pull request carries only the changelog section, the notes page and the index entry, and merges any way you like. Release candidates port nothing: the stable's changelog section covers the whole cycle.
+Fixes flow from trunk to the branch: they land on `main` first and are cherry-picked over. After a stable release cut from a `release/X.Y` branch, an automated job opens an ordinary pull request back to `main`, reviewed and CI-gated like any other change, with no direct pushes to protected branches. When that release is the newest stable, the pull request is a merge of the release commit together with its version stamps, because the next release on `main` computes its version and its changelog range from the last stable in its own history. Merge it with a merge commit; the other merge methods discard that history, and the next Release Prepare on `main` refuses until the port has landed. If the merge hits a conflict outside the release's own files (its version stamps, its notes page, the notes index and the staging notes), the job opens the files-only pull request instead and its description names the conflicting files. In that case, merge the release commit by hand before the next release from `main`. Do it on a branch named `knope/port/<tag>-ancestry` and merge its pull request with a merge commit, because the `Merge method` CI job fails on `main` after a merge commit from a branch outside `knope/port/`. The name `knope/port/<tag>` itself belongs to the files-only pull request. When the release patches an older series, or a higher release has merged but not yet tagged, the pull request carries only the changelog section, the notes page and the index entry, and merges as a squash or as a merge commit. Release candidates port nothing: the stable's changelog section covers the whole cycle.
 
 Release branches carry shipped releases, so they get the same protection as `main`: pull requests plus green CI, applied by the shipped rulesets. See [Repository Protection](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/repository-protection/index.md).
 
@@ -15658,61 +15659,104 @@ Four rulesets, one file each:
 The reasoning per branch class:
 
 - **`main`** requires a pull request and the aggregate `CI Success` check. Zero required approvals is deliberate: a solo-maintainer account has no second reviewer, and requiring one would deadlock the Renovate patch/minor auto-merge. The pull request requirement still routes every change through CI and the review tooling; the check requirement is what holds an auto-merge until CI is green.
-- **`release/*`** stabilisation branches carry a shipped release for their lifetime, so backports get the same gate class as `main`: pull request plus `CI Success`, with the CI structural gate measuring the diff against the release branch itself rather than `main`. The generated `ci.yml` runs on pull requests targeting `release/*` for exactly this reason. Status checks are not enforced on branch creation, so cutting `release/X.Y` is a plain push.
+- **`release/*`** stabilisation branches carry a shipped release for their lifetime, so backports get the same gate class as `main`. That is a pull request plus `CI Success`, with the CI structural gate measuring the diff against the release branch itself rather than `main`. The generated `ci.yml` runs on pull requests targeting `release/*` for exactly this reason. Status checks are not enforced on branch creation, which makes cutting `release/X.Y` a plain push.
 - **`integration/*`** branches park an epic's child pull requests until the whole epic goes to `main` at once; the [integration branches](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/integration-branches/index.md) page covers the workflow. Child pull requests need a pull request and `CI Success`, and force pushes are blocked because a rebase would rewrite the commits every open child is based on. Deletion stays open, so GitHub's automatic head-branch deletion can remove the branch once its final pull request merges. The extra checks the main and release rulesets require (below) are not required here: they come from workflows the project owns, which may not run on `integration/*`, and the final pull request to `main` has to pass them anyway.
-- **`v*` tags** are the identity of every shipped release: package registries, Docker tags, and install instructions all point at them. The ruleset blocks deleting or force-moving them. Creating tags stays unrestricted because the release workflow creates one per release.
+- **`v*` tags** are the identity of every shipped release. The package registries point at them, and so do the Docker tags and the install instructions. The ruleset blocks deleting or force-moving them. Creating tags stays unrestricted because the release workflow creates one per release.
 
 ### Pull requests to `main` must be up to date
 
-The required checks on `main` are *strict* (GitHub's **Require branches to be up to date before merging**): a pull request can merge only when its branch contains the head of `main`, so the tree CI tested is the tree that lands (#2790). Without it, two pull requests that each pass alone can break `main` together. Before the switch, 31 of 73 merges to `main` had never been tested in their merged form, and a burst of six merges broke `main` for 87 minutes.
+The required checks on `main` are *strict* (GitHub's **Require branches to be up to date before merging**). A pull request merges only when its branch contains the head of `main`, so the tree CI tested is the tree that lands (#2790). Without that rule two pull requests that each pass alone can break `main` together. Before the switch, 31 of 73 merges to `main` had never been tested in their merged form. A burst of six merges broke `main` for 87 minutes.
 
-The cost is a round trip: each merge to `main` makes every other open pull request to `main` stale, and it waits for **Update branch** and a CI re-run before it can merge. Renovate sets `rebaseWhen` to `behind-base-branch`, so its pull requests rebase themselves when they fall behind. A release pull request is the exception to **Update branch**: re-dispatch Release Prepare instead (see the release process page). The final pull request of an integration branch merges `main` in first, as the integration branches page describes.
+The cost is a round trip. Each merge to `main` makes every other open pull request to `main` stale; such a pull request waits for **Update branch** and a CI re-run before it can merge. Renovate sets `rebaseWhen` to `behind-base-branch`, which makes its pull requests rebase themselves when they fall behind. A release pull request is the exception to **Update branch**: re-dispatch Release Prepare instead (see the release process page). The final pull request of an integration branch merges `main` in first, as the integration branches page describes.
 
 The `release/*` and `integration/*` rulesets are not strict: pull requests to them merge while their base has moved on. CI runs on every push to both, so a semantic conflict shows up on the merged commit, and an integration branch's final pull request passes the strict check on its way to `main`. On `release/*` a stale release pull request can merge, so check that the base has not moved before you merge it. GitHub's merge queue would test the merged form without the update chore, but it needs a `merge_group` trigger in every required workflow and is not available on repositories owned by a personal account.
 
+### Merge methods
+
+The `main` and `integration/*` rulesets allow two merge methods, a squash and a merge commit. Neither allows a rebase merge, which puts every commit of a pull request on the branch under its own subject: the changelog is built from those subjects. GitHub then refuses a rebase merge for an account that holds no bypass. Whether it refuses one for the repository admin on `main` has not been tried; that role holds a bypass there.
+
+The `release/*` ruleset still allows all three. A pull request to a release branch carries commits cherry-picked from `main`. Each is already one squashed change with its own subject, and a rebase merge keeps them apart in that branch's changelog.
+
+Which pull request gets which method is a convention a ruleset cannot hold, because its pull request rule names the allowed methods for the target branch and no head branch. On `main`:
+
+- an integration branch's final pull request (head `integration/...`) and a release port pull request (head `knope/port/...`) are merged with a merge commit;
+- every other pull request is squashed, a release pull request and the ones Renovate opens included.
+
+The `Merge method` job of `ci.yml` checks this on every push to `main`. It reads the merge commits the push added to `main` itself and fails when one is the merge of a pull request from any other branch, from a fork, or of no pull request at all. Only merge commits are read: an integration or port pull request that was squashed by mistake passes this job, and so does a rebase merge.
+
+The job runs after the merge, so it cannot prevent one. A failure turns that push's CI run red, which also keeps the `edge` channel from publishing that commit. The next push is checked on its own commits only, so `main` goes green again without the merge being undone. Read a red run before the next release: the changelog range then holds every commit of the merged branch under its own subject. When the job says a merge commit is no pull request's merge although it was merged as an integration or port pull request, re-run the job: it asks GitHub again.
+
 ## Who bypasses, and how
 
-Ruleset bypass lists name roles, teams, apps, or deploy keys, not user accounts. The shipped entry grants bypass to the **repository admin role** (`actor_id` 5, the one actor a checked-in file can name without knowing an account), with `bypass_mode: always`.
+A ruleset bypass list names roles, teams, apps or deploy keys. The REST API also has a `User` actor type, which GitHub's guide to bypass permissions leaves out and this repository does not use. Three of the four shipped rulesets grant bypass to the **repository admin role** alone (`actor_id` 5, the one actor a checked-in file can name without knowing an account). The mode of that bypass differs by ruleset. The `integration/*` ruleset grants none. GitHub's wording for the `pull_request` mode is recorded in `docs/design/reference/github-rulesets.md`.
 
-The release flow depends on this. `RELEASE_TOKEN` is a personal access token, and a personal access token (classic or fine-grained) acts as its owner and holds the repository role of that owner. The release-PR flow shrank what the token does: version bumps reach `main` through reviewed pull requests now, so no release commit or merge-back is ever pushed directly to a protected branch. Its remaining operations still rely on the admin bypass:
+| Ruleset         | `bypass_mode`  | What the bypass allows                                                                        |
+| --------------- | -------------- | --------------------------------------------------------------------------------------------- |
+| `main`          | `pull_request` | Merging a pull request the rules hold back, such as one whose required checks have not passed |
+| `release/*`     | `always`       | That merge, a push without a pull request, a force-push and deleting the branch               |
+| `integration/*` | none           | Nothing: the list is empty                                                                    |
+| `v*` tags       | `always`       | Deleting a tag or moving it                                                                   |
 
-- the `vX.Y.Z` tag and GitHub release that knope creates after a release pull request merges (tag creation is open, but the token must satisfy the `v*` tag ruleset's other rules),
-- the owner's own hotfix pushes, preserving the escape hatch the previous classic protection provided via its disabled admin enforcement.
+### `main`: on a pull request only
+
+A direct push to `main` is refused for the owner as for everyone else. Every change reaches `main` through a pull request, a hotfix included. The owner keeps one override, which is merging a pull request whose required checks have not passed. It is there for the case where a broken check blocks its own fix. GitHub describes the mode more widely: the actor may set aside any rule of the branch to merge the pull request, which covers one whose branch is behind `main` as well.
+
+With `always`, a push made by mistake gets through as well. A personal access token acts as its owner and holds the repository role of that owner. An agent session works under the owner's credentials. Under `always` either one pushes straight to `main` with no pull request and no CI run before the commit lands.
+
+### Integration branches: nobody
+
+The `integration/*` ruleset has an empty bypass list. A push without a pull request has no bypass to use, from the owner or from anyone else. Neither has the merge of a pull request whose `CI Success` has not passed. An integration branch has no release flow to serve, and the one push it used to take was a merge of `main`. That merge now arrives through a pull request from a `sync/<epic>` branch ([Integration branches](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/integration-branches/index.md), step 4), where CI runs on it before it lands.
+
+Creating an integration branch needs no bypass. GitHub recorded each creation of one here as passing the ruleset, and each direct push of a merge as let through on the bypass alone (`docs/design/reference/github-rulesets.md`, "Creating a branch a ruleset targets"). The same section lists what GitHub has yet to show here once the empty list is live.
+
+### Release branches and tags: always
+
+The release flow depends on the bypass of these two rulesets. `RELEASE_TOKEN` is a personal access token, classic or fine-grained, so it holds the admin role when its owner does. The release-PR flow shrank what the token does. Version bumps reach `main` through reviewed pull requests now, so no release commit or merge-back is ever pushed directly to a protected branch. One operation of the token still relies on the admin bypass. It is the `vX.Y.Z` tag and GitHub release that knope creates after a release pull request merges. Tag creation is open, but the token must satisfy the `v*` tag ruleset's other rules.
 
 The token's other release-flow duties (pushing the `knope/prepare/*` preparation branches, and opening the release, notes, and port pull requests) need no bypass at all. They use a personal token rather than `GITHUB_TOKEN` only so the resulting pull requests trigger CI, which a `GITHUB_TOKEN`-created pull request never does.
 
-Two clean-up operations the release model implies depend on this bypass too. `protect-release-branches` blocks deleting a `release/X.Y` branch, and `protect-release-tags` blocks deleting a `v*` tag, yet a stabilisation branch is short-lived, and the `Pre-release check` workflow describes its `v<version>-rc` pre-release as safe to delete. Both deletions are available only to the admin role, through the same bypass. A `RELEASE_TOKEN` that is not owned by a repository admin cannot perform them, and those spent branches and pre-release tags then accumulate until an admin removes them.
+Two clean-up operations the release model implies depend on this bypass too. `protect-release-branches` blocks deleting a `release/X.Y` branch, and `protect-release-tags` blocks deleting a `v*` tag, yet a stabilisation branch is short-lived, and the `Pre-release check` workflow describes its `v<version>-rc` pre-release as safe to delete. Both deletions are available only to the admin role, through the bypass of those two rulesets. A `RELEASE_TOKEN` that is not owned by a repository admin cannot perform them. Those spent branches and pre-release tags then accumulate until an admin removes them.
+
+### Everyone else
 
 Everyone below admin, including outside collaborators, write-role contributors, and any workflow using the default `GITHUB_TOKEN`, goes through a pull request with green CI.
 
-If your release credential is a GitHub App installation token rather than a personal access token, the role-based entry does not cover it: add a bypass actor with `actor_type: Integration` and the app id to each ruleset file.
+If your release credential is a GitHub App installation token rather than a personal access token, the role-based entry does not cover it. Add a bypass actor with `actor_type: Integration` and the app id to each ruleset file that has an admin entry, in the mode of that entry. `tests/test_branch_protection_contract.py` holds the bypass list of every ruleset, the admin entry alone on three of them and none on `integration/*`, so that test changes in the same commit.
 
 ## The files own the state
 
-`bootstrap.yml` upserts each ruleset by name: a ruleset whose name matches is replaced wholesale with the checked-in state, and a missing one is created. Edits made by hand in the GitHub UI are reset on the next run, so change the JSON files instead. A push that touches `.github/rulesets/` or the bootstrap workflow re-applies automatically; `workflow_dispatch` re-applies on demand. Rulesets with other names are never touched, so you can add your own alongside.
+`bootstrap.yml` upserts each ruleset by name. A ruleset whose name matches is replaced wholesale with the checked-in state; a missing one is created. The next run resets an edit made by hand in the GitHub UI, so change the JSON files instead. A push that touches `.github/rulesets/` or the bootstrap workflow re-applies automatically; `workflow_dispatch` re-applies on demand. Bootstrap never touches a ruleset with another name. The weekly check below reports one, because a ruleset belongs in a file.
 
-The apply step needs `administration: write`, a permission the default `GITHUB_TOKEN` cannot be granted, so it runs with `RELEASE_TOKEN`, matching the permission set the README already asks for.
+The merge settings of the repository have a file too, `.github/repository-settings.json`, and the same workflow applies it on a push that changes the file. It holds auto-merge, the three merge methods, and the title and message that a squash commit and a merge commit get by default. The repository offers all three methods because a ruleset can only narrow them: the `release/*` ruleset allows a rebase merge, and GitHub blocks a merge whose method the repository has switched off. Both kinds of commit take their title and their message from the pull request. That is how a pull request title reaches the changelog and a `Closes` line reaches `main`. The workflow sends the settings the file names and no others. `tests/test_branch_protection_contract.py` holds the file against the rulesets.
+
+Between two bootstrap runs nothing re-applies the files. A change made by hand in the GitHub UI stays until the next run, which resets it without a report. The `Protection check` workflow (`protection-check.yml`) reads the live rulesets and merge settings every Monday. It fails when one differs from its file and when a live ruleset has no file. The workflow only reads. When a scheduled run fails, a tracking issue with the `ci` label opens, and the run lists each difference. To reset the live state to the files, run `bootstrap.yml` by hand. To keep the change, put it in the file. A manual run of the check on a branch compares that branch's files, which shows what merging the branch would change.
+
+The apply step needs `administration: write`, a permission the default `GITHUB_TOKEN` cannot be granted, so it runs with `RELEASE_TOKEN`, matching the permission set the README already asks for. The check reads with the same token. GitHub returns a ruleset's bypass list only to a caller who may edit the ruleset, and the merge settings only to a caller with write access to the repository's contents.
 
 ## Requiring a check outside `ci.yml`
 
-`CI Success` is the only context the shipped rulesets require, and it is an aggregate: it passes when every job in the generated `ci.yml` passed, so adding a job there needs no ruleset change. A check that lives outside that workflow is a different matter. A workflow cannot list another workflow's job in its own `needs:`, so a domain workflow the project added itself cannot join the aggregate: it runs, it shows red on the pull request, and nothing stops the merge.
+`CI Success` is the one context every branch ruleset requires, and it is an aggregate. It passes when every job in the generated `ci.yml` passed, so adding a job there needs no ruleset change. A check that lives outside that workflow is a different matter. A workflow cannot list another workflow's job in its own `needs:`, so a domain workflow the project added itself cannot join the aggregate. Such a workflow runs and shows red on the pull request, and nothing stops the merge.
 
 List its context in the `required_status_checks` array of `.github/rulesets/protect-main.json` and `protect-release-branches.json` instead, next to `CI Success`:
 
 ```
-{ "context": "CI Success" },
-{ "context": "SPA source up-to-date" }
+{ "context": "CI Success", "integration_id": 15368 },
+{ "context": "SPA source up-to-date", "integration_id": 15368 }
 ```
 
 The name then applies to `main` and `release/*` alike. Integration branches require `CI Success` alone.
 
 Write each name as the check appears on the pull request. That is the job's `name:` when it has one and the job id otherwise, not the workflow's name, and not the file it lives in.
 
+Pin each entry to the app that reports the check, with `integration_id`. A job of a workflow is reported by the GitHub Actions app, whose id is 15368 (`gh api /apps/github-actions --jq .id`). An entry without the key names no source. GitHub's page on ruleset rules says that any person or integration with write permission can set the state of any status check, and that with a source selected a status set by anyone else does not allow the merge. A status of the required name from another app or from a personal access token then does not count. `docs/design/reference/github-rulesets.md` holds both quotations.
+
+`tests/test_branch_protection_contract.py` fails when a required check lacks the pin or names another app. A check that another app reports changes that test in the same commit.
+
 The edited files reach GitHub the same way as any other ruleset change: commit them and push, and the `.github/rulesets/` path filter starts `bootstrap.yml`; a `workflow_dispatch` run applies them on demand.
 
 A required check must report on every pull request
 
-A required context that never reports blocks the merge forever. The pull request waits for a check that is not coming, and there is no timeout. This is easy to trigger by accident, because the natural way to write a domain workflow is to scope it:
+A required context that never reports blocks the merge forever. The pull request waits for a check that is not coming and no timeout ends the wait. This is easy to trigger by accident, because the natural way to write a domain workflow is to scope it:
 
 - a `paths:` filter means the check reports on the pull requests that touch those files and no others,
 - a job-level `if:` that evaluates false skips the job, which reports nothing,
@@ -15726,7 +15770,7 @@ On a pull request, CI runs the full test suite on Python 3.11 and 3.14 in parall
 
 Python 3.14 supports branch measurement with coverage.py's [`sys.monitoring` core](https://coverage.readthedocs.io/en/latest/config.html#run-core). Python 3.12 and 3.13 cannot use that core for branch coverage.
 
-`coverage/patch` is the one context this rule applies to that `ci.yml` itself posts, and it is worth knowing how it reaches a pull request before you add it to the rulesets' `required_status_checks`.
+`coverage/patch` is the one context this rule applies to that `ci.yml` itself posts, and it is worth knowing how it reaches a pull request before you add it to the rulesets' `required_status_checks`. It is a commit status that a workflow step posts, not a job. Whether such a status satisfies an entry pinned to the GitHub Actions app has not been observed here, so check that on a pull request before you require it.
 
 Two workflows post it. `ci.yml` posts it directly for a pull request from a branch in this repository. A pull request from a fork gets a read-only token, so `ci.yml` cannot write the status there; `coverage-status.yml` posts it instead, from a `workflow_run` that executes in this repository's context after CI finishes.
 
@@ -15763,46 +15807,70 @@ GitHub enforces rulesets on public repositories on every plan; private repositor
 
 # Integration Branches
 
-An integration branch parks an epic's pull requests until the whole epic is done, then brings it to `main` in one pull request. It is optional. Most work merges straight to `main`, and an epic whose children can ship one at a time needs no integration branch at all.
+An integration branch parks an epic's pull requests until the whole epic is done, then brings it to `main` in one pull request. A single pull request and a short stack merge straight to `main`, as long as no other agent work is open there.
 
-Reach for one when an epic spans many pull requests that must ship together, while unrelated fixes keep landing on `main`. Without it, the release model in the `releasing` skill treats an open atomic epic as a dirty trunk: a release waits, or needs a `release/X.Y` branch cut from before the epic started. With the epic parked on `integration/<epic>`, trunk stays releasable throughout.
+Reach for one in three cases:
+
+- **An epic whose pull requests have to ship together** while unrelated fixes keep landing on `main`. Without the branch the release model in the `releasing` skill treats an open atomic epic as a dirty trunk. A release then waits, or needs a `release/X.Y` branch cut from before the epic started. With the epic parked on `integration/<epic>`, trunk stays releasable throughout.
+- **A stack planned at more than three pull requests.** `main` requires a branch to be up to date before it merges. Each merge to `main`, a Renovate update included, leaves the stack behind, and a longer stack has more branches to update and check again.
+- **Agent work that runs beside other agent work.** For the same reason an agent keeps one pull request, or one stack, open to `main` at a time (`AGENTS.md`, "PR Discipline"). Each further stream of work gets an integration branch of its own. Pull requests from Renovate, from a release and from contributors are not counted.
 
 ## What this repository provides
 
 - `integration/*` branches are protected: child pull requests need a green `CI Success`, and force pushes are blocked. Checks added to the main and release rulesets' `required_status_checks` are required only on the final pull request to `main`. See [Repository Protection](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/repository-protection/index.md).
-- `ci.yml`, `docs.yml`, `codeql.yml` and the automatic review (`claude-code-review.yml`) run on pull requests that target an `integration/*` branch, and CI also runs on every push to one.
+- The `integration/*` ruleset names no bypass. Every change is to reach the branch through a pull request, a merge of `main` included.
+- `ci.yml`, `docs.yml` and `codeql.yml` run on pull requests that target an `integration/*` branch, and CI also runs on every push to one. The automatic review (`claude-code-review.yml`) runs on the child pull requests among them.
 - The local structural gate measures a child branch against the integration branch it was cut from, not against `main`.
 - The release workflows ignore integration branches. Nothing is released from one, and merging a child pull request releases nothing.
 
 ## Running an epic on an integration branch
 
-1. **Create the branch** from `main` and push it. Status checks are not enforced on branch creation.
+1. **Create the branch** from `main` and push it. Status checks are not enforced on branch creation. GitHub's record of the integration branches created here shows the pull request rule passing as well. The account that created them held a bypass then, so the first branch created without one is still to confirm it (`docs/design/reference/github-rulesets.md`).
 
    ```
    git switch -c integration/<epic> origin/main
    git push -u origin integration/<epic>
    ```
 
-1. **Open the final pull request early**, as a draft from `integration/<epic>` to `main`. Its CI runs against `main` on every push, so a conflict or a broken build shows up while it is small, and its diff is the epic's running total.
+1. **Open the final pull request early**, as a draft from `integration/<epic>` to `main`. Its CI runs against `main` on every push, so a conflict or a broken build shows up while it is small, and its diff is the epic's running total. Its body needs `Closes` only for an issue that no child closes. It names the epic with `Refs`: the owner closes an epic ([The states of work](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/work-states/#epic)).
 
 1. **Target each child pull request at the integration branch** and squash merge it, as you would into `main`. The pull request title still has to be a conventional commit: the squash commit carries it to `main` later, where the changelog reads it.
 
-   Write `Part of #<epic>` or `Refs #N` in a child's body, not `Closes #N`. GitHub closes linked issues only when a pull request merges into the default branch, so a closing keyword in a child does nothing. Collect the `Closes` lines in the final pull request instead.
+   In a stack, only the bottom pull request targets the integration branch. Each other one targets the branch below it (the `stacking-prs` skill).
 
-1. **Merge `main` in; never rebase.** Bring `main` into the integration branch after each release and whenever a conflict appears:
+   Write `Closes #N` in a child's body for each issue it completes, as in a pull request to `main`, and `Refs #N` for an issue it only advances. On the child itself GitHub ignores the keyword, because the base is not the default branch. No issue shows as linked to the child, and the issue is still open after the child's merge. The keyword travels in the squash commit, whose message is the body. Once that commit is on `main`, after step 5, GitHub closes the issue.
+
+   GitHub reads the keyword wherever it stands in the body. A line such as `Fix #N` or `does not close: #N` under what the pull request leaves out closes that issue too: write `#N is not fixed here`.
+
+1. **Merge `main` in through a pull request; never rebase.** Bring `main` into the integration branch after each release and whenever a conflict appears. The `integration/*` ruleset names no bypass, so a push of that merge has none to use, from the owner or from anyone else. Make the merge on a `sync/<epic>` branch instead:
 
    ```
-   git switch integration/<epic>
-   git pull --ff-only
+   git fetch origin
+   git switch -C sync/<epic> origin/integration/<epic>
    git merge origin/main
-   git push
    ```
 
-   A rebase rewrites every child commit already on the branch, so each open child pull request would suddenly show its siblings' changes as its own, and the reviewed commits would no longer exist. A merge keeps them, and it records any conflict resolution where a reviewer can find it. Pushing the merge directly relies on the ruleset bypass that the repository admin role holds; anyone else opens a pull request from `main` into the integration branch and merges it with a merge commit.
+   What the merge brings in was reviewed on its way into `main`, so the pull request gets no automatic review and the size limits do not apply to it. Before the push, self-review what nobody has read yet. That is the conflicts the merge resolved by hand, and later any commit added on top of the merge to turn its CI green. Git 2.36 and later shows both:
 
-1. **Finish with a merge commit.** Before merging the final pull request, check that no child pull request is still open: once the base branch is deleted, GitHub retargets open children to `main`. The `main` ruleset requires the final pull request to be up to date with `main`, so merge `main` in first, as in step 4. Then merge with **Create a merge commit**, never with squash.
+   ```
+   git log --first-parent --remerge-diff -p origin/integration/<epic>..sync/<epic>
+   ```
 
-   knope computes the next version and the changelog from every commit reachable from `main` since the last release, including the ones a merge commit brings in, and counts each commit once. With a merge commit, the changelog keeps one entry per child, and any child's `!` still decides the version bump. A squash would collapse the whole epic into the final pull request's single title. It also keeps the project's rule that roughly every issue and pull request maps to one commit on `main`.
+   Record the self-review, which the pre-push hook asks for. Then push the branch:
+
+   ```
+   git push -u origin sync/<epic>
+   ```
+
+   Open a draft pull request from `sync/<epic>` into `integration/<epic>`. Its title is a conventional commit such as `chore: bring main into integration/<epic>`, and its body names the epic with `Refs`. It is settled on green CI and on that self-review. The owner merges it with **Create a merge commit**. A squash would leave the commits of `main` out of the branch's history. The final pull request would then still be behind `main`, and the next merge of `main` would meet the same changes again.
+
+   A rebase rewrites every child commit already on the branch, so each open child pull request would suddenly show its siblings' changes as its own, and the reviewed commits would no longer exist. A merge keeps them, and it records any conflict resolution where a reviewer can find it.
+
+1. **Finish with a merge commit.** Check first that no child pull request is still open. GitHub retargets open children to `main` once the base branch is deleted. The `main` ruleset requires the final pull request to be up to date with `main`, so bring `main` in through the pull request of step 4. GitHub's **Update branch** button on the final pull request is no shortcut. It would put the merge on the integration branch with no pull request. The ruleset is there to refuse that. Then merge with **Create a merge commit** and never with squash.
+
+   knope computes the next version and the changelog from every commit reachable from `main` since the last release, including the ones a merge commit brings in, and counts each commit once. With a merge commit, the changelog keeps one entry per child, and any child's `!` still decides the version bump. A squash would collapse the whole epic into the final pull request's single title, with the children's `Closes` lines left off `main`. It also keeps the project's rule that roughly every issue and pull request maps to one commit on `main`: an issue or feature pull request is squash-merged, whatever its base, and the final pull request is merged with a merge commit.
+
+   CI checks the method after the merge: the `Merge method` job fails on `main` when a merge commit came from a pull request whose head is neither an `integration/...` branch nor a release port ([repository protection](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/repository-protection/#merge-methods)).
 
 1. **Delete the branch** through GitHub, or let automatic head-branch deletion do it. Deleting it with `git push --delete` while a child pull request is still open closes that pull request instead of retargeting it.
 
@@ -15820,9 +15888,16 @@ Every child was reviewed when it merged into the integration branch. The final r
 
 - **The epic as a whole.** Whether the children fit together, and whether docs, configuration and migration notes describe the finished result rather than an intermediate step.
 
-- **Release impact.** The breaking markers among the children, and the `Closes` lines in the final pull request's body.
+- **Release impact.** The breaking markers among the children, and whether every issue of the epic gets closed. The final pull request lists only the issues its own body closes. This lists the ones the children close with a keyword and `#N`, the form the pull request template gives. It errs on the side of listing too much:
 
-The final pull request gets no automatic review: the whole diff against `main` is too large to review, and each child was reviewed on its way in. It is settled on green CI and on the self-review described above.
+  ```
+  git log --no-merges --format=%B origin/main..origin/integration/<epic> |
+    grep -ioE '(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#[0-9]+'
+  ```
+
+  An issue of the epic in neither list gets a `Closes` line in the final pull request's body.
+
+The final pull request gets no automatic review: the whole diff against `main` is too large to review, and each child was reviewed on its way in. It is settled on green CI and on the self-review described above ([The states of work](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/work-states/#settled)).
 
 If the branch was rebased after all, the reviewed commits no longer exist and GitHub's "changes since last review" view cannot be relied on. Compare the old series with the new one instead, using the branch tip from before the rebase:
 
@@ -15831,3 +15906,101 @@ git range-diff <old-base>..<old-tip> origin/main..origin/integration/<epic>
 ```
 
 It pairs each old commit with its rewritten form and shows only the ones whose content changed, which is what needs a fresh look.
+
+# The states of work
+
+This page says which states work goes through and how to recognise each one. The skills say how to move work from one state to the next: `roadmapping` for epics and packages, `refining` for getting an epic refined and an issue ready, `filing-issues` for filing issues, `shipping-prs` for a pull request from the start of work until it is settled, with `self-reviewing` before each push and `stacking-prs` for a stack.
+
+## Epic
+
+An epic is a parent issue labelled `epic`, with its children linked as native sub-issues. One of them, labelled `refinement`, is filed together with the epic.
+
+| State   | How it is recognised                                                 | Moves on when                                                                                              | Who                             |
+| ------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| Charted | Its refinement issue is open                                         | Feature issues cover what its "Done when" asks, and every major question that can be answered now has been | Agent, with the owner's answers |
+| Refined | It is open, its refinement issue is closed, and no other one is open | What its "Done when" asks is met                                                                           | Agent says so; owner closes it  |
+| Closed  | Closed on GitHub                                                     |                                                                                                            |                                 |
+
+- Refining again opens a new refinement issue, which puts the epic back in Charted.
+- Feature issues filed early do not make an epic refined.
+- An epic that never had a refinement issue counts as Charted. The agent that finds it files the missing issue.
+- The `roadmapping` skill's word for a charted epic's resolution is **direction**.
+
+## Package
+
+A package is what one release ships. It is a milestone titled `NNN content-name`. A milestone without an ordinal, such as `work-lifecycle`, is not a package. No release closes such a milestone, so it is closed by hand.
+
+| State    | How it is recognised                                               | Moves on when                       | Who                  |
+| -------- | ------------------------------------------------------------------ | ----------------------------------- | -------------------- |
+| Planned  | Open, while a package with a lower ordinal is open too             | It has the lowest open ordinal      |                      |
+| Current  | The open package with the lowest ordinal                           | A stable release is cut from `main` | The release workflow |
+| Released | Closed, with the version in front of its title (`v4.3.0 okf-read`) |                                     |                      |
+
+- An issue is in a package only when it is meant to ship in that release. Every other issue is in no package.
+- The release takes an issue that is still open out of the package. Nothing moves it to the next one.
+- The `roadmapping` skill has the rules for naming, ordering and filling a package. The `releasing` skill has those for the release.
+
+## Issue
+
+This covers an issue that changes the repository's behaviour or structure: a feature, a bug or decay.
+
+| State       | How it is recognised                                                         | Moves on when                                  | Who             |
+| ----------- | ---------------------------------------------------------------------------- | ---------------------------------------------- | --------------- |
+| Filed       | Open, without the label `ready`                                              | It meets the definition of ready               | Agent labels it |
+| Ready       | Open, labelled `ready`, and no pull request closes or refers to it yet       | A pull request closes or refers to it          | Agent           |
+| In progress | A pull request closes or refers to it, and the change has not reached `main` | The pull request that closes it reaches `main` | Owner merges    |
+| Done        | Closed as completed                                                          |                                                |                 |
+
+- **An agent starts work on such an issue only when it is `ready`.**
+- **Blocked is not a state.** GitHub's issue dependencies hold it. A `ready` issue can start once no blocker is left. A blocker counts as gone when it is closed, and also when its pull request is settled lower in the same stack or merged into the integration branch the work belongs to.
+- **A major question that surfaces later takes `ready` off.** The agent writes the question on the issue and brings it to the owner.
+- **An issue only the owner can do**, such as a check on their own phone, says so in its body and never gets `ready`.
+- **On an integration branch the issue stays open** until the branch's final pull request merges: GitHub closes it once the child's commit, with `Closes #N` in its message, is on the default branch ([Integration branches](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/integration-branches/index.md)).
+
+## Research and refinement issues
+
+These are open, then closed. They never get `ready`. Each can start as soon as nothing blocks it, even when its answer ships as a pull request. The `roadmapping` skill says when each is done.
+
+## Pull request
+
+| State     | How it is recognised                   | Moves on when                                                                    | Who                             |
+| --------- | -------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------- |
+| Draft     | GitHub's draft                         | The agent has finished: self-reviewed, pushed, CI green, title and body complete | Agent marks it ready for review |
+| In review | Open, not a draft, and not yet settled | It is settled                                                                    | Agent                           |
+| Settled   | As defined below                       | The owner merges it                                                              | Owner                           |
+| Merged    | Merged on GitHub                       |                                                                                  |                                 |
+
+### Settled
+
+Claude reviews a pull request of the owner's account once, when that account opens it ready or marks it ready. The workflow is `.github/workflows/claude-code-review.yml`, and `AGENTS.md` ("PR Discipline") has the rule.
+
+- A pull request is settled when every finding of that review is fixed or answered in a reply and CI is green on the latest commit.
+- When the `Review` job of that workflow ran and ended, and no report with a verdict is on the pull request, the pull request is settled on green CI alone: say so in a comment on it, unless the job's own notice already does. A `Review` job that was skipped on a draft settles nothing: the review comes when the draft is marked ready.
+- A pull request from a `knope/`, `integration/` or `sync/` head gets no review: it is settled on green CI, and one from an `integration/` or `sync/` head also on the self-review [Integration branches](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/integration-branches/index.md) describes for it.
+
+Around that definition:
+
+- **A stack is settled** when every pull request in it is settled and GitHub lists them as one stack.
+- **A self-review that does not converge** leaves the pull request a draft, or unopened. The agent hands the remaining findings to the owner, as the `self-reviewing` skill says. It starts no pull request above that one.
+- **A settled stack is left as it is when its base moves.** The agent rebases it only when the owner asks (the `stacking-prs` skill, steps 4 and 5).
+- **A contributed pull request** needs no `ready` issue.
+
+An issue is `ready`, and a pull request is "ready for review": these are different things.
+
+## Definition of ready
+
+An issue is `ready` when:
+
+1. It holds one feature or problem, with an outcome someone can check.
+1. Every major question is answered, not only asked.
+1. The facts it relies on have been looked up.
+1. Smaller choices are listed as left to the implementer.
+1. Its blockers are recorded. They need not be closed.
+
+**A question is major** when its answer changes what a user sees or does, what is stored, the API, a trust boundary, or the scope.
+
+**The agent applies the label.** If it asked the owner anything, it first gets their confirmation that the understanding is shared. If no major question was open, it labels the issue and says so.
+
+**Which issues need it.** A feature, bug or decay issue carries `ready` before an agent starts work on it. Research issues, refinement issues and contributed pull requests are exempt.
+
+**No bulk labelling.** An open issue is checked against the definition when it comes up next, one issue at a time.

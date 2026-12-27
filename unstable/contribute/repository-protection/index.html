@@ -2657,6 +2657,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#merge-methods" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Merge methods
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2670,6 +2681,56 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Who bypasses, and how">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#main-on-a-pull-request-only" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        main: on a pull request only
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#integration-branches-nobody" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Integration branches: nobody
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#release-branches-and-tags-always" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Release branches and tags: always
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#everyone-else" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Everyone else
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2782,6 +2843,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../work-states/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The states of work
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -2838,6 +2927,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#merge-methods" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Merge methods
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2851,6 +2951,56 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Who bypasses, and how">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#main-on-a-pull-request-only" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        main: on a pull request only
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#integration-branches-nobody" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Integration branches: nobody
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#release-branches-and-tags-always" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Release branches and tags: always
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#everyone-else" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Everyone else
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -2994,12 +3144,12 @@ in the UI and forgotten.</p>
   change through CI and the review tooling; the check requirement is what
   holds an auto-merge until CI is green.</li>
 <li><strong><code>release/*</code></strong> stabilisation branches carry a shipped release for their
-  lifetime, so backports get the same gate class as <code>main</code>: pull request
-  plus <code>CI Success</code>, with the CI structural gate measuring the diff against
-  the release branch itself rather than <code>main</code>. The generated <code>ci.yml</code> runs
-  on pull requests targeting <code>release/*</code> for exactly this reason. Status
-  checks are not enforced on branch creation, so cutting <code>release/X.Y</code> is a
-  plain push.</li>
+  lifetime, so backports get the same gate class as <code>main</code>. That is a pull
+  request plus <code>CI Success</code>, with the CI structural gate measuring the diff
+  against the release branch itself rather than <code>main</code>. The generated
+  <code>ci.yml</code> runs on pull requests targeting <code>release/*</code> for exactly this
+  reason. Status checks are not enforced on branch creation, which makes
+  cutting <code>release/X.Y</code> a plain push.</li>
 <li><strong><code>integration/*</code></strong> branches park an epic's child pull requests until the
   whole epic goes to <code>main</code> at once; the
   <a href="../integration-branches/">integration branches</a> page covers the workflow.
@@ -3010,27 +3160,28 @@ in the UI and forgotten.</p>
   the main and release rulesets require (below) are not required here: they come
   from workflows the project owns, which may not run on <code>integration/*</code>, and
   the final pull request to <code>main</code> has to pass them anyway.</li>
-<li><strong><code>v*</code> tags</strong> are the identity of every shipped release: package
-  registries, Docker tags, and install instructions all point at them.
-  The ruleset blocks deleting or force-moving them. Creating tags stays
-  unrestricted because the release workflow creates one per release.</li>
+<li><strong><code>v*</code> tags</strong> are the identity of every shipped release. The package
+  registries point at them, and so do the Docker tags and the install
+  instructions. The ruleset blocks deleting or force-moving them. Creating
+  tags stays unrestricted because the release workflow creates one per
+  release.</li>
 </ul>
 <h3 id="pull-requests-to-main-must-be-up-to-date">Pull requests to <code>main</code> must be up to date<a class="headerlink" href="#pull-requests-to-main-must-be-up-to-date" title="Permanent link">&para;</a></h3>
 <p>The required checks on <code>main</code> are <em>strict</em> (GitHub's <strong>Require branches to
-be up to date before merging</strong>): a pull request can merge only when its
+be up to date before merging</strong>). A pull request merges only when its
 branch contains the head of <code>main</code>, so the tree CI tested is the tree that
-lands (#2790). Without it, two pull requests that each pass alone can break
-<code>main</code> together. Before the switch, 31 of 73 merges to <code>main</code> had never been
-tested in their merged form, and a burst of six merges broke <code>main</code> for 87
-minutes.</p>
-<p>The cost is a round trip: each merge to <code>main</code> makes every other open pull
-request to <code>main</code> stale, and it waits for <strong>Update branch</strong> and a CI re-run
-before it can merge. Renovate sets <code>rebaseWhen</code> to <code>behind-base-branch</code>, so
-its pull requests rebase themselves when they fall behind. A release pull
-request is the exception to <strong>Update branch</strong>: re-dispatch Release Prepare
-instead (see the release process page). The final pull request of an
-integration branch merges <code>main</code> in first, as the integration branches page
-describes.</p>
+lands (#2790). Without that rule two pull requests that each pass alone can
+break <code>main</code> together. Before the switch, 31 of 73 merges to <code>main</code> had
+never been tested in their merged form. A burst of six merges broke <code>main</code>
+for 87 minutes.</p>
+<p>The cost is a round trip. Each merge to <code>main</code> makes every other open pull
+request to <code>main</code> stale; such a pull request waits for <strong>Update branch</strong> and
+a CI re-run before it can merge. Renovate sets <code>rebaseWhen</code> to
+<code>behind-base-branch</code>, which makes its pull requests rebase themselves when
+they fall behind. A release pull request is the exception to <strong>Update
+branch</strong>: re-dispatch Release Prepare instead (see the release process
+page). The final pull request of an integration branch merges <code>main</code> in
+first, as the integration branches page describes.</p>
 <p>The <code>release/*</code> and <code>integration/*</code> rulesets are not strict: pull requests to
 them merge while their base has moved on. CI runs on every push to both, so
 a semantic conflict shows up on the merged commit, and an integration
@@ -3040,25 +3191,119 @@ has not moved before you merge it. GitHub's merge queue would test the merged
 form without the update chore, but it needs a <code>merge_group</code> trigger in every
 required workflow and is not available on repositories owned by a personal
 account.</p>
-<h2 id="who-bypasses-and-how">Who bypasses, and how<a class="headerlink" href="#who-bypasses-and-how" title="Permanent link">&para;</a></h2>
-<p>Ruleset bypass lists name roles, teams, apps, or deploy keys, not user
-accounts. The shipped entry grants bypass to the <strong>repository admin role</strong>
-(<code>actor_id</code> 5, the one actor a checked-in file can name without knowing an
-account), with <code>bypass_mode: always</code>.</p>
-<p>The release flow depends on this. <code>RELEASE_TOKEN</code> is a personal access
-token, and a personal access token (classic or fine-grained) acts as its
-owner and holds the repository role of that owner. The release-PR flow
-shrank what the token does: version bumps reach <code>main</code> through reviewed
-pull requests now, so no release commit or merge-back is ever pushed
-directly to a protected branch. Its remaining operations still rely on
-the admin bypass:</p>
+<h3 id="merge-methods">Merge methods<a class="headerlink" href="#merge-methods" title="Permanent link">&para;</a></h3>
+<p>The <code>main</code> and <code>integration/*</code> rulesets allow two merge methods, a squash
+and a merge commit. Neither allows a rebase merge, which puts every commit
+of a pull request on the branch under its own subject: the changelog is
+built from those subjects. GitHub then refuses a rebase merge for an
+account that holds no bypass. Whether it refuses one for the repository
+admin on <code>main</code> has not been tried; that role holds a bypass there.</p>
+<p>The <code>release/*</code> ruleset still allows all three. A pull request to a
+release branch carries commits cherry-picked from <code>main</code>. Each is already
+one squashed change with its own subject, and a rebase merge keeps them
+apart in that branch's changelog.</p>
+<p>Which pull request gets which method is a convention a ruleset cannot
+hold, because its pull request rule names the allowed methods for the
+target branch and no head branch. On <code>main</code>:</p>
 <ul>
-<li>the <code>vX.Y.Z</code> tag and GitHub release that knope creates after a release
-  pull request merges (tag creation is open, but the token must satisfy
-  the <code>v*</code> tag ruleset's other rules),</li>
-<li>the owner's own hotfix pushes, preserving the escape hatch the previous
-  classic protection provided via its disabled admin enforcement.</li>
+<li>an integration branch's final pull request (head <code>integration/...</code>) and
+  a release port pull request (head <code>knope/port/...</code>) are merged with a
+  merge commit;</li>
+<li>every other pull request is squashed, a release pull request and the
+  ones Renovate opens included.</li>
 </ul>
+<p>The <code>Merge method</code> job of <code>ci.yml</code> checks this on every push to <code>main</code>. It
+reads the merge commits the push added to <code>main</code> itself and fails when one
+is the merge of a pull request from any other branch, from a fork, or of
+no pull request at all. Only merge commits are read: an integration or
+port pull request that was squashed by mistake passes this job, and so
+does a rebase merge.</p>
+<p>The job runs after the merge, so it cannot prevent one. A failure turns
+that push's CI run red, which also keeps the <code>edge</code> channel from publishing
+that commit. The next push is checked on its own commits only, so <code>main</code>
+goes green again without the merge being undone. Read a red run before the
+next release: the changelog range then holds every commit of the merged
+branch under its own subject. When the job says a merge commit is no pull
+request's merge although it was merged as an integration or port pull
+request, re-run the job: it asks GitHub again.</p>
+<h2 id="who-bypasses-and-how">Who bypasses, and how<a class="headerlink" href="#who-bypasses-and-how" title="Permanent link">&para;</a></h2>
+<p>A ruleset bypass list names roles, teams, apps or deploy keys. The REST
+API also has a <code>User</code> actor type, which GitHub's guide to bypass
+permissions leaves out and this repository does not use. Three of the four
+shipped rulesets grant bypass to the <strong>repository admin role</strong> alone
+(<code>actor_id</code> 5, the one actor a checked-in file can name without knowing an
+account). The mode of that bypass differs by ruleset. The <code>integration/*</code>
+ruleset grants none. GitHub's wording for the <code>pull_request</code> mode is
+recorded in <code>docs/design/reference/github-rulesets.md</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Ruleset</th>
+<th><code>bypass_mode</code></th>
+<th>What the bypass allows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>main</code></td>
+<td><code>pull_request</code></td>
+<td>Merging a pull request the rules hold back, such as one whose required checks have not passed</td>
+</tr>
+<tr>
+<td><code>release/*</code></td>
+<td><code>always</code></td>
+<td>That merge, a push without a pull request, a force-push and deleting the branch</td>
+</tr>
+<tr>
+<td><code>integration/*</code></td>
+<td>none</td>
+<td>Nothing: the list is empty</td>
+</tr>
+<tr>
+<td><code>v*</code> tags</td>
+<td><code>always</code></td>
+<td>Deleting a tag or moving it</td>
+</tr>
+</tbody>
+</table>
+<h3 id="main-on-a-pull-request-only"><code>main</code>: on a pull request only<a class="headerlink" href="#main-on-a-pull-request-only" title="Permanent link">&para;</a></h3>
+<p>A direct push to <code>main</code> is refused for the owner as for everyone else. Every
+change reaches <code>main</code> through a pull request, a hotfix included. The owner
+keeps one override, which is merging a pull request whose required checks
+have not passed. It is there for the case where a broken check blocks its
+own fix. GitHub describes the mode more widely: the actor may set aside any
+rule of the branch to merge the pull request, which covers one whose branch
+is behind <code>main</code> as well.</p>
+<p>With <code>always</code>, a push made by mistake gets through as well. A personal
+access token acts as its owner and holds the repository role of that owner.
+An agent session works under the owner's credentials. Under <code>always</code> either
+one pushes straight to <code>main</code> with no pull request and no CI run before the
+commit lands.</p>
+<h3 id="integration-branches-nobody">Integration branches: nobody<a class="headerlink" href="#integration-branches-nobody" title="Permanent link">&para;</a></h3>
+<p>The <code>integration/*</code> ruleset has an empty bypass list. A push without a pull
+request has no bypass to use, from the owner or from anyone else. Neither
+has the merge of a pull request whose <code>CI Success</code> has not passed. An
+integration branch has no release flow to serve, and the one push it used
+to take was a merge of <code>main</code>. That merge now arrives through a pull
+request from a <code>sync/&lt;epic&gt;</code> branch
+(<a href="../integration-branches/">Integration branches</a>, step 4), where CI runs
+on it before it lands.</p>
+<p>Creating an integration branch needs no bypass. GitHub recorded each
+creation of one here as passing the ruleset, and each direct push of a
+merge as let through on the bypass alone
+(<code>docs/design/reference/github-rulesets.md</code>, "Creating a branch a ruleset
+targets"). The same section lists what GitHub has yet to show here once
+the empty list is live.</p>
+<h3 id="release-branches-and-tags-always">Release branches and tags: always<a class="headerlink" href="#release-branches-and-tags-always" title="Permanent link">&para;</a></h3>
+<p>The release flow depends on the bypass of these two rulesets.
+<code>RELEASE_TOKEN</code> is a personal access token, classic or fine-grained, so it
+holds the admin role when its owner does. The release-PR flow shrank what
+the token does. Version bumps reach <code>main</code> through reviewed pull requests
+now, so no release commit or merge-back is ever pushed directly to a
+protected branch. One operation of the token still relies on the admin
+bypass. It is the <code>vX.Y.Z</code> tag and GitHub release that knope creates after a
+release pull request merges. Tag creation is open, but the token must
+satisfy the <code>v*</code> tag ruleset's other rules.</p>
 <p>The token's other release-flow duties (pushing the <code>knope/prepare/*</code>
 preparation branches, and opening the release, notes, and port
 pull requests) need no bypass at all. They use a personal token rather
@@ -3069,54 +3314,96 @@ too. <code>protect-release-branches</code> blocks deleting a <code>release/X.Y</
 <code>protect-release-tags</code> blocks deleting a <code>v*</code> tag, yet a stabilisation
 branch is short-lived, and the <code>Pre-release check</code> workflow describes its
 <code>v&lt;version&gt;-rc</code> pre-release as safe to delete. Both deletions are available
-only to the admin role, through the same bypass. A <code>RELEASE_TOKEN</code> that is
-not owned by a repository admin cannot perform them, and those spent
-branches and pre-release tags then accumulate until an admin removes them.</p>
+only to the admin role, through the bypass of those two rulesets. A
+<code>RELEASE_TOKEN</code> that is not owned by a repository admin cannot perform them.
+Those spent branches and pre-release tags then accumulate until an admin
+removes them.</p>
+<h3 id="everyone-else">Everyone else<a class="headerlink" href="#everyone-else" title="Permanent link">&para;</a></h3>
 <p>Everyone below admin, including outside collaborators, write-role
 contributors, and any workflow using the default <code>GITHUB_TOKEN</code>, goes
 through a pull request with green CI.</p>
 <p>If your release credential is a GitHub App installation token rather than
-a personal access token, the role-based entry does not cover it: add a
-bypass actor with <code>actor_type: Integration</code> and the app id to each
-ruleset file.</p>
+a personal access token, the role-based entry does not cover it. Add a
+bypass actor with <code>actor_type: Integration</code> and the app id to each ruleset
+file that has an admin entry, in the mode of that entry.
+<code>tests/test_branch_protection_contract.py</code> holds the bypass list of every
+ruleset, the admin entry alone on three of them and none on
+<code>integration/*</code>, so that test changes in the same commit.</p>
 <h2 id="the-files-own-the-state">The files own the state<a class="headerlink" href="#the-files-own-the-state" title="Permanent link">&para;</a></h2>
-<p><code>bootstrap.yml</code> upserts each ruleset by name: a ruleset whose name
-matches is replaced wholesale with the checked-in state, and a missing one
-is created. Edits made by hand in the GitHub UI are reset on the next run,
-so change the JSON files instead. A
-push that touches <code>.github/rulesets/</code> or the bootstrap workflow re-applies
-automatically; <code>workflow_dispatch</code> re-applies on demand. Rulesets with
-other names are never touched, so you can add your own alongside.</p>
+<p><code>bootstrap.yml</code> upserts each ruleset by name. A ruleset whose name matches
+is replaced wholesale with the checked-in state; a missing one is created.
+The next run resets an edit made by hand in the GitHub UI, so change the
+JSON files instead. A push that touches <code>.github/rulesets/</code> or the bootstrap
+workflow re-applies automatically; <code>workflow_dispatch</code> re-applies on demand.
+Bootstrap never touches a ruleset with another name. The weekly check
+below reports one, because a ruleset belongs in a file.</p>
+<p>The merge settings of the repository have a file too,
+<code>.github/repository-settings.json</code>, and the same workflow applies it on a
+push that changes the file. It holds auto-merge, the three merge methods,
+and the title and message that a squash commit and a merge commit get by
+default. The repository offers all three methods because a ruleset can
+only narrow them: the <code>release/*</code> ruleset allows a rebase merge, and GitHub
+blocks a merge whose method the repository has switched off. Both kinds of
+commit take their title and their message from the pull request. That is
+how a pull request title reaches the changelog and a <code>Closes</code> line reaches
+<code>main</code>. The workflow sends the settings the file names and no others.
+<code>tests/test_branch_protection_contract.py</code> holds the file against the
+rulesets.</p>
+<p>Between two bootstrap runs nothing re-applies the files. A change made by
+hand in the GitHub UI stays until the next run, which resets it without a
+report. The <code>Protection check</code> workflow
+(<code>protection-check.yml</code>) reads the live rulesets and merge settings every
+Monday. It fails when one differs from its file and when a live ruleset has
+no file. The workflow only reads. When a scheduled run fails, a tracking
+issue with the <code>ci</code> label opens, and the run lists each difference. To
+reset the live state to the files, run <code>bootstrap.yml</code> by hand. To keep the
+change, put it in the file. A manual run of the check on a branch compares
+that branch's files, which shows what merging the branch would change.</p>
 <p>The apply step needs <code>administration: write</code>, a permission the default
 <code>GITHUB_TOKEN</code> cannot be granted, so it runs with <code>RELEASE_TOKEN</code>,
-matching the permission set the README already asks for.</p>
+matching the permission set the README already asks for. The check reads
+with the same token. GitHub returns a ruleset's bypass list only to a
+caller who may edit the ruleset, and the merge settings only to a caller
+with write access to the repository's contents.</p>
 <h2 id="requiring-a-check-outside-ciyml">Requiring a check outside <code>ci.yml</code><a class="headerlink" href="#requiring-a-check-outside-ciyml" title="Permanent link">&para;</a></h2>
-<p><code>CI Success</code> is the only context the shipped rulesets require, and it is an
-aggregate: it passes when every job in the generated <code>ci.yml</code> passed, so
+<p><code>CI Success</code> is the one context every branch ruleset requires, and it is an
+aggregate. It passes when every job in the generated <code>ci.yml</code> passed, so
 adding a job there needs no ruleset change. A check that lives outside that
 workflow is a different matter. A workflow cannot list another workflow's
 job in its own <code>needs:</code>, so a domain workflow the project added itself
-cannot join the aggregate: it runs, it shows red on the pull request, and
-nothing stops the merge.</p>
+cannot join the aggregate. Such a workflow runs and shows red on the pull
+request, and nothing stops the merge.</p>
 <p>List its context in the <code>required_status_checks</code> array of
 <code>.github/rulesets/protect-main.json</code> and <code>protect-release-branches.json</code>
 instead, next to <code>CI Success</code>:</p>
-<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="w"> </span><span class="nt">"context"</span><span class="p">:</span><span class="w"> </span><span class="s2">"CI Success"</span><span class="w"> </span><span class="p">},</span>
-<span class="p">{</span><span class="w"> </span><span class="nt">"context"</span><span class="p">:</span><span class="w"> </span><span class="s2">"SPA source up-to-date"</span><span class="w"> </span><span class="p">}</span>
+<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="w"> </span><span class="nt">"context"</span><span class="p">:</span><span class="w"> </span><span class="s2">"CI Success"</span><span class="p">,</span><span class="w"> </span><span class="nt">"integration_id"</span><span class="p">:</span><span class="w"> </span><span class="mi">15368</span><span class="w"> </span><span class="p">},</span>
+<span class="p">{</span><span class="w"> </span><span class="nt">"context"</span><span class="p">:</span><span class="w"> </span><span class="s2">"SPA source up-to-date"</span><span class="p">,</span><span class="w"> </span><span class="nt">"integration_id"</span><span class="p">:</span><span class="w"> </span><span class="mi">15368</span><span class="w"> </span><span class="p">}</span>
 </code></pre></div>
 <p>The name then applies to <code>main</code> and <code>release/*</code> alike. Integration branches
 require <code>CI Success</code> alone.</p>
 <p>Write each name as the check appears on the pull request. That is the job's
 <code>name:</code> when it has one and the job id otherwise, not the workflow's name,
 and not the file it lives in.</p>
+<p>Pin each entry to the app that reports the check, with <code>integration_id</code>. A
+job of a workflow is reported by the GitHub Actions app, whose id is 15368
+(<code>gh api /apps/github-actions --jq .id</code>). An entry without the key names no
+source. GitHub's page on ruleset rules says that any person or integration
+with write permission can set the state of any status check, and that with
+a source selected a status set by anyone else does not allow the merge.
+A status of the required name from another app or from a personal access
+token then does not count. <code>docs/design/reference/github-rulesets.md</code> holds
+both quotations.</p>
+<p><code>tests/test_branch_protection_contract.py</code> fails when a required check
+lacks the pin or names another app. A check that another app reports
+changes that test in the same commit.</p>
 <p>The edited files reach GitHub the same way as any other ruleset change:
 commit them and push, and the <code>.github/rulesets/</code> path filter starts
 <code>bootstrap.yml</code>; a <code>workflow_dispatch</code> run applies them on demand.</p>
 <div class="admonition warning">
 <p class="admonition-title">A required check must report on every pull request</p>
 <p>A required context that never reports blocks the merge forever. The
-pull request waits for a check that is not coming, and there is no
-timeout. This is easy to trigger by accident, because the natural way
+pull request waits for a check that is not coming and no timeout ends
+the wait. This is easy to trigger by accident, because the natural way
 to write a domain workflow is to scope it:</p>
 <ul>
 <li>a <code>paths:</code> filter means the check reports on the pull requests that
@@ -3153,7 +3440,10 @@ when <code>pytest</code> finishes.</p>
 Python 3.12 and 3.13 cannot use that core for branch coverage.</p>
 <p><code>coverage/patch</code> is the one context this rule applies to that <code>ci.yml</code>
 itself posts, and it is worth knowing how it reaches a pull request before
-you add it to the rulesets' <code>required_status_checks</code>.</p>
+you add it to the rulesets' <code>required_status_checks</code>. It is a commit status
+that a workflow step posts, not a job. Whether such a status satisfies an
+entry pinned to the GitHub Actions app has not been observed here, so check
+that on a pull request before you require it.</p>
 <p>Two workflows post it. <code>ci.yml</code> posts it directly for a pull request from a
 branch in this repository. A pull request from a fork gets a read-only token,
 so <code>ci.yml</code> cannot write the status there; <code>coverage-status.yml</code> posts it

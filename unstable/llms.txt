@@ -99,4 +99,5 @@
 - [Release process](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/release-process/index.md): How a release is cut, published and promoted.
 - [Repository protection](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/repository-protection/index.md): The branch and tag rules that decide what a release can ship from.
 - [Integration branches](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/integration-branches/index.md): How to run an epic on an integration branch and bring it to main in one pull request.
+- [The states of work](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/work-states/index.md): The states an epic, a package, an issue and a pull request go through, how each is recognised, and when an issue is ready to build.
 

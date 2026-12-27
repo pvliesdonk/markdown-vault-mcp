@@ -2721,6 +2721,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="work-states/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The states of work
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -2854,8 +2882,8 @@ uv<span class="w"> </span>sync<span class="w"> </span>--all-extras<span class="w
 <tbody>
 <tr>
 <td><code>RELEASE_TOKEN</code></td>
-<td><code>release-prepare.yml</code>, <code>release.yml</code>, <code>renovate.yml</code>, <code>bootstrap.yml</code></td>
-<td>A fine-grained personal access token from <a href="https://github.com/settings/personal-access-tokens/new">https://github.com/settings/personal-access-tokens/new</a> with <code>contents: write</code>, <code>pull_requests: write</code> and <code>administration: write</code> (bootstrap applies the repository rulesets, auto-merge, the security settings and the About block). It must belong to a repository admin: the shipped rulesets grant bypass to the admin role, and the tag and GitHub release that knope creates after a release pull request merges rely on it. Scoped to this repository.</td>
+<td><code>release-prepare.yml</code>, <code>release.yml</code>, <code>renovate.yml</code>, <code>bootstrap.yml</code>, <code>protection-check.yml</code></td>
+<td>A fine-grained personal access token from <a href="https://github.com/settings/personal-access-tokens/new">https://github.com/settings/personal-access-tokens/new</a> with <code>contents: write</code>, <code>pull_requests: write</code> and <code>administration: write</code> (bootstrap applies the repository rulesets, the merge settings, the security settings and the About block; the weekly protection check reads the first two back). It must belong to a repository admin: the <code>main</code>, release-branch and tag rulesets grant bypass to the admin role, and the tag and GitHub release that knope creates after a release pull request merges rely on it. Scoped to this repository.</td>
 </tr>
 <tr>
 <td><code>SONAR_TOKEN</code></td>
@@ -2874,13 +2902,14 @@ gh<span class="w"> </span>secret<span class="w"> </span><span class="nb">set</sp
 <span class="c1"># Optional: enables @claude and the automatic review.</span>
 gh<span class="w"> </span>secret<span class="w"> </span><span class="nb">set</span><span class="w"> </span>CLAUDE_CODE_OAUTH_TOKEN
 </code></pre></div>
-<p><code>GITHUB_TOKEN</code> is provided by GitHub; nothing to configure. Dependency updates come from Renovate (<code>renovate.yml</code>), which reuses <code>RELEASE_TOKEN</code>, maintains <code>uv.lock</code> and merges patch and minor bumps once <code>CI Success</code> is green. <code>bootstrap.yml</code> enables auto-merge, applies the rulesets under <code>.github/rulesets/</code>, turns on private vulnerability reporting and Dependabot alerts, and fills the repository's About block from <code>pyproject.toml</code> on the first push; <a href="repository-protection/">repository protection</a> has the per-branch posture. Renovate also updates GitHub Actions, keeping each pinned to a commit SHA. It opens <code>hatchling</code> build-backend bumps as pull requests that never merge on their own: the Lint job checks that the pinned PyPI publisher accepts the new metadata version, and <code>packaging/mcpb/pyproject.toml.in</code> takes the same bump by hand.</p>
+<p><code>GITHUB_TOKEN</code> is provided by GitHub; nothing to configure. Dependency updates come from Renovate (<code>renovate.yml</code>), which reuses <code>RELEASE_TOKEN</code>, maintains <code>uv.lock</code> and merges patch and minor bumps once <code>CI Success</code> is green. <code>bootstrap.yml</code> applies the merge settings in <code>.github/repository-settings.json</code>, auto-merge among them, and the rulesets under <code>.github/rulesets/</code>. It also turns on private vulnerability reporting and Dependabot alerts, and it fills the repository's About block from <code>pyproject.toml</code> on the first push; <a href="repository-protection/">repository protection</a> has the per-branch posture. Renovate also updates GitHub Actions, keeping each pinned to a commit SHA. It opens <code>hatchling</code> build-backend bumps as pull requests that never merge on their own: the Lint job checks that the pinned PyPI publisher accepts the new metadata version, and <code>packaging/mcpb/pyproject.toml.in</code> takes the same bump by hand.</p>
 <h2 id="the-other-pages-here">The other pages here<a class="headerlink" href="#the-other-pages-here" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="docs-structure/">Documentation structure</a>: where documentation goes and who owns it.</li>
 <li><a href="release-process/">Release process</a>: how a release is cut and what it publishes.</li>
 <li><a href="repository-protection/">Repository protection</a>: rulesets, required checks and bypass.</li>
-<li><a href="integration-branches/">Integration branches</a>: landing an epic as one merge.</li>
+<li><a href="integration-branches/">Integration branches</a>: which work runs on one, and how it reaches <code>main</code>.</li>
+<li><a href="work-states/">The states of work</a>: how to recognise each state of work, and when an issue is ready to build.</li>
 </ul>
 
 

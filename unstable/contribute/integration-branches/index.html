@@ -16,6 +16,8 @@
         <link rel="prev" href="../repository-protection/">
       
       
+        <link rel="next" href="../work-states/">
+      
       
         
       
@@ -2702,6 +2704,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../work-states/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The states of work
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -2790,15 +2820,27 @@
 
 <h1 id="integration-branches">Integration Branches<a class="headerlink" href="#integration-branches" title="Permanent link">&para;</a></h1>
 <p>An integration branch parks an epic's pull requests until the whole epic is
-done, then brings it to <code>main</code> in one pull request. It is optional. Most work
-merges straight to <code>main</code>, and an epic whose children can ship one at a time
-needs no integration branch at all.</p>
-<p>Reach for one when an epic spans many pull requests that must ship together,
-while unrelated fixes keep landing on <code>main</code>. Without it, the release model
-in the <code>releasing</code> skill treats an open atomic epic as a dirty trunk: a
-release waits, or needs a <code>release/X.Y</code> branch cut from before the epic
-started. With the epic parked on <code>integration/&lt;epic&gt;</code>, trunk stays releasable
-throughout.</p>
+done, then brings it to <code>main</code> in one pull request. A single pull request
+and a short stack merge straight to <code>main</code>, as long as no other agent work
+is open there.</p>
+<p>Reach for one in three cases:</p>
+<ul>
+<li><strong>An epic whose pull requests have to ship together</strong> while unrelated fixes
+  keep landing on <code>main</code>. Without the branch the release model in the
+  <code>releasing</code> skill treats an open atomic epic as a dirty trunk. A release
+  then waits, or needs a <code>release/X.Y</code> branch cut from before the epic
+  started. With the epic parked on <code>integration/&lt;epic&gt;</code>, trunk stays
+  releasable throughout.</li>
+<li><strong>A stack planned at more than three pull requests.</strong> <code>main</code> requires a
+  branch to be up to date before it merges. Each merge to <code>main</code>, a Renovate
+  update included, leaves the stack behind, and a longer stack has more
+  branches to update and check again.</li>
+<li><strong>Agent work that runs beside other agent work.</strong> For the same reason an
+  agent keeps one pull request, or one stack, open to <code>main</code> at a time
+  (<code>AGENTS.md</code>, "PR Discipline"). Each further stream of work gets an
+  integration branch of its own. Pull requests from Renovate, from a release
+  and from contributors are not counted.</li>
+</ul>
 <h2 id="what-this-repository-provides">What this repository provides<a class="headerlink" href="#what-this-repository-provides" title="Permanent link">&para;</a></h2>
 <ul>
 <li><code>integration/*</code> branches are protected: child pull requests need a green
@@ -2806,9 +2848,12 @@ throughout.</p>
   rulesets' <code>required_status_checks</code> are required only on the final pull
   request to <code>main</code>. See
   <a href="../repository-protection/">Repository Protection</a>.</li>
-<li><code>ci.yml</code>, <code>docs.yml</code>, <code>codeql.yml</code> and the automatic review
-  (<code>claude-code-review.yml</code>) run on pull requests that target an
-  <code>integration/*</code> branch, and CI also runs on every push to one.</li>
+<li>The <code>integration/*</code> ruleset names no bypass. Every change is to reach
+  the branch through a pull request, a merge of <code>main</code> included.</li>
+<li><code>ci.yml</code>, <code>docs.yml</code> and <code>codeql.yml</code> run on pull requests that target an
+  <code>integration/*</code> branch, and CI also runs on every push to one. The
+  automatic review (<code>claude-code-review.yml</code>) runs on the child pull
+  requests among them.</li>
 <li>The local structural gate measures a child branch
   against the integration branch it was cut from, not against <code>main</code>.</li>
 <li>The release workflows ignore integration branches. Nothing is released
@@ -2818,7 +2863,11 @@ throughout.</p>
 <ol>
 <li>
 <p><strong>Create the branch</strong> from <code>main</code> and push it. Status checks are not
-   enforced on branch creation.</p>
+   enforced on branch creation. GitHub's record of the integration
+   branches created here shows the pull request rule passing as well. The
+   account that created them held a bypass then, so the first branch
+   created without one is still to confirm it
+   (<code>docs/design/reference/github-rulesets.md</code>).</p>
 <div class="highlight"><pre><span></span><code>git<span class="w"> </span>switch<span class="w"> </span>-c<span class="w"> </span>integration/&lt;epic&gt;<span class="w"> </span>origin/main
 git<span class="w"> </span>push<span class="w"> </span>-u<span class="w"> </span>origin<span class="w"> </span>integration/&lt;epic&gt;
 </code></pre></div>
@@ -2827,48 +2876,86 @@ git<span class="w"> </span>push<span class="w"> </span>-u<span class="w"> </span
 <p><strong>Open the final pull request early</strong>, as a draft from
    <code>integration/&lt;epic&gt;</code> to <code>main</code>. Its CI runs against <code>main</code> on every push,
    so a conflict or a broken build shows up while it is small, and its diff
-   is the epic's running total.</p>
+   is the epic's running total. Its body needs <code>Closes</code> only for an issue
+   that no child closes. It names the epic with <code>Refs</code>: the owner closes
+   an epic (<a href="../work-states/#epic">The states of work</a>).</p>
 </li>
 <li>
 <p><strong>Target each child pull request at the integration branch</strong> and squash
    merge it, as you would into <code>main</code>. The pull request title still has to
    be a conventional commit: the squash commit carries it to <code>main</code> later,
    where the changelog reads it.</p>
-<p>Write <code>Part of #&lt;epic&gt;</code> or <code>Refs #N</code> in a child's body, not <code>Closes #N</code>.
-GitHub closes linked issues only when a pull request merges into the
-default branch, so a closing keyword in a child does nothing. Collect the
-<code>Closes</code> lines in the final pull request instead.</p>
+<p>In a stack, only the bottom pull request targets the integration branch.
+Each other one targets the branch below it (the <code>stacking-prs</code> skill).</p>
+<p>Write <code>Closes #N</code> in a child's body for each issue it completes, as in
+a pull request to <code>main</code>, and <code>Refs #N</code> for an issue it only advances.
+On the child itself GitHub ignores the keyword, because the base is not
+the default branch. No issue shows as linked to the child, and the issue
+is still open after the child's merge. The keyword travels in the squash
+commit, whose message is the body. Once that commit is on <code>main</code>, after
+step 5, GitHub closes the issue.</p>
+<p>GitHub reads the keyword wherever it stands in the body. A line such as
+<code>Fix #N</code> or <code>does not close: #N</code> under what the pull request leaves
+out closes that issue too: write <code>#N is not fixed here</code>.</p>
 </li>
 <li>
-<p><strong>Merge <code>main</code> in; never rebase.</strong> Bring <code>main</code> into the integration
-   branch after each release and whenever a conflict appears:</p>
-<div class="highlight"><pre><span></span><code>git<span class="w"> </span>switch<span class="w"> </span>integration/&lt;epic&gt;
-git<span class="w"> </span>pull<span class="w"> </span>--ff-only
+<p><strong>Merge <code>main</code> in through a pull request; never rebase.</strong> Bring <code>main</code>
+   into the integration branch after each release and whenever a conflict
+   appears. The <code>integration/*</code> ruleset names no bypass, so a push of that
+   merge has none to use, from the owner or from anyone else. Make the
+   merge on a <code>sync/&lt;epic&gt;</code> branch instead:</p>
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>fetch<span class="w"> </span>origin
+git<span class="w"> </span>switch<span class="w"> </span>-C<span class="w"> </span>sync/&lt;epic&gt;<span class="w"> </span>origin/integration/&lt;epic&gt;
 git<span class="w"> </span>merge<span class="w"> </span>origin/main
-git<span class="w"> </span>push
 </code></pre></div>
+<p>What the merge brings in was reviewed on its way into <code>main</code>, so the
+pull request gets no automatic review and the size limits do not apply
+to it. Before the push, self-review what nobody has read yet. That is
+the conflicts the merge resolved by hand, and later any commit added
+on top of the merge to turn its CI green. Git 2.36 and later shows
+both:</p>
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>log<span class="w"> </span>--first-parent<span class="w"> </span>--remerge-diff<span class="w"> </span>-p<span class="w"> </span>origin/integration/&lt;epic&gt;..sync/&lt;epic&gt;
+</code></pre></div>
+<p>Record the self-review, which the pre-push hook asks for. Then push
+the branch:</p>
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>push<span class="w"> </span>-u<span class="w"> </span>origin<span class="w"> </span>sync/&lt;epic&gt;
+</code></pre></div>
+<p>Open a draft pull request from <code>sync/&lt;epic&gt;</code> into
+<code>integration/&lt;epic&gt;</code>. Its title is a conventional commit such as
+<code>chore: bring main into integration/&lt;epic&gt;</code>, and its body names the epic
+with <code>Refs</code>. It is settled on green CI and on that self-review. The
+owner merges it with <strong>Create a merge commit</strong>. A squash would leave
+the commits of <code>main</code> out of the branch's history. The final pull
+request would then still be behind <code>main</code>, and the next merge of <code>main</code>
+would meet the same changes again.</p>
 <p>A rebase rewrites every child commit already on the branch, so each open
 child pull request would suddenly show its siblings' changes as its own,
 and the reviewed commits would no longer exist. A merge keeps them, and
-it records any conflict resolution where a reviewer can find it. Pushing
-the merge directly relies on the ruleset bypass that the repository
-admin role holds; anyone else opens a pull request from <code>main</code> into the integration branch
-and merges it with a merge commit.</p>
+it records any conflict resolution where a reviewer can find it.</p>
 </li>
 <li>
-<p><strong>Finish with a merge commit.</strong> Before merging the final pull request,
-   check that no child pull request is still open: once the base branch is
-   deleted, GitHub retargets open children to <code>main</code>. The <code>main</code> ruleset
-   requires the final pull request to be up to date with <code>main</code>, so merge
-   <code>main</code> in first, as in step 4. Then merge with <strong>Create a merge commit</strong>,
-   never with squash.</p>
+<p><strong>Finish with a merge commit.</strong> Check first that no child pull request
+   is still open. GitHub retargets open children to <code>main</code> once the base
+   branch is deleted. The <code>main</code> ruleset requires the final pull request to
+   be up to date with <code>main</code>, so bring <code>main</code> in through the pull request
+   of step 4. GitHub's <strong>Update branch</strong> button on the final pull request
+   is no shortcut. It would put the merge on the integration branch with no
+   pull request. The ruleset is there to refuse that. Then merge with
+   <strong>Create a merge commit</strong> and never with squash.</p>
 <p>knope computes the next version and the changelog from every commit
 reachable from <code>main</code> since the last release, including the ones a merge
 commit brings in, and counts each commit once. With a merge commit, the
 changelog keeps one entry per child, and any child's <code>!</code> still decides
 the version bump. A squash would collapse the whole epic into the final
-pull request's single title. It also keeps the project's rule that
-roughly every issue and pull request maps to one commit on <code>main</code>.</p>
+pull request's single title, with the children's <code>Closes</code> lines left
+off <code>main</code>. It also keeps the project's rule that
+roughly every issue and pull request maps to one commit on <code>main</code>: an
+issue or feature pull request is squash-merged, whatever its base, and
+the final pull request is merged with a merge commit.</p>
+<p>CI checks the method after the merge: the <code>Merge method</code> job fails on
+<code>main</code> when a merge commit came from a pull request whose head is
+neither an <code>integration/...</code> branch nor a release port
+(<a href="../repository-protection/#merge-methods">repository protection</a>).</p>
 </li>
 <li>
 <p><strong>Delete the branch</strong> through GitHub, or let automatic head-branch
@@ -2896,12 +2983,23 @@ final review covers what those reviews could not see:</p>
 <li><strong>The epic as a whole.</strong> Whether the children fit together, and whether
   docs, configuration and migration notes describe the finished result
   rather than an intermediate step.</li>
-<li><strong>Release impact.</strong> The breaking markers among the children, and the
-  <code>Closes</code> lines in the final pull request's body.</li>
+<li>
+<p><strong>Release impact.</strong> The breaking markers among the children, and
+  whether every issue of the epic gets closed. The final pull request lists
+  only the issues its own body closes. This lists the ones the children
+  close with a keyword and <code>#N</code>, the form the pull request template gives.
+  It errs on the side of listing too much:</p>
+<div class="highlight"><pre><span></span><code>git<span class="w"> </span>log<span class="w"> </span>--no-merges<span class="w"> </span>--format<span class="o">=</span>%B<span class="w"> </span>origin/main..origin/integration/&lt;epic&gt;<span class="w"> </span><span class="p">|</span>
+<span class="w">  </span>grep<span class="w"> </span>-ioE<span class="w"> </span><span class="s1">'(close[sd]?|fix(e[sd])?|resolve[sd]?):? +#[0-9]+'</span>
+</code></pre></div>
+<p>An issue of the epic in neither list gets a <code>Closes</code> line in the final
+pull request's body.</p>
+</li>
 </ul>
 <p>The final pull request gets no automatic review: the whole diff against
 <code>main</code> is too large to review, and each child was reviewed on its way in.
-It is settled on green CI and on the self-review described above.</p>
+It is settled on green CI and on the self-review described above
+(<a href="../work-states/#settled">The states of work</a>).</p>
 <p>If the branch was rebased after all, the reviewed commits no longer exist
 and GitHub's "changes since last review" view cannot be relied on. Compare the old series
 with the new one instead, using the branch tip from before the rebase:</p>
