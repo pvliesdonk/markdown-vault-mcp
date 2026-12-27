@@ -64,7 +64,7 @@ With `always`, a push made by mistake gets through as well. A personal access to
 
 The `integration/*` ruleset has an empty bypass list. A push without a pull request has no bypass to use, from the owner or from anyone else. Neither has the merge of a pull request whose `CI Success` has not passed. An integration branch has no release flow to serve, and the one push it used to take was a merge of `main`. That merge now arrives through a pull request from a `sync/<epic>` branch ([Integration branches](https://pvliesdonk.github.io/markdown-vault-mcp/unstable/contribute/integration-branches/index.md), step 4), where CI runs on it before it lands.
 
-Creating an integration branch needs no bypass. GitHub recorded each creation of one here as passing the ruleset, and each direct push of a merge as let through on the bypass alone (`docs/design/reference/github-rulesets.md`, "Creating a branch a ruleset targets"). The same section lists what GitHub has yet to show here once the empty list is live.
+Creating an integration branch needs no bypass. GitHub recorded each creation of one here as passing the ruleset, and each direct push of a merge as let through on the bypass alone (`docs/design/reference/github-rulesets.md`, "Creating a branch a ruleset targets"). The same section lists what GitHub has yet to show here now that the empty list is live.
 
 ### Release branches and tags: always
 
