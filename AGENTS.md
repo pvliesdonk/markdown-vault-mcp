@@ -47,7 +47,7 @@ Skills live under `.agents/skills/`; Claude Code reads them through the `.claude
 - `roadmapping` — when charting, refining or revisiting epics and release packages; before planning work that spans PRs.
 - `researching-references` — when a change depends on how something outside the repo behaves (a markdown dialect, git, a file format, a vendor API) and `docs/design/reference/` has no current page for it.
 - `working-under-a-north-star` — before planning, changing or reviewing a subsystem listed in `docs/design/north-stars.md`, and when such a change needs a decision its north star may not settle.
-- `grilling` — when a plan or decision needs questioning until every open choice is settled. It is copied from `mattpocock/skills`; do not edit it here.
+- `grilling` — when a plan or decision needs questioning until every open choice is settled, or the owner asks to be grilled on one. It is copied from `mattpocock/skills`; do not edit it here.
 
 Project-owned skills follow the same shape: a directory under `.agents/skills/` plus a relative symlink in `.claude/skills/`. Project-specific issue and PR conventions go inside the `authoring-issues-prs` skill's `DOMAIN-AUTHORING` block.
 
