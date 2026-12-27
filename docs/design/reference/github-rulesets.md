@@ -37,7 +37,7 @@ This page records how GitHub's repository rulesets behave, as far as the files u
 - Does not cover: the up-to-date requirement on a required check. [GitHub and git behaviour behind integration branches](github-integration-branches.md) records it.
 - Does not cover either: push rulesets and organization rulesets. Code scanning merge protection is left out because no ruleset here uses it.
 - Depended on by: the four files under `.github/rulesets/`; the "Apply repository rulesets" step of `.github/workflows/bootstrap.yml`; `docs/contribute/repository-protection.md` ("Who bypasses, and how").
-- Not pinned: the bypass mode, the allowed merge methods and the app of a required check. No test in this repository asserts them.
+- Not pinned: the bypass mode, the allowed merge methods and the app of a required check. No test in this repository asserts them. The tests are part of #2942, #2936 and #2941 in that order.
 - `tests/test_branch_protection_contract.py` asserts the check names and the up-to-date requirement. It also asserts the integration ruleset's include pattern as a string, without asserting which branch names that pattern matches.
 
 ## Claims
