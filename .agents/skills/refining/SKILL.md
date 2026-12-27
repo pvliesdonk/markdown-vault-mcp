@@ -25,8 +25,10 @@ model and the stop rules are in the `roadmapping` skill. Read both first.
 3. **Put every major question to the owner** with the `grilling` skill, across
    the whole epic at once. Without a major question, skip this step.
 4. **Record the answers** as below.
-5. **Label the issue `ready`** when it meets the definition of ready, and tell
-   the owner. Otherwise its open questions stay on it, without the label.
+5. **Label the issue `ready`** when it meets the definition of ready. If you
+   asked the owner anything, first get their confirmation that the
+   understanding is shared; if no major question was open, label it and
+   say so. Otherwise its open questions stay on it, without the label.
 
 ## Recording answers
 
@@ -34,8 +36,10 @@ The body of the issue is the current truth. Correct whatever the answers
 contradict, and keep three sections:
 
 - **Decisions:** only what the owner answered or confirmed. Open each entry
-  with the date and "the owner", and quote the owner where an answer changed
-  your proposal. An entry without that opening is a proposal, not a decision.
+  with the date and "the owner", say where they answered (a link to their
+  comment, or "answer in session"), and quote the owner where an answer
+  changed your proposal. An entry without that opening is a proposal, not a
+  decision.
 - **Left to the implementer:** the smaller choices, with your proposal if you
   have one.
 - **Open questions:** what still keeps the issue from `ready`. On an issue
@@ -52,7 +56,8 @@ What stands under Decisions as the owner's dated answer, on a `ready` issue,
 is the owner's decision, so do not ask it again. When a major question
 surfaces after the label, also halfway through the work, take `ready` off,
 write the question under Open questions, and ask the owner before you build
-on an answer.
+on an answer. When their answer overturns an earlier decision, replace that
+entry with the new dated one and say in it which answer it replaces.
 
 ## Refining an epic
 
@@ -87,7 +92,8 @@ incomplete and left without `ready`; they may not be invented.
   argument in the index; never bend the graph to match the prose.
 
 Then run the review in `../roadmapping/references/refinement-review.md`
-before finishing.
+before finishing. Its first two checks cover only what is still at direction
+resolution, not the features whose facts you looked up.
 
 ## Handing off
 

@@ -29,7 +29,8 @@ and defend it.
 job to obtain that evidence during charting.**
 
 The rule governs charting and revisiting. Refining looks its facts up
-first (the `refining` skill).
+first (the `refining` skill): an open refinement issue, or the owner
+naming an issue to refine, authorises that research.
 
 An explicit request to research or implement authorizes that work. This
 rule prevents silently turning a roadmap pass into an investigation; it
