@@ -13,19 +13,19 @@
   the October page against their sources again. Two were out of reach:
   Graphite's post still returns 404 and the sentence on Graphite's guides
   names no source. Four claims of the kit's copy did not match and are
-  corrected here. One is on SmartBear's page: it leaves out the size and
-  duration of the Cisco study and does give figures from it. The others
-  are on Kudrjavets 2022. The medians that "differ by approximately two
-  times" are those with and without outliers. The sentence on "orders of
-  magnitude" and the finding on size and time to merge now carry the
-  paper's own words. The kit's copy still has those four
-  (`pvliesdonk/claude-plugins` issue 64). The SmartBear and Kudrjavets
-  sources have the new access date because every claim citing them was read
-  again; the other sources keep 2026-12-16. Not read again: the claims that
-  did not change and what Claude Code's page said in October. The page is
-  now `stable`. The kit promoted it after its pass and the page's account
-  of the rule's revision on 2026-10-21 is the project report the October
-  entry waited for. Next review: 2027-06-16.
+  corrected here. One is on SmartBear's page. The kit's copy said it gives
+  none of the Cisco study's figures; it gives three of them and leaves out
+  the study's size and duration. The others are on Kudrjavets 2022. The
+  medians that "differ by approximately two times" are those with and
+  without outliers. The sentence on "orders of magnitude" and the finding
+  on size and time to merge now carry the paper's own words. The kit's copy
+  still has those four (`pvliesdonk/claude-plugins` issue 64). The
+  SmartBear and Kudrjavets sources have the new access date because every
+  claim citing them was read again; the other sources keep 2026-12-16. Not
+  read again: the claims that did not change and what Claude Code's page
+  said in October. The page is now `stable`. The kit promoted it after its
+  pass and the page's account of the rule's revision on 2026-10-21 is the
+  project report the October entry waited for. Next review: 2027-06-16.
 - Updated: [GitHub and git behaviour behind integration branches](github-integration-branches.md)
   for #2368. The page said a closing keyword in a child pull request "links
   the issue"; GitHub's page says no link is created, and two open children
