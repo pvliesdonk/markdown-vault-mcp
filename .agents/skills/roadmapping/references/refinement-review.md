@@ -184,7 +184,7 @@ found, so the next pass knows this was considered rather than skipped.
 ## 10. Handoff boundary
 
 - Is anything here actually a defect or an investigation rather than planned
-  work? That belongs in `authoring-issues-prs`, not the roadmap.
+  work? That belongs in `filing-issues`, not the roadmap.
 - Is any issue `ready` and therefore due to leave for building? Does any
   issue carry `ready` with a major question open?
 - Has anything been refined that had no reason to be refined yet? Parallel

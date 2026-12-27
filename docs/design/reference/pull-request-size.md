@@ -99,7 +99,7 @@ agent, how it affects the author's ability to finish the change without
 losing track of it. It leaves out branching strategy and release mechanics,
 which `github-integration-branches.md` covers. The pull-request sizing rule
 in `AGENTS.md` ("PR Discipline") and its procedure in the
-`authoring-issues-prs` skill ("Size the change before coding") are derived
+`shipping-prs` skill ("Size the change before coding") are derived
 from the claims below; the `self-reviewing` skill's size backstop reads the
 same numbers.
 
@@ -113,7 +113,7 @@ same numbers.
 - Does not cover: the post-merge defect rate of large pull requests (no
   primary source found; see "Not covered"), merge mechanics, branch
   protection.
-- Depended on by: `AGENTS.md` § PR Discipline, the `authoring-issues-prs`
+- Depended on by: `AGENTS.md` § PR Discipline, the `shipping-prs`
   skill § Size the change before coding, the `self-reviewing` skill § Select
   the range, the `refining` skill § Refining an epic.
 

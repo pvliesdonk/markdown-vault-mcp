@@ -1,24 +1,19 @@
 ---
-name: authoring-issues-prs
+name: filing-issues
 description: >-
   Use when filing a bug, opening or creating a GitHub issue, drafting an
-  epic or ticket, writing up a finding or review observation worth
-  tracking, sizing a change before coding, or opening a pull request for
-  this repository. Routes the change first (CONTRIBUTING.md's "Where to
-  send fixes"), picks the right issue form, sizes the change to one
-  PR, links epic children as native sub-issues, and applies CONTRIBUTING.md
-  before anything is posted.
+  epic or ticket, or writing up a finding or review observation worth
+  tracking for this repository. Routes the change first (CONTRIBUTING.md's
+  "Where to send fixes"), picks the right issue form, links epic children
+  as native sub-issues, and applies CONTRIBUTING.md before anything is
+  posted.
 ---
 
-<!-- Project-specific additions go inside the DOMAIN-AUTHORING block at the end. -->
-
-# Authoring issues and pull requests
+# Filing issues
 
 `CONTRIBUTING.md` holds the issue rules, the agent-post footer and the
-routing; `AGENTS.md` and `.github/PULL_REQUEST_TEMPLATE.md` hold
-the PR rules. This skill adds the order of operations, the sizing
-procedure behind the limits `AGENTS.md` sets, and the API steps issue forms
-cannot perform; it states none of the other rules itself.
+routing. This skill adds the order of operations and the API steps issue
+forms cannot perform; it states none of the other rules itself.
 
 ## Procedure
 
@@ -31,11 +26,9 @@ even if you believe you remember it:
   and the `[verified: how]` / `[unverified]` markers.
 - "One issue, one observed problem" and the "Remove before posting" table —
   run your draft through the table before submitting.
-- "Pull requests" — which `AGENTS.md` sections and template govern a PR,
-  and the merge style.
 - "Where to send fixes" — the routing walked in step 2.
 - "Agent-authored posts" — the footer every post ends with, and how to
-  read earlier posts under the account holder's name (step 8).
+  read earlier posts under the account holder's name (step 6).
 
 Where this skill and `CONTRIBUTING.md` disagree, the file wins.
 
@@ -80,45 +73,7 @@ last stable release. Apply `breaking` only for a known compatibility
 break to an existing operator or library contract; an additive change
 that merely touches the surface is not breaking. Keep uncertainty visible.
 
-### 5. Size the change before coding
-
-Estimate the pull request from the plan, before the first edit; a line
-count arrives only after the author's focus has been spent, and a diff
-split after the fact keeps the defects that grew in it. The limits are
-`AGENTS.md`'s ("PR Discipline"); this step is how to apply them.
-
-- **One behaviour.** Write the PR title now, as a conventional commit. If
-  it needs `and`, or a refactoring rides with a behaviour change, that is
-  two PRs; a local rename inside the change may stay. A new tool and its
-  registration are one behaviour.
-- **At most five source files.** Count the files whose logic the plan
-  changes: code, scripts, workflows, config, and instruction files such as
-  `AGENTS.md` and a `SKILL.md`. Leave out tests, docs pages, reference
-  pages, generated files, lockfiles, and a file that only gains a pointer
-  to the change (a skills-list line, a cross-reference). One mechanical
-  edit repeated at every site (a rename, a signature update at each
-  caller) counts as one file. A sixth file for one behaviour means the
-  behaviour is bigger than one PR.
-- **Past either limit**, file the work as an epic (step 6) whose children
-  each pass both tests, stacked when one depends on another. When the
-  children have to ship together or a stack of them would be longer than
-  three PRs, run the epic on `integration/<epic>`
-  (`docs/contribute/integration-branches.md`).
-- **One PR at a time.** Run the `self-reviewing` skill on the current PR
-  and push it before starting the next. The `stacking-prs` skill runs a
-  stack: there the next PR starts only when the one below is settled.
-- **The line count is the backstop.** Count the changed lines in the files
-  the file test counts, so tests, docs and reference pages stay out of it.
-  Past 400, check the diff against the one-behaviour test and say in the
-  PR body why it still passes; a single new module with its tests often
-  does. Past 1,000, stop: re-plan the issue into children that pass the
-  tests above and implement each on a fresh branch in a fresh session.
-  Carving the existing diff into pieces keeps the problems that grew in
-  it.
-
-The numbers and their sources: `docs/design/reference/pull-request-size.md`.
-
-### 6. For epics: finish what the form cannot do
+### 5. For epics: finish what the form cannot do
 
 Issue forms cannot create sub-issue links or assign milestones. After the
 epic is filed, perform these steps — this is the mechanical half of the
@@ -161,32 +116,13 @@ An epic spanning packages carries no milestone: children can inherit their
 parent's milestone. Assign packages to the child issues individually.
 The `roadmapping` skill defines package ordering and membership.
 
-### 7. Pull requests
-
-Open the PR in the same repo as its issue (step 2), then follow
-`CONTRIBUTING.md`'s "Pull requests" section: pass the gates and run the
-`self-reviewing` skill first, and fill every section of the PR template.
-
-Pick the base branch before creating the PR: when the epic the work
-belongs to runs on an integration branch (its body names
-`integration/<epic>`), pass `--base integration/<epic>` and write
-`Part of #<epic>` or `Refs #N` in the body instead of `Closes #N`, which
-does nothing on a non-default base. The final `integration/<epic>` →
-`main` PR carries every `Closes` line and is merged with a merge commit;
-`docs/contribute/integration-branches.md` has the whole workflow.
-
-### 8. Identify yourself on every post
+### 6. Identify yourself on every post
 
 `CONTRIBUTING.md`'s "Agent-authored posts" section is the rule; apply it
-to every post this skill produces, not only bodies: the issue or PR body,
-each comment on an issue or PR, and each review summary or inline reply.
+to every post this skill produces, not only bodies: the issue body and
+each comment on an issue.
 End the post with the footer that section shows, verbatim in its fixed
 `Agent-authored:` opening, naming the agent product you actually are and
 its URL; never attribute a post to another agent. Write as a proposer, and
 read earlier posts under the account holder's name as possibly your own
 earlier output before treating them as a decision.
-
-<!-- DOMAIN-AUTHORING-START -->
-<!-- Project-specific authoring conventions (extra labels, forms, routing
-     notes) go here. -->
-<!-- DOMAIN-AUTHORING-END -->

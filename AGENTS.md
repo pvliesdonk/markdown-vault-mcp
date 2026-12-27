@@ -40,7 +40,8 @@ Skills live under `.agents/skills/`; Claude Code reads them through the `.claude
 - `writing-documentation` — before adding, moving or substantially changing a page in `docs/` or `README.md`: whether the knowledge is domain or general, and where it goes.
 - `designing-tool-outcomes` — before writing or changing a tool that can fail, refuse, find nothing or hit a conflict: what it returns, raises and logs in each case.
 - `repository-protection` — before changing rulesets, required checks, or the bootstrap workflow.
-- `authoring-issues-prs` — when filing an issue, sizing a change before coding, or opening a PR.
+- `filing-issues` — when filing an issue or an epic.
+- `shipping-prs` — when sizing a change before coding, or opening a PR.
 - `self-reviewing` — before opening a PR, marking one ready, or pushing further commits to a branch with an open PR: self-review the cumulative diff.
 - `stacking-prs` — when work ships as several dependent PRs (a stack), from its plan to the hand-over of the whole linked stack to the owner: each PR is settled before the next one starts.
 - `writing-release-notes` — when drafting a `docs/releases/` page.
@@ -50,7 +51,7 @@ Skills live under `.agents/skills/`; Claude Code reads them through the `.claude
 - `working-under-a-north-star` — before planning, changing or reviewing a subsystem listed in `docs/design/north-stars.md`, and when such a change needs a decision its north star may not settle.
 - `grilling` — when a plan or decision needs questioning until every open choice is settled, or the owner asks to be grilled on one. It is copied from `mattpocock/skills`; do not edit it here.
 
-Project-owned skills follow the same shape: a directory under `.agents/skills/` plus a relative symlink in `.claude/skills/`. Project-specific issue and PR conventions go inside the `authoring-issues-prs` skill's `DOMAIN-AUTHORING` block.
+Project-owned skills follow the same shape: a directory under `.agents/skills/` plus a relative symlink in `.claude/skills/`.
 
 ## Breaking Changes and the `!` Marker
 
@@ -106,7 +107,7 @@ A review from another workflow (a plan executor's reviewer, a code-review skill 
 
 Every PR closes or references at least one issue: create the issue first when none exists, then put `Closes #N` (or `Refs #N`) in the PR body. One PR may close several issues (`Closes #A, closes #B`). Pure typo fixes and automated dependency bumps (Renovate) need no issue. Start work on a feature, bug or decay issue only when it carries the `ready` label (`docs/contribute/work-states.md`, "Definition of ready").
 
-Size a PR from its plan before coding: one behaviour, named in the title without `and`, in at most five source files (tests, docs, generated files and files that only gain a pointer uncounted; one mechanical edit repeated across files counts as one). Larger work is split into child issues, one PR each, or run as an epic on an integration branch. The changed lines in the counted files are the backstop: past 400, the PR body says why the change is still one behaviour; past 1,000, it is re-planned and reimplemented, never carved. Procedure: the `authoring-issues-prs` skill, "Size the change before coding"; evidence: `docs/design/reference/pull-request-size.md`.
+Size a PR from its plan before coding: one behaviour, named in the title without `and`, in at most five source files (tests, docs, generated files and files that only gain a pointer uncounted; one mechanical edit repeated across files counts as one). Larger work is split into child issues, one PR each, or run as an epic on an integration branch. The changed lines in the counted files are the backstop: past 400, the PR body says why the change is still one behaviour; past 1,000, it is re-planned and reimplemented, never carved. Procedure: the `shipping-prs` skill, "Size the change before coding"; evidence: `docs/design/reference/pull-request-size.md`.
 
 Before you open a pull request to `main`, run `gh pr list --base main --state open`. Leave out the pull requests from `renovate/` and `knope/` heads and from contributors. If one remains, open yours in two cases only: the two are in one stack, or one of the two is an integration branch's final pull request (an `integration/...` head into `main`). Otherwise run your work on an integration branch of its own. Build a stack planned at more than three pull requests on an integration branch too (`docs/contribute/integration-branches.md`): each merge to `main` sends every other open pull request to `main` back for an update and a full CI run.
 

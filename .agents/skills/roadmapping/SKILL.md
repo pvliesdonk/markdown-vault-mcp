@@ -274,7 +274,8 @@ settled user intent. Tag every index item:
 
 Default to `derived` for anything you generate. The index header says it
 is agent-authored synthesis, not a record of decisions. Anything posted to
-GitHub carries the accurate agent attribution the authoring skill requires.
+GitHub carries the accurate agent attribution `CONTRIBUTING.md` requires
+("Agent-authored posts").
 
 ## Charting a roadmap
 
@@ -332,7 +333,7 @@ revisions section. Do not rewrite history.
 ## What is not roadmap work
 
 A defect, or something that is wrong and needs investigating, is not
-roadmap work; that is the `authoring-issues-prs` skill. Getting an issue
+roadmap work; that is the `filing-issues` skill. Getting an issue
 to `ready` and handing it on to be built is the `refining` skill.
 
 ## Stop rules

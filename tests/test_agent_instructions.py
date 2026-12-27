@@ -28,9 +28,9 @@ STUB = (
     "`DOMAIN-START` / `DOMAIN-END` markers). This file is only the import; put content in `AGENTS.md`.\n"
 )
 TEMPLATE_SKILLS: tuple[str, ...] = (
-    "authoring-issues-prs",
     "config-contract",
     "designing-tool-outcomes",
+    "filing-issues",
     "grilling",
     "logging-standard",
     "refining",
@@ -39,6 +39,7 @@ TEMPLATE_SKILLS: tuple[str, ...] = (
     "researching-references",
     "roadmapping",
     "self-reviewing",
+    "shipping-prs",
     "stacking-prs",
     "tool-registration",
     "writing-documentation",
