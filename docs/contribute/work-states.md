@@ -5,7 +5,7 @@ kind: explanation
 
 # The states of work
 
-This page says which states work goes through and how to recognise each one. The skills say how to move work from one state to the next: `roadmapping` for epics and packages, `authoring-issues-prs` for issues and pull requests, and `self-reviewing` with `stacking-prs` for a pull request on its way to settled.
+This page says which states work goes through and how to recognise each one. The skills say how to move work from one state to the next: `roadmapping` for epics and packages, `refining` for getting an epic refined and an issue ready, `authoring-issues-prs` for filing issues and opening pull requests, and `self-reviewing` with `stacking-prs` for a pull request on its way to settled.
 
 ## Epic
 
@@ -13,7 +13,7 @@ An epic is a parent issue labelled `epic`, with its children linked as native su
 
 | State | How it is recognised | Moves on when | Who |
 |---|---|---|---|
-| Charted | Its refinement issue is open | Feature issues cover what its "Done when" asks | Agent, with the owner's answers |
+| Charted | Its refinement issue is open | Feature issues cover what its "Done when" asks, and every major question that can be answered now has been | Agent, with the owner's answers |
 | Refined | It is open, its refinement issue is closed, and no other one is open | What its "Done when" asks is met | Agent says so; owner closes it |
 | Closed | Closed on GitHub | | |
 

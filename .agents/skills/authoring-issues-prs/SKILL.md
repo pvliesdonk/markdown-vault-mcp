@@ -131,7 +131,7 @@ epic=EPIC_NUMBER
 # 0. Every epic starts with one refinement sub-issue (gh 2.94+):
 gh issue create --repo "$repo" --parent "$epic" --label refinement \
   --title "Refine: <epic title>" \
-  --body "Refine #$epic; see docs/design/roadmap.md. Done when feature issues plausibly cover the epic's Done when."
+  --body "Refine #$epic; see docs/design/roadmap.md. Done when feature issues plausibly cover the epic's Done when and every major question that can be answered now has been."
 
 # 1. Link each child as a NATIVE sub-issue (the endpoint takes the child's
 #    database id, not its issue number):

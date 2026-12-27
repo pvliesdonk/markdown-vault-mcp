@@ -2,9 +2,10 @@
 name: roadmapping
 description: >-
   Use when work spans more than one pull request or epic, when the order
-  of work is not yet decided, or when charting, refining or revisiting
-  the roadmap index, epics and release package milestones. Use before
-  implementation planning for work not yet refined into one ready feature.
+  of work is not yet decided, or when charting or revisiting the roadmap
+  index, epics and release package milestones. Use before any planning
+  skill for work not yet refined into one ready feature. To turn an epic
+  into features or get an issue ready, use the `refining` skill instead.
 ---
 
 <!-- Project-specific additions go inside the DOMAIN-ROADMAPPING block at the end. -->
@@ -26,6 +27,10 @@ and defend it.
 
 **If you do not have hard evidence, you cannot be certain. It is not your
 job to obtain that evidence during charting.**
+
+The rule governs charting and revisiting. Refining looks its facts up
+first (the `refining` skill): an open refinement issue, or the owner
+naming an issue to refine, authorises that research.
 
 An explicit request to research or implement authorizes that work. This
 rule prevents silently turning a roadmap pass into an investigation; it
@@ -71,7 +76,7 @@ Resolution is derived, never stored:
 
 - epic whose refinement issue is open → **direction** (Charted)
 - epic with a closed refinement issue and no open one → **refined**
-- issue labelled `ready` → hand off (see *Handing off*)
+- issue labelled `ready` → hand off, no longer this skill's business
 
 `docs/contribute/work-states.md` holds every state and how to recognise it.
 
@@ -97,7 +102,8 @@ Every epic carries, from the moment it is created, one sub-issue labelled
 - An agent looking for work in an unrefined epic finds only "refine this",
   so the executability rule enforces itself.
 - Its definition of done is the coverage check: feature issues exist that
-  plausibly satisfy the epic's "Done when".
+  plausibly satisfy the epic's "Done when", and every major question that
+  can be answered now has been.
 
 **It is a task, not a container.** Its body is a pointer to the index
 entry and the "Done when", nothing else. Write the epic into it and you
@@ -112,7 +118,7 @@ repo=OWNER/REPO
 epic=EPIC_NUMBER
 gh issue create --repo "$repo" --parent "$epic" --label refinement \
   --title "Refine: <epic title>" \
-  --body "Refinement task for #$epic. Direction and acceptance: docs/design/roadmap.md § <epic>. Done when feature issues exist that plausibly satisfy the epic's \"Done when\"."
+  --body "Refinement task for #$epic. Direction and acceptance: docs/design/roadmap.md § <epic>. Done when feature issues exist that plausibly satisfy the epic's \"Done when\" and every major question that can be answered now has been."
 ```
 
 ### Everything is work
@@ -124,7 +130,7 @@ in the same tracker as delivery work, ordered by the same dependencies.
 | Kind | Label | Done when | Produces |
 | --- | --- | --- | --- |
 | Research | `research` | the question is answered | evidence |
-| Refinement | `refinement` | features cover the "Done when" | features |
+| Refinement | `refinement` | features cover the "Done when", and every major question that can be answered now has been | features |
 | Feature | `feature` | the software works | software |
 
 Research issues use the Research form and **carry an appetite**: how much
@@ -293,33 +299,8 @@ GitHub carries the accurate agent attribution the authoring skill requires.
 
 ## Refining an epic
 
-Refinement turns an epic into feature issues that start as not ready.
-This is ordinary agile refinement; calling it that helps reviewers.
-
-Hold the evidence rule: features may be incomplete and marked not ready;
-they may not be invented.
-
-- Use the Feature form's headings (forms are enforced in the web UI only
-  and bypassed by `gh issue create`; follow them deliberately).
-- Parent each feature to the epic with `--parent`; set dependencies with
-  `--blocked-by` as you go.
-- **Check for blockers outside this epic**, including in other packages.
-  This is the most commonly missed step.
-- **Check coverage against "Done when".** Would every feature here
-  closing actually satisfy it? If there is a gap, add a feature or record
-  the shortfall; never edit the criterion to fit.
-- Close the refinement issue only once the coverage check holds.
-- Slice each feature to one PR: one behaviour in at most five source
-  files (`AGENTS.md`, "PR Discipline"). A feature that cannot be sliced
-  that far is an epic of its own.
-- For an atomic epic of many features, decide whether it runs on an
-  integration branch so trunk stays releasable meanwhile
-  (`docs/contribute/integration-branches.md`); record the choice on the
-  epic, since it sets every child PR's base branch.
-- Refinement may contradict the direction: the graph wins. Rewrite the
-  argument in the index; never bend the graph to match the prose.
-
-Then run `references/refinement-review.md` before finishing.
+The `refining` skill turns an epic into feature issues and gets each of
+them to `ready`.
 
 ## Packaging ready work
 
@@ -348,15 +329,11 @@ A roadmap that is not maintained is worse than none. On revisit:
 Update the argument; note what changed and why under the index's
 revisions section. Do not rewrite history.
 
-## Handing off
+## What is not roadmap work
 
-When exactly one feature becomes next and is marked ready, this skill is
-finished. Hand off to the project's feature-design and implementation
-workflow (for example, brainstorming and writing-plans when installed).
-Do not require a plugin the project has not installed. The spec is reviewed in
-session and then included in the pull request, not committed (see
-CONTRIBUTING.md). Equally, a defect or something that needs investigating
-is not roadmap work; that is the `authoring-issues-prs` skill.
+A defect, or something that is wrong and needs investigating, is not
+roadmap work; that is the `authoring-issues-prs` skill. Getting an issue
+to `ready` and handing it on to be built is the `refining` skill.
 
 ## Stop rules
 

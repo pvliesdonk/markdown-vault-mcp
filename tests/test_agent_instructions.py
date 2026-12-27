@@ -33,6 +33,7 @@ TEMPLATE_SKILLS: tuple[str, ...] = (
     "designing-tool-outcomes",
     "grilling",
     "logging-standard",
+    "refining",
     "releasing",
     "repository-protection",
     "researching-references",
