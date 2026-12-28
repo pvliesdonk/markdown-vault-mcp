@@ -198,3 +198,18 @@ def test_a_forced_build_scans_a_warm_index(bench: Bench) -> None:
     bench.warm = True
     assert not bench.submit(force=True).done()
     assert bench.writer.submit.call_args.args[0].force is True
+
+
+def test_the_legacy_build_is_scheduled_once(bench: Bench) -> None:
+    bench.builds.start_once(bench.writer)
+    bench.builds.start_once(bench.writer)
+    assert bench.writer.submit.call_count == 1
+
+
+def test_a_refused_legacy_build_is_not_retried(bench: Bench) -> None:
+    bench.writer.submit.side_effect = RuntimeError("writer closed")
+    with pytest.raises(RuntimeError, match="writer closed"):
+        bench.builds.start_once(bench.writer)
+    bench.builds.start_once(bench.writer)
+    assert bench.writer.submit.call_count == 1
+    assert bench.unavailable()[0] == "build_failed"

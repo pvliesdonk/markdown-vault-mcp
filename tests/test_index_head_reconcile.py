@@ -9,10 +9,11 @@ from __future__ import annotations
 import subprocess
 import threading
 from typing import TYPE_CHECKING, Any
-from unittest.mock import patch
+from unittest.mock import create_autospec, patch
 
 import pytest
 
+from markdown_vault_mcp._tools.git import _reconcile_after_pull
 from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
 from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.strategy import _record_accepted
@@ -233,3 +234,19 @@ def test_an_unreadable_head_reads_as_none(tmp_path: Path) -> None:
         assert v.reconcile_index_with_revision(source="test") == "current"
     finally:
         v.close()
+
+
+@pytest.mark.medium  # the reindex runs in a worker thread
+@pytest.mark.parametrize("outcome", ["current", "reindexed", "deferred", "failed"])
+async def test_sync_now_reports_an_index_that_stays_stale(outcome: str) -> None:
+    # A deferred reindex waits for a build that covers the pull.
+    vault = create_autospec(Vault, instance=True)
+    vault.reconcile_index_with_revision.return_value = outcome
+    answer: dict[str, Any] = {}
+    await _reconcile_after_pull(vault, answer)
+    vault.reconcile_index_with_revision.assert_called_once_with(source="sync_now")
+    if outcome == "failed":
+        assert answer["reindex_failed"] is True
+        assert "stale" in answer["reindex_hint"]
+    else:
+        assert answer == {}
