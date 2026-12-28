@@ -152,6 +152,7 @@ class _WrappedConnection:
         return getattr(self._real, name)
 
 
+@pytest.mark.small
 class TestFTSIndexMethodRetry:
     """End-to-end: FTSIndex methods recover from one SQLITE_LOCKED error."""
 
@@ -163,7 +164,6 @@ class TestFTSIndexMethodRetry:
         monkeypatch.setattr(_fts_connection, "retry_on_sqlite_locked", waitless)
         monkeypatch.setattr(fts_index, "_retry_on_sqlite_locked", waitless)
 
-    @pytest.mark.small
     def test_upsert_note_retries(self) -> None:
         """upsert_note recovers transparently from a single SQLITE_LOCKED."""
         fts = FTSIndex(db_path=":memory:")
@@ -198,7 +198,6 @@ class TestFTSIndexMethodRetry:
         finally:
             fts.close()
 
-    @pytest.mark.small
     def test_get_note_retries(self) -> None:
         """Read path retries on SQLITE_LOCKED too."""
         fts = FTSIndex(db_path=":memory:")
@@ -220,7 +219,6 @@ class TestFTSIndexMethodRetry:
         finally:
             fts.close()
 
-    @pytest.mark.medium
     def test_build_from_notes_retries_with_generator_input(self) -> None:
         """build_from_notes must materialise the iterable so the
         @_retry_on_locked decorator can re-invoke the method body on a
@@ -262,7 +260,6 @@ class TestFTSIndexMethodRetry:
         finally:
             fts.close()
 
-    @pytest.mark.medium
     def test_get_chunk_counts_retries_with_generator_input(self) -> None:
         """get_chunk_counts must materialise the iterable before the retry
         window so a one-shot generator survives a SQLITE_LOCKED retry (#560).
