@@ -36,7 +36,7 @@ src/markdown_vault_mcp/
     embeddings.py      -- EmbeddingsManager: vector lifecycle — cold build, convergence, inline embed, deferred flush, status (#1157); internal collaborator, not re-exported
     embedding_import.py -- import_embeddings: `embeddings import` from another store — source resolution (DSN from the environment only), the refusals in order, the dry-run count, ImportReport/ImportRefused (#1505)
     document.py        -- DocumentManager: note CRUD, backlinks, delete/rename/move orchestration; artifact CRUD delegated to ArtifactStore (#1235)
-    artifacts.py       -- ArtifactStore: validate/size/read/read_bytes/write/unlink/move for non-.md artifacts over the manager's shared lock + notifier (#1235); internal collaborator, not re-exported
+    artifacts.py       -- ArtifactStore: validate/size/read/read_bytes/write/unlink/move for non-.md artifacts over the file layer and the manager's shared lock + notifier (#1235); internal collaborator, not re-exported
     _write_notifier.py -- WriteNotifier: single owner of write-callback dispatch shape incl. the old_path opt-in probe (#894, #1235) and the written-bytes one (#2726)
     _write_kernel.py   -- atomic_write / check_if_match / check_target_free / umask cache: the pure write primitives both the note and artifact paths use (#1235)
     _rewrite_ledger.py -- LinkRewriteLedger: bounded in-memory record of link rewrites (path, hash before/after) that lets a rename accept an etag only those rewrites made stale (#1492)
@@ -106,7 +106,7 @@ src/markdown_vault_mcp/
   query_types.py       -- validated note/path requests and typed population/discovery results
   _path_search.py      -- exact/prefix/substring path tiers and bounded ASCII edit matching over indexed metadata
   _path_policy.py      -- PathPolicy: admits every client-supplied vault path at the facets and returns its canonical spelling; refuses `..` segments (#2605); closes the paths the server does not serve (by default every dot path, always `.git`) to clients, by spelling and by real location (#2602)
-  _vault_files.py      -- VaultFiles / DiskFiles / DISK_FILES / FileFacts: the file operations vault units make (read, facts, atomic write, folders, remove, move, list), so a unit can take the in-memory double through a seam; refused is an error, never absent (#2859)
+  _vault_files.py      -- VaultFiles / DiskFiles / DISK_FILES / FileFacts: the file operations vault units make (read, content hash, facts, atomic write, folders, remove, move, list), so a unit can take the in-memory double through a seam; refused is an error, never absent (#2859)
   _required_fields.py  -- RequiredFieldsGuard: names the required frontmatter fields a content write leaves out of a note it creates or removes from one, as advice for the write result; excluded paths and, in an active OKF bundle, reserved files exempt (#1606)
   _clock.py            -- Clock / SystemClock / SYSTEM_CLOCK: the time a unit reads and waits on (monotonic, now, sleep), so a small test passes the fake clock through a seam (#2860)
   _scheduler.py        -- Scheduler / ThreadScheduler / THREAD_SCHEDULER: delayed, cancellable callbacks; Debouncer: one action after a quiet period, owned by the file watcher; a small test passes the fake scheduler (#2890)

@@ -23,6 +23,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from markdown_vault_mcp._vault_files import FileFacts
+from markdown_vault_mcp.hashing import compute_etag
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -94,6 +95,10 @@ class MemoryFiles:
         if self.after_read is not None:
             self.after_read(path)
         return data
+
+    def content_hash(self, path: Path) -> str:
+        """Return the etag of the file at *path*; see ``VaultFiles``."""
+        return compute_etag(self.read_bytes(path))
 
     def facts(self, path: Path) -> FileFacts | None:
         """Return what is at *path*, or ``None``; see ``VaultFiles``."""

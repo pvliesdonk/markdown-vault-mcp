@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from markdown_vault_mcp.hashing import compute_etag
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
@@ -53,6 +55,21 @@ class VaultFilesContract:
             subject.files.read_bytes(subject.root / "missing.md")
         with pytest.raises(IsADirectoryError):
             subject.files.read_bytes(subject.root)
+
+    def test_the_content_hash_is_the_etag_of_the_bytes(
+        self, subject: FilesUnderTest
+    ) -> None:
+        path = subject.root / "image.png"
+        # Longer than one chunk of a chunked read.
+        data = bytes(range(256)) * 100
+        subject.files.write_atomic(path, data)
+        assert subject.files.content_hash(path) == compute_etag(data)
+
+    def test_hashing_nothing_or_a_folder_fails(self, subject: FilesUnderTest) -> None:
+        with pytest.raises(FileNotFoundError):
+            subject.files.content_hash(subject.root / "missing.png")
+        with pytest.raises(IsADirectoryError):
+            subject.files.content_hash(subject.root)
 
     # -- facts -----------------------------------------------------------
 
@@ -195,5 +212,7 @@ class VaultFilesContract:
             subject.files.facts(folder / "note.md")
         with pytest.raises(PermissionError):
             subject.files.read_bytes(folder / "note.md")
+        with pytest.raises(PermissionError):
+            subject.files.content_hash(folder / "note.md")
         with pytest.raises(PermissionError):
             subject.files.write_atomic(folder / "other.md", b"x")

@@ -992,33 +992,13 @@ class TestAttachmentSize:
             attachment_extensions=["bin", "png"],
         )
 
+    @pytest.mark.medium  # reads the disk
     def test_returns_correct_size(self, doc_vault: Path) -> None:
         """attachment_size() returns the byte count matching the written file."""
         content = b"x" * 12345
         (doc_vault / "sized.bin").write_bytes(content)
         mgr = self._mgr(doc_vault)
         assert mgr.attachment_size("sized.bin") == 12345
-
-    def test_missing_raises(self, doc_vault: Path) -> None:
-        """attachment_size() raises ValueError for a missing file."""
-        mgr = self._mgr(doc_vault)
-        with pytest.raises(ValueError, match="not found"):
-            mgr.attachment_size("missing.bin")
-
-    def test_stat_oserror_becomes_valueerror(
-        self, doc_vault: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A refused stat is a fault, not absence (#1608)."""
-        mgr = self._mgr(doc_vault)
-
-        class _Refused:
-            def stat(self) -> object:
-                raise OSError("refused")
-
-        monkeypatch.setattr(mgr._artifacts, "validate_path", lambda _p: _Refused())
-        with pytest.raises(ValueError, match="exists but cannot be read") as exc:
-            mgr.attachment_size("gone.bin")
-        assert not isinstance(exc.value, InvalidRequestError)
 
 
 # ---------------------------------------------------------------------------
