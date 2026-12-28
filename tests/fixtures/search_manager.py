@@ -21,29 +21,25 @@ from tests.fixtures.paths import ABSENT_DIR
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from markdown_vault_mcp.okf import OkfDetector
-    from markdown_vault_mcp.providers import EmbeddingProvider
-
 
 def search_manager(
     notes: Mapping[str, str],
     *,
-    okf_detector: OkfDetector | None = None,
     indexed_fields: Sequence[str] = (),
     vectors: EmbeddingStore | None = None,
-    embedding_provider: EmbeddingProvider | None = None,
+    **options: Any,
 ) -> SearchManager:
     """Build a manager whose index and content store both hold *notes*.
 
     Args:
         notes: Each note's vault-relative path mapped to its full text.
-        okf_detector: The OKF detector, usually
-            :func:`tests.fixtures.okf.stub_detector`.
         indexed_fields: The frontmatter keys the index can filter on.
         vectors: The vector store semantic and hybrid search read, usually
             :func:`ranked_vectors`.
-        embedding_provider: What embeds the query; ``None`` for the shared
-            fake.
+        **options: Passed to :class:`SearchManager` as they are. An
+            ``okf_detector`` is usually
+            :func:`tests.fixtures.okf.stub_detector`, and the default
+            ``embedding_provider`` is the shared fake.
 
     Returns:
         The manager.
@@ -62,9 +58,8 @@ def search_manager(
         fts=fts,
         source_dir=ABSENT_DIR,
         indexed_frontmatter_fields=list(indexed_fields),
-        okf_detector=okf_detector,
-        embedding_provider=embedding_provider or MockEmbeddingProvider(),
         content=content,
+        **{"embedding_provider": MockEmbeddingProvider(), **options},
     )
     if vectors is not None:
         manager.vectors = vectors

@@ -169,6 +169,17 @@ def test_missing_type_matches_untyped_bundle_members_only(surface: str) -> None:
 
 
 @pytest.mark.small
+def test_missing_type_listing_leaves_out_an_excluded_note() -> None:
+    manager = search_manager(
+        {"absent.md": "Zebra", "drafts/absent.md": "Zebra"},
+        okf_detector=stub_detector(),
+        exclude_patterns=["drafts/**"],
+    )
+    listed = manager.list(filters={"type": None})
+    assert [row.path for row in listed] == ["absent.md"]
+
+
+@pytest.mark.small
 def test_okf_stats_counts_the_notes_the_filter_selects() -> None:
     stats = search_manager(_UNTYPED_BUNDLE, okf_detector=stub_detector()).okf_stats()
     assert stats is not None
