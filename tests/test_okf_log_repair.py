@@ -58,6 +58,7 @@ def _reviewed(manager: DocumentManager, path: str = "log.md") -> str:
     return preview.etag
 
 
+@pytest.mark.medium
 def test_historical_fixture_preview_and_exact_apply(
     manager: DocumentManager, tmp_path: Path
 ) -> None:
@@ -82,6 +83,7 @@ def test_historical_fixture_preview_and_exact_apply(
     assert writer.okf_preview_log_repair("log.md").status == "no_candidate"
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("prefix", [b"", b"\xef\xbb\xbf"])
 @pytest.mark.parametrize("newline", [b"\n", b"\r\n"])
 def test_preserves_opening_metadata_and_suffix_bytes(
@@ -103,6 +105,7 @@ def test_preserves_opening_metadata_and_suffix_bytes(
     assert (tmp_path / BACKUP).read_bytes() == original
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     "raw",
     [b"---\nupdated: 2026-02-30\n---\n\n" * 3, b"---\ndate: 2026-99-99\n---\n\n" * 3],
@@ -121,6 +124,7 @@ def test_a_date_like_string_unit_is_a_candidate(
     assert preview.status == "review_required"
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     "raw",
     [
@@ -146,6 +150,7 @@ def test_unsupported_or_ambiguous_shapes_are_left_alone(
     assert not (tmp_path / BACKUP).exists()
 
 
+@pytest.mark.medium
 def test_apply_without_a_candidate_is_refused(
     manager: DocumentManager, tmp_path: Path
 ) -> None:
@@ -157,6 +162,7 @@ def test_apply_without_a_candidate_is_refused(
     assert not (tmp_path / BACKUP).exists()
 
 
+@pytest.mark.medium
 def test_stale_and_replayed_etag(manager: DocumentManager, tmp_path: Path) -> None:
     etag = _reviewed(manager)
     (tmp_path / "log.md").write_bytes(STACKED + b"new entry\n")
@@ -168,6 +174,7 @@ def test_stale_and_replayed_etag(manager: DocumentManager, tmp_path: Path) -> No
         manager.okf_apply_log_repair("log.md", etag=etag)
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("collision", ["equal", "different", "directory", "symlink"])
 def test_every_recovery_collision_is_refused(
     manager: DocumentManager, tmp_path: Path, collision: str
@@ -189,6 +196,7 @@ def test_every_recovery_collision_is_refused(
         assert not (tmp_path / "missing").exists()
 
 
+@pytest.mark.medium
 def test_read_only_can_preview_but_cannot_apply(
     manager: DocumentManager, tmp_path: Path
 ) -> None:
@@ -199,12 +207,14 @@ def test_read_only_can_preview_but_cannot_apply(
     assert not (tmp_path / BACKUP).exists()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("path", ["../log.md", "/log.md", "index.md", "note.md"])
 def test_path_scope(manager: DocumentManager, path: str) -> None:
     with pytest.raises(InvalidRequestError):
         manager.okf_preview_log_repair(path)
 
 
+@pytest.mark.medium
 def test_read_limit_and_missing_or_invalid_file(
     manager: DocumentManager, tmp_path: Path
 ) -> None:
@@ -223,6 +233,7 @@ def test_read_limit_and_missing_or_invalid_file(
         manager.okf_preview_log_repair("log.md")
 
 
+@pytest.mark.medium
 def test_notifications_precede_target_and_do_not_stamp(
     manager: DocumentManager, tmp_path: Path
 ) -> None:
@@ -248,6 +259,7 @@ def test_notifications_precede_target_and_do_not_stamp(
     enricher.assert_not_called()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     "stage", ["retention", "chmod", "backup_notify", "replace", "target_notify"]
 )
@@ -291,6 +303,7 @@ def test_partial_failure_retains_evidence_and_reports_state(
     assert (tmp_path / BACKUP).read_bytes() == retained
 
 
+@pytest.mark.medium
 def test_target_is_rechecked_after_retention(
     manager: DocumentManager, tmp_path: Path
 ) -> None:
@@ -304,6 +317,7 @@ def test_target_is_rechecked_after_retention(
     assert (tmp_path / BACKUP).read_bytes() == STACKED
 
 
+@pytest.mark.medium
 def test_ordinary_write_never_cleans_stacked_blocks(
     manager: DocumentManager, tmp_path: Path
 ) -> None:
@@ -312,6 +326,7 @@ def test_ordinary_write_never_cleans_stacked_blocks(
     assert not (tmp_path / BACKUP).exists()
 
 
+@pytest.mark.medium
 def test_resolved_target_must_still_be_log(
     manager: DocumentManager, tmp_path: Path
 ) -> None:
@@ -322,6 +337,7 @@ def test_resolved_target_must_still_be_log(
     assert (tmp_path / "note.md").read_bytes() == STACKED
 
 
+@pytest.mark.medium
 def test_absolute_in_vault_input_is_refused(
     manager: DocumentManager, tmp_path: Path
 ) -> None:
@@ -329,6 +345,7 @@ def test_absolute_in_vault_input_is_refused(
         manager.okf_preview_log_repair(str(tmp_path / "log.md"))
 
 
+@pytest.mark.medium
 def test_nested_log_collision_names_exact_recovery_path(
     manager: DocumentManager, tmp_path: Path
 ) -> None:
@@ -344,6 +361,7 @@ def test_nested_log_collision_names_exact_recovery_path(
     assert (tmp_path / "guides/log.md").read_bytes() == STACKED
 
 
+@pytest.mark.medium
 def test_nested_repository_gate_precedes_retention(
     manager: DocumentManager, tmp_path: Path
 ) -> None:
@@ -356,6 +374,7 @@ def test_nested_repository_gate_precedes_retention(
     assert not (tmp_path / BACKUP).exists()
 
 
+@pytest.mark.medium
 def test_failed_retention_verification_keeps_target(
     manager: DocumentManager, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
