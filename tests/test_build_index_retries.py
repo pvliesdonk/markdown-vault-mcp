@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from markdown_vault_mcp.types import ParsedNote
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("force", [False, True])
 def test_reindex_retries_a_note_that_failed_during_build(
     tmp_path: Path, force: bool

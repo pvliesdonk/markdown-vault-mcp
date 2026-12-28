@@ -11,7 +11,7 @@ from markdown_vault_mcp.managers import index as index_module
 from markdown_vault_mcp.tracker import ChangeTracker
 from markdown_vault_mcp.types import IndexStats, ReindexResult
 from markdown_vault_mcp.vault import Vault, VaultSettings
-from tests.test_managers_index import _make_index_mgr
+from tests.fixtures.index_manager import make_index_manager
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -24,6 +24,7 @@ def _seed(root: Path) -> None:
     (root / "untitled.md").write_text("no title here\n")
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("scan", ["build_index", "reindex"])
 def test_failed_save_returns_the_scan(
     tmp_path: Path,
@@ -36,7 +37,7 @@ def test_failed_save_returns_the_scan(
     vault.mkdir()
     _seed(vault)
     tracker = ChangeTracker(tmp_path / "state.json")
-    mgr, fts, _ = _make_index_mgr(
+    mgr, fts, _ = make_index_manager(
         vault, tmp_path, tracker=tracker, required_frontmatter=["title"]
     )
     monkeypatch.setattr(tracker, "_save_state", Mock(side_effect=OSError("full")))
@@ -52,6 +53,7 @@ def test_failed_save_returns_the_scan(
     fts.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("scan", ["build_index", "reindex"])
 def test_next_scan_saves_and_clears_the_marker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scan: str
@@ -61,7 +63,7 @@ def test_next_scan_saves_and_clears_the_marker(
     vault.mkdir()
     _seed(vault)
     tracker = ChangeTracker(tmp_path / "state.json")
-    mgr, fts, _ = _make_index_mgr(
+    mgr, fts, _ = make_index_manager(
         vault, tmp_path, tracker=tracker, required_frontmatter=["title"]
     )
     with monkeypatch.context() as patch:
@@ -77,6 +79,7 @@ def test_next_scan_saves_and_clears_the_marker(
     fts.close()
 
 
+@pytest.mark.medium
 def test_next_reindex_redoes_only_the_unsaved_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -86,7 +89,7 @@ def test_next_reindex_redoes_only_the_unsaved_changes(
     _seed(vault)
     (vault / "other.md").write_text("---\ntitle: Other\n---\nbody\n")
     tracker = ChangeTracker(tmp_path / "state.json")
-    mgr, fts, _ = _make_index_mgr(
+    mgr, fts, _ = make_index_manager(
         vault, tmp_path, tracker=tracker, required_frontmatter=["title"]
     )
     mgr.build_index()
@@ -100,13 +103,14 @@ def test_next_reindex_redoes_only_the_unsaved_changes(
     fts.close()
 
 
+@pytest.mark.medium
 def test_failed_save_keeps_the_scan_tombstones(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A note skipped by the unsaved scan keeps the tombstone that scan wrote."""
     tracker = ChangeTracker(tmp_path / "state.json")
     (tmp_path / "note.md").write_text("---\ntitle: Note\n---\nbody\n")
-    mgr, fts, _ = _make_index_mgr(
+    mgr, fts, _ = make_index_manager(
         tmp_path, tmp_path, tracker=tracker, required_frontmatter=["title"]
     )
     mgr.build_index()
@@ -117,12 +121,13 @@ def test_failed_save_keeps_the_scan_tombstones(
     fts.close()
 
 
+@pytest.mark.medium
 def test_failed_save_keeps_an_earlier_marker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A scan whose own save fails keeps the time skip status first went stale."""
     tracker = ChangeTracker(tmp_path / "state.json")
-    mgr, fts, _ = _make_index_mgr(tmp_path, tmp_path, tracker=tracker)
+    mgr, fts, _ = make_index_manager(tmp_path, tmp_path, tracker=tracker)
     monkeypatch.setattr(
         tracker, "skipped_paths", Mock(side_effect=OSError("synthetic read failure"))
     )
@@ -136,6 +141,7 @@ def test_failed_save_keeps_an_earlier_marker(
     fts.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("scan", ["build_index", "reindex"])
 def test_other_save_errors_propagate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scan: str
@@ -143,7 +149,7 @@ def test_other_save_errors_propagate(
     """Only an OSError is a degraded save; anything else is still a failure."""
     tracker = ChangeTracker(tmp_path / "state.json")
     (tmp_path / "note.md").write_text("# Note\n")
-    mgr, fts, _ = _make_index_mgr(tmp_path, tmp_path, tracker=tracker)
+    mgr, fts, _ = make_index_manager(tmp_path, tmp_path, tracker=tracker)
     monkeypatch.setattr(tracker, "_save_state", Mock(side_effect=TypeError("bug")))
     with pytest.raises(TypeError, match="bug"):
         getattr(mgr, scan)()
@@ -151,6 +157,7 @@ def test_other_save_errors_propagate(
     fts.close()
 
 
+@pytest.mark.medium
 def test_vault_build_and_boot_reindex_finish(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

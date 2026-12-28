@@ -10,7 +10,7 @@ import pytest
 
 from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.vault import Vault
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import CountingProvider
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -21,23 +21,13 @@ NOTES = {
 }
 
 
-class _Counting(MockEmbeddingProvider):
-    def __init__(self) -> None:
-        super().__init__()
-        self.texts: list[str] = []
-
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        self.texts.extend(texts)
-        return super().embed(texts)
-
-
 def _vault(tmp_path: Path, provider: Any = None, **settings: Any) -> Vault:
     return Vault(
         source_dir=tmp_path / "vault",
         settings=VaultSettings(
             index_path=tmp_path / "index.db", read_only=False, **settings
         ),
-        embedding_provider=provider or _Counting(),
+        embedding_provider=provider or CountingProvider(),
     )
 
 
@@ -78,6 +68,7 @@ def _refusals(caplog: pytest.LogCaptureFixture) -> list[Any]:
     ]
 
 
+@pytest.mark.medium
 def test_an_empty_mount_point_removes_nothing_and_recovers(
     tmp_path: Path, built: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -96,7 +87,7 @@ def test_an_empty_mount_point_removes_nothing_and_recovers(
         vault.close()
     built.rmdir()
     shutil.move(aside, built)  # the volume is back
-    provider = _Counting()
+    provider = CountingProvider()
     again = _vault(tmp_path, provider)
     try:
         result = _boot(again)
@@ -107,6 +98,7 @@ def test_an_empty_mount_point_removes_nothing_and_recovers(
         again.close()
 
 
+@pytest.mark.medium
 def test_a_deleted_note_is_still_removed_when_others_remain(
     tmp_path: Path, built: Path
 ) -> None:
@@ -120,6 +112,7 @@ def test_a_deleted_note_is_still_removed_when_others_remain(
         vault.close()
 
 
+@pytest.mark.medium
 def test_a_forced_rebuild_empties_an_empty_vault(tmp_path: Path, built: Path) -> None:
     for name in NOTES:
         (built / name).unlink()
@@ -133,6 +126,7 @@ def test_a_forced_rebuild_empties_an_empty_vault(tmp_path: Path, built: Path) ->
         vault.close()
 
 
+@pytest.mark.medium
 def test_a_folder_of_only_non_note_files_is_a_vault_whose_notes_are_gone(
     tmp_path: Path, built: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -152,6 +146,7 @@ def test_a_folder_of_only_non_note_files_is_a_vault_whose_notes_are_gone(
         vault.close()
 
 
+@pytest.mark.medium
 @pytest.mark.usefixtures("built")
 def test_an_exclusion_covering_every_note_still_purges_them(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -167,6 +162,7 @@ def test_an_exclusion_covering_every_note_still_purges_them(
         vault.close()
 
 
+@pytest.mark.medium
 def test_index_force_is_the_deliberate_way_to_empty_a_vault(
     tmp_path: Path, built: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -175,7 +171,9 @@ def test_index_force_is_the_deliberate_way_to_empty_a_vault(
     import markdown_vault_mcp.providers as providers_mod
     from markdown_vault_mcp.cli import _ENV_PREFIX, app
 
-    monkeypatch.setattr(providers_mod, "get_embedding_provider", lambda _c: _Counting())
+    monkeypatch.setattr(
+        providers_mod, "get_embedding_provider", lambda _c: CountingProvider()
+    )
     monkeypatch.setenv(f"{_ENV_PREFIX}_SOURCE_DIR", str(built))
     monkeypatch.setenv(f"{_ENV_PREFIX}_INDEX_PATH", str(tmp_path / "index.db"))
     monkeypatch.setenv(f"{_ENV_PREFIX}_EMBEDDING_PROVIDER", "fastembed")
@@ -192,6 +190,7 @@ def test_index_force_is_the_deliberate_way_to_empty_a_vault(
         vault.close()
 
 
+@pytest.mark.medium
 def test_an_empty_vault_and_an_empty_index_is_quiet(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -207,6 +206,7 @@ def test_an_empty_vault_and_an_empty_index_is_quiet(
         vault.close()
 
 
+@pytest.mark.medium
 def test_a_settings_change_over_an_empty_folder_keeps_the_tracker(
     tmp_path: Path, built: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -236,6 +236,7 @@ def test_a_settings_change_over_an_empty_folder_keeps_the_tracker(
         again.close()
 
 
+@pytest.mark.medium
 def test_a_lost_index_beside_an_empty_folder_keeps_the_vectors(
     tmp_path: Path, built: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -258,6 +259,7 @@ def test_a_lost_index_beside_an_empty_folder_keeps_the_vectors(
         vault.close()
 
 
+@pytest.mark.medium
 def test_a_refused_reindex_says_so(tmp_path: Path, built: Path) -> None:
     for name in NOTES:
         (built / name).unlink()
@@ -271,6 +273,7 @@ def test_a_refused_reindex_says_so(tmp_path: Path, built: Path) -> None:
         vault.close()
 
 
+@pytest.mark.medium
 def test_the_reindex_command_fails_over_an_empty_vault_folder(
     tmp_path: Path, built: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -289,6 +292,7 @@ def test_the_reindex_command_fails_over_an_empty_vault_folder(
     assert "Reindex:" not in result.stdout
 
 
+@pytest.mark.medium
 def test_the_index_command_fails_over_an_empty_vault_folder(
     tmp_path: Path, built: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -309,6 +313,7 @@ def test_the_index_command_fails_over_an_empty_vault_folder(
     assert "Indexed" not in result.stdout
 
 
+@pytest.mark.medium
 def test_no_note_is_written_into_an_empty_vault_folder(
     tmp_path: Path, built: Path
 ) -> None:
@@ -337,6 +342,7 @@ def test_no_note_is_written_into_an_empty_vault_folder(
         again.close()
 
 
+@pytest.mark.medium
 def test_a_new_empty_vault_takes_its_first_note(tmp_path: Path) -> None:
     (tmp_path / "vault").mkdir()
     vault = _vault(tmp_path)
@@ -348,6 +354,7 @@ def test_a_new_empty_vault_takes_its_first_note(tmp_path: Path) -> None:
         vault.close()
 
 
+@pytest.mark.medium
 def test_a_refused_build_walks_nothing(
     tmp_path: Path, built: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

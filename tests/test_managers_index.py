@@ -15,13 +15,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from markdown_vault_mcp.interfaces import EmbeddingStore
+    from markdown_vault_mcp.managers.index import IndexManager
 
 from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.managers.index import IndexManager
 from markdown_vault_mcp.providers import EmbeddingProvider
 from markdown_vault_mcp.scanner import HeadingChunker, parse_note
 from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-from markdown_vault_mcp.tracker import ChangeTracker
 from markdown_vault_mcp.types import (
     ANY_TOKEN,
     DocumentRows,
@@ -31,6 +30,8 @@ from markdown_vault_mcp.types import (
     VectorRow,
 )
 from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.index_manager import LoadedStore as _LoadedStore
+from tests.fixtures.index_manager import make_index_manager as _make_index_mgr
 from tests.fixtures.vectors import metadata_by_path
 
 # ---------------------------------------------------------------------------
@@ -81,47 +82,6 @@ def _stored(base: Path, provider: EmbeddingProvider) -> EmbeddingStore:
 def _all_metadata(store: EmbeddingStore) -> list[dict[str, Any]]:
     """Every stored row's metadata, in path order."""
     return [m for rows in metadata_by_path(store).values() for m in rows]
-
-
-class _LoadedStore:
-    """The manager's open vector store, read the way the old holder dict was."""
-
-    def __init__(self, mgr: IndexManager) -> None:
-        self._mgr = mgr
-
-    def __getitem__(self, key: str) -> EmbeddingStore | None:
-        assert key == "vectors"
-        return self._mgr._embeddings._loaded_store()
-
-
-def _make_index_mgr(
-    vault: Path,
-    state_dir: Path,
-    **overrides,
-) -> tuple[IndexManager, FTSIndex, _LoadedStore]:
-    """Build an IndexManager with default wiring.
-
-    Returns (index_mgr, fts, vectors_holder) so tests can inspect state.
-
-    Note: ``write_lock`` kwarg is silently dropped if provided — the
-    IndexManager no longer takes a lock (the IndexWriter thread is the
-    sole mutator post #559).
-    """
-    fts = overrides.pop("fts", None) or FTSIndex(db_path=":memory:")
-    tracker = overrides.pop("tracker", None) or ChangeTracker(
-        state_dir / ".state" / "state.json"
-    )
-    # Accept-and-discard write_lock for callers that still pass it.
-    overrides.pop("write_lock", None)
-    defaults = {
-        "fts": fts,
-        "tracker": tracker,
-        "source_dir": vault,
-        "chunk_strategy": HeadingChunker(),
-    }
-    defaults.update(overrides)
-    mgr = IndexManager(**defaults)
-    return mgr, fts, _LoadedStore(mgr)
 
 
 @pytest.fixture()

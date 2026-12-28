@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from markdown_vault_mcp.vault import Vault, VaultSettings
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import CountingProvider
 from tests.fixtures.vectors import metadata_by_path
 
 if TYPE_CHECKING:
@@ -50,7 +50,7 @@ def _vault(
     root: Path,
     tmp_path: Path,
     *,
-    provider: MockEmbeddingProvider | None = None,
+    provider: CountingProvider | None = None,
     store: str = "numpy",
     required: list[str] | None = None,
 ) -> Vault:
@@ -72,6 +72,7 @@ def _paths(vault: Vault, word: str) -> list[str]:
     return [r.path for r in vault.reader.search(word, mode="keyword")]
 
 
+@pytest.mark.medium
 class TestTheKeywordBuild:
     def test_a_forced_build_keeps_an_unread_folders_notes(
         self, root: Path, tmp_path: Path
@@ -206,9 +207,7 @@ class TestTheKeywordBuild:
             vault.close()
 
 
-def _stored_paths(
-    tmp_path: Path, provider: MockEmbeddingProvider, store: str
-) -> set[str]:
+def _stored_paths(tmp_path: Path, provider: CountingProvider, store: str) -> set[str]:
     from markdown_vault_mcp.embed_text import EmbedTextBuilder
     from markdown_vault_mcp.stores.registry import get_backend
     from markdown_vault_mcp.types import EmbeddingIdentity
@@ -223,24 +222,13 @@ def _stored_paths(
         opened.close()
 
 
-def _track_embeds(provider: MockEmbeddingProvider) -> list[str]:
-    texts: list[str] = []
-    original = provider.embed
-
-    def tracking(batch: list[str]) -> list[list[float]]:
-        texts.extend(batch)
-        return original(batch)
-
-    provider.embed = tracking  # type: ignore[method-assign]
-    return texts
-
-
+@pytest.mark.medium
 @pytest.mark.parametrize("store", STORES)
 class TestTheVectors:
     def _forced_over_unread_sub(
         self, root: Path, tmp_path: Path, store: str
-    ) -> tuple[Vault, MockEmbeddingProvider]:
-        provider = MockEmbeddingProvider()
+    ) -> tuple[Vault, CountingProvider]:
+        provider = CountingProvider()
         vault = _vault(root, tmp_path, provider=provider, store=store)
         vault.index.build_index()
         vault.index.build_embeddings()
@@ -255,10 +243,10 @@ class TestTheVectors:
     ) -> None:
         vault, provider = self._forced_over_unread_sub(root, tmp_path, store)
         try:
-            embedded = _track_embeds(provider)
+            provider.texts.clear()
             vault.index.reindex()
             vault.index.build_embeddings()
-            assert embedded == []
+            assert provider.texts == []
         finally:
             vault.close()
         assert "sub/gamma.md" in _stored_paths(tmp_path, provider, store)
@@ -284,7 +272,7 @@ class TestTheVectors:
         The source probe also guards them (an unreadable folder is
         *unavailable*, never *absent*); this pins the outcome either way.
         """
-        provider = MockEmbeddingProvider()
+        provider = CountingProvider()
         vault = _vault(root, tmp_path, provider=provider, store=store)
         try:
             vault.index.build_index()
