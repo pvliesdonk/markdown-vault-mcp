@@ -36,11 +36,13 @@ def _note(path: str = "a.md") -> ParsedNote:
 
 
 class TestOpenOutcomes:
+    @pytest.mark.small
     def test_satisfies_store_backend_and_names_itself(self) -> None:
         backend = SqliteKeywordBackend()
         assert isinstance(backend, StoreBackend)
         assert (backend.family, backend.name) == ("keyword", "sqlite")
 
+    @pytest.mark.medium
     def test_opens_a_writable_file_index(self, tmp_path: Path) -> None:
         store = SqliteKeywordBackend().open(tmp_path / "index.db")
         try:
@@ -50,6 +52,7 @@ class TestOpenOutcomes:
         finally:
             store.close()
 
+    @pytest.mark.small
     def test_none_location_is_in_memory_and_always_writable(self) -> None:
         # The CLI search path: no index path, files not owned (#1758).
         store = SqliteKeywordBackend().open(None, owns_files=False)
@@ -59,6 +62,7 @@ class TestOpenOutcomes:
         finally:
             store.close()
 
+    @pytest.mark.small
     def test_memory_literal_is_in_memory_too(self) -> None:
         store = SqliteKeywordBackend().open(":memory:", owns_files=False)
         try:
@@ -66,11 +70,13 @@ class TestOpenOutcomes:
         finally:
             store.close()
 
-    def test_an_identity_is_refused_for_a_keyword_store(self, tmp_path: Path) -> None:
+    @pytest.mark.small
+    def test_an_identity_is_refused_for_a_keyword_store(self, absent_dir: Path) -> None:
         backend = SqliteKeywordBackend()
         with pytest.raises(ValueError, match="identity"):
-            backend.open(tmp_path / "index.db", identity={"x": "y"})
+            backend.open(absent_dir / "index.db", identity={"x": "y"})
 
+    @pytest.mark.medium
     @pytest.mark.parametrize("lock", ["flock", "no_flock"])
     def test_an_index_in_a_new_folder_creates_the_folder(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lock: str
@@ -87,6 +93,7 @@ class TestOpenOutcomes:
             store.close()
         assert location.is_file()
 
+    @pytest.mark.medium
     def test_a_read_only_open_in_a_missing_folder_creates_nothing(
         self, tmp_path: Path
     ) -> None:
@@ -96,6 +103,7 @@ class TestOpenOutcomes:
             backend.open(location, owns_files=False)
         assert not location.parent.exists()
 
+    @pytest.mark.medium
     def test_a_parent_that_is_a_file_is_unavailable(self, tmp_path: Path) -> None:
         blocker = tmp_path / "blocker"
         blocker.write_text("not a directory")
@@ -108,6 +116,7 @@ class TestOpenOutcomes:
         assert str(location) in str(info.value)
         assert blocker.read_text() == "not a directory"
 
+    @pytest.mark.medium
     def test_a_file_that_is_not_a_database_is_corrupt_and_untouched(
         self, tmp_path: Path
     ) -> None:
@@ -120,6 +129,7 @@ class TestOpenOutcomes:
         assert info.value.location == str(location)
         assert location.read_bytes() == junk
 
+    @pytest.mark.medium
     def test_a_newer_schema_propagates_as_unsupported(self, tmp_path: Path) -> None:
         location = tmp_path / "index.db"
         SqliteKeywordBackend().open(location).close()
@@ -133,6 +143,7 @@ class TestOpenOutcomes:
         with pytest.raises(StoreUnsupportedSchemaError):
             backend.open(location, owns_files=False)
 
+    @pytest.mark.medium
     def test_backend_configuration_reaches_the_index(self, tmp_path: Path) -> None:
         backend = SqliteKeywordBackend(
             indexed_frontmatter_fields=["kind"],
@@ -148,6 +159,7 @@ class TestOpenOutcomes:
             store.close()
 
 
+@pytest.mark.medium
 class TestLifecycle(StoreLifecycleContract):
     @pytest.fixture
     def open_store(self, tmp_path: Path) -> Callable[[], Any]:

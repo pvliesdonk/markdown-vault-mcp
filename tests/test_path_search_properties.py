@@ -1,5 +1,6 @@
 """Independent edit-distance oracle for eligible ASCII strings."""
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -16,6 +17,7 @@ def distance(left: str, right: str) -> int:
     return row[-1]
 
 
+@pytest.mark.medium
 @given(
     st.text(
         alphabet="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
@@ -35,6 +37,7 @@ def test_edit_decision_agrees_with_reference(left: str, right: str) -> None:
     )
 
 
+@pytest.mark.medium
 @given(
     st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789", min_size=3, max_size=64),
     st.integers(min_value=0),
@@ -51,6 +54,7 @@ def test_one_edit_is_accepted(value: str, position: int, operation: str) -> None
     assert _within_one(value, changed)
 
 
+@pytest.mark.medium
 @given(st.text(max_size=300))
 def test_request_validation_matches_codepoint_contract(query: str) -> None:
     """Both accept and reject directions cover unrestricted Unicode input."""
@@ -67,6 +71,7 @@ def test_request_validation_matches_codepoint_contract(query: str) -> None:
 
 
 # Index construction is subject to host scheduling; product time uses an injected clock.
+@pytest.mark.medium
 @settings(deadline=None)
 @given(
     st.lists(

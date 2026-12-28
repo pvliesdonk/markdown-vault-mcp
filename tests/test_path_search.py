@@ -10,6 +10,7 @@ import pytest
 from markdown_vault_mcp._path_search import _within_one, search_paths
 from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.query_types import PathQuery
+from tests.fixtures.sizes import sized_lengths
 from tests.fixtures.structured_queries import add_note
 
 if TYPE_CHECKING:
@@ -26,6 +27,7 @@ def index() -> Iterator[FTSIndex]:
         value.close()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "left,right,expected",
     [
@@ -46,6 +48,7 @@ def test_edit_decision(left: str, right: str, expected: bool) -> None:
     assert _within_one(left, right) is expected
 
 
+@pytest.mark.small
 def test_direct_tiers_and_literal_unicode_order(index: FTSIndex) -> None:
     """Exact precedes prefix then substring, each in folded/raw path order."""
     for name in [
@@ -66,6 +69,7 @@ def test_direct_tiers_and_literal_unicode_order(index: FTSIndex) -> None:
     assert all("sections" not in x and x["score"] is None for x in result.items)
 
 
+@pytest.mark.small
 def test_folder_and_filters(index: FTSIndex) -> None:
     """Every tier honors the same exact folder and indexed filter population."""
     for name in [
@@ -94,6 +98,7 @@ def test_folder_and_filters(index: FTSIndex) -> None:
     ] == ["target.md"]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "query,eligible",
     [
@@ -111,6 +116,7 @@ def test_approximate_eligibility(index: FTSIndex, query: str, eligible: bool) ->
     assert result.coverage == ("complete" if eligible else "not_run")
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "kwargs",
     [
@@ -130,6 +136,7 @@ def test_invalid_request(kwargs: dict) -> None:
         PathQuery(**kwargs)
 
 
+@pytest.mark.small
 def test_query_codepoint_cap(index: FTSIndex) -> None:
     """The query cap counts Unicode codepoints, including surrounding space."""
     assert search_paths(index, PathQuery(query="é" * 256)).items == []
@@ -137,6 +144,8 @@ def test_query_codepoint_cap(index: FTSIndex) -> None:
         PathQuery(query=" " * 256 + "x")
 
 
+# Over the cap on purpose, so filling the index takes most of the time.
+@pytest.mark.medium
 def test_candidate_cap_cannot_hide_exact_or_prefix(index: FTSIndex) -> None:
     """Direct lookup sees the whole eligible index beyond the approximate cap."""
     for i in range(10001):
@@ -165,6 +174,7 @@ def test_candidate_cap_cannot_hide_exact_or_prefix(index: FTSIndex) -> None:
     assert expired.reasons == ["time_limit"]
 
 
+@pytest.mark.small
 def test_output_cap_is_independent(index: FTSIndex) -> None:
     """Output truncation never implies incomplete approximate evaluation."""
     for name in ["abc.md", "abd.md", "abe.md"]:
@@ -178,6 +188,7 @@ def test_output_cap_is_independent(index: FTSIndex) -> None:
     assert not result.reasons
 
 
+@pytest.mark.small
 def test_time_budget_includes_retrieval(index: FTSIndex) -> None:
     """A slow candidate fetch produces limited coverage before evaluation."""
     add_note(index, "abd.md")
@@ -190,6 +201,7 @@ def test_time_budget_includes_retrieval(index: FTSIndex) -> None:
     assert not result.items
 
 
+@pytest.mark.small
 def test_faults_propagate(index: FTSIndex) -> None:
     """Database/decoding errors never turn into an empty success."""
     backend = Mock(wraps=index)
@@ -199,6 +211,7 @@ def test_faults_propagate(index: FTSIndex) -> None:
         search_paths(backend, query)
 
 
+@pytest.mark.small
 def test_deadline_after_last_candidate_never_claims_complete(index: FTSIndex) -> None:
     """Finishing the last edit comparison still counts toward the time budget."""
     add_note(index, "abd.md")
@@ -210,6 +223,7 @@ def test_deadline_after_last_candidate_never_claims_complete(index: FTSIndex) ->
     assert result.reasons == ["time_limit"]
 
 
+@pytest.mark.small
 def test_approximate_token_splitting_and_two_edit_rejection(index: FTSIndex) -> None:
     """All eligible query tokens match path pieces; transposition costs two."""
     for path in [
@@ -224,6 +238,7 @@ def test_approximate_token_splitting_and_two_edit_rejection(index: FTSIndex) -> 
     assert [x["path"] for x in result.items] == ["docs/alpha_beta-gamma.delta.md"]
 
 
+@pytest.mark.small
 def test_disabled_approximation_never_reads_candidates(index: FTSIndex) -> None:
     """Direct-only calls never start a work clock or scan a candidate population."""
     clock = Mock(side_effect=AssertionError("unexpected clock"))
@@ -232,6 +247,7 @@ def test_disabled_approximation_never_reads_candidates(index: FTSIndex) -> None:
     clock.assert_not_called()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "query,candidate,matched",
     [
@@ -252,7 +268,10 @@ def test_public_candidate_token_boundaries(
     assert bool(result.items) is matched
 
 
-@pytest.mark.parametrize("population", [0, 1, 999, 1000, 1001, 9999, 10000, 10001])
+@pytest.mark.parametrize(
+    "population",
+    sized_lengths([0, 1, 999, 1000, 1001, 9999, 10000, 10001], medium_from=9999),
+)
 @pytest.mark.parametrize("limit", [1, 100, 1000])
 def test_candidate_pages_and_output_limits(population: int, limit: int) -> None:
     """A contract-faithful page seam isolates candidate completion from output."""
@@ -294,6 +313,7 @@ def test_candidate_pages_and_output_limits(population: int, limit: int) -> None:
     assert max(seen, default=0) < 10000
 
 
+@pytest.mark.small
 def test_time_budget_stops_between_candidate_evaluations(index: FTSIndex) -> None:
     """Partial approximate results survive an interrupted page evaluation."""
     add_note(index, "abd.md")
@@ -307,6 +327,7 @@ def test_time_budget_stops_between_candidate_evaluations(index: FTSIndex) -> Non
     assert [x["path"] for x in result.items] == ["abd.md"]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "query,path,matched",
     [

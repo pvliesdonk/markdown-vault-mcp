@@ -34,6 +34,7 @@ def _read_schema_version(db_path: Path) -> str | None:
     return None if row is None else row[0]
 
 
+@pytest.mark.medium
 class TestSchemaVersion:
     def test_a_fresh_index_records_the_current_version(self, tmp_path: Path) -> None:
         db = tmp_path / "index.db"
@@ -88,6 +89,7 @@ class TestSchemaVersion:
 
 
 class TestCheckpoint:
+    @pytest.mark.medium
     def test_fts_index_is_a_store_lifecycle(self, tmp_path: Path) -> None:
         index = FTSIndex(db_path=tmp_path / "index.db")
         try:
@@ -95,6 +97,7 @@ class TestCheckpoint:
         finally:
             index.close()
 
+    @pytest.mark.medium
     def test_checkpoint_on_a_file_index_truncates_the_wal(self, tmp_path: Path) -> None:
         db = tmp_path / "index.db"
         index = FTSIndex(db_path=db)
@@ -106,6 +109,7 @@ class TestCheckpoint:
         finally:
             index.close()
 
+    @pytest.mark.small
     def test_checkpoint_is_a_no_op_in_memory(self) -> None:
         index = FTSIndex(":memory:")
         try:
@@ -113,6 +117,7 @@ class TestCheckpoint:
         finally:
             index.close()
 
+    @pytest.mark.medium
     def test_checkpoint_is_a_no_op_when_read_only(self, tmp_path: Path) -> None:
         db = tmp_path / "index.db"
         FTSIndex(db_path=db).close()
@@ -144,6 +149,7 @@ def _meta_keys_of_a_copy(db: Path, folder: Path) -> set[str]:
         conn.close()
 
 
+@pytest.mark.medium
 class TestCloseFoldsTheWal:
     """A stopped server's index.db is complete without its WAL (#1505 child 10)."""
 
@@ -170,6 +176,7 @@ class TestCloseFoldsTheWal:
         reader.execute("BEGIN")
         reader.execute("SELECT count(*) FROM meta").fetchone()
         try:
+            # Bounds real time on purpose: the defect is a wait of busy_timeout.
             started = time.monotonic()
             index.close()
             assert time.monotonic() - started < 1.0  # not busy_timeout's 5 s
