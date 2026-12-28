@@ -86,6 +86,15 @@ class TestReaderFacetBehaviour:
                 "full_frontmatter.md", folder="subfolder", filters={"tags": "x"}
             )
 
+    @pytest.mark.medium
+    def test_similarity_options_reach_the_search(self, populated_vault: Vault) -> None:
+        reader = populated_vault.reader
+        for cap in (1, 3):
+            (multi,) = reader.get_similar("other.md", chunks_per_file=cap)
+            assert (multi.path, len(multi.sections)) == ("multi.md", cap)
+        assert reader.get_context("other.md", similar_limit=0).similar == []
+        assert len(reader.get_context("other.md").similar) == 1
+
     def test_get_context_returns_note_context(self, built: Vault) -> None:
         ctx = built.reader.get_context("full_frontmatter.md")
         assert isinstance(ctx, NoteContext)

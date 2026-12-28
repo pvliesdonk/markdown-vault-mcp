@@ -61,6 +61,7 @@ def _built_at_16(tmp_path: Path, store: str) -> None:
         vault.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("store", STORES)
 @pytest.mark.parametrize("mode", ["semantic", "hybrid"])
 def test_a_search_rebuilds_once_at_the_new_dimension(
@@ -91,6 +92,7 @@ def test_a_search_rebuilds_once_at_the_new_dimension(
         vault.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("store", STORES)
 def test_a_read_only_reader_refuses_another_dimension(
     tmp_path: Path, store: str
@@ -109,6 +111,7 @@ def test_a_read_only_reader_refuses_another_dimension(
     assert stored_vector_files(tmp_path) == before
 
 
+@pytest.mark.medium
 def test_an_injected_store_of_another_dimension_is_refused(tmp_path: Path) -> None:
     """An injected store is the caller's: never rebuilt behind its back."""
     from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
@@ -133,6 +136,7 @@ def test_an_injected_store_of_another_dimension_is_refused(tmp_path: Path) -> No
     assert (store.count, store.identity.dimension) == (count, 16)
 
 
+@pytest.mark.medium
 def test_a_stale_search_reads_the_store_another_search_rebuilt(
     tmp_path: Path,
 ) -> None:
@@ -161,6 +165,7 @@ class _StaleDimension(MockEmbeddingProvider):
         return 16
 
 
+@pytest.mark.medium
 def test_a_rebuild_that_keeps_the_dimension_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -194,6 +199,7 @@ def test_a_rebuild_that_keeps_the_dimension_is_refused(
         vault.close()
 
 
+@pytest.mark.medium
 def test_a_failed_rebuild_is_raised_not_retried(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

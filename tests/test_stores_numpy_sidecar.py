@@ -245,6 +245,22 @@ class TestOpenOutcomes:
         with pytest.raises(StoreCorruptError):
             backend.open(base, IDENT)
 
+    @pytest.mark.parametrize("data", [b"", b"this is not a numpy array at all"])
+    def test_a_matrix_that_is_no_array_is_corrupt(
+        self, tmp_path: Path, data: bytes
+    ) -> None:
+        """An interrupted write leaves an empty file: ``EOFError``, not ``ValueError``."""
+        base = self._persisted(tmp_path)
+        base.with_suffix(".v2.m1.npy").write_bytes(data)
+        with pytest.raises(StoreCorruptError):
+            NumpySidecarBackend().open(base, IDENT)
+
+    def test_a_matrix_without_its_commit_file_opens_empty(self, tmp_path: Path) -> None:
+        """No commit file means nothing was committed."""
+        base = self._persisted(tmp_path)
+        base.with_suffix(".v2.json").unlink()
+        assert NumpySidecarBackend().open(base, IDENT).count == 0
+
     def test_rows_and_matrix_disagreeing_is_corrupt(self, tmp_path: Path) -> None:
         base = self._persisted(tmp_path)
         np.save(base.with_suffix(".v2.m1.npy"), np.zeros((2, 3), dtype=np.float32))
