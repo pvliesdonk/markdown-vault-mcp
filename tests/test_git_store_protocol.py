@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import inspect
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import pytest
 
@@ -14,10 +13,7 @@ from markdown_vault_mcp.git import VersionedStore, Versioner
 from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
 from tests.fixtures import declared_store
 from tests.fixtures.declared_store import DeclaredStore, PerWriteStore
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-
+from tests.fixtures.mypy_probe import type_check
 
 _WHO = Principal(
     subject="u1", display_name="Ada", email="ada@example.com", kind="human"
@@ -148,49 +144,33 @@ _shipped: VersionedStore = GitWriteStrategy()
 """
 
 
-def _probe_errors(tmp_path: Path, edit: Callable[[str], str]) -> list[str]:
-    """Type-check the fixture's source, edited, assigned to ``VersionedStore``."""
-    mypy_api = pytest.importorskip("mypy.api")
-    probe = tmp_path / "probe.py"
-    probe.write_text(
-        edit(inspect.getsource(declared_store)) + _ASSIGNMENTS, encoding="utf-8"
-    )
-    stdout, _stderr, _status = mypy_api.run(
-        ["--strict", "--no-error-summary", "--hide-error-context", str(probe)]
-    )
-    return [
-        line
-        for line in stdout.splitlines()
-        if line.startswith(str(probe)) and ": error:" in line
-    ]
+#: What each edit takes away from the declared store.
+_SHORT_OF_THE_PROTOCOL = {
+    "no_flag": ("    accepts_batch = True\n", ""),
+    "no_batch_entry": ("def on_write_batch(", "def on_batch("),
+    "no_bytes_keyword": ("        written_bytes: bytes | None = None,\n", ""),
+}
 
 
 @pytest.mark.medium
-class TestStoresTypeCheckAgainstTheProtocol:
-    """mypy holds a store to the declared members, flags and signatures."""
+def test_mypy_holds_a_store_to_the_protocol(tmp_path: Path) -> None:
+    """The declared and shipped stores pass; one short of a member does not.
 
-    def test_declared_and_shipped_stores_are_accepted(self, tmp_path: Path) -> None:
-        """A class attribute and a computed property both satisfy a flag."""
-        assert _probe_errors(tmp_path, lambda source: source) == []
+    One test for every store, because each run of mypy checks the package
+    from scratch.  A class attribute and a computed property both satisfy a
+    flag.
+    """
+    declared = inspect.getsource(declared_store)
+    sources = {"as_declared": declared + _ASSIGNMENTS}
+    for name, (old, new) in _SHORT_OF_THE_PROTOCOL.items():
+        assert declared.count(old) == 1, name
+        sources[name] = declared.replace(old, new) + _ASSIGNMENTS
 
-    @pytest.mark.parametrize(
-        ("old", "new"),
-        [
-            ("    accepts_batch = True\n", ""),
-            ("def on_write_batch(", "def on_batch("),
-            ("        written_bytes: bytes | None = None,\n", ""),
-        ],
-        ids=["no-flag", "no-batch-entry", "no-bytes-keyword"],
-    )
-    def test_store_short_of_the_protocol_is_rejected(
-        self, tmp_path: Path, old: str, new: str
-    ) -> None:
-        """Dropping a flag, the batch entry point or a keyword is a type error."""
+    found = type_check(tmp_path, sources)
 
-        def edit(source: str) -> str:
-            assert source.count(old) == 1
-            return source.replace(old, new)
-
-        errors = _probe_errors(tmp_path, edit)
-
-        assert any("VersionedStore" in line for line in errors), errors
+    assert found.pop("as_declared") == []
+    for name, lines in found.items():
+        assert any(": error:" in at and "VersionedStore" in at for at in lines), (
+            name,
+            lines,
+        )
