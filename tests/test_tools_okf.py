@@ -448,6 +448,7 @@ class TestModeOff:
             config = await _config(client)
             assert config["okf_mode"] == "off"
             assert config["okf_active"] is False
+            assert config["okf_capabilities"] == stats["okf"]["capabilities"]
             # Plain tag filters: no absent-means-stable default, and no
             # 'status' tag is indexed with OKF off, so nothing matches.
             assert await _search(client, filters={"status": "stable"}) == []

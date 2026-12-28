@@ -183,8 +183,7 @@ class TestConfigValidation:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.medium
-@pytest.mark.usefixtures("_mcp_env")
+@pytest.mark.small
 class TestEnv:
     @pytest.mark.parametrize(
         ("var", "field"),
@@ -194,8 +193,13 @@ class TestEnv:
         ],
     )
     def test_reads_upkeep_grant(
-        self, monkeypatch: pytest.MonkeyPatch, var: str, field: str
+        self,
+        absent_dir: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        var: str,
+        field: str,
     ) -> None:
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv(f"MARKDOWN_VAULT_MCP_{var}", "true")
         config = ProjectConfig.from_env()
         assert getattr(config.content, field) is True
