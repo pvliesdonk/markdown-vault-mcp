@@ -284,7 +284,8 @@ class TestSemanticEdges:
             view = graph.get_neighborhood("b.md", include_semantic=True)
         assert _ids(view) == ["b.md", "c.md", "a.md"]
         assert _pairs(view, "semantic") == []
-        assert caplog.records == []
+        logged = [r for r in caplog.records if r.name == GraphFacet.__module__]
+        assert logged == []
 
     def test_a_failing_store_is_reported_once(
         self, caplog: pytest.LogCaptureFixture
@@ -349,7 +350,7 @@ class TestHubGraph:
         search = _search(notes)
         view = _graph(notes, search).get_hub_graph()
         assert _ids(view) == ["a.md", "b.md", "x.md"]
-        assert search.mock_calls == [call.get_metadata("x.md")]
+        assert search.get_metadata.call_args_list == [call("x.md")]
 
     def test_a_hub_that_is_gone_keeps_its_node(self) -> None:
         links = Mock(

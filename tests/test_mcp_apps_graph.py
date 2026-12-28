@@ -264,7 +264,10 @@ class TestGraphExplorerHTML:
 def _graph_vault(
     _clear_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Serve a vault where a links to b, b to sub/c, and alone has no links."""
+    """Serve a vault where a links to b, b to sub/c, and alone has no links.
+
+    Each note is over the read limit, so a label has to come from the index (#855).
+    """
     vault = tmp_path / "vault"
     (vault / "sub").mkdir(parents=True)
     for path, text in {
@@ -275,6 +278,7 @@ def _graph_vault(
     }.items():
         (vault / path).write_text(text, encoding="utf-8")
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES", "1")
 
 
 async def _call(client: Client[Any], tool: str, **arguments: Any) -> Any:
