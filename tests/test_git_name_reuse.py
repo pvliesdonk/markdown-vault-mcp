@@ -105,6 +105,7 @@ def _deleted_then_reused(repo: Path) -> tuple[str, str, str]:
     return c1, c2, c3
 
 
+@pytest.mark.medium
 class TestHistoryStopsAtTheNotesBirth:
     """``get_history`` lists the named note's commits and no one else's."""
 
@@ -142,6 +143,7 @@ class TestHistoryStopsAtTheNotesBirth:
         assert entries == []
 
 
+@pytest.mark.medium
 class TestRangeDiffDoesNotPairTwoNotes:
     """A single-range ``get_diff`` never pairs one note against another."""
 
@@ -165,6 +167,7 @@ class TestRangeDiffDoesNotPairTwoNotes:
         assert _STRANGER.strip() not in diff
 
 
+@pytest.mark.medium
 class TestPerCommitDiffStopsAtTheNotesBirth:
     """``get_diff(per_revision=True)`` yields only the named note's commits."""
 
@@ -186,6 +189,7 @@ class TestPerCommitDiffStopsAtTheNotesBirth:
         assert [d.revision for d in diffs] == [c3]
 
 
+@pytest.mark.medium
 class TestGenuineLineageIsStillFollowed:
     """The fix must not cost a renamed note the commits that are its own."""
 
@@ -262,6 +266,7 @@ class TestGenuineLineageIsStillFollowed:
 class TestBoundaryWalkHelpers:
     """The record walk's own edges, which no repository shape reaches."""
 
+    @pytest.mark.small
     def test_a_record_that_names_another_path_is_ignored(self) -> None:
         """Only records naming the tracked path move the walk."""
         from markdown_vault_mcp.git._cli_engine import _block_changes as parse
@@ -269,6 +274,7 @@ class TestBoundaryWalkHelpers:
 
         assert _track_records(parse(["A", "other.md"]), "a.md") == ("a.md", False)
 
+    @pytest.mark.small
     def test_empty_and_short_records_end_the_walk_quietly(self) -> None:
         """A padding token is skipped; a truncated record stops the scan."""
         from markdown_vault_mcp.git._cli_engine import _block_changes as parse
@@ -278,6 +284,7 @@ class TestBoundaryWalkHelpers:
         # An `R` record missing its destination half is not half a rename.
         assert _track_records(parse(["R100", "a.md"]), "b.md") == ("b.md", False)
 
+    @pytest.mark.medium
     def test_empty_tree_falls_back_when_git_cannot_resolve_it(
         self, tmp_path: Path
     ) -> None:
@@ -287,10 +294,11 @@ class TestBoundaryWalkHelpers:
         engine = GitCliEngine(tmp_path / "no-such-repo", None)
         assert engine.empty_state() == _EMPTY_TREE_SHA
 
+    @pytest.mark.small
     def test_path_outside_the_repository_has_no_relative_form(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
         """A path outside the git root resolves to None, not an error."""
         from markdown_vault_mcp.git.query import _repo_rel
 
-        assert _repo_rel(tmp_path / "repo", tmp_path / "elsewhere" / "a.md") is None
+        assert _repo_rel(absent_dir / "repo", absent_dir / "elsewhere" / "a.md") is None

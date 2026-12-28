@@ -17,7 +17,6 @@ import pytest
 from markdown_vault_mcp.exceptions import (
     DocumentUnreadableError,
     InvalidRequestError,
-    ReadOnlyError,
 )
 from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.types import RevisionQuery
@@ -81,6 +80,7 @@ _BODY = "# Alpha\n" + "".join(f"line {i}\n" for i in range(40))
 _LONG_BODY = "# Alpha\n" + "".join(f"line {i}\n" for i in range(60))
 
 
+@pytest.mark.medium
 class TestResolvesTheNote:
     """Shapes where git's records do connect the note to the revision."""
 
@@ -276,6 +276,7 @@ class TestResolvesTheNote:
         assert _read_at(tmp_path, "note.md", first).content == "# v1\n"
 
 
+@pytest.mark.medium
 class TestRefusesRatherThanGuess:
     """Shapes where git's records do not reach — every one must raise."""
 
@@ -517,6 +518,7 @@ class TestRefusesRatherThanGuess:
             )
 
 
+@pytest.mark.medium
 class TestReviewFindings:
     """Shapes a reviewer found that the first round of tests did not (#1288)."""
 
@@ -540,47 +542,6 @@ class TestReviewFindings:
             _read_at(tmp_path, "note.md", first, vault=vault)
         assert "SECRET" not in str(exc.value)
 
-    def test_section_read_is_exempt_from_the_whole_note_cap(
-        self, tmp_path: Path
-    ) -> None:
-        """`section=` escapes the cap at a revision exactly as it does on disk.
-
-        The cap bounds what reaches the model and points callers at `section=`
-        as the way around it; a revision read that applied it anyway would take
-        that escape hatch away precisely where the note is too big to read.
-        """
-        repo = tmp_path / "vault"
-        _init(repo)
-        _write(
-            repo,
-            "note.md",
-            "# Head\n\n## Wanted\n\nsmall section\n\n## Filler\n\n"
-            + ("filler line\n" * 200),
-        )
-        first = _commit(repo, "seed")
-        strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
-        vault = Vault(
-            source_dir=repo,
-            git_strategy=strategy,
-            on_write=strategy,
-            settings=VaultSettings(
-                read_only=False,
-                max_note_read_bytes=100,
-            ),
-        )
-        vault.index.build_index()
-        try:
-            on_disk = vault.reader.read("note.md", section="Wanted")
-            assert on_disk is not None
-            at_revision = vault.reader.read_revision("note.md", first, section="Wanted")
-            assert at_revision.content.strip() == on_disk.content.strip()
-
-            # The whole note at that revision is still over the cap.
-            with pytest.raises(InvalidRequestError, match="section="):
-                vault.reader.read_revision("note.md", first)
-        finally:
-            vault.close()
-
     def test_git_lfs_pointer_is_refused(self, tmp_path: Path) -> None:
         """An LFS-tracked note's blob is a pointer, and restoring it is data loss.
 
@@ -600,7 +561,12 @@ class TestReviewFindings:
         with pytest.raises(DocumentUnreadableError, match="Git LFS"):
             _read_at(tmp_path, "note.md", first)
 
-    def test_breadcrumb_and_write_share_the_lock(self, git_vault: Vault) -> None:
+    def test_breadcrumb_and_write_share_the_lock(
+        self,
+        git_vault: Vault,
+        git_strategy: GitWriteStrategy,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         """The probe runs with the vault's write lock already held.
 
         Without that, another caller can replace which note occupies the path
@@ -610,10 +576,9 @@ class TestReviewFindings:
         import threading
 
         held: list[bool] = []
-        original = git_vault._writer_facet._previous_revision
-        assert original is not None
+        original = git_strategy.committed_revision
 
-        def probe_under_inspection(path: str) -> str | None:
+        def probe_under_inspection(repo_path: Path, path: Path) -> str | None:
             # A non-blocking acquire from another thread fails only while this
             # thread holds the lock; re-entrant locks would let *this* thread
             # take it again regardless, so the check has to be off-thread.
@@ -626,9 +591,9 @@ class TestReviewFindings:
             probe = threading.Thread(target=try_acquire)
             probe.start()
             probe.join(timeout=5)
-            return original(path)
+            return original(repo_path, path)
 
-        git_vault._writer_facet._previous_revision = probe_under_inspection
+        monkeypatch.setattr(git_strategy, "committed_revision", probe_under_inspection)
         result = git_vault.writer.write("note.md", "# mine\n")
 
         assert held == [True], "the write lock was not held during the probe"
@@ -637,6 +602,7 @@ class TestReviewFindings:
         assert "# Head" in replaced.content
 
 
+@pytest.mark.medium
 class TestCommittedRevision:
     """The breadcrumb probe: it names a commit only when it can prove one."""
 
@@ -706,17 +672,22 @@ class TestCommittedRevision:
 
 
 @pytest.fixture
-def git_vault(tmp_path: Path) -> Iterator[Vault]:
+def git_strategy() -> GitWriteStrategy:
+    """The store behind ``git_vault``."""
+    return GitWriteStrategy(GitWriteSettings(push_delay_s=0))
+
+
+@pytest.fixture
+def git_vault(tmp_path: Path, git_strategy: GitWriteStrategy) -> Iterator[Vault]:
     """A writable, git-backed vault holding one committed note."""
     repo = tmp_path / "vault"
     _init(repo)
     _write(repo, "note.md", "---\ntitle: Original\n---\n\n# Head\n\nbody text\n")
     _commit(repo, "seed")
-    strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
     vault = Vault(
         source_dir=repo,
-        git_strategy=strategy,
-        on_write=strategy,
+        git_strategy=git_strategy,
+        on_write=git_strategy,
         settings=VaultSettings(read_only=False),
     )
     vault.index.build_index()
@@ -726,6 +697,7 @@ def git_vault(tmp_path: Path) -> Iterator[Vault]:
         vault.close()
 
 
+@pytest.mark.medium
 class TestRecoveryThroughTheVault:
     """The route the tools document, exercised end to end."""
 
@@ -755,105 +727,56 @@ class TestRecoveryThroughTheVault:
         git_vault.writer.write("note.md", replaced.content, if_match=current.etag)
         assert (git_vault.source_dir / "note.md").read_text() == original
 
-    def test_creating_a_note_has_no_breadcrumb(self, git_vault: Vault) -> None:
-        """A create replaces nothing, so there is nothing to point back to."""
-        result = git_vault.writer.write("fresh.md", "# New\n")
-        assert result.created is True
-        assert result.previous_revision is None
-
-    def test_uncommitted_content_gets_no_breadcrumb(self, git_vault: Vault) -> None:
-        """Two writes in a row: the first one's content never reached a commit.
-
-        The commit is asynchronous, so at the second write the note's newest
-        commit no longer holds what is being replaced.  Naming it anyway would
-        hand the caller a revision that looks like the replaced content
-        without being it.
-        """
-        git_vault.writer.write("note.md", "# First overwrite\n")
-        second = git_vault.writer.write("note.md", "# Second overwrite\n")
-        assert second.previous_revision is None
-
-    def test_section_of_a_historical_revision(self, git_vault: Vault) -> None:
-        overwrite = git_vault.writer.write("note.md", "# Clobbered\n")
-        assert overwrite.previous_revision is not None
-
-        section = git_vault.reader.read_revision(
-            "note.md", overwrite.previous_revision, section="Head"
-        )
-        assert section.content.strip() == "body text"
-
-    def test_missing_section_lists_what_was_there(self, git_vault: Vault) -> None:
-        overwrite = git_vault.writer.write("note.md", "# Clobbered\n")
-        assert overwrite.previous_revision is not None
-
-        with pytest.raises(InvalidRequestError, match="Headings there: 'Head'"):
-            git_vault.reader.read_revision(
-                "note.md", overwrite.previous_revision, section="Absent"
-            )
-
-    def test_attachment_paths_are_refused(self, git_vault: Vault) -> None:
-        """Attachment content at a revision is binary; the tool returns text."""
-        with pytest.raises(InvalidRequestError, match="markdown notes"):
-            git_vault.reader.read_revision("assets/x.png", "a" * 40)
-
-    @pytest.mark.parametrize("revision", ["HEAD~1", "--all", "ABCDEF", "abc", "main"])
-    def test_revision_must_be_an_object_id(
-        self, git_vault: Vault, revision: str
+    def test_the_read_cap_and_a_section_reach_the_revision_read(
+        self, tmp_path: Path, git_strategy: GitWriteStrategy
     ) -> None:
-        """Caller text never reaches the git argv as a revision expression."""
-        with pytest.raises(
-            InvalidRequestError, match="is not a revision this vault issued"
-        ):
-            git_vault.reader.read_revision("note.md", revision)
+        """The vault's cap refuses the whole note; a section of it is read."""
+        repo = tmp_path / "vault"
+        _init(repo)
+        _write(repo, "note.md", "# Head\n\nsmall\n\n# Filler\n\n" + "filler\n" * 200)
+        first = _commit(repo, "seed")
+        vault = Vault(
+            source_dir=repo,
+            git_strategy=git_strategy,
+            settings=VaultSettings(max_note_read_bytes=100),
+        )
+        try:
+            with pytest.raises(InvalidRequestError, match="section="):
+                vault.reader.read_revision("note.md", first)
+            section = vault.reader.read_revision("note.md", first, section="Head")
+            assert section.content.strip() == "small"
+        finally:
+            vault.close()
 
-    def test_maintenance_writes_do_not_probe_git(self, git_vault: Vault) -> None:
+    def test_maintenance_writes_do_not_probe_git(
+        self,
+        git_vault: Vault,
+        git_strategy: GitWriteStrategy,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
         """The breadcrumb costs nothing on the server's own bulk write path.
 
-        ``DocumentManager.write`` is what OKF link conversion drives across
-        every note in a vault; a git probe wired in there would spend two
-        subprocesses per file on a result no caller ever sees.  The probe
-        lives one layer up, in the facet the tools call.
+        Link conversion writes every note it changes. A probe there would
+        spend git commands per file on a result no caller sees.
         """
-        calls: list[str] = []
-        original = git_vault._git_query_mgr.committed_revision
+        git_vault.writer.write("links.md", "# Links\n\n[[note]]\n")
+        asked: list[str] = []
+        original = git_strategy.committed_revision
 
-        def counting(path: str) -> str | None:
-            calls.append(path)
-            return original(path)
+        def counting(repo_path: Path, path: Path) -> str | None:
+            asked.append(path.name)
+            return original(repo_path, path)
 
-        git_vault._writer_facet._previous_revision = counting
-        git_vault._doc_mgr.write("note.md", "# maintenance rewrite\n")
-        assert calls == []
+        monkeypatch.setattr(git_strategy, "committed_revision", counting)
+        converted = git_vault.writer.okf_convert_links()
+        assert converted.files_changed == 1
+        assert asked == []
 
         git_vault.writer.write("note.md", "# through the facet\n")
-        assert calls == ["note.md"]
+        assert asked == ["note.md"]
 
 
-class TestWithoutGit:
-    """A vault with no git backing: reads raise, writes carry no breadcrumb."""
-
-    def test_read_revision_raises(self, tmp_path: Path) -> None:
-        _write(tmp_path, "note.md", "# Plain\n")
-        vault = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-        vault.index.build_index()
-        try:
-            with pytest.raises(
-                InvalidRequestError, match="this vault keeps no history"
-            ):
-                vault.reader.read_revision("note.md", "a" * 40)
-        finally:
-            vault.close()
-
-    def test_write_reports_no_previous_revision(self, tmp_path: Path) -> None:
-        _write(tmp_path, "note.md", "# Plain\n")
-        vault = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-        vault.index.build_index()
-        try:
-            assert vault.writer.write("note.md", "# New\n").previous_revision is None
-        finally:
-            vault.close()
-
-
+@pytest.mark.small
 class TestWalkRules:
     """The record-walk rules, exercised directly on git's record stream.
 
@@ -916,82 +839,3 @@ class TestWalkRules:
 
         stream = "\x1eA\0\nM\0new.md\0\x1eB\0\nR100\0old.md\0new.md\0"
         assert _path_at_ref(_iter_name_status(stream), "new.md", "abc123") == "old.md"
-
-
-class TestBreadcrumbNeverFailsAWrite:
-    """A write must not fail over a breadcrumb it could not compute."""
-
-    def test_git_failure_is_swallowed(self, git_vault: Vault) -> None:
-        """A probe that raises yields no breadcrumb, and the write still lands."""
-
-        def exploding(*_args: object, **_kwargs: object) -> str | None:
-            raise subprocess.SubprocessError("git exploded")
-
-        git_vault._git_query_mgr._git_strategy.committed_revision = exploding  # type: ignore[union-attr]
-        result = git_vault.writer.write("note.md", "# Written anyway\n")
-
-        assert result.previous_revision is None
-        assert (git_vault.source_dir / "note.md").read_text() == "# Written anyway\n"
-
-
-class TestHistoricalSections:
-    """Section selection over content that is no longer on disk."""
-
-    def test_empty_section_is_rejected(self, git_vault: Vault) -> None:
-        overwrite = git_vault.writer.write("note.md", "# Clobbered\n")
-        assert overwrite.previous_revision is not None
-
-        with pytest.raises(InvalidRequestError, match="non-empty heading"):
-            git_vault.reader.read_revision(
-                "note.md", overwrite.previous_revision, section="   "
-            )
-
-    def test_malformed_historical_frontmatter(self, tmp_path: Path) -> None:
-        """Frontmatter that no longer parses is an error the caller can act on.
-
-        The note is fine today; only the revision being asked for is broken,
-        so nothing on disk warns the caller.
-        """
-        repo = tmp_path / "vault"
-        _init(repo)
-        _write(repo, "note.md", "---\ntitle: [unclosed\n---\n\n# Head\n\nbody\n")
-        broken = _commit(repo, "seed with broken frontmatter")
-        _write(repo, "note.md", "---\ntitle: fine\n---\n\n# Head\n\nbody\n")
-        _commit(repo, "fix the frontmatter")
-
-        strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
-        vault = Vault(
-            source_dir=repo,
-            git_strategy=strategy,
-            on_write=strategy,
-            settings=VaultSettings(read_only=False),
-        )
-        vault.index.build_index()
-        try:
-            with pytest.raises(InvalidRequestError, match="malformed frontmatter"):
-                vault.reader.read_revision("note.md", broken, section="Head")
-            # The whole note at that revision is still readable.
-            assert "unclosed" in vault.reader.read_revision("note.md", broken).content
-        finally:
-            vault.close()
-
-
-class TestReadOnlyVault:
-    """A refused write refuses before it spends anything on a breadcrumb."""
-
-    def test_read_only_write_raises_without_probing(self, tmp_path: Path) -> None:
-        repo = tmp_path / "vault"
-        _init(repo)
-        _write(repo, "note.md", "# v1\n")
-        _commit(repo, "seed")
-        strategy = GitWriteStrategy(GitWriteSettings(push_delay_s=0))
-        vault = Vault(source_dir=repo, git_strategy=strategy, on_write=strategy)
-        vault.index.build_index()
-        calls: list[str] = []
-        vault._writer_facet._previous_revision = lambda path: calls.append(path)  # type: ignore[assignment,func-returns-value]
-        try:
-            with pytest.raises(ReadOnlyError):
-                vault.writer.write("note.md", "# nope\n")
-            assert calls == []
-        finally:
-            vault.close()

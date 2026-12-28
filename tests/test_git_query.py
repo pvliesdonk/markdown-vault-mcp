@@ -1,28 +1,32 @@
 """Unit tests for GitQueryManager (#610).
 
-Covers a store that keeps no history, the get_diff argument validation
-branches (exactly-one-of since_revision/since_timestamp, SHA format) — previously
-only reachable via the MCP tool layer — and the forwarding contract, using a
-recording fake strategy so no real git repo is needed.
+Covers what the manager itself decides: the refusal of a bad argument, what it
+forwards, how it reads a section of a revision, and its answers for a store
+that keeps no history. A double stands in for the store, so no repository is
+needed.
 
-One class is the exception: :class:`TestSha256Repository` drives a real
-``--object-format=sha256`` repository, because the claim it pins — that a SHA
-``get_history`` returned is one ``get_diff`` accepts — is only observable when
-git itself mints the object IDs (#1284).
+Two classes need git itself. :class:`TestSha256Repository` pins that a
+revision ``get_history`` returned is one ``get_diff`` accepts, which only shows
+when git mints the ids (#1284). :class:`TestRenameThresholdAgreement` pins that
+the readers find the same renames (#1297).
 """
 
 from __future__ import annotations
 
 import subprocess
 from typing import TYPE_CHECKING, Any
+from unittest.mock import create_autospec
 
 import pytest
 
 from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.git import GitWriteSettings
 from markdown_vault_mcp.git._engines import NO_VERSION_CONTROL
+from markdown_vault_mcp.git.interfaces import RevisionReader
 from markdown_vault_mcp.git.strategy import GitWriteStrategy
+from markdown_vault_mcp.git.types import RevisionQuery
 from markdown_vault_mcp.managers.git_query import GitQueryManager
+from markdown_vault_mcp.types import RevisionContent
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -78,23 +82,24 @@ def _no_history_store() -> GitWriteStrategy:
     )
 
 
+@pytest.mark.small
 class TestNoGitStrategy:
     """A vault with no history has a store too, and the store answers (#2504)."""
 
-    def test_get_history_returns_empty(self, tmp_path: Path) -> None:
-        mgr = GitQueryManager(_no_history_store(), tmp_path)
+    def test_get_history_returns_empty(self, absent_dir: Path) -> None:
+        mgr = GitQueryManager(_no_history_store(), absent_dir)
         assert mgr.get_history() == []
         assert mgr.get_history("note.md") == []
 
-    def test_get_diff_returns_empty(self, tmp_path: Path) -> None:
-        mgr = GitQueryManager(_no_history_store(), tmp_path)
+    def test_get_diff_returns_empty(self, absent_dir: Path) -> None:
+        mgr = GitQueryManager(_no_history_store(), absent_dir)
         assert mgr.get_diff("note.md", since_revision="abcd1234") == ""
         assert mgr.get_diff("note.md", since_timestamp="today", per_revision=True) == []
 
     def test_arguments_are_checked_before_the_empty_answer(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
-        mgr = GitQueryManager(_no_history_store(), tmp_path)
+        mgr = GitQueryManager(_no_history_store(), absent_dir)
         with pytest.raises(InvalidRequestError, match="Exactly one of"):
             mgr.get_diff("note.md")
         with pytest.raises(InvalidRequestError, match="not a supported date"):
@@ -107,35 +112,36 @@ class TestNoGitStrategy:
             mgr.diff_of_missing("gone.md", since_revision="zzzz")
 
 
+@pytest.mark.small
 class TestGetDiffValidation:
-    def test_neither_reference_raises(self, tmp_path: Path) -> None:
-        mgr = GitQueryManager(_RecordingStrategy(), tmp_path)  # type: ignore[arg-type]
+    def test_neither_reference_raises(self, absent_dir: Path) -> None:
+        mgr = GitQueryManager(_RecordingStrategy(), absent_dir)  # type: ignore[arg-type]
         with pytest.raises(InvalidRequestError, match="Exactly one"):
             mgr.get_diff("note.md")
 
-    def test_both_references_raise(self, tmp_path: Path) -> None:
-        mgr = GitQueryManager(_RecordingStrategy(), tmp_path)  # type: ignore[arg-type]
+    def test_both_references_raise(self, absent_dir: Path) -> None:
+        mgr = GitQueryManager(_RecordingStrategy(), absent_dir)  # type: ignore[arg-type]
         with pytest.raises(InvalidRequestError, match="Exactly one"):
             mgr.get_diff("note.md", since_revision="abcd", since_timestamp="2026-01-01")
 
-    def test_malformed_sha_raises(self, tmp_path: Path) -> None:
-        mgr = GitQueryManager(_RecordingStrategy(), tmp_path)  # type: ignore[arg-type]
+    def test_malformed_sha_raises(self, absent_dir: Path) -> None:
+        mgr = GitQueryManager(_RecordingStrategy(), absent_dir)  # type: ignore[arg-type]
         with pytest.raises(
             InvalidRequestError, match="is not a revision this vault issued"
         ):
             mgr.get_diff("note.md", since_revision="XYZ!")
 
-    def test_sha256_length_sha_is_accepted(self, tmp_path: Path) -> None:
+    def test_sha256_length_sha_is_accepted(self, absent_dir: Path) -> None:
         """A 64-hex object ID reaches the strategy instead of being rejected (#1284)."""
         strat = _RecordingStrategy()
-        mgr = GitQueryManager(strat, tmp_path)  # type: ignore[arg-type]
+        mgr = GitQueryManager(strat, absent_dir)  # type: ignore[arg-type]
         sha = "a" * 64
         assert mgr.get_diff("note.md", since_revision=sha) == "DIFF"
         assert strat.diff_calls[0][2] == sha
 
-    def test_sha_longer_than_any_object_id_raises(self, tmp_path: Path) -> None:
+    def test_sha_longer_than_any_object_id_raises(self, absent_dir: Path) -> None:
         """65 hex digits is not an object ID in either hash algorithm."""
-        mgr = GitQueryManager(_RecordingStrategy(), tmp_path)  # type: ignore[arg-type]
+        mgr = GitQueryManager(_RecordingStrategy(), absent_dir)  # type: ignore[arg-type]
         with pytest.raises(
             InvalidRequestError, match="is not a revision this vault issued"
         ):
@@ -146,7 +152,7 @@ class TestGetDiffValidation:
         ["HEAD~1", "@{upstream}", "--all", "-x", "ABCDEF", "abcd def", "main"],
     )
     def test_non_object_id_input_never_reaches_git(
-        self, tmp_path: Path, since_revision: str
+        self, absent_dir: Path, since_revision: str
     ) -> None:
         """Widening the bound to 64 keeps the shape check, not just the length.
 
@@ -155,7 +161,7 @@ class TestGetDiffValidation:
         digit are all rejected before the strategy is called.
         """
         strat = _RecordingStrategy()
-        mgr = GitQueryManager(strat, tmp_path)  # type: ignore[arg-type]
+        mgr = GitQueryManager(strat, absent_dir)  # type: ignore[arg-type]
         with pytest.raises(
             InvalidRequestError, match="is not a revision this vault issued"
         ):
@@ -164,30 +170,34 @@ class TestGetDiffValidation:
 
 
 class TestForwarding:
-    def test_get_history_forwards_args(self, tmp_path: Path) -> None:
+    @pytest.mark.small
+    def test_get_history_forwards_args(self, absent_dir: Path) -> None:
         strat = _RecordingStrategy()
-        mgr = GitQueryManager(strat, tmp_path)  # type: ignore[arg-type]
+        mgr = GitQueryManager(strat, absent_dir)  # type: ignore[arg-type]
         result = mgr.get_history("note.md", since="1 week ago", until="now", limit=5)
         assert result == ["HIST"]
         source_dir, abs_path, since, limit, until = strat.history_calls[0]
-        assert source_dir == tmp_path
-        assert abs_path == tmp_path / "note.md"
+        assert source_dir == absent_dir
+        assert abs_path == absent_dir / "note.md"
         assert (since, until, limit) == ("1 week ago", "now", 5)
 
-    def test_get_history_vault_wide_passes_none_path(self, tmp_path: Path) -> None:
+    @pytest.mark.small
+    def test_get_history_vault_wide_passes_none_path(self, absent_dir: Path) -> None:
         strat = _RecordingStrategy()
-        mgr = GitQueryManager(strat, tmp_path)  # type: ignore[arg-type]
+        mgr = GitQueryManager(strat, absent_dir)  # type: ignore[arg-type]
         mgr.get_history()
         assert strat.history_calls[0][1] is None  # abs_path
         assert strat.history_is_dir[0] is False
 
-    def test_get_history_file_passes_is_dir_false(self, tmp_path: Path) -> None:
+    @pytest.mark.small
+    def test_get_history_file_passes_is_dir_false(self, absent_dir: Path) -> None:
         strat = _RecordingStrategy()
-        mgr = GitQueryManager(strat, tmp_path)  # type: ignore[arg-type]
+        mgr = GitQueryManager(strat, absent_dir)  # type: ignore[arg-type]
         mgr.get_history("note.md")
-        assert strat.history_calls[0][1] == tmp_path / "note.md"
+        assert strat.history_calls[0][1] == absent_dir / "note.md"
         assert strat.history_is_dir[0] is False
 
+    @pytest.mark.medium
     def test_get_history_existing_dir_detected_as_dir(self, tmp_path: Path) -> None:
         # A path resolving to a real directory is scoped to its subtree.
         (tmp_path / "guides").mkdir()
@@ -197,25 +207,27 @@ class TestForwarding:
         assert strat.history_calls[0][1] == tmp_path / "guides"
         assert strat.history_is_dir[0] is True
 
+    @pytest.mark.small
     def test_get_history_nonexistent_bare_name_rejected_as_file(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
         # A non-directory path with no note/attachment extension still fails
         # file validation (the directory branch requires an on-disk folder).
         strat = _RecordingStrategy()
-        mgr = GitQueryManager(strat, tmp_path)  # type: ignore[arg-type]
+        mgr = GitQueryManager(strat, absent_dir)  # type: ignore[arg-type]
         with pytest.raises(ValueError, match=r"must be a \.md note or a configured"):
             mgr.get_history("guides")
 
-    def test_get_diff_limit_gated_on_per_commit(self, tmp_path: Path) -> None:
+    @pytest.mark.small
+    def test_get_diff_limit_gated_on_per_commit(self, absent_dir: Path) -> None:
         strat = _RecordingStrategy()
-        mgr = GitQueryManager(strat, tmp_path)  # type: ignore[arg-type]
+        mgr = GitQueryManager(strat, absent_dir)  # type: ignore[arg-type]
         # per_revision=False -> caller's limit is suppressed to None (no clamp here;
         # the [1, 100] clamp lives downstream in GitWriteStrategy.get_file_diff)
         mgr.get_diff("note.md", since_revision="abcd", limit=5)
         assert strat.diff_calls[0] == (
-            tmp_path,
-            tmp_path / "note.md",
+            absent_dir,
+            absent_dir / "note.md",
             "abcd",
             False,
             None,
@@ -226,8 +238,8 @@ class TestForwarding:
             "note.md", since_timestamp="2026-01-01", per_revision=True, limit=5
         )
         assert strat.diff_calls[1] == (
-            tmp_path,
-            tmp_path / "note.md",
+            absent_dir,
+            absent_dir / "note.md",
             None,
             True,
             "2026-01-01",
@@ -235,75 +247,188 @@ class TestForwarding:
         )
 
 
+@pytest.mark.small
 class TestAttachmentExtensions:
     """Verify that GitQueryManager validates paths with attachment_extensions."""
 
-    def test_get_diff_rejects_unknown_extension(self, tmp_path: Path) -> None:
+    def test_get_diff_rejects_unknown_extension(self, absent_dir: Path) -> None:
         """Manager built with png (not exe) must reject .exe paths."""
         mgr = GitQueryManager(
             _RecordingStrategy(),  # type: ignore[arg-type]
-            tmp_path,
+            absent_dir,
             attachment_extensions=["png"],
         )
         with pytest.raises(ValueError, match=r"\.md note or a configured attachment"):
             mgr.get_diff("evil.exe", since_revision="abcd1234")
 
     def test_get_diff_attachment_passes_summarize_binary_true(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
         """get_diff on an attachment path must forward summarize_binary=True."""
         strat = _RecordingStrategy()
         mgr = GitQueryManager(
             strat,  # type: ignore[arg-type]
-            tmp_path,
+            absent_dir,
             attachment_extensions=["png"],
         )
         mgr.get_diff("assets/diagram.png", since_revision="abcd1234")
         assert strat.diff_kwargs[0]["summarize_binary"] is True
 
-    def test_get_diff_md_passes_summarize_binary_false(self, tmp_path: Path) -> None:
+    def test_get_diff_md_passes_summarize_binary_false(self, absent_dir: Path) -> None:
         """get_diff on a .md path must forward summarize_binary=False."""
         strat = _RecordingStrategy()
         mgr = GitQueryManager(
             strat,  # type: ignore[arg-type]
-            tmp_path,
+            absent_dir,
             attachment_extensions=["png"],
         )
         mgr.get_diff("note.md", since_revision="abcd1234")
         assert strat.diff_kwargs[0]["summarize_binary"] is False
 
-    def test_get_history_attachment_does_not_raise(self, tmp_path: Path) -> None:
+    def test_get_history_attachment_does_not_raise(self, absent_dir: Path) -> None:
         """get_history on a known attachment extension must succeed."""
         strat = _RecordingStrategy()
         mgr = GitQueryManager(
             strat,  # type: ignore[arg-type]
-            tmp_path,
+            absent_dir,
             attachment_extensions=["png"],
         )
         result = mgr.get_history("assets/photo.png")
         assert result == ["HIST"]
 
-    def test_get_diff_no_extensions_rejects_attachment(self, tmp_path: Path) -> None:
+    def test_get_diff_no_extensions_rejects_attachment(self, absent_dir: Path) -> None:
         """Manager with empty attachment_extensions must reject any non-.md path."""
         mgr = GitQueryManager(
             _RecordingStrategy(),  # type: ignore[arg-type]
-            tmp_path,
+            absent_dir,
             attachment_extensions=[],
         )
         with pytest.raises(ValueError, match=r"\.md note or a configured attachment"):
             mgr.get_diff("image.png", since_revision="abcd1234")
 
-    def test_get_history_no_extensions_rejects_attachment(self, tmp_path: Path) -> None:
+    def test_get_history_no_extensions_rejects_attachment(
+        self, absent_dir: Path
+    ) -> None:
         """get_history with empty attachment_extensions must reject non-.md path."""
         mgr = GitQueryManager(
             _RecordingStrategy(),  # type: ignore[arg-type]
-            tmp_path,
+            absent_dir,
             attachment_extensions=[],
         )
         with pytest.raises(ValueError, match=r"\.md note or a configured attachment"):
             mgr.get_history("image.png")
 
 
+_NOTE_THEN = "---\ntitle: Then\n---\n\n# Head\n\nbody text\n\n# Tail\n\nend\n"
+
+
+def _revision_reader(content: str = _NOTE_THEN) -> Any:
+    """Return a store that answers each revision read with *content*."""
+    reader = create_autospec(RevisionReader, instance=True)
+    reader.get_file_at_ref.side_effect = lambda query: RevisionContent(
+        path="note.md", historical_path="old.md", revision=query.ref, content=content
+    )
+    return reader
+
+
+class TestReadAtRevision:
+    """What the manager checks before a revision read, and makes of the answer."""
+
+    @pytest.mark.small
+    def test_the_whole_note_is_capped_and_a_section_is_not(
+        self, absent_dir: Path
+    ) -> None:
+        """``section=`` is the way around the cap, as it is for the note on disk."""
+        reader = _revision_reader()
+        manager = GitQueryManager(reader, absent_dir, max_note_read_bytes=100)
+        assert manager.read_at_revision("note.md", "abcd").content == _NOTE_THEN
+        section = manager.read_at_revision("note.md", "abcd", section=" Head ")
+        assert section.content.strip() == "body text"
+        assert section.historical_path == "old.md"
+        assert [call.args[0] for call in reader.get_file_at_ref.call_args_list] == [
+            RevisionQuery(absent_dir, absent_dir / "note.md", "abcd", 100),
+            RevisionQuery(absent_dir, absent_dir / "note.md", "abcd", 0),
+        ]
+
+    @pytest.mark.small
+    @pytest.mark.parametrize(
+        ("section", "message"),
+        [
+            ("Absent", "Headings there: 'Head', 'Tail'"),
+            ("   ", "section must be a non-empty heading"),
+        ],
+    )
+    def test_a_section_that_is_not_there_is_refused(
+        self, absent_dir: Path, section: str, message: str
+    ) -> None:
+        manager = GitQueryManager(_revision_reader(), absent_dir)
+        with pytest.raises(InvalidRequestError, match=message):
+            manager.read_at_revision("note.md", "abcd", section=section)
+
+    @pytest.mark.small
+    def test_malformed_frontmatter_then_only_stops_a_section_read(
+        self, absent_dir: Path
+    ) -> None:
+        """The note may be fine today, so nothing on disk warns the caller."""
+        broken = "---\ntitle: [unclosed\n---\n\n# Head\n\nbody\n"
+        manager = GitQueryManager(_revision_reader(broken), absent_dir)
+        with pytest.raises(InvalidRequestError, match="had malformed frontmatter"):
+            manager.read_at_revision("note.md", "abcd", section="Head")
+        assert manager.read_at_revision("note.md", "abcd").content == broken
+
+    @pytest.mark.small
+    @pytest.mark.parametrize(
+        ("path", "revision", "message"),
+        [
+            ("assets/x.png", "abcd", "are for markdown notes"),
+            ("note.md", "HEAD~1", "is not a revision this vault issued"),
+            ("note.md", "--all", "is not a revision this vault issued"),
+            ("note.md", "ABCDEF", "is not a revision this vault issued"),
+            ("note.md", "abc", "is not a revision this vault issued"),
+            ("note.md", "main", "is not a revision this vault issued"),
+        ],
+    )
+    def test_a_refused_read_never_reaches_the_store(
+        self, absent_dir: Path, path: str, revision: str, message: str
+    ) -> None:
+        """Caller text never reaches the git argv as a revision expression."""
+        reader = _revision_reader()
+        manager = GitQueryManager(reader, absent_dir, attachment_extensions=["png"])
+        with pytest.raises(InvalidRequestError, match=message):
+            manager.read_at_revision(path, revision)
+        reader.get_file_at_ref.assert_not_called()
+
+
+class TestCommittedRevision:
+    """The breadcrumb of an overwrite, which never stops the write."""
+
+    @pytest.mark.small
+    def test_a_note_that_is_not_there_yet_is_not_asked_about(
+        self, absent_dir: Path
+    ) -> None:
+        reader = _revision_reader()
+        assert GitQueryManager(reader, absent_dir).committed_revision("new.md") is None
+        reader.committed_revision.assert_not_called()
+
+    @pytest.mark.medium
+    @pytest.mark.parametrize(
+        "failure",
+        [ValueError("bad"), OSError("bad"), subprocess.SubprocessError("bad")],
+        ids=lambda failure: type(failure).__name__,
+    )
+    def test_a_store_that_fails_yields_no_revision(
+        self, tmp_path: Path, failure: Exception
+    ) -> None:
+        # Medium: the manager only asks about a note that is on disk.
+        (tmp_path / "note.md").write_text("now")
+        reader = _revision_reader()
+        reader.committed_revision.side_effect = [failure, "abcd"]
+        manager = GitQueryManager(reader, tmp_path)
+        assert manager.committed_revision("note.md") is None
+        assert manager.committed_revision("note.md") == "abcd"
+
+
+@pytest.mark.small
 class TestHistoryQueryHelpers:
     """Unit tests for the module-level helpers behind get_file_history (#1159)."""
 
@@ -349,24 +474,23 @@ class TestHistoryQueryHelpers:
             "b.md",
         ]
 
-    def test_vault_prefix_outside_git_root_is_empty(self, tmp_path: Path) -> None:
+    def test_vault_prefix_outside_git_root_is_empty(self, absent_dir: Path) -> None:
         """A repo_path not under git_root yields no prefix to strip."""
         from markdown_vault_mcp.git.query import _vault_prefix
 
-        outside = tmp_path / "elsewhere"
-        outside.mkdir()
-        assert _vault_prefix(tmp_path / "root", outside) == ""
+        outside = absent_dir / "elsewhere"
+        assert _vault_prefix(absent_dir / "root", outside) == ""
 
-    def test_vault_prefix_for_nested_vault(self, tmp_path: Path) -> None:
+    def test_vault_prefix_for_nested_vault(self, absent_dir: Path) -> None:
         """A vault nested under the git root yields its posix prefix."""
         from markdown_vault_mcp.git.query import _vault_prefix
 
-        vault = tmp_path / "vault"
-        vault.mkdir()
-        assert _vault_prefix(tmp_path, vault) == "vault/"
-        assert _vault_prefix(tmp_path, tmp_path) == ""
+        vault = absent_dir / "vault"
+        assert _vault_prefix(absent_dir, vault) == "vault/"
+        assert _vault_prefix(absent_dir, absent_dir) == ""
 
 
+@pytest.mark.medium
 class TestRenameThresholdAgreement:
     """The readers agree about a rename git scores between 30% and 50% (#1297).
 
@@ -477,6 +601,7 @@ class TestRenameThresholdAgreement:
         assert "+Original line" in diffs[1].diff
 
 
+@pytest.mark.medium
 class TestSha256Repository:
     """A SHA-256 repository's object IDs survive the round trip (#1284).
 
@@ -535,6 +660,7 @@ class TestSha256Repository:
         assert "+# v2" in diff
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("call", "arg"),
     [
@@ -548,7 +674,7 @@ class TestSha256Repository:
     ids=["since", "until", "since_timestamp"],
 )
 def test_nul_in_a_date_argument_is_an_invalid_request(
-    call: Any, arg: str, tmp_path: Path
+    call: Any, arg: str, absent_dir: Path
 ) -> None:
     """A NUL reaches git's argv and fails as a fault unless refused first (#1636)."""
     from unittest.mock import MagicMock
@@ -556,6 +682,6 @@ def test_nul_in_a_date_argument_is_an_invalid_request(
     from markdown_vault_mcp.exceptions import InvalidRequestError
     from markdown_vault_mcp.managers.git_query import GitQueryManager
 
-    mgr = GitQueryManager(MagicMock(), tmp_path)
+    mgr = GitQueryManager(MagicMock(), absent_dir)
     with pytest.raises(InvalidRequestError, match=arg):
         call(mgr)

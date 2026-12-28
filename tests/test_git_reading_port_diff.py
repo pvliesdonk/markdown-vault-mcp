@@ -46,6 +46,7 @@ def _history(monkeypatch: pytest.MonkeyPatch, repo: Path) -> dict[str, str]:
     return made
 
 
+@pytest.mark.medium
 class TestGitCliEngineComparison:
     """Each comparison operation, against a real repository."""
 
@@ -255,15 +256,16 @@ class _DiffEngine:
         raise self.failure or EngineError(f"no parents of {revision}")
 
 
+@pytest.mark.small
 class TestComparisonPolicyOverAnotherEngine:
     """Choosing what to compare needs the port, not git."""
 
     def test_each_revision_is_compared_under_the_name_it_had(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
-        engine = _DiffEngine(tmp_path)
+        engine = _DiffEngine(absent_dir)
         diffs = query._per_revision_diffs(
-            engine, tmp_path / "new.md", "base", None, summarize_binary=True
+            engine, absent_dir / "new.md", "base", None, summarize_binary=True
         )
         assert [(d.revision, d.timestamp, d.message) for d in diffs] == [
             ("e", "day 3", "edit"),
@@ -281,20 +283,22 @@ class TestComparisonPolicyOverAnotherEngine:
             (Comparison("old.md", None, "a"), False),
         ]
 
-    def test_the_limit_is_clamped_and_a_binary_summarized(self, tmp_path: Path) -> None:
-        engine = _DiffEngine(tmp_path)
+    def test_the_limit_is_clamped_and_a_binary_summarized(
+        self, absent_dir: Path
+    ) -> None:
+        engine = _DiffEngine(absent_dir)
         engine.binary = True
         (diff,) = query._per_revision_diffs(
-            engine, tmp_path / "new.md", "base", 0, summarize_binary=True
+            engine, absent_dir / "new.md", "base", 0, summarize_binary=True
         )
         assert diff.revision == "e"
         assert engine.rendered == [(Comparison("new.md", None, "e"), True)]
 
-    def test_a_range_is_compared_across_the_rename(self, tmp_path: Path) -> None:
-        engine = _DiffEngine(tmp_path, creation_listed=False)
+    def test_a_range_is_compared_across_the_rename(self, absent_dir: Path) -> None:
+        engine = _DiffEngine(absent_dir, creation_listed=False)
         engine.patch = "x" * (query._DIFF_MAX_BYTES + 7)
         diff = query._range_diff(
-            engine, tmp_path / "new.md", "base", summarize_binary=False
+            engine, absent_dir / "new.md", "base", summarize_binary=False
         )
         assert diff.endswith("\n[diff truncated: 7 bytes omitted]")
         assert engine.rendered == [
@@ -302,11 +306,11 @@ class TestComparisonPolicyOverAnotherEngine:
         ]
 
     def test_a_note_born_in_the_range_is_compared_with_nothing(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
-        engine = _DiffEngine(tmp_path)
+        engine = _DiffEngine(absent_dir)
         engine.binary = True
-        note = tmp_path / "new.md"
+        note = absent_dir / "new.md"
         assert query._range_diff(engine, note, "base", summarize_binary=True) == (
             "patch\n"
         )
@@ -316,12 +320,12 @@ class TestComparisonPolicyOverAnotherEngine:
 
     @pytest.mark.parametrize("binary", [False, True])
     def test_a_failed_comparison_is_the_callers_error(
-        self, tmp_path: Path, binary: bool
+        self, absent_dir: Path, binary: bool
     ) -> None:
-        engine = _DiffEngine(tmp_path)
+        engine = _DiffEngine(absent_dir)
         engine.binary = binary
         engine.failure = EngineError("boom")
-        note = tmp_path / "new.md"
+        note = absent_dir / "new.md"
         summary = " summary" if binary else ""
         with pytest.raises(
             ValueError, match=f"^Could not compute diff{summary} against 'base': boom$"
@@ -338,14 +342,14 @@ class TestComparisonPolicyOverAnotherEngine:
         ):
             query._root_commit_diff(engine, "a", "x.md", summarize_binary=binary)
 
-    def test_a_failed_supplement_costs_nothing(self, tmp_path: Path) -> None:
-        engine = _DiffEngine(tmp_path)
+    def test_a_failed_supplement_costs_nothing(self, absent_dir: Path) -> None:
+        engine = _DiffEngine(absent_dir)
         assert query._canonical_order(engine, {"e"}) == []
         assert query._commit_rows_for(engine, {"e"}, "new.md") == []
         assert query._parents(engine, "e") == []
 
-    def test_undecodable_output_is_a_fault(self, tmp_path: Path) -> None:
-        engine = _DiffEngine(tmp_path)
+    def test_undecodable_output_is_a_fault(self, absent_dir: Path) -> None:
+        engine = _DiffEngine(absent_dir)
         engine.failure = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")
         with pytest.raises(UnicodeDecodeError):
             query._canonical_order(engine, {"e"})
@@ -355,5 +359,5 @@ class TestComparisonPolicyOverAnotherEngine:
             query._parents(engine, "e")
         with pytest.raises(UnicodeDecodeError):
             query._range_diff(
-                engine, tmp_path / "new.md", "base", summarize_binary=False
+                engine, absent_dir / "new.md", "base", summarize_binary=False
             )

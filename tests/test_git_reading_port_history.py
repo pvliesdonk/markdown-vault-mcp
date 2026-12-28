@@ -44,6 +44,7 @@ def _renamed_note(repo: Path) -> tuple[str, str, str]:
     return added, renamed, edited
 
 
+@pytest.mark.medium
 class TestGitCliEngineListing:
     """Each listing operation, against a real repository."""
 
@@ -244,9 +245,9 @@ class _ListingEngine:
 
 
 @pytest.fixture
-def listing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _ListingEngine:
+def listing(absent_dir: Path, monkeypatch: pytest.MonkeyPatch) -> _ListingEngine:
     """Serve :func:`query.get_file_history` from a :class:`_ListingEngine`."""
-    engine = _ListingEngine(tmp_path.resolve())
+    engine = _ListingEngine(absent_dir.resolve())
     monkeypatch.setattr(GitCommandLine, "engine", lambda _self, _root, _env: engine)
     return engine
 
@@ -265,6 +266,7 @@ def _history(engine: _ListingEngine, name: str | None, **kwargs: Any) -> list[An
     )
 
 
+@pytest.mark.small
 class TestListingPolicyOverAnotherEngine:
     """Listing a document's history needs the port, not git."""
 
