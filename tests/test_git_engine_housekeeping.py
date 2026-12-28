@@ -17,6 +17,7 @@ import pytest
 from markdown_vault_mcp.exceptions import SubmodulePathError
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import EngineCommandError, EngineError
+from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
 from markdown_vault_mcp.git.submodules import SubmoduleGuard
 from tests.fixtures.git import _run_git, make_nested_repository, make_superproject
 from tests.fixtures.nesting import FakeNesting
@@ -87,6 +88,20 @@ def test_a_failed_clone_carries_gits_own_account(tmp_path: Path) -> None:
         GitCliEngine.clone(str(tmp_path / "absent.git"), tmp_path / "cloned")
     assert raised.value.returncode != 0
     assert "absent.git" in (raised.value.stderr or "")
+
+
+@pytest.mark.medium
+def test_the_root_is_found_from_anywhere_inside_and_nowhere_else(
+    git_repo_pair: GitRepoPair, tmp_path: Path
+) -> None:
+    repo = git_repo_pair.local_path
+    folder = repo / "deep" / "er"
+    folder.mkdir(parents=True)
+    note = folder / "note.md"
+    note.touch()
+    for inside in (repo, folder, note):
+        assert GIT_COMMAND_LINE.history_root(inside) == repo
+    assert GIT_COMMAND_LINE.history_root(tmp_path) is None
 
 
 @pytest.mark.medium
