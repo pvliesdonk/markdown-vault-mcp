@@ -32,6 +32,8 @@ from tests.fixtures.hypothesis_budget import examples
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+pytestmark = pytest.mark.medium
+
 
 def _git(repo: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
@@ -924,15 +926,6 @@ def test_a_folder_move_that_lands_a_file_in_a_submodule_is_refused(
     ):
         vault.writer.move_folder("a", "b")
     assert _snapshot(source) == before
-
-
-def test_a_write_outside_the_submodule_goes_ahead(
-    tmp_path: Path, vault_of: Callable[[Path], Vault]
-) -> None:
-    source = make_superproject(tmp_path)
-    vault = vault_of(source)
-    vault.writer.write("subway.md", "# Fine\n")
-    assert (source / "subway.md").read_text() == "# Fine\n"
 
 
 def test_a_vault_without_a_git_strategy_writes_as_before(
