@@ -1,792 +1,475 @@
-"""End-to-end tests for the ``sync_now`` MCP tool (added in #444).
+"""The ``sync_now`` tool: which legs run, and what a caller is told of each.
 
-The tool composes :meth:`GitWriteStrategy.force_pull` and
-:meth:`GitWriteStrategy.force_push` behind a single MCP call.  These
-tests drive the tool through the in-memory :class:`fastmcp.Client` so we
-verify both the registered shape and the wire-level response.
+What a pull or a push does is the store's policy, and is tested in
+``test_git_exchange_port.py``.  Here the tool runs over a store on the
+in-memory exchange engine, and in the last class on a whole server with real
+repositories.  Where the tool is offered is in ``test_sync_tool_offered.py``.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from dataclasses import asdict
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
+from unittest.mock import create_autospec
 
 import pytest
-from fastmcp import Client
+from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
 
-from markdown_vault_mcp import domain
-from tests.fixtures.git import _run_git, _seed_remote_commit
+from markdown_vault_mcp._tools.git import (
+    _format_pull_dict,
+    _format_push_dict,
+    register,
+)
+from markdown_vault_mcp.git import PullResult, PushResult, Syncer
+from markdown_vault_mcp.git._engine import EngineCommandError
+from markdown_vault_mcp.vault import Vault
+from tests.conftest import wait_for_mcp_writer_drain
+from tests.fixtures.exchange import FakeExchange, exchanging_store
+from tests.fixtures.git import _git_commit, _run_git, _seed_remote_commit
 from tests.server_factory import make_server
 
-
-async def _wait_for_boot_reconcile(vault: Any, timeout_s: float = 10.0) -> None:
-    """Wait until the boot reindex has recorded the HEAD it covered (#1532)."""
-    import asyncio
-
-    deadline = asyncio.get_running_loop().time() + timeout_s
-    while vault._head_reconciler.indexed_head is None:
-        if asyncio.get_running_loop().time() > deadline:
-            raise AssertionError("boot reindex never recorded its HEAD")
-        await asyncio.sleep(0.02)
-
-
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import AsyncIterator
 
-    from markdown_vault_mcp.git import PushResult
     from tests.fixtures.git import GitRepoPair
 
+_PREFIX = "MARKDOWN_VAULT_MCP_"
+#: Logs one line for each reindex that follows a pull.
+_RECONCILER = "markdown_vault_mcp.indexing.head_reconciler"
 
-_CLEAR_VARS = (
-    "MARKDOWN_VAULT_MCP_INDEX_PATH",
-    "MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH",
-    "MARKDOWN_VAULT_MCP_STATE_PATH",
-    "MARKDOWN_VAULT_MCP_INDEXED_FIELDS",
-    "MARKDOWN_VAULT_MCP_REQUIRED_FIELDS",
-    "MARKDOWN_VAULT_MCP_INDEX_EXCLUDE",
-    "MARKDOWN_VAULT_MCP_EXCLUDE",
-    "MARKDOWN_VAULT_MCP_GIT_TOKEN",
-    "MARKDOWN_VAULT_MCP_GIT_REPO_URL",
-    "MARKDOWN_VAULT_MCP_TEMPLATES_FOLDER",
-    "MARKDOWN_VAULT_MCP_SERVER_NAME",
-    "MARKDOWN_VAULT_MCP_INSTRUCTIONS",
-    "MARKDOWN_VAULT_MCP_INSTRUCTIONS_EXTRA",
-    "MARKDOWN_VAULT_MCP_BEARER_TOKEN",
-    "MARKDOWN_VAULT_MCP_AUTH_MODE",
-    "MARKDOWN_VAULT_MCP_BASE_URL",
-    "MARKDOWN_VAULT_MCP_OIDC_CONFIG_URL",
-    "MARKDOWN_VAULT_MCP_OIDC_CLIENT_ID",
-    "MARKDOWN_VAULT_MCP_OIDC_CLIENT_SECRET",
-    "MARKDOWN_VAULT_MCP_OIDC_JWT_SIGNING_KEY",
-    "MARKDOWN_VAULT_MCP_OIDC_AUDIENCE",
-    "MARKDOWN_VAULT_MCP_OIDC_REQUIRED_SCOPES",
-)
+#: Two copies that both recorded something after ``a``: ``x`` here, and ``b``
+#: and ``c`` in the other copy.
+_APART: dict[str, tuple[str, ...]] = {"a": (), "b": ("a",), "c": ("b",), "x": ("a",)}
 
 
-@pytest.fixture
-def _git_managed_env(
-    git_repo_pair: GitRepoPair, monkeypatch: pytest.MonkeyPatch
-) -> Path:
-    """Wire ``make_server`` to the bare-remote + local-clone fixture in managed mode.
+# ---------------------------------------------------------------------------
+# One leg's result, as the payload shows it
+# ---------------------------------------------------------------------------
 
-    Sets ``READ_ONLY=false`` (write tools must be visible) and disables
-    the periodic pull loop (the test drives sync explicitly via the
-    tool).  Returns the local clone path so tests can stage commits
-    against the working tree.
-    """
-    for var in _CLEAR_VARS:
-        monkeypatch.delenv(var, raising=False)
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(git_repo_pair.local_path))
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "false")
-    monkeypatch.setenv(
-        "MARKDOWN_VAULT_MCP_GIT_REPO_URL", str(git_repo_pair.remote_path)
+
+@pytest.mark.small
+class TestALegsPayload:
+    """Each result field is under its own name; optional ones only when they apply."""
+
+    _PULLED = PullResult(
+        applied=True,
+        revisions_received=2,
+        revision_before="old",
+        revision_after="new",
+        outcome="advanced",
     )
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_GIT_PULL_INTERVAL_S", "0")
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_GIT_PUSH_DELAY_S", "0")
-    return git_repo_pair.local_path
 
-
-def _parse_tool_data(result: Any) -> Any:
-    """Extract the tool's structured payload from a ``CallToolResult``.
-
-    FastMCP v2 returns dicts directly via ``result.data``; this helper
-    falls back to parsing the raw text content when the typed accessor
-    cannot resolve the shape.
-    """
-    data = result.data
-    if isinstance(data, dict):
-        return data
-    raw = result.content[0].text if result.content else "{}"
-    return json.loads(raw)
-
-
-class TestGitSync:
-    """:tool:`sync_now` integration tests through the in-memory MCP client."""
-
-    async def test_clean_both_direction_pulls_and_pushes(
-        self, git_repo_pair: GitRepoPair, _git_managed_env: Path
-    ) -> None:
-        """direction='both' on a clean clone runs both legs and reports applied=True."""
-        # Stage one local commit so the push leg has something to send.
-        (git_repo_pair.local_path / "local.md").write_text("local\n")
-        _run_git(git_repo_pair.local_path, "add", "local.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local commit")
-
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.call_tool("sync_now", {"direction": "both"})
-
-        payload = _parse_tool_data(result)
-
-        assert payload["direction"] == "both"
-        assert len(payload["revision"]) == 40
-        assert "head_sha" not in payload
-        assert "branch" not in payload
-        assert payload["pull"] is not None
-        assert payload["pull"]["applied"] is True
-        assert payload["push"] is not None
-        assert payload["push"]["applied"] is True
-        assert payload["push"]["revisions_published"] == 1
-        # dry_run key is only present when the caller passed dry_run=True.
-        assert "dry_run" not in payload
-
-    async def test_revision_is_the_one_history_lists_first(
-        self, git_repo_pair: GitRepoPair, _git_managed_env: Path
-    ) -> None:
-        """``revision`` names the vault's state after the call, as history does."""
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_revision",
-            file_name="seeded.md",
-            body="seeded\n",
-        )
-
-        server = make_server()
-        async with Client(server) as client:
-            synced = _parse_tool_data(
-                await client.call_tool("sync_now", {"direction": "pull"})
-            )
-            history = _parse_tool_data(
-                await client.call_tool("get_history", {"limit": 1})
-            )
-
-        assert synced["pull"]["outcome"] == "advanced"
-        assert synced["revision"] == synced["pull"]["revision_after"]
-        assert synced["revision"] == history["revisions"][0]["revision"]
-        assert set(synced) == {"direction", "revision", "pull", "push"}
-
-    async def test_pull_only_direction_skips_push(
-        self, git_repo_pair: GitRepoPair, _git_managed_env: Path
-    ) -> None:
-        """direction='pull' fast-forwards the local clone and leaves push untouched."""
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_pull_only",
-            file_name="seeded.md",
-            body="seeded\n",
-        )
-
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.call_tool("sync_now", {"direction": "pull"})
-
-        payload = _parse_tool_data(result)
-
-        assert payload["direction"] == "pull"
-        assert payload["pull"] is not None
-        assert payload["pull"]["applied"] is True
-        assert payload["pull"]["outcome"] == "advanced"
-        assert payload["pull"]["revisions_received"] == 1
-        assert payload["push"] is None  # push leg not invoked
-
-    async def test_dry_run_pull_does_not_modify_head(
-        self, git_repo_pair: GitRepoPair, _git_managed_env: Path
-    ) -> None:
-        """dry_run=True predicts the would-be pull without moving HEAD."""
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_dry",
-            file_name="dryseed.md",
-            body="dry\n",
-        )
-
-        head_before = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
-
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.call_tool(
-                "sync_now", {"direction": "pull", "dry_run": True}
-            )
-
-        head_after = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
-        payload = _parse_tool_data(result)
-
-        assert head_before == head_after  # HEAD did not move
-        assert payload["dry_run"] is True
-        assert payload["pull"] is not None
-        # In dry-run mode the response carries the projection, not actual.
-        assert payload["pull"]["applied"] is False
-        assert payload["pull"]["outcome"] == "would_advance"
-        assert payload["pull"]["would_change"] is True
-        assert payload["pull"]["revisions_received"] == 1
-        assert not (git_repo_pair.local_path / "dryseed.md").exists()
-
-    async def test_dry_run_pull_already_up_to_date_would_change_false(
-        self, _git_managed_env: Path
-    ) -> None:
-        """Refs #467: dry-run pull on an up-to-date clone reports would_change=False."""
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.call_tool(
-                "sync_now", {"direction": "pull", "dry_run": True}
-            )
-
-        payload = _parse_tool_data(result)
-
-        assert payload["dry_run"] is True
-        assert payload["pull"] is not None
-        # force_pull early-returns applied=True for an already-up-to-date
-        # clone regardless of dry_run; would_change must be False because
-        # the revision stays (no revisions to apply).
-        assert payload["pull"]["applied"] is True
-        assert payload["pull"]["outcome"] == "up_to_date"
-        assert payload["pull"]["would_change"] is False
-        assert payload["pull"]["revisions_received"] == 0
-        assert payload["pull"]["revision_before"] == payload["pull"]["revision_after"]
-
-    async def test_dry_run_both_reports_push_not_previewable(
-        self, git_repo_pair: GitRepoPair, _git_managed_env: Path
-    ) -> None:
-        """direction='both' + dry_run=True reports push.outcome='not_previewable'.
-
-        Regression for the local-circus finding: in dry-run mode the pull
-        leg returns ``applied=False`` (HEAD didn't move) which used to fire
-        the "skip push when pull failed" short-circuit and return
-        ``push: null``.  That made a healthy dry-run preview indistinguishable
-        from a real-pull-failed-push-skipped result.  The fix excludes
-        dry-run from the short-circuit so the push leg's
-        ``not_previewable`` outcome is preserved in the response.
-        """
-        # Seed one remote commit so the dry-run pull projection produces
-        # ``applied=False`` for a non-trivial reason (HEAD would move on a
-        # real pull, but doesn't move in dry-run mode).  Without a seeded
-        # commit ``force_pull`` short-circuits with "already up to date"
-        # and ``applied=True``, which doesn't exercise the regression path.
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_dry_both",
-            file_name="dry_both_seed.md",
-            body="dry-both\n",
-        )
-
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.call_tool(
-                "sync_now", {"direction": "both", "dry_run": True}
-            )
-
-        payload = _parse_tool_data(result)
-
-        assert payload["dry_run"] is True
-        assert payload["pull"] is not None
-        # Pull leg ran; ``applied`` is False because dry-run never moves HEAD
-        # (even though ``would_change=True``).
-        assert payload["pull"]["applied"] is False
-        assert payload["pull"]["would_change"] is True
-        # Push leg MUST surface even though the pull leg "failed" by the
-        # applied=False signal — dry-run is special-cased.
-        assert payload["push"] is not None, payload
-        assert payload["push"]["applied"] is False
-        assert payload["push"]["outcome"] == "not_previewable", payload["push"]
-
-    async def test_dry_run_pull_on_a_diverged_clone_reports_diverged(
-        self, git_repo_pair: GitRepoPair, _git_managed_env: Path
-    ) -> None:
-        """#1292: the preview names the divergence the real pull would meet.
-
-        It previously answered a fast-forward for a clone the real
-        pull could not fast-forward, so the reporter's stranded writes read
-        as a healthy clone on first inspection.
-        """
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_dry_diverged",
-            file_name="shared.md",
-            body="from remote\n",
-        )
-        (git_repo_pair.local_path / "shared.md").write_text("from local\n")
-        _run_git(git_repo_pair.local_path, "add", "shared.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
-
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.call_tool(
-                "sync_now", {"direction": "pull", "dry_run": True}
-            )
-
-        payload = _parse_tool_data(result)
-
-        assert payload["pull"]["outcome"] == "would_merge"
-        # The pull would still do work — it is the *kind* of work that the
-        # outcome names.
-        assert payload["pull"]["would_change"] is True
-
-    async def test_dry_run_pull_with_only_unpushed_commits_would_change_false(
-        self, git_repo_pair: GitRepoPair, _git_managed_env: Path
-    ) -> None:
-        """A clone that is only ahead has nothing to pull (#1292)."""
-        (git_repo_pair.local_path / "unpushed.md").write_text("local\n")
-        _run_git(git_repo_pair.local_path, "add", "unpushed.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "unpushed local commit")
-
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.call_tool(
-                "sync_now", {"direction": "pull", "dry_run": True}
-            )
-
-        payload = _parse_tool_data(result)
-
-        assert payload["pull"]["would_change"] is False
-        assert payload["pull"]["revisions_received"] == 0
-        assert payload["pull"]["revision_before"] == payload["pull"]["revision_after"]
-
-    async def test_pull_with_only_unpushed_commits_does_not_reindex(
-        self,
-        git_repo_pair: GitRepoPair,
-        _git_managed_env: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """A pull that moves nothing must not trigger a reindex (#1292).
-
-        Naming the remote tip as the revision after on a clone that is only ahead
-        made every such pull pause writes and rebuild the index for no new
-        content.  The reconcile after the pull (#1532) compares HEAD with the
-        head the boot reindex recorded, so it must find nothing to do.
-        """
-        (git_repo_pair.local_path / "unpushed.md").write_text("local\n")
-        _run_git(git_repo_pair.local_path, "add", "unpushed.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "unpushed local commit")
-
-        server = make_server()
-        async with Client(server) as client:
-            vault = domain.get_vault_singleton()
-            await _wait_for_boot_reconcile(vault)
-            calls: list[str] = []
-            monkeypatch.setattr(vault.index, "reindex", lambda: calls.append("x"))
-
-            result = await client.call_tool("sync_now", {"direction": "pull"})
-
-        payload = _parse_tool_data(result)
-
-        assert payload["pull"]["applied"] is True
-        assert payload["pull"]["revision_before"] == payload["pull"]["revision_after"]
-        assert calls == []
-
-    async def test_pull_conflict_returns_conflict_files(
-        self, git_repo_pair: GitRepoPair, _git_managed_env: Path
-    ) -> None:
-        """Real two-clone conflict surfaces Syncthing-style sibling paths.
-
-        Edits ``README.md`` differently on the local clone and on a sibling
-        clone (which pushes first), then drives ``sync_now`` and asserts
-        the tool reports the #232 conflict-resolution outcome:
-
-        * ``applied=True``  — HEAD did move (to a merge of both histories)
-        * ``outcome="conflicts_kept"`` — divergent history required a
-          merge, and the local MCP version
-          was preserved as a ``.conflict-mcp-<timestamp>.md`` sibling
-          rather than discarded.
-        * ``conflict_files`` — non-empty, contains the README-derived sibling
-          path the conflict policy named.
-        """
-        # --- Remote side: seed one commit via a sibling clone. ---
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_conflict_remote",
-            file_name="README.md",
-            body="# remote-edited\n",
-        )
-
-        # --- Local side: edit the same file differently and commit. ---
-        (git_repo_pair.local_path / "README.md").write_text("# local-edited\n")
-        _run_git(git_repo_pair.local_path, "add", "README.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
-
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.call_tool("sync_now", {"direction": "pull"})
-
-        payload = _parse_tool_data(result)
-
-        assert payload["pull"] is not None, payload
-        # Per #232 Syncthing-style resolution: the remote's version stands,
-        # and the local version is saved as a sibling — so the pull
-        # IS applied, just not as a fast-forward.
-        assert payload["pull"]["applied"] is True, payload["pull"]
-        assert payload["pull"]["outcome"] == "conflicts_kept", payload["pull"]
-
-        conflict_files = payload["pull"].get("conflict_files", [])
-        # Sibling format is ``<stem>.conflict-mcp-<timestamp><ext>`` per
-        # ``conflict.resolve_conflicts`` — match either the original name or the
-        # Syncthing-style ``.conflict-mcp-`` marker.
-        assert any("README" in f or "conflict-mcp-" in f for f in conflict_files), (
-            conflict_files
-        )
-        # Sibling file actually exists on disk (rebase landed, files written).
-        for rel in conflict_files:
-            assert (git_repo_pair.local_path / rel).exists(), rel
-
-    async def test_pull_reindex_failure_surfaces_on_payload(
-        self,
-        git_repo_pair: GitRepoPair,
-        _git_managed_env: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Failed reindex after a successful pull surfaces ``reindex_failed=True``.
-
-        Regression for ``fb524e8``: when ``IndexFacet.reindex()`` raises
-        after the pull leg has already moved HEAD, the tool must not fail —
-        the side-effect on disk is real and the agent needs to see it.
-        Instead, the bookkeeping failure is surfaced on the pull payload as
-        ``reindex_failed=True`` + ``reindex_hint`` so the caller knows the
-        FTS index is stale and can recover via the standalone ``reindex``
-        tool.
-
-        The reindex callable is monkey-patched on the singleton Vault
-        AFTER the lifespan has constructed it (the singleton accessor is
-        the only seam that exposes the live instance to tests; FastMCP's
-        ``Depends(get_vault)`` resolves through the lifespan context).
-        """
-        # Seed a remote commit so ``force_pull`` actually moves HEAD —
-        # without it the pull short-circuits as "already up to date" and
-        # the post-pull reindex branch never fires.
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_reindex_fail",
-            file_name="reindex_seed.md",
-            body="seed\n",
-        )
-
-        server = make_server()
-        async with Client(server) as client:
-            # Lifespan has set the singleton; monkey-patch reindex BEFORE
-            # the tool call so the post-pull bookkeeping path raises.
-            vault = domain.get_vault_singleton()
-
-            def _failing_reindex() -> None:
-                raise RuntimeError("simulated reindex failure")
-
-            monkeypatch.setattr(vault.index, "reindex", _failing_reindex)
-
-            result = await client.call_tool("sync_now", {"direction": "pull"})
-
-        payload = _parse_tool_data(result)
-
-        # Pull side-effect is real — HEAD moved, files on disk.
-        assert payload["pull"] is not None, payload
-        assert payload["pull"]["applied"] is True, payload["pull"]
-        assert payload["pull"]["revisions_received"] == 1, payload["pull"]
-        # And the bookkeeping failure surfaces on the same payload.
-        assert payload["pull"]["reindex_failed"] is True, payload["pull"]
-        assert "reindex_hint" in payload["pull"], payload["pull"]
-        assert "stale" in payload["pull"]["reindex_hint"].lower()
-        # The seeded file landed on disk despite the reindex blow-up.
-        assert (git_repo_pair.local_path / "reindex_seed.md").exists()
-
-    async def test_both_direction_skips_push_when_pull_fails(
-        self,
-        git_repo_pair: GitRepoPair,
-        _git_managed_env: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """direction='both' with a real (non-dry-run) pull failure short-circuits push.
-
-        Monkey-patches ``force_pull`` after lifespan startup to return a
-        ``PullResult`` with ``applied=False`` (the strategy's managed-mode
-        startup probe rejects mismatched remote URLs, so we cannot break
-        ``origin`` ahead of time).  The tool must then:
-
-        * skip the push leg entirely (``payload["push"] is None``) — pushing
-          on top of an unreconciled clone would risk overwriting upstream;
-        * still refresh ``revision`` on the response so the caller sees the
-          post-sync state.
-
-        This exercises the ``direction == 'both' and not pull_result.applied
-        and not dry_run`` short-circuit in the ``sync_now`` tool
-        (``markdown_vault_mcp._tools.git``).
-        """
-        from markdown_vault_mcp.git import PullResult
-
-        # Stage a local commit so push has *something* it could send if the
-        # short-circuit didn't fire — makes the assertion meaningful.
-        (git_repo_pair.local_path / "would_push.md").write_text("x\n")
-        _run_git(git_repo_pair.local_path, "add", "would_push.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "would push")
-
-        server = make_server()
-        async with Client(server) as client:
-            vault = domain.get_vault_singleton()
-            strategy = vault._git_strategy
-
-            push_called = {"count": 0}
-
-            def _failing_pull(*_args: object, **_kwargs: object) -> PullResult:
-                head = strategy.current_revision(strategy.resolve_force_repo())
-                return PullResult(
-                    applied=False,
-                    revisions_received=0,
-                    revision_before=head,
-                    revision_after=head,
-                    outcome="remote_unreachable",
-                )
-
-            def _spy_push(*_args: object, **_kwargs: object) -> object:
-                push_called["count"] += 1
-                raise AssertionError("push leg must be short-circuited")
-
-            monkeypatch.setattr(strategy, "force_pull", _failing_pull)
-            monkeypatch.setattr(strategy, "force_push", _spy_push)
-
-            result = await client.call_tool("sync_now", {"direction": "both"})
-
-        payload = _parse_tool_data(result)
-
-        # Pull leg ran and failed.
-        assert payload["pull"] is not None, payload
-        assert payload["pull"]["applied"] is False, payload["pull"]
-        assert payload["pull"]["outcome"] == "remote_unreachable", payload["pull"]
-        # Push leg short-circuited — never reached the strategy.force_push call.
-        assert payload["push"] is None, payload
-        assert push_called["count"] == 0
-        # revision refreshed at the short-circuit, not at the function tail.
-        assert len(payload["revision"]) == 40
-
-
-#: What the remote's hook prints when it turns a push away.
-_HOOK_WORDS = "policy-7f3a says no"
-
-
-class TestGitSyncOnAnEmptyRemote:
-    """:tool:`sync_now` on a vault cloned from a remote with no revision (#2771)."""
-
-    @pytest.fixture
-    def git_repo_pair(self, empty_repo_pair: GitRepoPair) -> GitRepoPair:
-        """Hand ``_git_managed_env`` the pair that holds no revision."""
-        return empty_repo_pair
-
-    async def test_it_answers_with_outcomes_before_and_after_the_first_write(
-        self, git_repo_pair: GitRepoPair, _git_managed_env: Path
-    ) -> None:
-        """Nothing to bring in or publish, then the first write is published."""
-        async with Client(make_server()) as client:
-            previewed = _parse_tool_data(
-                await client.call_tool("sync_now", {"dry_run": True})
-            )
-            before = _parse_tool_data(await client.call_tool("sync_now", {}))
-            await client.call_tool("write", {"path": "note.md", "content": "first\n"})
-            after = _parse_tool_data(await client.call_tool("sync_now", {}))
-            history = _parse_tool_data(await client.call_tool("get_history", {}))
-
-        assert previewed["revision"] == before["revision"] == ""
-        assert previewed["pull"]["outcome"] == before["pull"]["outcome"] == "up_to_date"
-        assert previewed["push"]["outcome"] == "not_previewable"
-        assert before["push"]["outcome"] == "nothing_to_publish"
-        assert (before["pull"]["applied"], before["push"]["applied"]) == (True, True)
-        assert after["pull"]["outcome"] == "up_to_date"
-        assert after["push"]["outcome"] in {"published", "nothing_to_publish"}
-        published = _run_git(git_repo_pair.remote_path, "rev-parse", "main").strip()
-        assert after["revision"] == published == history["revisions"][0]["revision"]
-
-    async def test_it_brings_in_the_first_revision_and_indexes_it(
-        self, git_repo_pair: GitRepoPair, _git_managed_env: Path
-    ) -> None:
-        """A revision published elsewhere arrives, and its note can be read."""
-        async with Client(make_server()) as client:
-            other = git_repo_pair.remote_path.parent / "other"
-            _run_git(
-                other.parent, "clone", "-q", str(git_repo_pair.remote_path), "other"
-            )
-            _run_git(other, "config", "user.email", "other@example.com")
-            _run_git(other, "config", "user.name", "Other")
-            (other / "remote.md").write_text("# Remote\n\nfrom the other copy\n")
-            _run_git(other, "add", "remote.md")
-            _run_git(other, "commit", "-qm", "remote")
-            _run_git(other, "push", "-q")
-
-            payload = _parse_tool_data(
-                await client.call_tool("sync_now", {"direction": "pull"})
-            )
-            note = _parse_tool_data(
-                await client.call_tool("read", {"path": "remote.md"})
-            )
-
-        assert payload["pull"]["outcome"] == "advanced"
-        assert payload["pull"]["revision_before"] == ""
-        assert payload["revision"] == payload["pull"]["revision_after"] != ""
-        assert "from the other copy" in note["content"]
-
-
-class TestAPushHintIsTheServersOwn:
-    """What the remote said about a push reaches the log, never the caller (#2502)."""
-
-    async def test_a_hook_that_rejects_is_quoted_in_the_log_only(
-        self,
-        git_repo_pair: GitRepoPair,
-        _git_managed_env: Path,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        hook = git_repo_pair.remote_path / "hooks" / "pre-receive"
-        hook.parent.mkdir(exist_ok=True)
-        hook.write_text(f"#!/bin/sh\necho '{_HOOK_WORDS}' >&2\nexit 1\n")
-        hook.chmod(0o755)
-        (git_repo_pair.local_path / "local.md").write_text("# local\n")
-        _run_git(git_repo_pair.local_path, "add", "local.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local")
-
-        server = make_server()
-        async with Client(server) as client:
-            store = domain.get_vault_singleton()._git_strategy
-            pushed: list[PushResult] = []
-            force_push = store.force_push
-
-            def recording(*, dry_run: bool = False) -> PushResult:
-                pushed.append(force_push(dry_run=dry_run))
-                return pushed[-1]
-
-            store.force_push = recording  # type: ignore[method-assign]
-            with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-                result = await client.call_tool("sync_now", {"direction": "push"})
-
-        logged = [r.getMessage() for r in caplog.records]
-        failed = next(m for m in logged if m.startswith("git_push_failed "))
-        unsynced = next(m for m in logged if m.startswith("git_remote_unsynced "))
-        assert f"error=remote: {_HOOK_WORDS} To " in failed
-        assert (
-            f"reason=push_failed {_UNSYNCED} cause=remote: {_HOOK_WORDS} " in unsynced
-        )
-
-        payload = _parse_tool_data(result)
-        assert payload["push"] == {
-            "applied": False,
-            "outcome": "failed",
-            "revisions_published": 0,
-            "remote_revision_before": payload["push"]["remote_revision_before"],
-            "remote_revision_after": payload["push"]["remote_revision_before"],
-            "hint": (
-                "The remote did not accept the push, so this vault's new "
-                "revisions are recorded here only. The request was fine: call "
-                "sync_now again later, and tell the user if it keeps failing."
-            ),
+    def test_a_pull_has_the_fields_every_pull_has(self) -> None:
+        assert _format_pull_dict(self._PULLED, dry_run=False) == {
+            "applied": True,
+            "outcome": "advanced",
+            "revisions_received": 2,
+            "revision_before": "old",
+            "revision_after": "new",
         }
-        said = [
-            json.dumps(payload),
-            json.dumps(result.structured_content),
-            *(getattr(block, "text", "") for block in result.content),
-            json.dumps(asdict(pushed[0])),
-        ]
-        for words in (_HOOK_WORDS, "pre-receive", str(git_repo_pair.remote_path)):
-            assert [text for text in said if words in text] == []
 
-    async def test_a_rejected_push_keeps_the_operators_cause(
-        self,
-        git_repo_pair: GitRepoPair,
-        _git_managed_env: Path,
-        caplog: pytest.LogCaptureFixture,
+    def test_a_pull_that_kept_local_versions_lists_them(self) -> None:
+        kept = PullResult(
+            applied=True,
+            revisions_received=1,
+            revision_before="old",
+            revision_after="new",
+            outcome="conflicts_kept",
+            conflict_files=["note.conflict-mcp-1.md"],
+        )
+
+        payload = _format_pull_dict(kept, dry_run=False)
+
+        assert payload["conflict_files"] == ["note.conflict-mcp-1.md"]
+
+    @pytest.mark.parametrize(("after", "moves"), [("new", True), ("old", False)])
+    def test_a_previewed_pull_says_whether_a_real_one_would_move(
+        self, after: str, moves: bool
     ) -> None:
-        _seed_remote_commit(
-            git_repo_pair, clone_name="ahead", file_name="theirs.md", body="t\n"
-        )
-        (git_repo_pair.local_path / "local.md").write_text("# local\n")
-        _run_git(git_repo_pair.local_path, "add", "local.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local")
-
-        server = make_server()
-        async with Client(server) as client:
-            with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-                result = await client.call_tool("sync_now", {"direction": "push"})
-
-        assert [
-            r.getMessage()
-            for r in caplog.records
-            if r.msg.startswith("git_remote_unsynced")
-        ] == [
-            f"git_remote_unsynced kind=push reason=non_fast_forward {_UNSYNCED} "
-            "cause=The remote has commits this clone has not received, so it "
-            "rejected the push. The periodic pull merges them in and then "
-            "retries a push that a write left pending, and so does a webhook "
-            "delivery; with neither, they arrive when a client calls the "
-            "sync_now tool, and with pulling disabled only by a merge made "
-            "in this clone by hand."
-        ]
-        push = _parse_tool_data(result)["push"]
-        assert (push["applied"], push["outcome"]) == (False, "remote_has_newer")
-        assert push["hint"] == (
-            "The remote holds revisions this vault has not received, so "
-            "nothing was published. Call sync_now with direction 'both' to "
-            "bring them in and then publish."
+        """Only another revision counts, not ``applied`` (#467, #1292)."""
+        previewed = PullResult(
+            applied=not moves,
+            revisions_received=0,
+            revision_before="old",
+            revision_after=after,
+            outcome="would_merge" if moves else "up_to_date",
         )
 
+        assert _format_pull_dict(previewed, dry_run=True)["would_change"] is moves
 
-#: The fixed middle of the sync-health transition line.
-_UNSYNCED = "detail=writes_not_reaching_remote"
+    @pytest.mark.parametrize("hint", [None, "Ask again later."])
+    def test_a_push_has_a_hint_only_when_the_store_gave_one(
+        self, hint: str | None
+    ) -> None:
+        result = PushResult(
+            applied=hint is None,
+            revisions_published=3,
+            remote_revision_before="old",
+            remote_revision_after="new",
+            outcome="published",
+            hint=hint,
+        )
+
+        assert _format_push_dict(result) == {
+            "applied": hint is None,
+            "outcome": "published",
+            "revisions_published": 3,
+            "remote_revision_before": "old",
+            "remote_revision_after": "new",
+        } | ({} if hint is None else {"hint": hint})
 
 
-class TestGitSyncVisibility:
-    """Verify the ``sync_now`` tool is hidden when the deployment isn't managed.
+# ---------------------------------------------------------------------------
+# The tool, over a store with no git behind it
+# ---------------------------------------------------------------------------
 
-    Composition contract: the tool is tagged ``{"write", "git-managed"}``.
-    ``make_server`` disables ``"write"`` on a read-only vault and withdraws
-    the ``"git-managed"`` tools where a caller is not how the vault
-    synchronises (``tests/test_sync_tool_offered.py`` has every case).  The
-    tool surfaces only when neither applies.
+
+def _vault_on(store: object) -> Any:
+    """Return a stub vault that synchronises through *store*."""
+    vault = create_autospec(Vault, instance=True)
+    vault._git_strategy = store
+    vault.reconcile_index_with_revision.return_value = "reindexed"
+    return vault
+
+
+def _managed(engine: FakeExchange) -> Any:
+    """Return a store over *engine* that says it is managed.
+
+    Only that answer is stubbed: a store built as managed sets up its clone on
+    disk.
     """
+    real = exchanging_store(engine)
+    store = create_autospec(Syncer, instance=True, is_managed=True)
+    for used in ("resolve_force_repo", "current_revision", "force_pull", "force_push"):
+        getattr(store, used).side_effect = getattr(real, used)
+    return store
 
-    async def test_visible_in_managed_mode(self, _git_managed_env: Path) -> None:
-        """sync_now IS listed in managed git + read-write mode."""
-        server = make_server()
-        async with Client(server) as client:
-            tools = await client.list_tools()
-        names = [t.name for t in tools]
-        assert "sync_now" in names
-        assert "git_sync" not in names
 
-    async def test_the_old_name_fails_as_an_unknown_tool(
-        self, _git_managed_env: Path
+async def _sync(vault: Any, **arguments: Any) -> Any:
+    """Call the tool on *vault* as a client does, and return the whole result."""
+
+    @asynccontextmanager
+    async def lifespan(_server: FastMCP) -> AsyncIterator[dict[str, Any]]:
+        yield {"service": SimpleNamespace(vault=vault)}
+
+    server = FastMCP("sync", lifespan=lifespan)
+    register(server)
+    async with Client(server) as client:
+        return await client.call_tool("sync_now", arguments)
+
+
+#: What pulling ``c`` into ``x`` answers.
+_MERGED = {
+    "applied": True,
+    "outcome": "merged",
+    "revisions_received": 2,
+    "revision_before": "x",
+    "revision_after": "x+c",
+}
+
+
+# Medium: the tool runs each leg in a worker thread, for which it has no seam.
+@pytest.mark.medium
+class TestTheTool:
+    """Which legs a call runs, and what it answers."""
+
+    @pytest.mark.parametrize("arguments", [{}, {"direction": "both"}])
+    async def test_both_legs_run_pull_first(self, arguments: dict[str, str]) -> None:
+        engine = FakeExchange(_APART, here="x", there="c")
+        vault = _vault_on(_managed(engine))
+
+        result = await _sync(vault, **arguments)
+
+        assert result.data == {
+            "direction": "both",
+            "revision": "x+c",
+            "pull": _MERGED,
+            "push": {
+                "applied": True,
+                "outcome": "published",
+                "revisions_published": 2,
+                "remote_revision_before": "c",
+                "remote_revision_after": "x+c",
+            },
+        }
+        assert engine.there == "x+c"
+
+    async def test_a_pull_publishes_nothing(self) -> None:
+        engine = FakeExchange(_APART, here="x", there="c")
+        vault = _vault_on(_managed(engine))
+
+        result = await _sync(vault, direction="pull")
+
+        assert result.data == {
+            "direction": "pull",
+            "revision": "x+c",
+            "pull": _MERGED,
+            "push": None,
+        }
+        assert engine.there == "c"
+
+    async def test_a_push_brings_nothing_in(self) -> None:
+        engine = FakeExchange(_APART, here="x", there="a")
+        vault = _vault_on(_managed(engine))
+
+        result = await _sync(vault, direction="push")
+
+        assert (result.data["direction"], result.data["pull"]) == ("push", None)
+        assert result.data["push"]["outcome"] == "published"
+        assert engine.calls == ["publish"]
+        vault.reconcile_index_with_revision.assert_not_called()
+
+    async def test_another_direction_is_refused(self) -> None:
+        engine = FakeExchange(_APART, here="x", there="c")
+
+        with pytest.raises(ToolError, match="direction"):
+            await _sync(_vault_on(_managed(engine)), direction="fetch")
+
+        assert engine.calls == []
+
+    async def test_a_dry_run_previews_both_legs_and_changes_nothing(self) -> None:
+        """A preview that is not applied does not count as a failed pull."""
+        engine = FakeExchange(_APART, here="x", there="c")
+        vault = _vault_on(_managed(engine))
+
+        result = await _sync(vault, dry_run=True)
+
+        payload = result.data
+        assert payload["dry_run"] is True
+        assert payload["revision"] == "x"
+        assert payload["pull"]["applied"] is False
+        assert payload["pull"]["outcome"] == "would_merge"
+        assert payload["pull"]["would_change"] is True
+        assert payload["push"]["applied"] is False
+        assert payload["push"]["outcome"] == "not_previewable"
+        assert (engine.here, engine.there) == ("x", "c")
+        vault.reconcile_index_with_revision.assert_not_called()
+
+    async def test_a_failed_pull_skips_the_push(self) -> None:
+        """Nothing is published on top of a copy that was not brought up to date."""
+        engine = FakeExchange(_APART, here="x", there="a")
+        engine.reachable = False
+        vault = _vault_on(_managed(engine))
+
+        result = await _sync(vault, direction="both")
+
+        assert result.data["pull"]["applied"] is False
+        assert result.data["pull"]["outcome"] == "remote_unreachable"
+        assert result.data["push"] is None
+        assert "publish" not in engine.calls
+
+    @pytest.mark.parametrize("applied", [True, False], ids=["applied", "failed"])
+    async def test_the_revision_is_read_again_after_the_legs(
+        self, applied: bool
     ) -> None:
-        """``git_sync`` is gone: calling it ends as calling any unknown name does."""
-        server = make_server()
-        messages = {}
-        async with Client(server) as client:
-            for name in ("git_sync", "never_a_tool"):
-                with pytest.raises(ToolError) as excinfo:
-                    await client.call_tool(name, {"direction": "pull"})
-                messages[name] = str(excinfo.value)
-        assert messages["git_sync"] == "Unknown tool: 'git_sync'"
-        assert messages["never_a_tool"] == "Unknown tool: 'never_a_tool'"
+        """Also after a failed pull, which ends the call early."""
+        store = create_autospec(Syncer, instance=True, is_managed=True)
+        store.current_revision.side_effect = ["before", "after"]
+        store.force_pull.return_value = PullResult(
+            applied=applied,
+            revisions_received=0,
+            revision_before="before",
+            revision_after="after",
+            outcome="advanced" if applied else "remote_unreachable",
+        )
+        store.force_push.return_value = PushResult(
+            applied=True,
+            revisions_published=0,
+            remote_revision_before="after",
+            remote_revision_after="after",
+            outcome="nothing_to_publish",
+        )
 
-    async def test_hidden_when_no_git_repo_url(
-        self, vault_path: Path, monkeypatch: pytest.MonkeyPatch
+        result = await _sync(_vault_on(store), direction="both")
+
+        assert result.data["revision"] == "after"
+
+    async def test_a_vault_with_nothing_recorded_is_at_no_revision(self) -> None:
+        """An empty string, not a failure (#2771)."""
+        engine = FakeExchange({}, here=None, there=None)
+
+        result = await _sync(_vault_on(_managed(engine)))
+
+        assert result.data["revision"] == ""
+        assert result.data["pull"]["outcome"] == "up_to_date"
+        assert result.data["push"]["outcome"] == "nothing_to_publish"
+
+    @pytest.mark.parametrize(
+        ("reconciled", "stale"),
+        [
+            ("current", False),
+            ("reindexed", False),
+            # The index is still building, and that build covers the pull.
+            ("deferred", False),
+            ("failed", True),
+            (RuntimeError("simulated"), True),
+        ],
+        ids=["current", "reindexed", "deferred", "failed", "raised"],
+    )
+    async def test_a_pull_says_when_the_index_stays_stale(
+        self, reconciled: str | Exception, stale: bool
     ) -> None:
-        """sync_now is NOT listed when no GIT_REPO_URL is wired (unmanaged mode)."""
-        for var in _CLEAR_VARS:
-            monkeypatch.delenv(var, raising=False)
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault_path))
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "false")
-        # No GIT_REPO_URL → to_vault_instances() falls into the unmanaged
-        # commit-only branch, which builds a strategy with managed=False.
+        """The pull stands whatever the index does: its files are in the vault."""
+        engine = FakeExchange(_APART, here="a", there="c")
+        vault = _vault_on(_managed(engine))
+        vault.reconcile_index_with_revision.side_effect = [reconciled]
 
-        server = make_server()
-        async with Client(server) as client:
-            tools = await client.list_tools()
-        names = [t.name for t in tools]
-        assert "sync_now" not in names
+        result = await _sync(vault, direction="pull")
 
-    async def test_hidden_in_read_only_mode(
+        vault.reconcile_index_with_revision.assert_called_once_with(source="sync_now")
+        pulled = result.data["pull"]
+        assert (pulled["applied"], pulled["revision_after"]) == (True, "c")
+        assert pulled.get("reindex_failed", False) is stale
+        assert ("stale" in pulled.get("reindex_hint", "")) is stale
+
+    async def test_what_the_remote_said_is_nowhere_in_the_answer(self) -> None:
+        """A caller gets the server's own hint (#2502); the log has the words."""
+        engine = FakeExchange(_APART, here="x", there="a")
+        engine.publish_failure = EngineCommandError(
+            ("publish",), 1, "remote: policy-7f3a says no\n(pre-receive hook declined)"
+        )
+
+        result = await _sync(_vault_on(_managed(engine)), direction="push")
+
+        push = result.data["push"]
+        assert (push["applied"], push["outcome"]) == (False, "failed")
+        assert push["hint"].startswith("The remote did not accept the push")
+        said = json.dumps(result.structured_content) + "".join(
+            block.text for block in result.content
+        )
+        assert "policy-7f3a" not in said
+        assert "pre-receive" not in said
+
+    async def test_a_vault_that_is_not_synced_refuses(self) -> None:
+        store = exchanging_store(FakeExchange(_APART, here="x", there="a"))
+
+        with pytest.raises(ToolError, match="not synced with a remote"):
+            await _sync(_vault_on(store))
+
+
+# ---------------------------------------------------------------------------
+# A whole server, with real repositories
+# ---------------------------------------------------------------------------
+
+
+def _serve(
+    pair: GitRepoPair, monkeypatch: pytest.MonkeyPatch, **more: str
+) -> Client[Any]:
+    """Return a client of a server whose vault is the local clone of *pair*.
+
+    Args:
+        pair: The clone, and the remote it syncs with.
+        monkeypatch: Sets the server's environment.
+        **more: Further settings, by name without the prefix.
+    """
+    settings = {
+        "SOURCE_DIR": str(pair.local_path),
+        "GIT_REPO_URL": str(pair.remote_path),
+        "READ_ONLY": "false",
+        "GIT_PULL_INTERVAL_S": "0",
+        "GIT_PUSH_DELAY_S": "0",
+    } | more
+    for name, value in settings.items():
+        monkeypatch.setenv(f"{_PREFIX}{name}", value)
+    return Client(make_server())
+
+
+def _published(pair: GitRepoPair) -> str:
+    return _run_git(pair.remote_path, "rev-parse", "main").strip()
+
+
+def _publish_from_elsewhere(pair: GitRepoPair) -> None:
+    """Record and publish a note from a second clone."""
+    other = pair.remote_path.parent / "other"
+    _run_git(other.parent, "clone", "-q", str(pair.remote_path), other.name)
+    _run_git(other, "config", "user.email", "other@example.com")
+    _run_git(other, "config", "user.name", "Other")
+    _git_commit(other, "remote.md", "# Remote\n\nA zebra.\n", "remote")
+    _run_git(other, "push", "-q", "origin", "HEAD")
+
+
+@pytest.mark.medium
+class TestOnAWholeServer:
+    """The tool reaches the vault's own store, index and history."""
+
+    async def test_both_sides_of_a_conflict_are_served_and_published(
         self, git_repo_pair: GitRepoPair, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """sync_now is NOT listed in managed mode when READ_ONLY=true.
-
-        The ``"write"`` tag alone already hides the tool; this confirms
-        the two disable passes compose without one masking the other.
-        """
-        for var in _CLEAR_VARS:
-            monkeypatch.delenv(var, raising=False)
-        monkeypatch.setenv(
-            "MARKDOWN_VAULT_MCP_SOURCE_DIR", str(git_repo_pair.local_path)
+        _seed_remote_commit(
+            git_repo_pair, clone_name="other", file_name="README.md", body="# There\n"
         )
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "true")
-        monkeypatch.setenv(
-            "MARKDOWN_VAULT_MCP_GIT_REPO_URL", str(git_repo_pair.remote_path)
-        )
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_GIT_PULL_INTERVAL_S", "0")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_GIT_PUSH_DELAY_S", "0")
+        _git_commit(git_repo_pair.local_path, "README.md", "# Here\n", "edit here")
 
-        server = make_server()
-        async with Client(server) as client:
-            tools = await client.list_tools()
-        names = [t.name for t in tools]
-        assert "sync_now" not in names
+        async with _serve(git_repo_pair, monkeypatch) as client:
+            synced = (await client.call_tool("sync_now", {})).data
+            (kept,) = synced["pull"]["conflict_files"]
+            notes = {
+                path: (await client.call_tool("read", {"path": path})).data["content"]
+                for path in ("README.md", kept)
+            }
+            history = (await client.call_tool("get_history", {"limit": 1})).data
+
+        assert synced["pull"]["outcome"] == "conflicts_kept"
+        assert synced["push"]["outcome"] == "published"
+        assert "# There" in notes["README.md"]
+        assert "# Here" in notes[kept]
+        assert synced["revision"] == history["revisions"][0]["revision"]
+        assert synced["revision"] == _published(git_repo_pair)
+
+    async def test_an_empty_remote_gets_the_first_write(
+        self, empty_repo_pair: GitRepoPair, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Nothing to sync before the write, and no failure either (#2771)."""
+        async with _serve(empty_repo_pair, monkeypatch) as client:
+            before = (await client.call_tool("sync_now", {})).data
+            await client.call_tool("write", {"path": "note.md", "content": "first\n"})
+            after = (await client.call_tool("sync_now", {})).data
+
+        assert before["revision"] == ""
+        assert (before["pull"]["applied"], before["push"]["applied"]) == (True, True)
+        # The write's own push may have been first.
+        assert after["push"]["outcome"] in {"published", "nothing_to_publish"}
+        assert after["revision"] == _published(empty_repo_pair)
+
+    async def test_the_first_revision_brought_in_can_be_searched(
+        self, empty_repo_pair: GitRepoPair, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The pull refreshes the index before it answers (#1532)."""
+        async with _serve(empty_repo_pair, monkeypatch) as client:
+            # A pull during the boot reindex leaves the refresh to the next one.
+            await wait_for_mcp_writer_drain(client)
+            _publish_from_elsewhere(empty_repo_pair)
+            synced = (await client.call_tool("sync_now", {"direction": "pull"})).data
+            found = await client.call_tool("search", {"query": "zebra"})
+
+        assert synced["pull"]["outcome"] == "advanced"
+        assert synced["pull"]["revision_before"] == ""
+        assert synced["revision"] == _published(empty_repo_pair)
+        assert "remote.md" in json.dumps(found.structured_content)
+
+    @pytest.mark.parametrize("boot_reindex", ["true", "false"])
+    async def test_a_pull_that_brings_nothing_leaves_the_booted_index_alone(
+        self,
+        git_repo_pair: GitRepoPair,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        boot_reindex: str,
+    ) -> None:
+        """Startup records the revision its index covers, so nothing is scanned
+        again, also when the vault holds revisions of its own (#1292, #1532)."""
+        _git_commit(git_repo_pair.local_path, "local.md", "# Local\n", "local")
+        server = _serve(git_repo_pair, monkeypatch, BOOT_REINDEX=boot_reindex)
+
+        with caplog.at_level(logging.INFO, logger=_RECONCILER):
+            async with server as client:
+                await wait_for_mcp_writer_drain(client)
+                synced = (
+                    await client.call_tool("sync_now", {"direction": "pull"})
+                ).data
+
+        assert synced["pull"]["outcome"] == "up_to_date"
+        assert [r.getMessage() for r in caplog.records if r.name == _RECONCILER] == []
