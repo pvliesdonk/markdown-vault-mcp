@@ -8,6 +8,7 @@ stores it hands out are real ones, in memory.
 
 from __future__ import annotations
 
+import threading
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
@@ -49,6 +50,13 @@ def unbuilt() -> EmbeddingStore:
     )
 
 
+def damaged() -> Any:
+    """Return a store like :func:`stored` whose ``verify`` mock finds damage."""
+    store = stored()
+    store.verify = Mock(side_effect=corrupt())  # type: ignore[attr-defined]
+    return store
+
+
 def corrupt() -> StoreCorruptError:
     """Return the error of a store that will not decode."""
     return StoreCorruptError("cut short", backend="numpy", location="vec")
@@ -62,6 +70,33 @@ def incompatible() -> StoreIncompatibleError:
 def unavailable() -> StoreUnavailableError:
     """Return the error of a store that cannot be reached."""
     return StoreUnavailableError("down", backend="numpy", location="vec")
+
+
+class WatchedLock:
+    """A slot's lock that says when a thread finds it held.
+
+    A test that needs a second thread to be waiting on the slot has no other
+    sign of it: the slot offers none, and a pause only hopes for it.
+
+    Attributes:
+        contended: Set once a thread comes for the lock while another holds it.
+    """
+
+    def __init__(self, slot: VectorStoreSlot) -> None:
+        """Take the place of *slot*'s lock."""
+        self._lock = threading.Lock()
+        self.contended = threading.Event()
+        slot._lock = self  # type: ignore[assignment]
+
+    def __enter__(self) -> None:
+        """Take the lock, reporting first that it is held."""
+        if not self._lock.acquire(blocking=False):
+            self.contended.set()
+            self._lock.acquire()
+
+    def __exit__(self, *_exc: object) -> None:
+        """Let go of the lock."""
+        self._lock.release()
 
 
 class ScriptedBackend:

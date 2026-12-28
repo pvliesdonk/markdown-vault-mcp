@@ -13,7 +13,6 @@ import contextlib
 import sqlite3
 import threading
 from typing import TYPE_CHECKING, Any
-from unittest.mock import Mock
 
 import pytest
 
@@ -28,7 +27,9 @@ from tests.fixtures.vector_slot import (
     IDENTITY,
     LOCATION,
     ScriptedBackend,
+    WatchedLock,
     corrupt,
+    damaged,
     scripted_slot,
     stored,
     unbuilt,
@@ -567,13 +568,6 @@ class TestAWriterJob:
             vault.close()
 
 
-def _damaged() -> Any:
-    """Return an in-memory store whose check finds damage."""
-    store = stored()
-    store.verify = Mock(side_effect=corrupt())  # type: ignore[attr-defined]
-    return store
-
-
 @pytest.mark.small
 class TestCondemn:
     def test_closes_the_installed_store_and_moves_it_aside(self) -> None:
@@ -635,6 +629,7 @@ class TestCondemn:
 def test_no_thread_reopens_the_damaged_files_before_they_move() -> None:
     backend = ScriptedBackend(stored(), unbuilt())
     slot = scripted_slot(backend)
+    lock = WatchedLock(slot)
     store = slot.get(rebuild=None)
     opened: list[Any] = []
     rival = threading.Thread(target=lambda: opened.append(slot.get(rebuild=None)))
@@ -643,8 +638,7 @@ def test_no_thread_reopens_the_damaged_files_before_they_move() -> None:
         # Another thread asks for the store while the files still exist: it
         # must wait for the rename, not reopen them.
         rival.start()
-        rival.join(timeout=0.1)
-        assert rival.is_alive()
+        assert lock.contended.wait(5)
         backend.events.append("quarantine")
 
     backend.quarantine.side_effect = quarantine
@@ -700,7 +694,7 @@ class TestRebuiltAfterRead:
 @pytest.mark.small
 class TestRebuildTarget:
     def test_a_damaged_store_is_condemned_and_a_fresh_one_returned(self) -> None:
-        backend = ScriptedBackend(_damaged())
+        backend = ScriptedBackend(damaged())
         slot = scripted_slot(backend)
         store = slot.get(rebuild=None)
 
@@ -711,8 +705,8 @@ class TestRebuildTarget:
         assert backend.events == ["open1", "close open1", "quarantine", "fresh1"]
 
     def test_a_damaged_store_replaced_meanwhile_still_gets_a_fresh_one(self) -> None:
-        damaged, replacement = _damaged(), stored()
-        backend = ScriptedBackend(damaged)
+        broken, replacement = damaged(), stored()
+        backend = ScriptedBackend(broken)
         slot = scripted_slot(backend)
         slot.get(rebuild=None)
 
@@ -720,12 +714,12 @@ class TestRebuildTarget:
             slot.replace(replacement)
             raise corrupt()
 
-        damaged.verify.side_effect = replaced_meanwhile
+        broken.verify.side_effect = replaced_meanwhile
 
         target = slot.rebuild_target()
 
         assert target.count == 0
-        assert target not in (damaged, replacement)
+        assert target not in (broken, replacement)
         assert "quarantine" not in backend.events
 
 

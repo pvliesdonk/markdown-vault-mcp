@@ -24,6 +24,7 @@ from tests.fixtures.vector_slot import (
     LOCATION,
     PROVIDER,
     ScriptedBackend,
+    WatchedLock,
     corrupt,
     incompatible,
     scripted_slot,
@@ -247,27 +248,21 @@ class TestLifecycleAndDescription:
         injected.close()
 
 
-class _SameNameProvider(MockEmbeddingProvider):
-    """One model name at any dimension, as an endpoint swap can produce."""
-
-    @property
-    def model_name(self) -> str:
-        return "same-name"
-
-
 SAME_NAME = EmbeddingIdentity("mock", "same-name", "", "v1", 3)
 
 
 @pytest.mark.small
 class TestDimensionOnTheWritePath:
     def test_reads_open_without_asking_the_provider_for_its_dimension(self) -> None:
-        class Down(_SameNameProvider):
+        class Down(MockEmbeddingProvider):
             @property
             def dimension(self) -> int:
                 raise ConnectionError("down")
 
         backend = ScriptedBackend(stored(SAME_NAME))
-        store = scripted_slot(backend, provider=Down()).get(rebuild=None)
+        store = scripted_slot(backend, provider=Down(model="same-name")).get(
+            rebuild=None
+        )
         assert (store.count, store.identity.dimension) == (1, 3)
         # 0 asks the store for the dimension it holds.
         assert backend.opened_with == [
@@ -278,7 +273,8 @@ class TestDimensionOnTheWritePath:
         self,
     ) -> None:
         slot = scripted_slot(
-            ScriptedBackend(stored(SAME_NAME)), provider=_SameNameProvider(dim=4)
+            ScriptedBackend(stored(SAME_NAME)),
+            provider=MockEmbeddingProvider(dim=4, model="same-name"),
         )
         rebuilt: list[int] = []
 
@@ -293,7 +289,7 @@ class TestDimensionOnTheWritePath:
     def test_without_ownership_a_dimension_change_is_unusable_for_writes(self) -> None:
         slot = scripted_slot(
             ScriptedBackend(stored(SAME_NAME)),
-            provider=_SameNameProvider(dim=4),
+            provider=MockEmbeddingProvider(dim=4, model="same-name"),
             owns_files=False,
         )
         with pytest.raises(StoreIncompatibleError, match="dimension"):
@@ -301,7 +297,8 @@ class TestDimensionOnTheWritePath:
 
     def test_a_dimension_rebuild_does_not_publish_into_the_old_store(self) -> None:
         slot = scripted_slot(
-            ScriptedBackend(stored(SAME_NAME)), provider=_SameNameProvider(dim=4)
+            ScriptedBackend(stored(SAME_NAME)),
+            provider=MockEmbeddingProvider(dim=4, model="same-name"),
         )
         old = slot.get(rebuild=None)
         targets: list[object] = []
@@ -323,7 +320,7 @@ class TestDimensionOnTheWritePath:
         slot = scripted_slot(
             ScriptedBackend(),
             location=None,
-            provider=_SameNameProvider(dim=4),
+            provider=MockEmbeddingProvider(dim=4, model="same-name"),
             store=injected,
         )
         with pytest.raises(StoreIncompatibleError, match="dimension"):
@@ -575,30 +572,19 @@ class TestTheSlotUnderContention:
         assert len({id(s) for s in got}) == 1
 
     def test_a_reader_waiting_on_an_open_gets_the_store_it_installed(self) -> None:
-        opening, arrived = threading.Event(), threading.Event()
+        opening = threading.Event()
 
         class SlowlyOpening(ScriptedBackend):
+            """Opens only once a second reader waits on the slot."""
+
             def open(self, *args: Any, **kwargs: Any) -> Any:
                 opening.set()
-                assert arrived.wait(5)
+                assert lock.contended.wait(5)
                 return super().open(*args, **kwargs)
 
         backend = SlowlyOpening(stored())  # a sized store: installed on open
         slot = scripted_slot(backend)
-        lock = slot._lock
-
-        class Announcing:
-            """The slot's lock; it says when a second thread comes for it."""
-
-            def __enter__(self) -> None:
-                if opening.is_set():
-                    arrived.set()
-                lock.acquire()
-
-            def __exit__(self, *_exc: object) -> None:
-                lock.release()
-
-        slot._lock = Announcing()  # type: ignore[assignment]
+        lock = WatchedLock(slot)
         got: list[Any] = []
 
         def read() -> None:
@@ -673,21 +659,30 @@ class TestOnTheRealStores:
         store._registry.conn = real  # type: ignore[method-assign]
         slot.close()
 
+    @pytest.mark.parametrize("backend", ["numpy", "sqlite-resident", "sqlite-streamed"])
     def test_a_rebuild_that_persists_nothing_keeps_the_previous_rows(
-        self, tmp_path: Path
+        self, tmp_path: Path, backend: str
     ) -> None:
-        seeded = _slot(tmp_path / "vec")
+        def slot() -> VectorStoreSlot:
+            return VectorStoreSlot(
+                backend=_backend(backend),
+                location=tmp_path / "vec",
+                provider=PROVIDER,
+                text_format="v1",
+            )
+
+        seeded = slot()
         seeded.writable(rebuild=None).replace_document(
             doc("old.md", [[1, 0, 0]]), expected_token=ANY_TOKEN
         )
         seeded.close()
-        slot = _slot(tmp_path / "vec")
-        slot.writable(rebuild=None).replace_document(
+        rebuilding = slot()
+        rebuilding.writable(rebuild=None).replace_document(
             doc("pending.md", [[0, 1, 0]]), expected_token=ANY_TOKEN
         )
-        slot.fresh()  # the rebuild then writes nothing
-        slot.close()
-        reopened = NumpySidecarBackend().open(tmp_path / "vec", IDENTITY)
+        rebuilding.fresh()  # the rebuild then writes nothing
+        rebuilding.close()
+        reopened = _backend(backend).open(tmp_path / "vec", IDENTITY)
         assert set(reopened.tokens()) == {"old.md", "pending.md"}  # flushed, not lost
         reopened.close()
 
