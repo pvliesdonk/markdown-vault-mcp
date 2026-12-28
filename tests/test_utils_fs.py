@@ -66,6 +66,7 @@ def _rels(root: Path, patterns: Sequence[str] | None) -> set[str]:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 class TestIterMarkdownFiles:
     def test_root_level_md_matched(self, tmp_path: Path) -> None:
         _touch(tmp_path, "top.md")
@@ -220,6 +221,7 @@ class TestIterMarkdownFiles:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestDirPruneRules:
     def test_live_patterns_split_into_two_shapes(self) -> None:
         anchored, anydepth = _dir_prune_rules(LIVE_EXCLUDES)
@@ -289,6 +291,7 @@ class TestDirPruneRules:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 def test_prune_walk_equals_glob_then_filter(tmp_path: Path) -> None:
     layout = [
         "top.md",
@@ -326,6 +329,7 @@ def test_prune_walk_equals_glob_then_filter(tmp_path: Path) -> None:
     assert walked == truth
 
 
+@pytest.mark.medium
 class TestFileBytes:
     def test_counts_a_file(self, tmp_path: Path) -> None:
         f = tmp_path / "a"

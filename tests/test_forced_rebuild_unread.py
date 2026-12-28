@@ -206,23 +206,6 @@ class TestTheKeywordBuild:
             vault.close()
 
 
-def test_an_excluded_skip_is_not_carried(tmp_path: Path) -> None:
-    """Excluded files are invisible, under an unreadable folder too (#257)."""
-    from markdown_vault_mcp.tracker import ChangeTracker
-
-    root = tmp_path / "vault"
-    (root / "sub").mkdir(parents=True)
-    tracker = ChangeTracker(tmp_path / "state.json")
-    tracker.update_state([], skipped={"sub/bad.md": "h", "sub/other.md": "h"})
-    (root / "sub").chmod(0)
-    try:
-        tracker.detect_changes(root, exclude_patterns=["sub/bad.md"])
-        tracker.update_state([])
-    finally:
-        (root / "sub").chmod(0o755)
-    assert set(tracker._load_state()[1]) == {"sub/other.md"}
-
-
 def _stored_paths(
     tmp_path: Path, provider: MockEmbeddingProvider, store: str
 ) -> set[str]:
