@@ -65,6 +65,7 @@ def _warning_text(caplog: pytest.LogCaptureFixture) -> str:
     )
 
 
+@pytest.mark.small
 @pytest.mark.usefixtures("docket_installed")
 class TestExplicitTasksUrl:
     def test_redis_url_reaches_extension(self, mcp):
@@ -132,6 +133,7 @@ class TestExplicitTasksUrl:
         assert _settings(ext).url == "redis://tasks-host:6379/1"
 
 
+@pytest.mark.small
 @pytest.mark.usefixtures("docket_installed")
 class TestKvDerivation:
     def test_redis_kv_store_url_reused(self, mcp):
@@ -153,6 +155,7 @@ class TestKvDerivation:
         assert _settings(ext).url == "memory://"
 
 
+@pytest.mark.small
 @pytest.mark.usefixtures("docket_installed")
 class TestNativeEscapeHatch:
     def test_native_url_beats_kv_derivation(self, mcp, monkeypatch):
@@ -201,6 +204,7 @@ class TestNativeEscapeHatch:
         assert _settings(ext).name == "my-app"
 
 
+@pytest.mark.small
 @pytest.mark.usefixtures("docket_installed")
 class TestQueueName:
     def test_derived_from_prefix(self, mcp):
@@ -224,21 +228,25 @@ class TestQueueName:
 
 @pytest.mark.usefixtures("docket_installed")
 class TestRetention:
+    @pytest.mark.small
     def test_default_outlasts_upstream_quarter_hour(self, mcp):
         ext = configure_task_backend(mcp, "MY_APP", ServerConfig())
         assert _settings(ext).execution_ttl == DEFAULT_TASK_RETENTION
         assert timedelta(hours=1) <= DEFAULT_TASK_RETENTION
 
+    @pytest.mark.small
     def test_native_retention_respected(self, mcp, monkeypatch):
         monkeypatch.setenv("FASTMCP_DOCKET_EXECUTION_TTL", "PT10M")
         ext = configure_task_backend(mcp, "MY_APP", ServerConfig())
         assert _settings(ext).execution_ttl == timedelta(seconds=600)
 
+    @pytest.mark.small
     def test_empty_native_retention_counts_as_unset(self, mcp, monkeypatch):
         monkeypatch.setenv("FASTMCP_DOCKET_EXECUTION_TTL", " ")
         ext = configure_task_backend(mcp, "MY_APP", ServerConfig())
         assert _settings(ext).execution_ttl == DEFAULT_TASK_RETENTION
 
+    @pytest.mark.medium
     async def test_client_receives_retention_as_ttl_ms(self, mcp):
         from fastmcp import Client
         from fastmcp.utilities.tasks import TaskConfig
@@ -259,6 +267,7 @@ class TestRetention:
 
 @pytest.mark.usefixtures("docket_installed")
 class TestExtensionRegistration:
+    @pytest.mark.medium
     async def test_extension_is_registered_on_the_server(self, mcp):
         """A task=True tool starts without further wiring once
         ``configure_task_backend`` ran."""
@@ -277,6 +286,7 @@ class TestExtensionRegistration:
             tools = await client.list_tools()
         assert "slow" in [t.name for t in tools]
 
+    @pytest.mark.small
     def test_second_call_raises_on_duplicate_extension(self, mcp):
         """fastmcp rejects duplicate extension identifiers; calling the
         helper twice on one server is a caller bug, surfaced loudly."""
@@ -285,6 +295,7 @@ class TestExtensionRegistration:
             configure_task_backend(mcp, "MY_APP", ServerConfig())
 
 
+@pytest.mark.small
 class TestNoPydocket:
     def test_noop_without_pydocket(self, monkeypatch, mcp):
         monkeypatch.setattr(_AVAILABLE, lambda: False)
@@ -316,6 +327,7 @@ class TestNoPydocket:
         assert "pydocket" in warning
 
 
+@pytest.mark.small
 @pytest.mark.usefixtures("docket_installed")
 class TestMemoryBackendSignal:
     def test_memory_plus_http_logs_process_local_note(self, mcp, caplog):
@@ -346,6 +358,7 @@ class TestMemoryBackendSignal:
         assert "hunter2" not in messages
 
 
+@pytest.mark.small
 def test_reused_kv_url_does_not_leak_userinfo():
     """The kv URL the task backend may reuse is parsed without echoing it."""
     import traceback

@@ -137,7 +137,7 @@ does not attempt to catalogue the rest of FastMCP's API.
 - An explicit project `TASKS_URL` wins; otherwise a Redis `KV_STORE_URL` is
   reused, and otherwise the extension's native setting or `memory://` default
   applies. [source: pvl-tasks]
-  [pins: tests/test_task_backend.py::test_tasks_url_reaches_the_backend, tests/test_task_backend.py::test_redis_kv_store_url_is_reused_for_tasks]
+  [pins: tests/test_tasks.py::TestExplicitTasksUrl::test_wins_over_redis_kv_store_url, tests/test_tasks.py::TestKvDerivation::test_redis_kv_store_url_reused]
 - FastMCP 4's `Client.call_tool()` transparently polls a protocol-native task
   to completion, while `mode="legacy"` cannot negotiate tasks and exercises a
   task-capable tool's foreground fallback. [source: upgrade]

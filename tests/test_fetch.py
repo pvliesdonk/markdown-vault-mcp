@@ -42,6 +42,7 @@ PUBLIC_V6 = "2606:2800:220:1:248:1893:25c8:1946"
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "ip",
     [
@@ -82,6 +83,7 @@ def test_ip_is_blocked_true_for_non_public(ip: str) -> None:
     assert _ip_is_blocked(ip) is True
 
 
+@pytest.mark.small
 def test_ip_is_blocked_allows_nat64_public_embedded() -> None:
     # A NAT64 address embedding a *public* IPv4 must stay allowed (a NAT64
     # translator legitimately routes it to the public host) — the recursion
@@ -89,6 +91,7 @@ def test_ip_is_blocked_allows_nat64_public_embedded() -> None:
     assert _ip_is_blocked(f"64:ff9b::{PUBLIC_V4}") is False
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("ip", [PUBLIC_V4, "8.8.8.8", PUBLIC_V6])
 def test_ip_is_blocked_false_for_public(ip: str) -> None:
     assert _ip_is_blocked(ip) is False
@@ -99,6 +102,7 @@ def test_ip_is_blocked_false_for_public(ip: str) -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "host", ["localhost", "localhost.localdomain", "metadata.google.internal"]
 )
@@ -107,6 +111,7 @@ async def test_resolve_pinned_ip_rejects_blocked_hostnames(host: str) -> None:
         await _resolve_pinned_ip(host, 80)
 
 
+@pytest.mark.small
 async def test_resolve_pinned_ip_public_literal_skips_dns(monkeypatch) -> None:
     # An IP literal must be validated directly with no DNS lookup.
     def _boom(*_a, **_k):
@@ -116,11 +121,13 @@ async def test_resolve_pinned_ip_public_literal_skips_dns(monkeypatch) -> None:
     assert await _resolve_pinned_ip(PUBLIC_V4, 443) == PUBLIC_V4
 
 
+@pytest.mark.small
 async def test_resolve_pinned_ip_private_literal_rejected() -> None:
     with pytest.raises(ValueError):
         await _resolve_pinned_ip("127.0.0.1", 80)
 
 
+@pytest.mark.small
 async def test_resolve_pinned_ip_domain_to_public_returns_ip(monkeypatch) -> None:
     async def _fake(_host, _port):
         return [PUBLIC_V4]
@@ -129,6 +136,7 @@ async def test_resolve_pinned_ip_domain_to_public_returns_ip(monkeypatch) -> Non
     assert await _resolve_pinned_ip("example.com", 443) == PUBLIC_V4
 
 
+@pytest.mark.small
 async def test_resolve_pinned_ip_domain_to_private_rejected(monkeypatch) -> None:
     # Fail closed: even one non-public resolved address rejects the whole host.
     async def _fake(_host, _port):
@@ -139,6 +147,7 @@ async def test_resolve_pinned_ip_domain_to_private_rejected(monkeypatch) -> None
         await _resolve_pinned_ip("rebind.example", 443)
 
 
+@pytest.mark.small
 async def test_resolve_pinned_ip_dns_error_fails_closed(monkeypatch) -> None:
     async def _fake(_host, _port):
         raise OSError("temporary DNS failure")
@@ -148,6 +157,7 @@ async def test_resolve_pinned_ip_dns_error_fails_closed(monkeypatch) -> None:
         await _resolve_pinned_ip("example.com", 443)
 
 
+@pytest.mark.small
 async def test_resolve_pinned_ip_empty_resolution_rejected(monkeypatch) -> None:
     async def _fake(_host, _port):
         return []
@@ -162,6 +172,7 @@ async def test_resolve_pinned_ip_empty_resolution_rejected(monkeypatch) -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 def test_redact_url_strips_userinfo_and_query() -> None:
     # Exact match, not substring checks: userinfo (user:s3cr3t), query
     # (token=abc), and fragment are stripped; scheme, host, port, and path are
@@ -176,6 +187,7 @@ def test_redact_url_strips_userinfo_and_query() -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "url", ["ftp://example.com/x", "file:///etc/passwd", "gopher://h"]
 )
@@ -184,6 +196,7 @@ async def test_fetch_url_rejects_non_http_scheme(url: str) -> None:
         await fetch_url(url)
 
 
+@pytest.mark.small
 async def test_fetch_url_rejects_missing_host() -> None:
     with pytest.raises(ValueError):
         await fetch_url("http:///no-host")
@@ -211,6 +224,7 @@ def _exception_chain_text(exc: BaseException) -> str:
     return " ".join(parts)
 
 
+@pytest.mark.small
 async def test_fetch_url_happy_path_returns_result() -> None:
     seen: list[httpx.Request] = []
 
@@ -229,6 +243,7 @@ async def test_fetch_url_happy_path_returns_result() -> None:
     assert len(seen) == 1
 
 
+@pytest.mark.small
 async def test_fetch_url_aborts_over_size_cap() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"x" * 100)
@@ -244,6 +259,7 @@ async def test_fetch_url_aborts_over_size_cap() -> None:
     assert "pass" not in msg
 
 
+@pytest.mark.small
 async def test_fetch_url_final_url_is_the_request_url_when_nothing_redirects() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"ok")
@@ -252,6 +268,7 @@ async def test_fetch_url_final_url_is_the_request_url_when_nothing_redirects() -
     assert result.final_url == f"http://{PUBLIC_V4}/x?q=1"
 
 
+@pytest.mark.small
 async def test_fetch_url_final_url_drops_userinfo() -> None:
     # Credentials are never relayed, and never handed back in final_url either.
     # The query string *is* kept: a redirect target's query is often the
@@ -265,6 +282,7 @@ async def test_fetch_url_final_url_drops_userinfo() -> None:
     assert result.final_url == f"http://{PUBLIC_V4}/x?token=s3cr3t"
 
 
+@pytest.mark.small
 async def test_fetch_url_refuses_redirect_to_private_target() -> None:
     # The guard runs per hop, so a Location pointing at an internal address is
     # refused exactly as a directly-supplied one would be — and the target is
@@ -287,6 +305,7 @@ async def test_fetch_url_refuses_redirect_to_private_target() -> None:
     assert "pass" not in msg
 
 
+@pytest.mark.small
 async def test_fetch_url_refuses_redirect_to_disallowed_scheme() -> None:
     # The scheme allowlist is re-checked per hop: a redirect cannot escape
     # http(s) into file:// or any other scheme.
@@ -298,6 +317,7 @@ async def test_fetch_url_refuses_redirect_to_disallowed_scheme() -> None:
         await fetch_url(f"http://{PUBLIC_V4}/x", transport=transport)
 
 
+@pytest.mark.small
 async def test_fetch_url_follows_redirect_to_public_target(monkeypatch) -> None:
     # The ordinary case the refuse-all policy made unreachable: a redirect to a
     # different public host. Both hops resolve, validate, and pin — each dial
@@ -329,6 +349,7 @@ async def test_fetch_url_follows_redirect_to_public_target(monkeypatch) -> None:
     ]
 
 
+@pytest.mark.small
 async def test_fetch_url_relative_redirect_keeps_the_real_hostname(
     monkeypatch,
 ) -> None:
@@ -355,6 +376,7 @@ async def test_fetch_url_relative_redirect_keeps_the_real_hostname(
     assert seen[1].extensions["sni_hostname"] == "vhost.example"
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("code", [300, 302, 304, 307, 308])
 async def test_fetch_url_raises_on_terminal_3xx(code: int) -> None:
     # A 3xx httpx cannot follow — no Location header (e.g. a 304, or a bare 302)
@@ -372,6 +394,7 @@ async def test_fetch_url_raises_on_terminal_3xx(code: int) -> None:
     assert len(seen) == 1
 
 
+@pytest.mark.small
 async def test_fetch_url_keeps_explicit_port_zero() -> None:
     # An explicit port 0 must be dialled as 0, not silently coerced to the
     # scheme default (80). Uses `is not None`, not truthiness, in the port logic.
@@ -386,6 +409,7 @@ async def test_fetch_url_keeps_explicit_port_zero() -> None:
     assert seen[0].headers["host"] == f"{PUBLIC_V4}:0"
 
 
+@pytest.mark.small
 async def test_fetch_url_strips_embedded_credentials_from_request() -> None:
     seen: list[httpx.Request] = []
 
@@ -400,6 +424,7 @@ async def test_fetch_url_strips_embedded_credentials_from_request() -> None:
     assert "pass" not in req.headers.get("authorization", "")
 
 
+@pytest.mark.small
 async def test_fetch_url_pins_ip_and_keeps_host_header(monkeypatch) -> None:
     async def _fake(_host, _port):
         return [PUBLIC_V4]
@@ -420,6 +445,7 @@ async def test_fetch_url_pins_ip_and_keeps_host_header(monkeypatch) -> None:
     assert req.extensions["sni_hostname"] == "example.com"
 
 
+@pytest.mark.small
 async def test_fetch_url_raises_on_http_error_status() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(500, content=b"boom")
@@ -429,6 +455,7 @@ async def test_fetch_url_raises_on_http_error_status() -> None:
         await fetch_url(f"http://{PUBLIC_V4}/x", transport=transport)
 
 
+@pytest.mark.small
 async def test_fetch_url_own_log_is_redacted(caplog) -> None:
     # fetch_url controls only *its own* emit-paths. httpx's internal request
     # logger also emits the URL (with query) — that is the operator's logging
@@ -449,6 +476,7 @@ async def test_fetch_url_own_log_is_redacted(caplog) -> None:
     assert "s3cr3t" not in " ".join(own)
 
 
+@pytest.mark.small
 async def test_fetch_url_http_error_message_is_redacted() -> None:
     # The HTTPStatusError fetch_url raises is its own declared emit-path; its
     # message must not carry the query token (httpx's default message would).
@@ -469,6 +497,7 @@ async def test_fetch_url_http_error_message_is_redacted() -> None:
     assert excinfo.value.response.status_code == 404  # type preserved + usable
 
 
+@pytest.mark.small
 async def test_fetch_url_pins_ipv6_and_brackets_literal(monkeypatch) -> None:
     async def _fake(_host, _port):
         return [PUBLIC_V6]
@@ -486,6 +515,7 @@ async def test_fetch_url_pins_ipv6_and_brackets_literal(monkeypatch) -> None:
     assert req.headers["host"] == "example.com"  # vhost preserved
 
 
+@pytest.mark.small
 async def test_fetch_url_preserves_non_default_port(monkeypatch) -> None:
     async def _fake(_host, _port):
         return [PUBLIC_V4]
@@ -504,6 +534,7 @@ async def test_fetch_url_preserves_non_default_port(monkeypatch) -> None:
     assert req.headers["host"] == "example.com:8080"  # port carried in Host
 
 
+@pytest.mark.small
 async def test_fetch_url_size_cap_boundary() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"x" * 10)
@@ -522,18 +553,21 @@ async def test_fetch_url_size_cap_boundary() -> None:
         await fetch_url(f"http://{PUBLIC_V4}/x", max_bytes=10, transport=transport)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("bad", [0, -1])
 async def test_fetch_url_rejects_non_positive_max_bytes(bad: int) -> None:
     with pytest.raises(ValueError):
         await fetch_url(f"http://{PUBLIC_V4}/x", max_bytes=bad)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("bad", [0, -1.0])
 async def test_fetch_url_rejects_non_positive_timeout(bad: float) -> None:
     with pytest.raises(ValueError):
         await fetch_url(f"http://{PUBLIC_V4}/x", timeout_s=bad)
 
 
+@pytest.mark.small
 async def test_fetch_url_omits_explicit_default_port_from_host_header(
     monkeypatch,
 ) -> None:
@@ -555,6 +589,7 @@ async def test_fetch_url_omits_explicit_default_port_from_host_header(
     assert req.headers["host"] == "example.com"
 
 
+@pytest.mark.small
 async def test_fetch_url_propagates_transport_error() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("connection refused")
@@ -565,6 +600,7 @@ async def test_fetch_url_propagates_transport_error() -> None:
         await fetch_url(f"http://{PUBLIC_V4}/x", transport=transport)
 
 
+@pytest.mark.small
 async def test_fetch_url_client_disables_ambient_env(monkeypatch) -> None:
     # trust_env=False is an SSRF control: an ambient HTTP(S)_PROXY / .netrc must
     # not divert the request past the pinned IP. Its effect is unobservable
@@ -587,6 +623,7 @@ async def test_fetch_url_client_disables_ambient_env(monkeypatch) -> None:
     assert captured.get("follow_redirects") is True
 
 
+@pytest.mark.medium
 async def test_fetch_url_wraps_idna_failure_as_value_error() -> None:
     # An over-long (>63 char) hostname label fails IDNA encoding in getaddrinfo,
     # raising UnicodeError (a ValueError subclass, NOT OSError). It must still
@@ -597,6 +634,7 @@ async def test_fetch_url_wraps_idna_failure_as_value_error() -> None:
         await fetch_url(f"http://{bad}/x")
 
 
+@pytest.mark.small
 async def test_fetch_url_content_type_none_when_header_absent() -> None:
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"ok")  # no content-type header
@@ -605,6 +643,7 @@ async def test_fetch_url_content_type_none_when_header_absent() -> None:
     assert result.content_type is None
 
 
+@pytest.mark.small
 async def test_fetch_url_size_cap_across_multiple_chunks() -> None:
     # A body larger than the 64 KiB read chunk exercises the *cumulative*
     # accumulation (downloaded += len(chunk)); a body of ~200 KiB against a
@@ -622,6 +661,7 @@ async def test_fetch_url_size_cap_across_multiple_chunks() -> None:
         )
 
 
+@pytest.mark.small
 async def test_fetch_url_reassembles_multi_chunk_body_under_cap() -> None:
     # A >64 KiB body under the cap must be reassembled completely and in order
     # — guards a truncation/ordering regression in b"".join(chunks) (the worst
@@ -638,6 +678,7 @@ async def test_fetch_url_reassembles_multi_chunk_body_under_cap() -> None:
     assert result.size == len(payload)
 
 
+@pytest.mark.small
 async def test_fetch_url_brackets_ipv6_literal_host_header() -> None:
     seen: list[httpx.Request] = []
 
@@ -651,6 +692,7 @@ async def test_fetch_url_brackets_ipv6_literal_host_header() -> None:
     assert seen[0].headers["host"] == f"[{PUBLIC_V6}]"
 
 
+@pytest.mark.small
 async def test_fetch_url_ipv6_with_non_default_port(monkeypatch) -> None:
     async def _fake(_host, _port):
         return [PUBLIC_V6]
@@ -674,6 +716,7 @@ _LEAKY_HTTPS = "https://alice:hunter2@h\u2100st/x"
 _SECRETS = ("hunter2", "alice")
 
 
+@pytest.mark.small
 class TestRedactorNeverFailsOpen:
     """A sanitiser that raises on malformed input defeats itself.
 
@@ -708,6 +751,7 @@ class TestRedactorNeverFailsOpen:
         assert _redact_url("https://[::1]:8443/x") == "https://[::1]:8443/x"
 
 
+@pytest.mark.small
 class TestSafeNetloc:
     @pytest.mark.parametrize(
         ("url", "expected"),
