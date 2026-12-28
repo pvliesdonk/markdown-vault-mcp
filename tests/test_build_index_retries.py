@@ -9,7 +9,7 @@ from unittest import mock
 import pytest
 
 from markdown_vault_mcp.fts_index import FTSIndex
-from tests.test_index_coordinator import make_coordinator
+from tests.fixtures.coordinator import make_coordinator
 
 if TYPE_CHECKING:
     from pathlib import Path
