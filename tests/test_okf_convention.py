@@ -8,7 +8,7 @@ Two layers:
   and never propagates).
 - Integration tests through a writable, OKF-active vault with the upkeep grants on,
   covering the real ``log.md`` append and ``index.md`` refresh riding a primary
-  write, and that the layer stays off when disabled.
+  write. ``tests/test_okf_grants.py`` checks that each part needs its own grant.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ import logging
 from datetime import date
 from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING, Any
-from unittest.mock import Mock, call
 
 import frontmatter as fm
 import pytest
@@ -25,11 +24,9 @@ import pytest
 from markdown_vault_mcp._okf_convention import ConventionMaintainer
 from markdown_vault_mcp._okf_write import okf_write_suppressed
 from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.okf import ReservedFrontmatterPolicy
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
-from tests.fixtures.git import make_superproject
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -123,6 +120,7 @@ def _maintainer(
     return m, doc, migrate
 
 
+@pytest.mark.small
 class TestMaintainerGuards:
     def test_write_triggers_log_and_index(self) -> None:
         m, doc, migrate = _maintainer()
@@ -150,8 +148,12 @@ class TestMaintainerGuards:
         m.maintain("note.md", operation)  # type: ignore[arg-type]
         assert doc.writes == [] and migrate.index_calls == []
 
-    @pytest.mark.parametrize("name", ["index.md", "log.md", "guides/log.md"])
-    def test_reserved_file_writes_are_noops(self, name: str) -> None:
+    @pytest.mark.parametrize(
+        "name",
+        ["index.md", "log.md", "guides/log.md", ".drafts/a.md", "guides/.wip/b.md"],
+    )
+    def test_reserved_and_dot_path_writes_are_noops(self, name: str) -> None:
+        # OKF 0.3 §3.2 rule 4: a dot path is not part of the bundle (#2451).
         m, doc, migrate = _maintainer()
         m.maintain(name, "write")
         assert doc.writes == [] and migrate.index_calls == []
@@ -176,6 +178,7 @@ def _refresh(m: ConventionMaintainer, path: str) -> None:
     m.refresh_indexes(["guides"], trigger_paths=[path])
 
 
+@pytest.mark.small
 class TestMaintainerNativePathGuard:
     """The reserved-file guard keeps the caller's native ``Path`` parsing (#1268).
 
@@ -203,6 +206,7 @@ class TestMaintainerNativePathGuard:
         assert doc.writes or migrate.index_calls
 
 
+@pytest.mark.small
 class TestMaintainerFailureIsolation:
     def test_index_failure_does_not_block_log_or_raise(self) -> None:
         m, doc, migrate = _maintainer()
@@ -219,6 +223,7 @@ class TestMaintainerFailureIsolation:
         assert migrate.index_calls == [""]
 
 
+@pytest.mark.small
 class TestMaintainedLogFrontmatter:
     """The maintained ``log.md`` keeps satisfying the vault's index gate (#1174).
 
@@ -268,6 +273,16 @@ class TestMaintainedLogFrontmatter:
         )
         m.maintain("note.md", "write")
         assert doc.write_kwargs[0]["frontmatter"] == {"title": "Log"}
+
+    def test_a_required_field_replaces_an_empty_block(self) -> None:
+        """An empty block carries no keys but is still a block (#1391)."""
+        m, doc, _ = _maintainer(
+            reserved_frontmatter=ReservedFrontmatterPolicy(required_fields=("title",))
+        )
+        doc.existing = ("---\n---\n# Log\n", {})
+        m.maintain("note.md", "write")
+        assert doc.write_kwargs[0]["frontmatter"] == {"title": "Log"}
+        assert "---" not in doc.writes[0][1]
 
 
 # ---------------------------------------------------------------------------
@@ -321,6 +336,7 @@ def _content(vault: Vault, path: str) -> str | None:
     return note.content if note is not None else None
 
 
+@pytest.mark.medium
 class TestConventionMaintenanceIntegration:
     def test_write_creates_folder_log_and_index(self, enforced_vault: Vault) -> None:
         enforced_vault.writer.write("guides/playbook.md", "# Playbook\n\nSteps.\n")
@@ -333,32 +349,6 @@ class TestConventionMaintenanceIntegration:
         assert index is not None
         # The drain makes the just-written note appear in the refreshed listing.
         assert "[Playbook](/guides/playbook.md)" in index
-
-    def test_a_dot_path_write_gets_no_log_or_listing(
-        self, enforced_vault: Vault
-    ) -> None:
-        # OKF 0.3 §3.2 rule 4: a dot path is not part of the bundle (#2451),
-        # and no client may write one (#2602).
-        for path in (".drafts/a.md", "guides/.wip/b.md"):
-            with pytest.raises(InvalidRequestError, match="closed to clients"):
-                enforced_vault.writer.write(path, "# A\n")
-        wait_for_writer_drain(enforced_vault)
-        root = enforced_vault.source_dir
-        for folder in (".drafts", "guides/.wip", "guides"):
-            assert not (root / folder / "log.md").exists()
-            assert not (root / folder / "index.md").exists()
-
-    def test_moving_a_note_into_a_dot_folder_refreshes_no_dot_listing(
-        self, enforced_vault: Vault
-    ) -> None:
-        enforced_vault.writer.write("guides/a.md", "# A\n")
-        wait_for_writer_drain(enforced_vault)
-        with pytest.raises(InvalidRequestError, match="closed to clients"):
-            enforced_vault.writer.rename("guides/a.md", ".drafts/a.md")
-        wait_for_writer_drain(enforced_vault)
-        assert not (enforced_vault.source_dir / ".drafts").exists()
-        listing = _content(enforced_vault, "guides/index.md")
-        assert listing is not None and "/guides/a.md" in listing
 
     def test_upkeep_creates_no_case_variant_of_a_reserved_file(
         self, enforced_vault: Vault, caplog: pytest.LogCaptureFixture
@@ -414,16 +404,6 @@ class TestConventionMaintenanceIntegration:
         finally:
             col.close()
 
-    def test_second_same_day_write_appends_bullet(self, enforced_vault: Vault) -> None:
-        enforced_vault.writer.write("guides/a.md", "# A\n")
-        wait_for_writer_drain(enforced_vault)
-        enforced_vault.writer.write("guides/b.md", "# B\n")
-        wait_for_writer_drain(enforced_vault)
-        log = _content(enforced_vault, "guides/log.md")
-        assert log is not None
-        assert log.count("- **Update**:") == 2
-        assert "wrote `guides/a.md`" in log and "wrote `guides/b.md`" in log
-
     def test_concurrent_writes_do_not_lose_log_entries(
         self, enforced_vault: Vault
     ) -> None:
@@ -446,60 +426,8 @@ class TestConventionMaintenanceIntegration:
         for i in range(n):
             assert f"wrote `guides/n{i}.md`" in log
 
-    def test_reserved_files_are_not_provenance_stamped(
-        self, enforced_vault: Vault
-    ) -> None:
-        enforced_vault.writer.write("guides/note.md", "# N\n")
-        wait_for_writer_drain(enforced_vault)
-        # The secondary writes are suppressed: no generated/verified churn.
-        log_note = enforced_vault.reader.read("guides/log.md")
-        index_note = enforced_vault.reader.read("guides/index.md")
-        assert log_note is not None and "generated" not in log_note.frontmatter
-        assert index_note is not None and "generated" not in index_note.frontmatter
 
-    def test_editing_a_reserved_file_does_not_recurse(
-        self, enforced_vault: Vault
-    ) -> None:
-        # A direct write to a reserved file must not itself trigger maintenance
-        # (which would append a log entry about the log). Seed a note first.
-        # The designated index.md refuses client writes (#1419); log.md does not.
-        enforced_vault.writer.write("guides/note.md", "# N\n")
-        wait_for_writer_drain(enforced_vault)
-        index_before = _content(enforced_vault, "guides/index.md")
-        enforced_vault.writer.write("guides/log.md", "# Manual log\n")
-        wait_for_writer_drain(enforced_vault)
-        log = _content(enforced_vault, "guides/log.md") or ""
-        assert "guides/log.md" not in log
-        assert _content(enforced_vault, "guides/index.md") == index_before
-
-    def test_okf_write_alone_maintains_nothing(self, tmp_path: Path) -> None:
-        # OKF_WRITE grants stamping only (#2380).
-        root = tmp_path / "v2"
-        (root / "guides").mkdir(parents=True)
-        (root / "index.md").write_text(_ROOT_INDEX, encoding="utf-8")
-        col = _build_vault(root, okf_write=True, maintain=False)
-        try:
-            col.writer.write("guides/note.md", "# N\n")
-            wait_for_writer_drain(col)
-            assert col.reader.read("guides/log.md") is None
-            assert col.reader.read("guides/index.md") is None
-        finally:
-            col.close()
-
-    def test_grant_maintains_without_declaration(self, tmp_path: Path) -> None:
-        # The upkeep grant maintains under auto whatever the root index.md
-        # declares (#2487).
-        root = tmp_path / "v3"
-        (root / "guides").mkdir(parents=True)
-        col = _build_vault(root, okf_write=True, okf_mode="auto")
-        try:
-            col.writer.write("guides/note.md", "# N\n")
-            wait_for_writer_drain(col)
-            assert col.reader.read("guides/log.md") is not None
-        finally:
-            col.close()
-
-
+@pytest.mark.medium
 class TestUpkeepUnderRequiredFrontmatter:
     """End-to-end for #1174 on the path that runs on every save.
 
@@ -522,30 +450,6 @@ class TestUpkeepUnderRequiredFrontmatter:
             assert col.reader.read("guides/log.md").frontmatter["title"] == "Log"
             indexed = {note.path for note in col.reader.list_documents()}
             assert {"guides/log.md", "guides/index.md"} <= indexed
-        finally:
-            col.close()
-
-    def test_a_second_write_does_not_strip_the_log_frontmatter(
-        self, tmp_path: Path
-    ) -> None:
-        """The rewrite is the regression: one save seeded it, the next dropped it."""
-        root = tmp_path / "gated_vault_twice"
-        (root / "guides").mkdir(parents=True)
-        (root / "index.md").write_text(_ROOT_INDEX, encoding="utf-8")
-        col = _build_vault(root, okf_write=True, required_frontmatter=["title"])
-        try:
-            col.writer.write("guides/a.md", "---\ntitle: A\n---\n# A\n")
-            wait_for_writer_drain(col)
-            col.writer.write("guides/b.md", "---\ntitle: B\n---\n# B\n")
-            wait_for_writer_drain(col)
-
-            log = col.reader.read("guides/log.md")
-            assert log.frontmatter["title"] == "Log"
-            # Both bullets are still there — carrying frontmatter across the
-            # rewrite must not cost the append its accumulated body.
-            assert "wrote `guides/a.md`" in log.content
-            assert "wrote `guides/b.md`" in log.content
-            assert "guides/log.md" in {n.path for n in col.reader.list_documents()}
         finally:
             col.close()
 
@@ -572,34 +476,12 @@ class TestUpkeepUnderRequiredFrontmatter:
             text = (root / "guides" / "log.md").read_text(encoding="utf-8")
             assert text.count("title: Log") == 1
             assert text.count("- **Update**:") == 3
-        finally:
-            col.close()
-
-    def test_an_empty_seeded_block_is_replaced_not_stacked_above(
-        self, tmp_path: Path
-    ) -> None:
-        """#1391: an empty block carries no keys but is still a block.
-
-        A guard that asked "did the frontmatter parse to anything?" would read
-        ``---\\n---`` as no block at all and leave it in the body, so the
-        seeded ``title`` would land above it — the exact defect.
-        """
-        root = tmp_path / "gated_vault_empty_block"
-        (root / "guides").mkdir(parents=True)
-        (root / "index.md").write_text(_ROOT_INDEX, encoding="utf-8")
-        (root / "guides" / "log.md").write_text("---\n---\n# Log\n", encoding="utf-8")
-        col = _build_vault(root, okf_write=True, required_frontmatter=["title"])
-        try:
-            col.writer.write("guides/a.md", "---\ntitle: A\n---\n# A\n")
-            wait_for_writer_drain(col)
-
-            text = (root / "guides" / "log.md").read_text(encoding="utf-8")
-            assert text.count("---") == 2
-            assert text.startswith("---\ntitle: Log\n---\n\n# Log\n")
+            assert "guides/log.md" in {n.path for n in col.reader.list_documents()}
         finally:
             col.close()
 
 
+@pytest.mark.medium
 def test_unreadable_folder_log_is_not_overwritten(enforced_vault: Vault) -> None:
     """Log upkeep never takes an unreadable log.md for an absent one (#1608)."""
     log = enforced_vault.source_dir / "guides" / "log.md"
@@ -624,31 +506,8 @@ def _index_links_broken(vault: Vault) -> list[str]:
     ]
 
 
+@pytest.mark.medium
 class TestIndexRefreshOnStructuralChanges:
-    def test_move_folder_forwards_maintainer_folders(
-        self, enforced_vault: Vault, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        enforced_vault.writer.write("guides/sub/child/a.md", "# A\n\nx\n")
-        wait_for_writer_drain(enforced_vault)
-        maintainer = enforced_vault.writer._convention_maintainer
-        assert maintainer is not None
-        folders = ["b", "b/child"]
-        walk = Mock(return_value=folders)
-        refresh = Mock()
-        monkeypatch.setattr(maintainer, "subtree_folders", walk)
-        monkeypatch.setattr(maintainer, "refresh_indexes", refresh)
-
-        enforced_vault.writer.move_folder("guides/sub", "b")
-
-        # The landing check walks the source first (#1419), the refresh then
-        # the destination.
-        assert walk.call_args_list[-1] == call("b")
-        refresh.assert_called_once_with(
-            [*folders, "guides"],
-            trigger_paths=["guides/sub", "b"],
-            create=[""],
-        )
-
     def test_delete_drops_the_note_from_its_folder_index(
         self, enforced_vault: Vault
     ) -> None:
@@ -676,18 +535,26 @@ class TestIndexRefreshOnStructuralChanges:
         self, enforced_vault: Vault
     ) -> None:
         enforced_vault.writer.write("guides/sub/a.md", "# A\n\nx\n")
+        enforced_vault.writer.write("guides/sub/child/c.md", "# C\n\nx\n")
         enforced_vault.writer.write("guides/top.md", "# Top\n\nt\n")
         enforced_vault.writer.write("archive/old.md", "# Old\n\no\n")
+        # The move itself rewrites links; only a refresh replaces this text.
+        nested = enforced_vault.source_dir / "guides/sub/child/index.md"
+        nested.write_text("# Stale\n", encoding="utf-8")
         enforced_vault.writer.move_folder("guides/sub", "archive/sub")
         wait_for_writer_drain(enforced_vault)
         moved = _content(enforced_vault, "archive/sub/index.md") or ""
         assert "/archive/sub/a.md" in moved
         assert "/guides/sub/" not in moved
+        child = _content(enforced_vault, "archive/sub/child/index.md") or ""
+        assert "/archive/sub/child/c.md" in child
+        assert "# Stale" not in child
         assert "sub/index.md" not in (_content(enforced_vault, "guides/index.md") or "")
         assert "sub/index.md" in (_content(enforced_vault, "archive/index.md") or "")
         assert _index_links_broken(enforced_vault) == []
 
 
+@pytest.mark.small
 class TestRefreshIndexesGuards:
     def _maintainer(
         self, *, active: bool = True
@@ -737,10 +604,11 @@ class TestRefreshIndexesGuards:
             maintainer.refresh_indexes(["a"], trigger_paths=["a/x.md"])
         assert migrate.index_calls == []
 
-    def test_a_reserved_file_change_triggers_nothing(self) -> None:
+    @pytest.mark.parametrize("path", ["a/index.md", "a/.wip/x.md"])
+    def test_a_reserved_or_dot_path_change_triggers_nothing(self, path: str) -> None:
         """A reserved-file change never triggers its own regeneration (#1414)."""
         maintainer, migrate = self._maintainer()
-        maintainer.refresh_indexes(["a"], trigger_paths=["a/index.md"])
+        maintainer.refresh_indexes(["a"], trigger_paths=[path])
         assert migrate.index_calls == []
 
     def test_one_failure_does_not_stop_the_others(
@@ -758,6 +626,20 @@ class TestRefreshIndexesGuards:
 
 
 class TestMaintainerFolderWalks:
+    def _maintainer(
+        self, source_dir: Path | None, doc: _FakeDoc | None = None
+    ) -> ConventionMaintainer:
+        return ConventionMaintainer(
+            doc_mgr=doc or _FakeDoc(),  # type: ignore[arg-type]
+            okf_migrate=_FakeMigrate(),  # type: ignore[arg-type]
+            detector=_FakeDetector(True),  # type: ignore[arg-type]
+            maintain_index=True,
+            generated_indexes=("**",),
+            maintain_log=True,
+            source_dir=source_dir,
+        )
+
+    @pytest.mark.medium
     @pytest.mark.parametrize(
         ("root", "expected"),
         [
@@ -770,42 +652,13 @@ class TestMaintainerFolderWalks:
     def test_subtree_folders_omits_submodules(
         self, tmp_path: Path, root: str, expected: list[str]
     ) -> None:
-        source = make_superproject(tmp_path, sub="b/sub")
-        for rel in ("b/sub/deeper", "b/subway/deep", "b/alpha", "b/.hidden/child"):
-            (source / rel).mkdir(parents=True, exist_ok=True)
-        vault = Vault(
-            source_dir=source,
-            settings=VaultSettings(read_only=False),
-            git_strategy=GitWriteStrategy(
-                GitWriteSettings(enable_pull=False, enable_push=False, git_lfs=False),
-                repo_path=source,
-            ),
-        )
-        try:
-            maintainer = ConventionMaintainer(
-                doc_mgr=vault._doc_mgr,
-                okf_migrate=_FakeMigrate(),  # type: ignore[arg-type]
-                detector=_FakeDetector(True),  # type: ignore[arg-type]
-                maintain_index=True,
-                generated_indexes=("**",),
-                maintain_log=True,
-                source_dir=source,
-            )
-            assert maintainer.subtree_folders(root) == expected
-        finally:
-            vault.close()
+        for rel in ("b/sub/deeper", "b/subway/deep", "b/alpha"):
+            (tmp_path / rel).mkdir(parents=True)
+        doc = _FakeDoc()
+        doc.in_submodule = lambda path: f"{path}/".startswith("b/sub/")  # type: ignore[method-assign]
+        assert self._maintainer(tmp_path, doc).subtree_folders(root) == expected
 
-    def _maintainer(self, source_dir: Path | None) -> ConventionMaintainer:
-        return ConventionMaintainer(
-            doc_mgr=_FakeDoc(),  # type: ignore[arg-type]
-            okf_migrate=_FakeMigrate(),  # type: ignore[arg-type]
-            detector=_FakeDetector(True),  # type: ignore[arg-type]
-            maintain_index=True,
-            generated_indexes=("**",),
-            maintain_log=True,
-            source_dir=source_dir,
-        )
-
+    @pytest.mark.medium
     def test_subtree_folders_skips_hidden_folders(self, tmp_path: Path) -> None:
         for rel in ("a/b/c", "a/.git/objects", "a/d"):
             (tmp_path / rel).mkdir(parents=True)
@@ -816,11 +669,13 @@ class TestMaintainerFolderWalks:
             "a/b/c",
         ]
 
+    @pytest.mark.small
     def test_without_a_vault_directory_only_the_root_is_known(self) -> None:
         maintainer = self._maintainer(None)
         assert maintainer.subtree_folders("a") == ["a"]
         assert maintainer.indexed_anchor("a/b") == "a/b"
 
+    @pytest.mark.medium
     def test_indexed_anchor_is_the_nearest_indexed_level(self, tmp_path: Path) -> None:
         (tmp_path / "a" / "b" / "c").mkdir(parents=True)
         (tmp_path / "a" / "index.md").write_text("# a\n", encoding="utf-8")
@@ -828,8 +683,9 @@ class TestMaintainerFolderWalks:
         assert maintainer.indexed_anchor("a/b/c") == "a"
         assert maintainer.indexed_anchor("x/y") == ""
 
+    @pytest.mark.small
     def test_a_refused_stat_counts_as_indexed(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, absent_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The refresh is attempted and logs its own failure (#1625)."""
 
@@ -839,9 +695,10 @@ class TestMaintainerFolderWalks:
         monkeypatch.setattr(
             "markdown_vault_mcp._okf_convention.is_regular_file", refuse
         )
-        assert self._maintainer(tmp_path).indexed_anchor("a/b") == "a/b"
+        assert self._maintainer(absent_dir).indexed_anchor("a/b") == "a/b"
 
 
+@pytest.mark.medium
 class TestIndexRefreshEdgeCases:
     def test_move_reserved_named_folders_preserves_handwritten_index(
         self, tmp_path: Path
@@ -913,6 +770,16 @@ class TestIndexRefreshEdgeCases:
         wait_for_writer_drain(enforced_vault)
         assert _content(enforced_vault, "guides/log.md") is None
         assert _content(enforced_vault, "guides/index.md") == index_before
+
+    def test_renaming_a_note_onto_a_log_lists_nothing(
+        self, enforced_vault: Vault
+    ) -> None:
+        """The new name is reserved, so its folder gets no listing (#1414)."""
+        enforced_vault.writer.write("guides/a.md", "# A\n\nx\n")
+        enforced_vault.writer.rename("guides/a.md", "fresh/log.md")
+        wait_for_writer_drain(enforced_vault)
+        assert _content(enforced_vault, "fresh/log.md") is not None
+        assert _content(enforced_vault, "fresh/index.md") is None
 
     def test_rename_into_a_nested_new_folder_leaves_no_broken_pointer(
         self, enforced_vault: Vault

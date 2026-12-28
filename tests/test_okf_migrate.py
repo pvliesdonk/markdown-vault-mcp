@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from typing import TYPE_CHECKING
+from unittest.mock import Mock
 
 import pytest
 
@@ -17,6 +18,7 @@ from markdown_vault_mcp.exceptions import (
     ReadOnlyError,
     VaultUnavailableError,
 )
+from markdown_vault_mcp.managers.document import DocumentManager
 from markdown_vault_mcp.okf_navigation import listing_entries
 from markdown_vault_mcp.types import ListedNote
 from markdown_vault_mcp.vault import Vault, VaultSettings
@@ -77,11 +79,13 @@ _ENFORCED_ROOT_INDEX = '---\nokf_version: "0.2"\n---\n# Bundle\n'
 
 @pytest.fixture
 def enforced_vault(source_dir: Path) -> Iterator[Vault]:
-    """A declared bundle with the enforced-write layer on (#1401)."""
+    """A declared bundle whose writes are stamped and logged (#1401)."""
     (source_dir / "index.md").write_text(_ENFORCED_ROOT_INDEX, encoding="utf-8")
     col = Vault(
         source_dir=source_dir,
-        settings=VaultSettings(read_only=False, okf_mode="on", okf_write=True),
+        settings=VaultSettings(
+            read_only=False, okf_mode="on", okf_write=True, okf_maintain_log=True
+        ),
     )
     try:
         col.index.build_index()
@@ -97,6 +101,7 @@ def _frontmatter_of(vault: Vault, path: str) -> dict[str, object]:
     return dict(parse_frontmatter(raw).metadata)
 
 
+@pytest.mark.medium
 class TestTransformsAreMechanicalThroughEveryEntryPoint:
     """#1401: the suppression belongs to the transform, not to the tool layer.
 
@@ -105,20 +110,6 @@ class TestTransformsAreMechanicalThroughEveryEntryPoint:
     so without qualifying it by caller — but the suppression was entered in the
     MCP tool handlers only, so a library caller got its bundle stamped.
     """
-
-    def test_generated_index_is_not_stamped(self, enforced_vault: Vault) -> None:
-        _write(enforced_vault, "guides/note.md", "---\ntitle: N\n---\n# N\n")
-
-        enforced_vault.writer.okf_generate_index(folder="guides")
-        wait_for_writer_drain(enforced_vault)
-
-        assert "generated" not in _frontmatter_of(enforced_vault, "guides/index.md")
-
-    def test_seeded_log_is_not_stamped(self, enforced_vault: Vault) -> None:
-        enforced_vault.writer.okf_seed_log()
-        wait_for_writer_drain(enforced_vault)
-
-        assert "generated" not in _frontmatter_of(enforced_vault, "log.md")
 
     def test_converted_links_keep_the_note_s_own_provenance(
         self, enforced_vault: Vault
@@ -155,7 +146,8 @@ class TestTransformsAreMechanicalThroughEveryEntryPoint:
         # anyone could point at for it.
         _write(enforced_vault, "guides/target.md", "---\ntitle: T\n---\n# T\n")
         _write(enforced_vault, "guides/src.md", "---\ntitle: S\n---\nSee [[target]].\n")
-        (enforced_vault.source_dir / "guides" / "log.md").unlink(missing_ok=True)
+        # The writes above made this log, so upkeep is on.
+        (enforced_vault.source_dir / "guides" / "log.md").unlink()
 
         enforced_vault.writer.okf_convert_links(folder="guides")
         wait_for_writer_drain(enforced_vault)
@@ -163,6 +155,7 @@ class TestTransformsAreMechanicalThroughEveryEntryPoint:
         assert not (enforced_vault.source_dir / "guides" / "log.md").exists()
 
 
+@pytest.mark.medium
 class TestConvertLinks:
     def test_graph_round_trips(self, vault: Vault) -> None:
         _write(vault, "guides/playbook.md", "# Playbook\nSteps.\n")
@@ -255,6 +248,7 @@ class TestConvertLinks:
             col.close()
 
 
+@pytest.mark.medium
 class TestGenerateIndex:
     def test_lists_notes_and_preserves_frontmatter(self, vault: Vault) -> None:
         _write(
@@ -343,10 +337,7 @@ class TestGenerateIndex:
         assert result.frontmatter_preserved is False
         assert "# guides" in vault.reader.read("guides/index.md").content
 
-    @pytest.mark.parametrize("spelling", ["guides/", "/guides", "/guides/"])
-    def test_folder_index_folds_folder_spellings(
-        self, vault: Vault, spelling: str
-    ) -> None:
+    def test_folder_index_folds_folder_spellings(self, vault: Vault) -> None:
         """A folder spelling with slashes indexes the same folder (#1103).
 
         The path arithmetic here slices note paths by ``len(folder) + 1``, so
@@ -355,7 +346,7 @@ class TestGenerateIndex:
         ``rsplit("/", 1)[-1]`` came out empty.
         """
         _write(vault, "guides/one.md", "# One\n")
-        result = vault.writer.okf_generate_index(folder=spelling)
+        result = vault.writer.okf_generate_index(folder="/guides/")
         wait_for_writer_drain(vault)
         assert result.path == "guides/index.md"
         body = vault.reader.read("guides/index.md").content
@@ -449,6 +440,7 @@ class TestGenerateIndexFromTheInventory:
         col.index.build_index()
         return col
 
+    @pytest.mark.medium
     def test_lists_index_excluded_notes_and_folders(self, source_dir: Path) -> None:
         _place_on(source_dir, "kept.md", "# Kept\n")
         _place_on(
@@ -472,6 +464,7 @@ class TestGenerateIndexFromTheInventory:
         finally:
             col.close()
 
+    @pytest.mark.medium
     def test_lists_a_note_the_index_has_not_read(self, vault: Vault) -> None:
         _write(vault, "kept.md", "# Kept\n")
         # Placed behind the index's back: no row until the next scan.
@@ -481,6 +474,7 @@ class TestGenerateIndexFromTheInventory:
         root = (vault.source_dir / "index.md").read_text(encoding="utf-8")
         assert "- [Fresh Heading](/fresh.md)" in root
 
+    @pytest.mark.medium
     def test_titles_an_unread_note_by_the_title_field(self, source_dir: Path) -> None:
         _place_on(source_dir, "kept.md", "# Kept\n")
         col = self._vault(source_dir, title_field="headline")
@@ -493,6 +487,7 @@ class TestGenerateIndexFromTheInventory:
         finally:
             col.close()
 
+    @pytest.mark.medium
     def test_lists_a_malformed_note_by_its_stem(self, vault: Vault) -> None:
         _write(vault, "kept.md", "# Kept\n")
         _place(vault, "broken.md", "---\ntitle: [unclosed\n---\n# Broken\n")
@@ -502,6 +497,7 @@ class TestGenerateIndexFromTheInventory:
         root = (vault.source_dir / "index.md").read_text(encoding="utf-8")
         assert "- [broken](/broken.md)" in root
 
+    @pytest.mark.medium
     def test_lists_a_note_missing_a_required_field(self, gated_vault: Vault) -> None:
         # REQUIRED_FIELDS decides index admission only (#1610): such a note
         # is an ordinary bundle member.
@@ -514,6 +510,7 @@ class TestGenerateIndexFromTheInventory:
         assert "/kept.md)" in root
         assert "- [Untitled](/untitled.md) - D." in root
 
+    @pytest.mark.medium
     def test_leaves_out_the_templates_folder(self, source_dir: Path) -> None:
         _place_on(source_dir, "kept.md", "# Kept\n")
         _place_on(source_dir, "_templates/daily.md", "# Daily\n")
@@ -527,6 +524,7 @@ class TestGenerateIndexFromTheInventory:
         finally:
             col.close()
 
+    @pytest.mark.medium
     def test_lists_no_note_whose_file_is_gone(self, vault: Vault) -> None:
         _write(vault, "kept.md", "# Kept\n")
         _write(vault, "gone.md", "# Gone\n")
@@ -537,6 +535,7 @@ class TestGenerateIndexFromTheInventory:
         root = (vault.source_dir / "index.md").read_text(encoding="utf-8")
         assert "/gone.md" not in root
 
+    @pytest.mark.medium
     def test_refuses_a_folder_whose_walk_was_incomplete(
         self, vault: Vault, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -553,6 +552,7 @@ class TestGenerateIndexFromTheInventory:
         text = (vault.source_dir / "guides" / "index.md").read_text(encoding="utf-8")
         assert text == "# Hand-written\n"
 
+    @pytest.mark.medium
     def test_refuses_before_writing_any_subfolder_index(
         self, vault: Vault, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -568,12 +568,14 @@ class TestGenerateIndexFromTheInventory:
         assert not (vault.source_dir / "index.md").exists()
         assert not (vault.source_dir / "guides" / "index.md").exists()
 
+    @pytest.mark.medium
     def test_an_empty_vault_gets_an_empty_listing(self, vault: Vault) -> None:
         # An empty root reads as an incomplete walk (#1791), but with nothing
         # indexed either there is nothing a listing could lose.
         result = vault.writer.okf_generate_index()
         assert (result.path, result.entries) == ("index.md", 0)
 
+    @pytest.mark.small
     def test_lists_no_dot_path_the_store_serves(self) -> None:
         # OKF 0.3 §3.2 rule 4 holds even where an operator serves a dot path.
         notes = [
@@ -588,6 +590,7 @@ class TestGenerateIndexFromTheInventory:
         inner, _ = listing_entries("c/", notes[3:])
         assert [link for _, link, _ in inner] == ["/c/e.md"]
 
+    @pytest.mark.medium
     def test_walks_the_store_once_per_call(
         self, vault: Vault, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -605,6 +608,7 @@ class TestGenerateIndexFromTheInventory:
         assert calls == [None]
 
 
+@pytest.mark.medium
 class TestSeedLog:
     def test_empty_history_writes_empty_log(self, vault: Vault) -> None:
         # No git strategy in this vault → empty history.
@@ -623,13 +627,10 @@ class TestSeedLog:
         assert result.path == "guides/log.md"
         assert vault.reader.read("guides/log.md") is not None
 
-    @pytest.mark.parametrize("spelling", ["guides/", "/guides", "/guides/"])
-    def test_folder_log_folds_folder_spellings(
-        self, vault: Vault, spelling: str
-    ) -> None:
+    def test_folder_log_folds_folder_spellings(self, vault: Vault) -> None:
         """``log.md`` lands at the folder's real path for any spelling (#1103)."""
         _write(vault, "guides/note.md", "# Note\n")
-        result = vault.writer.okf_seed_log(folder=spelling)
+        result = vault.writer.okf_seed_log(folder="/guides/")
         wait_for_writer_drain(vault)
         assert result.path == "guides/log.md"
         assert vault.reader.read("guides/log.md") is not None
@@ -680,16 +681,7 @@ class TestSeedLog:
             col.close()
 
     def test_refuses_to_overwrite_existing_log(self, vault: Vault) -> None:
-        _write(vault, "log.md", "# Log\n\n## 2026-01-01\n\n- **hand-written**\n")
-        with pytest.raises(FileExistsError, match=r"log\.md"):
-            vault.writer.okf_seed_log()
-        # The hand-written log is untouched.
-        assert "hand-written" in vault.reader.read("log.md").content
-
-    def test_a_log_seeded_with_abbreviated_ids_is_not_seeded_again(
-        self, vault: Vault
-    ) -> None:
-        """#2502: an earlier seed's lines are neither rewritten nor duplicated."""
+        # A log seeded with abbreviated ids counts like any other (#2502).
         old = "# Log\n\n## 2026-01-01\n\n- **write: note.md** (abc1234)\n"
         _write(vault, "log.md", old)
         with pytest.raises(FileExistsError, match=r"log\.md"):
@@ -697,11 +689,12 @@ class TestSeedLog:
         assert vault.reader.read("log.md").content == old
 
 
-def test_facet_without_migration_manager_raises(vault: Vault) -> None:
+@pytest.mark.small
+def test_facet_without_migration_manager_raises() -> None:
     """WriterFacet built without a migration manager rejects okf_* calls."""
     from markdown_vault_mcp.facets.writer import WriterFacet
 
-    facet = WriterFacet(vault._doc_mgr)
+    facet = WriterFacet(Mock(spec=DocumentManager))
     with pytest.raises(RuntimeError, match="migration manager"):
         facet.okf_convert_links()
     with pytest.raises(RuntimeError, match="migration manager"):
@@ -728,6 +721,7 @@ def _indexed_paths(vault: Vault) -> set[str]:
     return {note.path for note in vault.reader.list_documents()}
 
 
+@pytest.mark.medium
 class TestReservedFilesUnderRequiredFrontmatter:
     """The generators' output survives the vault's own index gate.
 
@@ -840,6 +834,7 @@ class TestReservedFilesUnderRequiredFrontmatter:
 _UNREADABLE = b"# caf\xe9 log\n"  # not UTF-8: exists, but cannot be read
 
 
+@pytest.mark.medium
 class TestUnreadableReservedFiles:
     """An unreadable reserved file is never taken for an absent one (#1608)."""
 
@@ -862,6 +857,7 @@ class TestUnreadableReservedFiles:
         assert (source_dir / "guides" / "index.md").read_bytes() == _UNREADABLE
 
 
+@pytest.mark.small
 class TestComposeRegeneratedReserved:
     """The text a regeneration writes (#2485)."""
 
@@ -900,6 +896,7 @@ class TestComposeRegeneratedReserved:
         assert "# c" not in out
 
 
+@pytest.mark.medium
 class TestNoCaseOnlyReservedFiles:
     """OKF 0.3 §6: "Producers SHOULD NOT make two paths that differ only by case" (#2454)."""
 

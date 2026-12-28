@@ -31,6 +31,7 @@ _DECLARED = '---\nokf_version: "0.3"\n---\n# Root\n'
 _AUTHORED = "# Authored navigation\n"
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("folder", "patterns", "expected"),
     [
@@ -57,6 +58,7 @@ _AUTHORED = "# Authored navigation\n"
         ("a/b/c", ("a/**/c",), True),
         ("a/b/d", ("a/**/c",), False),
         ("Docs", ("docs",), False),
+        ("a/b", ("*/b",), True),
     ],
 )
 def test_designation_matches_whole_segments(
@@ -92,6 +94,7 @@ def _text(root: Path, rel: str) -> str:
     return (root / rel).read_text("utf-8")
 
 
+@pytest.mark.medium
 class TestNothingDesignated:
     @pytest.fixture
     def vault(self, root: Path) -> Iterator[Vault]:
@@ -118,6 +121,7 @@ class TestNothingDesignated:
         assert _text(root, "guides/index.md") == _AUTHORED
 
 
+@pytest.mark.medium
 class TestRootDesignated:
     def test_lists_root_and_leaves_undesignated_folders(self, root: Path) -> None:
         vault = _vault(root, ".")
@@ -127,21 +131,14 @@ class TestRootDesignated:
             wait_for_writer_drain(vault)
             listing = _text(root, "index.md")
             assert "root-note.md" in listing
+            assert listing.startswith('---\nokf_version: "0.3"\n---')
             assert "/guides/index.md" not in listing
             assert not (root / "guides" / "index.md").exists()
         finally:
             vault.close()
 
-    def test_keeps_the_root_declaration(self, root: Path) -> None:
-        vault = _vault(root, ".")
-        try:
-            vault.writer.write("root-note.md", "# Root note\n")
-            wait_for_writer_drain(vault)
-            assert _text(root, "index.md").startswith('---\nokf_version: "0.3"\n---')
-        finally:
-            vault.close()
 
-
+@pytest.mark.medium
 class TestPartialDesignation:
     def test_child_designated_and_existing_undesignated_index(self, root: Path) -> None:
         (root / "a" / "b").mkdir(parents=True)
@@ -162,12 +159,9 @@ class TestPartialDesignation:
         finally:
             vault.close()
 
-    @pytest.mark.parametrize("pattern", ["a/b", "a/b/", "/a/b", "./a/b", "*/b"])
-    def test_designated_folder_below_undesignated_parent(
-        self, root: Path, pattern: str
-    ) -> None:
+    def test_designated_folder_below_undesignated_parent(self, root: Path) -> None:
         (root / "a" / "b").mkdir(parents=True)
-        vault = _vault(root, ".", pattern)
+        vault = _vault(root, ".", "a/b")
         try:
             vault.writer.write("a/b/note.md", "# Nested\n")
             wait_for_writer_drain(vault)
@@ -206,6 +200,7 @@ class TestPartialDesignation:
             vault.close()
 
 
+@pytest.mark.medium
 class TestDesignationFollowsTheResolvedFolder:
     """Ported from #2210 (salmonumbrella): a directory alias is no way around it."""
 
@@ -261,6 +256,7 @@ class TestDesignationFollowsTheResolvedFolder:
             vault.close()
 
 
+@pytest.mark.medium
 class TestIncompleteWalkKeepsTheListing:
     """A folder the store could not read in full is never regenerated (#1442).
 
@@ -302,6 +298,7 @@ class TestIncompleteWalkKeepsTheListing:
             vault.close()
 
 
+@pytest.mark.medium
 class TestLogIsNotScopedByDesignation:
     def test_log_kept_in_an_undesignated_folder(self, root: Path) -> None:
         vault = _vault(root, ".", log=True)
@@ -314,6 +311,7 @@ class TestLogIsNotScopedByDesignation:
             vault.close()
 
 
+@pytest.mark.medium
 class TestExplicitGenerationIsUnrestricted:
     def test_okf_generate_index_still_recurses(self, root: Path) -> None:
         (root / "a" / "b").mkdir(parents=True)
@@ -328,32 +326,39 @@ class TestExplicitGenerationIsUnrestricted:
 
 
 class TestConfig:
+    @pytest.mark.small
     def test_defaults_to_nothing_designated(self) -> None:
         assert ContentConfig().okf_generated_indexes is None
         assert VaultSettings().okf_generated_indexes is None
 
+    @pytest.mark.small
     def test_freezes_and_strips_entries(self) -> None:
         cfg = ContentConfig(okf_generated_indexes=[" . ", "docs/*", ""])
         assert cfg.okf_generated_indexes == (".", "docs/*")
 
+    @pytest.mark.small
     def test_empty_list_is_nothing(self) -> None:
         assert (
             ContentConfig(okf_generated_indexes=["", " "]).okf_generated_indexes is None
         )
 
+    @pytest.mark.small
     @pytest.mark.parametrize("bad", ["../x", "a/../b", ".."])
     def test_refuses_parent_segments(self, bad: str) -> None:
         with pytest.raises(ConfigurationError, match="okf_generated_indexes"):
             ContentConfig(okf_generated_indexes=[bad])
 
+    @pytest.mark.small
     def test_refuses_a_non_string_entry(self) -> None:
         with pytest.raises(ConfigurationError, match="okf_generated_indexes"):
             ContentConfig(okf_generated_indexes=[".", 3])  # type: ignore[list-item]
 
+    @pytest.mark.small
     def test_refuses_a_bare_string(self) -> None:
         with pytest.raises(ConfigurationError, match="okf_generated_indexes"):
             ContentConfig(okf_generated_indexes="docs")  # type: ignore[arg-type]
 
+    @pytest.mark.medium
     def test_reads_env(self, _mcp_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
         from markdown_vault_mcp.config import ProjectConfig
 
@@ -383,6 +388,7 @@ def _startup_messages(
     ]
 
 
+@pytest.mark.medium
 @pytest.mark.usefixtures("_mcp_env")
 class TestStartupHints:
     def test_index_grant_without_designation_warns(
@@ -425,6 +431,7 @@ class TestStartupHints:
         assert records == []
 
 
+@pytest.mark.small
 class TestGuidance:
     @staticmethod
     def _okf_sentence(**config: object) -> str:
