@@ -4,7 +4,7 @@ Marked ``browser``; requires the ``browser`` dependency group and
 ``playwright install chromium``. Runs against the built ``site/`` directory, so
 ``mkdocs build`` must have run first.
 
-Two kinds of tests live here, both template-owned and spec-agnostic:
+Two kinds of tests live here, both independent of this project's questions:
 
 * Framework tests drive the actual rendered page and assert only on invariants
   every spec shares (the ``deployment`` question exists; output carries the
@@ -13,8 +13,6 @@ Two kinds of tests live here, both template-owned and spec-agnostic:
   specs, so they exercise generator behaviour (``dockerVolume`` / ``dockerPath``
   mapping, ``validateSpec`` rejection of malformed specs) without depending on
   this project's questions.
-
-Domain-specific assertions belong in ``test_config_wizard_domain.py``.
 """
 
 from __future__ import annotations
