@@ -16,6 +16,7 @@ from markdown_vault_mcp.exceptions import (
 from markdown_vault_mcp.types import SourceState
 
 
+@pytest.mark.small
 class TestSourceState:
     def test_present_carries_a_token(self) -> None:
         state = SourceState("present", "abc")
@@ -32,6 +33,7 @@ class TestSourceState:
             SourceState(status, "abc")  # type: ignore[arg-type]
 
 
+@pytest.mark.small
 class TestStoreOpenOutcomes:
     @pytest.mark.parametrize(
         "outcome",
@@ -53,6 +55,7 @@ class TestStoreOpenOutcomes:
         assert str(exc) == "why"
 
 
+@pytest.mark.small
 class TestProtocols:
     def test_a_fake_lifecycle_satisfies_store_lifecycle(self) -> None:
         from markdown_vault_mcp.interfaces import StoreLifecycle
@@ -93,6 +96,7 @@ class TestProtocols:
         assert isinstance(Fake(), SourceProbe)
 
 
+@pytest.mark.small
 class TestRegistry:
     def test_the_sqlite_keyword_backend_is_registered(self) -> None:
         from markdown_vault_mcp.stores.registry import backend_names, get_backend
@@ -127,6 +131,7 @@ class TestRegistry:
         assert get_backend("vector", "sqlite") is SqliteVectorBackend
 
 
+@pytest.mark.small
 class TestVectorValueTypes:
     def test_identity_of_a_provider(self) -> None:
         from markdown_vault_mcp.types import EmbeddingIdentity
@@ -164,6 +169,7 @@ class TestVectorValueTypes:
         assert repr(ANY_TOKEN) == "ANY_TOKEN"
 
 
+@pytest.mark.small
 class TestVectorProtocols:
     def test_the_facets_are_separable_and_combine(self) -> None:
         from markdown_vault_mcp.interfaces import (

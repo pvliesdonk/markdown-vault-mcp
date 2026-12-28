@@ -2,10 +2,12 @@
 
 Subclass :class:`SourceNeutralContract` beside
 :class:`~tests.fixtures.vector_store_contract.VectorStoreContract`; it uses
-the same ``make_store`` fixture. The source is a dict: notes reach the
-keyword index as :class:`ParsedNote` objects, the reconciler reads only the
-keyword index, and the dict answers the source probe. Nothing on disk is
-the source. Writer B's interleavings run inside writer A's provider or
+the same ``make_store`` fixture. :class:`SourceNeutralRebuildContract` holds
+the one case that builds the whole store and takes that fixture too.
+
+The source is a dict: notes reach the keyword index as :class:`ParsedNote`
+objects, the reconciler reads only the keyword index, and the dict answers
+the source probe. Nothing on disk is the source. Writer B's interleavings run inside writer A's provider or
 probe call, or just after A reads the keyword index: every window
 between A's reads and its write (#1508).
 """
@@ -176,8 +178,8 @@ class _World:
         return str(self.fts.list_chunks(paths=[path])[0]["content_hash"])
 
 
-class SourceNeutralContract:
-    """Convergence from a source with no working tree (spec §4, case 6)."""
+class _SourceNeutralWorld:
+    """The world both contracts below run in."""
 
     @pytest.fixture
     def world(self, make_store: Callable[..., Any]) -> Iterator[_World]:
@@ -211,7 +213,9 @@ class SourceNeutralContract:
         )
         fts.close()
 
-    # -- convergence -------------------------------------------------------
+
+class SourceNeutralRebuildContract(_SourceNeutralWorld):
+    """A full build, whose vectors wait in a temporary file: medium for any store."""
 
     def test_a_cold_build_from_the_keyword_index_then_converges_for_free(
         self, world: _World
@@ -226,6 +230,12 @@ class SourceNeutralContract:
         result = world.reconcile()
         assert (result.up_to_date, result.embedded, result.conflicts) == (2, 0, set())
         assert world.provider.calls == calls
+
+
+class SourceNeutralContract(_SourceNeutralWorld):
+    """Convergence from a source with no working tree (spec §4, case 6)."""
+
+    # -- convergence -------------------------------------------------------
 
     def test_an_edit_reembeds_only_that_note(self, world: _World) -> None:
         world.write("a.md", "Apples are red.")

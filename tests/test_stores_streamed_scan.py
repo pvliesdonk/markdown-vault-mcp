@@ -41,6 +41,7 @@ def _fill(conn: sqlite3.Connection, vectors: np.ndarray) -> None:
     )
 
 
+@pytest.mark.small
 class TestRowsPerBatch:
     def test_the_default_is_256_rows_at_1024_dimensions(self) -> None:
         assert rows_per_batch(DEFAULT_WORKSPACE_BYTES, 1024) == 256
@@ -52,6 +53,7 @@ class TestRowsPerBatch:
         assert rows_per_batch(4096, 0) == 1024
 
 
+@pytest.mark.small
 class TestScan:
     @pytest.mark.parametrize(
         ("batch_rows", "limit"), [(1, 1), (3, 5), (7, 50), (64, 10)]
@@ -142,6 +144,7 @@ class TestScan:
             scan(batched, query, limit=1, check_blob=refuse)
 
 
+@pytest.mark.small
 class TestFolderParams:
     @pytest.mark.parametrize(
         "folder",

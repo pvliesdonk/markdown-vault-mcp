@@ -71,6 +71,7 @@ _ERRORS = {
 }
 
 
+@pytest.mark.medium
 class TestAFailureMidStream:
     @pytest.mark.parametrize("case", sorted(_FAILURES))
     def test_leaves_the_previous_generation_and_rows(
@@ -119,6 +120,7 @@ class TestAFailureMidStream:
         again.close()
 
 
+@pytest.mark.medium
 class TestStreaming:
     def test_each_document_is_written_before_the_next_is_read(
         self, tmp_path: Path
@@ -178,6 +180,7 @@ def _dump(path: Path) -> tuple[list[tuple[Any, ...]], ...]:
         conn.close()
 
 
+@pytest.mark.medium
 class TestTheSameGenerationAsBefore:
     def test_rows_and_search_match_the_resident_publish(self, tmp_path: Path) -> None:
         ident = EmbeddingIdentity("fake", "m", "", "v1", 8)

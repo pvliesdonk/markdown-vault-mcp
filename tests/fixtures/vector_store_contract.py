@@ -2,7 +2,8 @@
 
 Subclass :class:`VectorStoreContract` in a backend's test module and
 provide ``make_store``: a callable taking an :class:`EmbeddingIdentity`
-and returning a fresh, empty, writable store. File-backed backends also
+and returning a fresh, empty, writable store; subclass
+:class:`ReaderSafetyContract` with the same fixture. File-backed backends also
 subclass :class:`PersistentVectorStoreContract` and provide
 ``reopen_store``: a callable taking an identity and ``owns_files`` and
 opening the same location again.
@@ -13,7 +14,6 @@ from __future__ import annotations
 import math
 import sys
 import threading
-import time
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 IDENT = EmbeddingIdentity(
     provider="fake", model="m", variant="", text_format="v1", dimension=3
 )
+
+# How often the reader-safety test publishes while its readers search.
+PUBLISHES = 40
 
 
 def doc(
@@ -65,7 +68,7 @@ def paths(results: list[dict[str, Any]]) -> list[str]:
 
 
 class VectorStoreContract:
-    """Retrieval, publication and reader safety; no reopening needed."""
+    """Retrieval and publication; no reopening and no second thread needed."""
 
     # -- retrieval ---------------------------------------------------------
 
@@ -374,16 +377,22 @@ class VectorStoreContract:
             store.publish_generation(IDENT, twice)
         assert store.generation == 0
 
-    # -- reader safety -------------------------------------------------------
+
+class ReaderSafetyContract:
+    """What a reader on another thread sees while a writer publishes.
+
+    Apart from :class:`VectorStoreContract` because it runs threads: its
+    subclasses are medium, also for a store in memory.
+    """
 
     def test_a_reader_during_replace_sees_whole_rows(
         self, make_store: Callable[..., Any]
     ) -> None:
-        ident = EmbeddingIdentity("fake", "m", "", "v1", 4)
-        store = make_store(ident)
+        store = make_store(EmbeddingIdentity("fake", "m", "", "v1", 4))
         rng = np.random.default_rng(1767)
         errors: list[str] = []
         stop = threading.Event()
+        reads = threading.Semaphore(0)
 
         def rows(n: int) -> DocumentRows:
             vectors = rng.normal(size=(n, 4)).tolist()
@@ -411,26 +420,31 @@ class VectorStoreContract:
                             errors.append(
                                 f"score {r['score']} for a row giving {expected}"
                             )
+                    reads.release()
             except BaseException as exc:  # a misaligned pair can also crash a read
                 errors.append(f"reader raised {exc!r}")
+                reads.release()
 
-        # Switch threads as often as possible, so a writer that publishes in
-        # two steps is caught between them rather than by luck.
+        # Switch threads as often as possible, so a read that takes its scores
+        # and its rows from two states is caught, not left to luck.
         interval = sys.getswitchinterval()
         sys.setswitchinterval(1e-6)
+        readers = [threading.Thread(target=read) for _ in range(2)]
         try:
-            readers = [threading.Thread(target=read) for _ in range(2)]
             for t in readers:
                 t.start()
-            deadline = time.monotonic() + 0.5
-            while time.monotonic() < deadline:
+            for _ in range(PUBLISHES):
+                # A read ends between two publishes, so reads overlap them.
+                assert reads.acquire(timeout=30)
                 store.replace_document(
                     rows(int(rng.integers(1, 6))), expected_token=ANY_TOKEN
                 )
+                if errors:
+                    break
+        finally:
             stop.set()
             for t in readers:
                 t.join()
-        finally:
             sys.setswitchinterval(interval)
         assert errors == []
 

@@ -25,11 +25,15 @@ from markdown_vault_mcp.stores import numpy_sidecar
 from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
 from markdown_vault_mcp.types import ANY_TOKEN, EmbeddingIdentity
 from tests.conftest import MockEmbeddingProvider
-from tests.fixtures.source_neutral_contract import SourceNeutralContract
+from tests.fixtures.source_neutral_contract import (
+    SourceNeutralContract,
+    SourceNeutralRebuildContract,
+)
 from tests.fixtures.store_contract import StoreLifecycleContract
 from tests.fixtures.vector_store_contract import (
     IDENT,
     PersistentVectorStoreContract,
+    ReaderSafetyContract,
     VectorStoreContract,
     doc,
 )
@@ -41,6 +45,7 @@ if TYPE_CHECKING:
 
 
 class TestBackend:
+    @pytest.mark.small
     def test_names_itself_and_is_registered(self) -> None:
         from markdown_vault_mcp.stores.registry import get_backend
 
@@ -49,21 +54,25 @@ class TestBackend:
         assert (backend.family, backend.name) == ("vector", "numpy")
         assert get_backend("vector", "numpy") is NumpySidecarBackend
 
+    @pytest.mark.small
     def test_an_identity_is_required(self) -> None:
         backend = NumpySidecarBackend()
         with pytest.raises(ValueError, match="EmbeddingIdentity"):
             backend.open(None)
 
+    @pytest.mark.medium
     @pytest.mark.parametrize("location", [None, ":memory:"])
     def test_in_memory_writes_no_file(
-        self, tmp_path: Path, location: str | None
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, location: str | None
     ) -> None:
+        monkeypatch.chdir(tmp_path)  # where a file named ``:memory:`` would land
         store = NumpySidecarBackend().open(location, IDENT)
         store.replace_document(doc("a.md", [[1, 0, 0]]), expected_token=ANY_TOKEN)
         store.checkpoint()
         store.close()
         assert list(tmp_path.iterdir()) == []
 
+    @pytest.mark.small
     def test_in_memory_is_writable_when_files_are_not_owned(self) -> None:
         store = NumpySidecarBackend().open(None, IDENT, owns_files=False)
         assert (
@@ -72,12 +81,30 @@ class TestBackend:
         )
 
 
+@pytest.mark.small
 class TestInMemoryConformance(VectorStoreContract, SourceNeutralContract):
     @pytest.fixture
     def make_store(self) -> Callable[..., Any]:
         return lambda identity: NumpySidecarBackend().open(None, identity)
 
 
+@pytest.mark.medium
+class TestInMemoryRebuild(SourceNeutralRebuildContract):
+    @pytest.fixture
+    def make_store(self) -> Callable[..., Any]:
+        return lambda identity: NumpySidecarBackend().open(None, identity)
+
+
+@pytest.mark.medium
+class TestReaderSafety(ReaderSafetyContract):
+    """In memory only: a publish swaps the snapshot before any file is written."""
+
+    @pytest.fixture
+    def make_store(self) -> Callable[..., Any]:
+        return lambda identity: NumpySidecarBackend().open(None, identity)
+
+
+@pytest.mark.small
 class TestClosed:
     def test_use_after_close_raises(self) -> None:
         store = NumpySidecarBackend().open(None, IDENT)
@@ -88,8 +115,8 @@ class TestClosed:
         with pytest.raises(RuntimeError, match="closed"):
             store.checkpoint()
 
-    def test_writes_to_a_read_only_store_are_refused(self, tmp_path: Path) -> None:
-        store = NumpySidecarBackend().open(tmp_path / "vec", IDENT, owns_files=False)
+    def test_writes_to_a_read_only_store_are_refused(self, absent_dir: Path) -> None:
+        store = NumpySidecarBackend().open(absent_dir / "vec", IDENT, owns_files=False)
         document = doc("a.md", [[1, 0, 0]])
         with pytest.raises(ReadOnlyError, match="read-only"):
             store.replace_document(document, expected_token=ANY_TOKEN)
@@ -99,8 +126,12 @@ def _base(tmp_path: Path) -> Path:
     return tmp_path / "vectors" / "idx-embeddings"
 
 
+@pytest.mark.medium
 class TestFileConformance(
-    VectorStoreContract, PersistentVectorStoreContract, SourceNeutralContract
+    VectorStoreContract,
+    PersistentVectorStoreContract,
+    SourceNeutralContract,
+    SourceNeutralRebuildContract,
 ):
     @pytest.fixture
     def make_store(self, tmp_path: Path) -> Callable[..., Any]:
@@ -113,6 +144,7 @@ class TestFileConformance(
         )
 
 
+@pytest.mark.medium
 class TestFileLifecycle(StoreLifecycleContract):
     @pytest.fixture
     def open_store(self, tmp_path: Path) -> Callable[[], Any]:
@@ -140,6 +172,7 @@ class TestFileLifecycle(StoreLifecycleContract):
 
 
 class TestLayout:
+    @pytest.mark.medium
     def test_a_checkpoint_writes_the_commit_file_and_one_matrix(
         self, tmp_path: Path
     ) -> None:
@@ -159,6 +192,7 @@ class TestLayout:
         assert payload["index_metadata"]["matrix"] == "idx-embeddings.v2.m1.npy"
         assert payload["tokens"] == {"a.md": "ta"}
 
+    @pytest.mark.medium
     def test_the_next_checkpoint_replaces_the_matrix(self, tmp_path: Path) -> None:
         base = _base(tmp_path)
         store = NumpySidecarBackend().open(base, IDENT)
@@ -172,6 +206,7 @@ class TestLayout:
             "idx-embeddings.v2.m2.npy",
         ]
 
+    @pytest.mark.medium
     def test_a_clean_checkpoint_writes_nothing(self, tmp_path: Path) -> None:
         base = _base(tmp_path)
         store = NumpySidecarBackend().open(base, IDENT)
@@ -179,6 +214,7 @@ class TestLayout:
         # Only the writer's lock, created at the open (#1505).
         assert sorted(p.name for p in base.parent.iterdir()) == ["idx-embeddings.lock"]
 
+    @pytest.mark.medium
     def test_a_read_only_store_never_writes(self, tmp_path: Path) -> None:
         base = _base(tmp_path)
         store = NumpySidecarBackend().open(base, IDENT, owns_files=False)
@@ -195,10 +231,12 @@ class TestOpenOutcomes:
         store.close()
         return base
 
-    def test_no_files_open_an_empty_store(self, tmp_path: Path) -> None:
-        store = NumpySidecarBackend().open(_base(tmp_path), IDENT, owns_files=False)
+    @pytest.mark.small
+    def test_no_files_open_an_empty_store(self, absent_dir: Path) -> None:
+        store = NumpySidecarBackend().open(_base(absent_dir), IDENT, owns_files=False)
         assert (store.count, store.generation) == (0, 0)
 
+    @pytest.mark.medium
     def test_a_parent_that_is_a_file_is_unavailable(self, tmp_path: Path) -> None:
         blocker = tmp_path / "blocker"
         blocker.write_text("not a directory")
@@ -211,6 +249,7 @@ class TestOpenOutcomes:
         )
         assert blocker.read_text() == "not a directory"
 
+    @pytest.mark.medium
     def test_a_newer_format_is_unsupported(self, tmp_path: Path) -> None:
         base = self._persisted(tmp_path)
         json_path = base.with_suffix(".v2.json")
@@ -221,6 +260,7 @@ class TestOpenOutcomes:
         with pytest.raises(StoreUnsupportedSchemaError):
             backend.open(base, IDENT)
 
+    @pytest.mark.medium
     def test_garbage_json_is_corrupt_and_left_alone(self, tmp_path: Path) -> None:
         base = self._persisted(tmp_path)
         json_path = base.with_suffix(".v2.json")
@@ -230,6 +270,7 @@ class TestOpenOutcomes:
             backend.open(base, IDENT)
         assert json_path.read_text() == "{not json"
 
+    @pytest.mark.medium
     def test_a_matrix_without_json_is_corrupt(self, tmp_path: Path) -> None:
         base = _base(tmp_path)
         base.parent.mkdir(parents=True)
@@ -238,6 +279,7 @@ class TestOpenOutcomes:
         with pytest.raises(StoreCorruptError):
             backend.open(base, IDENT)
 
+    @pytest.mark.medium
     def test_json_naming_a_missing_matrix_is_corrupt(self, tmp_path: Path) -> None:
         base = self._persisted(tmp_path)
         base.with_suffix(".v2.m1.npy").unlink()
@@ -245,6 +287,7 @@ class TestOpenOutcomes:
         with pytest.raises(StoreCorruptError):
             backend.open(base, IDENT)
 
+    @pytest.mark.medium
     @pytest.mark.parametrize("data", [b"", b"this is not a numpy array at all"])
     def test_a_matrix_that_is_no_array_is_corrupt(
         self, tmp_path: Path, data: bytes
@@ -255,12 +298,14 @@ class TestOpenOutcomes:
         with pytest.raises(StoreCorruptError):
             NumpySidecarBackend().open(base, IDENT)
 
+    @pytest.mark.medium
     def test_a_matrix_without_its_commit_file_opens_empty(self, tmp_path: Path) -> None:
         """No commit file means nothing was committed."""
         base = self._persisted(tmp_path)
         base.with_suffix(".v2.json").unlink()
         assert NumpySidecarBackend().open(base, IDENT).count == 0
 
+    @pytest.mark.medium
     def test_rows_and_matrix_disagreeing_is_corrupt(self, tmp_path: Path) -> None:
         base = self._persisted(tmp_path)
         np.save(base.with_suffix(".v2.m1.npy"), np.zeros((2, 3), dtype=np.float32))
@@ -268,6 +313,7 @@ class TestOpenOutcomes:
         with pytest.raises(StoreCorruptError, match="rows"):
             backend.open(base, IDENT)
 
+    @pytest.mark.medium
     def test_a_matrix_name_with_a_directory_is_corrupt(self, tmp_path: Path) -> None:
         base = self._persisted(tmp_path)
         json_path = base.with_suffix(".v2.json")
@@ -278,6 +324,7 @@ class TestOpenOutcomes:
         with pytest.raises(StoreCorruptError):
             backend.open(base, IDENT)
 
+    @pytest.mark.medium
     @pytest.mark.skipif(os.geteuid() == 0, reason="root reads through permissions")
     def test_a_refused_read_is_unavailable(self, tmp_path: Path) -> None:
         base = self._persisted(tmp_path)
@@ -291,6 +338,7 @@ class TestOpenOutcomes:
             json_path.chmod(0o644)
 
 
+@pytest.mark.medium
 class TestOpenMemory:
     def test_an_open_holds_one_copy_of_the_matrix(self, tmp_path: Path) -> None:
         # The open's peak was twice the matrix: it copied the matrix it had
@@ -314,6 +362,7 @@ class TestOpenMemory:
         assert peak < 1.5 * matrix_bytes
 
 
+@pytest.mark.medium
 class TestLegacySidecar:
     def _legacy(self, tmp_path: Path) -> tuple[Path, EmbeddingIdentity]:
         provider = MockEmbeddingProvider(dim=3)
@@ -357,6 +406,8 @@ class TestLegacySidecar:
         assert base.with_suffix(".v2.json").is_file()
         again = NumpySidecarBackend().open(base, identity)
         assert again.tokens() == {"c.md": "tc"}
+        released = NumpySidecarBackend(legacy_only=True).open(base, identity)
+        assert released.tokens() == {"a.md": None, "b.md": None}
 
     def test_a_metadata_list_sidecar_opens_with_a_warning(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -375,7 +426,9 @@ class TestLegacySidecar:
         provider = MockEmbeddingProvider(dim=3)
         base = tmp_path / "empty-embeddings"
         write_legacy_sidecar(base, [], [], provider=provider)
-        store = NumpySidecarBackend().open(base, EmbeddingIdentity.of(provider, "v1"))
+        store = NumpySidecarBackend(legacy_only=True).open(
+            base, EmbeddingIdentity.of(provider, "v1")
+        )
         assert store.count == 0
 
     def test_a_sidecar_without_a_format_opens_as_v1(self, tmp_path: Path) -> None:
@@ -459,6 +512,7 @@ _CHILD = textwrap.dedent(
 )
 
 
+@pytest.mark.medium
 class TestInterruptedPersist:
     def _seeded(self, tmp_path: Path) -> Path:
         base = _base(tmp_path)
@@ -518,6 +572,7 @@ class TestInterruptedPersist:
         assert (store.generation, store.count) == (1, 2)
 
 
+@pytest.mark.medium
 class TestPersistFailures:
     def test_a_failed_checkpoint_keeps_the_store_dirty_and_the_files(
         self, tmp_path: Path
@@ -557,6 +612,7 @@ def _mutate_commit(base: Path, change: Callable[[dict[str, Any]], None]) -> None
     json_path.write_text(json.dumps(payload))
 
 
+@pytest.mark.medium
 class TestOpenRejectsMalformedState:
     def _persisted(self, tmp_path: Path) -> Path:
         base = _base(tmp_path)
@@ -612,6 +668,7 @@ class TestOpenRejectsMalformedState:
             backend.open(base, IDENT)
 
 
+@pytest.mark.medium
 class TestReaderRacesWriter:
     def test_a_checkpoint_between_reading_the_commit_and_the_matrix_is_survived(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -641,11 +698,13 @@ class TestReaderRacesWriter:
 
 
 class TestOpenFresh:
+    @pytest.mark.small
     def test_satisfies_vector_backend(self) -> None:
         from markdown_vault_mcp.interfaces import VectorBackend
 
         assert isinstance(NumpySidecarBackend(), VectorBackend)
 
+    @pytest.mark.medium
     def test_a_fresh_store_ignores_what_is_there_until_it_persists(
         self, tmp_path: Path
     ) -> None:
@@ -662,6 +721,7 @@ class TestOpenFresh:
         fresh.close()
         assert NumpySidecarBackend().open(base, other).tokens() == {"new.md": "t1"}
 
+    @pytest.mark.medium
     def test_a_fresh_store_over_corrupt_files_replaces_them(
         self, tmp_path: Path
     ) -> None:
@@ -673,6 +733,7 @@ class TestOpenFresh:
         fresh.close()
         assert NumpySidecarBackend().open(base, IDENT).count == 1
 
+    @pytest.mark.medium
     def test_a_fresh_store_does_not_reuse_an_existing_matrix_name(
         self, tmp_path: Path
     ) -> None:
@@ -691,11 +752,13 @@ class TestOpenFresh:
             "idx-embeddings.v2.m3.npy",
         ]
 
+    @pytest.mark.small
     def test_in_memory_fresh(self) -> None:
         store = NumpySidecarBackend().open_fresh(None, IDENT)
         assert store.count == 0
 
 
+@pytest.mark.medium
 class TestSweep:
     def test_a_persist_removes_its_orphans_and_keeps_released_files(
         self, tmp_path: Path
@@ -740,6 +803,7 @@ class _CountingRows(tuple):  # type: ignore[type-arg]
         return super().__iter__()
 
 
+@pytest.mark.small
 class TestRowsByPath:
     def test_grouping_every_document_scans_the_rows_a_constant_number_of_times(
         self, monkeypatch: pytest.MonkeyPatch
@@ -760,6 +824,7 @@ class TestRowsByPath:
 
 
 class TestResources:
+    @pytest.mark.small
     def test_in_memory_has_no_files(self) -> None:
         store = NumpySidecarBackend().open(None, IDENT)
         store.replace_document(doc("a.md", [[1, 0, 0]]), expected_token=ANY_TOKEN)
@@ -772,6 +837,7 @@ class TestResources:
         assert r.resident_vector_bytes == 12
         store.close()
 
+    @pytest.mark.medium
     def test_counts_the_commit_file_and_the_current_matrix_only(
         self, tmp_path: Path
     ) -> None:
@@ -788,6 +854,7 @@ class TestResources:
         assert r.stored_bytes == sum(p.stat().st_size for p in files)
         store.close()
 
+    @pytest.mark.medium
     def test_a_checkpoint_during_the_measurement_is_measured_again(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -811,6 +878,7 @@ class TestResources:
         assert measured == sum(p.stat().st_size for p in files)
         store.close()
 
+    @pytest.mark.medium
     def test_a_legacy_sidecar_counts_its_matrix(self, tmp_path: Path) -> None:
         provider = MockEmbeddingProvider(dim=3)
         base = tmp_path / "legacy-embeddings"
@@ -831,6 +899,7 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+@pytest.mark.medium
 class TestV2Layout:
     """The store writes ``{base}.v2.*`` and never touches the released files (#1505)."""
 
@@ -877,18 +946,6 @@ class TestV2Layout:
         fresh.close()
         assert [_sha(p) for p in released] == before
         assert base.with_suffix(".v2.json").is_file()
-
-    def test_the_v2_store_is_the_writers_only_source(self, tmp_path: Path) -> None:
-        base, identity = self._released(tmp_path)
-        store = NumpySidecarBackend().open(base, identity)
-        store.replace_document(
-            doc("c.md", [[0, 0, 1]], token="tc"), expected_token=ANY_TOKEN
-        )
-        store.close()
-        again = NumpySidecarBackend().open(base, identity)
-        assert again.tokens() == {"c.md": "tc"}
-        released = NumpySidecarBackend(legacy_only=True).open(base, identity)
-        assert released.tokens() == {"a.md": None, "b.md": None}
 
     def test_sweep_removes_only_v2_matrices(self, tmp_path: Path) -> None:
         base, identity = self._released(tmp_path)
@@ -948,17 +1005,6 @@ class TestV2Layout:
         for store in (writer, early, late):
             store.close()
 
-    def test_open_fresh_numbers_above_existing_v2_matrices(
-        self, tmp_path: Path
-    ) -> None:
-        base = _base(tmp_path)
-        base.parent.mkdir(parents=True)
-        np.save(base.with_suffix(".v2.m5.npy"), np.zeros((0, 3), dtype=np.float32))
-        store = NumpySidecarBackend().open_fresh(base, IDENT)
-        store.replace_document(doc("a.md", [[1, 0, 0]]), expected_token=ANY_TOKEN)
-        store.close()
-        assert base.with_suffix(".v2.m6.npy").is_file()
-
     def test_the_unused_released_sidecar_is_logged_once_v2_is_active(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -1007,6 +1053,7 @@ class TestV2Layout:
         ]
 
 
+@pytest.mark.medium
 class TestV2LayoutEdges:
     """Review findings on #1505 child 2."""
 
@@ -1073,6 +1120,7 @@ class TestV2LayoutEdges:
 class TestRecordedIdentity:
     """What the files recorded, which a donor checks (#1505)."""
 
+    @pytest.mark.medium
     def test_a_v2_store_records_its_identity(self, tmp_path: Path) -> None:
         base = _base(tmp_path)
         store = NumpySidecarBackend().open(base, IDENT)
@@ -1081,6 +1129,7 @@ class TestRecordedIdentity:
         again = NumpySidecarBackend().open(base, IDENT, owns_files=False)
         assert again.recorded_identity == again.identity
 
+    @pytest.mark.medium
     def test_a_released_sidecar_without_a_format_records_v1(
         self, tmp_path: Path
     ) -> None:
@@ -1093,7 +1142,7 @@ class TestRecordedIdentity:
             provider=provider,
             text_format=None,
         )
-        store = NumpySidecarBackend().open(
+        store = NumpySidecarBackend(legacy_only=True).open(
             base, EmbeddingIdentity.of(provider, "v1"), owns_files=False
         )
         assert store.recorded_identity == EmbeddingIdentity(
@@ -1104,6 +1153,7 @@ class TestRecordedIdentity:
             3,
         )
 
+    @pytest.mark.medium
     def test_a_bare_list_sidecar_records_none(self, tmp_path: Path) -> None:
         base = tmp_path / "legacy-embeddings"
         base.with_suffix(".json").write_text(json.dumps([{"path": "a.md"}]))
@@ -1113,6 +1163,7 @@ class TestRecordedIdentity:
         )
         assert store.recorded_identity is None
 
+    @pytest.mark.medium
     def test_a_sidecar_without_a_dimension_records_none(self, tmp_path: Path) -> None:
         provider = MockEmbeddingProvider(dim=3)
         base = tmp_path / "legacy-embeddings"
@@ -1127,6 +1178,7 @@ class TestRecordedIdentity:
         )
         assert store.recorded_identity is None
 
+    @pytest.mark.small
     def test_an_in_memory_store_records_its_identity(self) -> None:
         store = NumpySidecarBackend().open(None, IDENT)
         assert store.recorded_identity == IDENT

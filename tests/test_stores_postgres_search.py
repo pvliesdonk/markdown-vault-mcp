@@ -10,10 +10,14 @@ import pytest
 
 from markdown_vault_mcp.stores.postgres_vectors import PostgresVectorBackend
 from markdown_vault_mcp.types import ANY_TOKEN, EmbeddingIdentity
-from tests.fixtures.source_neutral_contract import SourceNeutralContract
+from tests.fixtures.source_neutral_contract import (
+    SourceNeutralContract,
+    SourceNeutralRebuildContract,
+)
 from tests.fixtures.vector_store_contract import (
     IDENT,
     PersistentVectorStoreContract,
+    ReaderSafetyContract,
     VectorStoreContract,
     doc,
     paths,
@@ -45,7 +49,11 @@ def _tracked(stores: list[Any], store: Any) -> Any:
 
 
 class TestPostgresConformance(
-    VectorStoreContract, PersistentVectorStoreContract, SourceNeutralContract
+    VectorStoreContract,
+    ReaderSafetyContract,
+    PersistentVectorStoreContract,
+    SourceNeutralContract,
+    SourceNeutralRebuildContract,
 ):
     @pytest.fixture
     def make_store(

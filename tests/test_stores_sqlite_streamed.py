@@ -26,9 +26,10 @@ def _key(rows: list[dict[str, Any]]) -> list[tuple[str, str]]:
     return [(r["path"], r["content"]) for r in rows]
 
 
-@pytest.fixture
-def pair(tmp_path: Path) -> Iterator[tuple[Any, Any]]:
-    """The same 120 documents in a resident store and a streamed one."""
+@pytest.fixture(scope="module")
+def pair(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Any, Any]]:
+    """The same 120 documents in a resident store and a streamed one, to read only."""
+    tmp_path = tmp_path_factory.mktemp("pair")
     rng = np.random.default_rng(1377)
     resident = SqliteVectorBackend().open(tmp_path / "r", IDENT)
     streamed = SqliteVectorBackend(search="streamed", workspace_bytes=DIM * 4 * 7).open(
@@ -47,7 +48,10 @@ def pair(tmp_path: Path) -> Iterator[tuple[Any, Any]]:
     streamed.close()
 
 
+@pytest.mark.medium
 class TestEquivalence:
+    # Every folder at every limit: the folder has to narrow the rows before the
+    # limit cuts them, and only a limit below the folder's rows shows the order.
     @pytest.mark.parametrize("limit", [1, 10, 500])
     @pytest.mark.parametrize("folder", [None, "a", "A", "", "a_b", "50%"])
     def test_search(
@@ -94,6 +98,7 @@ class TestEquivalence:
             assert [list(r.vector) for r in got] == [list(r.vector) for r in want]
 
 
+@pytest.mark.medium
 class TestBound:
     def test_a_query_holds_one_batch_and_limit_rows(
         self, pair: tuple[Any, Any], monkeypatch: pytest.MonkeyPatch
@@ -115,6 +120,7 @@ class TestBound:
         assert max(k for _, k in seen) <= 4
 
 
+@pytest.mark.medium
 class TestSimilarBound:
     def test_the_source_document_is_averaged_a_batch_at_a_time(
         self, tmp_path: Path
@@ -145,6 +151,7 @@ class TestSimilarBound:
         store.close()
 
 
+@pytest.mark.medium
 class TestConsistency:
     def test_a_write_committed_mid_scan_is_not_seen(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
