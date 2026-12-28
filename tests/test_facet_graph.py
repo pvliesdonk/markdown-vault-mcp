@@ -3,45 +3,46 @@
 from __future__ import annotations
 
 import logging
+from contextlib import closing
 from typing import TYPE_CHECKING
 
 import pytest
 
 from markdown_vault_mcp.exceptions import IndexUnavailableError, StoreUnavailableError
-from markdown_vault_mcp.facets.graph import GraphFacet
 from markdown_vault_mcp.vault import Vault
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
-class TestGraphFacetAccessor:
-    def test_accessor_returns_graph_facet(self, built: Vault) -> None:
-        assert isinstance(built.graph, GraphFacet)
-
-    def test_accessor_is_stable(self, built: Vault) -> None:
-        assert built.graph is built.graph
-
-
-class TestGraphFacetBehaviour:
-    def test_backlinks_returns_list(self, built: Vault) -> None:
-        assert isinstance(built.graph.get_backlinks("full_frontmatter.md"), list)
-
-    def test_outlinks_returns_list(self, built: Vault) -> None:
-        assert isinstance(built.graph.get_outlinks("full_frontmatter.md"), list)
-
-    def test_broken_links_returns_list(self, built: Vault) -> None:
-        assert isinstance(built.graph.get_broken_links(), list)
-
-    def test_orphan_notes_returns_list(self, built: Vault) -> None:
-        assert isinstance(built.graph.get_orphan_notes(), list)
-
-    def test_most_linked_returns_list(self, built: Vault) -> None:
-        assert isinstance(built.graph.get_most_linked(), list)
-
-    def test_connection_path_returns_none_or_list(self, built: Vault) -> None:
-        result = built.graph.get_connection_path("full_frontmatter.md", "simple.md")
-        assert result is None or isinstance(result, list)
+@pytest.mark.medium
+def test_a_vault_answers_from_its_index(tmp_path: Path) -> None:
+    """Each query reaches the index the vault built, medium for the vault's writer."""
+    notes = {
+        "a.md": "[b](b.md) and [gone](gone.md)\n",
+        "b.md": "[c](sub/c.md)\n",
+        "sub/c.md": "# C\n",
+        "alone.md": "# Alone\n",
+    }
+    for path, text in notes.items():
+        (tmp_path / path).parent.mkdir(exist_ok=True)
+        (tmp_path / path).write_text(text, encoding="utf-8")
+    with closing(Vault(source_dir=tmp_path)) as vault:
+        vault.index.build_index()
+        graph = vault.graph
+        assert [link.source_path for link in graph.get_backlinks("b.md")] == ["a.md"]
+        assert [link.target_path for link in graph.get_outlinks("b.md")] == ["sub/c.md"]
+        assert [link.target_path for link in graph.get_broken_links()] == ["gone.md"]
+        assert graph.get_broken_links(folder="sub") == []
+        assert [note.path for note in graph.get_orphan_notes()] == ["alone.md"]
+        assert {n.path for n in graph.get_most_linked()} == {"b.md", "sub/c.md"}
+        assert len(graph.get_most_linked(limit=1)) == 1
+        assert graph.get_connection_path("a.md", "sub/c.md") == [
+            "a.md",
+            "b.md",
+            "sub/c.md",
+        ]
+        assert graph.get_connection_path("a.md", "sub/c.md", max_depth=1) is None
 
 
 class TestGraphFacetReadinessGate:
