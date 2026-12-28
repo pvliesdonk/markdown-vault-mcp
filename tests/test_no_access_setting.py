@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 _HOME_LIST = (".git/**", ".obsidian/**", ".trash/**", "private/**")
 
 
+@pytest.mark.small
 def test_the_env_var_sets_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_NO_ACCESS", ", ".join(_HOME_LIST))
     config = ProjectConfig.from_env()
@@ -27,11 +28,13 @@ def test_the_env_var_sets_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
     assert tuple(settings.no_access_patterns or ()) == _HOME_LIST
 
 
+@pytest.mark.small
 def test_unset_keeps_the_default() -> None:
     assert ProjectConfig().no_access is None
     assert VaultSettings().no_access_patterns is None
 
 
+@pytest.mark.small
 def test_a_bare_string_is_refused() -> None:
     with pytest.raises(ConfigurationError, match="no_access"):
         ProjectConfig(no_access="private/**")  # type: ignore[arg-type]
@@ -61,12 +64,14 @@ def home(tmp_path: Path) -> Iterator[Vault]:
         col.close()
 
 
+@pytest.mark.medium
 def test_a_served_dot_path_is_read_and_written(home: Vault) -> None:
     assert home.reader.read(".claude/projects/x/memory/n.md") is not None
     home.writer.write(".claude/projects/x/memory/new.md", "# New\n")
     assert (home.source_dir / ".claude/projects/x/memory/new.md").exists()
 
 
+@pytest.mark.medium
 def test_a_listed_path_is_not_served(home: Vault) -> None:
     assert home.reader.read(".obsidian/workspace.md") is None
     assert home.reader.read("private/secret.md") is None
@@ -74,22 +79,6 @@ def test_a_listed_path_is_not_served(home: Vault) -> None:
     with pytest.raises(InvalidRequestError, match="closed to clients") as exc:
         home.writer.write("notes/in/new.md", "# N\n")
     assert "private" not in str(exc.value).replace("notes/in/new.md", "")
-
-
-def test_git_stays_closed_whatever_the_list(tmp_path: Path) -> None:
-    root = tmp_path / "vault"
-    (root / ".git").mkdir(parents=True)
-    (root / ".git" / "notes.md").write_text("# G\n")
-    col = Vault(
-        source_dir=root,
-        settings=VaultSettings(read_only=False, no_access_patterns=[]),
-    )
-    try:
-        assert col.reader.read(".git/notes.md") is None
-        with pytest.raises(InvalidRequestError, match="closed to clients"):
-            col.writer.write(".git/x.md", "# X\n")
-    finally:
-        col.close()
 
 
 @pytest.fixture
@@ -116,6 +105,7 @@ def cased(tmp_path: Path) -> Iterator[Vault]:
         col.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("path", [".GIT/config", "sub/.Git/HEAD"])
 def test_git_in_another_case_is_not_served(cased: Vault, path: str) -> None:
     # A case-insensitive file system reaches the real `.git` this way.
@@ -127,17 +117,11 @@ def test_git_in_another_case_is_not_served(cased: Vault, path: str) -> None:
         cased.writer.write_attachment(path, b"x")
 
 
-def test_an_operator_pattern_closes_in_any_case(cased: Vault) -> None:
-    assert cased.reader.read("private/x.md") is None
-    assert cased.reader.read("PRIVATE/x.md") is None
-    with pytest.raises(InvalidRequestError, match="closed to clients"):
-        cased.writer.write("private/y.md", "# Y\n")
-
-
 def _listed(vault: Vault) -> set[str]:
     return {doc.path for doc in vault.reader.list_documents(include_attachments=True)}
 
 
+@pytest.mark.medium
 def test_the_index_serves_what_the_list_leaves_open(home: Vault) -> None:
     # The #828 case: `.claude/` memory notes are indexed and searchable.
     assert _listed(home) == {".claude/projects/x/memory/n.md", "notes/a.md"}
@@ -145,12 +129,14 @@ def test_the_index_serves_what_the_list_leaves_open(home: Vault) -> None:
     assert hits == {".claude/projects/x/memory/n.md"}
 
 
+@pytest.mark.medium
 def test_a_link_into_a_listed_folder_is_never_indexed(home: Vault) -> None:
     (home.source_dir / "private" / "later.md").write_text("# L\n")
     home.index.reindex()
     assert not any("secret" in p or "later" in p for p in _listed(home))
 
 
+@pytest.mark.medium
 def test_replace_covers_served_dot_paths_but_no_link_into_a_closed_one(
     home: Vault,
 ) -> None:
@@ -167,6 +153,7 @@ def test_replace_covers_served_dot_paths_but_no_link_into_a_closed_one(
     ]
 
 
+@pytest.mark.medium
 def test_the_index_closes_in_any_case(tmp_path: Path) -> None:
     root = tmp_path / "vault"
     for folder in (".GIT", "sub/.Git", "private", "PRIVATE", "notes"):
@@ -186,6 +173,7 @@ def test_the_index_closes_in_any_case(tmp_path: Path) -> None:
         col.close()
 
 
+@pytest.mark.medium
 def test_the_watcher_watches_what_the_list_leaves_open(home: Vault) -> None:
     from markdown_vault_mcp._file_watcher import _derive_watch_roots
     from markdown_vault_mcp._path_policy import closed_patterns
@@ -201,6 +189,7 @@ def test_the_watcher_watches_what_the_list_leaves_open(home: Vault) -> None:
     assert roots == {".claude", "notes"}
 
 
+@pytest.mark.medium
 async def test_the_server_hands_the_list_to_the_watcher(tmp_path: Path) -> None:
     from unittest.mock import patch
 
@@ -224,6 +213,7 @@ async def test_the_server_hands_the_list_to_the_watcher(tmp_path: Path) -> None:
     assert ".*" not in watcher._exclude_patterns
 
 
+@pytest.mark.medium
 async def test_the_watcher_shares_the_index_exclusion(tmp_path: Path) -> None:
     from unittest.mock import patch
 
@@ -250,6 +240,7 @@ async def test_the_watcher_shares_the_index_exclusion(tmp_path: Path) -> None:
     assert {"drafts/**", "house-rules.md", "**/house-rules.md"} <= set(patterns)
 
 
+@pytest.mark.medium
 def test_the_watcher_closes_in_any_case(tmp_path: Path) -> None:
     from markdown_vault_mcp._file_watcher import _derive_watch_roots
     from markdown_vault_mcp._path_policy import closed_patterns

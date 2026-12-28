@@ -129,3 +129,17 @@ tests = [
     "tests/test_transfer_*.py",
     "tests/test_vault_settings.py",
 ]
+
+# The routes that ask for admission belong to the subsystems of their facets.
+[[subsystem]]
+name = "path-admission"
+issue = 2867
+source = ["src/markdown_vault_mcp/_path_policy.py"]
+tests = [
+    "tests/test_absolute_folder_args.py",
+    "tests/test_client_dot_paths.py",
+    "tests/test_closed_path_*.py",
+    "tests/test_dot_paths_never_surface.py",
+    "tests/test_no_access_setting.py",
+    "tests/test_path_policy.py",
+]

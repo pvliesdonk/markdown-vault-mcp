@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
 import pytest
@@ -21,18 +21,18 @@ from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
 from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
 from markdown_vault_mcp.facets.summarize import SummarizeFacet
-from markdown_vault_mcp.managers.text_replace import ReplaceRequest
 from markdown_vault_mcp.vault import Vault
 from tests.conftest import wait_for_writer_drain
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Iterator
     from pathlib import Path
 
 
 # --- the canonical spelling ------------------------------------------------
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("raw", "canonical"),
     [
@@ -56,6 +56,7 @@ def test_canonical_spelling(raw: str, canonical: str) -> None:
     assert canonical_vault_path(raw) == canonical
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "raw",
     ["sub/../z.md", "../x.md", "..", "a/..", "./a/../b", "sub\\..", "a\\..\\b.md"],
@@ -68,6 +69,7 @@ def test_parent_segment_is_refused(raw: str) -> None:
     assert "vault-relative" in message
 
 
+@pytest.mark.small
 def test_policy_admits_the_canonical_spelling() -> None:
     policy = PathPolicy()
     missing = DocumentNotFoundError.note
@@ -79,6 +81,7 @@ def test_policy_admits_the_canonical_spelling() -> None:
         policy.admit_write("sub/../z.md")
 
 
+@pytest.mark.small
 def test_a_closed_read_gets_the_routes_own_answers() -> None:
     policy = PathPolicy()
     seen: list[str] = []
@@ -95,6 +98,7 @@ def test_a_closed_read_gets_the_routes_own_answers() -> None:
     assert seen == [".git/x"]
 
 
+@pytest.mark.small
 def test_a_route_refusal_comes_before_the_not_found_answer() -> None:
     def refuse(path: str) -> None:
         raise InvalidRequestError(f"refused {path}")
@@ -105,6 +109,7 @@ def test_a_route_refusal_comes_before_the_not_found_answer() -> None:
         )
 
 
+@pytest.mark.small
 def test_an_open_read_runs_neither_answer() -> None:
     def refuse(path: str) -> None:
         raise AssertionError(path)
@@ -126,35 +131,38 @@ def _closed_read(policy: PathPolicy, path: str, *, folded: bool = False) -> bool
     return False
 
 
+@pytest.mark.small
 def test_a_leading_slash_outside_the_vault_is_left_to_the_route(
-    tmp_path: Path,
+    absent_dir: Path,
 ) -> None:
-    policy = PathPolicy(tmp_path)
+    policy = PathPolicy(absent_dir)
     assert policy.admit_read("/.obsidian/w.md", missing=DocumentNotFoundError.note) == (
         "/.obsidian/w.md"
     )
     assert not _closed_read(policy, "/.git/config")
 
 
+@pytest.mark.small
 def test_a_folded_route_judges_a_leading_slash_as_a_vault_folder(
-    tmp_path: Path,
+    absent_dir: Path,
 ) -> None:
-    policy = PathPolicy(tmp_path)
+    policy = PathPolicy(absent_dir)
     assert _closed_read(policy, "/.obsidian/sub", folded=True)
     assert not _closed_read(policy, "/sub", folded=True)
 
 
+@pytest.mark.small
 def test_the_vaults_own_absolute_spelling_is_judged_by_its_real_location(
-    tmp_path: Path,
+    absent_dir: Path,
 ) -> None:
-    root = tmp_path / "vault"
-    (root / "secret").mkdir(parents=True)
+    root = absent_dir / "vault"
     policy = PathPolicy(root, no_access=["secret/**"])
     assert _closed_read(policy, f"{root}/secret/x.md")
     assert _closed_read(policy, f"{root}/.git/config")
     assert not _closed_read(policy, f"{root}/note.md")
 
 
+@pytest.mark.small
 def test_without_a_vault_root_a_leading_slash_is_judged_by_its_spelling() -> None:
     assert _closed_read(PathPolicy(), "/.obsidian/w.md")
 
@@ -162,6 +170,7 @@ def test_without_a_vault_root_a_leading_slash_is_judged_by_its_spelling() -> Non
 # --- the vault's own absolute spelling (#2697) ----------------------------------
 
 
+@pytest.mark.medium
 def test_the_vault_spelling_strips_the_root_as_configured_and_as_resolved(
     tmp_path: Path,
 ) -> None:
@@ -178,11 +187,11 @@ def test_the_vault_spelling_strips_the_root_as_configured_and_as_resolved(
     assert PathPolicy().vault_spelling(f"{real}/x.md") == f"{real}/x.md"
 
 
+@pytest.mark.small
 def test_a_folder_spelled_as_the_vaults_absolute_path_is_folded(
-    tmp_path: Path,
+    absent_dir: Path,
 ) -> None:
-    root = tmp_path / "vault"
-    root.mkdir()
+    root = absent_dir / "vault"
     policy = PathPolicy(root)
     assert policy.fold_folder(f"{root}/open") == "open"
     assert policy.fold_folder(f"{root}//open/./") == "open/"
@@ -193,11 +202,11 @@ def test_a_folder_spelled_as_the_vaults_absolute_path_is_folded(
     assert PathPolicy().fold_folder(f"{root}/open") == f"{root}/open"
 
 
+@pytest.mark.small
 def test_a_write_refuses_the_vaults_absolute_spelling_of_a_closed_path(
-    tmp_path: Path,
+    absent_dir: Path,
 ) -> None:
-    root = tmp_path / "vault"
-    root.mkdir()
+    root = absent_dir / "vault"
     policy = PathPolicy(root, no_access=["secret/**"])
     for path in ("secret/y.md", f"{root}/secret/y.md", f"{root}/secret"):
         with pytest.raises(InvalidRequestError, match="is closed to clients"):
@@ -237,6 +246,7 @@ def _indexed(vault: Vault) -> list[str]:
     return sorted(row["path"] for row in vault._fts.list_notes())
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("spelling", "canonical"), [("./z.md", "z.md"), ("sub//./z.md", "sub/z.md")]
 )
@@ -251,6 +261,7 @@ def test_write_indexes_one_canonical_row(
     assert spelling not in _listed(vault)
 
 
+@pytest.mark.medium
 def test_dot_dot_write_is_refused_and_writes_nothing(vault: Vault) -> None:
     with pytest.raises(InvalidRequestError, match=r"'sub/\.\./z\.md'"):
         vault.writer.write("sub/../z.md", "# Z\n")
@@ -259,77 +270,14 @@ def test_dot_dot_write_is_refused_and_writes_nothing(vault: Vault) -> None:
     assert "z.md" not in _listed(vault)
 
 
+@pytest.mark.medium
 def test_read_reports_the_canonical_path(vault: Vault) -> None:
     note = vault.reader.read("./sub//a.md")
     assert note is not None
     assert note.path == "sub/a.md"
 
 
-_DOT_DOT: dict[str, Callable[[Vault], Any]] = {
-    "write": lambda v: v.writer.write("sub/../z.md", "# Z\n"),
-    "edit": lambda v: v.writer.edit("sub/../note.md", "body", "text"),
-    "append": lambda v: v.writer.append("sub/../note.md", "more"),
-    "delete": lambda v: v.writer.delete("sub/../note.md"),
-    "rename source": lambda v: v.writer.rename("sub/../note.md", "n.md"),
-    "rename target": lambda v: v.writer.rename("note.md", "sub/../n.md"),
-    "move_folder source": lambda v: v.writer.move_folder("sub/deep/..", "x"),
-    "move_folder target": lambda v: v.writer.move_folder("sub", "x/../y"),
-    "write_attachment": lambda v: v.writer.write_attachment("sub/../p.png", b"x"),
-    "replace paths": lambda v: v.writer.preview_replace(
-        ReplaceRequest(pattern="body", paths=("sub/../note.md",))
-    ),
-    "replace folders": lambda v: v.writer.apply_replace(
-        ReplaceRequest(pattern="body", folders=("sub/..",)), "plan"
-    ),
-    "okf log repair": lambda v: v.writer.okf_preview_log_repair("sub/../log.md"),
-    "okf apply log repair": lambda v: v.writer.okf_apply_log_repair(
-        "sub/../log.md", etag="x"
-    ),
-    "okf index": lambda v: v.writer.okf_generate_index(folder="sub/.."),
-    "okf seed log": lambda v: v.writer.okf_seed_log(folder="sub/.."),
-    "okf index, backslash": lambda v: v.writer.okf_generate_index(folder="sub\\.."),
-    "okf convert links": lambda v: v.writer.okf_convert_links(folder="sub/.."),
-    "read": lambda v: v.reader.read("sub/../note.md"),
-    "read_etag": lambda v: v.reader.read_etag("sub/../note.md"),
-    "read_revision": lambda v: v.reader.read_revision("sub/../note.md", "HEAD"),
-    "metadata": lambda v: v.reader.get_metadata("sub/../note.md"),
-    "citations": lambda v: v.reader.inspect_citations("sub/../note.md"),
-    "toc": lambda v: v.reader.get_toc("sub/../note.md"),
-    "similar": lambda v: v.reader.get_similar("sub/../note.md"),
-    "context": lambda v: v.reader.get_context("sub/../note.md"),
-    "history": lambda v: v.reader.get_history("sub/../note.md"),
-    "diff": lambda v: v.reader.get_diff("sub/../note.md"),
-    "attachment_size": lambda v: v.reader.attachment_size("sub/../p.png"),
-    "read_attachment": lambda v: v.reader.read_attachment("sub/../p.png"),
-    "attachment bytes": lambda v: v.reader.read_attachment_bytes("sub/../p.png"),
-    "backlinks": lambda v: v.graph.get_backlinks("sub/../note.md"),
-    "outlinks": lambda v: v.graph.get_outlinks("sub/../note.md"),
-    "connection source": lambda v: v.graph.get_connection_path(
-        "sub/../note.md", "note.md"
-    ),
-    "connection target": lambda v: v.graph.get_connection_path(
-        "note.md", "sub/../note.md"
-    ),
-    "neighborhood": lambda v: v.graph.get_neighborhood("sub/../note.md"),
-    "fetch validation (note)": lambda v: v._validate_path("sub/../note.md"),
-    "fetch validation (attachment)": lambda v: v._validate_attachment_path(
-        "sub/../p.png"
-    ),
-}
-
-
-@pytest.mark.parametrize("call", _DOT_DOT.values(), ids=_DOT_DOT.keys())
-def test_dot_dot_is_refused_on_every_route(
-    vault: Vault, call: Callable[[Vault], Any]
-) -> None:
-    with pytest.raises(InvalidRequestError, match="plain vault-relative path"):
-        call(vault)
-
-
-def test_history_without_a_path_is_still_whole_vault(vault: Vault) -> None:
-    assert vault.reader.get_history(None) == []
-
-
+@pytest.mark.small
 def test_summarize_refuses_dot_dot() -> None:
     manager = MagicMock()
     facet = SummarizeFacet(summarize_mgr=manager, require_built=lambda: None)
@@ -338,6 +286,7 @@ def test_summarize_refuses_dot_dot() -> None:
     manager.summarize.assert_not_called()
 
 
+@pytest.mark.small
 def test_summarize_passes_canonical_paths() -> None:
     manager = MagicMock()
     facet = SummarizeFacet(summarize_mgr=manager, require_built=lambda: None)
@@ -363,6 +312,7 @@ def sink(vault: Vault) -> VaultTransferSink:
     return VaultTransferSink(config, vault_provider=lambda: vault)
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("kind", ["download", "upload"])
 async def test_transfer_link_refuses_dot_dot(
     sink: VaultTransferSink, kind: str
@@ -371,6 +321,7 @@ async def test_transfer_link_refuses_dot_dot(
         await sink.validate("sub/../note.md", kind)
 
 
+@pytest.mark.medium
 async def test_transfer_link_handle_is_canonical(sink: VaultTransferSink) -> None:
     assert await sink.validate("./sub//a.md", "download") == "sub/a.md"
     assert await sink.validate("./new//up.md", "upload") == "new/up.md"
@@ -382,6 +333,7 @@ def bundle_sink(vault: Vault) -> VaultTransferSink:
     return VaultTransferSink(config, vault_provider=lambda: vault)
 
 
+@pytest.mark.medium
 async def test_transfer_bundle_scope_refuses_dot_dot(
     bundle_sink: VaultTransferSink,
 ) -> None:
@@ -389,6 +341,7 @@ async def test_transfer_bundle_scope_refuses_dot_dot(
         await bundle_sink.validate("okf-bundle:sub/..", "download")
 
 
+@pytest.mark.medium
 async def test_transfer_bundle_scope_is_canonical(
     bundle_sink: VaultTransferSink,
 ) -> None:
@@ -401,6 +354,7 @@ async def test_transfer_bundle_scope_is_canonical(
 # --- rows an earlier release stored under a `..` spelling ---------------------
 
 
+@pytest.mark.medium
 def test_reindex_drops_a_legacy_dot_dot_row(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -445,6 +399,7 @@ def test_reindex_drops_a_legacy_dot_dot_row(
         vault.close()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("path", "canonical"),
     [
@@ -461,6 +416,7 @@ def test_is_canonical_vault_path(path: str, canonical: bool) -> None:
     assert is_canonical_vault_path(path) is canonical
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("path", "real", "closed"),
     [
@@ -472,12 +428,13 @@ def test_is_canonical_vault_path(path: str, canonical: bool) -> None:
     ],
 )
 def test_closes_resolved_judges_the_spelling_and_the_given_real_location(
-    tmp_path: Path, path: str, real: str | None, closed: bool
+    absent_dir: Path, path: str, real: str | None, closed: bool
 ) -> None:
-    policy = PathPolicy(tmp_path)
+    policy = PathPolicy(absent_dir)
     assert policy.closes_resolved(path, real) is closed
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "name",
     [

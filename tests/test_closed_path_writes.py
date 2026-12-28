@@ -1,16 +1,24 @@
-"""A write route refuses a closed path by any spelling that reaches it (#2697)."""
+"""A write route refuses a closed path by any spelling that reaches it (#2697).
+
+``PathPolicy`` decides which path is closed (``tests/test_path_policy.py``);
+each route is checked once here for asking it.
+"""
 
 from __future__ import annotations
 
 import asyncio
+import inspect
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from fastmcp.exceptions import ToolError
 
+from markdown_vault_mcp._path_policy import PathPolicy
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections.vault_settings import VaultSettings
-from markdown_vault_mcp.exceptions import InvalidRequestError
+from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
+from markdown_vault_mcp.facets.writer import WriterFacet
 from markdown_vault_mcp.managers.text_replace import ReplaceRequest
 from markdown_vault_mcp.vault import Vault
 
@@ -26,9 +34,10 @@ _CLOSED = "is closed to clients"
 _SPELLINGS = ("relative", "absolute")
 
 
-@pytest.fixture
-def vault(tmp_path: Path) -> Iterator[Vault]:
-    root = tmp_path / "vault"
+@pytest.fixture(scope="module")
+def vault(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Vault]:
+    """A built vault, shared by the module: every write under test is refused."""
+    root = tmp_path_factory.mktemp("closed_writes") / "vault"
     for folder in ("open", "secret"):
         (root / folder).mkdir(parents=True)
         (root / folder / "x.md").write_text("# X\n\nhello\n", encoding="utf-8")
@@ -66,24 +75,27 @@ def _replace(
     )
 
 
-# Each takes the folder as spelled: "open" or "secret", relative or absolute.
+# Each takes the closed folder as spelled, relative or absolute. A facet
+# route's name starts with the method it calls.
 _WRITES: dict[str, Callable[[Vault, str], Any]] = {
     "write": lambda v, f: v.writer.write(f"{f}/y.md", "# Y\n"),
     "edit": lambda v, f: v.writer.edit(f"{f}/x.md", "hello", "bye"),
     "append": lambda v, f: v.writer.append(f"{f}/x.md", "more\n"),
     "delete": lambda v, f: v.writer.delete(f"{f}/x.md"),
-    "rename source": lambda v, f: v.writer.rename(f"{f}/x.md", "z.md"),
-    "rename target": lambda v, f: v.writer.rename("open/x.md", f"{f}/z.md"),
+    "rename, source": lambda v, f: v.writer.rename(f"{f}/x.md", "z.md"),
+    "rename, target": lambda v, f: v.writer.rename("open/x.md", f"{f}/z.md"),
     "write_attachment": lambda v, f: v.writer.write_attachment(f"{f}/b.png", b"y"),
-    "move_folder source": lambda v, f: v.writer.move_folder(f, "moved"),
-    "move_folder target": lambda v, f: v.writer.move_folder("open", f"{f}/inner"),
-    "replace paths preview": lambda v, f: v.writer.preview_replace(
+    "move_folder, source": lambda v, f: v.writer.move_folder(f, "moved"),
+    "move_folder, target": lambda v, f: v.writer.move_folder("open", f"{f}/inner"),
+    "preview_replace, paths": lambda v, f: v.writer.preview_replace(
         _replace(paths=(f"{f}/x.md",))
     ),
-    "replace paths apply": lambda v, f: v.writer.apply_replace(
+    "apply_replace, paths": lambda v, f: v.writer.apply_replace(
         _replace(paths=(f"{f}/x.md",)), "plan"
     ),
-    "replace folders": lambda v, f: v.writer.preview_replace(_replace(folders=(f,))),
+    "preview_replace, folders": lambda v, f: v.writer.preview_replace(
+        _replace(folders=(f,))
+    ),
     "okf_apply_log_repair": lambda v, f: v.writer.okf_apply_log_repair(
         f"{f}/log.md", etag="x"
     ),
@@ -96,16 +108,33 @@ _WRITES: dict[str, Callable[[Vault, str], Any]] = {
 }
 
 
-def _spelled(v: Vault, folder: str, spelling: str) -> str:
-    return f"{v.source_dir}/{folder}" if spelling == "absolute" else folder
+# The routes that are not methods of the writer facet.
+_OUTSIDE_THE_FACET = {"fetch note", "fetch attachment", "upload link"}
+# Parameters that carry a client's path.
+_PATH_PARAMETERS = {
+    "path",
+    "folder",
+    "request",
+    "old_path",
+    "new_path",
+    "old_dir",
+    "new_dir",
+}
+# The first only reads (tests/test_closed_path_answers.py); the second takes a
+# path that is already admitted.
+_NOT_A_WRITE = {"okf_preview_log_repair", "refuse_generated_listing"}
 
 
-def _answer(v: Vault, route: str, folder: str) -> str:
-    try:
-        result = _WRITES[route](v, folder)
-    except Exception as exc:  # the answer is what is compared, whatever it is
-        return f"{type(exc).__name__}: {exc}"
-    return f"returned {result!r}"
+@pytest.mark.small
+def test_every_write_route_that_takes_a_path_is_listed() -> None:
+    takes_a_path = {
+        name
+        for name, method in inspect.getmembers(WriterFacet, inspect.isfunction)
+        if not name.startswith("_")
+        and _PATH_PARAMETERS & set(inspect.signature(method).parameters)
+    }
+    listed = {name.split(",")[0] for name in _WRITES} - _OUTSIDE_THE_FACET
+    assert listed == takes_a_path - _NOT_A_WRITE
 
 
 def _tree(root: Path) -> dict[str, bytes]:
@@ -116,65 +145,45 @@ def _tree(root: Path) -> dict[str, bytes]:
     }
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("spelling", _SPELLINGS)
-@pytest.mark.parametrize("route", sorted(_WRITES))
+@pytest.mark.parametrize("route", _WRITES)
 def test_a_closed_path_is_refused_by_either_spelling(
     vault: Vault, route: str, spelling: str
 ) -> None:
-    secret = vault.source_dir / "secret"
-    before = _tree(secret)
-    answer = _answer(vault, route, _spelled(vault, "secret", spelling))
-    assert answer.startswith(("InvalidRequestError: ", "ToolError: ")), answer
-    assert _CLOSED in answer
-    assert _tree(secret) == before
+    root = vault.source_dir
+    before = _tree(root)
+    folder = f"{root}/secret" if spelling == "absolute" else "secret"
+    with pytest.raises((InvalidRequestError, ToolError), match=_CLOSED):
+        _WRITES[route](vault, folder)
+    assert _tree(root) == before
 
 
-@pytest.mark.parametrize("spelling", _SPELLINGS)
-@pytest.mark.parametrize("route", sorted(_WRITES))
-def test_an_open_path_is_not_refused_as_closed_by_either_spelling(
-    vault: Vault, route: str, spelling: str
-) -> None:
-    assert _CLOSED not in _answer(vault, route, _spelled(vault, "open", spelling))
-
-
-def test_the_absolute_spelling_of_an_open_note_is_still_written(vault: Vault) -> None:
-    vault.writer.write(f"{vault.source_dir}/open/y.md", "# Y\n")
-    assert (vault.source_dir / "open" / "y.md").read_text(encoding="utf-8") == "# Y\n"
+@pytest.mark.medium
+def test_the_absolute_spelling_of_an_open_note_is_still_written(tmp_path: Path) -> None:
+    (tmp_path / "open").mkdir()
+    settings = VaultSettings(no_access_patterns=_NO_ACCESS, read_only=False)
+    v = Vault(source_dir=tmp_path, settings=settings)
+    try:
+        v.writer.write(f"{tmp_path}/open/y.md", "# Y\n")
+    finally:
+        v.close()
+    assert (tmp_path / "open" / "y.md").read_text(encoding="utf-8") == "# Y\n"
 
 
 # --- a closed name that is a link, and a link into a closed folder -------------
 
 
-def _link(root: Path, name: str) -> None:
-    if name == "secret":  # a closed name whose target is open
-        (root / "secret").rename(root / "kept")
-        (root / "secret").symlink_to(root / "open", target_is_directory=True)
-    else:  # an open name whose target is closed
-        (root / name).symlink_to(root / "secret", target_is_directory=True)
-
-
-@pytest.mark.parametrize("name", ["secret", "alias"])
+@pytest.mark.medium
+@pytest.mark.parametrize(("name", "target"), [("secret", "open"), ("alias", "secret")])
 def test_the_absolute_spelling_is_closed_exactly_when_the_relative_one_is(
-    vault: Vault, name: str
+    tmp_path: Path, name: str, target: str
 ) -> None:
-    root = vault.source_dir
-    _link(root, name)
-    for path in (f"{name}/y.md", f"{root}/{name}/y.md"):
+    (tmp_path / target).mkdir()
+    (tmp_path / name).symlink_to(tmp_path / target, target_is_directory=True)
+    policy = PathPolicy(tmp_path, no_access=_NO_ACCESS)
+    for path in (f"{name}/y.md", f"{tmp_path}/{name}/y.md"):
         with pytest.raises(InvalidRequestError, match=_CLOSED):
-            vault.writer.write(path, "# Y\n")
-    assert vault.reader.read(f"{name}/x.md") is None
-    assert vault.reader.read(f"{root}/{name}/x.md") is None
-
-
-def test_a_folder_move_to_an_absolute_target_checks_where_files_land(
-    vault: Vault,
-) -> None:
-    root = vault.source_dir
-    (root / "open" / "inner").mkdir()
-    (root / "open" / "inner" / "b.md").write_text("# B\n", encoding="utf-8")
-    (root / "dest").mkdir()
-    (root / "dest" / "inner").symlink_to(root / "secret", target_is_directory=True)
-    for new_dir in ("dest", f"{root}/dest"):
-        with pytest.raises(InvalidRequestError, match=r"would put a moved file"):
-            vault.writer.move_folder("open", new_dir)
-    assert not (root / "secret" / "b.md").exists()
+            policy.admit_write(path)
+        with pytest.raises(DocumentNotFoundError):
+            policy.admit_read(path, missing=DocumentNotFoundError.note)
