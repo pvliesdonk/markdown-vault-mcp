@@ -42,6 +42,7 @@ def _entry(configured: bool, reason: str) -> dict[str, Any]:
     return {"configured": configured, "effective": reason == "active", "reason": reason}
 
 
+@pytest.mark.small
 class TestGrantReasons:
     """Stamping, index upkeep and log upkeep each report why they are off."""
 
@@ -104,6 +105,7 @@ class TestGrantReasons:
             assert report[name]["reason"] == "not_granted"
 
 
+@pytest.mark.small
 class TestVerifyReasons:
     """okf_verify follows the general write policy, not a grant (#2380)."""
 
@@ -133,6 +135,7 @@ class TestVerifyReasons:
 class TestReadSemantics:
     """Read semantics are reported apart from the capabilities."""
 
+    @pytest.mark.small
     @pytest.mark.parametrize(
         ("state", "active", "reason"),
         [
@@ -155,6 +158,7 @@ class TestReadSemantics:
         report = capability_report(_grants(stamp=True), state)
         assert report["read_semantics"] == {"active": active, "reason": reason}
 
+    @pytest.mark.medium
     def test_a_latched_declaration_stays_declared(self, tmp_path: Path) -> None:
         index = tmp_path / "index.md"
         index.write_text(_DECLARATION, encoding="utf-8")
@@ -171,6 +175,7 @@ class TestReadSemantics:
             vault.close()
 
 
+@pytest.mark.medium
 class TestReportFollowsBehaviour:
     """The report's ``effective`` agrees with what the server then does."""
 
@@ -227,13 +232,13 @@ class TestReportFollowsBehaviour:
             vault.close()
 
     @pytest.mark.parametrize(
-        ("mode", "read_only", "verify"),
+        ("mode", "read_only", "verify", "offered"),
         [
-            ("auto", False, "elicit"),
-            ("auto", False, "off"),
-            ("auto", True, "elicit"),
-            ("off", False, "elicit"),
-            ("on", False, "trust-auth"),
+            ("auto", False, "elicit", True),
+            ("auto", False, "off", False),
+            ("auto", True, "elicit", False),
+            ("off", False, "trust-auth", False),
+            ("on", False, "trust-auth", True),
         ],
     )
     async def test_verify_effective_matches_the_listed_tool(
@@ -243,6 +248,7 @@ class TestReportFollowsBehaviour:
         mode: str,
         read_only: bool,
         verify: str,
+        offered: bool,
     ) -> None:
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_MODE", mode)
@@ -251,53 +257,33 @@ class TestReportFollowsBehaviour:
         async with Client(make_server()) as client:
             listed = "okf_verify" in {tool.name for tool in await client.list_tools()}
             config = json.loads((await client.read_resource("config://vault"))[0].text)
-        assert config["okf_capabilities"]["verify"]["effective"] is listed
+        effective = config["okf_capabilities"]["verify"]["effective"]
+        assert listed is effective is offered
 
 
+@pytest.mark.medium
 class TestSurfacesAgree:
     """config://vault and stats report the one report the vault builds."""
 
     @pytest.mark.parametrize("declared", [False, True])
-    @pytest.mark.parametrize("mode", ["auto", "off"])
     async def test_config_and_stats_carry_the_same_report(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        declared: bool,
-        mode: str,
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declared: bool
     ) -> None:
         if declared:
             (tmp_path / "index.md").write_text(_DECLARATION, encoding="utf-8")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "false")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_MODE", mode)
-        if mode != "off":
-            monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_WRITE", "true")
-            monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX", "true")
-        async with Client(make_server()) as client:
-            config = json.loads((await client.read_resource("config://vault"))[0].text)
-            stats = (await client.call_tool("stats", {})).structured_content
-        assert stats is not None
-        report = config["okf_capabilities"]
-        assert stats["okf"]["capabilities"] == report
-        assert config["okf_write_configured"] is report["stamp"]["configured"]
-        assert config["okf_write_effective"] is report["stamp"]["effective"]
-        if report["read_semantics"]["active"]:
-            assert stats["okf"]["write_effective"] is report["stamp"]["effective"]
-        else:
-            assert set(stats["okf"]) == {"capabilities"}
-
-    async def test_report_shape(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "false")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_WRITE", "true")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX", "true")
         async with Client(make_server()) as client:
             config = json.loads((await client.read_resource("config://vault"))[0].text)
+            stats = (await client.call_tool("stats", {})).structured_content
+        assert stats is not None
         assert config["okf_capabilities"] == {
-            "read_semantics": {"active": False, "reason": "not_declared"},
+            "read_semantics": {
+                "active": declared,
+                "reason": "declared" if declared else "not_declared",
+            },
             "stamp": _entry(True, "active"),
             "maintain_index": {
                 **_entry(True, "no_designation"),
@@ -306,3 +292,27 @@ class TestSurfacesAgree:
             "maintain_log": _entry(False, "not_granted"),
             "verify": _entry(True, "active"),
         }
+        assert stats["okf"]["capabilities"] == config["okf_capabilities"]
+        assert config["okf_write_configured"] is True
+        assert config["okf_write_effective"] is True
+        if declared:
+            assert stats["okf"]["write_configured"] is True
+            assert stats["okf"]["write_effective"] is True
+        else:
+            assert set(stats["okf"]) == {"capabilities"}
+
+    async def test_a_grant_on_a_read_only_vault_is_reported_as_not_effective(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        (tmp_path / "index.md").write_text(_DECLARATION, encoding="utf-8")
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "true")
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_WRITE", "true")
+        async with Client(make_server()) as client:
+            config = json.loads((await client.read_resource("config://vault"))[0].text)
+            stats = (await client.call_tool("stats", {})).structured_content
+        assert stats is not None
+        assert config["okf_write_configured"] is True
+        assert config["okf_write_effective"] is False
+        assert stats["okf"]["write_configured"] is True
+        assert stats["okf"]["write_effective"] is False

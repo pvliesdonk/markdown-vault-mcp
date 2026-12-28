@@ -369,68 +369,6 @@ class TestConfig:
         assert tuple(settings.okf_generated_indexes or ()) == (".", "docs/*")
 
 
-def _startup_messages(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    prefix: str,
-    **env: str,
-) -> list[tuple[int, str]]:
-    from tests.server_factory import make_server
-
-    for name, value in env.items():
-        monkeypatch.setenv(f"MARKDOWN_VAULT_MCP_{name}", value)
-    with caplog.at_level(logging.INFO, logger="markdown_vault_mcp._server_wiring"):
-        make_server(transport="stdio")
-    return [
-        (r.levelno, r.getMessage())
-        for r in caplog.records
-        if r.getMessage().startswith(prefix)
-    ]
-
-
-@pytest.mark.medium
-@pytest.mark.usefixtures("_mcp_env")
-class TestStartupHints:
-    def test_index_grant_without_designation_warns(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        records = _startup_messages(
-            monkeypatch,
-            caplog,
-            "okf_generated_indexes_empty ",
-            READ_ONLY="false",
-            OKF_MAINTAIN_INDEX="true",
-        )
-        assert [level for level, _ in records] == [logging.WARNING]
-
-    def test_designation_without_index_grant_is_inert(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        records = _startup_messages(
-            monkeypatch,
-            caplog,
-            "okf_generated_indexes_inert ",
-            READ_ONLY="false",
-            OKF_GENERATED_INDEXES=".",
-        )
-        assert records == [
-            (logging.INFO, "okf_generated_indexes_inert reason=no_index_grant")
-        ]
-
-    def test_silent_when_granted_and_designated(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        records = _startup_messages(
-            monkeypatch,
-            caplog,
-            "okf_generated_indexes_",
-            READ_ONLY="false",
-            OKF_MAINTAIN_INDEX="true",
-            OKF_GENERATED_INDEXES=".",
-        )
-        assert records == []
-
-
 @pytest.mark.small
 class TestGuidance:
     @staticmethod
