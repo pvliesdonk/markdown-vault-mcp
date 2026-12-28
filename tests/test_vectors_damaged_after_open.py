@@ -10,7 +10,6 @@ fails its open is.
 from __future__ import annotations
 
 import contextlib
-import os
 import sqlite3
 import threading
 from typing import TYPE_CHECKING, Any
@@ -20,11 +19,21 @@ import pytest
 from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.exceptions import StoreCorruptError, StoreUnavailableError
 from markdown_vault_mcp.indexing.index_writer import BuildIndex, FlushDirtyEmbeddings
-from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
 from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorBackend
 from markdown_vault_mcp.types import ANY_TOKEN, EmbeddingIdentity
 from markdown_vault_mcp.vault import Vault
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import MockEmbeddingProvider
+from tests.fixtures.vector_slot import (
+    IDENTITY,
+    LOCATION,
+    ScriptedBackend,
+    WatchedLock,
+    corrupt,
+    damaged,
+    scripted_slot,
+    stored,
+    unbuilt,
+)
 from tests.fixtures.vector_store_contract import doc
 from tests.fixtures.vectors import damage_sqlite_page, metadata_by_path
 
@@ -81,6 +90,7 @@ def _built(tmp_path: Path, **kw: object) -> Vault:
     return vault
 
 
+@pytest.mark.medium
 class TestAForcedRebuild:
     def test_moves_a_store_damaged_after_it_opened_aside_first(
         self, tmp_path: Path
@@ -108,6 +118,7 @@ class TestAForcedRebuild:
             vault.close()
 
 
+@pytest.mark.medium
 class TestASearch:
     # Only a streamed store reads the database at a search; a resident one
     # serves from memory and meets the damage at a full rebuild instead.
@@ -154,6 +165,7 @@ class TestASearch:
         assert _aside(tmp_path) == []
 
 
+@pytest.mark.medium
 class TestAWriterJob:
     @pytest.mark.parametrize(
         ("job", "physical"),
@@ -556,148 +568,94 @@ class TestAWriterJob:
             vault.close()
 
 
-PROVIDER = MockEmbeddingProvider(dim=3)
-IDENTITY = EmbeddingIdentity.of(PROVIDER, "v1")
-
-
-def _slot(base: Path) -> VectorStoreSlot:
-    return VectorStoreSlot(
-        backend=SqliteVectorBackend(),
-        location=base,
-        provider=PROVIDER,
-        text_format="v1",
-    )
-
-
-def _seeded(base: Path) -> None:
-    store = SqliteVectorBackend().open(base, IDENTITY)
-    store.replace_document(doc("a.md", [[1.0, 0.0, 0.0]]), expected_token=ANY_TOKEN)
-    store.close()
-
-
+@pytest.mark.small
 class TestCondemn:
-    def test_moves_the_installed_store_aside(self, tmp_path: Path) -> None:
-        base = tmp_path / "vec"
-        _seeded(base)
-        slot = _slot(base)
+    def test_closes_the_installed_store_and_moves_it_aside(self) -> None:
+        backend = ScriptedBackend(stored())
+        slot = scripted_slot(backend)
         store = slot.get(rebuild=None)
 
         assert slot.condemn(store) is True
 
         assert slot.current() is None
-        assert len(list(tmp_path.glob("vec.sqlite3.corrupt-*"))) == 1
-        slot.close()
+        # Closed first: no handle stays on a renamed file.
+        assert backend.events == ["open1", "close open1", "quarantine"]
+        backend.quarantine.assert_called_once_with(LOCATION)
 
-    def test_condemning_a_suspect_store_directly_clears_the_mark(
-        self, tmp_path: Path
-    ) -> None:
+    def test_a_suspect_store_condemned_directly_is_not_condemned_again(self) -> None:
         # A full rebuild's verify can condemn a store a search marked first.
-        base = tmp_path / "vec"
-        _seeded(base)
-        slot = _slot(base)
+        slot = scripted_slot(ScriptedBackend(stored()))
         store = slot.get(rebuild=None)
-        slot._suspect = store
+        assert slot.mark_suspect(store)
 
         assert slot.condemn(store) is True
 
         assert slot.condemn_suspect() is False
-        slot.close()
 
-    def test_a_store_already_replaced_is_left_alone(self, tmp_path: Path) -> None:
-        base = tmp_path / "vec"
-        _seeded(base)
-        slot = _slot(base)
+    def test_a_store_already_replaced_is_left_alone(self) -> None:
+        backend = ScriptedBackend(stored())
+        slot = scripted_slot(backend)
         installed = slot.get(rebuild=None)
-        stale = SqliteVectorBackend().open(base, IDENTITY)
-        try:
-            assert slot.condemn(stale) is False
-            assert slot.current() is installed
-            assert list(tmp_path.glob("vec.sqlite3.corrupt-*")) == []
-        finally:
-            stale.close()
-            slot.close()
 
-    def test_no_thread_reopens_the_damaged_files_before_they_move(
-        self, tmp_path: Path
-    ) -> None:
-        base = tmp_path / "vec"
-        _seeded(base)
-        backend = SqliteVectorBackend()
-        slot = VectorStoreSlot(
-            backend=backend, location=base, provider=PROVIDER, text_format="v1"
-        )
+        assert slot.condemn(stored()) is False
+
+        assert slot.current() is installed
+        assert backend.events == ["open1"]
+
+    def test_stale_suspect_does_not_block_replacement(self) -> None:
+        slot = scripted_slot(ScriptedBackend(stored()))
         store = slot.get(rebuild=None)
-        opened: list[Any] = []
-        rival = threading.Thread(target=lambda: opened.append(slot.get(rebuild=None)))
-        real = backend.quarantine
+        assert slot.mark_suspect(store)
+        slot.fresh()
+        assert not slot.has_suspect()
 
-        def quarantine(location: Any, **kw: Any) -> Any:
-            # Another thread asks for the store while the files still exist:
-            # it must wait for the rename, not reopen them.
-            rival.start()
-            rival.join(timeout=0.3)
-            assert rival.is_alive()
-            return real(location, **kw)
-
-        backend.quarantine = quarantine  # type: ignore[method-assign]
-
-        assert slot.condemn(store) is True
-
-        rival.join(timeout=5)
-        assert len(list(tmp_path.glob("vec.sqlite3.corrupt-*"))) == 1
-        (reopened,) = opened
-        assert reopened.count == 0  # a fresh store, not the damaged files
-        slot.close()
-
-    def test_stale_suspect_does_not_block_replacement(self, tmp_path: Path) -> None:
-        base = tmp_path / "vec"
-        _seeded(base)
-        slot = _slot(base)
-        try:
-            store = slot.get(rebuild=None)
-            assert slot.mark_suspect(store)
-            slot.fresh()
-            assert not slot.has_suspect()
-        finally:
-            slot.close()
-
-    def test_a_slot_in_memory_condemns_nothing(self) -> None:
-        slot = _slot(None)  # type: ignore[arg-type]
-        store = slot.writable(rebuild=None)
-
-        assert slot.condemn(store) is False
-
-        assert slot.current() is store
-        slot.close()
-
-    def test_a_slot_that_does_not_own_the_files_condemns_nothing(
-        self, tmp_path: Path
+    @pytest.mark.parametrize(
+        "options", [{"location": None}, {"owns_files": False}], ids=["memory", "reader"]
+    )
+    def test_a_slot_without_files_of_its_own_condemns_nothing(
+        self, options: dict[str, Any]
     ) -> None:
-        base = tmp_path / "vec"
-        _seeded(base)
-        slot = VectorStoreSlot(
-            backend=SqliteVectorBackend(),
-            location=base,
-            provider=PROVIDER,
-            text_format="v1",
-            owns_files=False,
-        )
+        backend = ScriptedBackend(stored())
+        slot = scripted_slot(backend, **options)
         store = slot.get(rebuild=None)
 
         assert slot.condemn(store) is False
 
         assert slot.current() is store
-        assert list(tmp_path.glob("vec.sqlite3.corrupt-*")) == []
-        slot.close()
+        assert backend.events == ["open1"]
 
 
+@pytest.mark.medium
+def test_no_thread_reopens_the_damaged_files_before_they_move() -> None:
+    backend = ScriptedBackend(stored(), unbuilt())
+    slot = scripted_slot(backend)
+    lock = WatchedLock(slot)
+    store = slot.get(rebuild=None)
+    opened: list[Any] = []
+    rival = threading.Thread(target=lambda: opened.append(slot.get(rebuild=None)))
+
+    def quarantine(_location: Any) -> None:
+        # Another thread asks for the store while the files still exist: it
+        # must wait for the rename, not reopen them.
+        rival.start()
+        assert lock.contended.wait(5)
+        backend.events.append("quarantine")
+
+    backend.quarantine.side_effect = quarantine
+
+    assert slot.condemn(store) is True
+
+    rival.join(timeout=5)
+    assert backend.events == ["open1", "close open1", "quarantine", "open2"]
+    (reopened,) = opened
+    assert reopened.count == 0
+
+
+@pytest.mark.small
 class TestRebuiltAfterRead:
-    def test_condemns_on_the_rebuild_and_returns_the_rebuilt_store(
-        self, tmp_path: Path
-    ) -> None:
-        base = tmp_path / "vec"
-        _seeded(base)
-        slot = _slot(base)
+    def test_condemns_on_the_rebuild_and_returns_the_rebuilt_store(self) -> None:
+        backend = ScriptedBackend(stored())
+        slot = scripted_slot(backend)
         store = slot.get(rebuild=None)
 
         def rebuild() -> None:
@@ -706,93 +664,73 @@ class TestRebuiltAfterRead:
 
         rebuilt = slot.rebuilt_after_read(store, rebuild)
 
-        assert rebuilt is not None
+        assert rebuilt is slot.current()
         assert rebuilt is not store
-        assert rebuilt.count == 0
-        assert len(list(tmp_path.glob("vec.sqlite3.corrupt-*"))) == 1
-        slot.close()
+        assert backend.events == ["open1", "close open1", "quarantine", "fresh1"]
 
-    def test_returns_the_store_another_thread_installed(self, tmp_path: Path) -> None:
-        base = tmp_path / "vec"
-        _seeded(base)
-        slot = _slot(base)
+    def test_returns_the_store_another_thread_installed(self) -> None:
+        slot = scripted_slot(ScriptedBackend(stored()))
         stale = slot.get(rebuild=None)
         replacement = slot.fresh()
 
         assert slot.rebuilt_after_read(stale, lambda: pytest.fail("rebuilt")) is (
             replacement
         )
-        slot.close()
 
-    def test_a_slot_that_does_not_own_the_files_returns_nothing(
-        self, tmp_path: Path
-    ) -> None:
-        base = tmp_path / "vec"
-        _seeded(base)
-        slot = VectorStoreSlot(
-            backend=SqliteVectorBackend(),
-            location=base,
-            provider=PROVIDER,
-            text_format="v1",
-            owns_files=False,
-        )
+    def test_a_slot_that_does_not_own_the_files_returns_nothing(self) -> None:
+        slot = scripted_slot(ScriptedBackend(stored()), owns_files=False)
         store = slot.get(rebuild=None)
 
         assert slot.rebuilt_after_read(store, lambda: pytest.fail("rebuilt")) is None
-        slot.close()
 
-    def test_a_rebuild_that_replaces_nothing_raises(self, tmp_path: Path) -> None:
-        base = tmp_path / "vec"
-        _seeded(base)
-        slot = _slot(base)
+    def test_a_rebuild_that_replaces_nothing_raises(self) -> None:
+        slot = scripted_slot(ScriptedBackend(stored()))
         store = slot.get(rebuild=None)
 
         with pytest.raises(ValueError, match="damaged"):
             slot.rebuilt_after_read(store, lambda: None)
-        slot.close()
 
 
+@pytest.mark.small
 class TestRebuildTarget:
-    def test_a_damaged_store_is_condemned_and_a_fresh_one_returned(
-        self, tmp_path: Path
-    ) -> None:
-        base = tmp_path / "vec"
-        _seeded(base)
-        slot = _slot(base)
+    def test_a_damaged_store_is_condemned_and_a_fresh_one_returned(self) -> None:
+        backend = ScriptedBackend(damaged())
+        slot = scripted_slot(backend)
         store = slot.get(rebuild=None)
-        _damage_at(base, "UPDATE chunks SET metadata = CAST(x'ff' AS TEXT)")
 
         target = slot.rebuild_target()
 
         assert target is not store
         assert target.count == 0
-        assert len(list(tmp_path.glob("vec.sqlite3.corrupt-*"))) == 1
-        slot.close()
+        assert backend.events == ["open1", "close open1", "quarantine", "fresh1"]
 
-    def test_a_damaged_store_replaced_meanwhile_still_gets_a_fresh_one(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        base = tmp_path / "vec"
-        _seeded(base)
-        slot = _slot(base)
-        store = slot.get(rebuild=None)
-        _damage_at(base, "UPDATE chunks SET metadata = CAST(x'ff' AS TEXT)")
-        monkeypatch.setattr(slot, "condemn", lambda _store: False)
+    def test_a_damaged_store_replaced_meanwhile_still_gets_a_fresh_one(self) -> None:
+        broken, replacement = damaged(), stored()
+        backend = ScriptedBackend(broken)
+        slot = scripted_slot(backend)
+        slot.get(rebuild=None)
+
+        def replaced_meanwhile() -> None:
+            slot.replace(replacement)
+            raise corrupt()
+
+        broken.verify.side_effect = replaced_meanwhile
 
         target = slot.rebuild_target()
 
-        assert target is not store
-        slot.close()
+        assert target.count == 0
+        assert target not in (broken, replacement)
+        assert "quarantine" not in backend.events
 
 
-def _damage_at(base: Path, statement: str) -> None:
-    conn = sqlite3.connect(base.with_suffix(".sqlite3"))
-    conn.execute(statement)
-    conn.commit()
-    conn.close()
+def _seeded(base: Path) -> None:
+    store = SqliteVectorBackend().open(base, IDENTITY)
+    store.replace_document(doc("a.md", [[1.0, 0.0, 0.0]]), expected_token=ANY_TOKEN)
+    store.close()
 
 
 class TestVerify:
+    @pytest.mark.medium
     def test_a_fresh_store_has_nothing_to_check(self, tmp_path: Path) -> None:
         base = tmp_path / "vec"
         _seeded(base)
@@ -802,14 +740,14 @@ class TestVerify:
         finally:
             store.close()
 
-    def test_a_closed_store_refuses(self, tmp_path: Path) -> None:
-        base = tmp_path / "vec"
-        _seeded(base)
-        store = SqliteVectorBackend().open(base, IDENTITY)
+    @pytest.mark.small
+    def test_a_closed_store_refuses(self) -> None:
+        store = SqliteVectorBackend().open(None, IDENTITY)
         store.close()
         with pytest.raises(RuntimeError, match="closed"):
             store.verify()
 
+    @pytest.mark.medium
     def test_a_healthy_store_passes(self, tmp_path: Path) -> None:
         base = tmp_path / "vec"
         _seeded(base)
@@ -819,6 +757,7 @@ class TestVerify:
         finally:
             store.close()
 
+    @pytest.mark.medium
     @pytest.mark.parametrize(
         "statement",
         [
@@ -844,6 +783,7 @@ class TestVerify:
         finally:
             store.close()
 
+    @pytest.mark.medium
     def test_pages_damaged_after_the_open_are_corrupt(self, tmp_path: Path) -> None:
         base = tmp_path / "vec"
         store = SqliteVectorBackend(search="streamed").open(base, IDENTITY)
@@ -856,7 +796,7 @@ class TestVerify:
         size = path.stat().st_size
         with path.open("r+b") as fh:
             fh.seek(size // 2)
-            fh.write(os.urandom(32 * 1024))
+            fh.write(b"\xff" * 32 * 1024)
         try:
             with pytest.raises(StoreCorruptError):
                 store.verify()

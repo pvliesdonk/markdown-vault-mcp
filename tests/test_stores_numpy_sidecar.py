@@ -261,6 +261,12 @@ class TestOpenOutcomes:
             backend.open(base, IDENT)
 
     @pytest.mark.medium
+    def test_a_location_ending_in_npy_finds_its_store(self, tmp_path: Path) -> None:
+        base = self._persisted(tmp_path)
+        store = NumpySidecarBackend().open(base.with_suffix(".npy"), IDENT)
+        assert store.count == 1
+
+    @pytest.mark.medium
     def test_garbage_json_is_corrupt_and_left_alone(self, tmp_path: Path) -> None:
         base = self._persisted(tmp_path)
         json_path = base.with_suffix(".v2.json")

@@ -18,6 +18,7 @@ from markdown_vault_mcp.embed_text import (
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestFieldsText:
     def test_joins_scalar_values_in_field_order(self) -> None:
         fm = {"summary": "An overview.", "type": "decision", "rank": 3}
@@ -101,6 +102,7 @@ class TestFieldsText:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestFormatToken:
     def test_default_builder_is_v1(self) -> None:
         assert EmbedTextBuilder().format_token() == "v1"
@@ -123,6 +125,7 @@ _FIELDS = ("summary", "type")
 _FM = {"summary": "An overview.", "type": "decision"}
 
 
+@pytest.mark.small
 class TestEmbedInput:
     @pytest.mark.parametrize(
         ("embed_input", "token", "preamble"),
@@ -165,6 +168,7 @@ class TestEmbedInput:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestBuildV1:
     def test_v1_returns_content_byte_identical(self) -> None:
         builder = EmbedTextBuilder()
@@ -180,6 +184,7 @@ class TestBuildV1:
         assert out == content
 
 
+@pytest.mark.small
 class TestBuildV2:
     def test_first_chunk_includes_title_heading_and_fields(self) -> None:
         builder = EmbedTextBuilder(embed_context=True, searchable_fields=("summary",))
@@ -237,6 +242,7 @@ class TestBuildV2:
         assert out == "T\n\nc"
 
 
+@pytest.mark.small
 class TestIsEmbeddable:
     """`is_embeddable` gates what may reach an embedding provider (#1087)."""
 

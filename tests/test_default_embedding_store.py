@@ -35,6 +35,7 @@ def _status(tmp_path: Path, **settings: Any) -> dict[str, Any]:
         vault.close()
 
 
+@pytest.mark.small
 def test_each_store_has_its_default_search_mode() -> None:
     assert [store_default_search(s) for s in ("numpy", "sqlite", "postgres")] == [
         "resident",
@@ -43,12 +44,14 @@ def test_each_store_has_its_default_search_mode() -> None:
     ]
 
 
+@pytest.mark.medium
 def test_a_library_vault_defaults_to_a_streamed_sqlite_store(tmp_path: Path) -> None:
     status = _status(tmp_path, index_path=tmp_path / "index.db")
     assert (status["backend"], status["search_mode"]) == ("sqlite", "streamed")
     assert (tmp_path / "index-db-embeddings.sqlite3").exists()
 
 
+@pytest.mark.medium
 def test_a_numpy_library_store_needs_no_search_mode(tmp_path: Path) -> None:
     status = _status(
         tmp_path, index_path=tmp_path / "index.db", embedding_store="numpy"
@@ -56,6 +59,7 @@ def test_a_numpy_library_store_needs_no_search_mode(tmp_path: Path) -> None:
     assert (status["backend"], status["search_mode"]) == ("numpy", "resident")
 
 
+@pytest.mark.medium
 def test_an_explicit_resident_sqlite_store_stays_resident(tmp_path: Path) -> None:
     status = _status(
         tmp_path, index_path=tmp_path / "index.db", embedding_search="resident"
@@ -63,11 +67,13 @@ def test_an_explicit_resident_sqlite_store_stays_resident(tmp_path: Path) -> Non
     assert (status["backend"], status["search_mode"]) == ("sqlite", "resident")
 
 
+@pytest.mark.medium
 def test_an_in_memory_default_store_is_resident(tmp_path: Path) -> None:
     status = _status(tmp_path)
     assert (status["backend"], status["search_mode"]) == ("sqlite", "resident")
 
 
+@pytest.mark.medium
 def test_a_numpy_store_still_refuses_streamed_search(tmp_path: Path) -> None:
     with pytest.raises(ConfigurationError, match="resident only"):
         _status(
@@ -78,10 +84,12 @@ def test_a_numpy_store_still_refuses_streamed_search(tmp_path: Path) -> None:
         )
 
 
+@pytest.mark.small
 def test_another_store_defaults_to_resident() -> None:
     assert store_default_search("milvus") == "resident"
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("store", "search"), [("numpy", "resident"), ("sqlite", "streamed")]
 )
