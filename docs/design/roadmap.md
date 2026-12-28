@@ -646,9 +646,12 @@ pull request. The other subsystem batches run in any order after it; the
 vault's own units ([#2865][2865]) wait for the filesystem double
 ([#2859][2859]) and the clock ([#2860][2860]). The MCP ([#2868][2868]) and
 CLI ([#2869][2869]) residues come last, because only then is it known what is
-left at those layers. The children merge to `main` one by one, in a stack of
-pull requests, with no integration branch: they ship on their own and cut no
-release.
+left at those layers.
+
+`stated` — "Please see if you can drive the milestone to completion on an
+integration branch" (owner, 27 December 2026, quoted on [#2797][2797]). The
+batches after the pilot therefore go to `integration/test-practice`, and that
+branch reaches `main` in one pull request. The pilot went to `main` directly.
 
 `derived` — Mutation testing ([#2784][2784]) waits for the pilot, because
 its trial needs a subsystem with small tests.
@@ -2080,6 +2083,16 @@ ordinal, because the work cuts no release. The refinement record is on
 [#2930][2930] before [#2932][2932] and [#2940][2940]) and leaves the rest
 free. Putting [#2932][2932] first on the branch, and running the protection
 children as one sequence, is the implementing session's choice within that.
+
+### 27 December 2026 — the test migration moves to an integration branch
+
+`stated` — The owner asked for the rest of the test-practice milestone on an
+integration branch (quoted on [#2797][2797]). This replaces the `derived`
+choice in § Tests that are small and at the right level, which sent each child
+straight to `main`.
+
+`derived` — The order of the batches does not change. The parsing pilot stays
+the measure for the size of one pull request.
 
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
