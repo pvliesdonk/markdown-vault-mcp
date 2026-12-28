@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import pytest
+
 from markdown_vault_mcp.managers.search import _compute_snippet_for_semantic
 
 
+@pytest.mark.small
 def test_snippet_words_zero_returns_full_content():
     content = " ".join(f"word{i}" for i in range(50))
     assert (
@@ -12,6 +15,7 @@ def test_snippet_words_zero_returns_full_content():
     )
 
 
+@pytest.mark.small
 def test_window_centered_on_densest_query_match():
     """Slide a 10-word window; pick the one with most query tokens."""
     content = (
@@ -26,6 +30,7 @@ def test_window_centered_on_densest_query_match():
     assert len(out.split()) <= 11
 
 
+@pytest.mark.small
 def test_no_overlap_falls_back_to_first_n_words():
     content = " ".join(f"word{i}" for i in range(50))
     out = _compute_snippet_for_semantic(
@@ -36,12 +41,14 @@ def test_no_overlap_falls_back_to_first_n_words():
     assert len(out.split()) <= 11
 
 
+@pytest.mark.small
 def test_short_chunk_returned_intact():
     content = "five word chunk only here"
     out = _compute_snippet_for_semantic(content, "chunk", snippet_words=200)
     assert out == content
 
 
+@pytest.mark.small
 def test_query_tokenization_is_case_insensitive():
     content = (
         " ".join(["filler"] * 20) + " Needle hit Needle " + " ".join(["filler"] * 20)
@@ -50,6 +57,7 @@ def test_query_tokenization_is_case_insensitive():
     assert "Needle" in out
 
 
+@pytest.mark.small
 def test_window_matches_words_with_embedded_punctuation():
     """Query and content with apostrophes/hyphens normalise symmetrically."""
     content = (
@@ -64,6 +72,7 @@ def test_window_matches_words_with_embedded_punctuation():
     assert len(out.split()) <= 11  # 10 words; ellipsis is flush ("…word" = 1 token)
 
 
+@pytest.mark.small
 def test_window_matches_hyphenated_query_against_split_content():
     """A hyphenated query like 'se-cura' must match content where the parts
     appear as standalone words (regression: prior symmetric tokenization

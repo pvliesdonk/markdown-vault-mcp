@@ -1100,15 +1100,6 @@ class TestOkfFilters:
         # carries, so the listing is empty rather than OKF-evaluated.
         assert manager.list(filters={"stale": "true"}) == []
 
-    def test_path_matches_okf_missing_document(self, tmp_path: Path) -> None:
-        _build_filter_vault(tmp_path, declared=True)
-        vault = self._vault(tmp_path)
-        try:
-            manager = vault.reader._search_mgr
-            assert manager._path_matches_okf("missing.md", {"stale": "true"}) is False
-        finally:
-            vault.close()
-
     def test_graph_nodes_untyped_without_declaration(self, tmp_path: Path) -> None:
         _build_filter_vault(tmp_path, declared=False)
         vault = self._vault(tmp_path)

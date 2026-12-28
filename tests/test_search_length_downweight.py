@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+import pytest
+
 from markdown_vault_mcp.managers.search import _apply_length_downweight
 
 
@@ -17,6 +19,7 @@ class _Row:
     chunk_count: int
 
 
+@pytest.mark.small
 def test_alpha_zero_is_identity():
     rows = [_Row("a.md", 1.0, 10), _Row("b.md", 0.5, 1)]
     out = _apply_length_downweight(rows, alpha=0.0)
@@ -24,6 +27,7 @@ def test_alpha_zero_is_identity():
     assert out[0].score == 1.0
 
 
+@pytest.mark.small
 def test_long_doc_slides_down_with_positive_alpha():
     """A 10-chunk doc and a 1-chunk doc with equal raw scores: 1-chunk wins."""
     rows = [_Row("long.md", 1.0, 10), _Row("short.md", 1.0, 1)]
@@ -32,6 +36,7 @@ def test_long_doc_slides_down_with_positive_alpha():
     assert out[1].score == 1.0 / (1 + 0.25 * math.log(10))
 
 
+@pytest.mark.small
 def test_short_doc_unchanged_for_chunk_count_one():
     """log(1) = 0, so chunk_count=1 is unaffected by any alpha."""
     rows = [_Row("only.md", 0.7, 1)]
@@ -39,6 +44,7 @@ def test_short_doc_unchanged_for_chunk_count_one():
     assert out[0].score == 0.7
 
 
+@pytest.mark.small
 def test_higher_alpha_pushes_long_doc_further_down():
     long10 = _Row("L.md", 2.0, 10)
     short = _Row("S.md", 1.0, 1)
@@ -49,6 +55,7 @@ def test_higher_alpha_pushes_long_doc_further_down():
     assert out_high[0].path == "S.md"
 
 
+@pytest.mark.small
 def test_score_recomputation_does_not_mutate_input():
     rows = [_Row("a.md", 1.0, 10)]
     _ = _apply_length_downweight(rows, alpha=0.5)

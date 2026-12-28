@@ -44,6 +44,7 @@ def _classify(head: str | None, path: str = "n.md") -> InventoryEntry:
     return classify_entry(_note(path), head, _BUNDLE)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("value", ["null", '""', "[]", "''", "'   '"])
 def test_a_null_or_empty_type_is_absent_so_the_note_is_untyped(value: str) -> None:
     entry = _classify(f"---\ntype: {value}\n---\nBody\n")
@@ -51,10 +52,12 @@ def test_a_null_or_empty_type_is_absent_so_the_note_is_untyped(value: str) -> No
     assert (entry.role, entry.frontmatter) == ("untyped", "ok")
 
 
+@pytest.mark.small
 def test_a_note_with_a_type_is_a_concept() -> None:
     assert _classify("---\ntype: Guide\n---\nBody\n").role == "concept"
 
 
+@pytest.mark.small
 def test_a_note_without_frontmatter_is_untyped() -> None:
     assert (_classify("Just text.\n").role, _classify("").frontmatter) == (
         "untyped",
@@ -62,6 +65,7 @@ def test_a_note_without_frontmatter_is_untyped() -> None:
     )
 
 
+@pytest.mark.medium
 def test_a_large_typed_note_is_still_a_concept(tmp_path: Path) -> None:
     (tmp_path / "big.md").write_text(
         "---\ntype: Guide\n---\n" + "x" * 70_000 + "\n", encoding="utf-8"
@@ -76,34 +80,40 @@ def test_a_large_typed_note_is_still_a_concept(tmp_path: Path) -> None:
     assert (entry.role, entry.frontmatter) == ("concept", "ok")
 
 
+@pytest.mark.small
 def test_a_block_that_does_not_parse_is_malformed_and_untyped() -> None:
     entry = _classify("---\n: [broken\n---\nBody\n")
 
     assert (entry.role, entry.frontmatter) == ("untyped", "malformed")
 
 
+@pytest.mark.small
 def test_a_block_that_is_not_a_mapping_is_malformed() -> None:
     assert _classify("---\n- a\n- b\n---\n").frontmatter == "malformed"
 
 
+@pytest.mark.small
 def test_an_unread_note_has_no_role() -> None:
     entry = _classify(None)
 
     assert (entry.role, entry.frontmatter) == (None, "unreadable")
 
 
+@pytest.mark.small
 def test_a_block_that_outgrows_the_read_bound_is_unreadable() -> None:
     head = "---\n" + "k: v\n" * HEAD_READ_CHARS
 
     assert _classify(head).frontmatter == "unreadable"
 
 
+@pytest.mark.small
 def test_an_unclosed_block_within_the_bound_is_no_frontmatter() -> None:
     entry = _classify("---\ntype: Guide\nno closing line\n")
 
     assert (entry.role, entry.frontmatter) == ("untyped", "ok")
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("path", "head", "role"),
     [
@@ -119,6 +129,7 @@ def test_reserved_names_have_their_reserved_role(
     assert _classify(head, path).role == role
 
 
+@pytest.mark.small
 def test_an_attachment_is_read_for_nothing() -> None:
     entry = classify_entry(ContentEntry("img.png", "attachment", 3), None, _BUNDLE)
 
@@ -129,6 +140,7 @@ def test_an_attachment_is_read_for_nothing() -> None:
     )
 
 
+@pytest.mark.small
 def test_a_bundle_root_inside_the_bundle_is_a_structural_problem() -> None:
     nested = _classify('---\nokf_version: "0.3"\n---\n# Inner\n', "inner/index.md")
     root = _classify('---\nokf_version: "0.3"\n---\n# Root\n', "index.md")
@@ -138,6 +150,7 @@ def test_a_bundle_root_inside_the_bundle_is_a_structural_problem() -> None:
     assert root.problems == plain.problems == ()
 
 
+@pytest.mark.small
 def test_without_a_bundle_nothing_is_a_member_or_nested() -> None:
     scope = InventoryScope(_NOTHING_INDEXED, lambda _path: False, bundle_root=None)
 
@@ -146,6 +159,7 @@ def test_without_a_bundle_nothing_is_a_member_or_nested() -> None:
     assert (entry.member, entry.problems) == (False, ())
 
 
+@pytest.mark.medium
 def test_membership_follows_the_dot_prefix_rule(tmp_path: Path) -> None:
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude" / "memory.md").write_text("---\ntype: Note\n---\n")
@@ -163,6 +177,7 @@ def test_membership_follows_the_dot_prefix_rule(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.medium
 def test_a_link_is_presented_as_the_note_it_names(tmp_path: Path) -> None:
     (tmp_path / "real.md").write_text("---\ntype: Note\n---\n")
     (tmp_path / "link.md").symlink_to(tmp_path / "real.md")
@@ -177,14 +192,16 @@ def test_a_link_is_presented_as_the_note_it_names(tmp_path: Path) -> None:
     assert (link.kind, link.role, link.size) == (real.kind, real.role, real.size)
 
 
-def test_an_incomplete_walk_stays_incomplete(tmp_path: Path) -> None:
-    listing = FileContentEnumerator(tmp_path / "missing").list_content()
+@pytest.mark.small
+def test_an_incomplete_walk_stays_incomplete(absent_dir: Path) -> None:
+    listing = FileContentEnumerator(absent_dir / "missing").list_content()
 
     inventory = classify_listing(listing, lambda _path, _limit: None, _BUNDLE)
 
     assert (inventory.entries, inventory.complete) == ((), False)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("facts", "excluded", "state"),
     [
@@ -208,6 +225,7 @@ def test_retrieval_state_is_read_from_the_index_as_a_fact(
     assert classify_entry(_note(), "# N\n", scope).retrieval == state
 
 
+@pytest.mark.medium
 def test_the_inventory_reports_what_search_leaves_out(tmp_path: Path) -> None:
     (tmp_path / "drafts").mkdir()
     (tmp_path / "index.md").write_text('---\nokf_version: "0.3"\n---\n# B\n')
@@ -247,6 +265,7 @@ def test_the_inventory_reports_what_search_leaves_out(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.medium
 def test_a_note_the_store_cannot_decode_is_unreadable(tmp_path: Path) -> None:
     (tmp_path / "latin.md").write_bytes(b"---\ntype: Caf\xe9\n---\n")
     enumerator = FileContentEnumerator(tmp_path)
@@ -259,6 +278,7 @@ def test_a_note_the_store_cannot_decode_is_unreadable(tmp_path: Path) -> None:
     assert (entry.role, entry.frontmatter) == (None, "unreadable")
 
 
+@pytest.mark.small
 def test_membership_and_nesting_are_relative_to_the_bundle_root() -> None:
     scope = InventoryScope(_NOTHING_INDEXED, lambda _path: False, bundle_root="ref")
     block = "---\ntitle: T\n---\n"
@@ -274,6 +294,7 @@ def test_membership_and_nesting_are_relative_to_the_bundle_root() -> None:
     assert judged("ref/sub/index.md") == (True, ("nested_bundle_root",))
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("head", "expected"),
     [
