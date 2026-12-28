@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 from typing import TYPE_CHECKING, Any, NamedTuple
+from unittest.mock import create_autospec
 
 import numpy as np
 import pytest
@@ -14,13 +15,15 @@ from markdown_vault_mcp.embed_text import EmbedTextBuilder
 from markdown_vault_mcp.exceptions import StoreCorruptError
 from markdown_vault_mcp.indexing.donor import Donor, DonorRefused
 from markdown_vault_mcp.indexing.embedding_reconciler import stored_inputs
+from markdown_vault_mcp.interfaces import EmbeddingStore, VectorBackend
 from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
 from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorBackend
 from markdown_vault_mcp.types import DocumentRows, EmbeddingIdentity, VectorRow
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.vectors import write_legacy_sidecar
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from tests.fixtures.postgres import PostgresSchema
@@ -68,9 +71,9 @@ def _publish(backend: Any, location: Any) -> None:
 # getfixturevalue, which tests/fixtures/large_tests.py cannot see (#2796).
 @pytest.fixture(
     params=[
-        "numpy_v1",
-        "numpy_v2",
-        "sqlite",
+        pytest.param("numpy_v1", marks=pytest.mark.medium),
+        pytest.param("numpy_v2", marks=pytest.mark.medium),
+        pytest.param("sqlite", marks=pytest.mark.medium),
         pytest.param("postgres", marks=pytest.mark.large),
     ]
 )
@@ -178,6 +181,7 @@ def test_the_donor_never_writes(source: Source) -> None:
         assert all(p.stat().st_size == 0 for p in added if p.name.endswith("-wal"))
 
 
+@pytest.mark.medium
 def test_a_bare_list_sidecar_is_refused_as_identity_unknown(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -192,6 +196,7 @@ def test_a_bare_list_sidecar_is_refused_as_identity_unknown(
     assert [args[1] for args in _refusals(caplog)] == ["identity_unknown"]
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("damage", "reason"),
     [
@@ -261,42 +266,36 @@ def test_a_postgres_refusal_never_shows_the_dsn(
         assert str(secret) not in caplog.text
 
 
-class _FakeStore:
-    def __init__(self, rows: list[VectorRow]) -> None:
-        self._rows = rows
-        self.identity = _IDENT
-        self.count = max(len(rows), 1)
-        self.closed = False
-
-    def rows_for(self, path: str) -> list[VectorRow]:
-        return self._rows if path == "a.md" else []
-
-    def close(self) -> None:
-        self.closed = True
+def _backend(answer: Any) -> Any:
+    """Return a backend double that opens to *answer*, or raises it."""
+    backend = create_autospec(VectorBackend, instance=True)
+    backend.name = "fake"
+    backend.open.side_effect = [answer]
+    return backend
 
 
-class _FakeBackend:
-    name = "fake"
+def _store(rows: Sequence[VectorRow] = (), identity: EmbeddingIdentity = _IDENT) -> Any:
+    """Return a store double that is not empty and answers every path with *rows*.
 
-    def __init__(self, store: Any = None, error: Exception | None = None) -> None:
-        self.store, self.error, self.calls = store, error, []
-
-    def open(self, _location: Any, _identity: Any, *, owns_files: bool = True) -> Any:
-        self.calls.append(owns_files)
-        if self.error is not None:
-            raise self.error
-        return self.store
+    A real store refuses the rows a donor has to distrust, so it cannot hold them.
+    """
+    store = create_autospec(EmbeddingStore, instance=True)
+    store.identity, store.count = identity, max(len(rows), 1)
+    store.rows_for.return_value = list(rows)
+    return store
 
 
+@pytest.mark.small
 def test_bad_rows_are_counted_not_donated() -> None:
     good = {"title": "A", "content": "good"}
     rows = [
         VectorRow([0.6, 0.8, 0.0], good),
         VectorRow([0.0, 0.0, 0.0], {"title": "A", "content": "zero"}),
         VectorRow([float("nan"), 1.0, 0.0], {"title": "A", "content": "nan"}),
+        VectorRow([float("inf"), 1.0, 0.0], {"title": "A", "content": "infinite"}),
         VectorRow([1.0, 0.0], {"title": "A", "content": "short"}),
     ]
-    donor = Donor.open(_FakeBackend(_FakeStore(rows)), "x", _IDENT, builder=_BUILDER)
+    donor = Donor.open(_backend(_store(rows)), "x", _IDENT, builder=_BUILDER)
     assert isinstance(donor, Donor)
     given = donor.vectors_for("a.md")
     key = _BUILDER.build(
@@ -304,28 +303,30 @@ def test_bad_rows_are_counted_not_donated() -> None:
     )
     assert list(given) == [key]
     assert given[key].dtype == np.float32
-    assert donor.refused_rows == 3
+    assert donor.refused_rows == 4
 
 
+@pytest.mark.small
 def test_a_donor_opens_read_only_and_closes_its_store() -> None:
-    store = _FakeStore([])
-    backend = _FakeBackend(store)
+    store = _store()
+    backend = _backend(store)
     donor = Donor.open(backend, "x", _IDENT, builder=_BUILDER)
     assert isinstance(donor, Donor)
-    assert backend.calls == [False]
+    backend.open.assert_called_once_with("x", _IDENT, owns_files=False)
     donor.close()
     donor.close()
-    assert store.closed
+    store.close.assert_called_once_with()
 
 
+@pytest.mark.small
 def test_a_store_that_fails_the_identity_check_is_closed() -> None:
-    store = _FakeStore([])
-    store.identity = EmbeddingIdentity(_IDENT.provider, "other", "", "v1", 3)
-    donor = Donor.open(_FakeBackend(store), "x", _IDENT, builder=_BUILDER)
+    store = _store(identity=EmbeddingIdentity(_IDENT.provider, "other", "", "v1", 3))
+    donor = Donor.open(_backend(store), "x", _IDENT, builder=_BUILDER)
     assert isinstance(donor, DonorRefused)
-    assert store.closed
+    store.close.assert_called_once_with()
 
 
+@pytest.mark.small
 def test_an_untyped_open_outcome_is_refused_as_unavailable(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -333,16 +334,17 @@ def test_an_untyped_open_outcome_is_refused_as_unavailable(
 
     error = StoreOpenError("odd", backend="fake", location="x")
     with caplog.at_level(logging.WARNING, logger=_LOGGER):
-        donor = Donor.open(_FakeBackend(error=error), "x", _IDENT, builder=_BUILDER)
+        donor = Donor.open(_backend(error), "x", _IDENT, builder=_BUILDER)
     assert isinstance(donor, DonorRefused)
     assert _refusals(caplog) == [("fake:x", "unavailable")]
 
 
+@pytest.mark.small
 def test_the_source_label_names_the_backend_and_location() -> None:
     error = StoreCorruptError("bad", backend="fake", location="x")
-    donor = Donor.open(_FakeBackend(error=error), "x", _IDENT, builder=_BUILDER)
+    donor = Donor.open(_backend(error), "x", _IDENT, builder=_BUILDER)
     assert isinstance(donor, DonorRefused)
-    donor = Donor.open(_FakeBackend(_FakeStore([])), "x", _IDENT, builder=_BUILDER)
+    donor = Donor.open(_backend(_store()), "x", _IDENT, builder=_BUILDER)
     assert isinstance(donor, Donor)
     assert donor.source == "fake:x"
 
@@ -350,6 +352,7 @@ def test_the_source_label_names_the_backend_and_location() -> None:
 class TestReviewFindings:
     """#1505 child 3's final review."""
 
+    @pytest.mark.medium
     @pytest.mark.parametrize("kind", ["numpy", "sqlite", "memory"])
     def test_a_missing_or_empty_source_is_refused_as_empty(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture, kind: str
@@ -383,6 +386,7 @@ class TestReviewFindings:
         assert "other-model" in outcome.detail
         assert _IDENT.model in outcome.detail
 
+    @pytest.mark.medium
     def test_keys_follow_the_builders_format(self, tmp_path: Path) -> None:
         builder = EmbedTextBuilder(searchable_fields=("summary",))
         ident = EmbeddingIdentity.of(_PROVIDER, builder.format_token())
