@@ -14,15 +14,17 @@ import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
 from typing import TYPE_CHECKING, Any
-from unittest.mock import create_autospec
+from unittest.mock import DEFAULT, create_autospec
 
 import pytest
 
+from markdown_vault_mcp._clock import SystemClock
 from markdown_vault_mcp.exceptions import IndexUnavailableError, StoreBusyError
 from markdown_vault_mcp.indexing import FlushDirtyEmbeddings, IndexWriteCoordinator
 from markdown_vault_mcp.managers.index import IndexManager
 from markdown_vault_mcp.types import IndexStats
 from markdown_vault_mcp.vault import Vault, VaultSettings
+from tests.fixtures.clock import FakeClock
 from tests.fixtures.coordinator import make_coordinator
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.link_index import link_index
@@ -33,6 +35,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from markdown_vault_mcp.fts_index import FTSIndex
+    from markdown_vault_mcp.indexing.index_writer import IndexWriter
 
 pytestmark = pytest.mark.medium
 
@@ -382,6 +385,87 @@ class TestRefreshBeforeAMutation:
             assert not coord.is_drained()
         finally:
             release.set()
+
+    @pytest.mark.parametrize(
+        ("held", "readings"),
+        [("build_index", [0.0, 60.0]), ("process_dirty_paths", [0.0, 0.0, 60.0])],
+        ids=["build", "refresh"],
+    )
+    def test_the_build_and_the_refresh_share_one_budget(
+        self, fts: FTSIndex, manager: Any, held: str, readings: list[float]
+    ) -> None:
+        """The clock is read at the start, before the build and before the refresh."""
+        release = threading.Event()
+
+        def slow(*_: object, **__: object) -> object:
+            # Ends within a budget of its own, so only a shared one runs out.
+            release.wait(5)
+            return DEFAULT
+
+        getattr(manager, held).side_effect = slow
+        fts.clear_build_completed()
+        clock = create_autospec(SystemClock, instance=True)
+        clock.monotonic.side_effect = readings
+        coordinator = _coordinator(fts, manager, clock=clock)
+        try:
+            coordinator.build_index_async()
+            coordinator.writer.mark_dirty(["a.md"])
+            with pytest.raises(TimeoutError, match="mutation was not started"):
+                coordinator.prepare_index_read(timeout=60)
+        finally:
+            release.set()
+            coordinator.close(timeout=5)
+        assert clock.monotonic.call_count == len(readings)
+
+
+class _DrainsAtThirdSleep(FakeClock):
+    """The writer's last work ends during the third wait."""
+
+    writer: IndexWriter
+
+    def sleep(self, seconds: float) -> None:
+        super().sleep(seconds)
+        if len(self.sleeps) == 3:
+            self.writer.drain_dirty_paths()
+
+
+class TestWaitForDrain:
+    def test_a_drained_writer_is_not_waited_for(
+        self, fts: FTSIndex, manager: Any
+    ) -> None:
+        clock = FakeClock()
+        coordinator = _coordinator(fts, manager, clock=clock)
+        try:
+            assert coordinator.wait_for_drain(timeout=0)
+        finally:
+            coordinator.close(timeout=5)
+        assert clock.sleeps == []
+
+    @pytest.mark.parametrize("timeout", [None, 1.0])
+    def test_it_looks_again_until_the_work_is_done(
+        self, fts: FTSIndex, manager: Any, timeout: float | None
+    ) -> None:
+        clock = _DrainsAtThirdSleep()
+        coordinator = _coordinator(fts, manager, clock=clock)
+        clock.writer = coordinator.writer
+        try:
+            coordinator.writer.mark_dirty(["a.md"])
+            assert coordinator.wait_for_drain(timeout)
+        finally:
+            coordinator.close(timeout=5)
+        assert clock.sleeps == [0.05] * 3
+
+    def test_it_gives_up_when_the_time_is_over(
+        self, fts: FTSIndex, manager: Any
+    ) -> None:
+        clock = FakeClock()
+        coordinator = _coordinator(fts, manager, clock=clock)
+        try:
+            coordinator.writer.mark_dirty(["a.md"])
+            assert not coordinator.wait_for_drain(timeout=1.0)
+        finally:
+            coordinator.close(timeout=5)
+        assert 1.0 <= clock.monotonic() < 1.1
 
 
 def test_marks_that_arrive_after_the_close_are_kept(

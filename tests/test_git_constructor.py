@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
+from tests.fixtures.clock import FakeClock
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -184,11 +185,13 @@ def test_settings_reach_the_strategy_and_its_collaborators() -> None:
         commit_name="name",
         commit_email="email",
         git_lfs=False,
+        clock=FakeClock(),
     )
     strategy = GitWriteStrategy(settings=settings)
     try:
         assert strategy._engines is settings.engines
         for name in (
+            "clock",
             "token",
             "username",
             "repo_url",

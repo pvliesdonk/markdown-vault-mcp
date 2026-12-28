@@ -8,7 +8,6 @@ what the manager does with their answers over a real folder.
 from __future__ import annotations
 
 import logging
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
@@ -27,6 +26,7 @@ from markdown_vault_mcp.scanner import HeadingChunker
 from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
 from markdown_vault_mcp.tracker import ChangeTracker
 from markdown_vault_mcp.types import EmbeddingIdentity
+from tests.fixtures.clock import FakeClock
 from tests.fixtures.embedding_provider import CountingProvider
 from tests.fixtures.index_manager import make_index_manager
 from tests.fixtures.vectors import metadata_by_path
@@ -609,6 +609,19 @@ def _edit_every_note(root: Path) -> None:
         (root / path).write_text(f"{text}\nEdited.\n", encoding="utf-8")
 
 
+def _slow_upserts(
+    monkeypatch: pytest.MonkeyPatch, fts: FTSIndex, clock: FakeClock, seconds: float
+) -> None:
+    """Have each note take *seconds* on *clock* to store in *fts*."""
+    real = fts.upsert_note
+
+    def slow(note: ParsedNote) -> int:
+        clock.advance(seconds)
+        return real(note)
+
+    monkeypatch.setattr(fts, "upsert_note", slow)
+
+
 @pytest.mark.medium
 class TestReindexCheckpoints:
     """State saved in the middle of a pass, so an interrupted one resumes (#1535)."""
@@ -616,8 +629,8 @@ class TestReindexCheckpoints:
     def test_an_interrupted_pass_redoes_only_the_rest(
         self, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(index_module, "_CHECKPOINT_INTERVAL_S", 0.0)
-        mgr, fts, _ = make_index_manager(root, tmp_path)
+        clock = FakeClock()
+        mgr, fts, _ = make_index_manager(root, tmp_path, clock=clock)
         mgr.build_index()
         _edit_every_note(root)
         real, written = fts.upsert_note, []
@@ -626,6 +639,7 @@ class TestReindexCheckpoints:
             if len(written) == 2:
                 raise KeyboardInterrupt
             written.append(note.path)
+            clock.advance(30.0)
             return real(note)
 
         with monkeypatch.context() as patch:
@@ -641,11 +655,12 @@ class TestReindexCheckpoints:
         monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        monkeypatch.setattr(index_module, "_CHECKPOINT_INTERVAL_S", 0.0)
+        clock = FakeClock()
         tracker = ChangeTracker(tmp_path / "state.json")
-        mgr, _, _ = make_index_manager(root, tmp_path, tracker=tracker)
+        mgr, fts, _ = make_index_manager(root, tmp_path, tracker=tracker, clock=clock)
         mgr.build_index()
         _edit_every_note(root)
+        _slow_upserts(monkeypatch, fts, clock, 30.0)
         monkeypatch.setattr(
             tracker, "checkpoint_state", MagicMock(side_effect=OSError("full"))
         )
@@ -655,17 +670,13 @@ class TestReindexCheckpoints:
     def test_the_interval_starts_again_after_each_save(
         self, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(index_module, "_CHECKPOINT_INTERVAL_S", 10.0)
+        """Notes two and four each end thirty seconds after the last start."""
+        clock = FakeClock()
         tracker = ChangeTracker(tmp_path / "state.json")
-        mgr, _, _ = make_index_manager(root, tmp_path, tracker=tracker)
+        mgr, fts, _ = make_index_manager(root, tmp_path, tracker=tracker, clock=clock)
         mgr.build_index()
         _edit_every_note(root)
-        # The start, then one reading for each note and one after each save:
-        # notes two and four are more than ten seconds after the last start.
-        ticks = iter([0.0, 6.0, 12.0, 18.0, 24.0, 30.0, 36.0])
-        monkeypatch.setattr(
-            index_module, "time", SimpleNamespace(monotonic=lambda: next(ticks))
-        )
+        _slow_upserts(monkeypatch, fts, clock, 15.0)
         save = MagicMock(wraps=tracker.checkpoint_state)
         monkeypatch.setattr(tracker, "checkpoint_state", save)
         assert mgr.reindex().modified == 4

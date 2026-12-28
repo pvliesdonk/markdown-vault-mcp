@@ -9699,9 +9699,13 @@ marked `small` or `medium` fails collection (#2796).
   waits or retries on time takes one through a parameter that defaults to
   `SYSTEM_CLOCK`. In a small test it gets `tests/fixtures/clock.py`'s
   `FakeClock`, whose `sleep` returns at once and records the wait, and the
-  test asserts on the waits instead of on elapsed time. The SQLite lock retry
-  in `_fts_connection.py` is the first such unit. Asyncio deadlines are not
-  covered: they run on the real event loop (#2889).
+  test asserts on the waits instead of on elapsed time. These units take one:
+  the SQLite lock retry in `_fts_connection.py`; `ChangeTracker`, between two
+  reads of a file; `IndexManager`, for the interval between checkpoints;
+  `IndexWriteCoordinator`, for the read and drain budgets; and
+  `GitWriteStrategy`, as `GitWriteSettings.clock`, before it looks at the
+  working tree again. A wait on a future or an event stays a real one. Asyncio
+  deadlines are not covered: they run on the real event loop (#2889).
 - Work run after a delay goes through `_scheduler.py`'s `Scheduler`, whose
   `call_later` returns a cancellable handle; `THREAD_SCHEDULER` starts a
   daemon `threading.Timer` (#2890). `Debouncer` builds a debounce on it, and

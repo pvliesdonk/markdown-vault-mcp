@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-import time
 from concurrent.futures import CancelledError, Future
 from typing import TYPE_CHECKING, Any
 
+from markdown_vault_mcp._clock import SYSTEM_CLOCK
 from markdown_vault_mcp.exceptions import (
     IndexUnavailableError,
     InvalidRequestError,
@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
 
+    from markdown_vault_mcp._clock import Clock
     from markdown_vault_mcp.interfaces import KeywordIndex
     from markdown_vault_mcp.managers.index import IndexManager
     from markdown_vault_mcp.types import IndexStats, ReindexResult
@@ -66,8 +67,11 @@ class IndexWriteCoordinator:
         searchable_fields: str = "",
         indexed_frontmatter_fields: str = "",
         attachment_extensions: str = "",
+        clock: Clock = SYSTEM_CLOCK,
     ) -> None:
         self._fts = fts
+        # Measures the read and drain budgets, and paces the drain poll.
+        self._clock = clock
         self._index_path = index_path
         # file_write_lock remains a constructor compatibility parameter; build
         # scheduling no longer borrows the file-mutation lock.
@@ -259,12 +263,12 @@ class IndexWriteCoordinator:
             IndexUnavailableError: If the preceding build did not succeed.
             Exception: If the index writer rejects or fails the refresh.
         """
-        deadline = time.monotonic() + timeout
+        deadline = self._clock.monotonic() + timeout
         build, future = self._builds.enqueue_refresh(self._writer)
         try:
             if build is not None:
-                build.require_success(max(0.0, deadline - time.monotonic()))
-            future.result(timeout=max(0.0, deadline - time.monotonic()))
+                build.require_success(max(0.0, deadline - self._clock.monotonic()))
+            future.result(timeout=max(0.0, deadline - self._clock.monotonic()))
         except TimeoutError as exc:
             if future.done() and not future.cancelled() and future.exception() is exc:
                 raise
@@ -276,14 +280,14 @@ class IndexWriteCoordinator:
 
     def wait_for_drain(self, timeout: float | None = None) -> bool:
         """Block until :meth:`is_drained`; ``True`` if drained, ``False`` on timeout."""
-        deadline = None if timeout is None else time.monotonic() + timeout
+        deadline = None if timeout is None else self._clock.monotonic() + timeout
         poll_interval = 0.05
         while True:
             if self.is_drained():
                 return True
-            if deadline is not None and time.monotonic() >= deadline:
+            if deadline is not None and self._clock.monotonic() >= deadline:
                 return False
-            time.sleep(poll_interval)
+            self._clock.sleep(poll_interval)
 
     # ------------------------------------------------------------------
     # Synchronous builds

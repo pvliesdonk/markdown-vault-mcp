@@ -22,7 +22,6 @@ import logging
 import re
 import subprocess
 import threading
-import time
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -30,6 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
 
+    from markdown_vault_mcp._clock import Clock
     from markdown_vault_mcp._identity import Principal
     from markdown_vault_mcp.exceptions import InvalidRequestError
     from markdown_vault_mcp.git._engine import (
@@ -50,6 +50,7 @@ if TYPE_CHECKING:
         WriteOperation,
     )
 
+from markdown_vault_mcp._clock import SYSTEM_CLOCK
 from markdown_vault_mcp._commit_scope import current_folder_move
 from markdown_vault_mcp.exceptions import NoHistoryError
 from markdown_vault_mcp.git import conflict, query
@@ -243,7 +244,8 @@ class GitWriteSettings:
     It is the only way to configure the strategy: the constructor takes one
     instance and the repository path (#1569).  Every field has a default, so
     ``GitWriteSettings()`` is the strategy's default configuration.  The
-    instance is frozen and its ``repr`` omits ``token`` and ``engines``.
+    instance is frozen and its ``repr`` omits ``token``, ``engines`` and
+    ``clock``.
 
     Attributes:
         token: PAT for HTTPS push via ``GIT_ASKPASS``.  ``None`` uses SSH or
@@ -269,6 +271,8 @@ class GitWriteSettings:
             default runs the git command line;
             :func:`~markdown_vault_mcp.git._engines.engine_builder` maps the
             operator's version-control setting to one.
+        clock: The clock the wait before another look at the working tree is
+            measured on.
     """
 
     token: str | None = field(default=None, repr=False)
@@ -282,6 +286,7 @@ class GitWriteSettings:
     commit_email: str | None = None
     git_lfs: bool = True
     engines: EngineBuilder = field(default=GIT_COMMAND_LINE, repr=False)
+    clock: Clock = field(default=SYSTEM_CLOCK, repr=False)
 
 
 class GitWriteStrategy:
@@ -367,6 +372,7 @@ class GitWriteStrategy:
         self._commit_name = resolved.commit_name or self.DEFAULT_COMMIT_NAME
         self._commit_email = resolved.commit_email or self.DEFAULT_COMMIT_EMAIL
         self._git_lfs = resolved.git_lfs
+        self._clock = resolved.clock
         # Retain the configured repo_path so methods invoked after construction
         # (e.g. force_pull / force_push) can reach the working tree without
         # the caller re-passing it.  Distinct from ``_pull_repo_path`` which
@@ -536,7 +542,7 @@ class GitWriteStrategy:
         if self._worktree_checked and not self._health.worktree_dirty():
             return
         retry_at = self._worktree_retry_at
-        if retry_at is not None and time.monotonic() < retry_at:
+        if retry_at is not None and self._clock.monotonic() < retry_at:
             return
         try:
             dirty = self._recording(git_root).has_unrecorded_changes(
@@ -563,7 +569,7 @@ class GitWriteStrategy:
             )
         else:
             logger.debug("git_worktree_check_still_failing error=%s", error)
-        self._worktree_retry_at = time.monotonic() + _WORKTREE_RETRY_S
+        self._worktree_retry_at = self._clock.monotonic() + _WORKTREE_RETRY_S
 
     def _ensure_write_init(self, git_root: Path) -> None:
         """One-time initialisation for the write path (remote/push/LFS).

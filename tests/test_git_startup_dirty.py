@@ -12,6 +12,7 @@ from markdown_vault_mcp.git._cli_engine import _has_uncommitted_changes
 from markdown_vault_mcp.git._engine import EngineError
 from markdown_vault_mcp.git.health import SyncHealthTracker
 from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
+from tests.fixtures.clock import FakeClock
 from tests.fixtures.exchange import (
     FakeExchange,
     exchanging_settings,
@@ -340,18 +341,20 @@ def test_subdirectory_vault_reports_changes_in_its_repository(
 
 @pytest.mark.small
 def test_first_failed_check_is_retried_after_a_commit(
-    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A startup inspection that failed is retried, warning only once."""
-    monkeypatch.setattr("markdown_vault_mcp.git.strategy._WORKTREE_RETRY_S", 0.0)
+    clock = FakeClock()
     recorder = FakeRecorder()
     recorder.leftovers = subprocess.TimeoutExpired("git", 10)
-    store = GitWriteStrategy(recording_settings(recorder), repo_path=ROOT)
+    store = GitWriteStrategy(recording_settings(recorder, clock=clock), repo_path=ROOT)
+    clock.advance(60)
     store(ROOT / "one.md", "written\n", "write")
     assert store.sync_health() is None
     assert caplog.text.count("git_worktree_check_failed") == 1
 
     recorder.leftovers = True
+    clock.advance(60)
     store(ROOT / "two.md", "written\n", "write")
 
     health = store.sync_health()
@@ -421,12 +424,16 @@ def test_status_parser(tmp_path: Path, status: bytes, dirty: bool) -> None:
 
 @pytest.mark.small
 def test_failed_check_backs_off_before_retrying() -> None:
-    """A status that keeps failing is not rerun on every sync."""
+    """A status that keeps failing is rerun once a minute, not on every sync."""
+    clock = FakeClock()
     engine = _left_dirty()
     engine.leftovers = subprocess.TimeoutExpired("git", 10)
-    store = exchanging_store(engine)
+    store = exchanging_store(engine, clock=clock)
 
-    store.sync_once(engine.root)
-    store.sync_once(engine.root)
+    inspections = []
+    for seconds in (0, 59, 1, 59, 1):
+        clock.advance(seconds)
+        store.sync_once(engine.root)
+        inspections.append(engine.inspections)
 
-    assert engine.inspections == 1
+    assert inspections == [1, 1, 2, 2, 3]
