@@ -186,6 +186,7 @@ async def test_the_tools_and_resources_that_wait_for_the_build(
     with held_build() as held:
         async with Client(server) as client:
             try:
+                assert held.started.wait(10)
                 for tool, arguments in WAITING_TOOLS.items():
                     result = await client.call_tool_mcp(tool, arguments)
                     answers[tool] = result.content[0].text if result.is_error else ""
@@ -198,6 +199,12 @@ async def test_the_tools_and_resources_that_wait_for_the_build(
                 partial = await client.call_tool_mcp("search", {"query": "body"})
             finally:
                 held.release()
-    # Without the wait, a tool would say that the index is not built.
-    assert {k: v for k, v in answers.items() if "still" not in v} == {}
+    # Without the wait, each would say that the index is not built.
+    tool_refusal = "The search index is busy or still building"
+    logged = "Index build still in progress; timed out after 0.0s."
+    assert {
+        name: answer
+        for name, answer in answers.items()
+        if (logged if name in WAITING_RESOURCES else tool_refusal) not in answer
+    } == {}
     assert not partial.is_error  # it answers from what is indexed so far

@@ -165,8 +165,7 @@ def test_a_running_build_blocks_neither_a_refusal_nor_a_write(vault: Vault) -> N
 async def test_the_server_starts_without_waiting_for_its_builds(
     source: Path, tmp_path: Path
 ) -> None:
-    # The embeddings are queued behind the held build, so a start that waited
-    # for either of them would not return (#559, #674, #713).
+    # The embeddings are queued behind the held build (#559, #674, #713).
     config = ProjectConfig(
         source_dir=source,
         index_path=tmp_path / "fts.db",
@@ -181,8 +180,10 @@ async def test_the_server_starts_without_waiting_for_its_builds(
     ):
         service = Service(config)
         try:
-            await asyncio.wait_for(service.start(), timeout=5)
+            await service.start()
             index = service.vault.index
+            # A start that waited returns only once the held build gave up.
+            assert not index.is_drained()
             assert not index.is_queryable()
             held.release()
             assert await asyncio.to_thread(index.wait_for_drain, 10)

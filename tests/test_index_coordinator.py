@@ -267,20 +267,24 @@ class TestReadiness:
     def test_a_reader_waits_until_the_build_ends(
         self, coord: IndexWriteCoordinator, manager: Any
     ) -> None:
-        release = threading.Event()
+        waiting, release = threading.Event(), threading.Event()
         built = manager.build_index.return_value
 
         def held(**_: object) -> IndexStats:
             assert release.wait(10)
             return built
 
+        def read() -> None:
+            waiting.set()
+            coord.wait_until_queryable(timeout=10)
+
         manager.build_index.side_effect = held
         with ThreadPoolExecutor(max_workers=1) as pool:
             try:
                 coord.build_index_async(force=True)
-                reader = pool.submit(coord.wait_until_queryable, 10)
-                with pytest.raises(TimeoutError):
-                    reader.result(timeout=0.1)
+                reader = pool.submit(read)
+                assert waiting.wait(10)
+                assert not reader.done()
             finally:
                 release.set()
             reader.result(timeout=10)

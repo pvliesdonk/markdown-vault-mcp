@@ -26,6 +26,10 @@ class HeldBuild:
         """Let the build run. Call it before the vault or server closes."""
         self._released.set()
 
+    def wait(self, timeout: float) -> bool:
+        """Block until :meth:`release`; ``False`` when *timeout* ends first."""
+        return self._released.wait(timeout)
+
 
 @contextmanager
 def held_build() -> Iterator[HeldBuild]:
@@ -43,7 +47,7 @@ def held_build() -> Iterator[HeldBuild]:
 
     def wait_and_build(self: IndexManager, *, force: bool = False) -> IndexStats:
         held.started.set()
-        assert held._released.wait(10), "the test did not release the build"
+        assert held.wait(10), "the test did not release the build"
         return build(self, force=force)
 
     with patch.object(IndexManager, "build_index", wait_and_build):
