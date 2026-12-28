@@ -1139,6 +1139,38 @@ class TestPushPolicy:
         assert line.msg.startswith("git_rev_list_count_parse_failed")
         assert "raw_count='not-a-number'" in line.getMessage()
 
+    @pytest.mark.parametrize(
+        ("enable_push", "there"), [(True, "d"), (False, "b")], ids=["on", "off"]
+    )
+    def test_a_retry_publishes_what_is_pending_where_pushing_is_on(
+        self, enable_push: bool, there: str
+    ) -> None:
+        """What the pull loop and a webhook delivery end with (#957, #2506)."""
+        engine = FakeExchange(_LINE, here="d", there="b")
+        store = exchanging_store(engine, enable_push=enable_push, push_delay_s=0)
+        # A recorded write asks for this; the store has no public way to.
+        store._push_scheduler.schedule_push()
+
+        store.retry_pending_push()
+
+        assert engine.there == there
+
+    def test_a_retry_that_fails_says_so_at_debug_only(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """It runs without anybody asking, so a warning would repeat (#1330)."""
+        engine = FakeExchange(_LINE, here="d", there="b")
+        store = exchanging_store(engine, push_delay_s=0)
+        store._push_scheduler.schedule_push()
+        engine.reachable = False
+
+        with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git.push_scheduler"):
+            store.retry_pending_push()
+
+        (line,) = [r for r in caplog.records if r.msg.startswith("git_push_failed")]
+        assert line.levelname == "DEBUG"
+        assert engine.there == "b"
+
     def test_a_dry_run_is_not_previewable(self) -> None:
         engine = FakeExchange(_LINE, here="d", there="b")
 
