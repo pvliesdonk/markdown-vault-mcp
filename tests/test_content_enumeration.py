@@ -34,6 +34,7 @@ def _paths(enumerator: FileContentEnumerator) -> list[str]:
     return [entry.path for entry in enumerator.list_content().entries]
 
 
+@pytest.mark.medium
 def test_notes_and_attachments_are_listed_with_their_size(tmp_path: Path) -> None:
     _write(tmp_path, "b.md", "# B\n")
     _write(tmp_path, "sub/a.md", "# Sub A\n")
@@ -51,6 +52,7 @@ def test_notes_and_attachments_are_listed_with_their_size(tmp_path: Path) -> Non
     )
 
 
+@pytest.mark.medium
 def test_content_versions_are_given_on_request(tmp_path: Path) -> None:
     note = _write(tmp_path, "a.md")
 
@@ -59,6 +61,7 @@ def test_content_versions_are_given_on_request(tmp_path: Path) -> None:
     assert entry.version == compute_file_hash(note)
 
 
+@pytest.mark.medium
 def test_what_the_server_does_not_serve_is_not_listed(tmp_path: Path) -> None:
     _write(tmp_path, "open.md")
     _write(tmp_path, ".obsidian/workspace.md")
@@ -73,6 +76,7 @@ def test_what_the_server_does_not_serve_is_not_listed(tmp_path: Path) -> None:
     assert listed == [".claude/memory.md", "open.md"]
 
 
+@pytest.mark.medium
 def test_the_default_bound_closes_every_dot_path(tmp_path: Path) -> None:
     _write(tmp_path, "open.md")
     _write(tmp_path, ".claude/memory.md")
@@ -81,6 +85,7 @@ def test_the_default_bound_closes_every_dot_path(tmp_path: Path) -> None:
     assert _paths(FileContentEnumerator(tmp_path)) == ["open.md"]
 
 
+@pytest.mark.medium
 def test_folder_links_are_followed_as_the_index_walk_follows_them(
     tmp_path: Path,
 ) -> None:
@@ -98,6 +103,7 @@ def test_folder_links_are_followed_as_the_index_walk_follows_them(
     assert listed == [*followed, "real/n.md"]
 
 
+@pytest.mark.medium
 def test_a_link_to_a_served_note_is_listed_as_the_note_it_names(
     tmp_path: Path,
 ) -> None:
@@ -112,6 +118,7 @@ def test_a_link_to_a_served_note_is_listed_as_the_note_it_names(
     )
 
 
+@pytest.mark.medium
 def test_a_dangling_link_or_a_non_file_is_not_content(tmp_path: Path) -> None:
     _write(tmp_path, "a.md")
     (tmp_path / "gone.md").symlink_to(tmp_path / "missing.md")
@@ -120,6 +127,7 @@ def test_a_dangling_link_or_a_non_file_is_not_content(tmp_path: Path) -> None:
     assert _paths(FileContentEnumerator(tmp_path)) == ["a.md"]
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("conventions_file", "metadata"),
     [
@@ -139,6 +147,7 @@ def test_conventions_files_are_metadata_not_content(
     assert _paths(enumerator) == ["sub/note.md"]
 
 
+@pytest.mark.medium
 def test_without_conventions_a_conventions_name_is_content(tmp_path: Path) -> None:
     _write(tmp_path, "_conventions.md")
 
@@ -147,6 +156,7 @@ def test_without_conventions_a_conventions_name_is_content(tmp_path: Path) -> No
     assert _paths(enumerator) == ["_conventions.md"]
 
 
+@pytest.mark.medium
 def test_the_templates_folder_is_metadata_not_content(tmp_path: Path) -> None:
     _write(tmp_path, "meta/tpl/daily.md")
     (tmp_path / "meta" / "tpl" / "logo.png").write_bytes(b"png")
@@ -158,6 +168,7 @@ def test_the_templates_folder_is_metadata_not_content(tmp_path: Path) -> None:
     assert _paths(enumerator) == ["meta/tpl-notes.md", "meta/tplx/n.md"]
 
 
+@pytest.mark.medium
 def test_the_attachment_allowlist_decides_what_an_attachment_is(
     tmp_path: Path,
 ) -> None:
@@ -169,6 +180,7 @@ def test_the_attachment_allowlist_decides_what_an_attachment_is(
     assert _paths(enumerator) == ["b.pdf"]
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("make", ["missing", "empty", "file"])
 def test_a_root_that_holds_nothing_is_an_incomplete_walk(
     tmp_path: Path, make: str
@@ -185,6 +197,7 @@ def test_a_root_that_holds_nothing_is_an_incomplete_walk(
     assert not listing.complete
 
 
+@pytest.mark.medium
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any folder")
 def test_an_unreadable_folder_makes_the_walk_incomplete(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -203,6 +216,7 @@ def test_an_unreadable_folder_makes_the_walk_incomplete(
     assert any(r.msg.startswith("content_walk_dir_unreadable") for r in caplog.records)
 
 
+@pytest.mark.medium
 @pytest.mark.skipif(
     not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root stats anything"
 )
@@ -221,6 +235,7 @@ def test_a_file_seen_but_unreadable_is_listed_without_size_or_version(
     assert listing.complete
 
 
+@pytest.mark.medium
 def test_a_file_that_cannot_be_read_has_no_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -238,6 +253,7 @@ def test_a_file_that_cannot_be_read_has_no_version(
     assert entry == ContentEntry("a.md", "note", 7, None)
 
 
+@pytest.mark.medium
 def test_a_link_to_vault_metadata_is_not_content(tmp_path: Path) -> None:
     _write(tmp_path, "_templates/daily.md")
     _write(tmp_path, "_conventions.md", "Write in English.\n")
@@ -251,6 +267,7 @@ def test_a_link_to_vault_metadata_is_not_content(tmp_path: Path) -> None:
     assert _paths(enumerator) == ["notes/real.md"]
 
 
+@pytest.mark.medium
 def test_an_entry_carries_its_modification_time(tmp_path: Path) -> None:
     note = _write(tmp_path, "a.md")
     os.utime(note, (1_700_000_000, 1_700_000_000))
@@ -261,6 +278,7 @@ def test_an_entry_carries_its_modification_time(tmp_path: Path) -> None:
     assert entry == ContentEntry("a.md", "note", entry.size)
 
 
+@pytest.mark.medium
 def test_serves_answers_for_a_path_without_listing_it(tmp_path: Path) -> None:
     _write(tmp_path, "_templates/daily.md")
     (tmp_path / "notes").mkdir()
@@ -280,8 +298,9 @@ def test_serves_answers_for_a_path_without_listing_it(tmp_path: Path) -> None:
     assert not enumerator.serves("sub/.conventions.md")
 
 
-def test_the_file_store_meets_the_content_contract(tmp_path: Path) -> None:
-    assert isinstance(FileContentEnumerator(tmp_path), ContentEnumerator)
+@pytest.mark.small
+def test_the_file_store_meets_the_content_contract(absent_dir: Path) -> None:
+    assert isinstance(FileContentEnumerator(absent_dir), ContentEnumerator)
 
 
 def _tree(root: Path) -> None:
@@ -311,6 +330,7 @@ def _enumerator(root: Path) -> FileContentEnumerator:
     )
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     "folder",
     [
@@ -344,6 +364,7 @@ def test_a_folder_walk_lists_what_the_whole_walk_lists_there(
     assert scoped.complete
 
 
+@pytest.mark.medium
 def test_a_folder_walk_takes_any_spelling_of_the_folder(tmp_path: Path) -> None:
     _tree(tmp_path)
     enumerator = _enumerator(tmp_path)
@@ -354,6 +375,7 @@ def test_a_folder_walk_takes_any_spelling_of_the_folder(tmp_path: Path) -> None:
     assert enumerator.list_content(folder="") == enumerator.list_content()
 
 
+@pytest.mark.medium
 @pytest.mark.skipif(
     not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root reads anything"
 )
@@ -372,6 +394,7 @@ def test_a_folder_walk_through_an_unreadable_folder_is_incomplete(
     assert not listing.complete
 
 
+@pytest.mark.medium
 def test_only_links_are_resolved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -391,6 +414,7 @@ def test_only_links_are_resolved(
     assert sorted(resolved) == ["c/out", "c/tpl", "c/two.md", "linked"]
 
 
+@pytest.mark.medium
 @pytest.mark.skipif(
     sys.version_info < (3, 13), reason="the walk follows folder links from 3.13"
 )
@@ -412,6 +436,7 @@ def test_a_folder_link_out_of_the_vault_is_judged_by_its_spelling(
     ]
 
 
+@pytest.mark.small
 def test_a_refused_entry_check_is_treated_as_a_link_and_a_file() -> None:
     from markdown_vault_mcp.source_probe import _is_folder, _is_link
 
