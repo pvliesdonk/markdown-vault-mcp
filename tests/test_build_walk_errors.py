@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+
 from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.vault import Vault
 
@@ -25,6 +27,7 @@ def _vault(tmp_path: Path) -> Vault:
     )
 
 
+@pytest.mark.medium
 def test_a_complete_walk_sets_the_sentinel(tmp_path: Path) -> None:
     vault = _vault(tmp_path)
     try:
@@ -36,6 +39,7 @@ def test_a_complete_walk_sets_the_sentinel(tmp_path: Path) -> None:
         vault.close()
 
 
+@pytest.mark.medium
 def test_an_incomplete_walk_is_recorded_and_search_still_works(tmp_path: Path) -> None:
     vault = _vault(tmp_path)
     shut = tmp_path / "vault" / "shut"
@@ -56,6 +60,7 @@ def test_an_incomplete_walk_is_recorded_and_search_still_works(tmp_path: Path) -
         vault.close()
 
 
+@pytest.mark.medium
 def test_an_unreadable_directory_does_not_hide_offline_deletions(
     tmp_path: Path,
 ) -> None:

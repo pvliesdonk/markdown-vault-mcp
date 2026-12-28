@@ -18,12 +18,13 @@ from markdown_vault_mcp.managers import index as index_module
 from markdown_vault_mcp.tracker import ChangeTracker
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.fixtures.hypothesis_budget import examples
-from tests.test_managers_index import _make_index_mgr
+from tests.fixtures.index_manager import make_index_manager
 
 if TYPE_CHECKING:
     from os import stat_result
 
 
+@pytest.mark.medium
 @settings(max_examples=examples(40), deadline=None)
 @example(["missing", "rename", "delete"])
 @example(["valid", "missing", "parse", "valid"])
@@ -45,7 +46,7 @@ def test_dirty_skip_transitions_match_disk(operations: list[str]) -> None:
         current = "note.md"
         (vault / current).write_text("untitled note\n")
         tracker = ChangeTracker(base / "state.json")
-        mgr, fts, _ = _make_index_mgr(
+        mgr, fts, _ = make_index_manager(
             vault, base, tracker=tracker, required_frontmatter=["title"]
         )
         mgr.build_index()
@@ -106,6 +107,7 @@ def test_dirty_skip_transitions_match_disk(operations: list[str]) -> None:
         fts.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     "failure",
     [
@@ -120,7 +122,7 @@ def test_failed_dirty_parse_preserves_skip(
 ) -> None:
     """Retryable and unexpected failures never certify a changed skip state."""
     (tmp_path / "note.md").write_text("untitled\n")
-    mgr, fts, _ = _make_index_mgr(tmp_path, tmp_path, required_frontmatter=["title"])
+    mgr, fts, _ = make_index_manager(tmp_path, tmp_path, required_frontmatter=["title"])
     mgr.build_index()
     before = mgr.skipped_files()
     refreshed: list[str] = []
@@ -136,6 +138,7 @@ def test_failed_dirty_parse_preserves_skip(
     fts.close()
 
 
+@pytest.mark.medium
 def test_append_created_skip_is_reported_after_refresh(tmp_path: Path) -> None:
     """The issue's append caller sees its skip after waiting for the native writer."""
     vault = Vault(
@@ -163,12 +166,13 @@ def test_append_created_skip_is_reported_after_refresh(tmp_path: Path) -> None:
         vault.close()
 
 
+@pytest.mark.medium
 def test_dirty_skip_persists_before_graph_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A later graph failure retains accurate completed per-path status."""
     (tmp_path / "note.md").write_text("untitled\n")
-    mgr, fts, _ = _make_index_mgr(tmp_path, tmp_path, required_frontmatter=["title"])
+    mgr, fts, _ = make_index_manager(tmp_path, tmp_path, required_frontmatter=["title"])
 
     def fail() -> None:
         raise sqlite3.OperationalError("graph unavailable")
@@ -180,6 +184,7 @@ def test_dirty_skip_persists_before_graph_failure(
     fts.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("stage", ["hash", "stat", "tombstone"])
 def test_failed_dirty_skip_recording_retries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str
@@ -191,7 +196,7 @@ def test_failed_dirty_skip_recording_retries(
     )
     path.write_text(content)
     tracker = ChangeTracker(tmp_path / "state.json")
-    mgr, fts, _ = _make_index_mgr(
+    mgr, fts, _ = make_index_manager(
         tmp_path, tmp_path, tracker=tracker, required_frontmatter=["title"]
     )
     refreshed: list[str] = []
@@ -229,6 +234,7 @@ def test_failed_dirty_skip_recording_retries(
     fts.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("spelling", "pattern", "remains"),
     [
@@ -243,11 +249,11 @@ def test_excluding_dirty_skip_clears_status(
     """Dirty exclusions retain their lexical predicate and existing cleanup target."""
     (tmp_path / "note.md").write_text("untitled\n")
     tracker = ChangeTracker(tmp_path / "state.json")
-    mgr, fts, _ = _make_index_mgr(
+    mgr, fts, _ = make_index_manager(
         tmp_path, tmp_path, tracker=tracker, required_frontmatter=["title"]
     )
     mgr.build_index()
-    excluded, _, _ = _make_index_mgr(
+    excluded, _, _ = make_index_manager(
         tmp_path,
         tmp_path,
         fts=fts,
@@ -263,6 +269,7 @@ def test_excluding_dirty_skip_clears_status(
     fts.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("pattern", "admitted"), [("blocked.md", False), ("other.md", True)]
 )
@@ -282,13 +289,14 @@ def test_writer_dot_prefix_follows_canonical_exclusion(
         vault.close()
 
 
+@pytest.mark.medium
 def test_yaml_repaired_before_later_hash_is_reparsed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A later digest cannot certify repaired bytes as the earlier parse failure."""
     path = tmp_path / "note.md"
     path.write_text("---\ntitle: [unclosed\n---\nbody\n")
-    mgr, fts, _ = _make_index_mgr(tmp_path, tmp_path)
+    mgr, fts, _ = make_index_manager(tmp_path, tmp_path)
     original_hash = index_module.compute_file_hash
 
     def repair_then_hash(item: Path) -> str:
@@ -304,6 +312,7 @@ def test_yaml_repaired_before_later_hash_is_reparsed(
     fts.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     "operation", ["repair", "delete", "rename", "missing", "parse"]
 )
@@ -352,12 +361,13 @@ def test_dot_prefixed_writer_path_clears_canonical_skip(
         vault.close()
 
 
+@pytest.mark.medium
 def test_ordinary_dirty_batch_reads_tracker_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Multiple valid dirty notes share one tracker snapshot."""
     tracker = ChangeTracker(tmp_path / "state.json")
-    mgr, fts, _ = _make_index_mgr(tmp_path, tmp_path, tracker=tracker)
+    mgr, fts, _ = make_index_manager(tmp_path, tmp_path, tracker=tracker)
     tracker._save_state(
         {"unrelated.md": "indexed-hash"}, {"skipped.md": "skip-hash"}, {}
     )
@@ -371,13 +381,14 @@ def test_ordinary_dirty_batch_reads_tracker_once(
     fts.close()
 
 
+@pytest.mark.medium
 def test_unreadable_tracker_still_refreshes_batch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A snapshot failure leaves status alone but never fails the FTS refresh."""
     tracker = ChangeTracker(tmp_path / "state.json")
     (tmp_path / "note.md").write_text("untitled\n")
-    mgr, fts, _ = _make_index_mgr(
+    mgr, fts, _ = make_index_manager(
         tmp_path, tmp_path, tracker=tracker, required_frontmatter=["title"]
     )
     monkeypatch.setattr(
@@ -407,13 +418,14 @@ def _is_utc_timestamp(value: str | None) -> bool:
     return datetime.fromisoformat(value).utcoffset() == timedelta(0)
 
 
+@pytest.mark.medium
 def test_failed_skip_status_save_does_not_hold_refresh(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A failed skip-status save is logged and the refresh still completes (#2616)."""
     tracker = ChangeTracker(tmp_path / "state.json")
     (tmp_path / "note.md").write_text("untitled\n")
-    mgr, fts, _ = _make_index_mgr(
+    mgr, fts, _ = make_index_manager(
         tmp_path, tmp_path, tracker=tracker, required_frontmatter=["title"]
     )
     assert mgr.skip_status_stale_since is None
@@ -438,12 +450,13 @@ def test_failed_skip_status_save_does_not_hold_refresh(
     fts.close()
 
 
+@pytest.mark.medium
 def test_stale_skip_status_keeps_first_failure_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A later failure does not move the time the status went stale."""
     tracker = ChangeTracker(tmp_path / "state.json")
-    mgr, fts, _ = _make_index_mgr(tmp_path, tmp_path, tracker=tracker)
+    mgr, fts, _ = make_index_manager(tmp_path, tmp_path, tracker=tracker)
     monkeypatch.setattr(
         tracker, "skipped_paths", Mock(side_effect=OSError("synthetic read failure"))
     )
@@ -458,6 +471,7 @@ def test_stale_skip_status_keeps_first_failure_time(
     fts.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("scan", ["reindex", "build_index"])
 def test_full_scan_brings_stale_skip_status_current(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scan: str
@@ -465,7 +479,7 @@ def test_full_scan_brings_stale_skip_status_current(
     """A full scan records the skip the failed save missed and clears the marker."""
     tracker = ChangeTracker(tmp_path / "state.json")
     (tmp_path / "note.md").write_text("---\ntitle: Note\n---\nbody\n")
-    mgr, fts, _ = _make_index_mgr(
+    mgr, fts, _ = make_index_manager(
         tmp_path, tmp_path, tracker=tracker, required_frontmatter=["title"]
     )
     mgr.build_index()
@@ -480,6 +494,7 @@ def test_full_scan_brings_stale_skip_status_current(
     fts.close()
 
 
+@pytest.mark.medium
 @pytest.mark.skipif(
     hasattr(os, "geteuid") and os.geteuid() == 0,
     reason="root ignores permission bits",
@@ -493,7 +508,7 @@ def test_incomplete_scan_keeps_skip_status_stale(
     sub = tmp_path / "sub"
     sub.mkdir()
     (sub / "note.md").write_text("# Note\n")
-    mgr, fts, _ = _make_index_mgr(tmp_path, tmp_path, tracker=tracker)
+    mgr, fts, _ = make_index_manager(tmp_path, tmp_path, tracker=tracker)
     mgr.build_index()
     with monkeypatch.context() as patch:
         patch.setattr(
@@ -513,6 +528,7 @@ def test_incomplete_scan_keeps_skip_status_stale(
     fts.close()
 
 
+@pytest.mark.medium
 def test_corrupt_tracker_state_does_not_stop_indexing(tmp_path: Path) -> None:
     """Writes still reach the index while the tracker state file is malformed."""
     source = tmp_path / "vault"

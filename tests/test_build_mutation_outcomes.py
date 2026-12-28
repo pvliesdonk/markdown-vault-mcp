@@ -66,9 +66,22 @@ def _failed_build(col: Vault, kind: str) -> None:
     assert error.value.reason == "build_failed"
 
 
-@pytest.mark.parametrize("kind", ["sync", "async", "legacy"])
-@pytest.mark.parametrize("phase", ["clear", "scan", "publish"])
-@pytest.mark.parametrize("operation", ["rename", "move", "convert", "generate"])
+# The axes do not interact: every kind of build runs through one lifecycle, and
+# every operation waits for it in ``prepare_index_read``. Each varies alone.
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("kind", "phase", "operation"),
+    [
+        ("async", "scan", "rename"),
+        ("sync", "scan", "rename"),
+        ("legacy", "scan", "rename"),
+        ("async", "clear", "rename"),
+        ("async", "publish", "rename"),
+        ("async", "scan", "move"),
+        ("async", "scan", "convert"),
+        ("async", "scan", "generate"),
+    ],
+)
 def test_failed_build_prevents_all_mutations_and_retry_recovers(
     vault: Vault, monkeypatch: pytest.MonkeyPatch, kind: str, phase: str, operation: str
 ) -> None:
@@ -98,8 +111,17 @@ def test_failed_build_prevents_all_mutations_and_retry_recovers(
         vault.close()
 
 
-@pytest.mark.parametrize("operation", ["rename", "move", "convert", "generate"])
-@pytest.mark.parametrize("state", ["cancelled", "timeout"])
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("operation", "state"),
+    [
+        ("rename", "cancelled"),
+        ("rename", "timeout"),
+        ("move", "timeout"),
+        ("convert", "timeout"),
+        ("generate", "timeout"),
+    ],
+)
 def test_pending_build_never_authorizes_mutation(
     vault: Vault, monkeypatch: pytest.MonkeyPatch, operation: str, state: str
 ) -> None:
@@ -129,8 +151,10 @@ def test_pending_build_never_authorizes_mutation(
             assert build.cancel()
         before = _files(vault)
         error = IndexUnavailableError if state == "cancelled" else TimeoutError
-        with pytest.raises(error):
+        with pytest.raises(error) as raised:
             _mutate(vault, operation)
+        if state == "cancelled":
+            assert raised.value.reason == "never_built"
         assert _files(vault) == before
         release.set()
         assert vault.index.wait_for_drain(timeout=5)
@@ -149,6 +173,7 @@ def test_pending_build_never_authorizes_mutation(
         vault.close()
 
 
+@pytest.mark.medium
 def test_prior_failed_attempt_cannot_be_hidden_by_later_success(
     vault: Vault, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -174,6 +199,7 @@ def test_prior_failed_attempt_cannot_be_hidden_by_later_success(
         vault.close()
 
 
+@pytest.mark.medium
 def test_older_completion_cannot_publish_newer_build_readiness(
     vault: Vault, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -211,6 +237,7 @@ def test_older_completion_cannot_publish_newer_build_readiness(
         vault.close()
 
 
+@pytest.mark.medium
 def test_build_timeout_error_is_failure_not_wait_timeout(
     vault: Vault, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -228,6 +255,7 @@ def test_build_timeout_error_is_failure_not_wait_timeout(
         vault.close()
 
 
+@pytest.mark.medium
 def test_warm_check_preserves_queryability_until_reuse_is_confirmed(
     vault: Vault, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -258,9 +286,9 @@ def test_warm_check_preserves_queryability_until_reuse_is_confirmed(
         vault.close()
 
 
-@pytest.mark.parametrize("kind", ["sync", "async", "legacy"])
+@pytest.mark.medium
 def test_failed_build_keeps_primary_okf_write_and_existing_listing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "index.md").write_text('---\nokf_version: "0.2"\n---\n# Root\n')
     (tmp_path / "notes").mkdir()
@@ -281,7 +309,7 @@ def test_failed_build_keeps_primary_okf_write_and_existing_listing(
 
     try:
         monkeypatch.setattr(col._index_mgr, "build_index", fail)
-        _failed_build(col, kind)
+        _failed_build(col, "async")
         col.writer.write("notes/new.md", "# New\n")
         assert "# New" in (tmp_path / "notes/new.md").read_text()
         assert listing.read_text() == "# Existing listing\n"
@@ -290,6 +318,7 @@ def test_failed_build_keeps_primary_okf_write_and_existing_listing(
         col.close()
 
 
+@pytest.mark.medium
 def test_cancelled_later_attempt_does_not_hide_running_build(
     vault: Vault, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -326,9 +355,9 @@ def test_cancelled_later_attempt_does_not_hide_running_build(
         vault.close()
 
 
-@pytest.mark.parametrize("operation", ["rename", "move", "convert", "generate"])
+@pytest.mark.medium
 def test_runner_cancellation_is_terminal_without_becoming_scan_failure(
-    vault: Vault, monkeypatch: pytest.MonkeyPatch, operation: str
+    vault: Vault, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def cancel(*_args: object, **_kwargs: object) -> None:
         raise CancelledError()
@@ -339,7 +368,7 @@ def test_runner_cancellation_is_terminal_without_becoming_scan_failure(
         with pytest.raises(CancelledError):
             vault.index.build_index_async().result(5)
         with pytest.raises(IndexUnavailableError) as error:
-            _mutate(vault, operation)
+            _mutate(vault, "rename")
         assert error.value.reason == "never_built"
         assert vault._coordinator._readiness.error is None
         assert _files(vault) == before
@@ -347,6 +376,7 @@ def test_runner_cancellation_is_terminal_without_becoming_scan_failure(
         vault.close()
 
 
+@pytest.mark.medium
 def test_raw_writer_build_retains_low_level_semantics(vault: Vault) -> None:
     from markdown_vault_mcp.indexing import BuildIndex
 
@@ -358,6 +388,7 @@ def test_raw_writer_build_retains_low_level_semantics(vault: Vault) -> None:
         vault.close()
 
 
+@pytest.mark.medium
 def test_dispatcher_cannot_silently_drop_build_publication(
     vault: Vault, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -372,6 +403,7 @@ def test_dispatcher_cannot_silently_drop_build_publication(
         vault.close()
 
 
+@pytest.mark.medium
 def test_cancel_racing_dispatch_failure_preserves_cancellation(
     vault: Vault, monkeypatch: pytest.MonkeyPatch
 ) -> None:

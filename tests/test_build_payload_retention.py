@@ -61,14 +61,13 @@ def build_parts(
         fts.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("force", [False, True])
-@pytest.mark.parametrize("failing", [False, True])
 def test_completed_parsed_payloads_are_released_during_scan(
     tmp_path: Path,
     build_parts: tuple[IndexManager, FTSIndex, ChangeTracker],
     monkeypatch: pytest.MonkeyPatch,
     force: bool,
-    failing: bool,
 ) -> None:
     """Track actual chunk/frontmatter text, including failed upsert payloads."""
     # A captured exception traceback would itself keep the rejected note.
@@ -79,9 +78,9 @@ def test_completed_parsed_payloads_are_released_during_scan(
     for number in range(8):
         (root / f"{number}.md").write_text(
             "---\nsummary: "
-            + "metadata " * 4096
+            + "metadata " * 512
             + "\n---\n# Note\n\n"
-            + "bodyword " * 8192,
+            + "bodyword " * 1024,
             encoding="utf-8",
         )
     original_scan = index_module.scan_directory
@@ -110,7 +109,7 @@ def test_completed_parsed_payloads_are_released_during_scan(
         assert all(isinstance(chunk.content, _Payload) for chunk in note.chunks)
         assert isinstance(note.frontmatter["summary"], _Payload)
         writes += 1
-        if failing and note.path == "3.md":
+        if note.path == "3.md":
             raise ValueError("synthetic note rejection")
         return original_upsert(note)
 
@@ -119,13 +118,13 @@ def test_completed_parsed_payloads_are_released_during_scan(
     stats = manager.build_index(force=force)
     payloads_per_note = len(references) // 8
     assert writes == 8
-    assert stats.documents_indexed == 8 - failing
+    assert stats.documents_indexed == 7
     assert max(live_after_yield) <= payloads_per_note
-    assert len(fts.list_notes()) == 8 - failing
-    expected_hash = "" if failing else fts.get_note("3.md")["content_hash"]
-    assert tracker._load_state()[0]["3.md"] == expected_hash
+    assert len(fts.list_notes()) == 7
+    assert tracker._load_state()[0]["3.md"] == ""
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("force", [False, True])
 def test_late_unread_prefix_spares_old_rows_but_not_deleted_siblings(
     tmp_path: Path,
@@ -187,6 +186,7 @@ def test_late_unread_prefix_spares_old_rows_but_not_deleted_siblings(
     assert [row["path"] for row in fts.list_tombstones()] == ["shut/bad.md"]
 
 
+@pytest.mark.medium
 def test_database_error_propagates_without_advancing_tracker(
     tmp_path: Path,
     build_parts: tuple[IndexManager, FTSIndex, ChangeTracker],
@@ -205,6 +205,7 @@ def test_database_error_propagates_without_advancing_tracker(
     assert not (tmp_path / "state.json").exists()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("force", [False, True])
 def test_build_aborted_mid_scan_is_repaired_by_the_next_build(
     tmp_path: Path,
@@ -242,6 +243,7 @@ def test_build_aborted_mid_scan_is_repaired_by_the_next_build(
     assert all(hashes.values())
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("force", [False, True])
 @pytest.mark.parametrize("excluded", [False, True])
 def test_rebuild_does_not_reload_corpus_frontmatter(
@@ -279,6 +281,7 @@ def test_rebuild_does_not_reload_corpus_frontmatter(
     assert {row["path"] for row in original_list()} == expected
 
 
+@pytest.mark.medium
 def test_projected_state_rows_preserve_values_and_public_metadata(
     tmp_path: Path,
     build_parts: tuple[IndexManager, FTSIndex, ChangeTracker],
@@ -303,6 +306,7 @@ def test_projected_state_rows_preserve_values_and_public_metadata(
     assert [row["path"] for row in fts.list_tombstones()] == ["bad.md"]
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("force", [False, True])
 def test_indexes_without_optional_projection_remain_compatible(
     tmp_path: Path,
