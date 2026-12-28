@@ -16,7 +16,11 @@ if TYPE_CHECKING:
 
 
 class LoadedStore:
-    """The manager's open vector store, read as ``store["vectors"]``."""
+    """The manager's open vector store, read as ``store["vectors"]``.
+
+    It reads a private method: the manager offers its callers no way to reach
+    the store, and the tests of what a build stores have to look inside it.
+    """
 
     def __init__(self, mgr: IndexManager) -> None:
         self._mgr = mgr

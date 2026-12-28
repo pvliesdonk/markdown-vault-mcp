@@ -533,6 +533,8 @@ class TestPipelines:
         monkeypatch.setattr(index_module, "compute_file_hash", hash_then_vanish)
         mgr.build_index()
         assert not bad.exists()
+        # The scan did find the skip; only the tombstone is missing.
+        assert [s.category for s in mgr.skipped_files()] == ["parse_error"]
         assert not fts.has_documents()
 
     def test_process_dirty_paths_excluded_still_deletes(self, tmp_path: Path) -> None:

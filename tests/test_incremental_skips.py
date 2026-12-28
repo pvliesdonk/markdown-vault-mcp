@@ -86,6 +86,10 @@ def test_dirty_skip_transitions_match_disk(operations: list[str]) -> None:
             assert {
                 row["path"]: row["skip_category"] for row in fts.list_tombstones()
             } == expected
+            live = {"good.md"}
+            if category is None and (vault / current).exists():
+                live.add(current)
+            assert {row["path"] for row in fts.list_notes()} == live
             for row in fts.list_tombstones():
                 reason = tracker.skip_reasons()[row["path"]]
                 assert reason == {

@@ -121,7 +121,9 @@ def test_completed_parsed_payloads_are_released_during_scan(
     assert stats.documents_indexed == 7
     assert max(live_after_yield) <= payloads_per_note
     assert len(fts.list_notes()) == 7
-    assert tracker._load_state()[0]["3.md"] == ""
+    saved = tracker._load_state()[0]
+    assert saved.pop("3.md") == ""
+    assert saved == {row["path"]: row["content_hash"] for row in fts.list_notes()}
 
 
 @pytest.mark.medium
