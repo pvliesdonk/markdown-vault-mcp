@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import threading
 from copy import deepcopy
 from typing import TYPE_CHECKING
@@ -21,16 +20,13 @@ from markdown_vault_mcp.exceptions import (
     ConcurrentModificationError,
     DocumentExistsError,
     DocumentNotFoundError,
-    DocumentUnreadableError,
     EditConflictError,
-    InvalidRequestError,
     ReadOnlyError,
 )
 from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.managers import document as doc_mod
+from markdown_vault_mcp.hashing import compute_etag
 from markdown_vault_mcp.managers.document import DocumentManager
 from markdown_vault_mcp.scanner import HeadingChunker, scan_directory
-from markdown_vault_mcp.types import SubtreeToc, TocEntry
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -136,115 +132,6 @@ def ro_doc_mgr(doc_vault: Path) -> DocumentManager:
         chunk_strategy=HeadingChunker(),
         read_only=True,
     )
-
-
-# ---------------------------------------------------------------------------
-# Read tests
-# ---------------------------------------------------------------------------
-
-
-class TestRead:
-    """Tests for DocumentManager.read()."""
-
-    def test_read_existing(self, doc_mgr: DocumentManager) -> None:
-        result = doc_mgr.read("alpha.md")
-        assert result is not None
-        assert result.path == "alpha.md"
-        assert result.title == "Alpha"
-        assert "Hello world" in result.content
-        assert result.etag  # non-empty hash
-
-    def test_read_nonexistent(self, doc_mgr: DocumentManager) -> None:
-        result = doc_mgr.read("nonexistent.md")
-        assert result is None
-
-    def test_read_path_traversal(self, doc_mgr: DocumentManager) -> None:
-        result = doc_mgr.read("../../etc/passwd.md")
-        assert result is None
-
-    def test_read_subfolder(self, doc_mgr: DocumentManager) -> None:
-        result = doc_mgr.read("sub/gamma.md")
-        assert result is not None
-        assert result.folder == "sub"
-
-    def test_read_root_folder_empty_string(self, doc_mgr: DocumentManager) -> None:
-        result = doc_mgr.read("alpha.md")
-        assert result is not None
-        assert result.folder == ""
-
-    def test_read_malformed_json_frontmatter_raises_unreadable(
-        self, doc_mgr: DocumentManager, doc_vault: Path
-    ) -> None:
-        """A `{` block the JSON handler rejects is unreadable, like bad YAML (#1408).
-
-        ``python-frontmatter`` picks its handler by the opening delimiter, so
-        this is a ``json.JSONDecodeError``, not a ``yaml.YAMLError``.
-        """
-        (doc_vault / "badjson.md").write_text(
-            "{\n  not json,\n}\n# body\n", encoding="utf-8"
-        )
-        with pytest.raises(DocumentUnreadableError, match=r"badjson\.md"):
-            doc_mgr.read("badjson.md")
-
-    def test_read_malformed_yaml_frontmatter_raises_unreadable(
-        self, doc_mgr: DocumentManager, doc_vault: Path
-    ) -> None:
-        """A note that exists but cannot be parsed is the server's problem (#1608)."""
-        (doc_vault / "bad_fm.md").write_text(
-            "---\ntitle: [unclosed\n---\n# Body\ntext\n", encoding="utf-8"
-        )
-        with pytest.raises(DocumentUnreadableError, match=r"bad_fm\.md"):
-            doc_mgr.read("bad_fm.md")
-
-    def test_read_invalid_utf8_raises_unreadable(
-        self, doc_mgr: DocumentManager, doc_vault: Path
-    ) -> None:
-        (doc_vault / "latin1.md").write_bytes(b"# caf\xe9\n")
-        with pytest.raises(DocumentUnreadableError, match=r"latin1\.md"):
-            doc_mgr.read("latin1.md")
-
-    def test_read_io_error_raises_unreadable(
-        self, doc_mgr: DocumentManager, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        def _boom(_path: Path) -> str:
-            raise OSError(5, "Input/output error")
-
-        monkeypatch.setattr(doc_mod, "_read_text_utf8", _boom)
-        with pytest.raises(DocumentUnreadableError, match=r"alpha\.md"):
-            doc_mgr.read("alpha.md")
-
-    def test_read_file_removed_mid_read_is_none(
-        self, doc_mgr: DocumentManager, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A note removed between the checks and the read is simply absent (#745)."""
-
-        def _gone(path: Path) -> str:
-            raise FileNotFoundError(2, "No such file or directory", str(path))
-
-        monkeypatch.setattr(doc_mod, "_read_text_utf8", _gone)
-        assert doc_mgr.read("alpha.md") is None
-
-    def test_read_directory_is_none(self, doc_mgr: DocumentManager) -> None:
-        assert doc_mgr.read("sub") is None
-
-    @pytest.mark.skipif(
-        os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
-        reason="needs POSIX permissions enforced for the current user",
-    )
-    def test_read_unstatable_raises_unreadable(
-        self, doc_mgr: DocumentManager, doc_vault: Path
-    ) -> None:
-        """A path the server cannot stat is not "not found" (#1608, #1625).
-
-        Python 3.14's ``Path.is_file()`` returns ``False`` for it.
-        """
-        (doc_vault / "sub" / "gamma.md").stat()  # exists before locking
-        (doc_vault / "sub").chmod(0)
-        try:
-            with pytest.raises(DocumentUnreadableError, match=r"gamma\.md"):
-                doc_mgr.read("sub/gamma.md")
-        finally:
-            (doc_vault / "sub").chmod(0o700)
 
 
 # ---------------------------------------------------------------------------
@@ -514,6 +401,14 @@ class TestEdit:
         with pytest.raises(ValueError, match="Must provide"):
             doc_mgr.edit("alpha.md")
 
+    @pytest.mark.medium
+    def test_an_edit_drops_a_byte_order_mark(
+        self, doc_mgr: DocumentManager, doc_vault: Path
+    ) -> None:
+        (doc_vault / "bom.md").write_bytes(b"\xef\xbb\xbf# Title\n\nold\n")
+        doc_mgr.edit("bom.md", old_text="old", new_text="new")
+        assert (doc_vault / "bom.md").read_bytes() == b"# Title\n\nnew\n"
+
 
 # ---------------------------------------------------------------------------
 # Append tests (#980)
@@ -737,85 +632,6 @@ class TestAttachments:
 
 
 # ---------------------------------------------------------------------------
-# TOC tests
-# ---------------------------------------------------------------------------
-
-
-class TestGetToc:
-    """Tests for DocumentManager.get_toc()."""
-
-    def test_get_toc(self, doc_mgr: DocumentManager) -> None:
-        toc = doc_mgr.get_toc("sub/gamma.md")
-        assert len(toc) >= 1
-        assert toc[0].heading == "Gamma"
-        assert toc[0].level == 1
-
-    def test_get_toc_not_found(self, doc_mgr: DocumentManager) -> None:
-        with pytest.raises(ValueError, match="Document not found"):
-            doc_mgr.get_toc("missing.md")
-
-    def test_get_toc_max_level_note_mode(self, doc_mgr: DocumentManager) -> None:
-        toc = doc_mgr.get_toc("sub/gamma.md", max_level=1)
-        # Only the synthetic H1 title survives an H1-only cap.
-        assert toc == [TocEntry("Gamma", 1)]
-
-    def test_get_toc_folder_mode_nested(self, doc_mgr: DocumentManager) -> None:
-        result = doc_mgr.get_toc("sub")
-        assert isinstance(result, SubtreeToc)
-        assert result.path == "sub"
-        assert result.truncated is False
-        paths = [n.path for n in result.notes]
-        assert paths == ["sub/gamma.md"]
-        gamma = result.notes[0]
-        assert gamma.title == "Gamma"
-        # Synthetic H1 prepended, body headings follow.
-        assert gamma.headings[0] == TocEntry("Gamma", 1)
-        assert TocEntry("Section One", 2) in gamma.headings
-
-    def test_get_toc_folder_trailing_slash(self, doc_mgr: DocumentManager) -> None:
-        result = doc_mgr.get_toc("sub/")
-        assert isinstance(result, SubtreeToc)
-        assert result.path == "sub"
-        assert [n.path for n in result.notes] == ["sub/gamma.md"]
-
-    def test_get_toc_empty_folder_returns_empty(self, doc_mgr: DocumentManager) -> None:
-        result = doc_mgr.get_toc("does-not-exist")
-        assert isinstance(result, SubtreeToc)
-        assert result == SubtreeToc(path="does-not-exist", notes=[], truncated=False)
-
-    def test_get_toc_folder_max_level(self, doc_mgr: DocumentManager) -> None:
-        result = doc_mgr.get_toc("sub", max_level=1)
-        assert isinstance(result, SubtreeToc)
-        gamma = result.notes[0]
-        assert gamma.headings == [TocEntry("Gamma", 1)]
-
-    def test_get_toc_dedups_title_matching_h1(self, doc_mgr: DocumentManager) -> None:
-        toc = doc_mgr.get_toc("sub/gamma.md")
-        h1s = [e for e in toc if e == TocEntry("Gamma", 1)]
-        assert len(h1s) == 1
-
-    def test_get_toc_folder_mode_dedups_title_matching_h1(
-        self, doc_mgr: DocumentManager
-    ) -> None:
-        result = doc_mgr.get_toc("sub")
-        gamma = result.notes[0]
-        h1s = [h for h in gamma.headings if h == TocEntry("Gamma", 1)]
-        assert len(h1s) == 1
-
-    def test_get_toc_rejects_max_notes_below_one(
-        self, doc_mgr: DocumentManager
-    ) -> None:
-        with pytest.raises(ValueError, match="max_notes must be >= 1"):
-            doc_mgr.get_toc("sub", max_notes=0)
-
-    def test_get_toc_rejects_max_level_below_one(
-        self, doc_mgr: DocumentManager
-    ) -> None:
-        with pytest.raises(ValueError, match="max_level must be >= 1"):
-            doc_mgr.get_toc("sub/gamma.md", max_level=0)
-
-
-# ---------------------------------------------------------------------------
 # Validation tests
 # ---------------------------------------------------------------------------
 
@@ -845,25 +661,6 @@ class TestValidation:
 
     def test_check_writable_ok_when_writable(self, doc_mgr: DocumentManager) -> None:
         doc_mgr._check_writable()  # should not raise
-
-    def test_get_toc_folder_traversal_raises(self, doc_mgr: DocumentManager) -> None:
-        with pytest.raises(ValueError, match="Path traversal"):
-            doc_mgr.get_toc("../../etc")
-
-    def test_get_toc_folder_root_raises(self, doc_mgr: DocumentManager) -> None:
-        with pytest.raises(ValueError, match="Invalid folder path"):
-            doc_mgr.get_toc(".")
-
-    def test_get_toc_folder_resolving_to_root_raises(
-        self, doc_mgr: DocumentManager
-    ) -> None:
-        """A folder path that resolves to the vault root itself is rejected.
-
-        The root is inside the vault, so the message names the rule it breaks
-        rather than calling it a traversal (#1608).
-        """
-        with pytest.raises(InvalidRequestError, match="vault root"):
-            doc_mgr.get_toc("sub/..")
 
     def test_is_path_excluded(self, doc_vault: Path) -> None:
         fts = FTSIndex(db_path=":memory:")
@@ -958,6 +755,55 @@ class TestCallbacks:
         assert "delete" in write_calls
 
 
+#: The etag of ``alpha.md`` in ``doc_vault``.
+ALPHA_ETAG = compute_etag(b"---\ntitle: Alpha\n---\n# Alpha\n\nHello world.\n")
+
+
+@pytest.mark.medium  # looks at the lock from a second thread
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda mgr: mgr.write("new.md", "text"),
+        lambda mgr: mgr.write_attachment("new.png", b"x"),
+        lambda mgr: mgr.edit("alpha.md", "Hello", "Bye"),
+        lambda mgr: mgr.append("alpha.md", "more"),
+        lambda mgr: mgr.rewrite("alpha.md", "new", if_match=ALPHA_ETAG),
+        lambda mgr: mgr.rename("alpha.md", "new.md"),
+        lambda mgr: mgr.delete("alpha.md"),
+    ],
+    ids=["write", "write_attachment", "edit", "append", "rewrite", "rename", "delete"],
+)
+def test_each_change_is_reported_while_the_lock_is_held(
+    doc_vault: Path, change: Callable[[DocumentManager], object]
+) -> None:
+    """Else a git pull could start between a write and its commit (#571)."""
+    lock = threading.RLock()
+    was_free: list[bool] = []
+
+    def look() -> None:
+        free = lock.acquire(blocking=False)
+        if free:
+            lock.release()
+        was_free.append(free)
+
+    def on_write(*_args: object) -> None:
+        other = threading.Thread(target=look)
+        other.start()
+        other.join()
+
+    change(
+        DocumentManager(
+            fts=FTSIndex(db_path=":memory:"),
+            source_dir=doc_vault,
+            write_lock=lock,
+            chunk_strategy=HeadingChunker(),
+            read_only=False,
+            on_write_callback=on_write,
+        )
+    )
+    assert was_free == [False]
+
+
 # ---------------------------------------------------------------------------
 # attachment_size tests
 # ---------------------------------------------------------------------------
@@ -982,189 +828,6 @@ class TestAttachmentSize:
         (doc_vault / "sized.bin").write_bytes(content)
         mgr = self._mgr(doc_vault)
         assert mgr.attachment_size("sized.bin") == 12345
-
-
-# ---------------------------------------------------------------------------
-# Note read size-cap tests
-# ---------------------------------------------------------------------------
-
-
-class TestReadNoteSizeGuard:
-    """DocumentManager.read enforces MAX_NOTE_READ_BYTES on whole-document reads."""
-
-    def test_read_under_limit_returns_content(self, tmp_path: Path) -> None:
-        small = tmp_path / "small.md"
-        small.write_text("# Small\n\nbody")
-
-        mgr = DocumentManager(
-            fts=FTSIndex(db_path=":memory:"),
-            source_dir=tmp_path,
-            write_lock=threading.RLock(),
-            chunk_strategy=HeadingChunker(),
-            max_note_read_bytes=1024,
-        )
-        result = mgr.read("small.md")
-        assert result is not None
-        assert "body" in result.content
-
-    def test_read_over_limit_raises(self, tmp_path: Path) -> None:
-        big = tmp_path / "big.md"
-        big.write_text("# Big\n\n" + "x" * 2048)
-
-        mgr = DocumentManager(
-            fts=FTSIndex(db_path=":memory:"),
-            source_dir=tmp_path,
-            write_lock=threading.RLock(),
-            chunk_strategy=HeadingChunker(),
-            max_note_read_bytes=512,
-        )
-        with pytest.raises(ValueError, match="byte limit"):
-            mgr.read("big.md")
-
-    def test_read_zero_disables_limit(self, tmp_path: Path) -> None:
-        big = tmp_path / "big.md"
-        big.write_text("# Big\n\n" + "x" * (10 * 1024 * 1024))  # 10 MB note
-
-        mgr = DocumentManager(
-            fts=FTSIndex(db_path=":memory:"),
-            source_dir=tmp_path,
-            write_lock=threading.RLock(),
-            chunk_strategy=HeadingChunker(),
-            max_note_read_bytes=0,
-        )
-        result = mgr.read("big.md")
-        assert result is not None
-
-    def test_read_section_bypasses_full_doc_limit(self, tmp_path: Path) -> None:
-        """`section=` reads don't load the full document into context, so they
-        bypass the full-document cap.
-
-        The document is structured so the H2 "Section B" chunk is independently
-        indexed (HeadingChunker splits when H1 + H2 together exceed the word
-        threshold) and the total file size exceeds max_note_read_bytes.
-        """
-        # Build a doc where HeadingChunker produces separate H2 chunks.
-        # Section A has ~1 KB of filler so stat().st_size > 512.
-        body = (
-            "# Big\n## Section A\n"
-            + "\n".join(["x" * 20] * 50)  # ~1 KB of content
-            + "\n## Section B\n\nshort B\n"
-        )
-        big = tmp_path / "big.md"
-        big.write_text(body)
-
-        # Sanity: file genuinely exceeds the 512 B cap we are about to enforce.
-        assert big.stat().st_size > 512
-
-        fts = FTSIndex(db_path=":memory:")
-        chunker = HeadingChunker()
-        for note in scan_directory(tmp_path, chunk_strategy=chunker):
-            fts.upsert_note(note)
-
-        mgr = DocumentManager(
-            fts=fts,
-            source_dir=tmp_path,
-            write_lock=threading.RLock(),
-            chunk_strategy=chunker,
-            max_note_read_bytes=512,
-        )
-        # Whole-document read MUST raise — proves the cap is in effect.
-        with pytest.raises(ValueError, match="byte limit"):
-            mgr.read("big.md")
-
-        # Section read MUST succeed — proves section= bypasses the cap.
-        result = mgr.read("big.md", section="Section B")
-        assert result is not None
-        assert "short B" in result.content
-
-    def test_error_mentions_section_not_the_env_var(self, tmp_path: Path) -> None:
-        big = tmp_path / "big.md"
-        big.write_text("# Big\n\n" + "x" * 2048)
-
-        mgr = DocumentManager(
-            fts=FTSIndex(db_path=":memory:"),
-            source_dir=tmp_path,
-            write_lock=threading.RLock(),
-            chunk_strategy=HeadingChunker(),
-            max_note_read_bytes=512,
-        )
-        with pytest.raises(ValueError) as exc_info:
-            mgr.read("big.md")
-        msg = str(exc_info.value)
-        # The setting is the operator's, so it is logged, not told (#1639).
-        assert "MAX_NOTE_READ_BYTES" not in msg
-        assert "section=" in msg
-
-    def test_read_stat_oserror_returns_none(self, tmp_path: Path) -> None:
-        """If the file is deleted before read()'s stat, the note is absent: the
-        method returns None rather than propagating the FileNotFoundError.
-        (Any other stat failure is DocumentUnreadableError; see
-        ``test_read_unstatable_raises_unreadable``.)
-
-        Implementation note: claude-review and gemini both flagged the
-        missing test; their suggested ``after_is_file`` flag pattern
-        doesn't work because ``Path.resolve()`` itself calls stat()
-        BEFORE ``is_file()`` (CPython 3.12: pathlib.py:1250 then 892),
-        so the flag gets set on the wrong call.  Filter by caller-frame
-        instead — only raise OSError when the stat() call originates
-        from the size guard at document.py.  Surgical, not heuristic.
-        """
-        import inspect
-        from unittest.mock import patch
-
-        note = tmp_path / "note.md"
-        note.write_text("# Note\n\ncontent that exceeds tiny limit")
-        note_resolved = note.resolve()
-        path_cls = type(note)
-        real_stat = path_cls.stat
-        triggered = [False]
-
-        def stat_with_race(self, *args, **kwargs):  # type: ignore[override]
-            if self == note_resolved:
-                frame = inspect.currentframe().f_back  # type: ignore[union-attr]
-                if frame and "managers/document.py" in frame.f_code.co_filename:
-                    triggered[0] = True
-                    raise FileNotFoundError(2, "simulated TOCTOU race")
-            return real_stat(self, *args, **kwargs)
-
-        mgr = DocumentManager(
-            fts=FTSIndex(db_path=":memory:"),
-            source_dir=tmp_path,
-            write_lock=threading.RLock(),
-            chunk_strategy=HeadingChunker(),
-            max_note_read_bytes=1,  # guarantees the size guard is entered
-        )
-
-        with patch.object(path_cls, "stat", stat_with_race):
-            result = mgr.read("note.md")
-
-        assert result is None, "expected None on OSError, got a NoteContent"
-        assert triggered[0], (
-            "size-guard stat() never fired — OSError catch was not exercised"
-        )
-
-    def test_read_non_md_path_skips_note_cap(self, tmp_path: Path) -> None:
-        """The note-read cap is scoped to .md files; non-.md paths must not
-        raise the MAX_NOTE_READ_BYTES error (which names a markdown-only
-        alternative `section=`).  parse_note may or may not succeed on the
-        binary depending on whether it happens to decode as UTF-8, but the
-        cap-error specifically must not fire."""
-        big_pdf = tmp_path / "big.pdf"
-        big_pdf.write_bytes(b"%PDF-1.4\n" + b"x" * 4096)  # well above 512 B cap
-
-        mgr = DocumentManager(
-            fts=FTSIndex(db_path=":memory:"),
-            source_dir=tmp_path,
-            write_lock=threading.RLock(),
-            chunk_strategy=HeadingChunker(),
-            max_note_read_bytes=512,
-        )
-        try:
-            mgr.read("big.pdf")
-        except ValueError as exc:
-            assert "MAX_NOTE_READ_BYTES" not in str(exc), (
-                f"non-.md read raised the note-cap error inappropriately; got: {exc}"
-            )
 
 
 # ---------------------------------------------------------------------------
