@@ -198,6 +198,7 @@ _QUESTIONS: dict[str, Callable[[Vault], object]] = {
 }
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("question", sorted(_QUESTIONS))
 def test_it_answers_as_a_served_vault_with_version_control_off(
     library: Vault, served: Vault, question: str
@@ -206,6 +207,7 @@ def test_it_answers_as_a_served_vault_with_version_control_off(
     assert _answer(library, ask) == _answer(served, ask)
 
 
+@pytest.mark.medium
 class TestWhatChangedForALibraryCaller:
     """The answers a vault built without a store gives since #2504."""
 
@@ -295,6 +297,7 @@ class TestWhatChangedForALibraryCaller:
         assert (result.created, result.previous_revision) == (False, None)
 
 
+@pytest.mark.medium
 class TestTheStoreTheVaultBuilt:
     """It is the vault's own: quiet, threadless, and closed with the vault."""
 

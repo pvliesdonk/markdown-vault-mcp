@@ -13,28 +13,13 @@ from markdown_vault_mcp.indexing.embedding_reconciler import RebuildPreview
 from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
 from markdown_vault_mcp.types import ANY_TOKEN
 from markdown_vault_mcp.vault import Vault
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import CountingProvider, MockEmbeddingProvider
 from tests.fixtures.sidecar_v5_1.notes import NOTES
 from tests.fixtures.vector_store_contract import doc
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
-
-
-class _Counting(MockEmbeddingProvider):
-    """``mock/mock-dim-32``, counting embedded texts; fails while ``down``."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.texts: list[str] = []
-        self.down = False
-
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        if self.down:
-            raise RuntimeError("provider down")
-        self.texts.extend(texts)
-        return super().embed(texts)
 
 
 def _vault(tmp_path: Path, store: str, provider: Any) -> Vault:
@@ -54,7 +39,7 @@ def source(tmp_path: Path) -> Path:
     for name, text in NOTES.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(text)
-    vault = _vault(tmp_path, "numpy", _Counting())
+    vault = _vault(tmp_path, "numpy", CountingProvider())
     try:
         vault.index.build_index()
         vault.index.build_embeddings()
@@ -64,12 +49,14 @@ def source(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def provider() -> _Counting:
-    return _Counting()
+def provider() -> CountingProvider:
+    return CountingProvider()
 
 
 @pytest.fixture
-def destination(tmp_path: Path, source: Path, provider: _Counting) -> Iterator[Any]:
+def destination(
+    tmp_path: Path, source: Path, provider: CountingProvider
+) -> Iterator[Any]:
     """The SQLite vault's embeddings manager, its keyword index built."""
     del source
     vault = _vault(tmp_path, "sqlite", provider)
@@ -91,8 +78,9 @@ def _donor(manager: Any, base: Path) -> Donor:
     return opened
 
 
+@pytest.mark.medium
 def test_preview_counts_what_the_build_does(
-    tmp_path: Path, source: Path, provider: _Counting
+    tmp_path: Path, source: Path, provider: CountingProvider
 ) -> None:
     (tmp_path / "vault" / "alpha.md").write_text(NOTES["alpha.md"] + "\nEdited.\n")
     vault = _vault(tmp_path, "sqlite", provider)
@@ -112,8 +100,9 @@ def test_preview_counts_what_the_build_does(
         vault.close()
 
 
+@pytest.mark.medium
 def test_a_repeated_import_embeds_nothing(
-    destination: Any, source: Path, provider: _Counting
+    destination: Any, source: Path, provider: CountingProvider
 ) -> None:
     with _donor(destination, source) as donor:
         first = destination.import_from(donor)
@@ -124,6 +113,7 @@ def test_a_repeated_import_embeds_nothing(
     assert provider.texts == []
 
 
+@pytest.mark.medium
 def test_an_import_over_a_populated_store_replaces_it(
     destination: Any, source: Path
 ) -> None:
@@ -137,8 +127,9 @@ def test_an_import_over_a_populated_store_replaces_it(
     assert set(destination.import_target().tokens()) == set(NOTES)
 
 
+@pytest.mark.medium
 def test_a_failed_batch_keeps_a_populated_destination(
-    tmp_path: Path, source: Path, provider: _Counting
+    tmp_path: Path, source: Path, provider: CountingProvider
 ) -> None:
     vault = _vault(tmp_path, "sqlite", provider)
     try:
@@ -159,6 +150,7 @@ def test_a_failed_batch_keeps_a_populated_destination(
         vault.close()
 
 
+@pytest.mark.medium
 def test_a_preview_over_a_destination_of_another_model_does_not_fail(
     tmp_path: Path, source: Path
 ) -> None:
@@ -168,7 +160,7 @@ def test_a_preview_over_a_destination_of_another_model_does_not_fail(
         other.index.build_embeddings()  # the destination holds mock-dim-8 rows
     finally:
         other.close()
-    vault = _vault(tmp_path, "sqlite", _Counting())
+    vault = _vault(tmp_path, "sqlite", CountingProvider())
     try:
         vault.index.build_index()
         manager = vault._index_mgr._embeddings

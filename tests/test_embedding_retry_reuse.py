@@ -8,7 +8,7 @@ import pytest
 
 from markdown_vault_mcp.indexing import FlushDirtyEmbeddings
 from markdown_vault_mcp.vault import Vault, VaultSettings
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import CountingProvider
 from tests.fixtures.vectors import metadata_by_path
 
 if TYPE_CHECKING:
@@ -20,25 +20,11 @@ _CONTENT = (
 )
 
 
-class _CountingProvider(MockEmbeddingProvider):
-    def __init__(self) -> None:
-        super().__init__()
-        self.calls = 0
-        self.fail_next = False
-
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        self.calls += 1
-        if self.fail_next:
-            self.fail_next = False
-            raise RuntimeError("provider unavailable")
-        return super().embed(texts)
-
-
 @pytest.fixture
 def seeded(
     tmp_path: Path, request: pytest.FixtureRequest
-) -> Iterator[tuple[Vault, _CountingProvider]]:
-    provider = _CountingProvider()
+) -> Iterator[tuple[Vault, CountingProvider]]:
+    provider = CountingProvider()
     enriched = getattr(request, "param", True)
     (tmp_path / "note.md").write_text(_CONTENT)
     col = Vault(
@@ -68,6 +54,7 @@ def _flush(col: Vault) -> None:
     col._coordinator.writer.submit(FlushDirtyEmbeddings()).result(5)
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     "content",
     [
@@ -81,7 +68,7 @@ def _flush(col: Vault) -> None:
     ids=["body", "title", "heading", "position", "preamble", "chunks"],
 )
 def test_changed_input_refreshes_once(
-    seeded: tuple[Vault, _CountingProvider], content: str
+    seeded: tuple[Vault, CountingProvider], content: str
 ) -> None:
     col, provider = seeded
     (col.source_dir / "note.md").write_text(content)
@@ -91,22 +78,25 @@ def test_changed_input_refreshes_once(
     assert provider.calls == 1
 
 
+@pytest.mark.medium
 def test_failed_provider_attempt_is_retried(
-    seeded: tuple[Vault, _CountingProvider],
+    seeded: tuple[Vault, CountingProvider],
 ) -> None:
     col, provider = seeded
     (col.source_dir / "note.md").write_text(_CONTENT.replace("Body", "Changed"))
-    provider.fail_next = True
+    provider.down = True
     _flush(col)  # the provider fails: rows kept, the path waits for a retry (#1768)
     assert col.index.is_drained()
+    provider.down = False
     _flush(col)
     assert provider.calls == 2
     _flush(col)
     assert provider.calls == 2
 
 
+@pytest.mark.medium
 def test_failed_save_retries_without_reembedding(
-    seeded: tuple[Vault, _CountingProvider], monkeypatch: pytest.MonkeyPatch
+    seeded: tuple[Vault, CountingProvider], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     col, provider = seeded
     (col.source_dir / "note.md").write_text(_CONTENT.replace("Body", "Changed"))
@@ -129,8 +119,9 @@ def test_failed_save_retries_without_reembedding(
     assert provider.calls == 1
 
 
+@pytest.mark.medium
 def test_deleted_and_recreated_note_is_embedded_again(
-    seeded: tuple[Vault, _CountingProvider],
+    seeded: tuple[Vault, CountingProvider],
 ) -> None:
     col, provider = seeded
     note = col.source_dir / "note.md"
@@ -144,8 +135,9 @@ def test_deleted_and_recreated_note_is_embedded_again(
     assert "note.md" in metadata_by_path(col._vectors)
 
 
+@pytest.mark.medium
 def test_persisted_vectors_are_reused_after_reload(
-    seeded: tuple[Vault, _CountingProvider],
+    seeded: tuple[Vault, CountingProvider],
 ) -> None:
     col, provider = seeded
     col._vectors = None
@@ -155,11 +147,12 @@ def test_persisted_vectors_are_reused_after_reload(
     assert "note.md" in metadata_by_path(col._vectors)
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     "error", [PermissionError("sidecar denied"), ValueError("rebuild failed")]
 )
 def test_vector_load_failure_retains_pending_updates(
-    seeded: tuple[Vault, _CountingProvider],
+    seeded: tuple[Vault, CountingProvider],
     monkeypatch: pytest.MonkeyPatch,
     error: Exception,
 ) -> None:
@@ -179,11 +172,12 @@ def test_vector_load_failure_retains_pending_updates(
     assert col.index.get_index_status()["dirty_embeddings"] == 0
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     "error", [OSError("provider failed"), ValueError("provider rejected input")]
 )
 def test_recoverable_provider_failure_preserves_rows(
-    seeded: tuple[Vault, _CountingProvider],
+    seeded: tuple[Vault, CountingProvider],
     monkeypatch: pytest.MonkeyPatch,
     error: Exception,
 ) -> None:
@@ -205,9 +199,10 @@ def test_recoverable_provider_failure_preserves_rows(
     assert provider.calls == 1
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("seeded", [False], indirect=True, ids=["raw-content"])
 def test_empty_note_removes_vectors_without_provider_call(
-    seeded: tuple[Vault, _CountingProvider],
+    seeded: tuple[Vault, CountingProvider],
 ) -> None:
     col, provider = seeded
     (col.source_dir / "note.md").write_text("")

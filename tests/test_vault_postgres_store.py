@@ -11,7 +11,7 @@ import pytest
 from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.exceptions import ConfigurationError
 from markdown_vault_mcp.vault import Vault
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import CountingProvider, MockEmbeddingProvider
 from tests.fixtures.vault_store_contract import VaultStoreContract
 
 if TYPE_CHECKING:
@@ -20,27 +20,33 @@ if TYPE_CHECKING:
     from tests.fixtures.postgres import PostgresSchema
 
 
-class _Counting(MockEmbeddingProvider):
-    def __init__(self) -> None:
-        super().__init__(dim=16)
-        self.embedded = 0
-
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        self.embedded += len(texts)
-        return super().embed(texts)
-
-
-def _settings(tmp_path: Path, schema: PostgresSchema, **kw: object) -> VaultSettings:
+def _named(tmp_path: Path, **kw: object) -> VaultSettings:
+    """Settings naming a database nothing here connects to; *kw* replace fields."""
     values: dict[str, object] = {
         "index_path": tmp_path / "index.db",
         "read_only": False,
         "embedding_store": "postgres",
         "embedding_search": "streamed",
-        "embedding_postgres_dsn": schema.dsn,
-        "embedding_postgres_schema": schema.name,
+        "embedding_postgres_dsn": "host=db",
+        "embedding_postgres_schema": "vault_a",
         **kw,
     }
     return VaultSettings(**values)  # type: ignore[arg-type]
+
+
+def _settings(tmp_path: Path, schema: PostgresSchema) -> VaultSettings:
+    return _named(
+        tmp_path,
+        embedding_postgres_dsn=schema.dsn,
+        embedding_postgres_schema=schema.name,
+    )
+
+
+def _refused(tmp_path: Path, settings: VaultSettings, match: str) -> None:
+    """Assert that a vault with *settings* is a configuration error."""
+    root, provider = _root(tmp_path), MockEmbeddingProvider(dim=16)
+    with pytest.raises(ConfigurationError, match=match):
+        Vault(source_dir=root, settings=settings, embedding_provider=provider)
 
 
 def _root(tmp_path: Path) -> Path:
@@ -54,7 +60,7 @@ def _root(tmp_path: Path) -> Path:
 def test_a_vault_on_postgres_keeps_its_vectors_across_a_restart(
     tmp_path: Path, postgres_schema: PostgresSchema
 ) -> None:
-    root, provider = _root(tmp_path), _Counting()
+    root, provider = _root(tmp_path), CountingProvider(dim=16)
 
     def vault() -> Vault:
         return Vault(
@@ -71,66 +77,30 @@ def test_a_vault_on_postgres_keeps_its_vectors_across_a_restart(
         assert first._vector_slot.location == postgres_schema.name
     finally:
         first.close()
-    embedded = provider.embedded
+    provider.texts.clear()
     second = vault()
     try:
         second.index.build_index()
         assert second.reader.search("pears", mode="semantic")
     finally:
         second.close()
-    assert provider.embedded == embedded + 1  # only the query: nothing re-embedded
+    assert provider.texts == ["pears"]  # only the query: nothing re-embedded
 
 
-def test_resident_search_on_postgres_is_refused(
-    tmp_path: Path, postgres_schema: PostgresSchema
-) -> None:
-    settings = _settings(tmp_path, postgres_schema, embedding_search="resident")
-    root, provider = _root(tmp_path), MockEmbeddingProvider(dim=16)
-    with pytest.raises(ConfigurationError, match="streamed"):
-        Vault(source_dir=root, settings=settings, embedding_provider=provider)
+@pytest.mark.medium
+def test_resident_search_on_postgres_is_refused(tmp_path: Path) -> None:
+    settings = _named(tmp_path, embedding_search="resident")
+    _refused(tmp_path, settings, "streamed")
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
-    ("missing", "named"),
-    [
-        ("embedding_postgres_dsn", "embedding_postgres_dsn"),
-        ("embedding_postgres_schema", "embedding_postgres_schema"),
-    ],
+    "missing", ["embedding_postgres_dsn", "embedding_postgres_schema"]
 )
 def test_postgres_without_a_dsn_or_schema_is_refused(
-    tmp_path: Path, missing: str, named: str
+    tmp_path: Path, missing: str
 ) -> None:
-    settings = VaultSettings(
-        index_path=tmp_path / "index.db",
-        read_only=False,
-        embedding_store="postgres",
-        embedding_search="streamed",
-        embedding_postgres_dsn="host=db",
-        embedding_postgres_schema="vault_a",
-    )
-    import dataclasses
-
-    settings = dataclasses.replace(settings, **{missing: None})
-    root, provider = _root(tmp_path), MockEmbeddingProvider(dim=16)
-    with pytest.raises(ConfigurationError, match=named):
-        Vault(source_dir=root, settings=settings, embedding_provider=provider)
-
-
-def test_postgres_without_the_extra_is_a_configuration_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setitem(sys.modules, "markdown_vault_mcp.stores.postgres_vectors", None)
-    settings = VaultSettings(
-        index_path=tmp_path / "index.db",
-        read_only=False,
-        embedding_store="postgres",
-        embedding_search="streamed",
-        embedding_postgres_dsn="host=db",
-        embedding_postgres_schema="vault_a",
-    )
-    root, provider = _root(tmp_path), MockEmbeddingProvider(dim=16)
-    with pytest.raises(ConfigurationError, match=r"postgres\]"):
-        Vault(source_dir=root, settings=settings, embedding_provider=provider)
+    _refused(tmp_path, _named(tmp_path, **{missing: None}), f"needs {missing}")
 
 
 def test_the_dsn_never_shows(
@@ -156,6 +126,7 @@ def test_the_dsn_never_shows(
         assert secret not in caplog.text
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     "pool",
     [
@@ -167,72 +138,33 @@ def test_the_dsn_never_shows(
 def test_postgres_pool_settings_out_of_range_are_refused(
     tmp_path: Path, pool: dict[str, object]
 ) -> None:
-    settings = VaultSettings(
-        index_path=tmp_path / "index.db",
-        read_only=False,
-        embedding_store="postgres",
-        embedding_search="streamed",
-        embedding_postgres_dsn="host=db",
-        embedding_postgres_schema="vault_a",
-        **pool,  # type: ignore[arg-type]
-    )
-    root, provider = _root(tmp_path), MockEmbeddingProvider(dim=16)
-    with pytest.raises(ConfigurationError, match="pool settings refused"):
-        Vault(source_dir=root, settings=settings, embedding_provider=provider)
+    named = "pool settings refused.*_POOL_SIZE.*_STATEMENT_TIMEOUT_S"
+    _refused(tmp_path, _named(tmp_path, **pool), named)
 
 
-def test_a_schema_with_surrounding_space_is_used_stripped(
-    tmp_path: Path, postgres_schema: PostgresSchema
-) -> None:
-    settings = _settings(
-        tmp_path,
-        postgres_schema,
-        embedding_postgres_schema=f"  {postgres_schema.name} ",
-    )
+@pytest.mark.medium
+def test_a_schema_with_surrounding_space_is_used_stripped(tmp_path: Path) -> None:
     vault = Vault(
         source_dir=_root(tmp_path),
-        settings=settings,
+        settings=_named(tmp_path, embedding_postgres_schema="  vault_a "),
         embedding_provider=MockEmbeddingProvider(dim=16),
     )
     try:
-        assert vault._vector_slot.location == postgres_schema.name
+        assert vault._vector_slot.location == "vault_a"
     finally:
         vault.close()
 
 
-def test_pool_settings_refused_name_their_variables(tmp_path: Path) -> None:
-    settings = VaultSettings(
-        index_path=tmp_path / "index.db",
-        read_only=False,
-        embedding_store="postgres",
-        embedding_search="streamed",
-        embedding_postgres_dsn="host=db",
-        embedding_postgres_schema="vault_a",
-        embedding_postgres_pool_size=0,
-    )
-    root, provider = _root(tmp_path), MockEmbeddingProvider(dim=16)
-    with pytest.raises(ConfigurationError, match="EMBEDDING_POSTGRES_POOL_SIZE"):
-        Vault(source_dir=root, settings=settings, embedding_provider=provider)
-
-
+@pytest.mark.medium
 def test_a_broken_postgres_install_says_why(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setitem(sys.modules, "markdown_vault_mcp.stores.postgres_vectors", None)
-    settings = VaultSettings(
-        index_path=tmp_path / "index.db",
-        read_only=False,
-        embedding_store="postgres",
-        embedding_search="streamed",
-        embedding_postgres_dsn="host=db",
-        embedding_postgres_schema="vault_a",
+    _refused(
+        tmp_path,
+        _named(tmp_path),
+        r"postgres\].*import of markdown_vault_mcp\.stores\.postgres_vectors",
     )
-    root, provider = _root(tmp_path), MockEmbeddingProvider(dim=16)
-    with pytest.raises(
-        ConfigurationError,
-        match=r"postgres\].*import of markdown_vault_mcp\.stores\.postgres_vectors",
-    ):
-        Vault(source_dir=root, settings=settings, embedding_provider=provider)
 
 
 def test_status_counts_an_unopened_postgres_store(
@@ -268,16 +200,12 @@ def test_status_counts_an_unopened_postgres_store(
     assert status["store_details"]["schema"] == postgres_schema.name
 
 
+@pytest.mark.medium
 def test_status_of_an_unreachable_postgres_store_raises(tmp_path: Path) -> None:
     from markdown_vault_mcp.exceptions import StoreUnavailableError
 
-    settings = VaultSettings(
-        index_path=tmp_path / "index.db",
-        read_only=False,
-        embedding_store="postgres",
-        embedding_search="streamed",
-        embedding_postgres_dsn="host=127.0.0.1 port=1 connect_timeout=2",
-        embedding_postgres_schema="vault_a",
+    settings = _named(
+        tmp_path, embedding_postgres_dsn="host=127.0.0.1 port=1 connect_timeout=2"
     )
     vault = Vault(
         source_dir=_root(tmp_path),

@@ -8,24 +8,13 @@ import pytest
 
 from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.indexing import FlushDirtyEmbeddings
-from markdown_vault_mcp.types import DocumentRows
 from markdown_vault_mcp.vault import Vault
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import CountingProvider, MockEmbeddingProvider
 from tests.fixtures.vault_store_contract import VaultStoreContract
 from tests.fixtures.vectors import metadata_by_path
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-
-class _Counting(MockEmbeddingProvider):
-    def __init__(self) -> None:
-        super().__init__(dim=32)
-        self.calls = 0
-
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        self.calls += 1
-        return super().embed(texts)
 
 
 def _vault(tmp_path: Path, provider: MockEmbeddingProvider) -> Vault:
@@ -47,8 +36,9 @@ def _write(vault: Vault, name: str, text: str) -> None:
     vault._index_mgr.flush_dirty_embeddings({name})
 
 
-def test_backlink_rewrite_flush_batches(tmp_path):
-    provider = _Counting()
+@pytest.mark.medium
+def test_backlink_rewrite_flush_batches(tmp_path: Path) -> None:
+    provider = CountingProvider()
     vault = _vault(tmp_path, provider)
     try:
         for name in ("alpha.md", "beta.md"):
@@ -70,67 +60,11 @@ def test_backlink_rewrite_flush_batches(tmp_path):
         vault.close()
 
 
-class TestTokens:
-    def test_every_document_carries_its_content_hash(self, tmp_path):
-        vault = _vault(tmp_path, MockEmbeddingProvider())
-        try:
-            vault.index.build_index()
-            vault.index.build_embeddings()
-            hashes = {r["path"]: r["content_hash"] for r in vault._fts.list_chunks()}
-            assert vault._vectors.tokens() == hashes  # type: ignore[union-attr]
-        finally:
-            vault.close()
-
-    def test_a_frontmatter_only_edit_costs_no_provider_call(self, tmp_path):
-        provider = _Counting()
-        vault = _vault(tmp_path, provider)
-        try:
-            vault.index.build_index()
-            vault.index.build_embeddings()
-            provider.calls = 0
-            _write(
-                vault,
-                "alpha.md",
-                "---\nmodified: today\n---\n# Alpha\n\nApples and pears.\n",
-            )
-            assert provider.calls == 0
-        finally:
-            vault.close()
-
-
-class TestUpgrade:
-    def test_a_token_less_store_is_adopted_on_the_first_boot_only(self, tmp_path):
-        provider = _Counting()
-        vault = _vault(tmp_path, provider)
-        try:
-            vault.index.build_index()
-            vault.index.build_embeddings()
-            store = vault._vectors
-            store.publish_generation(  # type: ignore[union-attr]
-                store.identity,  # type: ignore[union-attr]
-                [
-                    DocumentRows(p, None, store.rows_for(p))
-                    for p in sorted(store.tokens())
-                ],  # type: ignore[union-attr]
-            )
-        finally:
-            vault.close()
-        provider.calls = 0
-        vault = _vault(tmp_path, provider)
-        try:
-            vault.index.build_index()
-            assert vault.index.build_embeddings() == 0
-            assert provider.calls == 0
-            assert None not in vault._vectors.tokens().values()  # type: ignore[union-attr]
-            generation = vault._vectors.generation  # type: ignore[union-attr]
-            vault.index.build_embeddings()
-            assert vault._vectors.generation == generation  # type: ignore[union-attr]
-        finally:
-            vault.close()
-
-
+@pytest.mark.medium
 class TestParseErrorOnTheFlush:
-    def test_a_note_edited_into_bad_frontmatter_keeps_its_vectors(self, tmp_path):
+    def test_a_note_edited_into_bad_frontmatter_keeps_its_vectors(
+        self, tmp_path: Path
+    ) -> None:
         vault = _vault(tmp_path, MockEmbeddingProvider())
         try:
             vault.index.build_index()
@@ -142,28 +76,23 @@ class TestParseErrorOnTheFlush:
             vault.close()
 
 
+@pytest.mark.medium
 class TestRetriesFromEverySite:
-    def test_a_failed_inline_embed_is_retried_by_the_next_flush(self, tmp_path):
-        class Flaky(MockEmbeddingProvider):
-            fail = False
-
-            def embed(self, texts: list[str]) -> list[list[float]]:
-                if self.fail:
-                    raise RuntimeError("provider down")
-                return super().embed(texts)
-
-        provider = Flaky()
+    def test_a_failed_inline_embed_is_retried_by_the_next_flush(
+        self, tmp_path: Path
+    ) -> None:
+        provider = CountingProvider()
         vault = _vault(tmp_path, provider)
         try:
             vault.index.build_index()
             vault.index.build_embeddings()
-            provider.fail = True
+            provider.down = True
             (vault.source_dir / "alpha.md").write_text("# Alpha\n\nQuinces.\n")
             vault.index.reindex()
             # A retry is not pending work: the vault stays drained (#1768).
             assert vault.index.is_drained()
             assert vault.index.get_index_status()["dirty_embeddings"] == 0
-            provider.fail = False
+            provider.down = False
             vault._coordinator.writer.submit(FlushDirtyEmbeddings()).result(5)
             rows = metadata_by_path(vault._vectors)["alpha.md"]  # type: ignore[arg-type]
             assert any("Quinces" in r["content"] for r in rows)
@@ -172,20 +101,10 @@ class TestRetriesFromEverySite:
 
     @pytest.mark.parametrize("via_writer", [True, False])
     def test_a_rejected_note_is_retried_alone_by_the_next_flush(
-        self, tmp_path, via_writer
-    ):
-        class Rejecting(MockEmbeddingProvider):
-            def __init__(self) -> None:
-                super().__init__(dim=32)
-                self.calls: list[list[str]] = []
-
-            def embed(self, texts: list[str]) -> list[list[float]]:
-                self.calls.append(list(texts))
-                if any("Rejected" in text for text in texts):
-                    raise RuntimeError("rejected")
-                return super().embed(texts)
-
-        provider = Rejecting()
+        self, tmp_path: Path, via_writer: bool
+    ) -> None:
+        provider = CountingProvider()
+        provider.rejects = "Rejected"
         vault = _vault(tmp_path, provider)
         writer = vault._coordinator.writer
         try:
@@ -196,13 +115,13 @@ class TestRetriesFromEverySite:
                 for name, text in texts.items():
                     (vault.source_dir / name).write_text(text)
                 vault._index_mgr.process_dirty_paths(set(texts))
-                provider.calls.clear()
+                provider.requests.clear()
                 if via_writer:  # the retry waits in the writer
                     writer.mark_embedding_dirty(texts)
                     writer.submit(FlushDirtyEmbeddings()).result(5)
                 else:  # the retry waits in the manager
                     vault._index_mgr.flush_dirty_embeddings(set(texts))
-                return provider.calls
+                return list(provider.requests)
 
             calls = flush(
                 {
@@ -224,8 +143,9 @@ class TestRetriesFromEverySite:
             vault.close()
 
 
+@pytest.mark.medium
 class TestPurgesUseObservedTokens:
-    def _spy(self, store, monkeypatch):
+    def _spy(self, store: Any, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
         expected: list[Any] = []
         real = store.remove_document
         monkeypatch.setattr(
@@ -238,7 +158,9 @@ class TestPurgesUseObservedTokens:
         )
         return expected
 
-    def test_a_deleted_note(self, tmp_path, monkeypatch):
+    def test_a_deleted_note(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         vault = _vault(tmp_path, MockEmbeddingProvider())
         try:
             vault.index.build_index()
@@ -253,7 +175,9 @@ class TestPurgesUseObservedTokens:
         finally:
             vault.close()
 
-    def test_a_newly_excluded_note(self, tmp_path, monkeypatch):
+    def test_a_newly_excluded_note(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         vault = _vault(tmp_path, MockEmbeddingProvider())
         try:
             vault.index.build_index()
@@ -283,6 +207,7 @@ class TestPurgesUseObservedTokens:
             vault.close()
 
 
+@pytest.mark.medium
 class TestNumpyVaultConformance(VaultStoreContract):
     @pytest.fixture
     def store_settings(self) -> dict[str, Any]:

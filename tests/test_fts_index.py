@@ -2390,6 +2390,37 @@ class TestListChunksTokens:
         ]
         idx.close()
 
+    def test_rows_come_by_path_then_position_with_every_key(self) -> None:
+        idx = FTSIndex()
+        lines = {"One": 0, "Two": 3, "Three": 6}
+        chunks = [
+            Chunk(heading=name, heading_level=1, content=name, start_line=line)
+            for name, line in lines.items()
+        ]
+        for path in ("b.md", "a.md"):
+            idx.upsert_note(make_note(path=path, chunks=chunks))
+        rows = idx.list_chunks()
+        assert len(rows) == idx.count_chunks()
+        assert [(r["path"], r["start_line"]) for r in rows] == [
+            (path, line) for path in ("a.md", "b.md") for line in (0, 3, 6)
+        ]
+        assert all(
+            set(r)
+            == {
+                "path",
+                "title",
+                "folder",
+                "heading",
+                "content",
+                "start_line",
+                "frontmatter_json",
+                "content_hash",
+                "is_first_chunk",
+            }
+            for r in rows
+        )
+        idx.close()
+
     def test_an_empty_filter_returns_nothing(self) -> None:
         idx = self._index()
         assert idx.list_chunks(paths=[]) == []

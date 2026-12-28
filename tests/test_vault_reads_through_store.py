@@ -8,13 +8,14 @@ import pytest
 
 from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.exceptions import ConfigurationError, StoreIncompatibleError
+from markdown_vault_mcp.managers.search import SearchManager
 from markdown_vault_mcp.stores.numpy_sidecar import (
     NumpySidecarBackend,
     NumpySidecarStore,
 )
 from markdown_vault_mcp.types import EmbeddingIdentity
 from markdown_vault_mcp.vault import Vault
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import MockEmbeddingProvider, UnreachableProvider
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -36,6 +37,7 @@ def _settings(tmp_path: Path, **kw: object) -> VaultSettings:
     )
 
 
+@pytest.mark.medium
 class TestTheVaultUsesTheNumpyStore:
     def test_semantic_search_reads_the_store_and_writes_the_new_layout(
         self, tmp_path: Path
@@ -143,6 +145,7 @@ class TestTheVaultUsesTheNumpyStore:
         assert after == before
 
 
+@pytest.mark.medium
 class TestInjection:
     def test_an_injected_store_is_used_and_left_open(self, tmp_path: Path) -> None:
         provider = MockEmbeddingProvider()
@@ -198,22 +201,15 @@ class TestInjection:
             Vault(source_dir=source, settings=settings, embedding_provider=provider)
 
 
+@pytest.mark.medium
 class TestInMemory:
     def test_a_search_before_the_build_installs_nothing_and_skips_the_provider(
         self, tmp_path: Path
     ) -> None:
-        class DownProvider(MockEmbeddingProvider):
-            @property
-            def dimension(self) -> int:
-                raise RuntimeError("provider is down")
-
-            def embed_query(self, _texts: list[str]) -> list[list[float]]:
-                raise RuntimeError("provider is down")
-
         vault = Vault(
             source_dir=_vault_dir(tmp_path),
             settings=VaultSettings(read_only=False),
-            embedding_provider=DownProvider(),
+            embedding_provider=UnreachableProvider(),
         )
         try:
             vault.index.build_index()
@@ -223,6 +219,7 @@ class TestInMemory:
             vault.close()
 
 
+@pytest.mark.medium
 class TestProviderDown:
     def test_get_similar_answers_from_disk_with_the_provider_down(
         self, tmp_path: Path
@@ -238,21 +235,10 @@ class TestProviderDown:
         builder.index.build_embeddings()
         builder.close()
 
-        class DownProvider(MockEmbeddingProvider):
-            @property
-            def dimension(self) -> int:
-                raise ConnectionError("provider is down")
-
-            def embed(self, _texts: list[str]) -> list[list[float]]:
-                raise ConnectionError("provider is down")
-
-            def embed_query(self, _texts: list[str]) -> list[list[float]]:
-                raise ConnectionError("provider is down")
-
         vault = Vault(
             source_dir=source,
             settings=_settings(tmp_path),
-            embedding_provider=DownProvider(),
+            embedding_provider=UnreachableProvider(),
         )
         try:
             vault.index.build_index()  # warm: the index from the first vault
@@ -262,6 +248,7 @@ class TestProviderDown:
             vault.close()
 
 
+@pytest.mark.medium
 class TestASearchBeforeTheFirstBuild:
     def test_the_build_after_it_still_embeds(self, tmp_path: Path) -> None:
         vault = Vault(
@@ -280,15 +267,11 @@ class TestASearchBeforeTheFirstBuild:
             vault.close()
 
 
+@pytest.mark.medium
 def test_a_search_that_loses_its_store_to_the_first_build_reads_the_new_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A first build closes the store a search took before any vectors existed (#1504)."""
-    from markdown_vault_mcp.config_sections import VaultSettings
-    from markdown_vault_mcp.managers.search import SearchManager
-    from markdown_vault_mcp.vault import Vault
-    from tests.conftest import MockEmbeddingProvider
-
     root = tmp_path / "vault"
     root.mkdir()
     (root / "alpha.md").write_text("# Alpha\n\nApples and pears.\n")
