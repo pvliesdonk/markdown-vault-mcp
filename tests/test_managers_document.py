@@ -14,6 +14,7 @@ from markdown_vault_mcp.vault import VaultSettings
 from tests.fixtures.hypothesis_budget import examples
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 from markdown_vault_mcp.exceptions import (
@@ -671,6 +672,42 @@ class TestRename:
         assert result.new_path == "photo.png"
         assert not (doc_vault / "image.png").exists()
         assert (doc_vault / "photo.png").exists()
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("change", "target"),
+    [
+        (
+            lambda mgr: mgr.rename("sub/gamma.md", "new.md", update_links=True),
+            "[[new]]",
+        ),
+        (lambda mgr: mgr.move_folder("sub", "moved"), "[[moved/gamma]]"),
+    ],
+    ids=["rename", "move-folder"],
+)
+def test_links_are_rewritten_from_the_refreshed_index(
+    doc_vault: Path, change: Callable[[DocumentManager], object], target: str
+) -> None:
+    # The link is in a write that the index has not taken in yet (#1464).
+    (doc_vault / "late.md").write_text("See [[gamma]].\n", encoding="utf-8")
+    fts = FTSIndex(db_path=":memory:")
+
+    def refresh() -> None:
+        for note in scan_directory(doc_vault):
+            fts.upsert_note(note)
+        fts.resolve_vault_wikilinks()
+
+    mgr = DocumentManager(
+        fts=fts,
+        source_dir=doc_vault,
+        write_lock=threading.RLock(),
+        chunk_strategy=HeadingChunker(),
+        read_only=False,
+        sync_index=refresh,
+    )
+    change(mgr)
+    assert (doc_vault / "late.md").read_text(encoding="utf-8") == f"See {target}.\n"
 
 
 # ---------------------------------------------------------------------------

@@ -3,13 +3,14 @@
 Exercised through the ``vault.writer.okf_*`` facet surface with a writable
 Vault, mirroring the ``tests/test_move_folder.py`` pattern
 (writable fixture + ``wait_for_writer_drain``).
+The last test needs no vault: it gives the transform doubles.
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
 from typing import TYPE_CHECKING
-from unittest.mock import Mock
+from unittest.mock import Mock, create_autospec
 
 import pytest
 
@@ -19,6 +20,10 @@ from markdown_vault_mcp.exceptions import (
     VaultUnavailableError,
 )
 from markdown_vault_mcp.managers.document import DocumentManager
+from markdown_vault_mcp.managers.git_query import GitQueryManager
+from markdown_vault_mcp.managers.link import LinkManager
+from markdown_vault_mcp.managers.okf_migrate import OkfMigrationManager
+from markdown_vault_mcp.managers.search import SearchManager
 from markdown_vault_mcp.okf_navigation import listing_entries
 from markdown_vault_mcp.types import ListedNote
 from markdown_vault_mcp.vault import Vault, VaultSettings
@@ -934,3 +939,27 @@ class TestNoCaseOnlyReservedFiles:
         doc_mgr = vault._doc_mgr
         assert doc_mgr.case_only_sibling("index.md") is None
         assert doc_mgr.case_only_sibling("missing/index.md") is None
+
+
+@pytest.mark.small
+def test_links_are_converted_from_the_refreshed_index() -> None:
+    # The note is in a write that the index has not taken in yet (#1464).
+    documents = create_autospec(DocumentManager, instance=True)
+    documents.in_submodule.return_value = False
+    links = create_autospec(LinkManager, instance=True)
+    links.get_outlinks.return_value = []
+    search = create_autospec(SearchManager, instance=True)
+    search.list_indexed.return_value = []
+
+    def refresh() -> None:
+        search.list_indexed.return_value = [Mock(path="late.md")]
+
+    documents.ensure_index_current.side_effect = refresh
+    migration = OkfMigrationManager(
+        doc_mgr=documents,
+        link_mgr=links,
+        search_mgr=search,
+        git_query_mgr=create_autospec(GitQueryManager, instance=True),
+        require_built=lambda: None,
+    )
+    assert migration.convert_links().notes_scanned == 1

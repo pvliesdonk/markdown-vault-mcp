@@ -19,7 +19,7 @@ from unittest.mock import create_autospec
 import pytest
 
 from markdown_vault_mcp.exceptions import IndexUnavailableError, StoreBusyError
-from markdown_vault_mcp.indexing import IndexWriteCoordinator
+from markdown_vault_mcp.indexing import FlushDirtyEmbeddings, IndexWriteCoordinator
 from markdown_vault_mcp.managers.index import IndexManager
 from markdown_vault_mcp.types import IndexStats
 from markdown_vault_mcp.vault import Vault, VaultSettings
@@ -29,7 +29,7 @@ from tests.fixtures.link_index import link_index
 from tests.fixtures.signals import Signal
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from markdown_vault_mcp.fts_index import FTSIndex
@@ -314,6 +314,74 @@ class TestReadiness:
             assert coordinator.should_use_background_build() is expected
         finally:
             coordinator.close(timeout=5)
+
+
+class TestRefreshBeforeAMutation:
+    """What a change that reads the index waits for (#1464).
+
+    None of these coordinators has built, and none of them needs a build.
+    """
+
+    def test_it_waits_for_the_writes_before_it(
+        self, coord: IndexWriteCoordinator, manager: Any
+    ) -> None:
+        started, release = threading.Event(), threading.Event()
+        refreshed: list[set[str]] = []
+
+        def held(paths: set[str], **_: object) -> None:
+            started.set()
+            assert release.wait(10)
+            refreshed.append(paths)
+
+        manager.process_dirty_paths.side_effect = held
+        try:
+            coord.mark_paths_dirty(["a.md"])
+            assert started.wait(10)
+            coord.writer.mark_dirty(["b.md"])
+            with pytest.raises(TimeoutError, match="mutation was not started"):
+                coord.prepare_index_read(timeout=0)
+        finally:
+            release.set()
+        # The refresh that nobody waits for any more does not run.
+        coord.writer.submit(FlushDirtyEmbeddings()).result(timeout=10)
+        assert refreshed == [{"a.md"}]
+        coord.prepare_index_read()
+        assert refreshed == [{"a.md"}, {"b.md"}]
+
+    def test_a_failed_refresh_reaches_the_caller_and_is_retried(
+        self, coord: IndexWriteCoordinator, manager: Any
+    ) -> None:
+        manager.process_dirty_paths.side_effect = [OSError("unreadable"), None]
+        coord.writer.mark_dirty(["a.md"])
+        with pytest.raises(OSError, match="unreadable"):
+            coord.prepare_index_read()
+        coord.prepare_index_read()
+        assert [call.args for call in manager.process_dirty_paths.call_args_list] == [
+            ({"a.md"},),
+            ({"a.md"},),
+        ]
+        assert coord.writer.snapshot_dirty_paths() == set()
+
+    def test_it_does_not_wait_for_the_embeddings(
+        self, coord: IndexWriteCoordinator, manager: Any
+    ) -> None:
+        release = threading.Event()
+
+        def refresh(paths: set[str], *, on_refreshed: Callable[[str], None]) -> None:
+            for path in paths:
+                on_refreshed(path)
+
+        def held(*_: object, **__: object) -> None:
+            assert release.wait(10)
+
+        manager.process_dirty_paths.side_effect = refresh
+        manager.flush_dirty_embeddings.side_effect = held
+        coord.writer.mark_dirty(["a.md"])
+        try:
+            coord.prepare_index_read(timeout=5)
+            assert not coord.is_drained()
+        finally:
+            release.set()
 
 
 def test_marks_that_arrive_after_the_close_are_kept(

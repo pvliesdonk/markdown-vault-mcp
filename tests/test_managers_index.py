@@ -67,6 +67,21 @@ def _paths(fts: FTSIndex) -> set[str]:
     return {row["path"] for row in fts.list_notes()}
 
 
+def _titles(fts: FTSIndex) -> dict[str, str]:
+    return {row["path"]: row["title"] for row in fts.list_notes()}
+
+
+def _edit_titles(root: Path, *paths: str) -> None:
+    for path in paths:
+        (root / path).write_text("# New\n", encoding="utf-8")
+
+
+def _vanish(path: Path, *_: object, **__: object) -> None:
+    """A ``parse_note`` whose file is deleted while it reads it."""
+    path.unlink()
+    raise FileNotFoundError(path)
+
+
 def _embedding_manager(
     root: Path, tmp_path: Path, provider: CountingProvider, **overrides: Any
 ) -> tuple[IndexManager, FTSIndex, LoadedStore]:
@@ -488,6 +503,92 @@ class TestDirtyPaths:
         )
         assert _paths(fts) == set(NOTES) - {"beta.md"}
         assert fts.get_note("alpha.md")["title"] == "Alpha renamed"
+
+    def test_a_note_that_fails_does_not_hold_up_the_others(
+        self, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        mgr, fts, _ = make_index_manager(root, tmp_path)
+        mgr.build_index()
+        _edit_titles(root, "alpha.md", "beta.md", "notes/gamma.md")
+        errors = {"alpha.md": OSError("first"), "beta.md": ValueError("second")}
+        parse = index_module.parse_note
+
+        def fail(path: Path, *args: Any, **kwargs: Any) -> ParsedNote:
+            if path.name in errors:
+                raise errors[path.name]
+            return parse(path, *args, **kwargs)
+
+        refreshed: list[str] = []
+        # A list, so that the notes that fail come before the one that does not.
+        paths: Any = ["alpha.md", "beta.md", "notes/gamma.md"]
+        with monkeypatch.context() as patch:
+            patch.setattr(index_module, "parse_note", fail)
+            with pytest.raises(OSError, match="first"):
+                mgr.process_dirty_paths(paths, on_refreshed=refreshed.append)
+        assert refreshed == ["notes/gamma.md"]
+        assert _titles(fts) == {
+            "alpha.md": "Alpha",
+            "beta.md": "Beta",
+            "notes/gamma.md": "New",
+            "notes/delta.md": "Delta",
+        }
+        mgr.process_dirty_paths(set(paths))
+        assert _titles(fts) == {
+            **dict.fromkeys(paths, "New"),
+            "notes/delta.md": "Delta",
+        }
+
+    def test_a_note_that_vanishes_while_it_is_read_is_deleted(
+        self, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        mgr, fts, _ = make_index_manager(root, tmp_path)
+        mgr.build_index()
+        refreshed: list[str] = []
+        monkeypatch.setattr(index_module, "parse_note", _vanish)
+        mgr.process_dirty_paths({"alpha.md"}, on_refreshed=refreshed.append)
+        assert _paths(fts) == set(NOTES) - {"alpha.md"}
+        assert refreshed == ["alpha.md"]
+
+    def test_a_vanished_note_whose_row_stays_is_a_failure(
+        self, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        mgr, fts, _ = make_index_manager(root, tmp_path)
+        mgr.build_index()
+        refreshed: list[str] = []
+        with monkeypatch.context() as patch:
+            patch.setattr(index_module, "parse_note", _vanish)
+            patch.setattr(fts, "delete_by_path", MagicMock(side_effect=OSError("row")))
+            with pytest.raises(OSError, match="row"):
+                mgr.process_dirty_paths({"alpha.md"}, on_refreshed=refreshed.append)
+        assert refreshed == []
+        mgr.process_dirty_paths({"alpha.md"})
+        assert _paths(fts) == set(NOTES) - {"alpha.md"}
+
+    def test_a_failed_link_pass_fails_the_job(
+        self, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        mgr, fts, _ = make_index_manager(root, tmp_path)
+        mgr.build_index()
+        links = MagicMock(side_effect=OSError("links"))
+        monkeypatch.setattr(fts, "resolve_vault_wikilinks", links)
+        refreshed: list[str] = []
+        with pytest.raises(OSError, match="links"):
+            mgr.process_dirty_paths({"alpha.md"}, on_refreshed=refreshed.append)
+        # A note that was refreshed can be embedded, whatever the links do.
+        assert refreshed == ["alpha.md"]
+
+    def test_a_failed_link_pass_does_not_hide_an_earlier_error(
+        self, root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        mgr, fts, _ = make_index_manager(root, tmp_path)
+        mgr.build_index()
+        links = MagicMock(side_effect=OSError("links"))
+        monkeypatch.setattr(fts, "resolve_vault_wikilinks", links)
+        parse = MagicMock(side_effect=RuntimeError("parse"))
+        monkeypatch.setattr(index_module, "parse_note", parse)
+        with pytest.raises(RuntimeError, match="parse"):
+            mgr.process_dirty_paths({"alpha.md"})
+        links.assert_called_once_with()
 
     def test_a_flush_embeds_the_named_notes_from_the_index(
         self, root: Path, tmp_path: Path
