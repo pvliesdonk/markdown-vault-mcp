@@ -64,14 +64,15 @@ def search_manager(
         for path, text in notes.items()
     )
     fts.resolve_vault_wikilinks()
+    index = options.get("fts", fts)
     manager = SearchManager(
         source_dir=ABSENT_DIR,
         indexed_frontmatter_fields=list(indexed_fields),
         **{
-            "fts": fts,
+            "fts": index,
             "embedding_provider": MockEmbeddingProvider(),
             "content": content_store(notes),
-            "link_manager": LinkManager(fts=fts, source_dir=ABSENT_DIR),
+            "link_manager": LinkManager(fts=index, source_dir=ABSENT_DIR),
             **options,
         },
     )

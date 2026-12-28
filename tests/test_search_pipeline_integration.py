@@ -13,7 +13,7 @@ import pytest
 
 from tests.fixtures.search_manager import embedded_notes, search_manager
 
-#: Each note is past the length below which a note is kept as one chunk.
+#: Only the essay is long enough to be split: each short note is one chunk.
 VAULT = {
     "essay.md": "# Lexicon Essay\n"
     + "\n".join(

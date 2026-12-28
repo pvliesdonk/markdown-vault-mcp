@@ -233,16 +233,15 @@ def test_a_note_missing_a_required_field_is_not_admitted_and_read_once(
     monkeypatch.setattr(inventory, "parse_frontmatter", counted)
     titled = {"titled.md": "---\ntitle: T\n---\n"}
     index = Mock(spec=FTSIndex, wraps=link_index(titled))
-    manager = _manager(
-        {},
-        {**titled, "plain.md": "---\ntype: Idea\n---\n"},
-        fts=index,
-        required_frontmatter=["title"],
+    content = content_store({**titled, "plain.md": "---\ntype: Idea\n---\n"})
+    manager = search_manager(
+        {}, content=content, fts=index, required_frontmatter=["title"]
     )
     assert _states(manager.list()) == {
         "plain.md": "not_admitted",
         "titled.md": "searchable",
     }
+    content.read_head.assert_called_once()
     assert len(parses) == 1
     index.list_tombstones.assert_not_called()
     (plain,) = manager.list(filters={"type": "Idea"})
