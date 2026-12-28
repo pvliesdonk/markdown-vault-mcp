@@ -15,6 +15,7 @@ from fastmcp import Client
 
 from markdown_vault_mcp._server_apps import _hashed
 from tests.conftest import get_app_html, wait_for_mcp_writer_drain
+from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
@@ -255,227 +256,104 @@ class TestGraphExplorerHTML:
 
 
 # ---------------------------------------------------------------------------
-# Graph data tools
+# Graph data tools: what the graphs hold is tested in test_facet_graph.py
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.usefixtures("_mcp_env")
+@pytest.fixture
+def _graph_vault(
+    _clear_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Serve a vault where a links to b, b to sub/c, and alone has no links."""
+    vault = tmp_path / "vault"
+    (vault / "sub").mkdir(parents=True)
+    for path, text in {
+        "a.md": "[b](b.md)\n",
+        "b.md": "# B\n\n[[c]]\n",
+        "sub/c.md": "# C\n",
+        "alone.md": "# Alone\n",
+    }.items():
+        (vault / path).write_text(text, encoding="utf-8")
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault))
+
+
+async def _call(client: Client[Any], tool: str, **arguments: Any) -> Any:
+    return _parse_tool_data(await client.call_tool(_hashed(tool), arguments))
+
+
+def _node(path: str, label: str, group: str, folder: str, backlinks: int) -> Any:
+    return {
+        "id": path,
+        "label": label,
+        "group": group,
+        "folder": folder,
+        "backlink_count": backlinks,
+    }
+
+
+@pytest.mark.medium
+@pytest.mark.usefixtures("_graph_vault")
 class TestGraphDataTools:
-    """Verify graph tools return valid node/edge structures."""
+    """Medium: each test starts a server over a vault on disk."""
 
-    async def test_neighborhood_returns_graph(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
+    async def test_the_neighborhood_payload(self) -> None:
+        async with Client(make_server()) as client:
             await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_graph_neighborhood"), {"path": "simple.md"}
-            )
-            data = _parse_tool_data(result)
-            assert "nodes" in data
-            assert "edges" in data
-            node_ids = [n["id"] for n in data["nodes"]]
-            assert "simple.md" in node_ids
-            for node in data["nodes"]:
-                assert "id" in node
-                assert "label" in node
-                assert "group" in node
-                assert "folder" in node
+            data = await _call(client, "vault_graph_neighborhood", path="a.md")
+        assert data == {
+            "nodes": [
+                _node("a.md", "a", "note", "", 0),
+                _node("b.md", "B", "note", "", 0),
+            ],
+            "edges": [{"from": "a.md", "to": "b.md", "type": "markdown"}],
+            "truncated": False,
+        }
 
-    async def test_neighborhood_tolerates_oversize_node(
-        self, monkeypatch: pytest.MonkeyPatch
+    async def test_the_hubs_payload(self) -> None:
+        async with Client(make_server()) as client:
+            await wait_for_mcp_writer_drain(client)
+            data = await _call(client, "vault_graph_hubs")
+            one = await _call(client, "vault_graph_hubs", limit=1)
+        assert data == {
+            "nodes": [
+                _node("b.md", "B", "hub", "", 1),
+                _node("sub/c.md", "C", "hub", "sub", 1),
+                _node("a.md", "a", "note", "", 0),
+            ],
+            "edges": [
+                {"from": "a.md", "to": "b.md", "type": "markdown"},
+                {"from": "b.md", "to": "sub/c.md", "type": "wikilink"},
+            ],
+        }
+        assert [n["id"] for n in one["nodes"] if n["group"] == "hub"] == ["b.md"]
+
+    async def test_the_neighborhood_arguments(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A node whose document exceeds MAX_NOTE_READ_BYTES must not crash the
-        graph — node labels come from indexed metadata, not a size-capped read.
-
-        Regression: the tool read each node's full document only for its
-        title/folder, so a single oversize note raised ValueError and failed
-        the whole tool call.
-        """
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES", "10")
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_graph_neighborhood"), {"path": "simple.md"}
-            )
-            data = _parse_tool_data(result)
-        focus = next((n for n in data["nodes"] if n["id"] == "simple.md"), None)
-        assert focus is not None, "focus node must be present despite the size cap"
-        assert focus["label"], "label must come from metadata, not a failed read"
-
-    async def test_neighborhood_with_depth(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            r1 = await client.call_tool(
-                _hashed("vault_graph_neighborhood"), {"path": "simple.md", "depth": 1}
-            )
-            d1 = _parse_tool_data(r1)
-            r2 = await client.call_tool(
-                _hashed("vault_graph_neighborhood"), {"path": "simple.md", "depth": 2}
-            )
-            d2 = _parse_tool_data(r2)
-            assert "nodes" in d2
-            # depth=2 should return at least as many nodes as depth=1
-            assert len(d2["nodes"]) >= len(d1["nodes"])
-
-    async def test_hubs_returns_graph(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            # Drain the boot BuildIndex like every sibling test: the hubs
-            # backlink path requires a built index, so calling before the
-            # boot build lands races into IndexUnavailableError.
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(_hashed("vault_graph_hubs"), {})
-            data = _parse_tool_data(result)
-            assert "nodes" in data
-            assert "edges" in data
-
-    async def test_hubs_tolerates_oversize_backlink_source(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A backlink-source note over MAX_NOTE_READ_BYTES must not crash the hub
-        graph — labels come from indexed metadata, not a size-capped read."""
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES", "10")
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(_hashed("vault_graph_hubs"), {})
-            data = _parse_tool_data(result)
-        assert "nodes" in data
-        assert all(n["label"] for n in data["nodes"])
-
-    async def test_hubs_does_not_read_hub_documents(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """vault_graph_hubs uses MostLinkedNote.folder, not a per-hub metadata fetch."""
-        from markdown_vault_mcp.facets.reader import ReaderFacet
-
-        original = ReaderFacet.get_metadata
-        fetched: list[str] = []
-
-        def _spy(self: ReaderFacet, path: str) -> Any:
-            fetched.append(path)
-            return original(self, path)
-
-        monkeypatch.setattr(ReaderFacet, "get_metadata", _spy)
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(_hashed("vault_graph_hubs"), {})
-            data = _parse_tool_data(result)
-        hub_paths = {n["id"] for n in data["nodes"] if n["group"] == "hub"}
-        assert hub_paths, "fixture should produce at least one hub"
-        assert not (hub_paths & set(fetched)), (
-            f"hub documents should not be fetched directly; fetched={fetched}"
+        monkeypatch.setenv(
+            "MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", str(tmp_path / "embeddings")
         )
-
-    async def test_hubs_reads_each_backlink_source_once(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """#285: the parallelized hub fetch still de-duplicates per-source metadata
-        lookups — a source backlinking several hubs is fetched at most once."""
-        from markdown_vault_mcp.facets.reader import ReaderFacet
-
-        original = ReaderFacet.get_metadata
-        fetched: list[str] = []
-
-        def _spy(self: ReaderFacet, path: str) -> Any:
-            fetched.append(path)
-            return original(self, path)
-
-        monkeypatch.setattr(ReaderFacet, "get_metadata", _spy)
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            await client.call_tool(_hashed("vault_graph_hubs"), {})
-        assert len(fetched) == len(set(fetched)), (
-            f"backlink sources should be fetched once each; fetched={fetched}"
+        tool = "vault_graph_neighborhood"
+        with patch(
+            "markdown_vault_mcp.providers.get_embedding_provider",
+            return_value=MockEmbeddingProvider(),
+        ):
+            async with Client(make_server()) as client:
+                await wait_for_mcp_writer_drain(client)
+                deep = await _call(client, tool, path="a.md", depth=2)
+                capped = await _call(client, tool, path="a.md", max_nodes=1)
+                similar = await _call(
+                    client, tool, path="alone.md", include_semantic=True
+                )
+        # The vault has embeddings, and semantic edges are off by default.
+        assert [edge["type"] for edge in deep["edges"]] == ["markdown", "wikilink"]
+        assert ([n["id"] for n in capped["nodes"]], capped["truncated"]) == (
+            ["a.md"],
+            True,
         )
-
-    async def test_hubs_tolerates_backlinks_valueerror(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """#285: a hub whose get_backlinks raises ValueError degrades to no
-        connections rather than failing the whole graph."""
-        from markdown_vault_mcp.facets.graph import GraphFacet
-
-        def _boom(self: GraphFacet, path: str) -> Any:  # noqa: ARG001
-            raise ValueError("no such note")
-
-        monkeypatch.setattr(GraphFacet, "get_backlinks", _boom)
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(_hashed("vault_graph_hubs"), {})
-            data = _parse_tool_data(result)
-        assert "nodes" in data  # hubs still returned
-        assert data["edges"] == []  # no backlinks resolved → no edges
-
-    async def test_edges_have_type(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_graph_neighborhood"), {"path": "simple.md"}
-            )
-            data = _parse_tool_data(result)
-            for edge in data["edges"]:
-                assert "from" in edge
-                assert "to" in edge
-                assert "type" in edge
-
-    async def test_neighborhood_nodes_have_backlink_count(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_graph_neighborhood"), {"path": "simple.md"}
-            )
-            data = _parse_tool_data(result)
-            for node in data["nodes"]:
-                assert "backlink_count" in node
-                assert isinstance(node["backlink_count"], int)
-
-    async def test_edges_deduplicated(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_graph_neighborhood"), {"path": "simple.md"}
-            )
-            data = _parse_tool_data(result)
-            edge_keys = [(e["from"], e["to"]) for e in data["edges"]]
-            assert len(edge_keys) == len(set(edge_keys))
-
-    async def test_include_semantic_false_by_default(self) -> None:
-        """Default call returns no semantic edges."""
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_graph_neighborhood"), {"path": "simple.md"}
-            )
-            data = _parse_tool_data(result)
-            semantic_edges = [e for e in data["edges"] if e.get("type") == "semantic"]
-            assert semantic_edges == []
-
-    async def test_include_semantic_true_no_embeddings(self) -> None:
-        """include_semantic=True without embeddings returns graph without semantic edges."""
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_graph_neighborhood"),
-                {"path": "simple.md", "include_semantic": True},
-            )
-            data = _parse_tool_data(result)
-            # Without embeddings configured, get_similar returns [] — no crash
-            assert "nodes" in data
-            assert "edges" in data
-            # All edge types are explicit link types, not semantic
-            for edge in data["edges"]:
-                assert edge.get("type") != "semantic"
+        assert {(e["from"], e["to"], e["type"]) for e in similar["edges"]} == {
+            ("alone.md", other, "semantic") for other in ("a.md", "b.md", "sub/c.md")
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -537,384 +415,3 @@ class TestSemanticGraphHTML:
         # shared token used by other components).
         assert "classList.toggle('active', semanticEnabled)" in html
         assert ".action-btn.active {" in html
-
-
-# ---------------------------------------------------------------------------
-# Semantic edges with embeddings enabled
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.usefixtures("_mcp_env")
-class TestIncludeSemanticEdges:
-    """Verify _vault_graph_neighborhood semantic edges with embeddings configured."""
-
-    async def test_semantic_edges_returned_with_embeddings(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """include_semantic=True with embeddings configured adds semantic edges."""
-        from .conftest import MockEmbeddingProvider
-
-        embeddings_path = str(tmp_path / "embeddings")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", embeddings_path)
-
-        mock_prov = MockEmbeddingProvider()
-        with patch(
-            "markdown_vault_mcp.providers.get_embedding_provider",
-            return_value=mock_prov,
-        ):
-            server = make_server()
-            async with Client(server) as client:
-                await wait_for_mcp_writer_drain(client)
-                result = await client.call_tool(
-                    _hashed("vault_graph_neighborhood"),
-                    {"path": "simple.md", "include_semantic": True},
-                )
-        data = _parse_tool_data(result)
-        assert "nodes" in data
-        assert "edges" in data
-        semantic_edges = [e for e in data["edges"] if e.get("type") == "semantic"]
-        # With embeddings configured the vault has similar notes — at least one
-        # semantic edge should appear
-        assert len(semantic_edges) > 0
-        for edge in semantic_edges:
-            assert "from" in edge
-            assert "to" in edge
-            assert edge["from"] != edge["to"]
-
-    async def test_semantic_tolerates_oversize_similar_node(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """A similar note over MAX_NOTE_READ_BYTES must not crash semantic
-        expansion — its label comes from indexed metadata, not a capped read."""
-        from .conftest import MockEmbeddingProvider
-
-        monkeypatch.setenv(
-            "MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", str(tmp_path / "embeddings")
-        )
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES", "10")
-        with patch(
-            "markdown_vault_mcp.providers.get_embedding_provider",
-            return_value=MockEmbeddingProvider(),
-        ):
-            server = make_server()
-            async with Client(server) as client:
-                await wait_for_mcp_writer_drain(client)
-                result = await client.call_tool(
-                    _hashed("vault_graph_neighborhood"),
-                    {"path": "simple.md", "include_semantic": True},
-                )
-        data = _parse_tool_data(result)
-        assert all(n["label"] for n in data["nodes"])
-
-    async def test_semantic_edges_no_duplicate_pairs(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Semantic edges are deduplicated — A↔B appears only once."""
-        from .conftest import MockEmbeddingProvider
-
-        embeddings_path = str(tmp_path / "embeddings")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", embeddings_path)
-
-        mock_prov = MockEmbeddingProvider()
-        with patch(
-            "markdown_vault_mcp.providers.get_embedding_provider",
-            return_value=mock_prov,
-        ):
-            server = make_server()
-            async with Client(server) as client:
-                await wait_for_mcp_writer_drain(client)
-                result = await client.call_tool(
-                    _hashed("vault_graph_neighborhood"),
-                    {"path": "simple.md", "include_semantic": True},
-                )
-        data = _parse_tool_data(result)
-        sem_pairs = [
-            frozenset({e["from"], e["to"]})
-            for e in data["edges"]
-            if e.get("type") == "semantic"
-        ]
-        assert len(sem_pairs) == len(set(sem_pairs))
-
-    async def test_semantic_adds_nodes_outside_neighborhood(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """With depth=0 only the center node is in the graph; similar notes are
-        added as new nodes (exercises the `if sr.path not in nodes` branch)."""
-        import asyncio as _asyncio
-        import json as _json
-
-        from .conftest import MockEmbeddingProvider
-
-        embeddings_path = str(tmp_path / "embeddings")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", embeddings_path)
-
-        mock_prov = MockEmbeddingProvider()
-        with patch(
-            "markdown_vault_mcp.providers.get_embedding_provider",
-            return_value=mock_prov,
-        ):
-            server = make_server()
-            async with Client(server) as client:
-                # BuildEmbeddings runs on the writer FIFO; poll until chunks
-                # are present so the semantic-neighborhood query sees them.
-                for _ in range(50):
-                    status_res = await client.call_tool_mcp("embeddings_status", {})
-                    if (
-                        _json.loads(status_res.content[0].text).get("chunk_count", 0)
-                        > 0
-                    ):
-                        break
-                    await _asyncio.sleep(0.1)
-                result = await client.call_tool(
-                    _hashed("vault_graph_neighborhood"),
-                    {"path": "simple.md", "depth": 0, "include_semantic": True},
-                )
-        data = _parse_tool_data(result)
-        node_ids = {n["id"] for n in data["nodes"]}
-        # Semantic similar notes must have been added beyond the center node
-        assert len(node_ids) > 1
-        semantic_edges = [e for e in data["edges"] if e.get("type") == "semantic"]
-        assert len(semantic_edges) > 0
-
-    async def test_semantic_handles_value_error(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """ValueError from get_similar is silently ignored (exercises except ValueError branch)."""
-        from .conftest import MockEmbeddingProvider
-
-        embeddings_path = str(tmp_path / "embeddings")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", embeddings_path)
-
-        mock_prov = MockEmbeddingProvider()
-        with (
-            patch(
-                "markdown_vault_mcp.providers.get_embedding_provider",
-                return_value=mock_prov,
-            ),
-            patch(
-                "markdown_vault_mcp.managers.search.SearchManager.get_similar",
-                side_effect=ValueError("not found"),
-            ),
-        ):
-            server = make_server()
-            async with Client(server) as client:
-                await wait_for_mcp_writer_drain(client)
-                result = await client.call_tool(
-                    _hashed("vault_graph_neighborhood"),
-                    {"path": "simple.md", "include_semantic": True},
-                )
-        data = _parse_tool_data(result)
-        assert "nodes" in data
-        assert "edges" in data
-        semantic_edges = [e for e in data["edges"] if e.get("type") == "semantic"]
-        assert semantic_edges == []
-
-    async def test_semantic_handles_unexpected_exception(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Unexpected exceptions from get_similar are logged and skipped
-        (exercises except Exception branch)."""
-        from .conftest import MockEmbeddingProvider
-
-        embeddings_path = str(tmp_path / "embeddings")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", embeddings_path)
-
-        mock_prov = MockEmbeddingProvider()
-        with (
-            patch(
-                "markdown_vault_mcp.providers.get_embedding_provider",
-                return_value=mock_prov,
-            ),
-            patch(
-                "markdown_vault_mcp.managers.search.SearchManager.get_similar",
-                side_effect=RuntimeError("embedding backend unavailable"),
-            ),
-        ):
-            server = make_server()
-            async with Client(server) as client:
-                await wait_for_mcp_writer_drain(client)
-                result = await client.call_tool(
-                    _hashed("vault_graph_neighborhood"),
-                    {"path": "simple.md", "include_semantic": True},
-                )
-        data = _parse_tool_data(result)
-        assert "nodes" in data
-        assert "edges" in data
-        semantic_edges = [e for e in data["edges"] if e.get("type") == "semantic"]
-        assert semantic_edges == []
-
-
-# ---------------------------------------------------------------------------
-# max_nodes BFS cap
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def _star_vault(
-    _clear_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> Path:
-    # Star-pattern vault: hub.md links to 20 spokes; each spoke links back.
-    vault = tmp_path / "star_vault"
-    vault.mkdir()
-    spokes = "\n".join(f"- [s{i}](spoke{i}.md)" for i in range(20))
-    (vault / "hub.md").write_text(f"# Hub\n\n{spokes}\n")
-    for i in range(20):
-        (vault / f"spoke{i}.md").write_text(f"# Spoke {i}\n\n[hub](hub.md)\n")
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault))
-    monkeypatch.delenv("MARKDOWN_VAULT_MCP_READ_ONLY", raising=False)
-    return vault
-
-
-class TestGraphNeighborhoodMaxNodes:
-    """Verify max_nodes caps BFS output and sets the truncated flag."""
-
-    async def test_max_nodes_caps_node_count(self, _star_vault: Path) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_graph_neighborhood"),
-                {"path": "hub.md", "depth": 2, "max_nodes": 5},
-            )
-        data = _parse_tool_data(result)
-        assert len(data["nodes"]) <= 5
-        assert data["truncated"] is True
-
-    async def test_truncated_false_when_under_cap(self, _star_vault: Path) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_graph_neighborhood"),
-                {"path": "hub.md", "depth": 2, "max_nodes": 500},
-            )
-        data = _parse_tool_data(result)
-        assert data["truncated"] is False
-
-    async def test_max_nodes_caps_semantic_expansion(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """max_nodes also bounds the semantic-expansion phase, not just BFS."""
-        from .conftest import MockEmbeddingProvider
-
-        # Star vault: forces BFS to hit the cap; semantic phase must not bypass it
-        vault = tmp_path / "sem_star"
-        vault.mkdir()
-        spokes = "\n".join(f"- [s{i}](spoke{i}.md)" for i in range(20))
-        (vault / "hub.md").write_text(f"# Hub\n\n{spokes}\n")
-        for i in range(20):
-            (vault / f"spoke{i}.md").write_text(f"# Spoke {i}\n\n[hub](hub.md)\n")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault))
-        monkeypatch.setenv(
-            "MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", str(tmp_path / "embeddings")
-        )
-
-        mock_prov = MockEmbeddingProvider()
-        with patch(
-            "markdown_vault_mcp.providers.get_embedding_provider",
-            return_value=mock_prov,
-        ):
-            server = make_server()
-            async with Client(server) as client:
-                await wait_for_mcp_writer_drain(client)
-                result = await client.call_tool(
-                    _hashed("vault_graph_neighborhood"),
-                    {
-                        "path": "hub.md",
-                        "depth": 2,
-                        "max_nodes": 5,
-                        "include_semantic": True,
-                    },
-                )
-        data = _parse_tool_data(result)
-        assert len(data["nodes"]) <= 5
-        assert data["truncated"] is True
-
-    async def test_max_nodes_caps_semantic_inner_branch(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Inner semantic-cap fires when expansion fills the cap mid-iteration (PR #478)."""
-        from .conftest import MockEmbeddingProvider
-
-        # Vault forces the *inner* cap branch in _vault_graph_neighborhood:
-        # BFS from center returns {center, B} = 2 nodes (below cap=4).
-        # Semantic expansion for `center` then adds enough fresh candidates
-        # to reach the cap mid-loop; the next non-member candidate must
-        # trigger the inner ``len(nodes) >= max_nodes`` guard (lines 564-566).
-        vault = tmp_path / "sem_inner"
-        vault.mkdir()
-        # center links only to B (BFS yields exactly {center, B} at depth=1)
-        (vault / "center.md").write_text("# Center\n\n[B](B.md)\n")
-        (vault / "B.md").write_text("# B\n\n[center](center.md)\n")
-        # Four semantic-only notes (unlinked from center/B). With max_nodes=4
-        # and nodes already at 2, the loop adds two and the third trips the
-        # inner cap regardless of MockEmbeddingProvider's similarity ordering.
-        for label in ("C", "D", "E", "F"):
-            (vault / f"{label}.md").write_text(
-                f"# {label}\n\nstandalone note {label}\n"
-            )
-
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault))
-        monkeypatch.setenv(
-            "MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", str(tmp_path / "embeddings")
-        )
-
-        mock_prov = MockEmbeddingProvider()
-        with patch(
-            "markdown_vault_mcp.providers.get_embedding_provider",
-            return_value=mock_prov,
-        ):
-            server = make_server()
-            async with Client(server) as client:
-                await wait_for_mcp_writer_drain(client)
-                result = await client.call_tool(
-                    _hashed("vault_graph_neighborhood"),
-                    {
-                        "path": "center.md",
-                        "depth": 1,
-                        "max_nodes": 4,
-                        "include_semantic": True,
-                    },
-                )
-        data = _parse_tool_data(result)
-        assert len(data["nodes"]) == 4
-        assert data["truncated"] is True
-        # Inner branch fired: at least one semantic candidate was rejected
-        # because the cap was reached mid-loop, so not every standalone
-        # note (C/D/E/F) ended up in the result set.
-        node_ids = {n["id"] for n in data["nodes"]}
-        standalone = {"C.md", "D.md", "E.md", "F.md"}
-        assert len(standalone & node_ids) < len(standalone)
-
-
-@pytest.mark.usefixtures("_mcp_env")
-class TestGraphNeighborhoodMaxNodesDefault:
-    """Default max_nodes preserves prior behavior on small fixture vault."""
-
-    async def test_default_does_not_truncate_small_vault(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_graph_neighborhood"),
-                {"path": "simple.md", "depth": 2},
-            )
-        data = _parse_tool_data(result)
-        assert data["truncated"] is False
-        assert len(data["nodes"]) < 200
