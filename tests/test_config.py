@@ -30,11 +30,12 @@ from markdown_vault_mcp.exceptions import ConfigurationError
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 
 
+@pytest.mark.small
 def test_search_ranking_config_defaults(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """New ranking/snippet knobs default to documented values when env unset."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     # Clear any test-runner-leaked overrides.
     for var in (
         "MARKDOWN_VAULT_MCP_CHUNKS_PER_FILE",
@@ -51,11 +52,12 @@ def test_search_ranking_config_defaults(
     assert cfg.search.max_chunk_words == 400
 
 
+@pytest.mark.small
 def test_search_ranking_config_env_overrides(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """Env vars override the defaults."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_CHUNKS_PER_FILE", "1")
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_SNIPPET_WORDS", "0")
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_LENGTH_DOWNWEIGHT_ALPHA", "0.0")
@@ -68,79 +70,87 @@ def test_search_ranking_config_env_overrides(
     assert cfg.search.max_chunk_words == 100000
 
 
+@pytest.mark.small
 def test_search_ranking_config_rejects_zero_chunks_per_file(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """chunks_per_file=0 is rejected at ProjectConfig.from_env time (no useful semantics)."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_CHUNKS_PER_FILE", "0")
 
     with pytest.raises(ConfigurationError, match="chunks_per_file"):
         ProjectConfig.from_env()
 
 
+@pytest.mark.small
 def test_embed_timeout_s_defaults_to_30(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """embed_timeout_s defaults to 30.0 when the env var is unset."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.delenv("MARKDOWN_VAULT_MCP_EMBED_TIMEOUT_S", raising=False)
     cfg = ProjectConfig.from_env()
     assert cfg.embed_timeout_s == 30.0
     assert cfg.embeddings.embed_timeout_s == 30.0
 
 
+@pytest.mark.small
 def test_embedding_batch_size_defaults_to_4(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """embedding_batch_size defaults to 4 when the env var is unset."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.delenv("MARKDOWN_VAULT_MCP_EMBEDDING_BATCH_SIZE", raising=False)
     cfg = ProjectConfig.from_env()
     assert cfg.embedding_batch_size == 4
     assert cfg.embeddings.embedding_batch_size == 4
 
 
+@pytest.mark.small
 def test_embed_timeout_s_env_override(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """MARKDOWN_VAULT_MCP_EMBED_TIMEOUT_S overrides the default."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBED_TIMEOUT_S", "120")
     cfg = ProjectConfig.from_env()
     assert cfg.embed_timeout_s == 120.0
 
 
+@pytest.mark.small
 def test_embedding_batch_size_env_override(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """MARKDOWN_VAULT_MCP_EMBEDDING_BATCH_SIZE overrides the default."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_BATCH_SIZE", "1")
     cfg = ProjectConfig.from_env()
     assert cfg.embedding_batch_size == 1
 
 
+@pytest.mark.small
 def test_embed_timeout_s_rejects_nonpositive(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """embed_timeout_s <= 0 is rejected at from_env time as ConfigurationError."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBED_TIMEOUT_S", "0")
     with pytest.raises(ConfigurationError, match="embed_timeout_s"):
         ProjectConfig.from_env()
 
 
+@pytest.mark.small
 def test_embedding_batch_size_rejects_zero(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """embedding_batch_size < 1 is rejected at from_env time as ConfigurationError."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_BATCH_SIZE", "0")
     with pytest.raises(ConfigurationError, match="embedding_batch_size"):
         ProjectConfig.from_env()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "ctx,override,expected",
     [
@@ -170,66 +180,73 @@ def test_derive_max_chunk_chars(
     assert derive_max_chunk_chars(context_length=ctx, override=override) == expected
 
 
+@pytest.mark.small
 def test_max_chunk_chars_override_default_none(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """The char-cap override is None when its env var is unset."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.delenv("MARKDOWN_VAULT_MCP_MAX_CHUNK_CHARS", raising=False)
     cfg = ProjectConfig.from_env()
     assert cfg.search.max_chunk_chars_override is None
 
 
+@pytest.mark.small
 def test_max_chunk_chars_override_env(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """A positive MAX_CHUNK_CHARS env var populates the override."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_CHUNK_CHARS", "12345")
     cfg = ProjectConfig.from_env()
     assert cfg.search.max_chunk_chars_override == 12345
 
 
+@pytest.mark.small
 def test_max_chunk_chars_override_rejects_zero(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """MAX_CHUNK_CHARS < 1 is rejected like MAX_CHUNK_WORDS."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_CHUNK_CHARS", "0")
     with pytest.raises(ConfigurationError, match="max_chunk_chars"):
         ProjectConfig.from_env()
 
 
+@pytest.mark.small
 def test_max_chunk_chars_override_accepts_minus_one(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """MAX_CHUNK_CHARS=-1 is the sentinel for unbounded context-scaling."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_CHUNK_CHARS", "-1")
     cfg = ProjectConfig.from_env()
     assert cfg.search.max_chunk_chars_override == -1
 
 
+@pytest.mark.small
 def test_max_chunk_chars_override_rejects_other_negative(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """A negative other than -1 is invalid (only -1 is a sentinel)."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_CHUNK_CHARS", "-2")
     with pytest.raises(ConfigurationError, match="max_chunk_chars"):
         ProjectConfig.from_env()
 
 
+@pytest.mark.small
 def test_max_chunk_chars_override_rejects_malformed(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """A non-integer MAX_CHUNK_CHARS raises."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_CHUNK_CHARS", "lots")
     with pytest.raises(ConfigurationError, match="MAX_CHUNK_CHARS"):
         ProjectConfig.from_env()
 
 
+@pytest.mark.small
 class TestParseHelpers:
     """Test boolean and list parsing edge cases via ProjectConfig.from_env."""
 
@@ -248,6 +265,7 @@ class TestParseHelpers:
             assert config.read_only is False, f"Expected False for {val!r}"
 
 
+@pytest.mark.small
 class TestDisableAppsUi:
     """Cover the MARKDOWN_VAULT_MCP_DISABLE_APPS_UI env-var path."""
 
@@ -272,6 +290,7 @@ class TestDisableAppsUi:
             assert config.disable_apps_ui is False, f"Expected False for {val!r}"
 
 
+@pytest.mark.small
 class TestWriteProtectExisting:
     """Cover the MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING env-var path."""
 
@@ -305,6 +324,7 @@ class TestWriteProtectExisting:
     def test_reaches_vault_settings(self) -> None:
         settings = to_vault_settings(
             ProjectConfig(
+                version_control="none",
                 source_dir=Path("/tmp/vault"),
                 read_only=False,
                 write_protect_existing=True,
@@ -313,6 +333,7 @@ class TestWriteProtectExisting:
         assert settings.write_protect_existing is True
 
 
+@pytest.mark.small
 class TestReportUnresolvedLinks:
     """Cover the MARKDOWN_VAULT_MCP_REPORT_UNRESOLVED_LINKS env-var path (#1725)."""
 
@@ -343,11 +364,16 @@ class TestReportUnresolvedLinks:
 
     def test_reaches_vault_settings(self) -> None:
         settings = to_vault_settings(
-            ProjectConfig(source_dir=Path("/tmp/vault"), report_unresolved_links=True)
+            ProjectConfig(
+                version_control="none",
+                source_dir=Path("/tmp/vault"),
+                report_unresolved_links=True,
+            )
         )
         assert settings.report_unresolved_links is True
 
 
+@pytest.mark.small
 class TestLoadConfig:
     def test_unset_source_dir_takes_the_documented_default(
         self, monkeypatch: pytest.MonkeyPatch
@@ -363,8 +389,10 @@ class TestLoadConfig:
 
 
 class TestVaultAssembly:
+    @pytest.mark.small
     def test_includes_exclude_patterns(self) -> None:
         config = ProjectConfig(
+            version_control="none",
             source_dir=Path("/tmp/vault"),
             exclude=[".obsidian/**"],
         )
@@ -375,23 +403,28 @@ class TestVaultAssembly:
         assert config.source_dir == Path("/tmp/vault")
         assert settings.conventions_file == ".conventions.md"
 
-    def test_conventions_file_disabled_passes_none(self, tmp_path: Path) -> None:
+    @pytest.mark.small
+    def test_conventions_file_disabled_passes_none(self, absent_dir: Path) -> None:
         config = ProjectConfig(
-            source_dir=tmp_path / "vault",
+            version_control="none",
+            source_dir=absent_dir / "vault",
             conventions_file=None,
         )
         settings = to_vault_settings(config)
         assert settings.conventions_file is None
 
-    def test_excludes_git_token(self, tmp_path: Path) -> None:
+    @pytest.mark.small
+    def test_excludes_git_token(self, absent_dir: Path) -> None:
         fake_token = "".join(["ghp_", "secret"])
         config = ProjectConfig(
-            source_dir=tmp_path / "vault",
+            version_control="none",
+            source_dir=absent_dir / "vault",
             git_token=fake_token,
         )
         settings = to_vault_settings(config)
         assert "git_token" not in {field.name for field in dataclasses.fields(settings)}
 
+    @pytest.mark.small
     def test_includes_all_vault_params(self, monkeypatch) -> None:
         # Monkeypatch the resolver so the test is deterministic (the old form
         # relied on a live FastEmbed model download and was flaky-xfail).
@@ -402,6 +435,7 @@ class TestVaultAssembly:
             providers_mod, "get_embedding_provider", lambda _config: fake
         )
         config = ProjectConfig(
+            version_control="none",
             source_dir=Path("/tmp/vault"),
             read_only=False,
             index_path=Path("/tmp/index.db"),
@@ -430,6 +464,7 @@ class TestVaultAssembly:
         assert instances.git_strategy is not None
         assert instances.on_write is not None
 
+    @pytest.mark.medium
     def test_managed_mode_wires_pull_and_on_write(self, tmp_path: Path) -> None:
         import subprocess
 
@@ -455,6 +490,7 @@ class TestVaultAssembly:
         assert instances.on_write is not None
 
 
+@pytest.mark.small
 class TestVaultInstancesProvider:
     """Embedding-provider resolution in to_vault_instances (#638 PR2).
 
@@ -462,16 +498,17 @@ class TestVaultInstancesProvider:
     ConfigurationError; auto-detection failures degrade to keyword-only.
     """
 
-    def _config(self, *, provider: str | None, tmp_path: Path) -> ProjectConfig:
+    def _config(self, *, provider: str | None, absent_dir: Path) -> ProjectConfig:
         return ProjectConfig(
-            source_dir=tmp_path,
+            version_control="none",
+            source_dir=absent_dir,
             embedding_provider=provider,
-            embeddings_path=tmp_path / "emb",
+            embeddings_path=absent_dir / "emb",
         )
 
     @pytest.mark.parametrize("exc", [ImportError("missing dep"), RuntimeError("boom")])
     def test_explicit_provider_load_failure_raises(
-        self, monkeypatch, tmp_path, exc
+        self, monkeypatch, absent_dir, exc
     ) -> None:
         """An explicit provider that can't load fails hard (no silent degrade)."""
         import markdown_vault_mcp.providers as providers_mod
@@ -480,18 +517,18 @@ class TestVaultInstancesProvider:
             raise exc
 
         monkeypatch.setattr(providers_mod, "get_embedding_provider", _boom)
-        config = self._config(provider="openai", tmp_path=tmp_path)
+        config = self._config(provider="openai", absent_dir=absent_dir)
         with pytest.raises(ConfigurationError, match="openai"):
             to_vault_instances(config)
 
-    def test_unrecognized_provider_name_raises(self, tmp_path) -> None:
+    def test_unrecognized_provider_name_raises(self, absent_dir) -> None:
         """A bogus EMBEDDING_PROVIDER value surfaces as ConfigurationError."""
-        config = self._config(provider="bogus", tmp_path=tmp_path)
+        config = self._config(provider="bogus", absent_dir=absent_dir)
         with pytest.raises(ConfigurationError, match="Unrecognised"):
             to_vault_instances(config)
 
     @pytest.mark.parametrize("exc", [ImportError("missing dep"), RuntimeError("none")])
-    def test_autodetect_failure_degrades(self, monkeypatch, tmp_path, exc) -> None:
+    def test_autodetect_failure_degrades(self, monkeypatch, absent_dir, exc) -> None:
         """Auto-detection (no explicit provider) degrades to keyword-only, no raise."""
         import markdown_vault_mcp.providers as providers_mod
 
@@ -499,7 +536,7 @@ class TestVaultInstancesProvider:
             raise exc
 
         monkeypatch.setattr(providers_mod, "get_embedding_provider", _boom)
-        config = self._config(provider=None, tmp_path=tmp_path)
+        config = self._config(provider=None, absent_dir=absent_dir)
         instances = to_vault_instances(config)
         settings = to_vault_settings(config, instances=instances)
         assert instances.embedding_provider is None
@@ -507,7 +544,7 @@ class TestVaultInstancesProvider:
         assert settings.max_chunk_chars == 1500
 
     def test_explicit_provider_needs_no_embeddings_path(
-        self, monkeypatch, tmp_path
+        self, monkeypatch, absent_dir
     ) -> None:
         """A configured provider turns semantic search on by itself (#1708)."""
         import markdown_vault_mcp.providers as providers_mod
@@ -517,7 +554,8 @@ class TestVaultInstancesProvider:
             providers_mod, "get_embedding_provider", lambda _config: fake
         )
         config = ProjectConfig(
-            source_dir=tmp_path,
+            version_control="none",
+            source_dir=absent_dir,
             embedding_provider="openai",
             embeddings_path=None,
         )
@@ -536,7 +574,7 @@ class TestVaultInstancesProvider:
     def test_explicit_provider_without_path_that_fails_degrades(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: Path,
+        absent_dir: Path,
         caplog: pytest.LogCaptureFixture,
         provider: str,
         exc: Exception | None,
@@ -551,7 +589,10 @@ class TestVaultInstancesProvider:
 
             monkeypatch.setattr(providers_mod, "get_embedding_provider", _boom)
         config = ProjectConfig(
-            source_dir=tmp_path, embedding_provider=provider, embeddings_path=None
+            version_control="none",
+            source_dir=absent_dir,
+            embedding_provider=provider,
+            embeddings_path=None,
         )
         with caplog.at_level("WARNING"):
             assert to_vault_instances(config).embedding_provider is None
@@ -561,7 +602,7 @@ class TestVaultInstancesProvider:
         )
 
     def test_autodetect_still_needs_an_embeddings_path(
-        self, monkeypatch, tmp_path
+        self, monkeypatch, absent_dir
     ) -> None:
         """Without a provider or a path, detection never runs (#1708)."""
         import markdown_vault_mcp.providers as providers_mod
@@ -571,11 +612,16 @@ class TestVaultInstancesProvider:
 
         monkeypatch.setattr(providers_mod, "get_embedding_provider", _boom)
         config = ProjectConfig(
-            source_dir=tmp_path, embedding_provider=None, embeddings_path=None
+            version_control="none",
+            source_dir=absent_dir,
+            embedding_provider=None,
+            embeddings_path=None,
         )
         assert to_vault_instances(config).embedding_provider is None
 
-    def test_autodetect_runs_for_a_postgres_store(self, monkeypatch, tmp_path) -> None:
+    def test_autodetect_runs_for_a_postgres_store(
+        self, monkeypatch, absent_dir
+    ) -> None:
         """A database keeps the vectors as well as a file does (#1504)."""
         import markdown_vault_mcp.providers as providers_mod
 
@@ -585,7 +631,8 @@ class TestVaultInstancesProvider:
             lambda _config: MockEmbeddingProvider(context_length=512),
         )
         config = ProjectConfig(
-            source_dir=tmp_path,
+            version_control="none",
+            source_dir=absent_dir,
             embedding_provider=None,
             embeddings_path=None,
             embedding_store="postgres",
@@ -598,11 +645,11 @@ class TestVaultInstancesProvider:
             to_vault_instances(config).embedding_provider, MockEmbeddingProvider
         )
 
-    def test_postgres_has_no_embeddings_file(self, tmp_path) -> None:
+    def test_postgres_has_no_embeddings_file(self, absent_dir) -> None:
         from markdown_vault_mcp.config_sections import VaultSettings
 
         settings = VaultSettings(
-            index_path=tmp_path / "index.db",
+            index_path=absent_dir / "index.db",
             embedding_store="postgres",
             embedding_search="streamed",
             embedding_postgres_dsn="host=db",
@@ -610,11 +657,13 @@ class TestVaultInstancesProvider:
         )
         assert settings.effective_embeddings_path() is None
         assert (
-            VaultSettings(index_path=tmp_path / "index.db").effective_embeddings_path()
+            VaultSettings(
+                index_path=absent_dir / "index.db"
+            ).effective_embeddings_path()
             is not None
         )
 
-    def test_provider_loads_sets_instance(self, monkeypatch, tmp_path) -> None:
+    def test_provider_loads_sets_instance(self, monkeypatch, absent_dir) -> None:
         """A successfully resolved provider is threaded into the instances."""
         import markdown_vault_mcp.providers as providers_mod
 
@@ -622,7 +671,7 @@ class TestVaultInstancesProvider:
         monkeypatch.setattr(
             providers_mod, "get_embedding_provider", lambda _config: fake
         )
-        config = self._config(provider="openai", tmp_path=tmp_path)
+        config = self._config(provider="openai", absent_dir=absent_dir)
         instances = to_vault_instances(config)
         settings = to_vault_settings(config, instances=instances)
         assert instances.embedding_provider is fake
@@ -630,6 +679,7 @@ class TestVaultInstancesProvider:
         assert settings.max_chunk_chars == round(512 * 2.8)
 
 
+@pytest.mark.small
 class TestGitCommitterConfig:
     """Tests for git committer identity configuration."""
 
@@ -711,6 +761,7 @@ class TestGitCommitterConfig:
         from markdown_vault_mcp.git import GitWriteStrategy
 
         config = ProjectConfig(
+            version_control="none",
             source_dir=Path("/tmp/vault"),
             git_token="ghp_test",
             git_commit_name="TestBot",
@@ -730,6 +781,7 @@ class TestGitCommitterConfig:
         from markdown_vault_mcp.git import GitWriteStrategy
 
         config = ProjectConfig(
+            version_control="none",
             source_dir=Path("/tmp/vault"),
             git_token="ghp_test",
         )
@@ -741,6 +793,7 @@ class TestGitCommitterConfig:
         assert strategy._commit_email == "noreply@markdown-vault-mcp"
 
 
+@pytest.mark.small
 class TestAttachmentConfig:
     """Tests for attachment extension and size limit configuration."""
 
@@ -829,6 +882,7 @@ class TestAttachmentConfig:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """to_vault_settings() includes attachment_extensions and max_attachment_size_mb."""
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_VERSION_CONTROL", "none")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", "/tmp/vault")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_ATTACHMENT_EXTENSIONS", "pdf,png")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB", "5.0")
@@ -838,6 +892,7 @@ class TestAttachmentConfig:
         assert settings.max_attachment_size_mb == 5.0
 
 
+@pytest.mark.small
 class TestGitLfsConfig:
     """Tests for GIT_LFS env var parsing."""
 
@@ -862,12 +917,13 @@ class TestGitLfsConfig:
         config = ProjectConfig.from_env()
         assert config.git.lfs is True
 
-    def test_git_lfs_passed_to_strategy(self, tmp_path: Path) -> None:
+    def test_git_lfs_passed_to_strategy(self, absent_dir: Path) -> None:
         """to_vault_instances() passes git_lfs to GitWriteStrategy."""
         from markdown_vault_mcp.git import GitWriteStrategy
 
         config = ProjectConfig(
-            source_dir=tmp_path,
+            version_control="none",
+            source_dir=absent_dir,
             git_token="ghp_test",
             git_lfs=False,
         )
@@ -876,12 +932,13 @@ class TestGitLfsConfig:
         assert isinstance(strategy, GitWriteStrategy)
         assert strategy._git_lfs is False
 
-    def test_git_lfs_default_true_in_strategy(self, tmp_path: Path) -> None:
+    def test_git_lfs_default_true_in_strategy(self, absent_dir: Path) -> None:
         """to_vault_instances() passes git_lfs=True to strategy by default."""
         from markdown_vault_mcp.git import GitWriteStrategy
 
         config = ProjectConfig(
-            source_dir=tmp_path,
+            version_control="none",
+            source_dir=absent_dir,
             git_token="ghp_test",
         )
         instances = to_vault_instances(config)
@@ -890,6 +947,7 @@ class TestGitLfsConfig:
         assert strategy._git_lfs is True
 
 
+@pytest.mark.small
 class TestGitConfigFromEnv:
     """Env parsing for the git section via ProjectConfig.from_env().git."""
 
@@ -933,6 +991,7 @@ class TestGitConfigFromEnv:
             GitConfig().token = "x"  # type: ignore[misc]
 
 
+@pytest.mark.small
 class TestProjectConfigDefaults:
     """Verify all new fields on ProjectConfig have correct defaults."""
 
@@ -990,12 +1049,15 @@ class TestProjectConfigDefaults:
             ProjectConfig(source_dir=Path("/tmp/vault"), indexed_fields="tags")
 
 
+@pytest.mark.small
 class TestLoadConfigServerIdentityFields:
     """Verify server identity env vars are read by ProjectConfig.from_env()."""
 
     @pytest.fixture(autouse=True)
-    def _set_source_dir(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    def _set_source_dir(
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
+    ) -> None:
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
 
     def test_server_name_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """ProjectConfig.from_env() defaults server_name to 'markdown-vault-mcp'."""
@@ -1034,6 +1096,7 @@ class TestLoadConfigServerIdentityFields:
         assert "instructions" not in {f.name for f in dataclasses.fields(config)}
 
 
+@pytest.mark.small
 class TestEmbeddingsConfigNormalization:
     """EmbeddingsConfig.__post_init__ normalizes ollama_host on direct construction.
 
@@ -1051,12 +1114,15 @@ class TestEmbeddingsConfigNormalization:
         )
 
 
+@pytest.mark.small
 class TestLoadConfigEmbeddingFields:
     """Verify embedding env vars are read correctly by ProjectConfig.from_env()."""
 
     @pytest.fixture(autouse=True)
-    def _set_source_dir(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    def _set_source_dir(
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
+    ) -> None:
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
 
     def test_embedding_provider_prefixed(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """ProjectConfig.from_env() reads MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER."""
@@ -1246,6 +1312,7 @@ class TestLoadConfigEmbeddingFields:
         assert config.embeddings.fastembed_cache_dir is None
 
 
+@pytest.mark.small
 class TestEmptyBoolEnvVarsFallToDefault:
     """Empty-string env vars on bool fields fall through to the configured default.
 
@@ -1256,8 +1323,8 @@ class TestEmptyBoolEnvVarsFallToDefault:
     """
 
     @pytest.fixture(autouse=True)
-    def _source_dir(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    def _source_dir(self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path) -> None:
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
 
     def test_read_only_empty_falls_through_to_default(
         self, monkeypatch: pytest.MonkeyPatch
@@ -1288,6 +1355,7 @@ class TestEmptyBoolEnvVarsFallToDefault:
         assert config.embeddings.ollama_cpu_only is False  # default
 
 
+@pytest.mark.small
 class TestServerConfigComposition:
     """The composed ServerConfig field on ProjectConfig."""
 
@@ -1301,9 +1369,9 @@ class TestServerConfigComposition:
         assert config.server.bearer_token is None
 
     def test_from_env_populates_server_from_env(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_TRANSPORT", "http")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_BEARER_TOKEN", "secret-token")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_BASE_URL", "https://api.example.com")
@@ -1315,10 +1383,10 @@ class TestServerConfigComposition:
         assert config.server.base_url == "https://api.example.com"
 
     def test_from_env_reads_oidc_verify_access_token_true(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
         """OIDC_VERIFY_ACCESS_TOKEN=true composes to config.server as True."""
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_OIDC_VERIFY_ACCESS_TOKEN", "true")
 
         config = ProjectConfig.from_env()
@@ -1326,7 +1394,7 @@ class TestServerConfigComposition:
         assert config.server.oidc_verify_access_token is True
 
     def test_from_env_populates_oidc_fields_from_prefixed_env(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
         """Every MARKDOWN_VAULT_MCP_OIDC_*/AUTH_MODE var reaches config.server.
 
@@ -1335,7 +1403,7 @@ class TestServerConfigComposition:
         verify-token are covered by the sibling tests above), now asserted
         against the composed ServerConfig.
         """
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_AUTH_MODE", "oidc-proxy")
         monkeypatch.setenv(
             "MARKDOWN_VAULT_MCP_OIDC_CONFIG_URL",
@@ -1361,6 +1429,7 @@ class TestServerConfigComposition:
         assert config.server.oidc_jwt_signing_key == "signing-key"
 
 
+@pytest.mark.small
 def test_domain_env_suffixes_sees_decomposed_reads() -> None:
     """The drift-gate scanner (``_config_surface``) sees MVM's decomposed config surface.
 
@@ -1385,22 +1454,24 @@ def test_domain_env_suffixes_sees_decomposed_reads() -> None:
     assert len(suffixes) >= 38
 
 
+@pytest.mark.small
 def test_search_ranking_config_rejects_malformed_int(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """Bad env input names the offending variable in the error message."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_CHUNKS_PER_FILE", "foo")
 
     with pytest.raises(ConfigurationError, match="MARKDOWN_VAULT_MCP_CHUNKS_PER_FILE"):
         ProjectConfig.from_env()
 
 
+@pytest.mark.small
 def test_search_ranking_config_rejects_malformed_float(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """Bad float env input names the offending variable in the error message."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_LENGTH_DOWNWEIGHT_ALPHA", "abc")
 
     with pytest.raises(
@@ -1409,29 +1480,30 @@ def test_search_ranking_config_rejects_malformed_float(
         ProjectConfig.from_env()
 
 
+@pytest.mark.small
 class TestMaxNoteReadBytesEnv:
     """MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES env loader."""
 
     def test_default_is_262144(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.delenv("MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES", raising=False)
         config = ProjectConfig.from_env()
         assert config.content.max_note_read_bytes == 262144
 
     def test_override_via_env(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES", "1048576")
         config = ProjectConfig.from_env()
         assert config.content.max_note_read_bytes == 1048576
 
     def test_zero_disables_limit(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES", "0")
         config = ProjectConfig.from_env()
         assert config.content.max_note_read_bytes == 0
@@ -1439,10 +1511,10 @@ class TestMaxNoteReadBytesEnv:
     def test_invalid_value_raises(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: Path,
+        absent_dir: Path,
     ) -> None:
         """A non-numeric MAX_NOTE_READ_BYTES raises (no warn-and-default; #638)."""
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES", "not-a-number")
         with pytest.raises(ConfigurationError, match="MAX_NOTE_READ_BYTES"):
             ProjectConfig.from_env()
@@ -1450,27 +1522,29 @@ class TestMaxNoteReadBytesEnv:
     def test_negative_value_raises(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: Path,
+        absent_dir: Path,
     ) -> None:
         """A negative MAX_NOTE_READ_BYTES raises (#638)."""
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES", "-1")
         with pytest.raises(ConfigurationError, match="max_note_read_bytes"):
             ProjectConfig.from_env()
 
 
+@pytest.mark.small
 class TestMaxAttachmentSizeMbDefault:
     """Default for MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB tightened in #442."""
 
     def test_default_is_one_mb(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.delenv("MARKDOWN_VAULT_MCP_MAX_ATTACHMENT_SIZE_MB", raising=False)
         config = ProjectConfig.from_env()
         assert config.content.max_attachment_size_mb == 1.0
 
 
+@pytest.mark.small
 def test_transfer_config_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     """TransferConfig defaults apply when no env vars are set."""
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", "/tmp/vault")
@@ -1480,6 +1554,7 @@ def test_transfer_config_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert cfg.transfer.max_upload_bytes == 104857600
 
 
+@pytest.mark.small
 def test_transfer_config_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     """TransferConfig reads its three env vars as integers."""
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", "/tmp/vault")
@@ -1492,18 +1567,21 @@ def test_transfer_config_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     assert cfg.transfer.max_upload_bytes == 2048
 
 
+@pytest.mark.small
 def test_transfer_config_rejects_default_above_max():
     """TransferConfig refuses a default TTL above the ceiling."""
     with pytest.raises(ConfigurationError, match="ttl_max_s"):
         TransferConfig(ttl_default_s=7200, ttl_max_s=3600)
 
 
+@pytest.mark.small
 def test_transfer_config_rejects_nonpositive_upload_cap():
     """TransferConfig refuses a non-positive upload size cap."""
     with pytest.raises(ConfigurationError, match="max_upload_bytes"):
         TransferConfig(max_upload_bytes=0)
 
 
+@pytest.mark.small
 class TestConfigHelpers:
     def test_env_int_valid(self, monkeypatch):
         from markdown_vault_mcp.config_sections._helpers import env_int
@@ -1552,6 +1630,7 @@ class TestConfigHelpers:
             opt_int("MARKDOWN_VAULT_MCP", "X")
 
 
+@pytest.mark.small
 class TestIndexingConfigFromEnv:
     def test_sequence_fields_frozen_as_tuples(self):
         """List inputs are stored as tuples so the frozen config is deeply immutable (#639)."""
@@ -1651,6 +1730,7 @@ class TestIndexingConfigFromEnv:
             IndexingConfig().index_path = None  # type: ignore[misc]
 
 
+@pytest.mark.small
 class TestEmbeddingsConfigFromEnv:
     def test_defaults(self, monkeypatch):
         from markdown_vault_mcp.config_sections import EmbeddingsConfig
@@ -1738,6 +1818,7 @@ class TestEmbeddingsConfigFromEnv:
             EmbeddingsConfig().provider = "ollama"  # type: ignore[misc]
 
 
+@pytest.mark.small
 class TestDefaultSearchMode:
     """MARKDOWN_VAULT_MCP_DEFAULT_SEARCH_MODE and its validation."""
 
@@ -1781,12 +1862,14 @@ class TestDefaultSearchMode:
         """The value is threaded through to Vault, not just parsed."""
         from markdown_vault_mcp.config_sections._assembly import to_vault_settings
 
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_VERSION_CONTROL", "none")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_DEFAULT_SEARCH_MODE", "keyword")
         assert to_vault_settings(ProjectConfig.from_env()).default_search_mode == (
             "keyword"
         )
 
 
+@pytest.mark.small
 class TestSearchConfigFromEnv:
     def test_defaults(self, monkeypatch):
         from markdown_vault_mcp.config_sections import SearchConfig
@@ -1881,6 +1964,7 @@ class TestSearchConfigFromEnv:
         assert cfg.max_chunk_chars_override is None
 
 
+@pytest.mark.small
 class TestSyncConfigFromEnv:
     def test_defaults(self, monkeypatch):
         from markdown_vault_mcp.config_sections import SyncConfig
@@ -1972,6 +2056,7 @@ class TestSyncConfigFromEnv:
             SyncConfig().file_watcher_enabled = False  # type: ignore[misc]
 
 
+@pytest.mark.small
 class TestContentConfigFromEnv:
     def test_attachment_extensions_frozen_as_tuple(self):
         """A list of extensions is stored as a tuple for deep immutability (#639)."""
@@ -2154,14 +2239,16 @@ class TestContentConfigFromEnv:
         cfg = ProjectConfig.from_env().content
         assert cfg.templates_folder == "_templates"
 
-    def test_prompts_folder_relative_joined_to_source_dir(self, monkeypatch, tmp_path):
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    def test_prompts_folder_relative_joined_to_source_dir(
+        self, monkeypatch, absent_dir
+    ):
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_PROMPTS_FOLDER", "prompts")
         cfg = ProjectConfig.from_env().content
-        assert cfg.prompts_folder == str(tmp_path / "prompts")
+        assert cfg.prompts_folder == str(absent_dir / "prompts")
 
-    def test_prompts_folder_absolute_kept(self, monkeypatch, tmp_path):
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    def test_prompts_folder_absolute_kept(self, monkeypatch, absent_dir):
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_PROMPTS_FOLDER", "/abs/prompts")
         cfg = ProjectConfig.from_env().content
         assert cfg.prompts_folder == "/abs/prompts"
@@ -2175,6 +2262,7 @@ class TestContentConfigFromEnv:
             ContentConfig().templates_folder = "other"  # type: ignore[misc]
 
 
+@pytest.mark.small
 class TestTransferConfigFromEnv:
     def test_defaults(self, monkeypatch):
         for k in (
@@ -2229,21 +2317,23 @@ class TestTransferConfigFromEnv:
             TransferConfig().ttl_default_s = 999  # type: ignore[misc]
 
 
+@pytest.mark.small
 def test_chunk_overlap_words_default_is_40(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """chunk_overlap_words defaults to 40 when its env var is unset."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.delenv("MARKDOWN_VAULT_MCP_CHUNK_OVERLAP_WORDS", raising=False)
     cfg = ProjectConfig.from_env()
     assert cfg.search.chunk_overlap_words == 40
 
 
+@pytest.mark.small
 def test_chunk_overlap_words_env_override(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """CHUNK_OVERLAP_WORDS env var populates the field; 0 disables."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_CHUNK_OVERLAP_WORDS", "0")
     cfg = ProjectConfig.from_env()
     assert cfg.search.chunk_overlap_words == 0
@@ -2254,21 +2344,24 @@ def test_chunk_overlap_words_env_override(
     assert cfg.search.chunk_overlap_words == 25
 
 
+@pytest.mark.small
 def test_chunk_overlap_words_rejects_negative(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """A negative CHUNK_OVERLAP_WORDS is rejected."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_CHUNK_OVERLAP_WORDS", "-1")
     with pytest.raises(ConfigurationError, match="chunk_overlap_words"):
         ProjectConfig.from_env()
 
 
+@pytest.mark.small
 def test_chunk_overlap_words_threaded_into_vault_settings(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """to_vault_settings carries chunk_overlap_words from SearchConfig."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_VERSION_CONTROL", "none")
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_CHUNK_OVERLAP_WORDS", "25")
     settings = to_vault_settings(ProjectConfig.from_env())
     assert settings.chunk_overlap_words == 25
@@ -2279,13 +2372,14 @@ def test_chunk_overlap_words_threaded_into_vault_settings(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestCuratedRankingEnvParsing:
     """The five curated-ranking env vars parse into their config sections."""
 
     def test_all_five_vars_parse(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_TITLE_FIELD", " name ")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_SEARCHABLE_FIELDS", "summary,type")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBED_CONTEXT", "true")
@@ -2304,9 +2398,10 @@ class TestCuratedRankingEnvParsing:
         assert cfg.search.fts_weights == (("summary", 3.0), ("title", 5.0))
 
     def test_defaults_are_no_ops(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_VERSION_CONTROL", "none")
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         for var in (
             "MARKDOWN_VAULT_MCP_TITLE_FIELD",
             "MARKDOWN_VAULT_MCP_SEARCHABLE_FIELDS",
@@ -2331,9 +2426,10 @@ class TestCuratedRankingEnvParsing:
         assert settings.fts_weights is None
 
     def test_to_vault_settings_threads_the_five_knobs(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_VERSION_CONTROL", "none")
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_TITLE_FIELD", "name")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_SEARCHABLE_FIELDS", "summary")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBED_CONTEXT", "1")
@@ -2349,9 +2445,9 @@ class TestCuratedRankingEnvParsing:
         assert settings.fts_weights == {"summary": 3.0}
 
     def test_malformed_weight_entry_raises_naming_the_var(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_FOLDER_WEIGHTS", "sessions")
         with pytest.raises(
             ConfigurationError, match="MARKDOWN_VAULT_MCP_FOLDER_WEIGHTS"
@@ -2359,17 +2455,17 @@ class TestCuratedRankingEnvParsing:
             ProjectConfig.from_env()
 
     def test_non_numeric_weight_raises_naming_the_var(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_FTS_WEIGHTS", "title:heavy")
         with pytest.raises(ConfigurationError, match="MARKDOWN_VAULT_MCP_FTS_WEIGHTS"):
             ProjectConfig.from_env()
 
     def test_empty_weight_key_raises_naming_the_var(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_FOLDER_WEIGHTS", ":0.5")
         with pytest.raises(
             ConfigurationError, match="MARKDOWN_VAULT_MCP_FOLDER_WEIGHTS"
@@ -2377,14 +2473,15 @@ class TestCuratedRankingEnvParsing:
             ProjectConfig.from_env()
 
     def test_trailing_comma_and_blank_entries_are_ignored(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_FOLDER_WEIGHTS", "sessions:0.5, ,")
         cfg = ProjectConfig.from_env()
         assert cfg.search.folder_weights == (("sessions", 0.5),)
 
 
+@pytest.mark.small
 class TestCuratedRankingValidation:
     """Semantic validation lives in __post_init__ (#638)."""
 
@@ -2430,52 +2527,58 @@ class TestCuratedRankingValidation:
         assert cfg.searchable_frontmatter == ("summary", "type")
 
 
+@pytest.mark.small
 def test_boot_reindex_defaults_to_true(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """Omitting the var preserves today's behaviour: the boot reindex runs."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.delenv("MARKDOWN_VAULT_MCP_BOOT_REINDEX", raising=False)
 
     assert ProjectConfig.from_env().boot_reindex is True
 
 
+@pytest.mark.small
 def test_boot_reindex_env_override_disables_it(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, absent_dir: Path
 ) -> None:
     """MARKDOWN_VAULT_MCP_BOOT_REINDEX=false turns the boot reindex off."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_BOOT_REINDEX", "false")
 
     assert ProjectConfig.from_env().boot_reindex is False
 
 
 class TestSourceDirMissing:
-    def test_absent_directory_is_reported(self, tmp_path: Path) -> None:
-        problem = source_dir_problem(ProjectConfig(source_dir=tmp_path / "absent"))
+    @pytest.mark.small
+    def test_absent_directory_is_reported(self, absent_dir: Path) -> None:
+        problem = source_dir_problem(ProjectConfig(source_dir=absent_dir / "absent"))
         assert problem is not None and problem[0] == "missing"
 
+    @pytest.mark.medium
     def test_existing_directory_is_not(self, tmp_path: Path) -> None:
         assert source_dir_problem(ProjectConfig(source_dir=tmp_path)) is None
 
-    def test_managed_git_mode_is_exempt(self, tmp_path: Path) -> None:
+    @pytest.mark.small
+    def test_managed_git_mode_is_exempt(self, absent_dir: Path) -> None:
         config = ProjectConfig(
-            source_dir=tmp_path / "absent",
+            source_dir=absent_dir / "absent",
             git_repo_url="https://example.invalid/vault.git",
         )
         assert source_dir_problem(config) is None
 
 
+@pytest.mark.small
 class TestEmbeddingStore:
-    def test_defaults_to_sqlite(self, tmp_path: Path) -> None:
-        config = ProjectConfig(source_dir=tmp_path)
+    def test_defaults_to_sqlite(self, absent_dir: Path) -> None:
+        config = ProjectConfig(source_dir=absent_dir)
         assert config.embedding_store == "sqlite"
         assert config.indexing.embedding_store == "sqlite"
 
     def test_an_unset_environment_defaults_to_streamed_sqlite(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, absent_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.delenv("MARKDOWN_VAULT_MCP_EMBEDDING_STORE", raising=False)
         monkeypatch.delenv("MARKDOWN_VAULT_MCP_EMBEDDING_SEARCH", raising=False)
         config = ProjectConfig.from_env()
@@ -2485,9 +2588,9 @@ class TestEmbeddingStore:
         )
 
     def test_read_from_the_environment(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, absent_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_STORE", "numpy")
         config = ProjectConfig.from_env()
         assert (config.embedding_store, config.embedding_search) == (
@@ -2495,18 +2598,19 @@ class TestEmbeddingStore:
             "resident",
         )
 
-    def test_an_unknown_store_is_refused(self, tmp_path: Path) -> None:
+    def test_an_unknown_store_is_refused(self, absent_dir: Path) -> None:
         with pytest.raises(ConfigurationError, match="EMBEDDING_STORE"):
-            ProjectConfig(source_dir=tmp_path, embedding_store="milvus")
+            ProjectConfig(source_dir=absent_dir, embedding_store="milvus")
 
-    def test_sqlite_is_accepted(self, tmp_path: Path) -> None:
-        config = ProjectConfig(source_dir=tmp_path, embedding_store="sqlite")
+    def test_sqlite_is_accepted(self, absent_dir: Path) -> None:
+        config = ProjectConfig(source_dir=absent_dir, embedding_store="sqlite")
         assert config.indexing.embedding_store == "sqlite"
 
 
+@pytest.mark.small
 class TestEmbeddingSearch:
-    def test_defaults_to_streamed_with_one_mebibyte(self, tmp_path: Path) -> None:
-        config = ProjectConfig(source_dir=tmp_path)
+    def test_defaults_to_streamed_with_one_mebibyte(self, absent_dir: Path) -> None:
+        config = ProjectConfig(source_dir=absent_dir)
         assert (config.embedding_search, config.embedding_search_workspace_mb) == (
             "streamed",
             1,
@@ -2515,9 +2619,9 @@ class TestEmbeddingSearch:
         assert config.indexing.embedding_search_workspace_mb == 1
 
     def test_read_from_the_environment(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, absent_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_STORE", "sqlite")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_SEARCH", " Streamed ")
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_SEARCH_WORKSPACE_MB", "4")
@@ -2527,38 +2631,38 @@ class TestEmbeddingSearch:
             4,
         )
 
-    def test_an_unknown_mode_is_refused(self, tmp_path: Path) -> None:
+    def test_an_unknown_mode_is_refused(self, absent_dir: Path) -> None:
         with pytest.raises(ConfigurationError, match="EMBEDDING_SEARCH"):
             ProjectConfig(
-                source_dir=tmp_path, embedding_store="sqlite", embedding_search="lazy"
+                source_dir=absent_dir, embedding_store="sqlite", embedding_search="lazy"
             )
 
     @pytest.mark.parametrize("mb", [0, -1])
-    def test_a_workspace_below_one_is_refused(self, tmp_path: Path, mb: int) -> None:
+    def test_a_workspace_below_one_is_refused(self, absent_dir: Path, mb: int) -> None:
         with pytest.raises(ConfigurationError, match="EMBEDDING_SEARCH_WORKSPACE_MB"):
-            ProjectConfig(source_dir=tmp_path, embedding_search_workspace_mb=mb)
+            ProjectConfig(source_dir=absent_dir, embedding_search_workspace_mb=mb)
 
     def test_a_non_integer_workspace_is_refused(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, absent_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_SEARCH_WORKSPACE_MB", "abc")
         with pytest.raises(ConfigurationError, match="EMBEDDING_SEARCH_WORKSPACE_MB"):
             ProjectConfig.from_env()
 
-    def test_streamed_needs_the_sqlite_store(self, tmp_path: Path) -> None:
+    def test_streamed_needs_the_sqlite_store(self, absent_dir: Path) -> None:
         with pytest.raises(ConfigurationError) as caught:
             ProjectConfig(
-                source_dir=tmp_path,
+                source_dir=absent_dir,
                 embedding_store="numpy",
                 embedding_search="streamed",
             )
         assert "EMBEDDING_SEARCH=resident" in str(caught.value)
         assert "EMBEDDING_STORE=sqlite" in str(caught.value)
 
-    def test_streamed_with_sqlite_is_accepted(self, tmp_path: Path) -> None:
+    def test_streamed_with_sqlite_is_accepted(self, absent_dir: Path) -> None:
         config = ProjectConfig(
-            source_dir=tmp_path, embedding_store="sqlite", embedding_search="streamed"
+            source_dir=absent_dir, embedding_store="sqlite", embedding_search="streamed"
         )
         assert config.indexing.embedding_search == "streamed"
 
@@ -2566,6 +2670,7 @@ class TestEmbeddingSearch:
 _DSN = "postgresql://vault:s3cret-pw@db.example:5432/vectors"
 
 
+@pytest.mark.small
 class TestEmbeddingPostgres:
     def _env(self, monkeypatch: pytest.MonkeyPatch, **extra: str) -> None:
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_STORE", "postgres")
@@ -2575,9 +2680,9 @@ class TestEmbeddingPostgres:
             monkeypatch.setenv(f"MARKDOWN_VAULT_MCP_{name}", value)
 
     def test_read_from_the_environment(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         self._env(
             monkeypatch,
             EMBEDDING_POSTGRES_POOL_SIZE="8",
@@ -2595,9 +2700,9 @@ class TestEmbeddingPostgres:
         ) == (8, 12.5)
 
     def test_postgres_defaults_search_to_streamed(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         self._env(monkeypatch)
         assert ProjectConfig.from_env().embedding_search == "streamed"
 
@@ -2619,9 +2724,9 @@ class TestEmbeddingPostgres:
         assert config.embedding_search == search
 
     def test_resident_search_on_postgres_names_streamed(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         self._env(monkeypatch, EMBEDDING_SEARCH="resident")
         with pytest.raises(ConfigurationError, match="EMBEDDING_SEARCH=streamed"):
             ProjectConfig.from_env()
@@ -2649,10 +2754,10 @@ class TestEmbeddingPostgres:
         ],
     )
     def test_postgres_settings_are_checked(
-        self, tmp_path: Path, overrides: dict[str, Any], names: str
+        self, absent_dir: Path, overrides: dict[str, Any], names: str
     ) -> None:
         settings: dict[str, Any] = {
-            "source_dir": tmp_path,
+            "source_dir": absent_dir,
             "embedding_store": "postgres",
             "embedding_search": "streamed",
             "embedding_postgres_dsn": _DSN,
@@ -2663,16 +2768,16 @@ class TestEmbeddingPostgres:
             ProjectConfig(**settings)
 
     def test_postgres_settings_are_ignored_for_another_store(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
-        config = ProjectConfig(source_dir=tmp_path, embedding_postgres_pool_size=0)
+        config = ProjectConfig(source_dir=absent_dir, embedding_postgres_pool_size=0)
         assert (
             config.embedding_store == "sqlite"
         )  # not checked unless postgres is chosen
 
-    def test_the_dsn_never_shows(self, tmp_path: Path) -> None:
+    def test_the_dsn_never_shows(self, absent_dir: Path) -> None:
         config = ProjectConfig(
-            source_dir=tmp_path,
+            source_dir=absent_dir,
             embedding_store="postgres",
             embedding_search="streamed",
             embedding_postgres_dsn=_DSN,
@@ -2682,7 +2787,7 @@ class TestEmbeddingPostgres:
         assert "s3cret-pw" not in repr(config.indexing)
         with pytest.raises(ConfigurationError) as refused:
             ProjectConfig(
-                source_dir=tmp_path,
+                source_dir=absent_dir,
                 embedding_store="postgres",
                 embedding_search="resident",
                 embedding_postgres_dsn=_DSN,
@@ -2691,12 +2796,13 @@ class TestEmbeddingPostgres:
         assert "s3cret-pw" not in str(refused.value)
 
 
+@pytest.mark.small
 def test_the_resident_refusal_names_streamed_and_the_default(
-    tmp_path: Path,
+    absent_dir: Path,
 ) -> None:
     with pytest.raises(ConfigurationError) as refused:
         ProjectConfig(
-            source_dir=tmp_path,
+            source_dir=absent_dir,
             embedding_store="postgres",
             embedding_search="resident",
             embedding_postgres_dsn="host=db",

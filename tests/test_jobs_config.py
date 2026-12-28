@@ -30,6 +30,7 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(f"{_PREFIX}_{suffix}", raising=False)
 
 
+@pytest.mark.small
 class TestDefaults:
     def test_defaults(self) -> None:
         cfg = JobsConfig()
@@ -43,6 +44,7 @@ class TestDefaults:
             cfg.soft_deadline_s = 1.0  # type: ignore[misc]
 
 
+@pytest.mark.small
 class TestValidation:
     @pytest.mark.parametrize(
         "kwargs",
@@ -62,6 +64,7 @@ class TestValidation:
             JobsConfig(**kwargs)  # type: ignore[arg-type]
 
 
+@pytest.mark.small
 @pytest.mark.usefixtures("clean_env")
 class TestFromEnv:
     def test_unset_yields_defaults(self) -> None:
@@ -89,6 +92,7 @@ class TestFromEnv:
             JobsConfig.from_env(_PREFIX)
 
 
+@pytest.mark.small
 class TestDriftGate:
     def test_env_surface_matches(self) -> None:
         assert domain_env_suffixes(JobsConfig) == _EXPECTED_SUFFIXES

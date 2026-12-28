@@ -56,6 +56,7 @@ I/O.
   | a vector store | the real store in memory, `NumpySidecarBackend().open(None, identity)` from `markdown_vault_mcp.stores.numpy_sidecar`, which passes `tests/fixtures/vector_store_contract.py` |
   | an embedding provider | `tests.fixtures.embedding_provider.MockEmbeddingProvider`, which passes `tests/fixtures/embedding_provider_contract.py` |
   | vault files (read, write, move, list) | `tests.fixtures.vault_files.MemoryFiles`, passed through the unit's `VaultFiles` seam; it passes `tests/fixtures/vault_files_contract.py` with `DiskFiles` |
+  | a path the unit only carries and never opens | the `absent_dir` fixture (`tests/fixtures/paths.py`), in place of `tmp_path`, which creates a folder |
   | the clock or a wait | `tests.fixtures.clock.FakeClock`, through the unit's `clock` parameter (`markdown_vault_mcp._clock.Clock`), which passes `tests/fixtures/clock_contract.py`; or a `threading.Event` the test sets |
   | a timer or delayed callback | `tests.fixtures.scheduler.FakeScheduler`, through the unit's `scheduler` parameter (`markdown_vault_mcp._scheduler.Scheduler`), which passes `tests/fixtures/scheduler_contract.py`; `advance()` runs what falls due on the test's thread |
 
