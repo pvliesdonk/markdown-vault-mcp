@@ -1005,39 +1005,33 @@ class TestReindexTool:
             assert isinstance(data[key], int)
         assert "job_id" not in data
 
+    @pytest.mark.medium
     @pytest.mark.usefixtures("_mcp_env")
     async def test_reindex_slow_run_promotes_to_job(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A reindex outliving the soft deadline promotes to a pollable job."""
         import asyncio
-        import threading
         from concurrent.futures import Future
 
         from markdown_vault_mcp.facets.index import IndexFacet
         from markdown_vault_mcp.types import ReindexResult
 
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_JOBS_SOFT_DEADLINE_S", "0.15")
-
-        def slow_reindex_async(_self: IndexFacet) -> Future[ReindexResult]:
-            fut: Future[ReindexResult] = Future()
-            threading.Timer(
-                0.5,
-                lambda: fut.set_result(
-                    ReindexResult(added=1, modified=0, deleted=0, unchanged=0)
-                ),
-            ).start()
-            return fut
-
-        monkeypatch.setattr(IndexFacet, "reindex_async", slow_reindex_async)
+        running: Future[ReindexResult] = Future()
+        monkeypatch.setattr(IndexFacet, "reindex_async", lambda _self: running)
         server = make_server()
         # Legacy mode cannot negotiate FastMCP 4's native task extension, so
         # this call exercises the jobs fallback.
-        async with Client(server, mode="legacy") as client:
+        # A call that is not promoted waits for the job, which ends only below.
+        async with asyncio.timeout(10), Client(server, mode="legacy") as client:
             res = await client.call_tool("reindex", {})
             assert res.data["status"] == "working"
             assert res.data["poll_with"] == "get_job_result"
             job_id = res.data["job_id"]
+            running.set_result(
+                ReindexResult(added=1, modified=0, deleted=0, unchanged=0)
+            )
             out: dict[str, Any] = {}
             for _ in range(40):
                 out = (

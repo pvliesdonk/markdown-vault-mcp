@@ -3,14 +3,14 @@
 Builds a real ``make_server`` with a fake summarization backend injected (so no
 network call happens) and drives the ``summarize`` / ``get_job_result`` tools
 through a FastMCP client. Promotion is exercised by shrinking the jobs
-subsystem's soft deadline (``JOBS_SOFT_DEADLINE_S``) below the fake backend's
-delay.
+subsystem's soft deadline (``JOBS_SOFT_DEADLINE_S``) and holding the fake
+backend until the call has been promoted.
 """
 
 from __future__ import annotations
 
 import asyncio
-import time
+import threading
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -37,18 +37,22 @@ _SUMMARIZE_ENV = (
 
 
 class _FakeSummarizer(Summarizer):
-    """Fake backend: optional delay, then return text or raise."""
+    """Fake backend: return text or raise, once *held* is set when there is one."""
 
     def __init__(
-        self, *, text: str = "SUMMARY", delay: float = 0.0, error: str | None = None
+        self,
+        *,
+        text: str = "SUMMARY",
+        held: threading.Event | None = None,
+        error: str | None = None,
     ) -> None:
         self._text = text
-        self._delay = delay
+        self._held = held
         self._error = error
 
     def summarize(self, system: str, user: str) -> str:  # noqa: ARG002
-        if self._delay:
-            time.sleep(self._delay)
+        if self._held is not None:
+            assert self._held.wait(10), "the test did not release the backend"
         if self._error is not None:
             raise RuntimeError(self._error)
         return self._text
@@ -104,9 +108,11 @@ class TestSummarizeDualMode:
         assert res.data["summary"] == "QUICK"
         assert "job_id" not in res.data
 
+    @pytest.mark.medium
     async def test_slow_summary_promotes_then_completes(self, summarize_server) -> None:
+        release = threading.Event()
         server = summarize_server(
-            _FakeSummarizer(text="LATE", delay=0.5), soft_deadline=0.15
+            _FakeSummarizer(text="LATE", held=release), soft_deadline=0.15
         )
         # Legacy mode cannot negotiate FastMCP 4 native tasks, so the server's
         # soft-deadline promotion path is the execution contract under test.
@@ -116,21 +122,25 @@ class TestSummarizeDualMode:
             assert res.data["poll_with"] == "get_job_result"
             job_id = res.data["job_id"]
             assert job_id
+            release.set()
             final = await _poll_job(client, job_id)
         assert final["status"] == "completed"
         assert final["result"]["summary"] == "LATE"
         assert final["job_id"] == job_id
 
+    @pytest.mark.medium
     async def test_slow_failure_is_reported_via_get_job_result(
         self, summarize_server
     ) -> None:
+        release = threading.Event()
         server = summarize_server(
-            _FakeSummarizer(delay=0.4, error="backend exploded"),
+            _FakeSummarizer(held=release, error="backend exploded"),
             soft_deadline=0.15,
         )
         async with Client(server, mode="legacy") as client:
             res = await client.call_tool("summarize", {"paths": ["simple.md"]})
             assert res.data["status"] == "working"
+            release.set()
             final = await _poll_job(client, res.data["job_id"])
         assert final["status"] == "failed"
         assert "request itself was fine" in final["error"]
