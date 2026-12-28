@@ -109,6 +109,7 @@ def _config(**embedding_overrides: Any) -> ProjectConfig:
     return ProjectConfig(source_dir=Path("/tmp/vault"), **embedding_overrides)
 
 
+@pytest.mark.small
 class TestOllamaProvider:
     def test_embed_uses_openai_compat_endpoint(
         self, monkeypatch: pytest.MonkeyPatch
@@ -240,6 +241,7 @@ class TestOllamaProvider:
         assert provider.provider_name == "ollama"
 
 
+@pytest.mark.small
 class TestOpenAIProvider:
     def test_init_raises_without_api_key(self) -> None:
         with pytest.raises(RuntimeError, match="non-empty api_key"):
@@ -364,6 +366,7 @@ class TestOpenAIProvider:
             OpenAIProvider(api_key="sk-test")
 
 
+@pytest.mark.small
 class TestEmbedTimeout:
     """The configurable timeout threads through every provider HTTP call."""
 
@@ -416,6 +419,7 @@ class TestEmbedTimeout:
         assert captured["timeout"] == 77.0
 
 
+@pytest.mark.small
 class TestVoyageProvider:
     def test_init_raises_without_api_key(self) -> None:
         with pytest.raises(RuntimeError, match="VOYAGE_API_KEY"):
@@ -554,6 +558,7 @@ class TestVoyageProvider:
             VoyageProvider(api_key="pa-test")
 
 
+@pytest.mark.small
 class TestFastEmbedProvider:
     def test_embed_uses_fastembed_model_and_cache(self) -> None:
         vec = MagicMock()
@@ -608,6 +613,7 @@ class TestFastEmbedProvider:
                 _ = provider.dimension
 
 
+@pytest.mark.small
 class TestGetEmbeddingProvider:
     def _ollama_mock_client(self, reachable: bool = True) -> MagicMock:
         mock_client = MagicMock()
@@ -749,12 +755,14 @@ class TestGetEmbeddingProvider:
             get_embedding_provider(cfg)
 
 
+@pytest.mark.small
 def test_embedding_provider_requires_context_length():
     from markdown_vault_mcp.providers import EmbeddingProvider
 
     assert "context_length" in EmbeddingProvider.__abstractmethods__
 
 
+@pytest.mark.small
 class TestAsymmetricEmbeddingSurface:
     """The two embedding doors and the identity token that guards them (#1135)."""
 
@@ -829,6 +837,7 @@ class TestAsymmetricEmbeddingSurface:
         assert provider.provider_variant == ""
 
 
+@pytest.mark.small
 def test_ollama_context_length_parses_api_show(monkeypatch):
     from markdown_vault_mcp.providers import OllamaProvider
 
@@ -862,6 +871,7 @@ def test_ollama_context_length_parses_api_show(monkeypatch):
     assert p.context_length == 8192  # cached, no re-query
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("err_kind", ["connect", "timeout"])
 def test_ollama_context_length_none_on_network_error(monkeypatch, err_kind):
     """An unreachable/slow Ollama (httpx errors, NOT OSError) returns None."""
@@ -891,6 +901,7 @@ def test_ollama_context_length_none_on_network_error(monkeypatch, err_kind):
     assert p.context_length is None
 
 
+@pytest.mark.small
 def test_ollama_context_length_none_on_malformed_body(monkeypatch):
     """A 200 with a non-JSON body (JSONDecodeError = ValueError) returns None."""
     from markdown_vault_mcp.providers import OllamaProvider
@@ -917,6 +928,7 @@ def test_ollama_context_length_none_on_malformed_body(monkeypatch):
     assert p.context_length is None
 
 
+@pytest.mark.small
 def test_ollama_context_length_none_on_non_200(monkeypatch):
     """A non-200 /api/show (e.g. model not pulled) returns None."""
     from markdown_vault_mcp.providers import OllamaProvider
@@ -943,6 +955,7 @@ def test_ollama_context_length_none_on_non_200(monkeypatch):
     assert p.context_length is None
 
 
+@pytest.mark.small
 def test_ollama_context_length_none_when_field_absent(monkeypatch):
     """A 200 whose model_info carries no *.context_length key returns None."""
     from markdown_vault_mcp.providers import OllamaProvider
@@ -969,6 +982,7 @@ def test_ollama_context_length_none_when_field_absent(monkeypatch):
     assert p.context_length is None
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "body",
     [
@@ -1005,6 +1019,7 @@ def test_ollama_context_length_none_on_non_dict_body(monkeypatch, body):
     assert p.context_length is None
 
 
+@pytest.mark.small
 def test_fastembed_context_length_table():
     from markdown_vault_mcp.providers import FastEmbedProvider
 
@@ -1017,6 +1032,7 @@ def test_fastembed_context_length_table():
     assert p.context_length is None
 
 
+@pytest.mark.small
 def test_openai_context_length_table():
     from markdown_vault_mcp.providers import OpenAIProvider
 
@@ -1027,6 +1043,7 @@ def test_openai_context_length_table():
     assert p.context_length is None
 
 
+@pytest.mark.small
 def test_voyage_context_length_table():
     from markdown_vault_mcp.providers import VoyageProvider
 

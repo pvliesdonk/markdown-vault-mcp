@@ -13,7 +13,7 @@ import pytest
 from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.exceptions import StoreCorruptError, StoreUnavailableError
 from markdown_vault_mcp.vault import Vault
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.sidecar_v5_1.notes import NOTES as RELEASED_NOTES
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sidecar_v5_1"
@@ -80,6 +80,7 @@ def _moved_lines(caplog: pytest.LogCaptureFixture) -> list[Any]:
     return [r for r in caplog.records if r.msg.startswith("vector_store_moved_aside")]
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("store", ["numpy", "sqlite"])
 def test_a_corrupt_store_is_moved_aside_and_rebuilt(
     tmp_path: Path, store: str, caplog: pytest.LogCaptureFixture
@@ -104,6 +105,7 @@ def test_a_corrupt_store_is_moved_aside_and_rebuilt(
     assert len(_moved_lines(caplog)) == 1
 
 
+@pytest.mark.medium
 def test_a_corrupt_sqlite_store_is_moved_aside_with_its_wal(tmp_path: Path) -> None:
     # SQLite discards a WAL it cannot use while the open fails, so the files
     # are laid out by hand behind an open that reports them corrupt.
@@ -139,6 +141,7 @@ def test_a_corrupt_sqlite_store_is_moved_aside_with_its_wal(tmp_path: Path) -> N
         assert copy.read_bytes() == copy.name.split(".corrupt-")[0].encode()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("store", ["numpy", "sqlite"])
 def test_a_forced_rebuild_moves_a_corrupt_store_aside(
     tmp_path: Path, store: str
@@ -156,6 +159,7 @@ def test_a_forced_rebuild_moves_a_corrupt_store_aside(
     assert damaged in [p.read_bytes() for p in _aside(tmp_path)]
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("store", ["numpy", "sqlite"])
 def test_a_released_sidecar_donates_to_the_corrupt_rebuild(
     tmp_path: Path, store: str
@@ -184,6 +188,7 @@ def test_a_released_sidecar_donates_to_the_corrupt_rebuild(
         ).read_bytes()
 
 
+@pytest.mark.medium
 @pytest.mark.skipif(
     hasattr(os, "geteuid") and os.geteuid() == 0, reason="root ignores permissions"
 )
@@ -211,6 +216,7 @@ def test_a_store_that_cannot_be_moved_is_unavailable(
     assert (folder / f"index-db-embeddings.{main}").read_bytes() == damaged
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("store", ["numpy", "sqlite"])
 def test_a_reader_never_moves_a_store_aside(tmp_path: Path, store: str) -> None:
     _build(tmp_path, store)
@@ -226,6 +232,7 @@ def test_a_reader_never_moves_a_store_aside(tmp_path: Path, store: str) -> None:
     assert sorted(tmp_path.glob("index-db-embeddings*")) == before
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("store", ["numpy", "sqlite"])
 def test_another_identity_still_rebuilds_from_scratch(
     tmp_path: Path, store: str
@@ -250,6 +257,7 @@ class _SameName(_Counting):
         return "same-name"
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("store", ["numpy", "sqlite"])
 def test_a_dimension_change_under_the_same_model_rebuilds(
     tmp_path: Path, store: str
@@ -269,6 +277,7 @@ def test_a_dimension_change_under_the_same_model_rebuilds(
     assert _aside(tmp_path) == []
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("store", ["numpy", "sqlite"])
 def test_a_search_first_corrupt_rebuild_uses_the_released_sidecar(
     tmp_path: Path, store: str
@@ -291,6 +300,7 @@ def test_a_search_first_corrupt_rebuild_uses_the_released_sidecar(
     assert _aside(tmp_path)
 
 
+@pytest.mark.medium
 def test_a_damaged_sqlite_store_of_another_model_is_moved_aside_not_deleted(
     tmp_path: Path,
 ) -> None:
@@ -300,7 +310,7 @@ def test_a_damaged_sqlite_store_of_another_model_is_moved_aside_not_deleted(
     target = tmp_path / "index-db-embeddings.sqlite3"
     data = bytearray(target.read_bytes())
     middle = len(data) // 2
-    data[middle : middle + 4096] = os.urandom(4096)
+    data[middle : middle + 4096] = b"\xff" * 4096
     target.write_bytes(bytes(data))
     damaged = target.read_bytes()
     vault = _vault(tmp_path, "sqlite", _Counting(dim=16))  # another identity
