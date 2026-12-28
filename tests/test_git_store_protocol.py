@@ -166,11 +166,14 @@ def test_mypy_holds_a_store_to_the_protocol(tmp_path: Path) -> None:
         assert declared.count(old) == 1, name
         sources[name] = declared.replace(old, new) + _ASSIGNMENTS
 
-    found = type_check(tmp_path, sources)
+    errors = {
+        name: [line for line in lines if ": error:" in line]
+        for name, lines in type_check(tmp_path, sources).items()
+    }
 
-    assert found.pop("as_declared") == []
-    for name, lines in found.items():
-        assert any(": error:" in at and "VersionedStore" in at for at in lines), (
-            name,
-            lines,
-        )
+    # Compared at once, so that a failure shows every store that is wrong.
+    about_the_protocol = {
+        name for name, lines in errors.items() if "VersionedStore" in "".join(lines)
+    }
+    assert about_the_protocol == set(_SHORT_OF_THE_PROTOCOL), errors
+    assert errors["as_declared"] == []

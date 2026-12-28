@@ -41,6 +41,8 @@ def type_check(folder: Path, sources: Mapping[str, str]) -> dict[str, list[str]]
             "--no-incremental",
             "--no-error-summary",
             "--hide-error-context",
+            # Else a folder below the working directory is named relative to it.
+            "--show-absolute-path",
             *map(str, paths.values()),
         ]
     )

@@ -31,6 +31,15 @@ def test_each_module_gets_its_own_messages(tmp_path: Path) -> None:
     assert len(found["wrong"]) == 1
 
 
+def test_a_folder_below_the_working_directory_gets_its_messages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    folder = tmp_path / "below"
+    folder.mkdir()
+    assert len(type_check(folder, {"probe": _WRONG})["probe"]) == 1
+
+
 def test_a_check_that_breaks_off_is_not_a_clean_one(tmp_path: Path) -> None:
     with pytest.raises(AssertionError, match="mypy ended with 2"):
         type_check(tmp_path, {"probe": "def broken(:\n"})
