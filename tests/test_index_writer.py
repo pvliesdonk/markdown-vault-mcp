@@ -265,7 +265,9 @@ class TestWorker:
 
         ran: list[str] = []
         jobs = [BuildIndex(), ReindexAll(), BuildEmbeddings()]
-        writer = IndexWriter(runners=dict.fromkeys([j.kind for j in jobs], run), ctx=0)
+        writer = IndexWriter(
+            runners=dict.fromkeys([j.kind for j in jobs], run), ctx=None
+        )
         futures = [writer.submit(job) for job in jobs]
         writer.start()
         assert futures[0].result(timeout=5) == "did build_index"

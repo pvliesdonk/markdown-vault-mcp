@@ -10,6 +10,7 @@ import gc
 import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from typing import TYPE_CHECKING, TypeVar
 
 import pytest
@@ -75,22 +76,20 @@ class TestConnections:
         assert _in_new_thread(pragmas) == [1, 5000, 1]  # 1: ON and NORMAL
         registry.close()
 
-    def test_close_reaches_the_connection_of_a_thread_that_ended(self) -> None:
+    def test_close_reaches_the_connection_of_a_thread_that_ended(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         # Held by a weak reference, that connection would leak (#520).
         closed: list[int] = []
 
         class Tracked(sqlite3.Connection):
             def close(self) -> None:
+                super().close()  # refuses another thread, unless opened for it
                 closed.append(id(self))
-                super().close()
 
-        class Registry(SqliteConnectionRegistry):
-            def connect(self) -> sqlite3.Connection:
-                return sqlite3.connect(
-                    self.connect_uri, uri=True, check_same_thread=False, factory=Tracked
-                )
-
-        registry = Registry(":memory:")
+        tracked_connect = partial(sqlite3.connect, factory=Tracked)
+        monkeypatch.setattr(sqlite3, "connect", tracked_connect)
+        registry = SqliteConnectionRegistry(":memory:")
         ids = [id(registry.conn()), _in_new_thread(lambda: id(registry.conn()))]
         gc.collect()
         assert closed == []
