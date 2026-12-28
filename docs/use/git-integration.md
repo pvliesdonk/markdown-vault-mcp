@@ -324,6 +324,9 @@ so a test delivery pulls exactly as a push does.
 ### What both endpoints do
 
 - An invalid or missing credential returns 401 and no git operation runs.
+- A valid delivery that arrives before the vault is ready returns 503, so the
+  host retries it. This includes a startup that could not build a vault, such
+  as when the configured source directory is missing.
 - A push event pulls first, then reindexes when HEAD differs from the
   revision the index last reflected. A push to a branch the vault does not
   track leaves HEAD where it was, so it costs a fetch and nothing more. A

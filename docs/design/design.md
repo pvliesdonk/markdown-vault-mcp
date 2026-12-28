@@ -9166,6 +9166,17 @@ pending. The status and body of the answer come from the pull alone. The
 paragraph on where the sync tool is offered, in the tool-visibility section
 above, has the rule for the retry.
 
+**A delivery before the vault exists is retryable (#3076).**
+`get_vault_singleton` distinguishes a lifespan that has not started
+(`RuntimeError`) from one that started without building a vault
+(`ConfigurationError`). Both mean that a later delivery may succeed, so both
+hosts answer 503 with `{"error": "vault not initialised"}` and log the delivery
+without a traceback. Before this, only `RuntimeError` was caught; a missing
+source directory made startup finish without a vault, and a signed push escaped
+the handler as an unhandled 500. The short response stays host-independent:
+the startup reason is already logged by the service and is not exposed in the
+webhook response.
+
 GitLab needs two credential fields rather than one, because it has two
 authentication mechanisms with genuinely different security properties:
 

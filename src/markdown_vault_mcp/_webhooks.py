@@ -564,9 +564,9 @@ def make_webhook_handler(provider: WebhookProvider) -> Callable[[Request], Any]:
     - Returns 401 on invalid or absent credentials.
     - Returns 200 for the host's ping event, when it has one, and for
       any event that is not a push.
-    - Returns 503 when the server has not yet initialised (singleton not
-      set), so the host retries rather than treating the delivery as
-      successfully handled.
+    - Returns 503 when the server has not yet initialised (singleton not set)
+      or started without a vault, so the host retries rather than treating the
+      delivery as successfully handled.
     - Hands push events to :func:`_process_push`, which owns the pull, the
       conditional reindex, and the remaining status mapping.
 
@@ -610,7 +610,7 @@ def make_webhook_handler(provider: WebhookProvider) -> Callable[[Request], Any]:
 
         try:
             vault = get_vault_singleton()
-        except RuntimeError:
+        except (ConfigurationError, RuntimeError):
             logger.info(
                 "webhook_vault_not_initialised kind=%s delivery_id=%s",
                 name,

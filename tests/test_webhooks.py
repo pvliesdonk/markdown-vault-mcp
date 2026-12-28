@@ -35,6 +35,7 @@ import time
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 from starlette.applications import Starlette
 from starlette.routing import Route
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
 
 from markdown_vault_mcp._webhooks import (
     GITLAB_TIMESTAMP_TOLERANCE_S,
+    WebhookProvider,
     _verify_github_signature,
     _verify_gitlab_signature,
     github_provider,
@@ -75,6 +77,21 @@ def _make_client(secret: str = SECRET) -> TestClient:
     handler = make_webhook_handler(github_provider(secret))
     app = Starlette(routes=[Route("/github-webhook", handler, methods=["POST"])])
     return TestClient(app, raise_server_exceptions=False)
+
+
+async def _post_webhook_without_thread(
+    provider: WebhookProvider,
+    path: str,
+    body: bytes,
+    headers: dict[str, str],
+) -> httpx.Response:
+    handler = make_webhook_handler(provider)
+    app = Starlette(routes=[Route(path, handler, methods=["POST"])])
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://testserver"
+    ) as client:
+        return await client.post(path, content=body, headers=headers)
 
 
 def _push_body() -> bytes:
@@ -376,6 +393,27 @@ def test_webhook_push_returns_503_when_singleton_not_initialized():
         )
     assert resp.status_code == 503
     assert "error" in resp.json()
+
+
+@pytest.mark.small
+async def test_github_webhook_returns_503_when_vault_could_not_initialise() -> None:
+    """A lifespan that could not build its vault is retryable, not an HTTP 500."""
+    body = _push_body()
+    headers = {
+        "X-Hub-Signature-256": _sign(body),
+        "X-GitHub-Event": "push",
+        "Content-Type": "application/json",
+    }
+    with patch(
+        "markdown_vault_mcp._webhooks.get_vault_singleton",
+        side_effect=ConfigurationError("MARKDOWN_VAULT_MCP_SOURCE_DIR is missing"),
+    ):
+        response = await _post_webhook_without_thread(
+            github_provider(SECRET), "/github-webhook", body, headers
+        )
+
+    assert response.status_code == 503
+    assert response.json() == {"error": "vault not initialised"}
 
 
 def test_webhook_push_no_git_strategy_returns_200(
@@ -912,6 +950,23 @@ def test_gitlab_unsigned_delivery_is_rejected() -> None:
         "/gitlab-webhook", content=_push_body(), headers={"X-Gitlab-Event": "Push Hook"}
     )
     assert response.status_code == 401
+
+
+@pytest.mark.small
+async def test_gitlab_webhook_returns_503_when_vault_could_not_initialise() -> None:
+    """GitLab deliveries share the retryable answer when startup built no vault."""
+    body = _push_body()
+    headers = _gitlab_signed_headers(body) | {"X-Gitlab-Event": "Push Hook"}
+    with patch(
+        "markdown_vault_mcp._webhooks.get_vault_singleton",
+        side_effect=ConfigurationError("MARKDOWN_VAULT_MCP_SOURCE_DIR is missing"),
+    ):
+        response = await _post_webhook_without_thread(
+            gitlab_provider(SIGNING_TOKEN, None), "/gitlab-webhook", body, headers
+        )
+
+    assert response.status_code == 503
+    assert response.json() == {"error": "vault not initialised"}
 
 
 def test_gitlab_push_hook_pulls_and_reindexes() -> None:
