@@ -628,9 +628,7 @@ THREE = {**NOTES, "c.md": "# C\n\nCherries.\n"}
 
 
 class TestBatchedRows:
-    def _untokened(
-        self,
-    ) -> tuple[Any, EmbeddingReconciler]:
+    def _untokened(self) -> tuple[EmbeddingStore, EmbeddingReconciler]:
         _fts, _provider, store, rec = _setup(THREE)
         rec.reconcile(store, site="test")
         store.publish_generation(
@@ -723,9 +721,7 @@ class TestBatchedRows:
 
 @pytest.mark.small
 class TestFailures:
-    def test_a_provider_failure_keeps_the_old_rows_and_the_pass_continues(
-        self,
-    ) -> None:
+    def test_a_provider_failure_keeps_the_old_rows_and_the_pass_continues(self) -> None:
         fts, provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
         before = metadata_by_path(store)["a.md"]
@@ -927,8 +923,10 @@ class TestRetries:
 
 @pytest.mark.small
 class TestRemovalRule:
-    def _orphan(self, **kw):
-        fts, _provider, store, rec = _setup(NOTES, **kw)
+    def _orphan(
+        self, probe: _Probe, excluded: tuple[str, ...] = ()
+    ) -> tuple[FTSIndex, EmbeddingStore, EmbeddingReconciler]:
+        fts, _provider, store, rec = _setup(NOTES, probe, excluded)
         rec.reconcile(store, site="test")
         fts.delete_by_path("a.md")
         return fts, store, rec
@@ -960,10 +958,7 @@ class TestRemovalRule:
 
     def test_an_excluded_tombstone_is_removed(self) -> None:
         probe = _Probe()
-        fts, store, rec = self._orphan(
-            probe=probe,
-            excluded=("a.md",),  # the exclusion wins
-        )
+        fts, store, rec = self._orphan(probe=probe, excluded=("a.md",))
         fts.upsert_tombstone(
             SkippedFile(path="a.md", category="parse_error", detail="x"),
             content_hash="h",
@@ -1161,7 +1156,7 @@ class _Conflicting(_FailingWrites):
 
 @pytest.mark.small
 class TestRetokenOutcomes:
-    def _retokenable(self):
+    def _retokenable(self) -> tuple[EmbeddingStore, EmbeddingReconciler]:
         fts, _provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
         _edit(fts, "a.md", "---\nmodified: 2026-10-17\n---\n# A\n\nApples.\n")
@@ -1188,7 +1183,9 @@ class TestRetokenOutcomes:
 
 @pytest.mark.small
 class TestBulkRetokenWriteFailures:
-    def _legacy(self, monkeypatch: pytest.MonkeyPatch):
+    def _legacy(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> tuple[EmbeddingStore, EmbeddingReconciler]:
         import markdown_vault_mcp.indexing.embedding_reconciler as module
 
         monkeypatch.setattr(module, "_BULK_RETOKEN", 2)
