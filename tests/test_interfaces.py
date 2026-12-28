@@ -26,19 +26,21 @@ from markdown_vault_mcp.interfaces import (
     RunsExactQueries,
 )
 from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery, PathQuery
+from tests.fixtures.search_manager import search_manager
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
 
 @pytest.fixture
-def fts(tmp_path: Path) -> Iterator[FTSIndex]:
-    """A real on-disk index, closed afterwards."""
-    index = FTSIndex(db_path=str(tmp_path / "index.db"))
+def fts() -> Iterator[FTSIndex]:
+    """A real index in memory, closed afterwards."""
+    index = FTSIndex(db_path=":memory:")
     yield index
     index.close()
 
 
+@pytest.mark.small
 class TestFTSIndexConformance:
     """``FTSIndex`` serves both the keyword and graph facets."""
 
@@ -86,6 +88,7 @@ class _GraphOnlyStore:
     def resolve_vault_wikilinks(self) -> int: ...
 
 
+@pytest.mark.small
 class TestFacetsAreIndependent:
     """The protocols separate concepts, not just names."""
 
@@ -109,10 +112,11 @@ class TestFacetsAreIndependent:
         assert not isinstance(object(), IteratesChunks)
 
 
+@pytest.mark.small
 class TestManagersAcceptAnyConformingStore:
     """The managers depend on the seam, not on ``FTSIndex``."""
 
-    def test_link_manager_accepts_a_graph_only_store(self, tmp_path: Path) -> None:
+    def test_link_manager_accepts_a_graph_only_store(self, absent_dir: Path) -> None:
         """``LinkManager`` needs the graph facet plus one relational read.
 
         Constructing it against a hand-rolled store — never an ``FTSIndex`` —
@@ -142,13 +146,14 @@ class TestManagersAcceptAnyConformingStore:
                 # The remaining facet members are unused by this test.
                 raise AttributeError(name)
 
-        mgr = LinkManager(_Store(), tmp_path)  # type: ignore[arg-type]
+        mgr = LinkManager(_Store(), absent_dir)  # type: ignore[arg-type]
 
         backlinks = mgr.get_backlinks("seed.md")
 
         assert [b.source_path for b in backlinks] == ["other.md"]
 
 
+@pytest.mark.small
 def test_interfaces_module_imports_nothing_at_runtime() -> None:
     """The seam stays dependency-free, so depending on it pulls in no backend."""
     source = (
@@ -165,6 +170,7 @@ def test_interfaces_module_imports_nothing_at_runtime() -> None:
     )
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "call",
     [
@@ -178,10 +184,8 @@ def test_interfaces_module_imports_nothing_at_runtime() -> None:
 def test_exact_queries_refuse_on_an_index_without_them(call: Any) -> None:
     """An index lacking the optional capability refuses, pointing at search."""
     from markdown_vault_mcp.exceptions import InvalidRequestError
-    from markdown_vault_mcp.managers.search import SearchManager
 
-    manager = SearchManager.__new__(SearchManager)
-    manager._fts = _GraphOnlyStore()  # type: ignore[assignment]
+    manager = search_manager({}, fts=_GraphOnlyStore())
     query = NoteQuery()
     with pytest.raises(InvalidRequestError, match="does not support exact queries"):
         call(manager, query)

@@ -34,6 +34,7 @@ def windows(monkeypatch: pytest.MonkeyPatch) -> FakeMsvcrt:
     return fake
 
 
+@pytest.mark.medium
 def test_windows_lock_error_mapping(
     windows: FakeMsvcrt, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -55,6 +56,7 @@ def test_windows_lock_error_mapping(
     )
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("same_file", [False, True])
 def test_windows_refcounts_and_unlocks_same_range(
     windows: FakeMsvcrt, tmp_path: Path, same_file: bool

@@ -30,6 +30,7 @@ def _names(folder: Path) -> set[str]:
     return {p.name for p in folder.iterdir()}
 
 
+@pytest.mark.medium
 def test_numpy_quarantine_moves_its_own_files_only(tmp_path: Path) -> None:
     base = tmp_path / "emb"
     own = (tmp_path / "emb.v2.json", tmp_path / "emb.v2.m3.npy")
@@ -44,6 +45,7 @@ def test_numpy_quarantine_moves_its_own_files_only(tmp_path: Path) -> None:
     assert (tmp_path / f"emb.v2.json.{_STAMP}").read_bytes() == b"emb.v2.json"
 
 
+@pytest.mark.medium
 def test_sqlite_quarantine_moves_the_database_and_its_wal(tmp_path: Path) -> None:
     base = tmp_path / "emb"
     own = (
@@ -57,18 +59,21 @@ def test_sqlite_quarantine_moves_the_database_and_its_wal(tmp_path: Path) -> Non
     assert _names(tmp_path) == {"emb.lock"} | {p.name for p in moved}
 
 
+@pytest.mark.medium
 def test_sqlite_quarantine_moves_whichever_files_exist(tmp_path: Path) -> None:
     _touch(tmp_path / "emb.sqlite3")
     moved = SqliteVectorBackend().quarantine(tmp_path / "emb", clock=lambda: _NOON)
     assert [p.name for p in moved] == [f"emb.sqlite3.{_STAMP}"]
 
 
+@pytest.mark.medium
 def test_nothing_to_move_moves_nothing(tmp_path: Path) -> None:
     assert NumpySidecarBackend().quarantine(tmp_path / "emb") == []
     assert SqliteVectorBackend().quarantine(":memory:") == []
     assert NumpySidecarBackend().quarantine(":memory:") == []
 
 
+@pytest.mark.medium
 def test_two_quarantines_in_one_second_keep_both(tmp_path: Path) -> None:
     backend = NumpySidecarBackend()
     _touch(tmp_path / "emb.v2.json")
@@ -80,6 +85,7 @@ def test_two_quarantines_in_one_second_keep_both(tmp_path: Path) -> None:
     assert moved[0].read_bytes() == b"second"
 
 
+@pytest.mark.medium
 def test_a_clash_on_any_file_moves_the_whole_set_to_one_suffix(tmp_path: Path) -> None:
     own = (tmp_path / "emb.v2.json", tmp_path / "emb.v2.m1.npy")
     _touch(*own)
@@ -91,6 +97,7 @@ def test_a_clash_on_any_file_moves_the_whole_set_to_one_suffix(tmp_path: Path) -
     ]
 
 
+@pytest.mark.medium
 @pytest.mark.skipif(
     hasattr(os, "geteuid") and os.geteuid() == 0, reason="root ignores permissions"
 )
@@ -108,6 +115,7 @@ def test_a_refused_rename_is_unavailable(tmp_path: Path) -> None:
     assert _names(tmp_path) == before
 
 
+@pytest.mark.medium
 def test_a_rename_failing_midway_puts_the_first_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -129,6 +137,7 @@ def test_a_rename_failing_midway_puts_the_first_back(
     assert _names(tmp_path) == before
 
 
+@pytest.mark.medium
 def test_the_move_is_logged(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     own = (tmp_path / "emb.v2.json", tmp_path / "emb.v2.m1.npy")
     _touch(*own)
@@ -143,6 +152,7 @@ def test_the_move_is_logged(tmp_path: Path, caplog: pytest.LogCaptureFixture) ->
     assert paths == ",".join(str(p) for p in moved)
 
 
+@pytest.mark.medium
 def test_an_undo_that_fails_is_logged_and_still_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -165,8 +175,9 @@ def test_an_undo_that_fails_is_logged_and_still_unavailable(
     )
 
 
+@pytest.mark.small
 def test_a_refused_stat_is_unavailable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    absent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from markdown_vault_mcp.stores import _quarantine
 
@@ -175,4 +186,4 @@ def test_a_refused_stat_is_unavailable(
 
     monkeypatch.setattr(_quarantine, "path_exists", refused)
     with pytest.raises(StoreUnavailableError, match="cannot be moved aside"):
-        move_aside([tmp_path / "emb.v2.json"], backend="numpy", location="emb")
+        move_aside([absent_dir / "emb.v2.json"], backend="numpy", location="emb")

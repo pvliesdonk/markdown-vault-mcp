@@ -91,6 +91,7 @@ def _intact(base: Path) -> bool:
         conn.close()
 
 
+@pytest.mark.medium
 class TestKills:
     def test_a_kill_before_a_generation_commits_keeps_the_previous_one(
         self, tmp_path: Path
@@ -142,6 +143,7 @@ class TestKills:
         store.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("page_size", [4096, 65536])
 def test_damage_fixture_targets_the_requested_root_page(
     tmp_path: Path, page_size: int
@@ -168,6 +170,7 @@ def test_damage_fixture_targets_the_requested_root_page(
     assert after[start : start + page_size] == b"\xff" * page_size
 
 
+@pytest.mark.medium
 class TestFailedCommits:
     def test_physical_damage_is_classified_on_write(self, tmp_path: Path) -> None:
         base = _seeded(tmp_path)
@@ -247,6 +250,7 @@ def _one_update_wal_bytes(base: Path, documents: int) -> tuple[int, int]:
     return grown, db.stat().st_size
 
 
+@pytest.mark.medium
 def test_one_update_writes_about_the_same_on_a_small_and_a_large_store(
     tmp_path: Path,
 ) -> None:

@@ -75,6 +75,7 @@ def _top_k(store: Any) -> list[list[tuple[str, int, float]]]:
     ]
 
 
+@pytest.mark.small
 class TestTheMatrix:
     def test_is_byte_identical_to_the_stacked_blocks(self) -> None:
         documents = _documents(1938)
@@ -92,7 +93,7 @@ class TestTheMatrix:
         assert (snap.rows, dict(snap.tokens)) == ((), {})
 
     def test_is_held_once(self) -> None:
-        dimension = 256
+        dimension = 1024
         rng = np.random.default_rng(3)
         documents = [
             DocumentRows(
@@ -103,9 +104,9 @@ class TestTheMatrix:
                     for _ in range(8)
                 ],
             )
-            for i in range(1000)
+            for i in range(100)
         ]
-        matrix_bytes = 1000 * 8 * dimension * 4
+        matrix_bytes = 100 * 8 * dimension * 4
         tracemalloc.start()
         try:
             snap = generation_snapshot(
@@ -142,69 +143,57 @@ _SECOND_PASSES = {
 }
 
 
-def _numpy(tmp_path: Path) -> Any:
-    return NumpySidecarBackend().open(tmp_path / "np" / "emb", _A_IDENT)
-
-
-def _resident_sqlite(tmp_path: Path) -> Any:
-    return SqliteVectorBackend().open(tmp_path / "sq" / "emb", _A_IDENT)
-
-
-def _streamed_sqlite(tmp_path: Path) -> Any:
-    return SqliteVectorBackend(search="streamed").open(
-        tmp_path / "ss" / "emb", _A_IDENT
-    )
-
-
 _A_IDENT = EmbeddingIdentity("fake", "m", "", "v1", 3)
-# The stores that read *documents* twice; a streamed one reads it once.
-_STORES: dict[str, Callable[[Path], Any]] = {
-    "numpy": _numpy,
-    "sqlite resident": _resident_sqlite,
-}
 
 
-class TestASinglePassIterator:
-    @pytest.mark.parametrize("store_name", sorted(_STORES))
-    def test_is_refused_before_anything_is_written(
-        self, tmp_path: Path, store_name: str
-    ) -> None:
-        store = _STORES[store_name](tmp_path)
-        store.publish_generation(_A_IDENT, [doc("old.md", [[1, 0, 0]])])
-        with pytest.raises(TypeError, match="re-iterable"):
-            store.publish_generation(_A_IDENT, iter([_A, _B]))
-        assert (store.generation, store.count, store.tokens()) == (
-            1,
-            1,
-            {"old.md": "t1"},
-        )
-        store.close()
-
-    def test_is_published_by_a_streamed_store(self, tmp_path: Path) -> None:
-        store = _streamed_sqlite(tmp_path)
-        store.publish_generation(_A_IDENT, (d for d in [_A, _B]))
-        assert (store.generation, store.count) == (1, 3)
-        store.close()
-
-
+@pytest.mark.small
 class TestASecondPassThatDiffers:
-    @pytest.mark.parametrize("store_name", sorted(_STORES))
     @pytest.mark.parametrize("case", sorted(_SECOND_PASSES))
-    def test_is_refused_and_changes_nothing(
-        self, tmp_path: Path, store_name: str, case: str
-    ) -> None:
-        store = _STORES[store_name](tmp_path)
-        store.publish_generation(_A_IDENT, [doc("old.md", [[1, 0, 0]])])
+    def test_is_refused(self, case: str) -> None:
         replay = _Replay([_A, _B], _SECOND_PASSES[case])
         with pytest.raises(ValueError, match="second pass"):
-            store.publish_generation(_A_IDENT, replay)
+            generation_snapshot(_A_IDENT, replay)
         assert replay.reads == 2
+
+
+@pytest.mark.small
+class TestARefusedGeneration:
+    """The stores that read *documents* twice; a streamed one reads it once."""
+
+    @pytest.fixture(params=[NumpySidecarBackend, SqliteVectorBackend])
+    def store(self, request: pytest.FixtureRequest) -> Iterator[Any]:
+        store = request.param().open(None, _A_IDENT)
+        store.publish_generation(_A_IDENT, [doc("old.md", [[1, 0, 0]])])
+        yield store
+        store.close()
+
+    @pytest.mark.parametrize(
+        ("documents", "error"),
+        [
+            (lambda: iter([_A, _B]), TypeError),
+            (lambda: _Replay([_A, _B], [_A]), ValueError),
+        ],
+        ids=["a single-pass iterator", "a second pass that differs"],
+    )
+    def test_changes_nothing(
+        self, store: Any, documents: Callable[[], Any], error: type[Exception]
+    ) -> None:
+        refused = documents()
+        with pytest.raises(error, match=r"re-iterable|second pass"):
+            store.publish_generation(_A_IDENT, refused)
         assert (store.generation, store.count, store.tokens()) == (
             1,
             1,
             {"old.md": "t1"},
         )
-        store.close()
+
+
+@pytest.mark.medium
+def test_a_streamed_store_publishes_a_single_pass_iterator(tmp_path: Path) -> None:
+    store = SqliteVectorBackend(search="streamed").open(tmp_path / "emb", _A_IDENT)
+    store.publish_generation(_A_IDENT, (d for d in [_A, _B]))
+    assert (store.generation, store.count) == (1, 3)
+    store.close()
 
 
 def _sqlite_chunks(path: Path) -> list[Any]:
@@ -217,6 +206,7 @@ def _sqlite_chunks(path: Path) -> list[Any]:
         conn.close()
 
 
+@pytest.mark.medium
 class TestTheSameGenerationAsBefore:
     def test_numpy_saves_main_s_matrix_and_searches_alike(self, tmp_path: Path) -> None:
         documents = _documents(1938)

@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
+import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -24,11 +26,15 @@ from markdown_vault_mcp.types import (
     EmbeddingIdentity,
     VectorRow,
 )
-from tests.fixtures.source_neutral_contract import SourceNeutralContract
+from tests.fixtures.source_neutral_contract import (
+    SourceNeutralContract,
+    SourceNeutralRebuildContract,
+)
 from tests.fixtures.store_contract import StoreLifecycleContract
 from tests.fixtures.vector_store_contract import (
     IDENT,
     PersistentVectorStoreContract,
+    ReaderSafetyContract,
     VectorStoreContract,
     doc,
 )
@@ -88,6 +94,7 @@ def _sql(tmp_path: Path, statement: str) -> None:
 
 
 class TestBackend:
+    @pytest.mark.small
     def test_names_itself_and_is_registered(self) -> None:
         from markdown_vault_mcp.interfaces import StoreBackend, VectorBackend
         from markdown_vault_mcp.stores.registry import get_backend
@@ -98,11 +105,13 @@ class TestBackend:
         assert (backend.family, backend.name) == ("vector", "sqlite")
         assert get_backend("vector", "sqlite") is SqliteVectorBackend
 
+    @pytest.mark.small
     def test_an_identity_is_required(self) -> None:
         backend = SqliteVectorBackend()
         with pytest.raises(ValueError, match="EmbeddingIdentity"):
             backend.open(None)
 
+    @pytest.mark.medium
     def test_in_memory_writes_no_file(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -113,10 +122,12 @@ class TestBackend:
         store.close()
         assert list(tmp_path.iterdir()) == []
 
+    @pytest.mark.medium
     def test_the_database_is_the_base_with_its_own_suffix(self, tmp_path: Path) -> None:
         _seed(tmp_path)
         assert _db(tmp_path).is_file()
 
+    @pytest.mark.medium
     def test_every_connection_commits_with_full_sync(self, tmp_path: Path) -> None:
         store = SqliteVectorBackend().open(_base(tmp_path), IDENT)
         store.replace_document(doc("a.md", [[1, 0, 0]]), expected_token=ANY_TOKEN)
@@ -126,6 +137,7 @@ class TestBackend:
         store.close()
 
 
+@pytest.mark.small
 class TestInMemoryConformance(VectorStoreContract, SourceNeutralContract):
     @pytest.fixture
     def make_store(self, opened: list[Any]) -> Callable[..., Any]:
@@ -134,8 +146,12 @@ class TestInMemoryConformance(VectorStoreContract, SourceNeutralContract):
         )
 
 
+@pytest.mark.medium
 class TestFileConformance(
-    VectorStoreContract, PersistentVectorStoreContract, SourceNeutralContract
+    VectorStoreContract,
+    PersistentVectorStoreContract,
+    SourceNeutralContract,
+    SourceNeutralRebuildContract,
 ):
     @pytest.fixture
     def make_store(self, tmp_path: Path, opened: list[Any]) -> Callable[..., Any]:
@@ -157,8 +173,12 @@ def _streamed(**kw: Any) -> SqliteVectorBackend:
     )  # 2 rows at dimension 3
 
 
+@pytest.mark.medium
 class TestStreamedFileConformance(
-    VectorStoreContract, PersistentVectorStoreContract, SourceNeutralContract
+    VectorStoreContract,
+    PersistentVectorStoreContract,
+    SourceNeutralContract,
+    SourceNeutralRebuildContract,
 ):
     @pytest.fixture
     def make_store(self, tmp_path: Path, opened: list[Any]) -> Callable[..., Any]:
@@ -173,6 +193,30 @@ class TestStreamedFileConformance(
         )
 
 
+@pytest.mark.medium
+class TestInMemoryRebuild(SourceNeutralRebuildContract):
+    @pytest.fixture
+    def make_store(self, opened: list[Any]) -> Callable[..., Any]:
+        return lambda identity: _tracked(
+            opened, SqliteVectorBackend().open(None, identity)
+        )
+
+
+@pytest.mark.medium
+class TestReaderSafety(ReaderSafetyContract):
+    """Once per way of reading: from the resident snapshot, and streamed."""
+
+    @pytest.fixture(params=["resident", "streamed"])
+    def make_store(
+        self, request: pytest.FixtureRequest, tmp_path: Path, opened: list[Any]
+    ) -> Callable[..., Any]:
+        backend = _streamed() if request.param == "streamed" else SqliteVectorBackend()
+        return lambda identity: _tracked(
+            opened, backend.open(_base(tmp_path), identity)
+        )
+
+
+@pytest.mark.medium
 class TestStreamedFileLifecycle(StoreLifecycleContract):
     @pytest.fixture
     def open_store(self, tmp_path: Path) -> Callable[[], Any]:
@@ -198,16 +242,19 @@ class TestStreamedFileLifecycle(StoreLifecycleContract):
 
 
 class TestStreamedBackend:
+    @pytest.mark.small
     @pytest.mark.parametrize("kw", [{"search": "lazy"}, {"workspace_bytes": 0}])
     def test_refuses_a_bad_mode_or_workspace(self, kw: dict[str, Any]) -> None:
         with pytest.raises(ValueError):
             SqliteVectorBackend(**kw)
 
+    @pytest.mark.small
     def test_in_memory_stays_resident(self) -> None:
         store = _streamed().open(None, IDENT)
         assert store._streamed is False
         store.close()
 
+    @pytest.mark.medium
     @pytest.mark.parametrize(
         "statement",
         [
@@ -224,6 +271,7 @@ class TestStreamedBackend:
         with pytest.raises(StoreCorruptError):
             backend.open(base, IDENT)
 
+    @pytest.mark.medium
     @pytest.mark.parametrize(
         ("statement", "read"),
         [
@@ -249,6 +297,7 @@ class TestStreamedBackend:
             call()
         store.close()
 
+    @pytest.mark.medium
     def test_a_failing_read_is_unavailable(self, tmp_path: Path) -> None:
         _seed(tmp_path)
         store = _streamed().open(_base(tmp_path), IDENT)
@@ -264,6 +313,7 @@ class TestStreamedBackend:
         store._registry.conn = real  # type: ignore[method-assign]
         store.close()
 
+    @pytest.mark.medium
     def test_a_read_racing_close_reports_the_store_closed(self, tmp_path: Path) -> None:
         _seed(tmp_path)
         store = _streamed().open(_base(tmp_path), IDENT)
@@ -280,6 +330,7 @@ class TestStreamedBackend:
         store._closed = False
         store.close()  # release the database the staged race left open
 
+    @pytest.mark.medium
     def test_a_fresh_store_reads_empty_until_its_first_write_commits(
         self, tmp_path: Path
     ) -> None:
@@ -302,6 +353,7 @@ class TestStreamedBackend:
         assert fresh.tokens() == {"new.md": "t1"}
         fresh.close()
 
+    @pytest.mark.medium
     def test_a_reader_sees_the_owners_later_writes(self, tmp_path: Path) -> None:
         _seed(tmp_path)
         owner = _streamed().open(_base(tmp_path), IDENT)
@@ -314,6 +366,7 @@ class TestStreamedBackend:
         reader.close()
         owner.close()
 
+    @pytest.mark.medium
     @pytest.mark.parametrize("dimension", [3, 4], ids=["same-width", "wider"])
     def test_a_reader_refuses_rows_of_another_identity(
         self, tmp_path: Path, dimension: int
@@ -330,6 +383,7 @@ class TestStreamedBackend:
         reader.close()
         owner.close()
 
+    @pytest.mark.medium
     def test_a_reader_reports_the_owners_generation(self, tmp_path: Path) -> None:
         _seed(tmp_path)
         owner = _streamed().open(_base(tmp_path), IDENT)
@@ -339,6 +393,7 @@ class TestStreamedBackend:
         reader.close()
         owner.close()
 
+    @pytest.mark.medium
     def test_a_store_holding_no_rows_reads_empty(self, tmp_path: Path) -> None:
         store = _streamed().open(_base(tmp_path), IDENT)
         store.replace_document(DocumentRows("e.md", "te", []), expected_token=ANY_TOKEN)
@@ -347,6 +402,7 @@ class TestStreamedBackend:
         assert store.tokens() == {"e.md": "te"}
         store.close()
 
+    @pytest.mark.medium
     def test_a_database_without_an_identity_yet_reads_empty(
         self, tmp_path: Path
     ) -> None:
@@ -358,6 +414,7 @@ class TestStreamedBackend:
         assert (store.count, store.generation, store.search([1, 0, 0])) == (0, 0, [])
         store.close()
 
+    @pytest.mark.medium
     def test_removing_an_absent_path_writes_nothing(self, tmp_path: Path) -> None:
         _seed(tmp_path)
         store = _streamed().open(_base(tmp_path), IDENT)
@@ -369,6 +426,7 @@ class TestStreamedBackend:
         store.close()
 
 
+@pytest.mark.medium
 class TestFileLifecycle(StoreLifecycleContract):
     @pytest.fixture
     def open_store(self, tmp_path: Path) -> Callable[[], Any]:
@@ -395,6 +453,7 @@ class TestFileLifecycle(StoreLifecycleContract):
         return RuntimeError
 
 
+@pytest.mark.medium
 class TestRestart:
     def test_rows_tokens_identity_and_generation_survive_reopening(
         self, tmp_path: Path
@@ -470,6 +529,7 @@ class TestRestart:
         assert _reopened(tmp_path)[1] == {"a.md": "ta"}
 
 
+@pytest.mark.medium
 class TestOpenOutcomes:
     def test_no_file_opens_an_empty_store_and_creates_only_its_lock(
         self, tmp_path: Path
@@ -563,6 +623,7 @@ class TestOpenOutcomes:
 
 
 class TestOpenFresh:
+    @pytest.mark.medium
     def test_the_old_rows_stay_until_the_first_write(self, tmp_path: Path) -> None:
         _seed(tmp_path)
         other = EmbeddingIdentity("fake", "m2", "", "v1", 2)
@@ -577,6 +638,7 @@ class TestOpenFresh:
         assert again.tokens() == {"new.md": "t1"}
         again.close()
 
+    @pytest.mark.medium
     def test_a_conflicting_first_write_keeps_the_old_rows(self, tmp_path: Path) -> None:
         _seed(tmp_path)
         fresh = SqliteVectorBackend().open_fresh(_base(tmp_path), IDENT)
@@ -587,6 +649,7 @@ class TestOpenFresh:
         fresh.close()
         assert _reopened(tmp_path)[1] == {"a.md": "ta"}
 
+    @pytest.mark.medium
     def test_a_file_that_is_not_a_database_is_moved_aside(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -604,6 +667,7 @@ class TestOpenFresh:
         ]
         assert line.args[:2] == (str(_base(tmp_path)), "unusable")  # type: ignore[index]
 
+    @pytest.mark.medium
     def test_a_store_whose_meta_will_not_decode_is_moved_aside(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -622,6 +686,7 @@ class TestOpenFresh:
         ]
         assert line.args[:2] == (str(_base(tmp_path)), "unusable")  # type: ignore[index]
 
+    @pytest.mark.medium
     def test_a_newer_format_is_not_replaced(self, tmp_path: Path) -> None:
         _seed(tmp_path)
         _sql(tmp_path, "UPDATE meta SET value = '2' WHERE key = 'format_version'")
@@ -631,12 +696,14 @@ class TestOpenFresh:
             fresh.replace_document(document, expected_token=ANY_TOKEN)
         fresh.close()
 
+    @pytest.mark.small
     def test_in_memory(self) -> None:
         store = SqliteVectorBackend().open_fresh(None, IDENT)
         assert store.count == 0
         store.close()
 
 
+@pytest.mark.medium
 class TestDamagedPages:
     def test_a_rebuild_replaces_a_database_with_damaged_pages(
         self, tmp_path: Path
@@ -664,6 +731,7 @@ class TestDamagedPages:
         assert [p.read_bytes() for p in copies] == [damaged]  # kept, not deleted
 
 
+@pytest.mark.medium
 class TestWalAfterAGeneration:
     def test_a_generation_publish_leaves_no_store_sized_wal(
         self, tmp_path: Path
@@ -680,14 +748,14 @@ class TestWalAfterAGeneration:
     def test_an_open_read_neither_stalls_the_publish_nor_hides_the_skipped_truncate(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
-        import time
-
         store = _streamed().open(_base(tmp_path), IDENT)
         store.replace_document(doc("a.md", [[1, 0, 0]]), expected_token=ANY_TOKEN)
         reader = sqlite3.connect(_db(tmp_path), isolation_level=None)
         reader.execute("BEGIN")
         reader.execute("SELECT * FROM chunks").fetchone()  # a streamed scan's snapshot
         documents = [doc(f"n{i}.md", [[1, 0, 0]], pad="x" * 400) for i in range(2000)]
+        # Waiting is what must not happen, and only time shows it: SQLite would
+        # wait out the busy timeout (5 s); the publish itself takes about 0.1 s.
         started = time.monotonic()
         with caplog.at_level(logging.WARNING):
             store.publish_generation(IDENT, documents)
@@ -700,11 +768,23 @@ class TestWalAfterAGeneration:
         assert (wal.stat().st_size if wal.exists() else 0) < 64 * 1024
 
 
+class _AnnouncingLock:
+    """A store's lock that says when a thread has come to wait for it."""
+
+    def __init__(self, lock: Any) -> None:
+        self._lock = lock
+        self.awaited = threading.Event()
+
+    def __enter__(self) -> None:
+        self.awaited.set()
+        self._lock.acquire()
+
+    def __exit__(self, *_exc: object) -> None:
+        self._lock.release()
+
+
 def _queued_behind_close(store: Any, call: Callable[[], Any]) -> list[Exception]:
     """Run *call* on a thread while a close holds the store's lock; return its error."""
-    import threading
-    import time
-
     errors: list[Exception] = []
 
     def run() -> None:
@@ -713,17 +793,19 @@ def _queued_behind_close(store: Any, call: Callable[[], Any]) -> list[Exception]
         except Exception as exc:  # the test inspects whatever it raised
             errors.append(exc)
 
-    store._lock.acquire()
+    held = store._lock
+    store._lock = queue = _AnnouncingLock(held)
     worker = threading.Thread(target=run)
-    worker.start()
-    time.sleep(0.05)
-    store._closed = True  # what close() does while it holds the lock
-    store._registry.close()
-    store._lock.release()
+    with held:
+        worker.start()
+        assert queue.awaited.wait(30)
+        store._closed = True  # what close() does while it holds the lock
+        store._registry.close()
     worker.join()
     return errors
 
 
+@pytest.mark.medium
 class TestLifecycleRaces:
     def test_a_checkpoint_queued_behind_close_reports_the_store_closed(
         self, tmp_path: Path
@@ -767,6 +849,7 @@ class TestLifecycleRaces:
         store.close()
 
 
+@pytest.mark.medium
 class TestForeignDatabases:
     def test_a_writable_open_leaves_a_foreign_database_as_it_was(
         self, tmp_path: Path
@@ -791,6 +874,7 @@ class TestForeignDatabases:
             backend.open(base, IDENT)
 
 
+@pytest.mark.medium
 class TestDeferredCreation:
     def test_a_first_write_under_a_file_is_unavailable_and_logged(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
@@ -870,6 +954,7 @@ class TestDeferredCreation:
 
 
 class TestResources:
+    @pytest.mark.small
     def test_satisfies_the_protocol(self) -> None:
         from markdown_vault_mcp.interfaces import ReportsResources
 
@@ -877,6 +962,7 @@ class TestResources:
         assert isinstance(store, ReportsResources)
         store.close()
 
+    @pytest.mark.small
     def test_in_memory_is_resident_with_no_files(self) -> None:
         store = _streamed().open(None, IDENT)  # in memory: always resident
         store.replace_document(doc("a.md", [[1, 0, 0]]), expected_token=ANY_TOKEN)
@@ -889,6 +975,7 @@ class TestResources:
         assert r.resident_vector_bytes == 1 * 3 * 4
         store.close()
 
+    @pytest.mark.medium
     def test_a_file_store_before_its_first_write_stores_nothing(
         self, tmp_path: Path
     ) -> None:
@@ -902,6 +989,7 @@ class TestResources:
         assert r.resident_vector_bytes == 0
         store.close()
 
+    @pytest.mark.medium
     def test_a_file_store_measures_its_files(self, tmp_path: Path) -> None:
         resident = SqliteVectorBackend().open(_base(tmp_path), IDENT)
         resident.replace_document(doc("a.md", [[1, 0, 0]]), expected_token=ANY_TOKEN)
@@ -918,6 +1006,7 @@ class TestResources:
         assert r.resident_vector_bytes == 12
         resident.close()
 
+    @pytest.mark.small
     def test_a_closed_store_refuses(self) -> None:
         store = SqliteVectorBackend().open(None, IDENT)
         store.close()
@@ -925,6 +1014,7 @@ class TestResources:
             store.resources()
 
 
+@pytest.mark.medium
 class TestUnusedReleasedSidecar:
     """A SQLite writer reports a released sidecar left beside it (#1505)."""
 
