@@ -202,7 +202,7 @@ class TestOkfResolversPreferBoundPrincipal:
     """_okf_write's resolvers use the bound Principal when one exists (#1160).
 
     The context-reading fallback path is pinned — unmodified — by
-    ``tests/test_okf_write.py``; these tests cover the new preferred branch.
+    ``tests/test_okf_write_stamp.py``; these tests cover the new preferred branch.
     """
 
     def test_resolve_human_subject_uses_principal(

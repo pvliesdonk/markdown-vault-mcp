@@ -127,7 +127,7 @@ class TestTransformsAreMechanicalThroughEveryEntryPoint:
         # attestation: the bytes changed mechanically, not by an author.
         _write(enforced_vault, "guides/target.md", "---\ntitle: T\n---\n# T\n")
         (enforced_vault.source_dir / "guides" / "src.md").write_text(
-            "---\ntitle: S\ngenerated:\n  by: human:someone\n  at: '2020-01-01T00:00:00Z'\n"
+            "---\ntype: Note\ntitle: S\ngenerated:\n  by: human:someone\n  at: '2020-01-01T00:00:00Z'\n"
             "verified:\n  - by: human:someone\n    at: '2020-01-01T00:00:00Z'\n---\n"
             "See [[target]].\n",
             encoding="utf-8",

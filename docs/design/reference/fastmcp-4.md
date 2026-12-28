@@ -94,7 +94,7 @@ does not attempt to catalogue the rest of FastMCP's API.
 - A default `fastmcp.Client` uses `mode="auto"` and negotiates the modern
   MCP 2026-07-28 era when the server supports it; `mode="legacy"` selects a
   handshake-era connection. [source: upgrade]
-  [pins: tests/test_okf_write.py::TestOkfVerifyElicit::test_legacy_connection_uses_server_initiated_elicitation]
+  [pins: tests/test_okf_write_tools.py::TestOkfVerifyElicit::test_legacy_connection_uses_server_initiated_elicitation]
 
 ### Elicitation
 
@@ -102,16 +102,16 @@ does not attempt to catalogue the rest of FastMCP's API.
   `ctx.elicit()` mid-request. It returns an `InputRequiredResult`, and the
   client answers by making a fresh request whose keyed answers are available
   through `ctx.input_responses`. [source: elicitation]
-  [pins: tests/test_okf_write.py::TestOkfVerifyElicit::test_writes_on_affirmative_elicitation]
+  [pins: tests/test_okf_write_tools.py::TestOkfVerifyElicit::test_writes_on_affirmative_elicitation]
 - On handshake-era connections, the inverse applies: the handler calls
   `ctx.elicit()`, and returning `InputRequiredResult` is rejected. A server
   supporting both eras must branch on `ctx.request_context.protocol_version`.
   [source: elicitation]
-  [pins: tests/test_okf_write.py::TestOkfVerifyElicit::test_legacy_connection_uses_server_initiated_elicitation]
+  [pins: tests/test_okf_write_tools.py::TestOkfVerifyElicit::test_legacy_connection_uses_server_initiated_elicitation]
 - A modern elicitation answer must be checked for `action == "accept"` before
   reading `content`; decline and cancel answers may carry no content.
   [source: elicitation]
-  [pins: tests/test_okf_write.py::TestOkfVerifyElicit::test_declined_elicitation_writes_nothing, tests/test_okf_write.py::TestOkfVerifyElicit::test_negative_reply_writes_nothing]
+  [pins: tests/test_okf_write_tools.py::TestOkfVerifyElicit::test_declined_elicitation_writes_nothing, tests/test_okf_write_tools.py::TestOkfVerifyElicit::test_negative_reply_writes_nothing]
 
 ### Resource-template path screening
 

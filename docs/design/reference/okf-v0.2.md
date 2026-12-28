@@ -106,7 +106,7 @@ months, not twelve.
 - Producers "MAY include any additional keys"; consumers "SHOULD preserve
   unknown keys when round-tripping and MUST NOT reject documents with
   unrecognized fields". [source: spec] (§4.1)
-  [pins: tests/test_okf_write.py::TestApplyOkfWriteStamp::test_preserves_sources_and_other_fields, tests/test_okf.py::TestOkfAudit::test_mixed_vault_report]
+  [pins: tests/test_okf_write_stamp.py::TestApplyOkfWriteStamp::test_preserves_sources_and_other_fields, tests/test_okf.py::TestOkfAudit::test_mixed_vault_report]
 
 ### Trust: `generated`, `verified`, tiers (§5.2, §5.3, §7)
 
@@ -114,16 +114,16 @@ months, not twelve.
   `generated.by` is required within `generated` and is an actor;
   `generated.at` is "an ISO 8601 datetime marking the content's last
   meaningful change". [source: spec] (§5.2) [source: spec-july] (§5.2)
-  [pins: tests/test_okf_write.py::TestApplyOkfWriteStamp::test_stamps_generated_on_a_note_without_frontmatter, tests/test_okf_write.py::TestApplyOkfWriteStamp::test_a_local_offset_instant_is_written_as_utc]
+  [pins: tests/test_okf_write_stamp.py::TestApplyOkfWriteStamp::test_stamps_generated_on_a_note_without_frontmatter, tests/test_okf_write_stamp.py::TestApplyOkfWriteStamp::test_a_local_offset_instant_is_written_as_utc]
 - `verified` is "a list of verification events, each with `by` (an actor)
   and `at` (an ISO 8601 datetime)"; it "is independent of `generated.at`:
   content can change without re-confirmation, and facts can be re-confirmed
   without regeneration". [source: spec] (§5.2)
-  [pins: tests/test_okf_write.py::TestAppendOkfVerification::test_creates_verified_list_when_absent]
+  [pins: tests/test_okf_write_stamp.py::TestAppendOkfVerification::test_creates_verified_list_when_absent]
 - "A single verifier MAY be written as one `{ by, at }` mapping without
   the list dash. Consumers MUST treat a bare mapping as a one-element
   list" — restated as a consumer MUST in §11. [source: spec] (§5.2, §11)
-  [pins: tests/test_okf.py::test_derive_trust_tier, tests/test_okf_write.py::TestAppendOkfVerification::test_a_bare_mapping_is_kept_as_the_first_entry, tests/test_okf_write.py::TestOkfVerifyTrustAuth::test_counts_a_bare_mapping_as_one]
+  [pins: tests/test_okf.py::test_derive_trust_tier, tests/test_okf_write_stamp.py::TestAppendOkfVerification::test_a_bare_mapping_is_kept_as_the_first_entry, tests/test_okf_write_tools.py::TestOkfVerifyTrustAuth::test_counts_a_bare_mapping_as_one]
 - Tiers, lowest to highest: no `verified` key ⇒ unverified; "`verified` by
   non-`human:` actors only ⇒ machine-confirmed"; "`verified` by a
   `human:<id>` actor ⇒ human-reviewed". "Trust tiers are advisory signals,
@@ -133,7 +133,7 @@ months, not twelve.
   person, `process:<id>` for an automated process; "producers MUST use
   [`human:`] for hand-authored or human-confirmed content" because
   consumers key trust off that prefix. [source: spec] (§7)
-  [pins: tests/test_okf_write.py::TestActorResolution::test_tool_actor_format, tests/test_okf_write.py::TestApplyOkfWriteStamp::test_human_actor_is_recorded_verbatim]
+  [pins: tests/test_okf_write_stamp.py::TestActorResolution::test_tool_actor_format, tests/test_okf_write_stamp.py::TestApplyOkfWriteStamp::test_human_actor_is_recorded_verbatim]
 - The spec says nothing about a tier for a malformed `verified` entry.
   The server formerly promoted any mapping, including `{}`; #1444 follows
   the adopted north star instead, counting only usable actor/timestamp
@@ -172,7 +172,7 @@ months, not twelve.
   form a `str`; python-frontmatter uses the same loader] The server's own
   stamps are therefore written as strings, UTC with `Z`, the spec's example
   form (#1372).
-  [pins: tests/test_okf_write.py::TestApplyOkfWriteStamp::test_the_stamp_is_a_quoted_string_not_a_yaml_timestamp]
+  [pins: tests/test_okf_write_stamp.py::TestApplyOkfWriteStamp::test_the_stamp_is_a_quoted_string_not_a_yaml_timestamp]
 
 ### Provenance: `sources` (§5.1)
 
@@ -249,7 +249,7 @@ tree, 2026-09-07].
   re-confirmation"; the server's enforced write layer cleared it on its own
   content-changing writes. Fixed by #2405 under OKF 0.3 §5.3: the layer now
   keeps the events as history (row 16 of the [v0.3 page](okf-v0.3.md)).
-  [pins: tests/test_okf_write.py::TestContentWriteMatrix::test_body_write_keeps_verified_and_stamps, tests/test_okf_write.py::TestContentWriteMatrix::test_rename_preserves_verified]
+  [pins: tests/test_okf_write_vault.py::TestContentWriteMatrix::test_body_write_keeps_verified_and_stamps, tests/test_okf_write_vault.py::TestContentWriteMatrix::test_rename_preserves_verified]
 - **Reserved files are exempt from the `type` rule in the audit and the
   stats** (#1251, #962). The spec's conformance rule 2 applies to "every
   frontmatter block". §8 allows an index file none beyond the root's
