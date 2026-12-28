@@ -182,6 +182,32 @@ def test_reads():
 
 
 @pytest.mark.medium
+def test_a_small_test_may_look_up_a_package_version(inner: pytest.Pytester) -> None:
+    # The lookup lists each `sys.path` folder it has not listed since the
+    # folder last changed, this one among them.
+    folder = inner.mkdir("on_the_path")
+    inner.makepyfile(
+        f"""{_IMPORTS}
+from importlib.metadata import version
+
+@pytest.mark.small
+def test_version(monkeypatch):
+    monkeypatch.syspath_prepend({str(folder)!r})
+    assert version("pytest")
+
+@pytest.mark.small
+def test_listing_it_directly():
+    os.listdir({str(folder)!r})
+"""
+    )
+
+    result = inner.runpytest(*_GUARD)
+
+    result.assert_outcomes(passed=1, failed=1)
+    result.stdout.fnmatch_lines(["*listed a folder (os.listdir*on_the_path*"])
+
+
+@pytest.mark.medium
 def test_a_small_test_may_not_use_tmp_path(inner: pytest.Pytester) -> None:
     inner.makepyfile(
         f"{_IMPORTS}\n@pytest.mark.small\ndef test_it(tmp_path):\n    pass\n"

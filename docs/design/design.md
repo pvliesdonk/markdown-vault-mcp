@@ -9625,7 +9625,8 @@ it starts a subprocess, creates or connects an `AF_INET` or `AF_INET6` socket,
 starts a `threading.Thread` or calls `time.sleep`. Unix-domain sockets stay
 allowed, because asyncio's event loop opens a socket pair. It also fails the
 test when it opens a file, lists a folder or changes the tree (#2859). Reading
-code, the interpreter's files and installed packages stays allowed.
+code, the interpreter's files and installed packages stays allowed, and so
+does `importlib.metadata`'s lookup of a package's version (#3032).
 Session-scoped fixtures, shared infrastructure built once, set up without
 that check. `os.stat` and SQLite's own file access are not guarded. A test without a
 size marker is not checked until its subsystem is migrated under
