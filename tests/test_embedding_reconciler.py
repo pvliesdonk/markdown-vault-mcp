@@ -14,7 +14,7 @@ import markdown_vault_mcp.indexing.embedding_reconciler as reconciler_module
 from markdown_vault_mcp.embed_text import EmbedTextBuilder
 from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.indexing.embedding_reconciler import EmbeddingReconciler
-from markdown_vault_mcp.scanner import HeadingChunker, parse_note
+from markdown_vault_mcp.scanner import HeadingChunker, parse_note_content
 from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
 from markdown_vault_mcp.types import (
     ANY_TOKEN,
@@ -24,12 +24,14 @@ from markdown_vault_mcp.types import (
     SourceState,
     VectorRow,
 )
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.vectors import metadata_by_path
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from markdown_vault_mcp.interfaces import EmbeddingStore
 
 
 class _Counting(MockEmbeddingProvider):
@@ -55,17 +57,19 @@ def _close_indexes() -> Iterator[None]:
         _OPEN.pop().close()
 
 
-def _index(
-    tmp_path: Path, notes: dict[str, str], chunker: HeadingChunker | None = None
-) -> FTSIndex:
+def _index(notes: dict[str, str], chunker: HeadingChunker | None = None) -> FTSIndex:
     fts = FTSIndex(db_path=":memory:")
     _OPEN.append(fts)
     for name, text in notes.items():
-        (tmp_path / name).write_text(text)
-        fts.upsert_note(
-            parse_note(tmp_path / name, tmp_path, chunker or HeadingChunker())
-        )
+        _edit(fts, name, text, chunker)
     return fts
+
+
+def _edit(
+    fts: FTSIndex, name: str, text: str, chunker: HeadingChunker | None = None
+) -> None:
+    """Index *text* as the note *name*, as a reindex after an edit does."""
+    fts.upsert_note(parse_note_content(text.encode(), name, 0.0, chunker))
 
 
 class _Probe:
@@ -81,28 +85,37 @@ class _Probe:
         return SourceState(status, "t" if status == "present" else None)  # type: ignore[arg-type]
 
 
+def _reconciler(fts: Any, provider: _Counting, **options: Any) -> EmbeddingReconciler:
+    """Return a reconciler of *fts* in batches of four; *options* replace the rest."""
+    defaults: dict[str, Any] = {
+        "embed_builder": EmbedTextBuilder(),
+        "batch_size": 4,
+        "source_probe": _Probe(),
+        "is_excluded": lambda _path: False,
+    }
+    return EmbeddingReconciler(fts=fts, provider=provider, **{**defaults, **options})
+
+
 def _setup(
-    tmp_path: Path,
     notes: dict[str, str],
     probe: _Probe | None = None,
     excluded: tuple[str, ...] = (),
     *,
     chunker: HeadingChunker | None = None,
     builder: EmbedTextBuilder | None = None,
-):
-    fts = _index(tmp_path, notes, chunker)
+) -> tuple[FTSIndex, _Counting, EmbeddingStore, EmbeddingReconciler]:
+    fts = _index(notes, chunker)
     provider = _Counting()
     builder = builder or EmbedTextBuilder()
     store = NumpySidecarBackend().open(
         None, EmbeddingIdentity.of(provider, builder.format_token())
     )
-    reconciler = EmbeddingReconciler(
-        fts=fts,
-        provider=provider,
+    reconciler = _reconciler(
+        fts,
+        provider,
         embed_builder=builder,
-        batch_size=4,
         source_probe=probe or _Probe(),
-        is_excluded=lambda p: p in excluded,
+        is_excluded=lambda path: path in excluded,
     )
     return fts, provider, store, reconciler
 
@@ -110,28 +123,20 @@ def _setup(
 NOTES = {"a.md": "# A\n\nApples.\n", "b.md": "# B\n\nBoats.\n"}
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("batch_size", [0, -1])
-def test_reconciler_rejects_nonpositive_batch_size(tmp_path, batch_size):
-    fts, provider, _, _ = _setup(tmp_path, NOTES)
-    builder = EmbedTextBuilder()
-    probe = _Probe()
+def test_reconciler_rejects_nonpositive_batch_size(batch_size: int) -> None:
+    fts = _index(NOTES)
     with pytest.raises(ValueError, match="batch_size"):
-        EmbeddingReconciler(
-            fts=fts,
-            provider=provider,
-            embed_builder=builder,
-            batch_size=batch_size,
-            source_probe=probe,
-            is_excluded=lambda _: False,
-        )
+        _reconciler(fts, _Counting(), batch_size=batch_size)
 
 
-def test_changed_documents_share_one_request(tmp_path):
-    fts, provider, store, rec = _setup(tmp_path, NOTES)
+@pytest.mark.small
+def test_changed_documents_share_one_request() -> None:
+    fts, provider, store, rec = _setup(NOTES)
     rec.reconcile(store, site="test")
     for path, body in (("a.md", "Quinces"), ("b.md", "Harbours")):
-        (tmp_path / path).write_text(f"# {path[0].upper()}\n\n{body}.\n")
-        fts.upsert_note(parse_note(tmp_path / path, tmp_path, HeadingChunker()))
+        _edit(fts, path, f"# {path[0].upper()}\n\n{body}.\n")
     provider.calls.clear()
     result = rec.reconcile(store, ["a.md", "b.md"], site="flush")
     assert len(provider.calls) == 1
@@ -144,29 +149,34 @@ def test_changed_documents_share_one_request(tmp_path):
         assert list(row.vector) == pytest.approx(vector / np.linalg.norm(vector))
 
 
-def _five_chunk_notes(tmp_path, sibling=False):
+def _five_chunk_notes(
+    sibling: bool = False,
+) -> tuple[_Counting, EmbeddingStore, EmbeddingReconciler, list[VectorRow]]:
     body = "# A\n\n" + "\n".join(f"## Section {i}\n\nBody {i}.\n" for i in range(5))
     notes = {"a.md": body}
     if sibling:
         notes["b.md"] = "# B\n\nOther.\n"
     chunker = HeadingChunker(short_doc_lines=0)
-    fts, provider, store, rec = _setup(tmp_path, notes, chunker=chunker)
+    fts, provider, store, rec = _setup(notes, chunker=chunker)
     rec.reconcile(store, site="test")
     old = store.rows_for("a.md")
     for path, text in notes.items():
-        (tmp_path / path).write_text(
-            text.replace("Body", "Changed").replace("Other", "New other")
+        _edit(
+            fts,
+            path,
+            text.replace("Body", "Changed").replace("Other", "New other"),
+            chunker,
         )
-        fts.upsert_note(parse_note(tmp_path / path, tmp_path, chunker))
     provider.calls.clear()
     return provider, store, rec, old
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(("failure_call", "expected"), [(1, [4]), (2, [4, 1])])
 def test_lone_split_request_failure_is_not_replayed(
-    tmp_path, monkeypatch, failure_call, expected
-):
-    provider, store, rec, old = _five_chunk_notes(tmp_path)
+    monkeypatch: pytest.MonkeyPatch, failure_call: int, expected: list[int]
+) -> None:
+    provider, store, rec, old = _five_chunk_notes()
     embed = provider.embed
 
     def fail(texts):
@@ -183,8 +193,11 @@ def test_lone_split_request_failure_is_not_replayed(
     assert store.rows_for("a.md") == old
 
 
-def test_lone_partial_wrong_count_is_retried_on_next_pass(tmp_path, monkeypatch):
-    provider, store, rec, old = _five_chunk_notes(tmp_path)
+@pytest.mark.small
+def test_lone_partial_wrong_count_is_retried_on_next_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider, store, rec, old = _five_chunk_notes()
     embed = provider.embed
 
     def malformed_once(texts):
@@ -200,8 +213,11 @@ def test_lone_partial_wrong_count_is_retried_on_next_pass(tmp_path, monkeypatch)
     assert store.rows_for("a.md") == old
 
 
-def test_shared_failure_retries_only_unembedded_suffix(tmp_path, monkeypatch):
-    provider, store, rec, old = _five_chunk_notes(tmp_path, sibling=True)
+@pytest.mark.small
+def test_shared_failure_retries_only_unembedded_suffix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider, store, rec, old = _five_chunk_notes(sibling=True)
     embed = provider.embed
 
     def fail_tail(texts):
@@ -223,8 +239,9 @@ def test_shared_failure_retries_only_unembedded_suffix(tmp_path, monkeypatch):
     assert all("Changed" in row.metadata["content"] for row in store.rows_for("a.md"))
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("shape", ["single", "multi", "oversized"])
-def test_requests_pack_across_documents(tmp_path, shape):
+def test_requests_pack_across_documents(shape: str) -> None:
     if shape == "single":
         notes = {f"{i}.md": f"# Note {i}\n\nBody {i}.\n" for i in range(5)}
         expected, counts = [4, 1], [1] * 5
@@ -241,33 +258,34 @@ def test_requests_pack_across_documents(tmp_path, shape):
             "b.md": "# B\n\nOther.\n",
         }
         expected, counts = [4, 2], [5, 1]
-    _, provider, store, rec = _setup(
-        tmp_path, notes, chunker=HeadingChunker(short_doc_lines=0)
-    )
+    _, provider, store, rec = _setup(notes, chunker=HeadingChunker(short_doc_lines=0))
     result = rec.reconcile(store, site="flush")
     assert [len(call) for call in provider.calls] == expected
     assert [len(store.rows_for(path)) for path in sorted(notes)] == counts
     assert result.embedded == sum(counts)
 
 
+@pytest.mark.small
 def test_failure_across_document_boundary_keeps_whole_failed_document(
-    tmp_path, monkeypatch
-):
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     chunker = HeadingChunker(short_doc_lines=0)
     notes = {
         f"{c}.md": f"# {c}\n\nIntro {c}.\n\n## One\n\nApple {c}.\n\n## Two\n\nBoat {c}.\n"
         for c in "abc"
     }
-    fts, provider, store, rec = _setup(tmp_path, notes, chunker=chunker)
+    fts, provider, store, rec = _setup(notes, chunker=chunker)
     rec.reconcile(store, site="test")
     old = store.rows_for("b.md")
     for path, body in notes.items():
-        (tmp_path / path).write_text(
+        _edit(
+            fts,
+            path,
             body.replace("Intro", "Changed Intro")
             .replace("Apple", "Changed Apple")
-            .replace("Boat", "Changed Boat")
+            .replace("Boat", "Changed Boat"),
+            chunker,
         )
-        fts.upsert_note(parse_note(tmp_path / path, tmp_path, chunker))
     provider.calls.clear()
     embed = provider.embed
 
@@ -289,21 +307,26 @@ def test_failure_across_document_boundary_keeps_whole_failed_document(
     assert [len(call) for call in provider.calls] == [4, 4, 2, 3]
 
 
-def test_cross_boundary_batch_preserves_conditional_conflict(tmp_path, monkeypatch):
+@pytest.mark.small
+def test_cross_boundary_batch_preserves_conditional_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     chunker = HeadingChunker(short_doc_lines=0)
     notes = {
         f"{c}.md": f"# {c}\n\nIntro {c}.\n\n## One\n\nApple {c}.\n\n## Two\n\nBoat {c}.\n"
         for c in "ab"
     }
-    fts, provider, store, rec = _setup(tmp_path, notes, chunker=chunker)
+    fts, provider, store, rec = _setup(notes, chunker=chunker)
     rec.reconcile(store, site="test")
     for path, body in notes.items():
-        (tmp_path / path).write_text(
+        _edit(
+            fts,
+            path,
             body.replace("Intro", "New Intro")
             .replace("Apple", "New Apple")
-            .replace("Boat", "New Boat")
+            .replace("Boat", "New Boat"),
+            chunker,
         )
-        fts.upsert_note(parse_note(tmp_path / path, tmp_path, chunker))
     embed = provider.embed
     changed = []
 
@@ -324,14 +347,16 @@ def test_cross_boundary_batch_preserves_conditional_conflict(tmp_path, monkeypat
     assert all("New" in row.metadata["content"] for row in store.rows_for("a.md"))
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("failure", ["rejected", "count", "outage"])
-def test_shared_request_falls_back_per_document(tmp_path, monkeypatch, failure):
-    fts, provider, store, rec = _setup(tmp_path, NOTES)
+def test_shared_request_falls_back_per_document(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    fts, provider, store, rec = _setup(NOTES)
     rec.reconcile(store, site="test")
     old = store.rows_for("a.md")
     for path in NOTES:
-        (tmp_path / path).write_text(f"# {path[0].upper()}\n\nNew {path}.\n")
-        fts.upsert_note(parse_note(tmp_path / path, tmp_path, HeadingChunker()))
+        _edit(fts, path, f"# {path[0].upper()}\n\nNew {path}.\n")
     provider.calls.clear()
     embed = provider.embed
 
@@ -362,9 +387,10 @@ def test_shared_request_falls_back_per_document(tmp_path, monkeypatch, failure):
         assert "New a.md" in store.rows_for("a.md")[0].metadata["content"]
 
 
-def test_retried_document_is_embedded_alone(tmp_path, monkeypatch):
+@pytest.mark.small
+def test_retried_document_is_embedded_alone(monkeypatch: pytest.MonkeyPatch) -> None:
     notes = {**NOTES, "c.md": "# C\n\nCherries.\n"}
-    fts, provider, store, rec = _setup(tmp_path, notes)
+    fts, provider, store, rec = _setup(notes)
     rec.reconcile(store, site="test")
 
     def reject_b(texts):
@@ -378,10 +404,7 @@ def test_retried_document_is_embedded_alone(tmp_path, monkeypatch):
     def edit(round_: int) -> dict[str, str]:
         texts = {}
         for path in notes:
-            (tmp_path / path).write_text(
-                f"# {path[0].upper()}\n\nPass {round_} {path}.\n"
-            )
-            fts.upsert_note(parse_note(tmp_path / path, tmp_path, HeadingChunker()))
+            _edit(fts, path, f"# {path[0].upper()}\n\nPass {round_} {path}.\n")
             texts[path] = rec.documents([path])[path].texts[0]
         provider.calls.clear()
         return texts
@@ -401,20 +424,22 @@ def test_retried_document_is_embedded_alone(tmp_path, monkeypatch):
     assert "Pass 2" in store.rows_for("c.md")[0].metadata["content"]
 
 
-def test_reuse_only_document_is_published_in_a_pass_with_a_miss(tmp_path):
+@pytest.mark.small
+def test_reuse_only_document_is_published_in_a_pass_with_a_miss() -> None:
     notes = {
         "a.md": "# A\n\nApple.\n",
         "b.md": "# S\n\nIntro.\n\n## One\n\nApples.\n\n## Two\n\nBoats.\n\n## End\n\nFin.\n",
     }
     chunker = HeadingChunker(short_doc_lines=0)
-    fts, provider, store, rec = _setup(tmp_path, notes, chunker=chunker)
+    fts, provider, store, rec = _setup(notes, chunker=chunker)
     rec.reconcile(store, site="test")
-    (tmp_path / "a.md").write_text("# A\n\nNew apples.\n")
-    (tmp_path / "b.md").write_text(
-        "# S\n\nIntro.\n\n## Two\n\nBoats.\n\n## One\n\nApples.\n\n## End\n\nFin.\n"
+    _edit(fts, "a.md", "# A\n\nNew apples.\n", chunker)
+    _edit(
+        fts,
+        "b.md",
+        "# S\n\nIntro.\n\n## Two\n\nBoats.\n\n## One\n\nApples.\n\n## End\n\nFin.\n",
+        chunker,
     )
-    for path in notes:
-        fts.upsert_note(parse_note(tmp_path / path, tmp_path, chunker))
     provider.calls.clear()
     result = rec.reconcile(store, site="flush")
     assert [len(call) for call in provider.calls] == [1]
@@ -427,30 +452,28 @@ def test_reuse_only_document_is_published_in_a_pass_with_a_miss(tmp_path):
     ]
 
 
+@pytest.mark.small
 class TestDecisions:
-    def test_new_documents_are_embedded_under_their_token(self, tmp_path):
-        fts, _provider, store, rec = _setup(tmp_path, NOTES)
+    def test_new_documents_are_embedded_under_their_token(self) -> None:
+        fts, _provider, store, rec = _setup(NOTES)
         result = rec.reconcile(store, site="test")
         assert result.embedded == 2
         hashes = {r["path"]: r["content_hash"] for r in fts.list_chunks()}
         assert store.tokens() == hashes
 
-    def test_a_converged_store_costs_nothing(self, tmp_path):
-        _, provider, store, rec = _setup(tmp_path, NOTES)
+    def test_a_converged_store_costs_nothing(self) -> None:
+        _, provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
         provider.texts.clear()
         result = rec.reconcile(store, site="test")
         assert (result.embedded, result.up_to_date, provider.texts) == (0, 2, [])
 
     def test_a_changed_token_with_the_same_input_is_retokened_without_embedding(
-        self, tmp_path
-    ):
-        fts, provider, store, rec = _setup(tmp_path, NOTES)
+        self,
+    ) -> None:
+        fts, provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
-        (tmp_path / "a.md").write_text(
-            "---\nmodified: 2026-10-12\n---\n# A\n\nApples.\n"
-        )
-        fts.upsert_note(parse_note(tmp_path / "a.md", tmp_path, HeadingChunker()))
+        _edit(fts, "a.md", "---\nmodified: 2026-10-12\n---\n# A\n\nApples.\n")
         provider.texts.clear()
         result = rec.reconcile(store, ["a.md"], site="test")
         assert (result.retokened, provider.texts) == (1, [])
@@ -458,20 +481,19 @@ class TestDecisions:
             store.tokens()["a.md"] == fts.list_chunks(paths=["a.md"])[0]["content_hash"]
         )
 
-    def test_a_changed_input_is_reembedded(self, tmp_path):
-        fts, provider, store, rec = _setup(tmp_path, NOTES)
+    def test_a_changed_input_is_reembedded(self) -> None:
+        fts, provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
-        (tmp_path / "a.md").write_text("# A\n\nQuinces.\n")
-        fts.upsert_note(parse_note(tmp_path / "a.md", tmp_path, HeadingChunker()))
+        _edit(fts, "a.md", "# A\n\nQuinces.\n")
         provider.texts.clear()
         result = rec.reconcile(store, ["a.md"], site="test")
         assert result.embedded == 1
         assert any("Quinces" in t for t in provider.texts)
 
     def test_legacy_rows_with_the_same_input_are_adopted_without_embedding(
-        self, tmp_path
-    ):
-        _fts, provider, store, rec = _setup(tmp_path, NOTES)
+        self,
+    ) -> None:
+        _fts, provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
         legacy = [
             DocumentRows(p, None, store.rows_for(p)) for p in sorted(store.tokens())
@@ -482,19 +504,18 @@ class TestDecisions:
         assert (result.retokened, result.embedded, provider.texts) == (2, 0, [])
         assert None not in store.tokens().values()
 
-    def test_a_body_less_document_loses_its_rows(self, tmp_path):
-        fts, _, store, rec = _setup(tmp_path, NOTES)
+    def test_a_body_less_document_loses_its_rows(self) -> None:
+        fts, _, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
-        (tmp_path / "a.md").write_text("---\ntitle: A\n---\n")
-        fts.upsert_note(parse_note(tmp_path / "a.md", tmp_path, HeadingChunker()))
+        _edit(fts, "a.md", "---\ntitle: A\n---\n")
         result = rec.reconcile(store, ["a.md"], site="test")
         assert result.removed == 1
         assert "a.md" not in metadata_by_path(store)
 
     def test_a_path_without_rows_is_removed_only_when_its_source_is_absent(
-        self, tmp_path
-    ):
-        fts, _, store, rec = _setup(tmp_path, NOTES, probe=_Probe({"a.md": "absent"}))
+        self,
+    ) -> None:
+        fts, _, store, rec = _setup(NOTES, probe=_Probe({"a.md": "absent"}))
         rec.reconcile(store, site="test")
         fts.delete_by_path("a.md")
         fts.delete_by_path("b.md")
@@ -523,9 +544,10 @@ class _BatchedMetadata:
         return getattr(self._inner, name)
 
 
+@pytest.mark.small
 class TestBatchedMetadata:
-    def test_a_converged_pass_reads_metadata_and_no_vectors(self, tmp_path):
-        _, _provider, store, rec = _setup(tmp_path, NOTES)
+    def test_a_converged_pass_reads_metadata_and_no_vectors(self) -> None:
+        _, _provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
         batched = _BatchedMetadata(store)
         result = rec.reconcile(batched, site="test")
@@ -533,9 +555,11 @@ class TestBatchedMetadata:
         assert batched.batches == [["a.md", "b.md"]]
         assert batched.rows_read == []
 
-    def test_documents_are_read_in_batches(self, tmp_path, monkeypatch):
+    def test_documents_are_read_in_batches(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         notes = {**NOTES, "c.md": "# C\n\nCherries.\n"}
-        _, _provider, store, rec = _setup(tmp_path, notes)
+        _, _provider, store, rec = _setup(notes)
         rec.reconcile(store, site="test")
         monkeypatch.setattr(
             "markdown_vault_mcp.indexing.embedding_reconciler._METADATA_BATCH", 2
@@ -544,34 +568,29 @@ class TestBatchedMetadata:
         assert rec.reconcile(batched, site="test").up_to_date == 3
         assert batched.batches == [["a.md", "b.md"], ["c.md"]]
 
-    def test_only_a_changed_document_reads_its_vectors(self, tmp_path):
-        fts, _provider, store, rec = _setup(tmp_path, NOTES)
+    def test_only_a_changed_document_reads_its_vectors(self) -> None:
+        fts, _provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
-        (tmp_path / "a.md").write_text("# A\n\nQuinces.\n")
-        fts.upsert_note(parse_note(tmp_path / "a.md", tmp_path, HeadingChunker()))
+        _edit(fts, "a.md", "# A\n\nQuinces.\n")
         batched = _BatchedMetadata(store)
         result = rec.reconcile(batched, site="test")
         assert (result.embedded, result.up_to_date) == (1, 1)
         assert batched.rows_read == ["a.md"]
 
-    def test_a_body_less_document_is_removed_without_reading_its_rows(self, tmp_path):
-        fts, _provider, store, rec = _setup(tmp_path, NOTES)
+    def test_a_body_less_document_is_removed_without_reading_its_rows(self) -> None:
+        fts, _provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
-        (tmp_path / "a.md").write_text("---\ntitle: A\n---\n")
-        fts.upsert_note(parse_note(tmp_path / "a.md", tmp_path, HeadingChunker()))
+        _edit(fts, "a.md", "---\ntitle: A\n---\n")
         batched = _BatchedMetadata(store)
         result = rec.reconcile(batched, site="test")
         assert (result.removed, result.up_to_date) == (1, 1)
         assert "a.md" not in metadata_by_path(store)
         assert batched.rows_read == []
 
-    def test_a_moved_token_is_retokened_from_a_batch(self, tmp_path):
-        fts, provider, store, rec = _setup(tmp_path, NOTES)
+    def test_a_moved_token_is_retokened_from_a_batch(self) -> None:
+        fts, provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
-        (tmp_path / "a.md").write_text(
-            "---\nmodified: 2026-10-12\n---\n# A\n\nApples.\n"
-        )
-        fts.upsert_note(parse_note(tmp_path / "a.md", tmp_path, HeadingChunker()))
+        _edit(fts, "a.md", "---\nmodified: 2026-10-12\n---\n# A\n\nApples.\n")
         provider.texts.clear()
         batched = _BatchedMetadata(store)
         result = rec.reconcile(batched, site="test")
@@ -579,8 +598,8 @@ class TestBatchedMetadata:
         assert batched.batches == [["a.md", "b.md"]]
         assert batched.rows_read == ["a.md"]
 
-    def test_a_new_document_reads_no_rows(self, tmp_path):
-        _, _provider, store, rec = _setup(tmp_path, NOTES)
+    def test_a_new_document_reads_no_rows(self) -> None:
+        _, _provider, store, rec = _setup(NOTES)
         batched = _BatchedMetadata(store)
         assert rec.reconcile(batched, site="test").embedded == 2
         assert batched.rows_read == []
@@ -609,8 +628,10 @@ THREE = {**NOTES, "c.md": "# C\n\nCherries.\n"}
 
 
 class TestBatchedRows:
-    def _untokened(self, tmp_path: Path) -> tuple[Any, EmbeddingReconciler]:
-        _fts, _provider, store, rec = _setup(tmp_path, THREE)
+    def _untokened(
+        self,
+    ) -> tuple[Any, EmbeddingReconciler]:
+        _fts, _provider, store, rec = _setup(THREE)
         rec.reconcile(store, site="test")
         store.publish_generation(
             store.identity,
@@ -618,12 +639,13 @@ class TestBatchedRows:
         )
         return store, rec
 
+    @pytest.mark.small
     def test_a_bulk_retoken_reads_rows_in_batches(
-        self, tmp_path, monkeypatch: pytest.MonkeyPatch
-    ):
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(reconciler_module, "_BULK_RETOKEN", 2)
         monkeypatch.setattr(reconciler_module, "_ROWS_BATCH", 2)
-        store, rec = self._untokened(tmp_path)
+        store, rec = self._untokened()
         before = {p: store.rows_for(p) for p in store.tokens()}
         batched = _BatchedRows(store)
         result = rec.reconcile(batched, site="test")
@@ -637,11 +659,12 @@ class TestBatchedRows:
                 [r.vector for r in store.rows_for(path)], [r.vector for r in rows]
             )
 
+    @pytest.mark.medium
     def test_a_rebuild_reusing_its_own_rows_reads_them_in_batches(
-        self, tmp_path, monkeypatch: pytest.MonkeyPatch
-    ):
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(reconciler_module, "_ROWS_BATCH", 2)
-        _fts, provider, store, rec = _setup(tmp_path, THREE)
+        _fts, provider, store, rec = _setup(THREE)
         rec.rebuild(store, store.identity)
         provider.texts.clear()
         batched = _BatchedRows(store)
@@ -650,11 +673,12 @@ class TestBatchedRows:
         assert batched.rows_read == []
         assert batched.row_batches == [["a.md", "b.md"], ["c.md"]]
 
+    @pytest.mark.small
     def test_a_failed_batched_read_retries_every_path(
-        self, tmp_path, monkeypatch: pytest.MonkeyPatch, caplog
-    ):
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
         monkeypatch.setattr(reconciler_module, "_BULK_RETOKEN", 2)
-        store, rec = self._untokened(tmp_path)
+        store, rec = self._untokened()
         batched = _BatchedRows(store)
 
         def refuse(_paths: Any) -> dict[str, list[VectorRow]]:
@@ -670,11 +694,12 @@ class TestBatchedRows:
             for r in caplog.records
         )
 
+    @pytest.mark.medium
     def test_a_preview_reads_own_rows_in_batches_past_a_missing_document(
-        self, tmp_path, monkeypatch: pytest.MonkeyPatch
-    ):
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(reconciler_module, "_ROWS_BATCH", 2)
-        _fts, _provider, store, rec = _setup(tmp_path, THREE)
+        _fts, _provider, store, rec = _setup(THREE)
         rec.rebuild(store, store.identity)
         store.remove_document("b.md", expected_token=ANY_TOKEN)
         batched = _BatchedRows(store)
@@ -683,11 +708,12 @@ class TestBatchedRows:
         assert batched.row_batches == [["a.md", "b.md"], ["c.md"]]
         assert batched.rows_read == []
 
+    @pytest.mark.small
     def test_a_store_without_batches_reads_each_document(
-        self, tmp_path, monkeypatch: pytest.MonkeyPatch
-    ):
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.setattr(reconciler_module, "_BULK_RETOKEN", 2)
-        store, rec = self._untokened(tmp_path)
+        store, rec = self._untokened()
         read: list[str] = []
         real = store.rows_for
         monkeypatch.setattr(store, "rows_for", lambda p: read.append(p) or real(p))
@@ -695,16 +721,16 @@ class TestBatchedRows:
         assert set(read) == set(THREE)
 
 
+@pytest.mark.small
 class TestFailures:
     def test_a_provider_failure_keeps_the_old_rows_and_the_pass_continues(
-        self, tmp_path
-    ):
-        fts, provider, store, rec = _setup(tmp_path, NOTES)
+        self,
+    ) -> None:
+        fts, provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
         before = metadata_by_path(store)["a.md"]
         for name, body in (("a.md", "# A\n\nQuinces.\n"), ("b.md", "# B\n\nBarges.\n")):
-            (tmp_path / name).write_text(body)
-            fts.upsert_note(parse_note(tmp_path / name, tmp_path, HeadingChunker()))
+            _edit(fts, name, body)
 
         def flaky(texts: list[str]) -> list[list[float]]:
             if any("Quinces" in t for t in texts):
@@ -717,22 +743,22 @@ class TestFailures:
         assert result.kept == 1
         assert any("Barges" in m["content"] for m in metadata_by_path(store)["b.md"])
 
-    def test_a_refused_vector_keeps_the_old_rows(self, tmp_path):
-        fts, provider, store, rec = _setup(tmp_path, NOTES)
+    def test_a_refused_vector_keeps_the_old_rows(self) -> None:
+        fts, provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
         before = metadata_by_path(store)["a.md"]
-        (tmp_path / "a.md").write_text("# A\n\nQuinces.\n")
-        fts.upsert_note(parse_note(tmp_path / "a.md", tmp_path, HeadingChunker()))
+        _edit(fts, "a.md", "# A\n\nQuinces.\n")
         provider.embed = lambda texts: [[1.0] * 9 for _ in texts]  # type: ignore[method-assign]
         result = rec.reconcile(store, ["a.md"], site="test")
         assert (result.kept, metadata_by_path(store)["a.md"]) == (1, before)
 
 
+@pytest.mark.small
 class TestConflicts:
     def test_a_conflict_is_reported_and_the_other_documents_land(
-        self, tmp_path, monkeypatch: pytest.MonkeyPatch
-    ):
-        _fts, _, store, rec = _setup(tmp_path, NOTES)
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _fts, _, store, rec = _setup(NOTES)
         real = store.replace_document
         seen: set[str] = set()
 
@@ -750,13 +776,12 @@ class TestConflicts:
         assert sorted(metadata_by_path(store)) == ["a.md", "b.md"]
 
     def test_writes_pass_the_token_they_observed(
-        self, tmp_path, monkeypatch: pytest.MonkeyPatch
-    ):
-        fts, _, store, rec = _setup(tmp_path, NOTES)
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fts, _, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
         tokens_before = store.tokens()
-        (tmp_path / "a.md").write_text("# A\n\nQuinces.\n")
-        fts.upsert_note(parse_note(tmp_path / "a.md", tmp_path, HeadingChunker()))
+        _edit(fts, "a.md", "# A\n\nQuinces.\n")
         expected: list[Any] = []
         real = store.replace_document
         monkeypatch.setattr(
@@ -771,15 +796,34 @@ class TestConflicts:
         assert expected == [tokens_before["a.md"]]
         assert ANY_TOKEN not in expected
 
+    def test_a_removal_spares_rows_written_after_the_pass_began(self) -> None:
+        class RewritingProbe(_Probe):
+            """Another writer lands while the source is asked about the note."""
 
+            def probe(self, path: str) -> SourceState:
+                store.replace_document(
+                    DocumentRows(path, "other", store.rows_for(path)),
+                    expected_token=ANY_TOKEN,
+                )
+                return super().probe(path)
+
+        fts, _, store, rec = _setup(NOTES, RewritingProbe({"a.md": "absent"}))
+        rec.reconcile(store, site="test")
+        fts.delete_by_path("a.md")
+        result = rec.reconcile(store, site="test")
+        assert (result.conflicts, result.removed) == ({"a.md"}, 0)
+        assert store.tokens()["a.md"] == "other"
+
+
+@pytest.mark.small
 class TestBulkRetoken:
     def test_many_adoptions_publish_one_generation(
-        self, tmp_path, monkeypatch: pytest.MonkeyPatch
-    ):
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         import markdown_vault_mcp.indexing.embedding_reconciler as module
 
         monkeypatch.setattr(module, "_BULK_RETOKEN", 2)
-        _fts, _provider, store, rec = _setup(tmp_path, NOTES)
+        _fts, _provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
         store.publish_generation(
             store.identity,
@@ -800,17 +844,18 @@ class TestBulkRetoken:
         assert None not in store.tokens().values()
 
 
+@pytest.mark.medium
 class TestRebuild:
-    def test_it_publishes_one_generation_with_tokens(self, tmp_path):
-        fts, _, store, rec = _setup(tmp_path, NOTES)
+    def test_it_publishes_one_generation_with_tokens(self) -> None:
+        fts, _, store, rec = _setup(NOTES)
         outcome = rec.rebuild(store, store.identity)
         assert (outcome.embedded, outcome.attempted, outcome.published) == (2, 2, True)
         hashes = {r["path"]: r["content_hash"] for r in fts.list_chunks()}
         assert (store.generation, store.tokens()) == (1, hashes)
 
-    def test_a_failed_batch_is_left_for_convergence(self, tmp_path):
+    def test_a_failed_batch_is_left_for_convergence(self) -> None:
         notes = {f"n{i}.md": f"# N{i}\n\nBody {i}.\n" for i in range(6)}
-        _fts, provider, store, rec = _setup(tmp_path, notes)
+        _fts, provider, store, rec = _setup(notes)
         real = provider.embed
         calls = 0
 
@@ -835,16 +880,17 @@ class TestRebuild:
         assert len(provider.texts) == 2
 
 
+@pytest.mark.small
 class TestBulkRetokenMemory:
     def test_the_bulk_publish_holds_vectors_as_float32(
-        self, tmp_path, monkeypatch: pytest.MonkeyPatch
-    ):
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from array import array
 
         import markdown_vault_mcp.indexing.embedding_reconciler as module
 
         monkeypatch.setattr(module, "_BULK_RETOKEN", 2)
-        _fts, _provider, store, rec = _setup(tmp_path, NOTES)
+        _fts, _provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
         store.publish_generation(
             store.identity,
@@ -865,12 +911,12 @@ class TestBulkRetokenMemory:
         assert all(isinstance(v, array) and v.typecode == "f" for v in vectors)
 
 
+@pytest.mark.small
 class TestRetries:
-    def test_a_provider_failure_reports_the_path_for_a_retry(self, tmp_path):
-        fts, provider, store, rec = _setup(tmp_path, NOTES)
+    def test_a_provider_failure_reports_the_path_for_a_retry(self) -> None:
+        fts, provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
-        (tmp_path / "a.md").write_text("# A\n\nQuinces.\n")
-        fts.upsert_note(parse_note(tmp_path / "a.md", tmp_path, HeadingChunker()))
+        _edit(fts, "a.md", "# A\n\nQuinces.\n")
 
         def down(_texts: list[str]) -> list[list[float]]:
             raise RuntimeError("provider down")
@@ -879,28 +925,29 @@ class TestRetries:
         assert rec.reconcile(store, site="test").retry == {"a.md"}
 
 
+@pytest.mark.small
 class TestRemovalRule:
-    def _orphan(self, tmp_path, **kw):
-        fts, _provider, store, rec = _setup(tmp_path, NOTES, **kw)
+    def _orphan(self, **kw):
+        fts, _provider, store, rec = _setup(NOTES, **kw)
         rec.reconcile(store, site="test")
         fts.delete_by_path("a.md")
         return fts, store, rec
 
-    def test_absent_removes(self, tmp_path):
-        _, store, rec = self._orphan(tmp_path, probe=_Probe({"a.md": "absent"}))
+    def test_absent_removes(self) -> None:
+        _, store, rec = self._orphan(probe=_Probe({"a.md": "absent"}))
         rec.reconcile(store, site="test")
         assert sorted(metadata_by_path(store)) == ["b.md"]
 
-    def test_an_exclusion_removes_without_asking_the_source(self, tmp_path):
+    def test_an_exclusion_removes_without_asking_the_source(self) -> None:
         probe = _Probe()
-        _, store, rec = self._orphan(tmp_path, probe=probe, excluded=("a.md",))
+        _, store, rec = self._orphan(probe=probe, excluded=("a.md",))
         rec.reconcile(store, site="test")
         assert sorted(metadata_by_path(store)) == ["b.md"]
         assert probe.asked == []
 
-    def test_a_tombstone_keeps_without_asking_the_source(self, tmp_path):
+    def test_a_tombstone_keeps_without_asking_the_source(self) -> None:
         probe = _Probe()
-        fts, store, rec = self._orphan(tmp_path, probe=probe)
+        fts, store, rec = self._orphan(probe=probe)
         fts.upsert_tombstone(
             SkippedFile(path="a.md", category="parse_error", detail="x"),
             content_hash="h",
@@ -911,33 +958,34 @@ class TestRemovalRule:
         assert sorted(metadata_by_path(store)) == ["a.md", "b.md"]
         assert probe.asked == []
 
-    def test_an_excluded_tombstone_is_removed(self, tmp_path):
+    def test_an_excluded_tombstone_is_removed(self) -> None:
         probe = _Probe()
-        fts, store, rec = self._orphan(tmp_path, probe=probe)
+        fts, store, rec = self._orphan(
+            probe=probe,
+            excluded=("a.md",),  # the exclusion wins
+        )
         fts.upsert_tombstone(
             SkippedFile(path="a.md", category="parse_error", detail="x"),
             content_hash="h",
             modified_at=0.0,
         )
-        rec._is_excluded = lambda path: path == "a.md"  # the exclusion wins
         rec.reconcile(store, site="test")
         assert sorted(metadata_by_path(store)) == ["b.md"]
         assert probe.asked == []
 
     def test_a_keyword_gap_keeps_and_says_so(
-        self, tmp_path, caplog: pytest.LogCaptureFixture
-    ):
-        _, store, rec = self._orphan(tmp_path, probe=_Probe({"a.md": "present"}))
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        _, store, rec = self._orphan(probe=_Probe({"a.md": "present"}))
         with caplog.at_level(logging.WARNING):
             rec.reconcile(store, site="test")
         assert "a.md" in metadata_by_path(store)
         assert any(r.msg.startswith("embedding_reconcile_kept") for r in caplog.records)
 
     def test_unavailable_keeps_with_one_warning_per_pass(
-        self, tmp_path, caplog: pytest.LogCaptureFixture
-    ):
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
         fts, _provider, store, rec = _setup(
-            tmp_path,
             NOTES,
             probe=_Probe({"a.md": "unavailable", "b.md": "unavailable"}),
         )
@@ -976,18 +1024,19 @@ class _FailingWrites:
         return getattr(self._inner, name)
 
 
+@pytest.mark.small
 class TestStoreWriteFailures:
     @pytest.mark.parametrize(
         "bulk", [False, True], ids=["small-retoken", "bulk-retoken"]
     )
     @pytest.mark.parametrize("recover", [False, True], ids=["keep", "recover"])
     def test_corruption_during_retoken(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bulk: bool, recover: bool
+        self, monkeypatch: pytest.MonkeyPatch, bulk: bool, recover: bool
     ) -> None:
         from markdown_vault_mcp.exceptions import StoreCorruptError
 
         monkeypatch.setattr(reconciler_module, "_BULK_RETOKEN", 2 if bulk else 100)
-        _fts, provider, store, rec = _setup(tmp_path, THREE)
+        _fts, provider, store, rec = _setup(THREE)
         rec.reconcile(store, site="test")
         store.publish_generation(
             store.identity,
@@ -1013,16 +1062,13 @@ class TestStoreWriteFailures:
     @pytest.mark.parametrize("recover", [False, True])
     def test_corruption_during_a_write_respects_recovery_policy(
         self,
-        tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         operation: str,
         recover: bool,
     ) -> None:
         from markdown_vault_mcp.exceptions import StoreCorruptError
 
-        fts, _provider, store, rec = _setup(
-            tmp_path, NOTES, probe=_Probe({"a.md": "absent"})
-        )
+        fts, _provider, store, rec = _setup(NOTES, probe=_Probe({"a.md": "absent"}))
         if operation == "remove_document":
             rec.reconcile(store, site="test")
             fts.delete_by_path("a.md")
@@ -1045,8 +1091,10 @@ class TestStoreWriteFailures:
             if operation == "replace_document":
                 assert store.tokens().get("b.md") is not None
 
-    def test_a_failed_write_is_retried_and_the_pass_continues(self, tmp_path, caplog):
-        _fts, _provider, store, rec = _setup(tmp_path, NOTES)
+    def test_a_failed_write_is_retried_and_the_pass_continues(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        _fts, _provider, store, rec = _setup(NOTES)
         with caplog.at_level(logging.WARNING):
             result = rec.reconcile(_FailingWrites(store, "a.md"), site="test")
         assert result.retry == {"a.md"}
@@ -1055,20 +1103,18 @@ class TestStoreWriteFailures:
             r.msg.startswith("embedding_reconcile_write_failed") for r in caplog.records
         )
 
-    def test_a_failed_removal_is_retried(self, tmp_path):
-        fts, _provider, store, rec = _setup(
-            tmp_path, NOTES, probe=_Probe({"a.md": "absent"})
-        )
+    def test_a_failed_removal_is_retried(self) -> None:
+        fts, _provider, store, rec = _setup(NOTES, probe=_Probe({"a.md": "absent"}))
         rec.reconcile(store, site="test")
         fts.delete_by_path("a.md")
         result = rec.reconcile(_FailingWrites(store, "a.md"), site="test")
         assert result.retry == {"a.md"}
         assert "a.md" in store.tokens()
 
-    def test_a_read_only_store_still_raises(self, tmp_path):
+    def test_a_read_only_store_still_raises(self) -> None:
         from markdown_vault_mcp.exceptions import ReadOnlyError
 
-        _fts, _provider, store, rec = _setup(tmp_path, NOTES)
+        _fts, _provider, store, rec = _setup(NOTES)
 
         class _ReadOnly(_FailingWrites):
             def replace_document(self, *_args: Any, **_kwargs: Any) -> str:
@@ -1079,23 +1125,19 @@ class TestStoreWriteFailures:
             rec.reconcile(read_only, site="test")
 
 
+@pytest.mark.small
 class TestStoreWriteFailuresElsewhere:
-    def test_a_failed_retoken_is_retried(self, tmp_path):
-        fts, _provider, store, rec = _setup(tmp_path, NOTES)
+    def test_a_failed_retoken_is_retried(self) -> None:
+        fts, _provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
-        (tmp_path / "a.md").write_text(
-            "---\nmodified: 2026-10-17\n---\n# A\n\nApples.\n"
-        )
-        fts.upsert_note(parse_note(tmp_path / "a.md", tmp_path, HeadingChunker()))
+        _edit(fts, "a.md", "---\nmodified: 2026-10-17\n---\n# A\n\nApples.\n")
         result = rec.reconcile(_FailingWrites(store, "a.md"), ["a.md"], site="test")
         assert (result.retry, result.retokened) == ({"a.md"}, 0)
 
-    def test_a_read_only_store_raises_from_a_removal(self, tmp_path):
+    def test_a_read_only_store_raises_from_a_removal(self) -> None:
         from markdown_vault_mcp.exceptions import ReadOnlyError
 
-        fts, _provider, store, rec = _setup(
-            tmp_path, NOTES, probe=_Probe({"a.md": "absent"})
-        )
+        fts, _provider, store, rec = _setup(NOTES, probe=_Probe({"a.md": "absent"}))
         rec.reconcile(store, site="test")
         fts.delete_by_path("a.md")
 
@@ -1117,25 +1159,23 @@ class _Conflicting(_FailingWrites):
         return self._inner.replace_document(document, expected_token=expected_token)
 
 
+@pytest.mark.small
 class TestRetokenOutcomes:
-    def _retokenable(self, tmp_path):
-        fts, _provider, store, rec = _setup(tmp_path, NOTES)
+    def _retokenable(self):
+        fts, _provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
-        (tmp_path / "a.md").write_text(
-            "---\nmodified: 2026-10-17\n---\n# A\n\nApples.\n"
-        )
-        fts.upsert_note(parse_note(tmp_path / "a.md", tmp_path, HeadingChunker()))
+        _edit(fts, "a.md", "---\nmodified: 2026-10-17\n---\n# A\n\nApples.\n")
         return store, rec
 
-    def test_a_retoken_conflict_is_requeued(self, tmp_path):
-        store, rec = self._retokenable(tmp_path)
+    def test_a_retoken_conflict_is_requeued(self) -> None:
+        store, rec = self._retokenable()
         result = rec.reconcile(_Conflicting(store, "a.md"), ["a.md"], site="test")
         assert (result.conflicts, result.retokened) == ({"a.md"}, 0)
 
-    def test_a_read_only_store_raises_from_a_retoken(self, tmp_path):
+    def test_a_read_only_store_raises_from_a_retoken(self) -> None:
         from markdown_vault_mcp.exceptions import ReadOnlyError
 
-        store, rec = self._retokenable(tmp_path)
+        store, rec = self._retokenable()
 
         class _ReadOnly(_FailingWrites):
             def replace_document(self, *_args: Any, **_kwargs: Any) -> str:
@@ -1146,12 +1186,13 @@ class TestRetokenOutcomes:
             rec.reconcile(read_only, ["a.md"], site="test")
 
 
+@pytest.mark.small
 class TestBulkRetokenWriteFailures:
-    def _legacy(self, tmp_path, monkeypatch: pytest.MonkeyPatch):
+    def _legacy(self, monkeypatch: pytest.MonkeyPatch):
         import markdown_vault_mcp.indexing.embedding_reconciler as module
 
         monkeypatch.setattr(module, "_BULK_RETOKEN", 2)
-        _fts, _provider, store, rec = _setup(tmp_path, NOTES)
+        _fts, _provider, store, rec = _setup(NOTES)
         rec.reconcile(store, site="test")
         store.publish_generation(
             store.identity,
@@ -1160,9 +1201,9 @@ class TestBulkRetokenWriteFailures:
         return store, rec
 
     def test_a_failed_bulk_publish_retries_every_path(
-        self, tmp_path, monkeypatch: pytest.MonkeyPatch, caplog
-    ):
-        store, rec = self._legacy(tmp_path, monkeypatch)
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        store, rec = self._legacy(monkeypatch)
 
         def refuse(*_args: Any, **_kwargs: Any) -> None:
             raise sqlite3.OperationalError("database or disk is full")
@@ -1179,11 +1220,11 @@ class TestBulkRetokenWriteFailures:
         ]
 
     def test_a_read_only_store_raises_from_a_bulk_publish(
-        self, tmp_path, monkeypatch: pytest.MonkeyPatch
-    ):
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from markdown_vault_mcp.exceptions import ReadOnlyError
 
-        store, rec = self._legacy(tmp_path, monkeypatch)
+        store, rec = self._legacy(monkeypatch)
 
         def read_only(*_args: Any, **_kwargs: Any) -> None:
             raise ReadOnlyError("read-only")
@@ -1200,11 +1241,6 @@ SECTIONED = {
 EDITED = SECTIONED["s.md"].replace("Boats", "Barges")
 
 
-def _edit(fts: FTSIndex, tmp_path: Path, name: str, text: str) -> None:
-    (tmp_path / name).write_text(text)
-    fts.upsert_note(parse_note(tmp_path / name, tmp_path, SECTIONS))
-
-
 def _vectors(store: Any, path: str) -> dict[str, np.ndarray]:
     return {
         r.metadata["content"]: np.asarray(r.vector, dtype=np.float32)
@@ -1212,11 +1248,12 @@ def _vectors(store: Any, path: str) -> dict[str, np.ndarray]:
     }
 
 
+@pytest.mark.small
 class TestChunkReuse:
-    def test_only_the_changed_chunk_is_embedded(self, tmp_path):
-        fts, provider, store, rec = _setup(tmp_path, SECTIONED, chunker=SECTIONS)
+    def test_only_the_changed_chunk_is_embedded(self) -> None:
+        fts, provider, store, rec = _setup(SECTIONED, chunker=SECTIONS)
         rec.reconcile(store, site="test")
-        _edit(fts, tmp_path, "s.md", EDITED)
+        _edit(fts, "s.md", EDITED, SECTIONS)
         provider.texts.clear()
         result = rec.reconcile(store, ["s.md"], site="test")
         assert (result.embedded, result.reused) == (1, 3)
@@ -1225,13 +1262,13 @@ class TestChunkReuse:
         token = fts.list_chunks(paths=["s.md"])[0]["content_hash"]
         assert store.tokens()["s.md"] == token
 
-    def test_moved_sections_embed_nothing_and_their_rows_move(self, tmp_path):
-        fts, provider, store, rec = _setup(tmp_path, SECTIONED, chunker=SECTIONS)
+    def test_moved_sections_embed_nothing_and_their_rows_move(self) -> None:
+        fts, provider, store, rec = _setup(SECTIONED, chunker=SECTIONS)
         rec.reconcile(store, site="test")
         swapped = (
             "# S\n\nIntro.\n\n## Two\n\nBoats.\n\n## One\n\nApples.\n\n## End\n\nFin.\n"
         )
-        _edit(fts, tmp_path, "s.md", swapped)
+        _edit(fts, "s.md", swapped, SECTIONS)
         provider.texts.clear()
         result = rec.reconcile(store, ["s.md"], site="test")
         assert (result.embedded, result.reused, provider.texts) == (0, 4, [])
@@ -1244,11 +1281,11 @@ class TestChunkReuse:
         )
         assert stored == indexed
 
-    def test_a_reused_vector_equals_the_stored_one(self, tmp_path):
-        fts, provider, store, rec = _setup(tmp_path, SECTIONED, chunker=SECTIONS)
+    def test_a_reused_vector_equals_the_stored_one(self) -> None:
+        fts, provider, store, rec = _setup(SECTIONED, chunker=SECTIONS)
         rec.reconcile(store, site="test")
         before = _vectors(store, "s.md")
-        _edit(fts, tmp_path, "s.md", EDITED)
+        _edit(fts, "s.md", EDITED, SECTIONS)
         real = provider.embed
         # A provider that no longer reproduces the stored vectors: only a
         # chunk that was not sent to it can still carry its stored vector.
@@ -1260,21 +1297,21 @@ class TestChunkReuse:
         for content in kept:
             np.testing.assert_array_max_ulp(after[content], before[content], maxulp=1)
 
-    def test_a_repeated_new_input_is_embedded_once(self, tmp_path):
-        fts, provider, store, rec = _setup(tmp_path, SECTIONED, chunker=SECTIONS)
+    def test_a_repeated_new_input_is_embedded_once(self) -> None:
+        fts, provider, store, rec = _setup(SECTIONED, chunker=SECTIONS)
         rec.reconcile(store, site="test")
         twice = SECTIONED["s.md"].replace("Apples", "Carts").replace("Boats", "Carts")
-        _edit(fts, tmp_path, "s.md", twice.replace("## Two", "## One"))
+        _edit(fts, "s.md", twice.replace("## Two", "## One"), SECTIONS)
         provider.texts.clear()
         result = rec.reconcile(store, ["s.md"], site="test")
         assert (result.embedded, result.reused) == (2, 2)
         assert len(provider.texts) == 1
 
-    def test_a_provider_failure_on_the_changed_chunk_keeps_every_row(self, tmp_path):
-        fts, provider, store, rec = _setup(tmp_path, SECTIONED, chunker=SECTIONS)
+    def test_a_provider_failure_on_the_changed_chunk_keeps_every_row(self) -> None:
+        fts, provider, store, rec = _setup(SECTIONED, chunker=SECTIONS)
         rec.reconcile(store, site="test")
         before = metadata_by_path(store)["s.md"]
-        _edit(fts, tmp_path, "s.md", EDITED)
+        _edit(fts, "s.md", EDITED, SECTIONS)
 
         def down(_texts: list[str]) -> list[list[float]]:
             raise RuntimeError("provider down")
@@ -1284,28 +1321,28 @@ class TestChunkReuse:
         assert (result.kept, result.reused, result.retry) == (4, 0, {"s.md"})
         assert metadata_by_path(store)["s.md"] == before
 
-    def test_the_first_chunk_preamble_is_part_of_the_reused_input(self, tmp_path):
+    def test_the_first_chunk_preamble_is_part_of_the_reused_input(self) -> None:
         builder = EmbedTextBuilder(searchable_fields=("summary",))
         note = "---\nsummary: Fruit\n---\n# S\n\nIntro.\n\n## One\n\nApples.\n"
         fts, provider, store, rec = _setup(
-            tmp_path, {"s.md": note}, chunker=SECTIONS, builder=builder
+            {"s.md": note}, chunker=SECTIONS, builder=builder
         )
         rec.reconcile(store, site="test")
         pears = note.replace("Apples", "Pears")
-        _edit(fts, tmp_path, "s.md", pears)
+        _edit(fts, "s.md", pears, SECTIONS)
         provider.texts.clear()
         result = rec.reconcile(store, ["s.md"], site="test")
         assert (result.embedded, result.reused) == (1, 1)
         assert "Pears" in provider.texts[0]
-        _edit(fts, tmp_path, "s.md", pears.replace("Fruit", "Food"))
+        _edit(fts, "s.md", pears.replace("Fruit", "Food"), SECTIONS)
         provider.texts.clear()
         result = rec.reconcile(store, ["s.md"], site="test")
         assert (result.embedded, result.reused) == (1, 1)
         assert len(provider.texts) == 1
         assert "Food" in provider.texts[0]
 
-    def test_a_row_without_its_input_metadata_is_embedded(self, tmp_path):
-        _fts, provider, store, rec = _setup(tmp_path, SECTIONED, chunker=SECTIONS)
+    def test_a_row_without_its_input_metadata_is_embedded(self) -> None:
+        _fts, provider, store, rec = _setup(SECTIONED, chunker=SECTIONS)
         rec.reconcile(store, site="test")
         stripped = [
             VectorRow(r.vector, {k: v for k, v in r.metadata.items() if k != "title"})
@@ -1317,6 +1354,7 @@ class TestChunkReuse:
         assert (result.embedded, result.reused, len(provider.texts)) == (4, 0, 4)
 
 
+@pytest.mark.small
 class TestStoredInputs:
     """One matching rule for own-store reuse and donors (#1505)."""
 
@@ -1385,11 +1423,12 @@ def _failing_second_batch(provider: _Counting) -> None:
     provider.embed = embed  # type: ignore[method-assign]
 
 
+@pytest.mark.medium
 class TestRebuildWithDonor:
     """#1505 child 4: the full build copies donor vectors."""
 
-    def test_a_donor_supplies_matching_chunks(self, tmp_path):
-        _fts, provider, store, rec = _setup(tmp_path, NOTES)
+    def test_a_donor_supplies_matching_chunks(self) -> None:
+        _fts, provider, store, rec = _setup(NOTES)
         donated, other = sorted(rec.documents())
         donor = _donate(rec, [donated])
         outcome = rec.rebuild(store, store.identity, donor=donor)
@@ -1399,10 +1438,10 @@ class TestRebuildWithDonor:
         for row, text in zip(store.rows_for(donated), docs[donated].texts, strict=True):
             assert np.allclose(row.vector, donor.given[donated][text])
 
-    def test_a_changed_chunk_is_embedded_and_the_rest_donated(self, tmp_path):
+    def test_a_changed_chunk_is_embedded_and_the_rest_donated(self) -> None:
         body = "## One\n\nApples.\n\n## Two\n\nPears.\n\n## Three\n\nPlums.\n"
         notes = {"a.md": f"# A\n\n{body}\n## One\n\nApples.\n\n## Four\n\nEnd.\n"}
-        _fts, provider, store, rec = _setup(tmp_path, notes, chunker=SECTIONS)
+        _fts, provider, store, rec = _setup(notes, chunker=SECTIONS)
         doc = rec.documents()["a.md"]
         assert len(doc.texts) >= 4
         assert len(set(doc.texts)) < len(doc.texts)  # a duplicated section
@@ -1422,24 +1461,26 @@ class TestRebuildWithDonor:
             if text != missing:
                 assert np.allclose(row.vector, donor.given["a.md"][text])
 
-    def test_reuse_own_rows_when_asked(self, tmp_path):
-        _fts, provider, store, rec = _setup(tmp_path, NOTES)
+    def test_reuse_own_rows_when_asked(self) -> None:
+        _fts, provider, store, rec = _setup(NOTES)
         rec.rebuild(store, store.identity)
         provider.texts.clear()
         outcome = rec.rebuild(store, store.identity, reuse_own=True)
         assert (provider.texts, outcome.embedded, outcome.published) == ([], 0, True)
 
-    def test_a_forced_rebuild_still_embeds_every_chunk(self, tmp_path):
-        _fts, provider, store, rec = _setup(tmp_path, NOTES)
+    def test_a_forced_rebuild_still_embeds_every_chunk(self) -> None:
+        _fts, provider, store, rec = _setup(NOTES)
         rec.rebuild(store, store.identity)
         provider.texts.clear()
         outcome = rec.rebuild(store, store.identity)
         assert outcome.embedded == outcome.attempted == len(provider.texts) > 0
         assert outcome.reused == 0
 
-    def test_a_failed_batch_keeps_a_populated_store(self, tmp_path, caplog):
+    def test_a_failed_batch_keeps_a_populated_store(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
         notes = {f"n{i}.md": f"# N{i}\n\nBody {i}.\n" for i in range(6)}
-        _fts, provider, store, rec = _setup(tmp_path, notes)
+        _fts, provider, store, rec = _setup(notes)
         rec.rebuild(store, store.identity)
         expected = (store.generation, store.tokens(), store.count)
         _failing_second_batch(provider)
@@ -1454,15 +1495,15 @@ class TestRebuildWithDonor:
             if r.msg.startswith("build_embeddings_not_published ")
         ] == [(1,)]
 
-    def test_a_failed_batch_into_an_empty_store_publishes_the_rest(self, tmp_path):
+    def test_a_failed_batch_into_an_empty_store_publishes_the_rest(self) -> None:
         notes = {f"n{i}.md": f"# N{i}\n\nBody {i}.\n" for i in range(6)}
-        _fts, provider, store, rec = _setup(tmp_path, notes)
+        _fts, provider, store, rec = _setup(notes)
         _failing_second_batch(provider)
         outcome = rec.rebuild(store, store.identity)
         assert (outcome.published, outcome.embedded, store.count) == (True, 4, 4)
 
-    def test_a_donor_vector_of_another_length_is_embedded(self, tmp_path):
-        _fts, provider, store, rec = _setup(tmp_path, NOTES)
+    def test_a_donor_vector_of_another_length_is_embedded(self) -> None:
+        _fts, provider, store, rec = _setup(NOTES)
         path = sorted(rec.documents())[0]
         donor = _donate(rec, [path], dim=3)
         outcome = rec.rebuild(store, store.identity, donor=donor)
@@ -1470,17 +1511,19 @@ class TestRebuildWithDonor:
         assert set(rec.documents()[path].texts) <= set(provider.texts)
         assert all(len(r.vector) == 8 for r in store.rows_for(path))
 
-    def test_a_donor_read_failure_publishes_nothing(self, tmp_path):
+    def test_a_donor_read_failure_publishes_nothing(self) -> None:
         from markdown_vault_mcp.exceptions import StoreUnavailableError
 
-        _fts, _provider, store, rec = _setup(tmp_path, NOTES)
+        _fts, _provider, store, rec = _setup(NOTES)
         donor = _FakeDonor({}, fail=True)
         with pytest.raises(StoreUnavailableError):
             rec.rebuild(store, store.identity, donor=donor)
         assert (store.generation, store.count) == (0, 0)
 
-    def test_the_donor_summary_is_logged_once(self, tmp_path, caplog):
-        _fts, _provider, store, rec = _setup(tmp_path, NOTES)
+    def test_the_donor_summary_is_logged_once(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        _fts, _provider, store, rec = _setup(NOTES)
         donated, _other = sorted(rec.documents())
         donor = _donate(rec, [donated])
         donor.refused_rows = 2
@@ -1491,10 +1534,10 @@ class TestRebuildWithDonor:
         ]
         assert lines == [("fake:donor", outcome.reused, outcome.embedded, 2, True)]
 
-    def test_a_real_donor_store_feeds_the_build(self, tmp_path):
+    def test_a_real_donor_store_feeds_the_build(self, tmp_path: Path) -> None:
         from markdown_vault_mcp.indexing.donor import Donor
 
-        _fts, provider, store, rec = _setup(tmp_path, NOTES)
+        _fts, provider, store, rec = _setup(NOTES)
         base = tmp_path / "donor-embeddings"
         source = NumpySidecarBackend().open(base, store.identity)
         rec.rebuild(source, store.identity)
@@ -1509,15 +1552,17 @@ class TestRebuildWithDonor:
         assert outcome.reused == outcome.attempted > 0
 
 
-def test_rebuild_releases_documents_before_embedding(tmp_path, monkeypatch):
+@pytest.mark.medium
+def test_rebuild_releases_documents_before_embedding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A reused tail must not keep all prepared documents alive at provider time."""
     import weakref
 
     notes = {f"{i:03}.md": f"# Note {i}\n\nContent {i}.\n" for i in range(12)}
-    fts, provider, store, rec = _setup(tmp_path, notes)
+    fts, provider, store, rec = _setup(notes)
     rec.rebuild(store, store.identity)
-    (tmp_path / "000.md").write_text("# Changed\n\nNew content.\n")
-    fts.upsert_note(parse_note(tmp_path / "000.md", tmp_path, HeadingChunker()))
+    _edit(fts, "000.md", "# Changed\n\nNew content.\n")
     references = []
     document = reconciler_module._Document
 
@@ -1539,7 +1584,10 @@ def test_rebuild_releases_documents_before_embedding(tmp_path, monkeypatch):
     assert outcome.published
 
 
-def test_rebuild_replays_generation_and_cleans_scratch(tmp_path, monkeypatch):
+@pytest.mark.medium
+def test_rebuild_replays_generation_and_cleans_scratch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import tempfile
 
     original = tempfile.TemporaryFile
@@ -1552,7 +1600,7 @@ def test_rebuild_replays_generation_and_cleans_scratch(tmp_path, monkeypatch):
 
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     monkeypatch.setattr(tempfile, "TemporaryFile", track)
-    _, _provider, store, rec = _setup(tmp_path, NOTES)
+    _, _provider, store, rec = _setup(NOTES)
     publish = store.publish_generation
     observed = []
 
@@ -1575,7 +1623,10 @@ def test_rebuild_replays_generation_and_cleans_scratch(tmp_path, monkeypatch):
     assert len(handles) == 2 and all(handle.closed for handle in handles)
 
 
-def test_iter_chunks_matches_list_across_document_pages(tmp_path, monkeypatch):
+@pytest.mark.small
+def test_iter_chunks_matches_list_across_document_pages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import markdown_vault_mcp.fts_index as fts_module
 
     notes = {
@@ -1583,7 +1634,7 @@ def test_iter_chunks_matches_list_across_document_pages(tmp_path, monkeypatch):
         "b.md": "# B\n\nFour.\n",
         "c.md": "# C\n\nFive.\n\n## Third\n\nSix.\n",
     }
-    fts = _index(tmp_path, notes, HeadingChunker(short_doc_lines=0))
+    fts = _index(notes, HeadingChunker(short_doc_lines=0))
     monkeypatch.setattr(fts_module, "_CHUNK_PAGE_DOCS", 1)
     rows = list(fts.iter_chunks())
     assert rows == fts.list_chunks()
@@ -1613,8 +1664,11 @@ def test_iter_chunks_matches_list_across_document_pages(tmp_path, monkeypatch):
     ]
 
 
-def test_custom_index_fallback_groups_interleaved_chunks(tmp_path, monkeypatch):
-    fts, provider, store, rec = _setup(tmp_path, NOTES)
+@pytest.mark.medium
+def test_custom_index_fallback_groups_interleaved_chunks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fts, provider, store, _rec = _setup(NOTES)
     rows = fts.list_chunks()
     # The required protocol does not promise that a document's rows are adjacent.
     rows = [
@@ -1636,7 +1690,7 @@ def test_custom_index_fallback_groups_interleaved_chunks(tmp_path, monkeypatch):
         calls.extend(texts)
         return embed(texts)
 
-    monkeypatch.setattr(rec, "_fts", CustomIndex())
+    rec = _reconciler(CustomIndex(), provider)
     monkeypatch.setattr(provider, "embed", capture)
     result = rec.rebuild(store, store.identity)
     assert result.published
@@ -1644,15 +1698,16 @@ def test_custom_index_fallback_groups_interleaved_chunks(tmp_path, monkeypatch):
     assert len(store.rows_for("a.md")) == 2
 
 
+@pytest.mark.medium
 def test_stage_closes_retained_replay_on_publisher_failure(
-    tmp_path, monkeypatch, caplog
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     import tempfile
 
     from tests.fixtures.embedding_stage import install_cleanup_failure
 
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
-    _, _, store, rec = _setup(tmp_path, NOTES)
+    _, _, store, rec = _setup(NOTES)
     retained = []
 
     def fail(_identity, generation):
@@ -1671,7 +1726,10 @@ def test_stage_closes_retained_replay_on_publisher_failure(
         next(retained[0])
 
 
-def test_stage_cleans_up_when_open_fails(tmp_path, monkeypatch):
+@pytest.mark.medium
+def test_stage_cleans_up_when_open_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import tempfile
 
     from markdown_vault_mcp.indexing._embedding_stage import EmbeddingStage
@@ -1695,7 +1753,8 @@ def test_stage_cleans_up_when_open_fails(tmp_path, monkeypatch):
     assert not list(tmp_path.iterdir())
 
 
-def test_late_chunk_page_seeks_past_earlier_documents():
+@pytest.mark.small
+def test_late_chunk_page_seeks_past_earlier_documents() -> None:
     index = FTSIndex(db_path=":memory:")
     conn = index._conn()
     conn.executemany(
@@ -1730,10 +1789,14 @@ def test_late_chunk_page_seeks_past_earlier_documents():
         index.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("primary", [True, False])
 def test_stage_attempts_both_closes_after_failure(
-    tmp_path, monkeypatch, caplog, primary
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    primary: bool,
+) -> None:
     from markdown_vault_mcp.indexing._embedding_stage import EmbeddingStage
 
     stage = EmbeddingStage(tmp_path)
@@ -1759,11 +1822,12 @@ def test_stage_attempts_both_closes_after_failure(
     assert not list(tmp_path.iterdir())
 
 
-def test_rebuild_uses_real_fts_chunk_iterator(tmp_path, monkeypatch):
+@pytest.mark.medium
+def test_rebuild_uses_real_fts_chunk_iterator(monkeypatch: pytest.MonkeyPatch) -> None:
     import markdown_vault_mcp.fts_index as fts_module
 
     notes = {f"{i:03}.md": f"# Note {i}\n\nContent {i}.\n" for i in range(5)}
-    fts, _, store, rec = _setup(tmp_path, notes)
+    fts, _, store, rec = _setup(notes)
     monkeypatch.setattr(fts_module, "_CHUNK_PAGE_DOCS", 2)
     original = fts.iter_chunks
     calls = []
@@ -1783,8 +1847,11 @@ def test_rebuild_uses_real_fts_chunk_iterator(tmp_path, monkeypatch):
     assert set(store.tokens()) == set(notes)
 
 
-def test_custom_metadata_retains_objects_during_replay(tmp_path, monkeypatch):
-    fts, _, store, rec = _setup(tmp_path, {"a.md": "# A\n\nApple\n"})
+@pytest.mark.medium
+def test_custom_metadata_retains_objects_during_replay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fts, provider, store, _rec = _setup({"a.md": "# A\n\nApple\n"})
     line = np.int64(3)
     rows = [{**row, "start_line": line} for row in fts.list_chunks()]
 
@@ -1803,7 +1870,7 @@ def test_custom_metadata_retains_objects_during_replay(tmp_path, monkeypatch):
     def publish(_identity, generation):
         seen.extend([list(generation), list(generation)])
 
-    monkeypatch.setattr(rec, "_fts", StreamingIndex())
+    rec = _reconciler(StreamingIndex(), provider)
     monkeypatch.setattr(store, "publish_generation", publish)
     assert rec.rebuild(store, store.identity).published
     for generation in seen:
@@ -1811,31 +1878,38 @@ def test_custom_metadata_retains_objects_during_replay(tmp_path, monkeypatch):
         assert metadata["start_line"] is line
 
 
-def test_scratch_dir_bypasses_unavailable_default_temp(tmp_path, monkeypatch):
+@pytest.mark.medium
+def test_scratch_dir_bypasses_unavailable_default_temp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import tempfile
 
-    _, _, store, rec = _setup(tmp_path, NOTES)
+    fts, provider, store, _rec = _setup(NOTES)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "missing"))
-    rec._scratch_dir = tmp_path / "state"
+    rec = _reconciler(fts, provider, scratch_dir=tmp_path / "state")
     assert rec.rebuild(store, store.identity).published
 
 
-def test_unavailable_scratch_fails_before_provider_and_keeps_store(tmp_path):
-    _, provider, store, rec = _setup(tmp_path, NOTES)
+@pytest.mark.medium
+def test_unavailable_scratch_fails_before_provider_and_keeps_store(
+    tmp_path: Path,
+) -> None:
+    fts, provider, store, rec = _setup(NOTES)
     rec.rebuild(store, store.identity)
     before = store.tokens()
     provider.texts.clear()
     blocked = tmp_path / "not-a-directory"
     blocked.write_text("fixture")
-    rec._scratch_dir = blocked / "stage"
+    rec = _reconciler(fts, provider, scratch_dir=blocked / "stage")
     with pytest.raises(OSError):
         rec.rebuild(store, store.identity)
     assert provider.texts == []
     assert store.tokens() == before
 
 
-def test_source_failure_preserves_generation(tmp_path, monkeypatch):
-    fts, _, store, rec = _setup(tmp_path, NOTES)
+@pytest.mark.medium
+def test_source_failure_preserves_generation(monkeypatch: pytest.MonkeyPatch) -> None:
+    fts, _, store, rec = _setup(NOTES)
     rec.rebuild(store, store.identity)
     before = store.tokens()
 
@@ -1848,26 +1922,28 @@ def test_source_failure_preserves_generation(tmp_path, monkeypatch):
     assert store.tokens() == before
 
 
-def test_chunk_iterator_observes_changes_on_later_pages(tmp_path, monkeypatch):
+@pytest.mark.small
+def test_chunk_iterator_observes_changes_on_later_pages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import markdown_vault_mcp.fts_index as fts_module
 
-    fts = _index(tmp_path, {f"{i}.md": f"# Note {i}\n\nBody {i}.\n" for i in range(5)})
+    fts = _index({f"{i}.md": f"# Note {i}\n\nBody {i}.\n" for i in range(5)})
     monkeypatch.setattr(fts_module, "_CHUNK_PAGE_DOCS", 2)
     reader = fts.iter_chunks()
     first = [next(reader), next(reader)]
     fts.delete_by_path("2.md")
     fts.delete_by_path("3.md")
-    (tmp_path / "4.md").write_text("# Changed\n\nNew body.\n")
-    (tmp_path / "5.md").write_text("# New\n\nNew entry.\n")
-    for name in ("4.md", "5.md"):
-        fts.upsert_note(parse_note(tmp_path / name, tmp_path, HeadingChunker()))
+    _edit(fts, "4.md", "# Changed\n\nNew body.\n")
+    _edit(fts, "5.md", "# New\n\nNew entry.\n")
     rows = first + list(reader)
     assert [row["path"] for row in rows] == ["0.md", "1.md", "4.md", "5.md"]
     assert "New body" in rows[2]["content"]
 
 
-def test_chunk_page_selects_paths_and_rows_in_one_statement(tmp_path):
-    fts = _index(tmp_path, {"a.md": "# A\n\nApple.\n"})
+@pytest.mark.small
+def test_chunk_page_selects_paths_and_rows_in_one_statement() -> None:
+    fts = _index({"a.md": "# A\n\nApple.\n"})
     queries = []
     conn = fts._conn()
     conn.set_trace_callback(queries.append)
@@ -1887,7 +1963,10 @@ def test_chunk_page_selects_paths_and_rows_in_one_statement(tmp_path):
     )
 
 
-def test_provider_error_is_not_logged_as_scratch_failure(tmp_path, caplog):
+@pytest.mark.medium
+def test_provider_error_is_not_logged_as_scratch_failure(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     from markdown_vault_mcp.indexing._embedding_stage import EmbeddingStage
 
     failure = OSError("provider unavailable")
@@ -1904,17 +1983,17 @@ def test_provider_error_is_not_logged_as_scratch_failure(tmp_path, caplog):
     assert "embedding_stage_io_failed" not in caplog.text
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("operation", ["rebuild", "preview"])
-def test_memory_writer_during_donor_read(tmp_path, monkeypatch, operation):
+def test_memory_writer_during_donor_read(
+    monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
     from threading import Thread
 
     import markdown_vault_mcp.fts_index as fts_module
     import markdown_vault_mcp.indexing.embedding_reconciler as reconciler_module
-    from markdown_vault_mcp.scanner import HeadingChunker, parse_note
 
-    fts, _, store, rec = _setup(
-        tmp_path, {f"{i}.md": f"# {i}\n\nBody {i}.\n" for i in range(3)}
-    )
+    fts, _, store, rec = _setup({f"{i}.md": f"# {i}\n\nBody {i}.\n" for i in range(3)})
     monkeypatch.setattr(fts_module, "_CHUNK_PAGE_DOCS", 1)
     monkeypatch.setattr(reconciler_module, "_ROWS_BATCH", 1)
     errors = []
@@ -1922,8 +2001,7 @@ def test_memory_writer_during_donor_read(tmp_path, monkeypatch, operation):
 
     def write():
         try:
-            (tmp_path / "2.md").write_text("# Updated\n\nNew body.\n")
-            fts.upsert_note(parse_note(tmp_path / "2.md", tmp_path, HeadingChunker()))
+            _edit(fts, "2.md", "# Updated\n\nNew body.\n")
             updated.append(True)
         except Exception as error:
             errors.append(error)
@@ -1953,11 +2031,14 @@ def test_memory_writer_during_donor_read(tmp_path, monkeypatch, operation):
         store.close()
 
 
-def test_custom_chunk_iterator_closed_when_stage_fails(tmp_path, monkeypatch):
+@pytest.mark.medium
+def test_custom_chunk_iterator_closed_when_stage_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from markdown_vault_mcp.indexing._embedding_stage import EmbeddingStage
 
-    fts, _, store, rec = _setup(
-        tmp_path, {"a.md": "# A\n\nApple\n", "b.md": "# B\n\nBerry\n"}
+    fts, provider, store, _rec = _setup(
+        {"a.md": "# A\n\nApple\n", "b.md": "# B\n\nBerry\n"}
     )
     closed = []
     rows = fts.list_chunks()
@@ -1984,7 +2065,7 @@ def test_custom_chunk_iterator_closed_when_stage_fails(tmp_path, monkeypatch):
         raise RuntimeError("stage failed")
 
     monkeypatch.setattr(reconciler_module, "_ROWS_BATCH", 1)
-    monkeypatch.setattr(rec, "_fts", CustomIndex())
+    rec = _reconciler(CustomIndex(), provider)
     monkeypatch.setattr(EmbeddingStage, "add", fail)
     with pytest.raises(RuntimeError, match="stage failed"):
         rec.rebuild(store, store.identity)
@@ -1993,10 +2074,14 @@ def test_custom_chunk_iterator_closed_when_stage_fails(tmp_path, monkeypatch):
     store.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("point", ["allocation", "discovery", "write", "read"])
 def test_scratch_failure_logs_location_and_preserves_exception(
-    tmp_path, monkeypatch, caplog, point
-):
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    point: str,
+) -> None:
     import json
     import tempfile
 
@@ -2050,10 +2135,14 @@ def test_scratch_failure_logs_location_and_preserves_exception(
     assert "synthetic scratch failure" in caplog.text
 
 
-def test_mixed_reuse_and_duplicate_misses_across_windows(tmp_path, monkeypatch):
+@pytest.mark.medium
+def test_mixed_reuse_and_duplicate_misses_across_windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from markdown_vault_mcp.indexing.embedding_reconciler import _Document
 
-    _, provider, store, rec = _setup(tmp_path, NOTES)
+    fts, provider, store, _rec = _setup(NOTES)
+    rec = _reconciler(fts, provider, batch_size=3)
 
     def meta(path, content):
         return {
@@ -2103,7 +2192,6 @@ def test_mixed_reuse_and_duplicate_misses_across_windows(tmp_path, monkeypatch):
 
     monkeypatch.setattr(rec, "_build_documents", lambda: (doc for doc in docs))
     monkeypatch.setattr(reconciler_module, "_ROWS_BATCH", 1)
-    monkeypatch.setattr(rec, "_batch_size", 3)
     monkeypatch.setattr(provider, "embed", capture)
     preview = rec.preview(store, store.identity, donor=Donor(), reuse_own=True)
     assert (preview.chunks, preview.reusable, preview.to_embed) == (7, 2, 4)
@@ -2116,7 +2204,8 @@ def test_mixed_reuse_and_duplicate_misses_across_windows(tmp_path, monkeypatch):
     assert list(rows[2].vector) == list(rows[3].vector)
 
 
-def test_stage_counts_and_fans_out_duplicate_misses(tmp_path):
+@pytest.mark.medium
+def test_stage_counts_and_fans_out_duplicate_misses(tmp_path: Path) -> None:
     from markdown_vault_mcp.indexing._embedding_stage import EmbeddingStage
     from markdown_vault_mcp.indexing.embedding_reconciler import _Document
 
@@ -2144,8 +2233,11 @@ def test_stage_counts_and_fans_out_duplicate_misses(tmp_path):
         assert list(stage.misses()) == [("miss", 2)]
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("fallback", [False, True])
-def test_written_stage_files_do_not_survive_process_death(tmp_path, fallback):
+def test_written_stage_files_do_not_survive_process_death(
+    tmp_path: Path, fallback: bool
+) -> None:
     import os
     import subprocess
     import sys
