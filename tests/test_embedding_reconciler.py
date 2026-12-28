@@ -849,6 +849,22 @@ class TestRebuild:
         hashes = {r["path"]: r["content_hash"] for r in fts.list_chunks()}
         assert (store.generation, store.tokens()) == (1, hashes)
 
+    def test_progress_is_reported_once_per_tenth(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        notes = {f"n{i}.md": f"# N{i}\n\nBody {i}.\n" for i in range(30)}
+        fts, provider, store, _ = _setup(notes)
+        rec = _reconciler(fts, provider, batch_size=1)
+        with caplog.at_level(logging.DEBUG, logger=reconciler_module.__name__):
+            rec.rebuild(store, store.identity)
+        # One line per batch would flood the log of a large vault (#311).
+        progress = [r for r in caplog.records if "embeddings_progress" in r.msg]
+        assert {r.levelno for r in progress} == {logging.INFO}
+        assert [r.args[0] for r in progress] == list(range(10, 101, 10))
+        batches = [r for r in caplog.records if "embedded_batch" in r.msg]
+        assert {r.levelno for r in batches} == {logging.DEBUG}
+        assert len(batches) == 30
+
     def test_a_batch_that_overflows_float32_is_skipped_alone(self) -> None:
         fts, provider, store, _ = _setup(NOTES)
         real = provider.embed

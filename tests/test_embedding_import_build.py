@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -102,8 +103,12 @@ def test_preview_counts_what_the_build_does(
 
 @pytest.mark.medium
 def test_a_repeated_import_embeds_nothing(
-    destination: Any, source: Path, provider: CountingProvider
+    destination: Any,
+    source: Path,
+    provider: CountingProvider,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    caplog.set_level(logging.INFO)
     with _donor(destination, source) as donor:
         first = destination.import_from(donor)
     with _donor(destination, source) as donor:
@@ -111,6 +116,10 @@ def test_a_repeated_import_embeds_nothing(
     assert (first.embedded, again.embedded, again.reused) == (0, 0, 3)
     assert destination.import_target().count == 3  # no duplicates
     assert provider.texts == []
+    # Copying every vector is a build that worked, not one whose batches failed.
+    saved = [r.args for r in caplog.records if "embeddings_saved" in r.msg]
+    assert saved == [(0, 3), (0, 3)]
+    assert "build_embeddings_all_batches_failed" not in caplog.text
 
 
 @pytest.mark.medium
