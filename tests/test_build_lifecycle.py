@@ -19,14 +19,11 @@ from markdown_vault_mcp.indexing.build_lifecycle import BuildLifecycle
 from markdown_vault_mcp.indexing.readiness import ReadinessState
 from markdown_vault_mcp.managers.index import IndexManager
 from markdown_vault_mcp.types import IndexStats
+from tests.fixtures.signals import Signal
 
 pytestmark = pytest.mark.small
 
 STATS = IndexStats(documents_indexed=2, chunks_indexed=5, skipped=0)
-
-
-class _Signal(BaseException):
-    """What is no ordinary failure, as ``KeyboardInterrupt`` is not."""
 
 
 class Bench:
@@ -97,7 +94,7 @@ def test_a_queued_build_replaces_an_old_failure_and_holds_waiters(
     assert bench.state.status_fields() == {"status": "queryable", "error": None}
 
 
-@pytest.mark.parametrize("error", [RuntimeError("boom"), _Signal("boom")])
+@pytest.mark.parametrize("error", [RuntimeError("boom"), Signal("boom")])
 @pytest.mark.parametrize("step", ["clear", "scan"])
 def test_a_scan_that_raises_is_a_failed_build(
     bench: Bench, step: str, error: BaseException
@@ -130,7 +127,7 @@ def test_an_interrupted_build_is_no_failure_and_frees_waiters(
     bench: Bench, step: str
 ) -> None:
     # The scan did not fail, so there is no error to report (#585, #591).
-    error: BaseException = _Signal("stop")
+    error: BaseException = Signal("stop")
     if step == "scan-cancelled":
         error = bench.manager.build_index.side_effect = CancelledError()
     else:
@@ -156,7 +153,7 @@ def test_a_job_the_writer_drops_cancels_the_build(bench: Bench, raised: bool) ->
     assert bench.unavailable()[0] == "never_built"
 
 
-@pytest.mark.parametrize("error", [RuntimeError("boom"), _Signal("boom")])
+@pytest.mark.parametrize("error", [RuntimeError("boom"), Signal("boom")])
 def test_a_job_that_never_ran_fails_the_build(
     bench: Bench, error: BaseException
 ) -> None:

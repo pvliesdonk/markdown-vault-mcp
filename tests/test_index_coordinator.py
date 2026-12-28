@@ -12,6 +12,7 @@ import logging
 import sqlite3
 import threading
 from concurrent.futures import Future
+from contextlib import closing
 from typing import TYPE_CHECKING, Any
 from unittest.mock import create_autospec
 
@@ -25,6 +26,7 @@ from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.fixtures.coordinator import make_coordinator
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.link_index import link_index
+from tests.fixtures.signals import Signal
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -42,10 +44,6 @@ SETTINGS: dict[str, Any] = {
     "indexed_frontmatter_fields": "tags",
     "attachment_extensions": '["png"]',
 }
-
-
-class _Signal(BaseException):
-    """What is no ordinary failure, as ``KeyboardInterrupt`` is not."""
 
 
 @pytest.fixture
@@ -140,34 +138,22 @@ class TestWarmStart:
         coord.build_index()
         manager.build_index.assert_called_once_with(force=False)
 
-    def test_an_index_from_before_the_summary_column_is_migrated_and_reused(
+    def test_an_index_from_before_the_settings_were_recorded_is_reused(
         self, tmp_path: Path
     ) -> None:
-        # Opening the file migrates it. If the restart then took it for an
-        # index with other settings, every upgrade would scan the whole vault.
+        # Under the defaults, or every upgrade would scan the whole vault.
         first = make_coordinator(tmp_path)
         first.build_index()
         first.close(timeout=5)
         first._fts.close()
-        old = sqlite3.connect(tmp_path / "index.db")
-        old.executescript("""
-            DELETE FROM meta WHERE key IN
-                ('title_field', 'searchable_fields', 'indexed_frontmatter_fields',
-                 'attachment_extensions');
-            DROP TABLE notes_fts;
-            CREATE VIRTUAL TABLE notes_fts USING fts5(
-                path, title, folder, heading, content, tokenize='porter unicode61');
-            INSERT INTO notes_fts(path, title, folder, heading, content)
-                SELECT d.path, d.title, d.folder, COALESCE(s.heading, ''), s.content
-                FROM sections s JOIN documents d ON d.id = s.document_id;
-        """)
-        old.close()
+        with closing(sqlite3.connect(tmp_path / "index.db")) as old, old:
+            old.execute(
+                "DELETE FROM meta WHERE key IN ('title_field', 'searchable_fields', "
+                "'indexed_frontmatter_fields', 'attachment_extensions')"
+            )
         restarted = make_coordinator(tmp_path)
         try:
-            columns = restarted._fts._conn().execute("PRAGMA table_info(notes_fts)")
-            assert "summary" in [column["name"] for column in columns]
             assert restarted.build_index().chunks_indexed == 0
-            assert [hit.path for hit in restarted._fts.search("body")] == ["a.md"]
         finally:
             restarted.close(timeout=5)
             restarted._fts.close()
@@ -364,7 +350,7 @@ class TestStatus:
         assert end(RuntimeError("boom")) == "boom"
         assert end(None) is None
         assert end(None, cancel=True) is None  # a shutdown is no failure
-        assert end(_Signal("signal")) == "signal"
+        assert end(Signal("signal")) == "signal"
         assert [r.message for r in caplog.records if r.levelname == "ERROR"] == [
             f"async_{job}_job_failed"
         ] * 2

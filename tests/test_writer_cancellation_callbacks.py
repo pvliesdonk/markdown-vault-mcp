@@ -11,10 +11,7 @@ if TYPE_CHECKING:
 import pytest
 
 from markdown_vault_mcp.indexing import BuildIndex, IndexWriter
-
-
-class _StopWorker(BaseException):
-    pass
+from tests.fixtures.signals import Signal
 
 
 @pytest.mark.medium
@@ -30,7 +27,7 @@ def test_crash_cancellation_callbacks_can_submit_without_deadlock() -> None:
     def fatal(_job: object, _ctx: object) -> None:
         entered.set()
         assert release.wait(5)
-        raise _StopWorker()
+        raise Signal()
 
     writer = IndexWriter(runners={"build_index": fatal}, ctx=None)
     writer.start()
@@ -60,7 +57,7 @@ def test_crash_cancellation_callbacks_can_submit_without_deadlock() -> None:
         pending = writer.submit(BuildIndex())
         pending.add_done_callback(cancelled)
         release.set()
-        with pytest.raises(_StopWorker):
+        with pytest.raises(Signal):
             active.result(5)
         assert callback_done.wait(5)
         assert pending.cancelled()

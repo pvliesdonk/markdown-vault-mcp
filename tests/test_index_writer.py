@@ -26,6 +26,7 @@ from markdown_vault_mcp.indexing import (
     run_reindex_all,
 )
 from markdown_vault_mcp.managers.index import IndexManager
+from tests.fixtures.signals import Signal
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -250,10 +251,6 @@ def test_closing_a_writer_that_never_started_reports_it_stopped() -> None:
     assert IndexWriter(runners={}, ctx=None).close(timeout=5) is True
 
 
-class _StopWorker(BaseException):
-    """A BaseException that ends the writer thread, as KeyboardInterrupt would."""
-
-
 @pytest.mark.medium
 class TestWorker:
     def test_jobs_run_in_order_past_a_failure(self) -> None:
@@ -372,7 +369,7 @@ class _FailureLog(logging.Handler):
             False,
         ),
         (OSError("fault"), "writer_job_failed", "ERROR", True),
-        (_StopWorker(), "writer_job_basexception", "ERROR", True),
+        (Signal(), "writer_job_basexception", "ERROR", True),
     ],
     ids=["refused", "unavailable", "fault", "base-exception"],
 )
