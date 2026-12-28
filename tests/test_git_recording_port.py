@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from markdown_vault_mcp._commit_scope import bound_folder_move
+from markdown_vault_mcp._identity import Principal, bound_principal
 from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import (
@@ -25,6 +26,7 @@ from markdown_vault_mcp.git.strategy import (
     _record_batch,
     _record_write,
 )
+from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
 from tests.fixtures.git import _git_commit, _git_head, _run_git
 from tests.fixtures.recording import ROOT, FakeRecorder, Revision, recording_store
 from tests.fixtures.recording_contract import RecorderUnderTest, RecordingContract
@@ -34,6 +36,10 @@ if TYPE_CHECKING:
 
 _SERVER = Signatory("Server", "server@example.com")
 _IDENTITY = _CommitIdentity("Server", "server@example.com")
+
+
+def _principal(name: str | None, email: str | None) -> Principal:
+    return Principal(subject="u1", display_name=name, email=email, kind="human")
 
 
 def _last(repo: Path) -> str:
@@ -241,16 +247,31 @@ class TestRecordingPolicy:
         write = (Path("/vault/a.md"), "write", None)
         for identity in (
             _CommitIdentity("Server", "server@example.com", "Ann", None),
-            _CommitIdentity("Server", "server@example.com", "An<n>\n", "a@x"),
+            _CommitIdentity("Server", "server@example.com", None, "ann@example.com"),
+            _CommitIdentity("Server", "server@example.com", "An<n>\n", "<a@x>\r"),
             _CommitIdentity("<Server>", "server@example.com", "Server", None),
+            _CommitIdentity("Server", "server@example.com", "Server\n", None),
         ):
             _record_write(engine, write, identity)  # type: ignore[arg-type]
         assert [
             (committer, author) for _, _, committer, author in engine.revisions
         ] == [
             (_SERVER, Signatory("Ann", "server@example.com")),
+            (_SERVER, Signatory("Server", "ann@example.com")),
             (_SERVER, Signatory("Ann", "a@x")),
             (Signatory("<Server>", "server@example.com"), None),
+            (_SERVER, None),
+        ]
+
+    def test_a_path_not_below_the_root_is_named_in_full(self) -> None:
+        """A vault reached through a symbolic link has such paths."""
+        engine = FakeRecorder()
+        new, old = Path("/link/a.md"), Path("/link/b.md")
+        _record_write(engine, (new, "write", None), _IDENTITY)
+        _record_write(engine, (new, "rename", old), _IDENTITY)
+        assert [revision.message for revision in engine.revisions] == [
+            "write: /link/a.md",
+            "rename: /link/b.md -> /link/a.md",
         ]
 
     def test_a_write_with_nothing_to_record_or_no_change_is_skipped(
@@ -440,9 +461,69 @@ class TestTheStore:
         store.on_write_batch(items, "write")
         assert len(engine.changes) == 1
 
-    def test_a_batch_without_a_history_is_skipped(
+    def test_a_write_without_a_history_is_skipped(
         self, git_log: pytest.LogCaptureFixture
     ) -> None:
         store = GitWriteStrategy(GitWriteSettings(engines=NO_VERSION_CONTROL))
-        store.on_write_batch(_items(("a.md", "write", None)), "write")
-        assert git_log.messages == ["git_repo_not_found path=/vault/a.md"]
+        store(ROOT / "a.md", "", "write")
+        store.on_write_batch(_items(("b.md", "write", None)), "write")
+        assert git_log.messages == [
+            "git_repo_not_found path=/vault/a.md",
+            "git_repo_not_found path=/vault/b.md",
+        ]
+
+    @pytest.mark.parametrize(
+        ("principal", "author"),
+        [
+            (None, None),
+            (_principal(None, None), None),
+            (_principal("Ann", None), Signatory("Ann", "server@example.com")),
+            (
+                _principal(None, "ann@example.com"),
+                Signatory("Server", "ann@example.com"),
+            ),
+            (
+                _principal("Ann", "ann@example.com"),
+                Signatory("Ann", "ann@example.com"),
+            ),
+        ],
+    )
+    def test_who_wrote_is_the_author_and_the_server_the_committer(
+        self, principal: Principal | None, author: Signatory | None
+    ) -> None:
+        """What a principal leaves out comes from the configured identity (#1160)."""
+        engine = FakeRecorder()
+        store = recording_store(
+            engine, commit_name=_SERVER.name, commit_email=_SERVER.email
+        )
+        store(ROOT / "a.md", "", "write", principal=principal)
+        store.on_write_batch([(ROOT / "b.md", "write", None, principal)], "write")
+        assert engine.revisions == [
+            (("a.md",), "write: a.md", _SERVER, author),
+            (("b.md",), "write: b.md", _SERVER, author),
+        ]
+
+
+@pytest.mark.medium
+def test_the_dispatcher_tells_the_store_who_wrote_and_what_moved() -> None:
+    """The store runs on the dispatcher's thread, which has no request (#1218)."""
+    engine = FakeRecorder()
+    store = recording_store(
+        engine, commit_name=_SERVER.name, commit_email=_SERVER.email
+    )
+    dispatcher = WriteCallbackDispatcher(store)
+    try:
+        with bound_principal(_principal("Ann", "ann@example.com")):
+            dispatcher.fire(ROOT / "a.md", "", "rename", old_path=ROOT / "b.md")
+    finally:
+        dispatcher.close()
+        store.close()
+    assert engine.changes == [PendingChange("move", ROOT / "a.md", ROOT / "b.md")]
+    assert engine.revisions == [
+        (
+            ("a.md",),
+            "rename: b.md -> a.md",
+            _SERVER,
+            Signatory("Ann", "ann@example.com"),
+        )
+    ]
