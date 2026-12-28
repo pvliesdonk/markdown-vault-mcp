@@ -300,7 +300,7 @@ class GitWriteStrategy:
     name their roots even for one file. A write
     with no owning tool call takes the per-write path above.
 
-    Push is deferred to a background ``threading.Timer`` that resets on
+    Push is deferred to an idle timer on a background thread that resets on
     each write.  When the timer fires (no writes for ``push_delay_s``),
     all accumulated local commits are pushed in a single ``git push``.
 
@@ -481,11 +481,6 @@ class GitWriteStrategy:
     @_push_pending.setter
     def _push_pending(self, value: bool) -> None:
         self._push_scheduler._push_pending = value
-
-    @property
-    def _timer(self) -> threading.Timer | None:
-        """The idle push timer, owned by :class:`PushScheduler`."""
-        return self._push_scheduler._timer
 
     def submodule_guard(self, source_dir: Path) -> SubmoduleGuard:
         """Return the guard for writes into histories nested in this vault's.

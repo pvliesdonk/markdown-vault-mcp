@@ -18,10 +18,10 @@ from __future__ import annotations
 import contextlib
 import logging
 import subprocess
-import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
+from markdown_vault_mcp._scheduler import THREAD_SCHEDULER
 from markdown_vault_mcp.git._engine import EngineCommandError
 from markdown_vault_mcp.git._engines import GIT_COMMAND_LINE
 from markdown_vault_mcp.git._run import _build_askpass_env, redact
@@ -29,8 +29,10 @@ from markdown_vault_mcp.git.health import one_line, push_failure_reason
 from markdown_vault_mcp.git.types import PUSH_OUTCOME_FAILED
 
 if TYPE_CHECKING:
+    import threading
     from collections.abc import Callable
 
+    from markdown_vault_mcp._scheduler import Scheduled, Scheduler
     from markdown_vault_mcp.git._engine import Engine
     from markdown_vault_mcp.git._engines import EngineBuilder
     from markdown_vault_mcp.git.bootstrap import RepoBootstrap
@@ -50,11 +52,12 @@ class PushScheduler:
 
     A collaborator composed into
     :class:`~markdown_vault_mcp.git.strategy.GitWriteStrategy` (#893).  It
-    owns the shared push state — the idle :class:`threading.Timer` and the
-    ``push_pending`` flag — and executes pushes under the strategy-wide
-    lock.  The strategy's pull loop, and a webhook delivery's pull (#2506),
-    retry a failed deferred push through :meth:`do_push_safe` (#957), and the strategy's public ``flush`` /
-    ``close`` delegate their timer/pending mechanics to :meth:`flush`.
+    owns the shared push state — the idle timer and the ``push_pending``
+    flag — and executes pushes under the strategy-wide lock.  The strategy's
+    pull loop, and a webhook delivery's pull (#2506), retry a failed deferred
+    push through :meth:`do_push_safe` (#957), and the strategy's public
+    ``flush`` / ``close`` delegate their timer/pending mechanics to
+    :meth:`flush`.
     Every push outcome is reported to the strategy's sync-health tracker
     (#1287), which is what tells a write's caller that its commits are not
     reaching the remote.
@@ -76,6 +79,8 @@ class PushScheduler:
             the git CLI. The backend must redact its own credentials.
         has_unpushed: Probe for direct composition; raise on failure. Defaults
             to the git CLI. The backend must redact its own credentials.
+        scheduler: Where the idle timer runs; the thread scheduler by default,
+            the fake in a small test (#2890).
     """
 
     def __init__(
@@ -88,16 +93,18 @@ class PushScheduler:
         push_delay_s: float,
         push: Callable[[Path], None] | None = None,
         has_unpushed: Callable[[Path], bool] | None = None,
+        scheduler: Scheduler = THREAD_SCHEDULER,
     ) -> None:
         self._push = push
         self._has_unpushed = has_unpushed
+        self._scheduler = scheduler
         self._lock = lock
         self._bootstrap = bootstrap
         self._health = health
         self._enable_push = enable_push
         self._push_delay_s = push_delay_s
         self._push_pending = False
-        self._timer: threading.Timer | None = None
+        self._timer: Scheduled | None = None
 
     def _history(self) -> Engine:
         """Return the engine of the history the vault was found in.
@@ -134,9 +141,9 @@ class PushScheduler:
             if self._timer is not None:
                 self._timer.cancel()
             if self._push_delay_s > 0:
-                self._timer = threading.Timer(self._push_delay_s, self.do_push_safe)
-                self._timer.daemon = True
-                self._timer.start()
+                self._timer = self._scheduler.call_later(
+                    self._push_delay_s, self.do_push_safe
+                )
 
     def do_push_safe(self, *, retry: bool = False) -> None:
         """Push wrapper that catches and logs errors.
