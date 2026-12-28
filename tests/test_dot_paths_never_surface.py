@@ -70,30 +70,36 @@ def _indexed(vault: Vault) -> list[str]:
     return sorted(row["path"] for row in vault._fts.list_notes())
 
 
+@pytest.mark.medium
 def test_listing_holds_no_dot_path(vault: Vault) -> None:
     assert _listed(vault) == _OPEN_NOTES
 
 
+@pytest.mark.medium
 def test_search_finds_no_dot_path(vault: Vault) -> None:
     hits = {hit.path for hit in vault.reader.search(_SECRET, mode="keyword")}
     assert hits == {"sub/a.md"}
 
 
+@pytest.mark.medium
 def test_attachment_listing_holds_no_dot_path(vault: Vault) -> None:
     listed = {doc.path for doc in vault.reader.list_documents(include_attachments=True)}
     assert listed == {*_OPEN_NOTES, "sub/pic.json"}
 
 
+@pytest.mark.medium
 def test_folders_hold_no_dot_path(vault: Vault) -> None:
     assert sorted(vault.reader.list_folders()) == ["", "sub"]
 
 
+@pytest.mark.medium
 def test_reindex_keeps_dot_paths_out(vault: Vault) -> None:
     (vault.source_dir / ".obsidian" / "new.md").write_text(f"# N\n\n{_SECRET}\n")
     vault.index.reindex()
     assert _listed(vault) == _OPEN_NOTES
 
 
+@pytest.mark.medium
 def test_a_folder_replace_skips_a_link_into_a_dot_folder(vault: Vault) -> None:
     preview = vault.writer.preview_replace(
         ReplaceRequest(pattern=_SECRET, folders=("sub",))
@@ -101,6 +107,7 @@ def test_a_folder_replace_skips_a_link_into_a_dot_folder(vault: Vault) -> None:
     assert [note.path for note in preview.notes] == ["sub/a.md"]
 
 
+@pytest.mark.medium
 def test_rows_an_earlier_release_indexed_are_dropped_on_reindex(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -128,6 +135,7 @@ def test_rows_an_earlier_release_indexed_are_dropped_on_reindex(
         after.close()
 
 
+@pytest.mark.medium
 def test_the_walker_skips_a_link_into_a_closed_folder(tmp_path: Path) -> None:
     from markdown_vault_mcp._path_policy import closed_patterns
 
@@ -143,6 +151,7 @@ def test_the_walker_skips_a_link_into_a_closed_folder(tmp_path: Path) -> None:
     assert ".obsidian/workspace.md" in found
 
 
+@pytest.mark.medium
 def test_the_walker_judges_links_only_by_closed_patterns(tmp_path: Path) -> None:
     root = tmp_path / "vault"
     _seed(root)
@@ -161,6 +170,7 @@ def _vector_paths(vault: Vault) -> set[str]:
     }
 
 
+@pytest.mark.medium
 def test_vectors_an_earlier_release_stored_are_dropped(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -195,6 +205,7 @@ def test_vectors_an_earlier_release_stored_are_dropped(
 _LEAKS = (".obsidian", ".git", ".draft", "alias/", "linked.md")
 
 
+@pytest.mark.medium
 def test_no_listing_route_names_a_dot_path(vault: Vault) -> None:
     from markdown_vault_mcp.query_types import NoteQuery, PathQuery
 
@@ -216,6 +227,7 @@ def test_no_listing_route_names_a_dot_path(vault: Vault) -> None:
     assert [leak for leak in _LEAKS if leak in text] == []
 
 
+@pytest.mark.medium
 def test_the_bundle_export_names_no_dot_path(vault: Vault) -> None:
     import io
     import zipfile

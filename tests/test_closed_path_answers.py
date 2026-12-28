@@ -245,6 +245,14 @@ def test_a_closed_path_answers_as_a_missing_one(
 
 
 @pytest.mark.medium
+def test_every_read_route_refuses_a_parent_segment(served: tuple[Vault, str]) -> None:
+    v, sha = served
+    for name, route in _ROUTES.items():
+        answer = _answer(lambda p, r=route: r(v, sha, p), "sub/../note.md")
+        assert "InvalidRequestError: Path 'sub/../note.md' has a '..'" in answer, name
+
+
+@pytest.mark.medium
 @pytest.mark.parametrize("route", ["okf_navigation", "list_served_content"])
 def test_a_folder_route_reads_a_leading_slash_as_the_vault_root(
     served: tuple[Vault, str], caplog: pytest.LogCaptureFixture, route: str
