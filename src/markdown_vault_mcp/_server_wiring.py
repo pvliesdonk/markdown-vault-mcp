@@ -214,7 +214,7 @@ def register_transfer(
     return ()
 
 
-def _report_okf_grants(config: ProjectConfig) -> None:
+def report_okf_settings(config: ProjectConfig) -> None:
     """Log, once at startup, OKF settings that do less than they might suggest.
 
     A grant on a read-only vault does nothing; shared writable and read-only
@@ -275,7 +275,7 @@ def _hide_by_mode(mcp: FastMCP, config: ProjectConfig) -> None:
     # --- Visibility: hide write-tagged components in read-only mode ---
     if config.read_only:
         mcp.disable(tags={"write"})
-    _report_okf_grants(config)
+    report_okf_settings(config)
 
 
 def sync_tool_withheld(config: ProjectConfig, transport: str) -> str | None:

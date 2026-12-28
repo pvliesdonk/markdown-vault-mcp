@@ -1,10 +1,10 @@
 """End-to-end tests for OKF read semantics via the MCP server.
 
 Covers the ``okf`` annotation on ``search`` / ``read`` / ``get_context``
-results and the app-only ``vault_read`` / ``vault_context`` routes, the ``okf`` section of ``stats``, the effective indexed-field
-extension (and the ``document_tags`` filters riding it), the
-``config://vault`` fields, the server-instructions sentence, and — the
-phase-1 acceptance baseline — that a non-OKF vault's note payloads carry no
+results and the app-only ``vault_read`` / ``vault_context`` routes, the
+``okf`` section of ``stats``, the effective indexed-field extension, the
+filters, the ``config://vault`` fields, the server-instructions sentence, the
+audit and migration tools, and that a non-OKF vault's note payloads carry no
 OKF keys, while ``stats`` carries only the capability report (#1432).
 """
 
@@ -18,6 +18,7 @@ import pytest
 if TYPE_CHECKING:
     from pathlib import Path
 from fastmcp import Client
+from fastmcp.exceptions import ToolError
 
 from markdown_vault_mcp._server_apps import _hashed
 from tests.fixtures.okf import malformed_okf_note as malformed_okf_note
@@ -145,6 +146,7 @@ def _structured(result: Any) -> dict[str, Any]:
     return data
 
 
+_MIGRATION_TOOLS = {"okf_convert_links", "okf_generate_index", "okf_seed_log"}
 _APP_READ_KEYS = {"path", "title", "frontmatter", "content", "modified_at"}
 _APP_CONTEXT_KEYS = {
     "path",
@@ -176,6 +178,13 @@ async def _app_payloads(
     return read, context
 
 
+async def _config(client: Client[Any]) -> dict[str, Any]:
+    resource = await client.read_resource("config://vault")
+    payload = json.loads(resource[0].text)  # type: ignore[union-attr]
+    assert isinstance(payload, dict)
+    return payload
+
+
 async def _search(client: Client[Any], **kwargs: Any) -> list[dict[str, Any]]:
     await wait_for_mcp_writer_drain(client)
     result = await client.call_tool("search", {"query": "zebra", **kwargs})
@@ -184,11 +193,12 @@ async def _search(client: Client[Any], **kwargs: Any) -> list[dict[str, Any]]:
     return hits
 
 
+@pytest.mark.medium
 @pytest.mark.usefixtures("_plain_env")
 class TestNonOkfBaseline:
     """A vault without a declaration gets no OKF note annotations."""
 
-    async def test_notes_carry_no_okf_key_and_stats_only_capabilities(self) -> None:
+    async def test_notes_carry_no_okf_key(self) -> None:
         async with Client(make_server()) as client:
             hits = await _search(client)
             assert hits and all("okf" not in hit for hit in hits)
@@ -196,14 +206,6 @@ class TestNonOkfBaseline:
                 await client.call_tool("read", {"path": "guides/playbook.md"})
             )
             assert "okf" not in read
-            stats = _structured(await client.call_tool("stats", {}))
-            # The capability report is always present (#1432); the OKF counts
-            # are not, since read semantics are off.
-            assert set(stats["okf"]) == {"capabilities"}
-            assert stats["okf"]["capabilities"]["read_semantics"] == {
-                "active": False,
-                "reason": "not_declared",
-            }
             context = _structured(
                 await client.call_tool(
                     "get_context",
@@ -211,31 +213,39 @@ class TestNonOkfBaseline:
                 )
             )
             assert "okf" not in context
+            app_read, app_context = await _app_payloads(client, "guides/playbook.md")
+        assert set(app_read) == _APP_READ_KEYS
+        assert set(app_context) == _APP_CONTEXT_KEYS
 
-    async def test_app_payloads_keep_their_keys(self) -> None:
-        async with Client(make_server()) as client:
-            read, context = await _app_payloads(client, "guides/playbook.md")
-        assert set(read) == _APP_READ_KEYS
-        assert set(context) == _APP_CONTEXT_KEYS
-
-    async def test_indexed_fields_extended_without_declaration(self) -> None:
-        # Stored under auto whether or not the vault declares OKF, so a
-        # mid-run declaration needs no rebuild (#2487); they carry no OKF
-        # semantics until then.
+    async def test_reports_say_okf_is_not_declared(self) -> None:
         async with Client(make_server()) as client:
             await wait_for_mcp_writer_drain(client)
             stats = _structured(await client.call_tool("stats", {}))
+            config = await _config(client)
+            # The audit is the "should I declare?" tool: usable before declaring.
+            report = _structured(await client.call_tool("okf_validate", {}))
+        # The capability report is always present (#1432); the OKF counts
+        # are not, since read semantics are off.
+        assert set(stats["okf"]) == {"capabilities"}
+        assert stats["okf"]["capabilities"]["read_semantics"] == {
+            "active": False,
+            "reason": "not_declared",
+        }
+        # Stored under auto whether or not the vault declares OKF, so a
+        # mid-run declaration needs no rebuild (#2487); they carry no OKF
+        # semantics until then.
         assert "type" in stats["indexed_frontmatter_fields"]
+        assert config["okf_mode"] == "auto"
+        assert config["okf_active"] is False
+        assert config["okf_declared_version"] is None
+        assert report["active"] is False
+        assert report["declared_version"] is None
+        assert report["root_index_missing"] is True
+        assert report["total_notes"] == 1
+        assert report["missing_type"]["examples"] == ["guides/plain.md"]
 
-    async def test_config_resource_reports_inactive(self) -> None:
-        async with Client(make_server()) as client:
-            resource = await client.read_resource("config://vault")
-        payload = json.loads(resource[0].text)  # type: ignore[union-attr]
-        assert payload["okf_mode"] == "auto"
-        assert payload["okf_active"] is False
-        assert payload["okf_declared_version"] is None
 
-
+@pytest.mark.medium
 @pytest.mark.usefixtures("_okf_env")
 class TestDeclaredBundle:
     """A declared vault gains annotations on every read surface."""
@@ -316,10 +326,19 @@ class TestDeclaredBundle:
             "generation": {"state": "missing", "basis": "supplied_metadata_only"},
         }
 
-    async def test_read_includes_full_sources(self) -> None:
+    async def test_reading_one_note_carries_its_annotation(self) -> None:
+        path = "guides/playbook.md"
         async with Client(make_server()) as client:
-            read = _structured(
-                await client.call_tool("read", {"path": "guides/playbook.md"})
+            # Section resolution consults the index, so wait for the build.
+            await wait_for_mcp_writer_drain(client)
+            read = _structured(await client.call_tool("read", {"path": path}))
+            section = _structured(
+                await client.call_tool("read", {"path": path, "section": "Steps"})
+            )
+            context = _structured(
+                await client.call_tool(
+                    "get_context", {"path": path, "similar_limit": 0}
+                )
             )
         okf = read["okf"]
         assert okf["trust_tier"] == "human-reviewed"
@@ -327,37 +346,15 @@ class TestDeclaredBundle:
             "state": "unknown",
             "basis": "no_snapshot_binding",
         }
+        # A read lists the sources in full; a search hit only counts them.
         assert [s["resource"] for s in okf["sources"]] == [
             "https://example.com/a",
             "https://example.com/b",
         ]
         assert "sources_count" not in okf
-
-    async def test_section_read_omits_annotation(self) -> None:
-        async with Client(make_server()) as client:
-            # Section resolution consults the index, so wait for the build.
-            await wait_for_mcp_writer_drain(client)
-            read = _structured(
-                await client.call_tool(
-                    "read", {"path": "guides/playbook.md", "section": "Steps"}
-                )
-            )
-        assert "okf" not in read
-
-    async def test_get_context_carries_annotation(self) -> None:
-        async with Client(make_server()) as client:
-            await wait_for_mcp_writer_drain(client)
-            context = _structured(
-                await client.call_tool(
-                    "get_context",
-                    {"path": "guides/playbook.md", "similar_limit": 0},
-                )
-            )
+        assert "okf" not in section
         assert context["okf"]["type"] == "Playbook"
-        assert context["okf"]["review_applicability"] == {
-            "state": "unknown",
-            "basis": "no_snapshot_binding",
-        }
+        assert context["okf"]["review_applicability"] == okf["review_applicability"]
 
     async def test_app_payloads_carry_annotation(self) -> None:
         async with Client(make_server()) as client:
@@ -376,10 +373,15 @@ class TestDeclaredBundle:
                 "basis": "no_review_supplied",
             }
 
-    async def test_stats_okf_section(self) -> None:
-        async with Client(make_server()) as client:
+    async def test_reports_describe_the_bundle(self) -> None:
+        server = make_server()
+        assert server.instructions is not None
+        assert "'stats' reports an OKF bundle" in server.instructions
+        async with Client(server) as client:
             await wait_for_mcp_writer_drain(client)
             stats = _structured(await client.call_tool("stats", {}))
+            report = _structured(await client.call_tool("okf_validate", {}))
+            config = await _config(client)
         okf = stats["okf"]
         assert okf["mode"] == "auto"
         assert okf["declared_version"] == "0.2"
@@ -389,48 +391,24 @@ class TestDeclaredBundle:
         assert okf["trust"] == {"human-reviewed": 1, "unverified": 1}
         assert okf["stale_count"] == 1
         assert okf["reserved_count"] == 1  # index.md
-
-    async def test_stats_and_validate_agree_on_the_note_population(self) -> None:
-        """#1251: both OKF surfaces count the same set of notes."""
-        async with Client(make_server()) as client:
-            await wait_for_mcp_writer_drain(client)
-            stats = _structured(await client.call_tool("stats", {}))
-            report = _structured(await client.call_tool("okf_validate", {}))
-        okf = stats["okf"]
-        typed = sum(okf["types"].values())
-        # Non-concepts (§3.2) are a warning, not part of the note population.
-        assert typed + okf["untyped_count"] == (
-            report["total_notes"] + report["missing_type"]["count"]
+        assert stats["document_count"] == 3
+        assert {"type", "status", "stale_after"} <= set(
+            stats["indexed_frontmatter_fields"]
         )
-        assert typed == report["conformant_notes"] == report["total_notes"]
-        assert (
-            typed + okf["untyped_count"] + okf["reserved_count"]
-            == stats["document_count"]
-        )
-
-    async def test_indexed_fields_extended_and_filterable(self) -> None:
-        async with Client(make_server()) as client:
-            await wait_for_mcp_writer_drain(client)
-            stats = _structured(await client.call_tool("stats", {}))
-            assert {"type", "status", "stale_after"} <= set(
-                stats["indexed_frontmatter_fields"]
-            )
-            hits = await _search(client, filters={"type": "Playbook"})
-        assert [hit["path"] for hit in hits] == ["guides/playbook.md"]
-
-    async def test_config_resource_reports_active(self) -> None:
-        async with Client(make_server()) as client:
-            resource = await client.read_resource("config://vault")
-        payload = json.loads(resource[0].text)  # type: ignore[union-attr]
-        assert payload["okf_active"] is True
-        assert payload["okf_declared_version"] == "0.2"
-
-    async def test_instructions_mention_okf(self) -> None:
-        server = make_server()
-        assert server.instructions is not None
-        assert "'stats' reports an OKF bundle" in server.instructions
+        assert report["active"] is True
+        assert report["declared_version"] == "0.2"
+        # plain.md has no type: not a concept, so a warning, not a note. The
+        # audit counts the same notes as stats (#1251).
+        assert report["total_notes"] == 1
+        assert report["conformant_notes"] == 1
+        assert report["missing_type"]["count"] == 1
+        assert report["missing_type"]["examples"] == ["guides/plain.md"]
+        assert report["root_index_missing"] is False
+        assert config["okf_active"] is True
+        assert config["okf_declared_version"] == "0.2"
 
 
+@pytest.mark.medium
 @pytest.mark.usefixtures("_okf_env")
 class TestModeOff:
     """``OKF_MODE=off`` restores the non-OKF baseline on a declared vault."""
@@ -443,7 +421,8 @@ class TestModeOff:
         self, malformed_okf_note: tuple[str, Path, bytes]
     ) -> None:
         path, note, before = malformed_okf_note
-        async with Client(make_server()) as client:
+        server = make_server()
+        async with Client(server) as client:
             hits = await _search(client)
             assert hits and all("okf" not in hit for hit in hits)
             hit = next(hit for hit in hits if hit["path"] == path)
@@ -466,19 +445,21 @@ class TestModeOff:
                 "reason": "okf_mode_off",
             }
             assert "type" not in stats["indexed_frontmatter_fields"]
+            config = await _config(client)
+            assert config["okf_mode"] == "off"
+            assert config["okf_active"] is False
+            assert config["okf_capabilities"] == stats["okf"]["capabilities"]
+            # Plain tag filters: no absent-means-stable default, and no
+            # 'status' tag is indexed with OKF off, so nothing matches.
+            assert await _search(client, filters={"status": "stable"}) == []
+            tools = {tool.name for tool in await client.list_tools()}
+            assert not (_MIGRATION_TOOLS | {"okf_validate"}) & tools
         assert note.read_bytes() == before
-        server = make_server()
         assert server.instructions is not None
         assert "okf_version" not in server.instructions
 
-    async def test_config_resource_reports_off(self) -> None:
-        async with Client(make_server()) as client:
-            resource = await client.read_resource("config://vault")
-        payload = json.loads(resource[0].text)  # type: ignore[union-attr]
-        assert payload["okf_mode"] == "off"
-        assert payload["okf_active"] is False
 
-
+@pytest.mark.medium
 @pytest.mark.usefixtures("_plain_env")
 class TestModeOn:
     """``OKF_MODE=on`` forces read semantics without a declaration."""
@@ -496,102 +477,26 @@ class TestModeOn:
         assert stats["okf"]["declared_version"] is None
 
 
+@pytest.mark.medium
 @pytest.mark.usefixtures("_okf_env")
-class TestOkfFilterDimensions:
-    """Phase 2 (#961): OKF semantics for status/stale/trust_tier filters."""
-
-    async def test_status_stable_matches_absent_status(self) -> None:
-        async with Client(make_server()) as client:
-            hits = await _search(client, filters={"status": "stable"})
-        assert sorted(h["path"] for h in hits) == ["guides/plain.md"]
-
-    async def test_status_deprecated(self) -> None:
-        async with Client(make_server()) as client:
-            hits = await _search(client, filters={"status": "deprecated"})
-        assert [h["path"] for h in hits] == ["guides/playbook.md"]
-
-    async def test_stale_filter(self) -> None:
-        async with Client(make_server()) as client:
-            stale = await _search(client, filters={"stale": "true"})
-            fresh = await _search(client, filters={"stale": "false"})
-        assert [h["path"] for h in stale] == ["guides/playbook.md"]
-        assert "guides/playbook.md" not in [h["path"] for h in fresh]
-
-    async def test_trust_tier_filter_composes_with_type(self) -> None:
-        async with Client(make_server()) as client:
-            hits = await _search(
-                client,
-                filters={"trust_tier": "human-reviewed", "type": "Playbook"},
-            )
-        assert [h["path"] for h in hits] == ["guides/playbook.md"]
-
-    async def test_invalid_stale_value_is_a_tool_error(self) -> None:
-        from fastmcp.exceptions import ToolError
-
-        async with Client(make_server()) as client:
-            await wait_for_mcp_writer_drain(client)
-            with pytest.raises(ToolError, match="stale filter"):
-                await client.call_tool(
-                    "search", {"query": "zebra", "filters": {"stale": "banana"}}
-                )
-
-    async def test_list_documents_triage_listing(self) -> None:
-        async with Client(make_server()) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                "list_documents", {"filters": {"stale": "true"}}
-            )
-        listing = _parse_tool_data(result)
-        assert [n["path"] for n in listing] == ["guides/playbook.md"]
+async def test_okf_filters_reach_the_tools() -> None:
+    """The filter rules themselves are tested in ``tests/test_okf.py`` (#961)."""
+    async with Client(make_server()) as client:
+        typed = await _search(
+            client, filters={"trust_tier": "human-reviewed", "type": "Playbook"}
+        )
+        stable = await _search(client, filters={"status": "stable"})
+        listing = _parse_tool_data(
+            await client.call_tool("list_documents", {"filters": {"stale": "true"}})
+        )
+        with pytest.raises(ToolError, match="stale filter"):
+            await _search(client, filters={"stale": "banana"})
+    assert [hit["path"] for hit in typed] == ["guides/playbook.md"]
+    assert [hit["path"] for hit in stable] == ["guides/plain.md"]
+    assert [note["path"] for note in listing] == ["guides/playbook.md"]
 
 
-@pytest.mark.usefixtures("_okf_env")
-class TestFilterDimensionsModeOff:
-    """With OKF off, the dimension keys fall back to plain tag filters."""
-
-    @pytest.fixture(autouse=True)
-    def _off(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_MODE", "off")
-
-    async def test_stale_filter_is_inert(self) -> None:
-        async with Client(make_server()) as client:
-            hits = await _search(client, filters={"stale": "true"})
-            listing = _parse_tool_data(
-                await client.call_tool("list_documents", {"filters": {"stale": "true"}})
-            )
-        assert hits == []
-        assert listing == []
-
-    async def test_status_is_plain_equality(self) -> None:
-        async with Client(make_server()) as client:
-            # Plain semantics: no absent-means-stable defaulting, and no
-            # 'status' tag is indexed with OKF off, so nothing matches.
-            hits = await _search(client, filters={"status": "stable"})
-        assert hits == []
-
-
-@pytest.mark.usefixtures("_okf_env")
-class TestOkfValidateTool:
-    """Phase 3 (#962): the okf_validate conformance audit tool."""
-
-    async def test_report_on_declared_vault(self) -> None:
-        async with Client(make_server()) as client:
-            report = _structured(await client.call_tool("okf_validate", {}))
-        assert report["active"] is True
-        assert report["declared_version"] == "0.2"
-        # plain.md has no type: not a concept, so a warning, not a note.
-        assert report["total_notes"] == 1
-        assert report["conformant_notes"] == 1
-        assert report["missing_type"]["examples"] == ["guides/plain.md"]
-        assert report["root_index_missing"] is False
-
-    async def test_hidden_when_mode_off(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_MODE", "off")
-        async with Client(make_server()) as client:
-            tools = {t.name for t in await client.list_tools()}
-        assert "okf_validate" not in tools
-
-
+@pytest.mark.medium
 @pytest.mark.usefixtures("_scaffold_env")
 class TestReservedOnlyBundle:
     """#1251: a bundle of nothing but reserved files holds zero notes."""
@@ -618,22 +523,6 @@ class TestReservedOnlyBundle:
         assert report["log_frontmatter"]["examples"] == ["log.md"]
 
 
-@pytest.mark.usefixtures("_plain_env")
-class TestOkfValidatePreDeclaration:
-    """The audit is the "should I declare?" tool: usable before declaring."""
-
-    async def test_report_on_undeclared_vault(self) -> None:
-        async with Client(make_server()) as client:
-            tools = {t.name for t in await client.list_tools()}
-            assert "okf_validate" in tools
-            report = _structured(await client.call_tool("okf_validate", {}))
-        assert report["active"] is False
-        assert report["declared_version"] is None
-        assert report["root_index_missing"] is True
-        assert report["total_notes"] == 1
-        assert report["missing_type"]["examples"] == ["guides/plain.md"]
-
-
 @pytest.fixture
 def _okf_env_writable(
     _clear_env: None, okf_vault: Path, monkeypatch: pytest.MonkeyPatch
@@ -643,64 +532,40 @@ def _okf_env_writable(
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "false")
 
 
+@pytest.mark.medium
 @pytest.mark.usefixtures("_okf_env_writable")
 class TestOkfMigrationTools:
     """Phase 4 (#963): the migration transform tools end-to-end."""
 
-    async def test_convert_links_runs(self) -> None:
+    async def test_each_tool_runs_and_reports(self) -> None:
         async with Client(make_server()) as client:
             await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool("okf_convert_links", {})
-        data = _parse_tool_data(result)
-        # The seed bundle's index.md links to the playbook via a wikilink-free
-        # markdown link already, so nothing to convert — but the tool runs and
-        # reports the scan.
-        assert set(data) == {
+            converted = _parse_tool_data(
+                await client.call_tool("okf_convert_links", {})
+            )
+            generated = _parse_tool_data(
+                await client.call_tool("okf_generate_index", {})
+            )
+            read = _structured(await client.call_tool("read", {"path": "index.md"}))
+            seeded = _parse_tool_data(await client.call_tool("okf_seed_log", {}))
+            await wait_for_mcp_writer_drain(client)
+            with pytest.raises(ToolError, match=r"log\.md"):
+                await client.call_tool("okf_seed_log", {})
+        # The seed bundle has no wikilink, so nothing to convert.
+        assert set(converted) == {
             "files_changed",
             "links_converted",
             "links_skipped",
             "notes_scanned",
         }
-
-    async def test_generate_index_preserves_declaration(self) -> None:
-        async with Client(make_server()) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool("okf_generate_index", {})
-            data = _parse_tool_data(result)
-            assert data["path"] == "index.md"
-            assert data["frontmatter_preserved"] is True
-            read = _structured(await client.call_tool("read", {"path": "index.md"}))
+        assert generated["path"] == "index.md"
+        assert generated["frontmatter_preserved"] is True
         assert read["frontmatter"]["okf_version"] == "0.2"
+        assert seeded["path"] == "log.md"
 
-    async def test_seed_log_writes(self) -> None:
-        async with Client(make_server()) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool("okf_seed_log", {})
-        data = _parse_tool_data(result)
-        assert data["path"] == "log.md"
-
-    async def test_seed_log_refuses_overwrite_as_tool_error(self) -> None:
-        from fastmcp.exceptions import ToolError
-
-        async with Client(make_server()) as client:
-            await wait_for_mcp_writer_drain(client)
-            await client.call_tool("okf_seed_log", {})
-            await wait_for_mcp_writer_drain(client)
-            with pytest.raises(ToolError, match=r"log\.md"):
-                await client.call_tool("okf_seed_log", {})
-
-    async def test_tools_hidden_when_mode_off(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_MODE", "off")
-        async with Client(make_server()) as client:
-            names = {t.name for t in await client.list_tools()}
-        assert not ({"okf_convert_links", "okf_generate_index", "okf_seed_log"} & names)
-
-    async def test_tools_hidden_when_read_only(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_hidden_when_read_only(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "true")
         async with Client(make_server()) as client:
             names = {t.name for t in await client.list_tools()}
-        assert not ({"okf_convert_links", "okf_generate_index", "okf_seed_log"} & names)
+        assert "okf_validate" in names
+        assert not _MIGRATION_TOOLS & names
