@@ -2,62 +2,45 @@
 
 from __future__ import annotations
 
-from pathlib import Path  # noqa: TC003
+from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.scanner import HeadingChunker, scan_directory
 from markdown_vault_mcp.types import TocEntry
+from tests.fixtures.link_index import link_index
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
-def _build_fts(root: Path) -> FTSIndex:
-    # The default chunker on purpose: these fixtures are short notes, which it
-    # keeps as one heading-less chunk, and the outline must not depend on that
-    # (#2033). The fixture once forced a split here to hide the dependency.
-    chunker = HeadingChunker()
-    fts = FTSIndex(db_path=":memory:")
-    for note in scan_directory(root, chunk_strategy=chunker):
-        fts.upsert_note(note)
-    fts.resolve_vault_wikilinks()
-    return fts
+    from markdown_vault_mcp.fts_index import FTSIndex
+
+# Short notes on purpose: the default chunker keeps each as one heading-less
+# chunk, and the outline must not depend on that (#2033).
+_NOTES = {
+    "Projects/alpha.md": (
+        "---\ntitle: Alpha\n---\n# Alpha\n\n## Goals\n\nx\n\n### Detail\n\ny\n"
+    ),
+    "Projects/beta.md": "---\ntitle: Beta\n---\n# Beta\n\n## Plan\n\nz\n",
+    "Projects/sub/gamma.md": "---\ntitle: Gamma\n---\n# Gamma\n\n## Nested\n\nq\n",
+    # A root-level note whose name starts with "Project", which is no folder.
+    "Projectile.md": "---\ntitle: Projectile\n---\n# Projectile\n",
+    # A sibling folder whose name starts with "Project": the pattern must end
+    # at the "/", so that "Projects/" does not match "Projectile/".
+    "Projectile/note.md": (
+        "---\ntitle: Projectile Note\n---\n# Projectile Note\n\n## Misc\n\nm\n"
+    ),
+}
 
 
 @pytest.fixture()
-def vault(tmp_path: Path) -> Path:
-    (tmp_path / "Projects").mkdir()
-    (tmp_path / "Projects" / "alpha.md").write_text(
-        "---\ntitle: Alpha\n---\n# Alpha\n\n## Goals\n\nx\n\n### Detail\n\ny\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "Projects" / "beta.md").write_text(
-        "---\ntitle: Beta\n---\n# Beta\n\n## Plan\n\nz\n",
-        encoding="utf-8",
-    )
-    sub = tmp_path / "Projects" / "sub"
-    sub.mkdir()
-    (sub / "gamma.md").write_text(
-        "---\ntitle: Gamma\n---\n# Gamma\n\n## Nested\n\nq\n",
-        encoding="utf-8",
-    )
-    # A root-level file whose name starts with "Project" (not a folder).
-    (tmp_path / "Projectile.md").write_text(
-        "---\ntitle: Projectile\n---\n# Projectile\n",
-        encoding="utf-8",
-    )
-    # A sibling *folder* whose name starts with "Project" — exercises the /
-    # boundary in the LIKE pattern so "Projects/" does not match "Projectile/".
-    pjl = tmp_path / "Projectile"
-    pjl.mkdir()
-    (pjl / "note.md").write_text(
-        "---\ntitle: Projectile Note\n---\n# Projectile Note\n\n## Misc\n\nm\n",
-        encoding="utf-8",
-    )
-    return tmp_path
+def fts() -> Iterator[FTSIndex]:
+    index = link_index(_NOTES)
+    yield index
+    index.close()
 
 
-def test_subtree_toc_is_recursive_and_path_ordered(vault: Path) -> None:
-    fts = _build_fts(vault)
+@pytest.mark.small
+def test_subtree_toc_is_recursive_and_path_ordered(fts: FTSIndex) -> None:
     notes, truncated = fts.get_subtree_toc("Projects")
     assert truncated is False
     assert [n.path for n in notes] == [
@@ -75,8 +58,8 @@ def test_subtree_toc_is_recursive_and_path_ordered(vault: Path) -> None:
     )
 
 
-def test_subtree_prefix_is_boundary_matched(vault: Path) -> None:
-    fts = _build_fts(vault)
+@pytest.mark.small
+def test_subtree_prefix_is_boundary_matched(fts: FTSIndex) -> None:
     notes, _ = fts.get_subtree_toc("Project")
     assert notes == []  # neither "Projects/..." nor "Projectile.md" match
     # Also verify "Projects/" prefix does not bleed into "Projectile/" folder.
@@ -84,46 +67,45 @@ def test_subtree_prefix_is_boundary_matched(vault: Path) -> None:
     assert all(not n.path.startswith("Projectile/") for n in notes_all)
 
 
-def test_subtree_max_level_filters_headings(vault: Path) -> None:
-    fts = _build_fts(vault)
+@pytest.mark.small
+def test_subtree_max_level_filters_headings(fts: FTSIndex) -> None:
     notes, _ = fts.get_subtree_toc("Projects", max_level=2)
     alpha = next(n for n in notes if n.path == "Projects/alpha.md")
     levels = {h.level for h in alpha.headings}
     assert levels <= {1, 2}  # H3 "Detail" dropped
 
 
-def test_subtree_max_notes_truncates(vault: Path) -> None:
-    fts = _build_fts(vault)
+@pytest.mark.small
+def test_subtree_max_notes_truncates(fts: FTSIndex) -> None:
     notes, truncated = fts.get_subtree_toc("Projects", max_notes=2)
     assert truncated is True
     assert len(notes) == 2
     assert [n.path for n in notes] == ["Projects/alpha.md", "Projects/beta.md"]
 
 
-def test_subtree_max_notes_at_cap_not_truncated(vault: Path) -> None:
-    fts = _build_fts(vault)
+@pytest.mark.small
+def test_subtree_max_notes_at_cap_not_truncated(fts: FTSIndex) -> None:
     notes, truncated = fts.get_subtree_toc("Projects", max_notes=3)
     assert truncated is False
     assert len(notes) == 3
 
 
-def test_get_toc_max_level_filter(vault: Path) -> None:
-    fts = _build_fts(vault)
+@pytest.mark.small
+def test_get_toc_max_level_filter(fts: FTSIndex) -> None:
     toc = fts.get_toc("Projects/alpha.md", max_level=2)
     assert all(h.level <= 2 for h in toc)
     assert TocEntry("Detail", 3) not in toc
 
 
-def test_subtree_escapes_like_wildcards(tmp_path: Path) -> None:
-    (tmp_path / "notes_2026").mkdir()
-    (tmp_path / "notes_2026" / "a.md").write_text(
-        "---\ntitle: A\n---\n# A\n\n## Sec\n\nx\n", encoding="utf-8"
+@pytest.mark.small
+def test_subtree_escapes_like_wildcards() -> None:
+    fts = link_index(
+        {
+            "notes_2026/a.md": "---\ntitle: A\n---\n# A\n\n## Sec\n\nx\n",
+            # In a subfolder: only descendants are matched with LIKE.
+            "notesX2026/sub/b.md": "---\ntitle: B\n---\n# B\n\n## Sec\n\ny\n",
+        }
     )
-    (tmp_path / "notesX2026").mkdir()
-    (tmp_path / "notesX2026" / "b.md").write_text(
-        "---\ntitle: B\n---\n# B\n\n## Sec\n\ny\n", encoding="utf-8"
-    )
-    fts = _build_fts(tmp_path)
     notes, _ = fts.get_subtree_toc("notes_2026")
-    paths = [n.path for n in notes]
-    assert paths == ["notes_2026/a.md"]
+    fts.close()
+    assert [n.path for n in notes] == ["notes_2026/a.md"]

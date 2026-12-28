@@ -3,26 +3,30 @@
 from __future__ import annotations
 
 import sqlite3
+from typing import TYPE_CHECKING
+
+import pytest
 
 from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.scanner import HeadingChunker, parse_note
+from markdown_vault_mcp.scanner import HeadingChunker, parse_note_content
+
+if TYPE_CHECKING:
+    from markdown_vault_mcp.types import ParsedNote
 
 
-def _make_note(tmp_path, name: str, body: str):
-    p = tmp_path / name
-    p.write_text(body, encoding="utf-8")
-    return parse_note(
-        p, tmp_path, HeadingChunker(short_doc_lines=0, max_chunk_words=200)
-    )
+def _make_note(name: str, body: str) -> ParsedNote:
+    chunker = HeadingChunker(short_doc_lines=0, max_chunk_words=200)
+    return parse_note_content(body.encode("utf-8"), name, 0.0, chunker)
 
 
-def test_chunk_count_populated_on_upsert(tmp_path):
+@pytest.mark.small
+def test_chunk_count_populated_on_upsert():
     """upsert_note populates documents.chunk_count from len(note.chunks)."""
     fts = FTSIndex(db_path=":memory:")
     body = "\n".join(
         ["# A", "alpha body " * 10, "## B", "beta body " * 10, "## C", "gamma " * 10]
     )
-    note = _make_note(tmp_path, "doc.md", body)
+    note = _make_note("doc.md", body)
     fts.upsert_note(note)
 
     row = (
@@ -37,12 +41,13 @@ def test_chunk_count_populated_on_upsert(tmp_path):
     assert len(note.chunks) > 1
 
 
-def test_chunk_count_populated_on_build_from_notes(tmp_path):
+@pytest.mark.small
+def test_chunk_count_populated_on_build_from_notes():
     """build_from_notes populates chunk_count for every note."""
     fts = FTSIndex(db_path=":memory:")
     notes = [
-        _make_note(tmp_path, "a.md", "# A\nalpha\n## B\nbeta\n"),
-        _make_note(tmp_path, "b.md", "# A\nonly one chunk\n"),
+        _make_note("a.md", "# A\nalpha\n## B\nbeta\n"),
+        _make_note("b.md", "# A\nonly one chunk\n"),
     ]
     fts.build_from_notes(notes)
 
@@ -53,10 +58,11 @@ def test_chunk_count_populated_on_build_from_notes(tmp_path):
     assert counts["b.md"] == len(notes[1].chunks)
 
 
-def test_chunk_count_updates_on_reupsert(tmp_path):
+@pytest.mark.small
+def test_chunk_count_updates_on_reupsert():
     """When a doc is re-upserted with a different chunk count, the column updates."""
     fts = FTSIndex(db_path=":memory:")
-    note_v1 = _make_note(tmp_path, "doc.md", "# A\nbody\n")
+    note_v1 = _make_note("doc.md", "# A\nbody\n")
     fts.upsert_note(note_v1)
     v1_count = (
         fts._conn()
@@ -65,7 +71,6 @@ def test_chunk_count_updates_on_reupsert(tmp_path):
     )
 
     note_v2 = _make_note(
-        tmp_path,
         "doc.md",
         "# A\nbody\n## B\nmore\n## C\neven more\n",
     )
@@ -80,6 +85,7 @@ def test_chunk_count_updates_on_reupsert(tmp_path):
     assert v2_count == len(note_v2.chunks)
 
 
+@pytest.mark.medium
 def test_migration_no_crash_when_column_already_added(tmp_path):
     """If a concurrent process added chunk_count first, our migration is a no-op."""
     db_path = tmp_path / "race.sqlite3"
@@ -106,6 +112,7 @@ def test_migration_no_crash_when_column_already_added(tmp_path):
     assert fts is not None
 
 
+@pytest.mark.medium
 def test_migration_adds_column_to_pre_existing_db(tmp_path):
     """Opening an FTS DB created without chunk_count adds the column."""
     db_path = tmp_path / "old.sqlite3"

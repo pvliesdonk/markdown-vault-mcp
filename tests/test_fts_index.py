@@ -77,6 +77,7 @@ def _tagged_index() -> FTSIndex:
 # ===========================================================================
 
 
+@pytest.mark.small
 class TestBuildFromNotes:
     def test_build_from_notes_returns_total_chunk_count(self) -> None:
         """build_from_notes returns the total number of chunks indexed."""
@@ -110,6 +111,7 @@ class TestBuildFromNotes:
         assert total == 6
 
 
+@pytest.mark.small
 class TestSearch:
     def test_search_returns_fts_results(self) -> None:
         """search() returns FTSResult objects for matching terms."""
@@ -365,17 +367,20 @@ class TestSearch:
         assert [r.path for r in idx.search("value")] == ["a.md"]
 
     def test_search_non_fts5_operational_error_propagates(self) -> None:
-        """Non-FTS5 OperationalError (e.g. DB lock) must propagate, not return []."""
+        """Non-FTS5 OperationalError must propagate, not return [].
+
+        Not a "locked" one: those are retried first (test_fts_index_retry.py).
+        """
         from unittest.mock import MagicMock
 
         idx = FTSIndex(":memory:")
         # Replace the per-thread conn provider with one that returns a mock
         # raising a non-FTS5 DB error.
         mock_conn = MagicMock()
-        mock_conn.execute.side_effect = sqlite3.OperationalError("database is locked")
+        mock_conn.execute.side_effect = sqlite3.OperationalError("disk I/O error")
         idx._conn = lambda: mock_conn  # type: ignore[method-assign]
 
-        with pytest.raises(sqlite3.OperationalError, match="database is locked"):
+        with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
             idx.search("hello")
 
     def _hyphen_idx(self) -> FTSIndex:
@@ -656,6 +661,7 @@ class TestSearch:
         ), f"expected an index on sections(document_id); got {index_names}"
 
 
+@pytest.mark.small
 class TestUpsert:
     def test_upsert_note_replaces_existing(self) -> None:
         """upsert_note removes old content and makes new content searchable."""
@@ -697,6 +703,7 @@ class TestUpsert:
         assert results[0].path == "replace.md"
 
 
+@pytest.mark.small
 class TestFrontmatterSerialization:
     def test_date_in_frontmatter_stored_as_iso_string(self) -> None:
         """datetime.date in frontmatter is stored as ISO string."""
@@ -743,6 +750,7 @@ class TestFrontmatterSerialization:
             _json_default({1, 2, 3})
 
 
+@pytest.mark.small
 class TestDelete:
     def test_delete_by_path_removes_search_results(self) -> None:
         """delete_by_path makes the note unsearchable."""
@@ -928,6 +936,7 @@ class TestDelete:
         idx.close()
 
 
+@pytest.mark.small
 class TestFtsRowidMap:
     def test_upsert_populates_bridge_table_one_row_per_chunk(self) -> None:
         """Each notes_fts row (one per chunk) gets a matching
@@ -964,6 +973,7 @@ class TestFtsRowidMap:
         idx.close()
 
 
+@pytest.mark.small
 class TestListFolders:
     def test_list_folders_returns_sorted_distinct_values(self) -> None:
         """list_folders() returns all distinct folder values in sorted order."""
@@ -982,6 +992,7 @@ class TestListFolders:
         assert len(folders) == len(set(folders))
 
 
+@pytest.mark.small
 class TestListFieldValues:
     def test_list_field_values_returns_distinct_values(self) -> None:
         """list_field_values() returns distinct tag values for a field."""
@@ -996,6 +1007,7 @@ class TestListFieldValues:
         assert len(values) == len(set(values))
 
 
+@pytest.mark.small
 class TestTagIndexing:
     def test_tag_indexing_scalar_creates_one_row(self) -> None:
         """A scalar frontmatter value produces exactly one document_tags row."""
@@ -1039,6 +1051,7 @@ class TestTagIndexing:
         assert rows[0] == 0
 
 
+@pytest.mark.small
 class TestGetNote:
     def test_get_note_returns_correct_dict(self) -> None:
         """get_note() returns a dict with the expected keys and values."""
@@ -1066,6 +1079,7 @@ class TestGetNote:
         assert idx.get_note("nonexistent.md") is None
 
 
+@pytest.mark.small
 class TestInMemoryMode:
     def test_in_memory_mode_works(self) -> None:
         """FTSIndex with ':memory:' is functional end-to-end."""
@@ -1089,6 +1103,7 @@ class TestInMemoryMode:
 
 
 class TestWALMode:
+    @pytest.mark.medium
     def test_file_based_index_uses_wal_journal_mode(self, tmp_path: Path) -> None:
         """File-based FTSIndex uses WAL journal mode for concurrent reads."""
         db_path = tmp_path / "test.db"
@@ -1096,6 +1111,7 @@ class TestWALMode:
         mode = idx._conn().execute("PRAGMA journal_mode").fetchone()[0]
         assert mode.lower() == "wal"
 
+    @pytest.mark.small
     def test_in_memory_index_uses_memory_journal_mode(self) -> None:
         """In-memory FTSIndex skips WAL and retains SQLite default 'memory' mode."""
         idx = FTSIndex(":memory:")
@@ -1103,14 +1119,15 @@ class TestWALMode:
         # WAL pragma is skipped for :memory: databases; SQLite uses 'memory' mode.
         assert mode.lower() == "memory"
 
+    @pytest.mark.small
     def test_wal_warning_logged_when_pragma_returns_non_wal(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+        self, absent_dir: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         """A warning is logged when WAL mode cannot be enabled."""
         import logging
         from unittest.mock import MagicMock
 
-        db_path = tmp_path / "nowarn.db"
+        db_path = absent_dir / "nowarn.db"
 
         mock_conn = MagicMock()
 
@@ -1136,6 +1153,7 @@ class TestWALMode:
 
         assert any("wal_mode_not_enabled" in r.message for r in caplog.records)
 
+    @pytest.mark.medium
     def test_wal_allows_concurrent_reader_during_write(self, tmp_path: Path) -> None:
         """A reader on a second connection succeeds while the first connection writes."""
         import sqlite3
@@ -1169,6 +1187,7 @@ class TestWALMode:
             reader_conn.close()
 
 
+@pytest.mark.small
 class TestGetRecent:
     """Tests for FTSIndex.get_recent()."""
 
@@ -1299,21 +1318,22 @@ class TestGetRecent:
         assert idx.get_recent() == []
 
 
-def test_chunking_meta_roundtrip(tmp_path):
+@pytest.mark.small
+def test_chunking_meta_roundtrip():
     from markdown_vault_mcp.fts_index import (
         INDEX_SEMANTICS_VERSION,
         ChunkingMeta,
         FTSIndex,
     )
 
-    idx = FTSIndex(db_path=str(tmp_path / "i.db"))
+    idx = FTSIndex(db_path=":memory:")
     idx.set_chunking_meta(model="bge-m3:latest", max_chunk_chars_override=5000)
     assert idx.get_chunking_meta() == ChunkingMeta(
         model="bge-m3:latest",
         max_chunk_chars_override=5000,
         semantics_version=INDEX_SEMANTICS_VERSION,
     )
-    idx2 = FTSIndex(db_path=str(tmp_path / "j.db"))
+    idx2 = FTSIndex(db_path=":memory:")
     # A never-built index reads back the all-defaults meta, semantics
     # version included (0 = "older than any recorded pipeline", #1124).
     assert idx2.get_chunking_meta() == ChunkingMeta(
@@ -1322,7 +1342,8 @@ def test_chunking_meta_roundtrip(tmp_path):
     assert idx2.get_chunking_meta().semantics_version == 0
 
 
-def test_chunking_meta_stores_none_as_empty(tmp_path):
+@pytest.mark.small
+def test_chunking_meta_stores_none_as_empty():
     """``None`` model + override round-trip back as ``None`` (stored empty)."""
     from markdown_vault_mcp.fts_index import (
         INDEX_SEMANTICS_VERSION,
@@ -1330,7 +1351,7 @@ def test_chunking_meta_stores_none_as_empty(tmp_path):
         FTSIndex,
     )
 
-    idx = FTSIndex(db_path=str(tmp_path / "k.db"))
+    idx = FTSIndex(db_path=":memory:")
     idx.set_chunking_meta(model=None, max_chunk_chars_override=None)
     assert idx.get_chunking_meta() == ChunkingMeta(
         model=None,
@@ -1339,7 +1360,8 @@ def test_chunking_meta_stores_none_as_empty(tmp_path):
     )
 
 
-def test_chunking_meta_indexed_frontmatter_fields_roundtrip(tmp_path):
+@pytest.mark.small
+def test_chunking_meta_indexed_frontmatter_fields_roundtrip():
     """indexed_frontmatter_fields persists and defaults to ``""``."""
     from markdown_vault_mcp.fts_index import (
         INDEX_SEMANTICS_VERSION,
@@ -1347,7 +1369,7 @@ def test_chunking_meta_indexed_frontmatter_fields_roundtrip(tmp_path):
         FTSIndex,
     )
 
-    idx = FTSIndex(db_path=str(tmp_path / "i.db"))
+    idx = FTSIndex(db_path=":memory:")
     idx.set_chunking_meta(
         model=None,
         max_chunk_chars_override=None,
@@ -1359,7 +1381,7 @@ def test_chunking_meta_indexed_frontmatter_fields_roundtrip(tmp_path):
         indexed_frontmatter_fields="tags,category",
         semantics_version=INDEX_SEMANTICS_VERSION,
     )
-    idx2 = FTSIndex(db_path=str(tmp_path / "j.db"))
+    idx2 = FTSIndex(db_path=":memory:")
     assert idx2.get_chunking_meta().indexed_frontmatter_fields == ""
 
 
@@ -1380,6 +1402,7 @@ def _two_chunk_note(frontmatter: dict | None = None) -> ParsedNote:
     )
 
 
+@pytest.mark.small
 class TestSummaryColumn:
     def test_summary_indexed_on_chunk0_row_only(self) -> None:
         idx = FTSIndex(searchable_frontmatter_fields=["summary"])
@@ -1463,6 +1486,7 @@ CREATE TABLE meta (
 """
 
 
+@pytest.mark.medium
 class TestNotesFtsSummaryMigration:
     def test_legacy_five_column_table_migrates_without_rescan(
         self, tmp_path: Path
@@ -1651,6 +1675,7 @@ def _unbridged(conn: sqlite3.Connection) -> int:
 
 
 class TestFtsRowidMapMigration:
+    @pytest.mark.medium
     def test_legacy_replacement_repaired_before_delete(self, tmp_path: Path) -> None:
         db = tmp_path / "downgrade.db"
         idx = FTSIndex(db_path=db)
@@ -1685,6 +1710,7 @@ class TestFtsRowidMapMigration:
         )
         idx.close()
 
+    @pytest.mark.medium
     def test_stale_row_beside_mapped_generation_purged(self, tmp_path: Path) -> None:
         db = tmp_path / "mixed.db"
         idx = FTSIndex(db_path=db)
@@ -1725,6 +1751,7 @@ class TestFtsRowidMapMigration:
         assert _unbridged(conn) == 0
         idx.close()
 
+    @pytest.mark.medium
     def test_orphan_purged_and_logged(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -1759,6 +1786,7 @@ class TestFtsRowidMapMigration:
         )
         idx.close()
 
+    @pytest.mark.medium
     def test_repair_counts_concurrent_legacy_write(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -1797,6 +1825,7 @@ class TestFtsRowidMapMigration:
         idx.close()
         writer.close()
 
+    @pytest.mark.medium
     def test_tombstone_purges_stale_rows(self, tmp_path: Path) -> None:
         """Repair keeps the tombstone and removes the prior unbridged generation."""
         from markdown_vault_mcp.types import SkippedFile
@@ -1819,6 +1848,7 @@ class TestFtsRowidMapMigration:
         )
         idx.close()
 
+    @pytest.mark.medium
     def test_backfills_bridge_table_for_pre_1535_database(self, tmp_path: Path) -> None:
         """Opening a pre-#1535 database (no notes_fts_rowid_map, and still
         on the legacy 5-column notes_fts) backfills the bridge table from
@@ -1881,6 +1911,7 @@ class TestFtsRowidMapMigration:
         )
         idx.close()
 
+    @pytest.mark.small
     def test_docsize_tracks_fts_rowids(self) -> None:
         """The default FTS5 docsize inventory tracks inserts and deletes."""
         idx = FTSIndex(":memory:")
@@ -1905,6 +1936,7 @@ class TestFtsRowidMapMigration:
         assert conn.execute("SELECT count(*) FROM notes_fts_docsize").fetchone()[0] == 0
         idx.close()
 
+    @pytest.mark.small
     def test_healthy_repair_does_not_read_fts_columns(self) -> None:
         """A healthy index avoids loading FTS content during repair."""
         idx = FTSIndex(":memory:")
@@ -1933,6 +1965,7 @@ class TestFtsRowidMapMigration:
         assert reads == []
         idx.close()
 
+    @pytest.mark.medium
     def test_reopening_current_schema_is_unchanged(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -1960,6 +1993,7 @@ class TestFtsRowidMapMigration:
         )
         idx.close()
 
+    @pytest.mark.small
     def test_purge_failure_rolls_back_bridge(self) -> None:
         """A failed purge rolls back the preceding bridge insert."""
         idx = FTSIndex(":memory:")
@@ -1997,6 +2031,7 @@ class TestFtsRowidMapMigration:
         idx.close()
 
 
+@pytest.mark.small
 def test_unknown_fts_weights_column_logs_warning(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -2014,6 +2049,7 @@ def test_unknown_fts_weights_column_logs_warning(
     )
 
 
+@pytest.mark.small
 def test_fts_columns_match_live_table() -> None:
     """The shared BM25 column order matches the live table."""
     from markdown_vault_mcp.types import FTS_COLUMNS
@@ -2058,10 +2094,11 @@ class TestPersistedRankConfig:
             )
         )
 
-    def test_persisted_weights_flip_ordering_vs_default(self, tmp_path: Path) -> None:
+    @pytest.mark.small
+    def test_persisted_weights_flip_ordering_vs_default(self) -> None:
         """f.rank picks up the persisted rank config: zeroing the column the
         default-first document matched on demotes it below the other."""
-        default_idx = FTSIndex(db_path=tmp_path / "default.db")
+        default_idx = FTSIndex(db_path=":memory:")
         self._populate(default_idx)
         default_results = default_idx.search("alpha")
         assert [r.score > 0 for r in default_results] == [True, True]
@@ -2071,7 +2108,7 @@ class TestPersistedRankConfig:
         # Zero out whichever column the default winner matched on.
         zeroed_column = "title" if default_first == "title_doc.md" else "content"
         weighted_idx = FTSIndex(
-            db_path=tmp_path / "weighted.db",
+            db_path=":memory:",
             fts_weights={zeroed_column: 0.0},
         )
         self._populate(weighted_idx)
@@ -2081,14 +2118,15 @@ class TestPersistedRankConfig:
         assert weighted_results[-1].score == 0.0
         weighted_idx.close()
 
-    def test_all_ones_weights_match_default_scores(self, tmp_path: Path) -> None:
-        default_idx = FTSIndex(db_path=tmp_path / "default.db")
+    @pytest.mark.small
+    def test_all_ones_weights_match_default_scores(self) -> None:
+        default_idx = FTSIndex(db_path=":memory:")
         self._populate(default_idx)
         default_scores = {r.path: r.score for r in default_idx.search("alpha")}
         default_idx.close()
 
         ones_idx = FTSIndex(
-            db_path=tmp_path / "ones.db",
+            db_path=":memory:",
             fts_weights=dict.fromkeys(FTSIndex._FTS_COLUMNS, 1.0),
         )
         self._populate(ones_idx)
@@ -2097,6 +2135,7 @@ class TestPersistedRankConfig:
 
         assert ones_scores == default_scores
 
+    @pytest.mark.medium
     def test_reopen_without_weights_resets_to_default(self, tmp_path: Path) -> None:
         """Removing FTS_WEIGHTS restores default bm25() (idempotent reset)."""
         db = tmp_path / "shared.db"
@@ -2109,7 +2148,7 @@ class TestPersistedRankConfig:
         reset_scores = {r.path: r.score for r in reset_idx.search("alpha")}
         reset_idx.close()
 
-        default_idx = FTSIndex(db_path=tmp_path / "default.db")
+        default_idx = FTSIndex(db_path=":memory:")
         self._populate(default_idx)
         default_scores = {r.path: r.score for r in default_idx.search("alpha")}
         default_idx.close()
@@ -2155,6 +2194,7 @@ def _alter_raises(message: str):
 class TestContentChars:
     """The note-size signal on the enumeration surfaces (#1039)."""
 
+    @pytest.mark.small
     def test_list_notes_carries_content_chars(self) -> None:
         index = FTSIndex(":memory:")
         index.build_from_notes([make_note(path="a.md", content_chars=1234)])
@@ -2163,6 +2203,7 @@ class TestContentChars:
 
         assert rows[0]["content_chars"] == 1234
 
+    @pytest.mark.small
     def test_subtree_toc_carries_content_chars(self) -> None:
         index = FTSIndex(":memory:")
         index.build_from_notes(
@@ -2173,6 +2214,7 @@ class TestContentChars:
 
         assert notes[0].content_chars == 99
 
+    @pytest.mark.small
     def test_distinguishes_notes_sharing_a_chunk_count(self) -> None:
         """The signal must separate notes chunk_count cannot.
 
@@ -2194,6 +2236,7 @@ class TestContentChars:
         assert index.get_chunk_count("stub.md") == index.get_chunk_count("long.md")
         assert sizes == {"stub.md": 40, "long.md": 1400}
 
+    @pytest.mark.small
     def test_defaults_to_zero_for_a_row_indexed_without_it(self) -> None:
         """A pre-existing row reads 0 rather than raising."""
         index = FTSIndex(":memory:")
@@ -2201,6 +2244,7 @@ class TestContentChars:
 
         assert index.list_notes()[0]["content_chars"] == 0
 
+    @pytest.mark.medium
     def test_migrates_an_index_built_before_the_column(self, tmp_path: Path) -> None:
         """The in-place ALTER TABLE path, mirroring the chunk_count precedent."""
         db = tmp_path / "index.db"
@@ -2222,6 +2266,7 @@ class TestContentChars:
         assert "content_chars" in cols
         assert reopened.list_notes()[0]["content_chars"] == 0
 
+    @pytest.mark.medium
     def test_tolerates_a_concurrent_migration(self, tmp_path: Path) -> None:
         """Another process adding the column first is not an error."""
         db = _index_without_content_chars(tmp_path)
@@ -2238,6 +2283,7 @@ class TestContentChars:
         assert index is not None
         index.close()
 
+    @pytest.mark.medium
     def test_reraises_an_unrelated_migration_failure(self, tmp_path: Path) -> None:
         """Only the duplicate-column race is swallowed."""
         db = _index_without_content_chars(tmp_path)
@@ -2272,6 +2318,7 @@ class TestReadOnly:
             conn.close()
         return str(row[0])
 
+    @pytest.mark.medium
     def test_reads_with_the_stored_weights_and_refuses_writes(
         self, tmp_path: Path
     ) -> None:
@@ -2288,17 +2335,20 @@ class TestReadOnly:
             idx.close()
         assert self._rank(db) == "bm25(1, 5, 1, 1, 1, 1)"
 
+    @pytest.mark.medium
     def test_missing_file_is_not_created(self, tmp_path: Path) -> None:
         db = tmp_path / "index.db"
         with pytest.raises(sqlite3.OperationalError):
             FTSIndex(db, read_only=True)
         assert not db.exists()
 
+    @pytest.mark.small
     def test_in_memory_cannot_be_read_only(self) -> None:
         with pytest.raises(ValueError, match="in-memory"):
             FTSIndex(":memory:", read_only=True)
 
 
+@pytest.mark.small
 class TestListChunksTokens:
     """``list_chunks`` carries the embedding token and filters by path (#1768)."""
 
@@ -2346,6 +2396,7 @@ class TestListChunksTokens:
         idx.close()
 
 
+@pytest.mark.small
 class TestListChunksManyPaths:
     def test_more_paths_than_sqlite_binds_in_one_statement(self) -> None:
         idx = FTSIndex()

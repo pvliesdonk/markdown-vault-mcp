@@ -9,12 +9,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+
 from markdown_vault_mcp.vault import Vault, VaultSettings
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
+@pytest.mark.medium
 def test_an_index_in_a_new_folder_is_built_there(tmp_path: Path) -> None:
     vault_dir = tmp_path / "vault"
     vault_dir.mkdir()

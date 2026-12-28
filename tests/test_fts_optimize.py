@@ -157,6 +157,7 @@ def _dbstat_fts_data_size(db_path: Path) -> int | None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestShouldOptimize:
     """Unit tests for the bulk-purge optimize threshold."""
 
@@ -193,6 +194,7 @@ class TestShouldOptimize:
 class TestOptimize:
     """Unit tests for FTSIndex.optimize()."""
 
+    @pytest.mark.small
     def test_optimize_runs_and_returns_true(self) -> None:
         """optimize() executes the FTS5 optimize command and reports success."""
         idx = FTSIndex(":memory:")
@@ -201,6 +203,7 @@ class TestOptimize:
 
         assert idx.optimize() is True
 
+    @pytest.mark.small
     def test_optimize_preserves_search_results(self) -> None:
         """Surviving documents remain searchable after optimize()."""
         idx = FTSIndex(":memory:")
@@ -226,6 +229,7 @@ class TestOptimize:
         results = idx.search("zanzibar")
         assert [r.path for r in results] == ["keep.md"]
 
+    @pytest.mark.medium
     def test_optimize_shrinks_dead_segments(self, tmp_path: Path) -> None:
         """After a bulk delete, optimize() shrinks the FTS5 segment b-trees.
 
@@ -264,6 +268,7 @@ class TestOptimize:
             pytest.skip("dbstat virtual table not available in this SQLite build")
         assert size_after < size_before
 
+    @pytest.mark.small
     def test_optimize_tolerates_busy_database(self, monkeypatch) -> None:
         """A busy database skips the optimize instead of raising."""
         idx = FTSIndex(":memory:")
@@ -274,6 +279,7 @@ class TestOptimize:
         )
         assert idx.optimize() is False
 
+    @pytest.mark.small
     def test_optimize_tolerates_locked_past_retry_budget(self, monkeypatch) -> None:
         """A lock held past the retry budget skips the optimize."""
         idx = FTSIndex(":memory:")
@@ -287,6 +293,7 @@ class TestOptimize:
         )
         assert idx.optimize() is False
 
+    @pytest.mark.small
     def test_optimize_propagates_other_operational_errors(self, monkeypatch) -> None:
         """Non-lock OperationalErrors are not swallowed."""
         idx = FTSIndex(":memory:")
@@ -301,6 +308,7 @@ class TestOptimize:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 class TestBulkPurgeOptimize:
     """Integration tests for the optimize trigger in IndexManager."""
 

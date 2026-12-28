@@ -3,15 +3,27 @@
 from __future__ import annotations
 
 import sqlite3
+from functools import partial
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import pytest
 
+from markdown_vault_mcp import _fts_connection, fts_index
 from markdown_vault_mcp.fts_index import (
     FTSIndex,
     _retry_on_sqlite_locked,
 )
+from markdown_vault_mcp.scanner import parse_note_content
 from tests.fixtures.clock import FakeClock
+
+if TYPE_CHECKING:
+    from markdown_vault_mcp.types import ParsedNote
+
+
+def _note(path: str) -> ParsedNote:
+    text = f"---\ntitle: {path}\n---\n# {path}\n\nbody\n"
+    return parse_note_content(text.encode("utf-8"), path, 0.0)
 
 
 def _locked() -> None:
@@ -143,18 +155,20 @@ class _WrappedConnection:
 class TestFTSIndexMethodRetry:
     """End-to-end: FTSIndex methods recover from one SQLITE_LOCKED error."""
 
-    def test_upsert_note_retries(self, tmp_path) -> None:
-        """upsert_note recovers transparently from a single SQLITE_LOCKED."""
-        from markdown_vault_mcp.scanner import HeadingChunker
-        from markdown_vault_mcp.scanner import parse_note as _parse
+    @pytest.fixture(autouse=True)
+    def _fake_wait(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # FTSIndex takes no clock, so the wait is replaced where its decorator
+        # and its methods look the retry helper up.
+        waitless = partial(_retry_on_sqlite_locked, clock=FakeClock())
+        monkeypatch.setattr(_fts_connection, "retry_on_sqlite_locked", waitless)
+        monkeypatch.setattr(fts_index, "_retry_on_sqlite_locked", waitless)
 
-        # Set up a tiny vault and FTSIndex.
-        (tmp_path / "a.md").write_text(
-            "---\ntitle: A\n---\n# A\n\nbody\n", encoding="utf-8"
-        )
-        fts = FTSIndex(db_path=tmp_path / "fts.db")
+    @pytest.mark.small
+    def test_upsert_note_retries(self) -> None:
+        """upsert_note recovers transparently from a single SQLITE_LOCKED."""
+        fts = FTSIndex(db_path=":memory:")
         try:
-            note = _parse(tmp_path / "a.md", tmp_path, HeadingChunker())
+            note = _note("a.md")
 
             # Index the note once unwrapped, so the second call is an update
             # (not a brand-new insert). _delete_document's SELECT will then
@@ -180,21 +194,16 @@ class TestFTSIndexMethodRetry:
             # Verify the row landed.
             row = fts.get_note("a.md")
             assert row is not None
-            assert row["title"] == "A"
+            assert row["title"] == "a.md"
         finally:
             fts.close()
 
-    def test_get_note_retries(self, tmp_path) -> None:
+    @pytest.mark.small
+    def test_get_note_retries(self) -> None:
         """Read path retries on SQLITE_LOCKED too."""
-        from markdown_vault_mcp.scanner import HeadingChunker
-        from markdown_vault_mcp.scanner import parse_note as _parse
-
-        (tmp_path / "a.md").write_text(
-            "---\ntitle: A\n---\n# A\n\nbody\n", encoding="utf-8"
-        )
-        fts = FTSIndex(db_path=tmp_path / "fts.db")
+        fts = FTSIndex(db_path=":memory:")
         try:
-            note = _parse(tmp_path / "a.md", tmp_path, HeadingChunker())
+            note = _note("a.md")
             fts.upsert_note(note)
 
             call_state = {"failed": False}
@@ -207,29 +216,21 @@ class TestFTSIndexMethodRetry:
                 row = fts.get_note("a.md")
             assert call_state["failed"], "patched SELECT should have fired"
             assert row is not None
-            assert row["title"] == "A"
+            assert row["title"] == "a.md"
         finally:
             fts.close()
 
-    def test_build_from_notes_retries_with_generator_input(self, tmp_path) -> None:
+    @pytest.mark.medium
+    def test_build_from_notes_retries_with_generator_input(self) -> None:
         """build_from_notes must materialise the iterable so the
         @_retry_on_locked decorator can re-invoke the method body on a
         SQLITE_LOCKED without seeing an exhausted generator (#560)."""
-        from markdown_vault_mcp.scanner import HeadingChunker
-        from markdown_vault_mcp.scanner import parse_note as _parse
-
         # Two notes; pass them as a single-use generator.
-        for path in ("a.md", "b.md"):
-            (tmp_path / path).write_text(
-                f"---\ntitle: {path}\n---\n# {path}\n\nbody\n", encoding="utf-8"
-            )
-
-        fts = FTSIndex(db_path=tmp_path / "fts.db")
+        fts = FTSIndex(db_path=":memory:")
         try:
-            chunker = HeadingChunker()
             notes = [
-                _parse(tmp_path / "a.md", tmp_path, chunker),
-                _parse(tmp_path / "b.md", tmp_path, chunker),
+                _note("a.md"),
+                _note("b.md"),
             ]
 
             # Index the notes once unwrapped, so the second call is an update
@@ -261,7 +262,8 @@ class TestFTSIndexMethodRetry:
         finally:
             fts.close()
 
-    def test_get_chunk_counts_retries_with_generator_input(self, tmp_path) -> None:
+    @pytest.mark.medium
+    def test_get_chunk_counts_retries_with_generator_input(self) -> None:
         """get_chunk_counts must materialise the iterable before the retry
         window so a one-shot generator survives a SQLITE_LOCKED retry (#560).
 
@@ -270,19 +272,10 @@ class TestFTSIndexMethodRetry:
         with the now-exhausted generator. The inner-function pattern
         materialises the list once and closes over it.
         """
-        from markdown_vault_mcp.scanner import HeadingChunker
-        from markdown_vault_mcp.scanner import parse_note as _parse
-
-        for path in ("a.md", "b.md"):
-            (tmp_path / path).write_text(
-                f"---\ntitle: {path}\n---\n# {path}\n\nbody\n", encoding="utf-8"
-            )
-
-        fts = FTSIndex(db_path=tmp_path / "fts.db")
+        fts = FTSIndex(db_path=":memory:")
         try:
-            chunker = HeadingChunker()
-            fts.upsert_note(_parse(tmp_path / "a.md", tmp_path, chunker))
-            fts.upsert_note(_parse(tmp_path / "b.md", tmp_path, chunker))
+            fts.upsert_note(_note("a.md"))
+            fts.upsert_note(_note("b.md"))
 
             def _gen():
                 yield "a.md"
