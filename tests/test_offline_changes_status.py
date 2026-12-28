@@ -11,8 +11,8 @@ import pytest
 
 from markdown_vault_mcp.indexing.offline_changes import OfflineChanges
 from markdown_vault_mcp.types import IndexStats, ReindexResult
+from tests.fixtures.coordinator import make_coordinator
 from tests.fixtures.index_manager import make_index_manager
-from tests.test_index_coordinator import make_coordinator
 
 if TYPE_CHECKING:
     from collections.abc import Callable

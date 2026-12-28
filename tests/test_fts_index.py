@@ -1343,6 +1343,18 @@ def test_chunking_meta_roundtrip():
 
 
 @pytest.mark.small
+def test_an_unreadable_semantics_version_reads_as_the_oldest() -> None:
+    # The rows it vouches for are then rebuilt, not trusted (#1124).
+    idx = FTSIndex(db_path=":memory:")
+    idx.set_chunking_meta(model=None, max_chunk_chars_override=None)
+    with idx._conn() as conn:
+        conn.execute(
+            "UPDATE meta SET value = 'x' WHERE key = 'index_semantics_version'"
+        )
+    assert idx.get_chunking_meta().semantics_version == 0
+
+
+@pytest.mark.small
 def test_chunking_meta_stores_none_as_empty():
     """``None`` model + override round-trip back as ``None`` (stored empty)."""
     from markdown_vault_mcp.fts_index import (

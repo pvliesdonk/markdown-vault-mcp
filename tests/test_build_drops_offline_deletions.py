@@ -19,9 +19,9 @@ import pytest
 from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.managers import index as index_module
 from markdown_vault_mcp.vault import Vault, VaultSettings
+from tests.fixtures.coordinator import make_coordinator
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.vectors import metadata_by_path
-from tests.test_index_coordinator import make_coordinator
 
 if TYPE_CHECKING:
     from markdown_vault_mcp.indexing.coordinator import IndexWriteCoordinator

@@ -17,7 +17,11 @@ import pytest
 from markdown_vault_mcp import scanner as scanner_module
 from markdown_vault_mcp.embed_text import EmbedTextBuilder
 from markdown_vault_mcp.exceptions import EmbeddingsNotPublishedError
-from markdown_vault_mcp.fts_index import FTSIndex
+from markdown_vault_mcp.fts_index import (
+    INDEX_SEMANTICS_VERSION,
+    ChunkingMeta,
+    FTSIndex,
+)
 from markdown_vault_mcp.managers import index as index_module
 from markdown_vault_mcp.scanner import HeadingChunker
 from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
@@ -565,3 +569,37 @@ class TestReindexCheckpoints:
         monkeypatch.setattr(tracker, "checkpoint_state", save)
         assert mgr.reindex().modified == 4
         assert save.call_count == 2
+
+
+PROVENANCE: dict[str, Any] = {
+    "embed_model_name": "example-model",
+    "max_chunk_chars_override": 900,
+    "title_field": "name",
+    "embed_text_builder": EmbedTextBuilder(searchable_fields=("summary", "type")),
+    "indexed_frontmatter_fields": ["type", "status"],
+}
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("extensions", "rendered"),
+    [(None, ""), ([], "[]"), ([" PNG ", ".PDF", "png"], '["pdf", "png"]')],
+    ids=["default", "none", "listed"],
+)
+def test_a_build_records_the_settings_it_derived_the_rows_from(
+    root: Path, tmp_path: Path, extensions: list[str] | None, rendered: str
+) -> None:
+    mgr, fts, _store = make_index_manager(
+        root, tmp_path, attachment_extensions=extensions, **PROVENANCE
+    )
+    assert mgr.chunking_meta == ChunkingMeta(
+        model="example-model",
+        max_chunk_chars_override=900,
+        title_field="name",
+        searchable_fields="summary,type",
+        indexed_frontmatter_fields="type,status",
+        attachment_extensions=rendered,
+        semantics_version=INDEX_SEMANTICS_VERSION,
+    )
+    mgr.build_index()
+    assert fts.get_chunking_meta() == mgr.chunking_meta

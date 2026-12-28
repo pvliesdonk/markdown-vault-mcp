@@ -172,7 +172,7 @@ class TestMigration:
         self, tmp_path: Path
     ) -> None:
         """A v2 (pre-tombstone) index cold-rebuilds once and gains tombstones."""
-        from tests.test_index_coordinator import make_coordinator
+        from tests.fixtures.coordinator import make_coordinator
 
         (tmp_path / "a.md").write_text("# A\n\nbody\n", encoding="utf-8")
         (tmp_path / "bad.md").write_text(
@@ -558,7 +558,7 @@ def test_all_tombstone_vault_warm_restarts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A vault whose only candidates are skipped short-circuits on restart."""
-    from tests.test_index_coordinator import make_coordinator
+    from tests.fixtures.coordinator import make_coordinator
 
     # make_coordinator seeds a.md when absent; pre-empt it with an
     # unparseable file so the vault holds tombstones only.

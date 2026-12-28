@@ -164,7 +164,7 @@ def test_version_12_index_rebuilds_markdown_target(tmp_path: Path) -> None:
     import sqlite3
     from contextlib import closing
 
-    from tests.test_index_coordinator import make_coordinator
+    from tests.fixtures.coordinator import make_coordinator
 
     (tmp_path / "Sub").mkdir()
     (tmp_path / "Sub" / "Note.md").write_text("# Note\n", encoding="utf-8")
