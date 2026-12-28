@@ -75,6 +75,14 @@ def test_a_store_that_does_not_publish_pushes_at_no_moment(absent_dir: Path) -> 
     assert calls == []
 
 
+@pytest.mark.small
+def test_a_retry_with_nothing_pending_does_not_push(absent_dir: Path) -> None:
+    calls: list[Path] = []
+    scheduler, _ = make_scheduler(absent_dir, push=calls.append)
+    scheduler.do_push_safe(retry=True)
+    assert calls == []
+
+
 @pytest.mark.medium  # The idle timer is a thread, and there is no seam for it.
 def test_a_push_runs_by_itself_after_the_delay(absent_dir: Path) -> None:
     pushed = threading.Event()
