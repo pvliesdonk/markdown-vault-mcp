@@ -27,8 +27,6 @@ from markdown_vault_mcp.exceptions import (
 from markdown_vault_mcp.git import GitWriteStrategy
 from markdown_vault_mcp.hashing import compute_file_hash
 from markdown_vault_mcp.types import (
-    AttachmentContent,
-    AttachmentInfo,
     DeleteResult,
     EditResult,
     ListedNote,
@@ -1833,6 +1831,8 @@ class TestConcurrentWrites:
                 f"Token {i} original text still present after replacement"
             )
 
+    # Medium: the write waits on a second thread, and the pause is shown by its
+    # not finishing within a short real wait.
     @pytest.mark.medium
     def test_pause_writes_blocks_write(self, vault_path: Path) -> None:
         """pause_writes() queues write() calls until the context exits."""
@@ -2062,7 +2062,7 @@ class TestConcurrentWrites:
 
 
 class TestAtomicWrites:
-    """write(), edit(), and write_attachment() must use Path.replace for atomicity."""
+    """write() and edit() must use Path.replace for atomicity."""
 
     def test_write_uses_path_replace(
         self, writable: Vault, monkeypatch: pytest.MonkeyPatch
@@ -2101,24 +2101,6 @@ class TestAtomicWrites:
 
         assert any(dst.endswith("atomic_edit.md") for _, dst in replace_calls), (
             "edit() did not use Path.replace — file was not written atomically"
-        )
-
-    def test_write_attachment_uses_path_replace(
-        self, writable: Vault, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """write_attachment() calls Path.replace to atomically land the attachment."""
-        replace_calls: list[tuple[str, str]] = []
-        original = Path.replace
-
-        def tracking(self: Path, target: Path) -> Path:
-            replace_calls.append((str(self), str(target)))
-            return original(self, target)
-
-        monkeypatch.setattr(Path, "replace", tracking)
-        writable.writer.write_attachment("diagram.png", b"\x89PNG\r\n\x1a\n")
-
-        assert any(dst.endswith("diagram.png") for _, dst in replace_calls), (
-            "write_attachment() did not use Path.replace — file was not written atomically"
         )
 
     def test_write_preserves_original_on_failed_write(
@@ -2171,21 +2153,6 @@ class TestAtomicWrites:
             f"edit() changed file permissions from 0o644 to {oct(mode)}"
         )
 
-    def test_write_attachment_preserves_file_permissions_on_overwrite(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """Overwriting an existing attachment must not downgrade its permissions."""
-        writable.writer.write_attachment("diagram.png", b"\x89PNG\r\n\x1a\n")
-        target = vault_path / "diagram.png"
-        target.chmod(0o644)
-
-        writable.writer.write_attachment("diagram.png", b"\x89PNG\r\n\x1a\nUpdated")
-
-        mode = target.stat().st_mode & 0o777
-        assert mode == 0o644, (
-            f"write_attachment() changed file permissions from 0o644 to {oct(mode)}"
-        )
-
     def test_write_new_file_honours_umask(
         self, writable: Vault, vault_path: Path
     ) -> None:
@@ -2204,24 +2171,6 @@ class TestAtomicWrites:
             f"new file mode is {oct(mode)}, expected 0o640 (0o666 & ~0o027)"
         )
 
-    def test_write_attachment_new_file_honours_umask(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """A freshly written attachment lands at 0o666 & ~umask, not 0o600."""
-        from markdown_vault_mcp.managers import _write_kernel as doc
-
-        old = os.umask(0o027)
-        doc._umask = None
-        try:
-            writable.writer.write_attachment("attach_new.png", b"\x89PNG\r\n\x1a\n")
-        finally:
-            os.umask(old)
-            doc._umask = None
-        mode = (vault_path / "attach_new.png").stat().st_mode & 0o777
-        assert mode == 0o640, (
-            f"new attachment mode is {oct(mode)}, expected 0o640 (0o666 & ~0o027)"
-        )
-
     def test_process_umask_caches_across_calls(self) -> None:
         """_process_umask caches: repeat calls return the same value."""
         from markdown_vault_mcp.managers import _write_kernel as doc
@@ -2235,504 +2184,75 @@ class TestAtomicWrites:
         finally:
             doc._umask = None  # test isolation: later tests re-read ambient
 
-    def test_write_attachment_preserves_original_on_failed_write(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """If write_attachment fails, the original is untouched and no .tmp files remain."""
-        writable.writer.write_attachment("diagram.png", b"original bytes")
-
-        def failing_replace(_self: Path, _target: Path) -> Path:
-            raise OSError("simulated disk full")
-
-        with patch.object(Path, "replace", failing_replace), pytest.raises(OSError):
-            writable.writer.write_attachment("diagram.png", b"new bytes")
-
-        assert (vault_path / "diagram.png").read_bytes() == b"original bytes"
-        assert list(vault_path.glob("**/*.tmp")) == [], (
-            "Temp file was not cleaned up on failure"
-        )
-
 
 # ---------------------------------------------------------------------------
-# Attachment helpers
+# Attachments: what the vault passes on; the behaviour is tested at ArtifactStore,
+# SearchManager and the content store
 # ---------------------------------------------------------------------------
 
 
-class TestAttachmentHelpers:
-    def test_validate_attachment_path_rejects_md(self, vault_path: Path) -> None:
-        """_validate_attachment_path() raises ValueError for .md paths."""
-        col = Vault(source_dir=vault_path)
-        with pytest.raises(ValueError, match=r"\.md"):
-            col._validate_attachment_path("note.md")
-
-    def test_validate_attachment_path_rejects_traversal(self, vault_path: Path) -> None:
-        """_validate_attachment_path() raises ValueError on path traversal."""
-        col = Vault(source_dir=vault_path)
-        with pytest.raises(ValueError, match="traversal"):
-            col._validate_attachment_path("/etc/passwd.pdf")
-
-    def test_validate_attachment_path_rejects_disallowed_ext(
-        self, vault_path: Path
-    ) -> None:
-        """_validate_attachment_path() raises ValueError for disallowed extensions."""
-        col = Vault(source_dir=vault_path)
-        with pytest.raises(ValueError, match="allowlist"):
-            col._validate_attachment_path("file.xyz")
-
-
-# ---------------------------------------------------------------------------
-# read_attachment / write_attachment
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def vault_with_attachment(vault_path: Path) -> Path:
-    """Vault fixture with a sample PDF-like binary file."""
-    (vault_path / "assets").mkdir()
-    (vault_path / "assets" / "report.pdf").write_bytes(b"%PDF-1.4 fake content")
-    (vault_path / "assets" / "image.png").write_bytes(
-        b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
-    )
-    return vault_path
-
-
-class TestReadAttachment:
-    def test_read_attachment_returns_content(self, vault_with_attachment: Path) -> None:
-        """read_attachment() returns base64-encoded content and mime type."""
-        import base64
-
-        col = Vault(source_dir=vault_with_attachment)
-        result = col.reader.read_attachment("assets/report.pdf")
-
-        assert isinstance(result, AttachmentContent)
-        assert result.path == "assets/report.pdf"
-        assert result.mime_type == "application/pdf"
-        assert result.size_bytes == len(b"%PDF-1.4 fake content")
-        decoded = base64.b64decode(result.content_base64)
-        assert decoded == b"%PDF-1.4 fake content"
-
-    def test_read_attachment_not_found_raises(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """read_attachment() raises ValueError for missing files."""
-        col = Vault(source_dir=vault_with_attachment)
-        with pytest.raises(ValueError, match="not found"):
-            col.reader.read_attachment("assets/missing.pdf")
-
-    def test_read_attachment_disallowed_extension_raises(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """read_attachment() raises ValueError for disallowed extensions."""
-        col = Vault(source_dir=vault_with_attachment)
-        with pytest.raises(ValueError, match="allowlist"):
-            col.reader.read_attachment("assets/report.xyz")
-
-    def test_read_attachment_no_cap_at_vault_layer(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """read_attachment() succeeds regardless of max_attachment_size_mb (cap is in MCP tools)."""
-        col = Vault(
-            source_dir=vault_with_attachment,
-            settings=VaultSettings(max_attachment_size_mb=0.000001),
+@pytest.mark.medium
+class TestAttachmentWiring:
+    def test_the_settings_decide_what_is_served(self, tmp_path: Path) -> None:
+        for name in ("assets/a.xyz", "assets/b.png", "trash/c.xyz"):
+            (tmp_path / name).parent.mkdir(exist_ok=True)
+            (tmp_path / name).write_bytes(b"x")
+        settings = VaultSettings(
+            attachment_extensions=["xyz"], exclude_patterns=["trash/**"]
         )
-        result = col.reader.read_attachment("assets/report.pdf")
-        assert result.size_bytes > 0
+        vault = Vault(source_dir=tmp_path, settings=settings)
+        try:
+            vault.index.build_index()
+            listed = vault.reader.list_documents(include_attachments=True)
+            assert [item.path for item in listed] == ["assets/a.xyz"]
+            assert vault.reader.stats().attachment_extensions == ["xyz"]
+            assert vault.reader.read_attachment("assets/a.xyz").size_bytes == 1
+            with pytest.raises(InvalidRequestError, match="allowlist"):
+                vault.reader.read_attachment("assets/b.png")
+        finally:
+            vault.close()
 
-    def test_read_attachment_zero_size_limit_succeeds(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """read_attachment() with max_attachment_size_mb=0 succeeds (unlimited)."""
-        col = Vault(
-            source_dir=vault_with_attachment,
-            settings=VaultSettings(max_attachment_size_mb=0),
+    def test_a_stale_etag_refuses_each_change(self, tmp_path: Path) -> None:
+        (tmp_path / "a.png").write_bytes(b"x")
+        vault = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
+        try:
+            vault.index.build_index()
+            with pytest.raises(ConcurrentModificationError):
+                vault.writer.write_attachment("a.png", b"y", if_match="stale")
+            with pytest.raises(ConcurrentModificationError):
+                vault.writer.rename("a.png", "b.png", if_match="stale")
+            with pytest.raises(ConcurrentModificationError):
+                vault.writer.delete("a.png", if_match="stale")
+        finally:
+            vault.close()
+        assert [f.name for f in tmp_path.glob("*.png")] == ["a.png"]
+        assert (tmp_path / "a.png").read_bytes() == b"x"
+
+    def test_each_change_lands_and_is_reported_once(self, tmp_path: Path) -> None:
+        reports: list[tuple[object, ...]] = []
+        vault = Vault(
+            source_dir=tmp_path,
+            settings=VaultSettings(read_only=False),
+            on_write=lambda *write: reports.append(write),
         )
-        result = col.reader.read_attachment("assets/report.pdf")
-        assert result.size_bytes > 0
-
-    def test_attachment_size_returns_byte_count(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """attachment_size() returns the on-disk byte size without reading the file."""
-        col = Vault(source_dir=vault_with_attachment)
-        size = col.reader.attachment_size("assets/report.pdf")
-        assert size == len(b"%PDF-1.4 fake content")
-
-    def test_read_attachment_png_mime_type(self, vault_with_attachment: Path) -> None:
-        """read_attachment() detects image/png MIME type."""
-        col = Vault(source_dir=vault_with_attachment)
-        result = col.reader.read_attachment("assets/image.png")
-        assert result.mime_type == "image/png"
-
-    def test_read_attachment_returns_etag(self, vault_with_attachment: Path) -> None:
-        """read_attachment() returns an etag field containing the SHA256 hex digest."""
-        from markdown_vault_mcp.hashing import compute_file_hash
-
-        col = Vault(source_dir=vault_with_attachment)
-        result = col.reader.read_attachment("assets/report.pdf")
-
-        expected = compute_file_hash(vault_with_attachment / "assets" / "report.pdf")
-        assert result.etag == expected
-
-    def test_read_attachment_etag_is_stable(self, vault_with_attachment: Path) -> None:
-        """read_attachment() returns the same etag on repeated reads."""
-        col = Vault(source_dir=vault_with_attachment)
-        result1 = col.reader.read_attachment("assets/report.pdf")
-        result2 = col.reader.read_attachment("assets/report.pdf")
-
-        assert result1.etag is not None
-        assert result1.etag == result2.etag
-        assert len(result1.etag) == 64  # SHA256 hex is 64 chars
-
-    def test_read_attachment_etag_changes_after_write(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """read_attachment() etag changes when file content changes."""
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=False)
-        )
-        result_before = col.reader.read_attachment("assets/report.pdf")
-        etag_before = result_before.etag
-
-        col.writer.write_attachment("assets/report.pdf", b"new content")
-
-        result_after = col.reader.read_attachment("assets/report.pdf")
-        assert result_after.etag != etag_before
-
-
-class TestWriteAttachment:
-    def test_write_attachment_creates_file(self, vault_with_attachment: Path) -> None:
-        """write_attachment() creates a new binary file on disk."""
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=False)
-        )
-        raw = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
-        result = col.writer.write_attachment("assets/new.png", raw)
-
-        assert isinstance(result, WriteResult)
-        assert result.path == "assets/new.png"
-        assert result.created is True
-        assert (vault_with_attachment / "assets" / "new.png").read_bytes() == raw
-
-    def test_write_attachment_overwrites_existing(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """write_attachment() overwrites an existing file, returns created=False."""
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=False)
-        )
-        new_content = b"new pdf content"
-        result = col.writer.write_attachment("assets/report.pdf", new_content)
-
-        assert result.created is False
-        assert (
-            vault_with_attachment / "assets" / "report.pdf"
-        ).read_bytes() == new_content
-
-    def test_write_attachment_creates_intermediate_dirs(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """write_attachment() creates parent directories as needed."""
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=False)
-        )
-        col.writer.write_attachment("deep/nested/file.pdf", b"content")
-
-        assert (vault_with_attachment / "deep" / "nested" / "file.pdf").is_file()
-
-    def test_write_attachment_readonly_raises(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """write_attachment() raises ReadOnlyError on a read-only vault."""
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=True)
-        )
-        with pytest.raises(ReadOnlyError):
-            col.writer.write_attachment("assets/new.pdf", b"content")
-
-    def test_write_attachment_no_cap_at_vault_layer(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """write_attachment() succeeds regardless of max_attachment_size_mb (cap is in MCP tools)."""
-        col = Vault(
-            source_dir=vault_with_attachment,
-            settings=VaultSettings(
-                read_only=False,
-                max_attachment_size_mb=0.000001,
-            ),
-        )
-        result = col.writer.write_attachment("assets/big.pdf", b"a" * 100)
-        assert result.path == "assets/big.pdf"
-
-    def test_write_attachment_disallowed_extension_raises(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """write_attachment() raises ValueError for disallowed extensions."""
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=False)
-        )
-        with pytest.raises(ValueError, match="allowlist"):
-            col.writer.write_attachment("file.xyz", b"content")
-
-    def test_write_attachment_triggers_callback(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """write_attachment() invokes the on_write callback."""
-        calls: list = []
-        col = Vault(
-            source_dir=vault_with_attachment,
-            settings=VaultSettings(
-                read_only=False,
-            ),
-            on_write=lambda *args: calls.append(args),
-        )
-        col.writer.write_attachment("assets/cb.pdf", b"callback test")
-        col.close()  # drain deferred callback queue
-
-        assert len(calls) == 1
-        path, content, operation = calls[0]
-        assert path == vault_with_attachment / "assets" / "cb.pdf"
-        assert content == ""  # binary — empty string passed to callback
-        assert operation == "write"
-
-
-# ---------------------------------------------------------------------------
-# list() with include_attachments
-# ---------------------------------------------------------------------------
-
-
-class TestListWithAttachments:
-    def test_list_default_excludes_attachments(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """list() without include_attachments does not return attachment files."""
-        col = Vault(source_dir=vault_with_attachment)
-        col.index.build_index()
-        results = col.reader.list_documents()
-
-        paths = [r.path for r in results]
-        assert not any(p.endswith(".pdf") or p.endswith(".png") for p in paths)
-
-    def test_list_include_attachments_returns_both(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """list(include_attachments=True) returns notes and attachments."""
-        col = Vault(source_dir=vault_with_attachment)
-        col.index.build_index()
-        results = col.reader.list_documents(include_attachments=True)
-
-        assert any(isinstance(r, NoteInfo) for r in results)
-        assert any(isinstance(r, AttachmentInfo) for r in results)
-
-    def test_list_attachment_info_fields(self, vault_with_attachment: Path) -> None:
-        """AttachmentInfo entries have the correct fields."""
-        col = Vault(source_dir=vault_with_attachment)
-        col.index.build_index()
-        results = col.reader.list_documents(include_attachments=True)
-
-        attachments = [r for r in results if isinstance(r, AttachmentInfo)]
-        assert len(attachments) >= 1
-
-        pdf = next(a for a in attachments if a.path.endswith(".pdf"))
-        assert pdf.kind == "attachment"
-        assert pdf.mime_type == "application/pdf"
-        assert pdf.size_bytes > 0
-        assert pdf.folder == "assets"
-
-    def test_list_attachments_excluded_when_not_in_allowlist(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """Attachments with disallowed extensions are not returned."""
-        (vault_with_attachment / "assets" / "data.xyz").write_bytes(b"unknown")
-        col = Vault(source_dir=vault_with_attachment)
-        col.index.build_index()
-        results = col.reader.list_documents(include_attachments=True)
-
-        paths = [r.path for r in results]
-        assert not any(p.endswith(".xyz") for p in paths)
-
-    def test_list_attachments_wildcard_includes_all(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """attachment_extensions=['*'] returns all non-.md files."""
-        (vault_with_attachment / "assets" / "data.xyz").write_bytes(b"unknown")
-        col = Vault(
-            source_dir=vault_with_attachment,
-            settings=VaultSettings(attachment_extensions=["*"]),
-        )
-        col.index.build_index()
-        results = col.reader.list_documents(include_attachments=True)
-
-        paths = [r.path for r in results]
-        assert any(p.endswith(".xyz") for p in paths)
-
-    def test_list_attachments_folder_filter(self, vault_with_attachment: Path) -> None:
-        """list(include_attachments=True, folder=...) filters attachments by folder."""
-        col = Vault(source_dir=vault_with_attachment)
-        col.index.build_index()
-        results = col.reader.list_documents(include_attachments=True, folder="assets")
-
-        for r in results:
-            assert r.folder == "assets" or r.folder.startswith("assets/")
-
-
-# ---------------------------------------------------------------------------
-# delete() and rename() for attachments
-# ---------------------------------------------------------------------------
-
-
-class TestDeleteAttachment:
-    def test_delete_attachment_removes_file(self, vault_with_attachment: Path) -> None:
-        """delete() removes an attachment file from disk."""
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=False)
-        )
-        col.index.build_index()
-        result = col.writer.delete("assets/report.pdf")
-
-        assert isinstance(result, DeleteResult)
-        assert result.path == "assets/report.pdf"
-        assert not (vault_with_attachment / "assets" / "report.pdf").is_file()
-
-    def test_delete_attachment_not_found_raises(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """delete() raises DocumentNotFoundError for missing attachment."""
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=False)
-        )
-        col.index.build_index()
-        with pytest.raises(DocumentNotFoundError):
-            col.writer.delete("assets/missing.pdf")
-
-    def test_delete_attachment_disallowed_ext_raises(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """delete() on a disallowed extension raises ValueError."""
-        (vault_with_attachment / "file.xyz").write_bytes(b"data")
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=False)
-        )
-        col.index.build_index()
-        with pytest.raises(ValueError, match="allowlist"):
-            col.writer.delete("file.xyz")
-
-    def test_delete_attachment_triggers_callback(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """delete() on an attachment invokes the on_write callback."""
-        calls: list = []
-        col = Vault(
-            source_dir=vault_with_attachment,
-            settings=VaultSettings(
-                read_only=False,
-            ),
-            on_write=lambda *args: calls.append(args),
-        )
-        col.index.build_index()
-        col.writer.delete("assets/report.pdf")
-        col.close()  # drain deferred callback queue
-
-        assert len(calls) == 1
-        _, _, operation = calls[0]
-        assert operation == "delete"
-
-
-class TestRenameAttachment:
-    def test_rename_attachment_moves_file(self, vault_with_attachment: Path) -> None:
-        """rename() moves an attachment file on disk."""
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=False)
-        )
-        col.index.build_index()
-        result = col.writer.rename("assets/report.pdf", "docs/report.pdf")
-
-        assert isinstance(result, RenameResult)
-        assert not (vault_with_attachment / "assets" / "report.pdf").is_file()
-        assert (vault_with_attachment / "docs" / "report.pdf").is_file()
-
-    def test_rename_attachment_not_found_raises(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """rename() raises DocumentNotFoundError for missing attachment."""
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=False)
-        )
-        col.index.build_index()
-        with pytest.raises(DocumentNotFoundError):
-            col.writer.rename("assets/missing.pdf", "docs/report.pdf")
-
-    def test_rename_attachment_target_exists_raises(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """rename() raises DocumentExistsError when the target already exists."""
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=False)
-        )
-        col.index.build_index()
-        with pytest.raises(DocumentExistsError):
-            col.writer.rename("assets/report.pdf", "assets/image.png")
-
-    def test_rename_attachment_creates_intermediate_dirs(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """rename() creates parent directories for the attachment target."""
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=False)
-        )
-        col.index.build_index()
-        col.writer.rename("assets/report.pdf", "new_folder/sub/report.pdf")
-
-        assert (vault_with_attachment / "new_folder" / "sub" / "report.pdf").is_file()
-
-    def test_rename_attachment_preserves_content(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """rename() produces a file byte-identical to the original."""
-        original = (vault_with_attachment / "assets" / "report.pdf").read_bytes()
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=False)
-        )
-        col.index.build_index()
-        col.writer.rename("assets/report.pdf", "docs/report.pdf")
-
-        assert (vault_with_attachment / "docs" / "report.pdf").read_bytes() == original
-
-
-# ---------------------------------------------------------------------------
-# stats() includes attachment_extensions
-# ---------------------------------------------------------------------------
-
-
-class TestStatsAttachmentExtensions:
-    def test_stats_includes_attachment_extensions_default(self, vault: Vault) -> None:
-        """stats() includes attachment_extensions from the default allowlist."""
-        s = vault.reader.stats()
-        assert isinstance(s.attachment_extensions, list)
-        assert "pdf" in s.attachment_extensions
-        assert "png" in s.attachment_extensions
-
-    def test_stats_includes_attachment_extensions_custom(
-        self, vault_path: Path
-    ) -> None:
-        """stats() reflects a custom attachment_extensions list."""
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(attachment_extensions=["pdf", "docx"]),
-        )
-        col.index.build_index()
-        s = col.reader.stats()
-        assert sorted(s.attachment_extensions) == ["docx", "pdf"]
-
-    def test_stats_includes_attachment_extensions_wildcard(
-        self, vault_path: Path
-    ) -> None:
-        """stats() shows ['*'] when attachment_extensions is the wildcard."""
-        col = Vault(
-            source_dir=vault_path, settings=VaultSettings(attachment_extensions=["*"])
-        )
-        col.index.build_index()
-        s = col.reader.stats()
-        assert s.attachment_extensions == ["*"]
+        first, second = tmp_path / "a.png", tmp_path / "docs" / "b.png"
+        try:
+            vault.index.build_index()
+            vault.writer.write_attachment("a.png", b"x")
+            assert first.read_bytes() == b"x"
+            renamed = vault.writer.rename("a.png", "docs/b.png")
+            assert (renamed.old_path, renamed.new_path) == ("a.png", "docs/b.png")
+            assert not first.exists()
+            assert second.read_bytes() == b"x"
+            assert vault.writer.delete("docs/b.png").path == "docs/b.png"
+            assert not second.exists()
+        finally:
+            vault.close()  # the reports are made on another thread
+        assert reports == [
+            (first, "", "write"),
+            (second, "", "rename"),
+            (second, "", "delete"),
+        ]
 
 
 # ---------------------------------------------------------------------------
@@ -3628,185 +3148,6 @@ class TestSearchNoFrontmatter:
 
 
 # ---------------------------------------------------------------------------
-# Gap coverage: list() attachment edge cases
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def vault_with_root_attachment(vault_path: Path) -> Path:
-    """Vault with an attachment at the root level (no subdirectory)."""
-    (vault_path / "diagram.json").write_bytes(b'{"key": "value"}')
-    (vault_path / "notes").mkdir(exist_ok=True)
-    (vault_path / "notes" / "readme.txt").write_bytes(b"plain text file")
-    return vault_path
-
-
-class TestListAttachmentEdgeCases:
-    def test_list_attachment_in_vault_root_has_empty_folder(
-        self, vault_with_root_attachment: Path
-    ) -> None:
-        """Attachments at the vault root have folder='' (not '.' or '/')."""
-        col = Vault(source_dir=vault_with_root_attachment)
-        col.index.build_index()
-        results = col.reader.list_documents(include_attachments=True)
-
-        attachments = [r for r in results if isinstance(r, AttachmentInfo)]
-        root_json = next((a for a in attachments if a.path == "diagram.json"), None)
-        assert root_json is not None, "diagram.json not found in attachment listing"
-        assert root_json.folder == ""
-
-    def test_list_attachment_pattern_filters_by_extension(
-        self, vault_with_root_attachment: Path
-    ) -> None:
-        """list(include_attachments=True, pattern='*.json') returns only .json files."""
-        col = Vault(source_dir=vault_with_root_attachment)
-        col.index.build_index()
-        results = col.reader.list_documents(include_attachments=True, pattern="*.json")
-
-        attachment_paths = [r.path for r in results if isinstance(r, AttachmentInfo)]
-        assert all(p.endswith(".json") for p in attachment_paths)
-        # txt file must not appear
-        assert not any(p.endswith(".txt") for p in attachment_paths)
-
-    def test_list_attachment_folder_filter_excludes_other_folders(
-        self, vault_with_root_attachment: Path
-    ) -> None:
-        """list(include_attachments=True, folder='notes') only returns notes/ attachments."""
-        col = Vault(source_dir=vault_with_root_attachment)
-        col.index.build_index()
-        results = col.reader.list_documents(include_attachments=True, folder="notes")
-
-        for r in results:
-            assert r.folder == "notes" or r.folder.startswith("notes/")
-
-        # The root-level diagram.json must not appear.
-        paths = [r.path for r in results]
-        assert "diagram.json" not in paths
-
-
-# ---------------------------------------------------------------------------
-# Vault-layer write_attachment() has no size cap (cap lives in MCP tools)
-# ---------------------------------------------------------------------------
-
-
-class TestWriteAttachmentSizeLimit:
-    def test_write_attachment_no_cap_at_vault_layer(self, vault_path: Path) -> None:
-        """write_attachment() succeeds regardless of max_attachment_size_mb (cap is in MCP tools)."""
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                read_only=False,
-                max_attachment_size_mb=0.000001,  # ~1 byte limit — no longer enforced here
-            ),
-        )
-        result = col.writer.write_attachment("assets/big.pdf", b"a" * 100)
-        assert result.path == "assets/big.pdf"
-
-    def test_write_attachment_succeeds_when_max_is_zero(self, vault_path: Path) -> None:
-        """write_attachment() with max_attachment_size_mb=0 accepts any size."""
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                read_only=False,
-                max_attachment_size_mb=0,
-            ),
-        )
-        large_content = b"x" * (20 * 1024 * 1024)  # 20 MB
-        result = col.writer.write_attachment("large_file.pdf", large_content)
-
-        assert isinstance(result, WriteResult)
-        assert result.path == "large_file.pdf"
-        assert (vault_path / "large_file.pdf").stat().st_size == len(large_content)
-
-
-# ---------------------------------------------------------------------------
-# Attachment listing — hidden dir and exclude_patterns filtering (issue #78)
-# ---------------------------------------------------------------------------
-
-
-class TestListAttachmentHiddenDirFiltering:
-    def test_hidden_dir_files_excluded_from_listing(self, tmp_path: Path) -> None:
-        """list(include_attachments=True) excludes files inside hidden directories."""
-        vault = tmp_path / "vault"
-        vault.mkdir()
-        (vault / "doc.md").write_text("# Doc\n", encoding="utf-8")
-        # Attachment in a normal directory — should appear.
-        (vault / "assets").mkdir()
-        (vault / "assets" / "diagram.pdf").write_bytes(b"PDF")
-        # File in a hidden directory — must NOT appear.
-        (vault / ".git").mkdir()
-        (vault / ".git" / "config").write_bytes(b"[core]")
-        # JSON file in .markdown_vault_mcp — must NOT appear.
-        (vault / ".markdown_vault_mcp").mkdir()
-        (vault / ".markdown_vault_mcp" / "state.json").write_text(
-            "{}", encoding="utf-8"
-        )
-
-        col = Vault(
-            source_dir=vault,
-            settings=VaultSettings(attachment_extensions=["pdf", "json"]),
-        )
-        col.index.build_index()
-        results = col.reader.list_documents(include_attachments=True)
-
-        attachment_paths = {
-            r.path
-            for r in results
-            if hasattr(r, "mime_type")  # AttachmentInfo
-        }
-        assert "assets/diagram.pdf" in attachment_paths
-        assert not any(".git" in p for p in attachment_paths)
-        assert not any(".markdown_vault_mcp" in p for p in attachment_paths)
-
-    def test_dotfile_at_root_excluded(self, tmp_path: Path) -> None:
-        """Files whose own name starts with '.' are not considered attachments."""
-        vault = tmp_path / "vault"
-        vault.mkdir()
-        (vault / "doc.md").write_text("# Doc\n", encoding="utf-8")
-        # A dotfile directly in the vault root.
-        (vault / ".hidden_config.json").write_bytes(b"{}")
-
-        col = Vault(
-            source_dir=vault, settings=VaultSettings(attachment_extensions=["json"])
-        )
-        col.index.build_index()
-        results = col.reader.list_documents(include_attachments=True)
-
-        attachment_paths = {r.path for r in results if hasattr(r, "mime_type")}
-        assert ".hidden_config.json" not in attachment_paths
-
-    def test_exclude_patterns_applied_to_attachments(self, tmp_path: Path) -> None:
-        """Configured exclude_patterns suppress attachments from excluded directories."""
-        vault = tmp_path / "vault"
-        vault.mkdir()
-        (vault / "doc.md").write_text("# Doc\n", encoding="utf-8")
-        # File in a non-hidden excluded directory (tests pure exclude_patterns path).
-        (vault / "archived").mkdir()
-        (vault / "archived" / "workspace.json").write_text("{}", encoding="utf-8")
-        # File in another excluded directory.
-        (vault / "trash").mkdir()
-        (vault / "trash" / "old.pdf").write_bytes(b"PDF")
-        # File in a normal directory — should appear.
-        (vault / "assets").mkdir()
-        (vault / "assets" / "chart.pdf").write_bytes(b"PDF")
-
-        col = Vault(
-            source_dir=vault,
-            settings=VaultSettings(
-                attachment_extensions=["pdf", "json"],
-                exclude_patterns=["archived/**", "trash/**"],
-            ),
-        )
-        col.index.build_index()
-        results = col.reader.list_documents(include_attachments=True)
-
-        attachment_paths = {r.path for r in results if hasattr(r, "mime_type")}
-        assert "assets/chart.pdf" in attachment_paths
-        assert "trash/old.pdf" not in attachment_paths
-        assert "archived/workspace.json" not in attachment_paths
-
-
-# ---------------------------------------------------------------------------
 # get_toc
 # ---------------------------------------------------------------------------
 
@@ -4075,58 +3416,6 @@ class TestOptimisticConcurrency:
         assert (vault_path / "simple.md").exists()
         assert not (vault_path / "renamed.md").exists()
 
-    # --- write_attachment() ---
-
-    def test_write_attachment_with_correct_if_match_succeeds(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """write_attachment() with a matching if_match etag overwrites the file."""
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=False)
-        )
-        att_path = vault_with_attachment / "assets" / "report.pdf"
-        current_etag = compute_file_hash(att_path)
-        new_content = b"updated PDF bytes"
-
-        result = col.writer.write_attachment(
-            "assets/report.pdf", new_content, if_match=current_etag
-        )
-
-        assert result.created is False
-        assert att_path.read_bytes() == new_content
-
-    def test_write_attachment_with_wrong_if_match_raises(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """write_attachment() with a stale etag raises ConcurrentModificationError."""
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=False)
-        )
-
-        with pytest.raises(ConcurrentModificationError) as exc_info:
-            col.writer.write_attachment(
-                "assets/report.pdf", b"new content", if_match="stale-etag-value"
-            )
-
-        assert exc_info.value.path == "assets/report.pdf"
-        assert exc_info.value.expected == "stale-etag-value"
-
-    def test_write_attachment_with_if_match_on_nonexistent_raises(
-        self, vault_with_attachment: Path
-    ) -> None:
-        """write_attachment() with if_match for a missing file raises CME."""
-        col = Vault(
-            source_dir=vault_with_attachment, settings=VaultSettings(read_only=False)
-        )
-
-        with pytest.raises(ConcurrentModificationError) as exc_info:
-            col.writer.write_attachment(
-                "assets/missing.pdf", b"data", if_match="any-etag"
-            )
-
-        assert exc_info.value.path == "assets/missing.pdf"
-        assert exc_info.value.actual == "(file does not exist)"
-
     # --- Round-trip test ---
 
     def test_read_etag_roundtrip_with_write(self, writable: Vault) -> None:
@@ -4286,36 +3575,6 @@ class TestDeferredEmbeddings:
 
 class TestLoggingAuditSilentPaths:
     """Verify that previously-silent except blocks now log at WARNING."""
-
-    @pytest.mark.skipif(
-        not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root stats anything"
-    )
-    def test_list_attachments_stat_error_logs_warning(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """The listing logs WARNING for an attachment whose stat is refused."""
-        vault = tmp_path / "vault"
-        vault.mkdir()
-        (vault / "doc.md").write_text("# Doc\n", encoding="utf-8")
-        locked = vault / "locked"
-        locked.mkdir()
-        (locked / "data.csv").write_text("a,b\n1,2\n", encoding="utf-8")
-
-        col = Vault(
-            source_dir=vault, settings=VaultSettings(attachment_extensions=["csv"])
-        )
-        col.index.build_index()
-        locked.chmod(0o444)  # names are listed, every stat inside is refused
-        try:
-            with caplog.at_level(
-                logging.WARNING, logger="markdown_vault_mcp.managers.search"
-            ):
-                results = col.reader.list_documents(include_attachments=True)
-        finally:
-            locked.chmod(0o755)
-        attachment_paths = [r.path for r in results if isinstance(r, AttachmentInfo)]
-        assert "locked/data.csv" not in attachment_paths
-        assert any("reason=stat_error" in rec.message for rec in caplog.records)
 
     def test_get_frontmatter_invalid_json_logs_warning(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture

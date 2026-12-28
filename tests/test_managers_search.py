@@ -114,6 +114,18 @@ def test_stats_names_the_default_attachment_extensions() -> None:
 
 
 @pytest.mark.small
+@pytest.mark.parametrize(
+    ("configured", "reported"),
+    [(["pdf", "docx"], ["docx", "pdf"]), (["*", "png"], ["*"])],
+)
+def test_stats_sorts_the_extensions_and_reduces_a_wildcard(
+    configured: list[str], reported: list[str]
+) -> None:
+    manager = search_manager({}, attachment_extensions=configured)
+    assert manager.stats().attachment_extensions == reported
+
+
+@pytest.mark.small
 class TestKeywordSearch:
     def test_returns_the_matching_notes(self, search_mgr: SearchManager) -> None:
         results = search_mgr.search("world")
@@ -206,8 +218,7 @@ class TestList:
         manager = search_manager(notes, exclude_patterns=["drafts/*"])
         assert _paths(manager.list()) == ["notes/final.md"]
 
-    # Medium: the first MIME type lookup in a process reads the system's table.
-    @pytest.mark.medium
+    @pytest.mark.small
     def test_attachments_are_listed_on_request(self) -> None:
         """An attachment's path and folder are vault-relative, ``/``-separated."""
         files = {**NOTES, "image.png": "png", "notes/scan.png": "scan!"}
@@ -222,13 +233,31 @@ class TestList:
             ("notes/scan.png", "notes", "attachment", "image/png", 5),
         ]
 
-    @pytest.mark.medium
+    @pytest.mark.small
     def test_the_folder_filter_reaches_nested_attachments(self) -> None:
         files = {"image.png": "png", "notes/scan.png": "scan!"}
         manager = search_manager({}, content=content_store(files))
         for spelling in ("notes", "notes/", "/notes", "notes\\"):
             items = manager.list(folder=spelling, include_attachments=True)
             assert _paths(items) == ["notes/scan.png"], spelling
+
+    @pytest.mark.small
+    def test_a_pattern_and_an_exclusion_select_attachments_too(self) -> None:
+        files = {"a.png": "a", "b.pdf": "b", "trash/c.png": "c"}
+        manager = search_manager(
+            {}, content=content_store(files), exclude_patterns=["trash/**"]
+        )
+        listed = manager.list(pattern="*.png", include_attachments=True)
+        assert _paths(listed) == ["a.png"]
+
+    @pytest.mark.small
+    def test_an_attachment_the_store_cannot_read_is_left_out_and_logged(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        manager = search_manager({}, content=content_store({"a.png": None}))
+        with caplog.at_level(logging.WARNING):
+            assert manager.list(include_attachments=True) == []
+        assert "attachment_skipped path=a.png reason=stat_error" in caplog.text
 
 
 @pytest.mark.medium
