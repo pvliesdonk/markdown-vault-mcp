@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 from typing import TYPE_CHECKING
 
@@ -15,6 +16,7 @@ from markdown_vault_mcp.git.types import (
     PULL_OUTCOME_MERGED,
     PULL_OUTCOME_NOT_COMBINED,
 )
+from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
 from tests.fixtures.git import (
     _git_clone,
     _git_commit,
@@ -142,6 +144,32 @@ def test_a_conflicted_note_becomes_one_merge_revision_with_both_sides(
     assert (local / "untouched.md").read_text() == "untouched\n"
     assert (local / "elsewhere.md").read_text() == "elsewhere\n"
     _assert_settled(local)
+
+
+def test_a_write_still_in_the_queue_is_recorded_before_the_merge(
+    local: Path, other: Path, strategy: GitWriteStrategy
+) -> None:
+    """The thread that records takes the lock the pull takes only after it (#571)."""
+    _git_commit(other, "note.md", "theirs\n", "theirs")
+    _run_git(other, "push", "-q")
+    dispatcher = WriteCallbackDispatcher(strategy)
+    strategy.set_write_quiescer(
+        pause_writes=contextlib.nullcontext,
+        drain_writes=lambda: dispatcher.drain(timeout=10.0),
+    )
+    note = local / "note.md"
+    note.write_text("ours\n")
+    try:
+        dispatcher.fire(note, "ours\n", "write", written_bytes=b"ours\n")
+        result = strategy.force_pull()
+    finally:
+        dispatcher.close()
+
+    assert (result.applied, result.outcome) == (True, PULL_OUTCOME_CONFLICTS_KEPT)
+    (sibling,) = result.conflict_files
+    assert frontmatter.loads(note.read_text()).content == "theirs"
+    assert frontmatter.loads((local / sibling).read_text()).content == "ours"
+    assert "write: note.md" in _run_git(local, "log", "--format=%s")
 
 
 def test_a_conflicted_attachment_is_kept_byte_for_byte(

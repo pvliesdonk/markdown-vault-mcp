@@ -5,6 +5,7 @@ It passes the contract in ``tests/fixtures/exchange_contract.py``.
 
 from __future__ import annotations
 
+import contextlib
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -22,7 +23,7 @@ from markdown_vault_mcp.git.push_scheduler import PushScheduler
 from tests.fixtures.one_engine import OneEngine
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
     from markdown_vault_mcp.git._engine import Signatory, Standing
     from markdown_vault_mcp.git._engines import EngineBuilder
@@ -60,6 +61,7 @@ class FakeExchange:
         self.conflicts: tuple[Conflict, ...] = ()
         self.integration_failure: EngineError | None = None
         self.recording_failure: EngineError | None = None
+        self.content_failure: Exception | None = None
         self.unrecorded_change = False
         self.leftovers: bool | Exception = False
         self.inspections = 0
@@ -190,8 +192,10 @@ class FakeExchange:
         self.here = revision
 
     def receive_content(self) -> str:
-        """Fetch nothing."""
+        """Fetch nothing, or fail as told."""
         self.calls.append("receive_content")
+        if self.content_failure is not None:
+            raise self.content_failure
         return ""
 
     def has_unpublished(self, counterpart: str) -> bool:
@@ -240,6 +244,32 @@ def exchanging_store(engine: FakeExchange, **settings: Any) -> GitWriteStrategy:
     return GitWriteStrategy(
         exchanging_settings(engine, **settings), repo_path=engine.root
     )
+
+
+def record_quiescing(
+    store: GitWriteStrategy, log: list[str], *, drained: bool = True
+) -> None:
+    """Have *store* write down in *log* when it holds writes back, and drains them.
+
+    Args:
+        store: The store whose pulls are to be watched.
+        log: Gets ``pause``, ``drain`` and ``resume`` as they happen.
+        drained: Whether the queue of writes is said to have drained.
+    """
+
+    @contextlib.contextmanager
+    def pause() -> Iterator[None]:
+        log.append("pause")
+        try:
+            yield
+        finally:
+            log.append("resume")
+
+    def drain() -> bool:
+        log.append("drain")
+        return drained
+
+    store.set_write_quiescer(pause_writes=pause, drain_writes=drain)
 
 
 def scheduler_over(

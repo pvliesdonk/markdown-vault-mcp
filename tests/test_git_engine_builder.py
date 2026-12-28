@@ -13,7 +13,7 @@ from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.git import query
 from markdown_vault_mcp.git import strategy as strategy_module
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
-from markdown_vault_mcp.git._engine import Accepted, Engine
+from markdown_vault_mcp.git._engine import Accepted, Engine, Integration
 from markdown_vault_mcp.git._engines import (
     GIT_COMMAND_LINE,
     EngineBuilder,
@@ -73,6 +73,9 @@ class _FakeEngine:
 
         def operation(*_args: object, **_kwargs: object) -> Any:
             self._builder.asked.append(name)
+            # Looked at now: the store takes the entry out when it is done.
+            if isinstance(self.env, dict) and "GIT_ASKPASS" in self.env:
+                self._builder.asked_with_credentials.append(name)
             return self._builder.answers.get(name)
 
         return operation
@@ -84,6 +87,7 @@ class _FakeBuilder:
     def __init__(self, origin: str | None = None) -> None:
         self.engines: list[_FakeEngine] = []
         self.asked: list[str] = []
+        self.asked_with_credentials: list[str] = []
         self.answers = dict(_ANSWERS)
         self.origin = origin
         self.cloned: list[tuple[str, Path, object]] = []
@@ -218,6 +222,11 @@ class TestEveryModuleAsksTheBuilder:
             "record",
             "publish",
         ]
+        assert builder.asked_with_credentials == [
+            "publish",
+            "receive_content",
+            "publish",
+        ]
         assert all(engine.root == tmp_path for engine in builder.engines)
         assert strategy.sync_health() is None
 
@@ -253,6 +262,31 @@ class TestEveryModuleAsksTheBuilder:
             builder.asked
         )
         assert builder.engines
+
+    @pytest.mark.medium  # A token is handed to git through a script on the disk.
+    @pytest.mark.parametrize(
+        "answers",
+        [
+            {"current_revision": None},
+            {
+                "descends": False,
+                "integrate": Integration(("rev", "theirs"), ()),
+                "record_integration": "merged",
+            },
+        ],
+        ids=["advanced", "merged"],
+    )
+    def test_a_pull_fetches_content_with_the_credentials_it_receives_with(
+        self, tmp_path: Path, answers: dict[str, object]
+    ) -> None:
+        builder = _FakeBuilder()
+        builder.answers.update(answers, received_revision="theirs")
+        strategy = _strategy(tmp_path, builder, token="t")
+        try:
+            assert strategy.force_pull().applied is True
+        finally:
+            strategy.close()
+        assert {"receive", "receive_content"} <= set(builder.asked_with_credentials)
 
     @pytest.mark.small
     def test_history_reads_go_through_it(self, absent_dir: Path) -> None:

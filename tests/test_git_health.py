@@ -641,6 +641,20 @@ class TestPushFailureIsDiagnosable:
         (line,) = _lines(caplog, "git_remote_unsynced")
         assert line.getMessage().endswith("cause=unavailable")
 
+    def test_a_failure_no_engine_reports_is_logged_with_its_traceback(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """It means a bug on the push path, and still does not reach the caller."""
+        scheduler = scheduler_over(self._engine(OSError("boom")), SyncHealthTracker())
+        scheduler.schedule_push()
+
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+            scheduler.flush()
+
+        (line,) = [r for r in caplog.records if r.msg == "git_push_unexpected_error"]
+        assert line.levelno == logging.ERROR
+        assert line.exc_info
+
     def test_the_startup_push_logs_its_rejection_at_warning(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -678,6 +692,23 @@ class TestPushFailureKeepsTheToken:
             scheduler.flush()
 
         for event in ("git_push_failed", "git_remote_unsynced"):
+            (line,) = _lines(caplog, event)
+            assert secret not in line.getMessage()
+            assert "token=***" in line.getMessage()
+
+    def test_the_startup_push_redacts_the_token_too(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """It has its own line in the log, so its own chance to leak."""
+        secret = "glpat_secret_abc123"
+        engine = FakeExchange(_LINE, here="b", there="a")
+        engine.publish_failure = _rejected(f"fatal: refused, token={secret}")
+        scheduler = scheduler_over(engine, SyncHealthTracker(), token=secret)
+
+        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
+            scheduler.push_if_unpushed()
+
+        for event in ("git_startup_push_failed", "git_remote_unsynced"):
             (line,) = _lines(caplog, event)
             assert secret not in line.getMessage()
             assert "token=***" in line.getMessage()

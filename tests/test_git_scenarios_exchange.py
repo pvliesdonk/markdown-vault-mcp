@@ -499,6 +499,45 @@ def test_the_first_revision_is_published_to_an_empty_remote(
     assert (other / "note.md").read_bytes() == b"first\n"
 
 
+def test_closing_the_store_publishes_what_is_waiting(
+    git_repo_pair: GitRepoPair, make_store: StoreMaker
+) -> None:
+    """A write whose push still waits for the timer is not left behind."""
+    local, remote = git_repo_pair.local_path, git_repo_pair.remote_path
+    strategy = make_store(local, enable_push=True, push_delay_s=3600.0)
+    published = _git_head(remote)
+    head = _write(strategy, local, "note.md", "first\n")
+    assert _git_head(remote) == published
+
+    strategy.close()
+
+    assert _git_head(remote) == head
+
+
+def test_the_pull_loop_publishes_a_push_the_remote_had_rejected(
+    git_repo_pair: GitRepoPair, tmp_path: Path, make_store: StoreMaker
+) -> None:
+    """The tick merges what the remote had first, so its push goes through (#957)."""
+    local, remote = git_repo_pair.local_path, git_repo_pair.remote_path
+    other = _git_clone(git_repo_pair, tmp_path)
+    strategy = make_store(local, enable_push=True, push_delay_s=3600.0)
+    _write(strategy, local, "mine.md", "mine\n")
+    theirs = _git_commit(other, "theirs.md", "theirs\n", "theirs")
+    _run_git(other, "push", "-q")
+    strategy.flush()
+    assert _git_head(remote) == theirs
+    ticked = threading.Event()
+
+    strategy.start(repo_path=local, pull_interval_s=3600, on_tick=ticked.set)
+    assert ticked.wait(timeout=10)
+    # The tick pushes after on_tick; stopping waits for it to end.
+    strategy.stop()
+
+    assert _git_head(remote) == _git_head(local)
+    assert (local / "theirs.md").exists()
+    assert strategy.sync_health() is None
+
+
 def test_revisions_recorded_before_startup_reach_an_empty_remote(
     empty_repo_pair: GitRepoPair, make_store: StoreMaker
 ) -> None:
