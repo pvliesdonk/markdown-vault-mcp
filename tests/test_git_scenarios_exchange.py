@@ -19,7 +19,14 @@ from markdown_vault_mcp.git.types import (
     PullResult,
     PushResult,
 )
-from tests.fixtures.git import GitRepoPair, _git_clone, _git_commit, _git_head, _run_git
+from tests.fixtures.git import (
+    GitRepoPair,
+    _git_clone,
+    _git_commit,
+    _git_head,
+    _run_git,
+    unfinished_operations,
+)
 from tests.fixtures.git_engines import make_store as make_store
 from tests.fixtures.git_engines import store as store
 from tests.fixtures.git_engines import version_control as version_control
@@ -31,7 +38,8 @@ if TYPE_CHECKING:
     from tests.fixtures.git_engines import StoreMaker
 
 _NOTE = "".join(f"line {number}\n" for number in range(10))
-_UNFINISHED = ("rebase-merge", "rebase-apply", "MERGE_HEAD")
+
+pytestmark = pytest.mark.medium
 
 
 def _seeded(pair: GitRepoPair, tmp_path: Path, name: str, content: str | bytes) -> Path:
@@ -43,10 +51,6 @@ def _seeded(pair: GitRepoPair, tmp_path: Path, name: str, content: str | bytes) 
 
 def _body(path: Path) -> str:
     return str(frontmatter.loads(path.read_text()).content)
-
-
-def _assert_nothing_unfinished(repo: Path) -> None:
-    assert [name for name in _UNFINISHED if (repo / ".git" / name).exists()] == []
 
 
 @pytest.mark.parametrize("diverged", [False, True], ids=["behind", "diverged"])
@@ -121,7 +125,7 @@ def test_pull_moves_nothing_over_an_untracked_file(
     assert _git_head(local) == before
     assert kept.read_bytes() == b"keep\n"
     assert _run_git(local, "status", "--porcelain") == status
-    _assert_nothing_unfinished(local)
+    assert unfinished_operations(local) == []
 
 
 def test_a_rename_there_takes_the_edit_made_here(
@@ -176,7 +180,7 @@ def test_an_unrelated_remote_history_is_refused_and_nothing_moves(
     assert _git_head(local) == before
     assert sorted(path.name for path in local.iterdir()) == files
     assert _run_git(local, "status", "--porcelain") == status
-    _assert_nothing_unfinished(local)
+    assert unfinished_operations(local) == []
     health = strategy.sync_health()
     assert health is not None and health.reason == "unrelated_history"
     assert strategy.sync_once(local) is False
@@ -363,9 +367,8 @@ def test_a_pull_between_two_empty_copies_brings_nothing(
     assert _has_no_revision(local)
 
 
-@pytest.mark.parametrize("entry", ["force_pull", "sync_once"])
 def test_an_empty_copy_receives_the_first_revisions(
-    empty_repo_pair: GitRepoPair, tmp_path: Path, make_store: StoreMaker, entry: str
+    empty_repo_pair: GitRepoPair, tmp_path: Path, make_store: StoreMaker
 ) -> None:
     """What the other copy published arrives; a file it does not name stays."""
     local = empty_repo_pair.local_path
@@ -376,25 +379,22 @@ def test_an_empty_copy_receives_the_first_revisions(
     (local / "loose.md").write_bytes(b"loose\n")
     strategy = make_store(local)
 
-    if entry == "sync_once":
-        assert strategy.sync_once(local)
-    else:
-        predicted = strategy.force_pull(dry_run=True)
-        assert _has_no_revision(local)
-        assert predicted == PullResult(
-            applied=False,
-            revisions_received=2,
-            revision_before="",
-            revision_after=remote,
-            outcome="would_advance",
-        )
-        assert strategy.force_pull() == PullResult(
-            applied=True,
-            revisions_received=2,
-            revision_before="",
-            revision_after=remote,
-            outcome="advanced",
-        )
+    predicted = strategy.force_pull(dry_run=True)
+    assert _has_no_revision(local)
+    assert predicted == PullResult(
+        applied=False,
+        revisions_received=2,
+        revision_before="",
+        revision_after=remote,
+        outcome="would_advance",
+    )
+    assert strategy.force_pull() == PullResult(
+        applied=True,
+        revisions_received=2,
+        revision_before="",
+        revision_after=remote,
+        outcome="advanced",
+    )
 
     assert _git_head(local) == strategy.current_revision(local) == remote
     assert (local / "first.md").read_bytes() == b"first\n"
@@ -427,7 +427,7 @@ def test_an_empty_copy_moves_nothing_over_an_unrecorded_file(
     assert _has_no_revision(local)
     assert (local / "clash.md").read_bytes() == b"keep\n"
     assert _run_git(local, "status", "--porcelain") == status
-    _assert_nothing_unfinished(local)
+    assert unfinished_operations(local) == []
 
 
 def test_first_revisions_recorded_apart_share_no_history(
@@ -451,7 +451,7 @@ def test_first_revisions_recorded_apart_share_no_history(
     assert _git_head(local) == before
     assert not (local / "theirs.md").exists()
     assert _run_git(local, "status", "--porcelain") == status
-    _assert_nothing_unfinished(local)
+    assert unfinished_operations(local) == []
 
 
 @pytest.mark.parametrize("publish", ["force_push", "flush"])

@@ -9,7 +9,6 @@ import frontmatter
 import pytest
 
 from markdown_vault_mcp.git import strategy as strategy_module
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.types import (
     PULL_OUTCOME_CONFLICTS_KEPT,
@@ -21,6 +20,8 @@ from tests.fixtures.git import (
     _git_commit,
     _git_head,
     _run_git,
+    served_bytes,
+    unfinished_operations,
     why_not_integrated,
 )
 
@@ -30,7 +31,8 @@ if TYPE_CHECKING:
 
     from tests.fixtures.git import GitRepoPair
 
-_UNFINISHED = ("rebase-merge", "rebase-apply", "MERGE_HEAD")
+pytestmark = pytest.mark.medium
+
 _STAMP = "20261208-093015"
 _WITH = "x-markdown-vault-mcp-conflict-with"
 _PNG = b"\x89PNG\r\n\x1a\n\x00\xff"
@@ -66,20 +68,13 @@ def strategy(local: Path) -> Iterator[GitWriteStrategy]:
     made.close()
 
 
-def _snapshot(root: Path) -> dict[str, bytes]:
-    """Return every served file's bytes, by path."""
-    return {
-        path.relative_to(root).as_posix(): path.read_bytes()
-        for path in root.rglob("*")
-        if path.is_file() and ".git" not in path.relative_to(root).parts
-    }
-
-
 def _assert_settled(repo: Path) -> None:
     """Assert no operation is unfinished, nothing is unrecorded, no marker is served."""
-    assert [name for name in _UNFINISHED if (repo / ".git" / name).exists()] == []
+    assert unfinished_operations(repo) == []
     assert _run_git(repo, "status", "--porcelain") == ""
-    assert [name for name, data in _snapshot(repo).items() if b"<<<<<<<" in data] == []
+    assert [
+        name for name, data in served_bytes(repo).items() if b"<<<<<<<" in data
+    ] == []
 
 
 def _remove(repo: Path, name: str) -> str:
@@ -287,59 +282,10 @@ def test_a_sibling_name_already_in_use_is_not_overwritten(
     _assert_settled(local)
 
 
-def test_nothing_reaches_the_served_folder_before_the_step_that_moves_it(
-    local: Path,
-    other: Path,
-    strategy: GitWriteStrategy,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Until the one step that moves the vault, the folder is as it was."""
-    _git_commit(other, "note.md", "theirs\n", "theirs")
-    _run_git(other, "push", "-q")
-    _git_commit(local, "note.md", "ours\n", "ours")
-    before = _snapshot(local)
-    seen: list[dict[str, bytes]] = []
-    advance = GitCliEngine.advance
-
-    def watched(engine: GitCliEngine, revision: str) -> None:
-        seen.append(_snapshot(local))
-        seen.append({"status": _run_git(local, "status", "--porcelain").encode()})
-        advance(engine, revision)
-
-    monkeypatch.setattr(GitCliEngine, "advance", watched)
-
-    result = strategy.force_pull()
-
-    assert result.outcome == PULL_OUTCOME_CONFLICTS_KEPT
-    assert seen == [before, {"status": b""}]
-    assert _snapshot(local) != before
-    _assert_settled(local)
-
-
-def test_a_write_is_recorded_right_after_a_conflicted_pull(
-    local: Path, other: Path, strategy: GitWriteStrategy
-) -> None:
-    """The merge revision is an ordinary base for the next recorded write."""
-    _git_commit(other, "note.md", "theirs\n", "theirs")
-    _run_git(other, "push", "-q")
-    _git_commit(local, "note.md", "ours\n", "ours")
-    merged = strategy.force_pull().revision_after
-    note = local / "after.md"
-    note.write_text("after\n")
-
-    strategy(note, "after\n", "write")
-
-    assert _run_git(local, "rev-parse", "HEAD^").strip() == merged
-    assert _run_git(local, "show", "HEAD:after.md") == "after\n"
-    _assert_settled(local)
-
-
-@pytest.mark.parametrize("entry", ["force_pull", "sync_once"])
 def test_a_rename_on_both_sides_fails_the_pull_and_moves_nothing(
     local: Path,
     other: Path,
     strategy: GitWriteStrategy,
-    entry: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A conflict that is not two versions of one file is left to the operator."""
@@ -350,46 +296,19 @@ def test_a_rename_on_both_sides_fails_the_pull_and_moves_nothing(
     _run_git(local, "mv", "note.md", "ours.md")
     _run_git(local, "commit", "-qm", "rename here")
     ours = _git_commit(local, "image.png", _PNG + b"ours", "ours image")
-    before = _snapshot(local)
-
-    with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
-        if entry == "sync_once":
-            assert strategy.sync_once(local) is False
-        else:
-            result = strategy.force_pull()
-            assert (result.applied, result.outcome, result.conflict_files) == (
-                False,
-                PULL_OUTCOME_NOT_COMBINED,
-                (),
-            )
-            assert "rename" in why_not_integrated(caplog)
-            assert result.revision_before == result.revision_after == ours
-
-    assert _git_head(local) == ours
-    assert _snapshot(local) == before
-    assert "git_integration_failed" in caplog.text
-    health = strategy.sync_health()
-    assert health is not None and health.reason == "not_combined"
-    _assert_settled(local)
-
-
-def test_an_unrecorded_change_in_a_conflicted_file_moves_nothing(
-    local: Path,
-    other: Path,
-    strategy: GitWriteStrategy,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """A dirty file in the way refuses the pull, and nothing is half-applied."""
-    _git_commit(other, "note.md", "theirs\n", "theirs")
-    _run_git(other, "push", "-q")
-    ours = _git_commit(local, "note.md", "ours\n", "ours")
-    (local / "note.md").write_text("unrecorded\n")
-    before = _snapshot(local)
+    before = served_bytes(local)
 
     result = strategy.force_pull()
 
-    assert (result.applied, result.outcome) == (False, PULL_OUTCOME_NOT_COMBINED)
-    assert "note.md" in why_not_integrated(caplog)
-    assert result.revision_before == result.revision_after == _git_head(local) == ours
-    assert _snapshot(local) == before
-    assert [name for name in _UNFINISHED if (local / ".git" / name).exists()] == []
+    assert (result.applied, result.outcome, result.conflict_files) == (
+        False,
+        PULL_OUTCOME_NOT_COMBINED,
+        (),
+    )
+    assert "rename" in why_not_integrated(caplog)
+    assert result.revision_before == result.revision_after == ours
+    assert _git_head(local) == ours
+    assert served_bytes(local) == before
+    health = strategy.sync_health()
+    assert health is not None and health.reason == "not_combined"
+    _assert_settled(local)

@@ -59,6 +59,7 @@ class FakeExchange:
         self.publish_failure: Exception | None = None
         self.conflicts: tuple[Conflict, ...] = ()
         self.integration_failure: EngineError | None = None
+        self.recording_failure: EngineError | None = None
         self.unrecorded_change = False
         self.leftovers: bool | Exception = False
         self.inspections = 0
@@ -158,11 +159,13 @@ class FakeExchange:
         author: Signatory | None = None,
         resolved: Sequence[Standing] = (),
     ) -> str:
-        """Add a revision whose parents are the two that were integrated."""
+        """Add a revision with the integrated two as parents, or fail as told."""
         del author
-        self.resolved.append(tuple(resolved))
         merged = "+".join(integration.handle)
         self.calls.append(f"record_integration {merged}")
+        if self.recording_failure is not None:
+            raise self.recording_failure
+        self.resolved.append(tuple(resolved))
         self._parents[merged] = integration.handle
         self.recorded.append((message, committer))
         return merged

@@ -40,6 +40,7 @@ def _one_tool_call(store: VersionedStore) -> None:
 class TestBatchingIsOnTheProtocol:
     """A store written to ``VersionedStore`` gets the dispatch it declares (#1308)."""
 
+    @pytest.mark.small
     @pytest.mark.parametrize("store_class", [DeclaredStore, PerWriteStore])
     def test_store_as_declared_is_a_versioned_store(
         self, store_class: type[DeclaredStore]
@@ -49,6 +50,7 @@ class TestBatchingIsOnTheProtocol:
         assert isinstance(store, VersionedStore)
         assert isinstance(store, Versioner)
 
+    @pytest.mark.medium
     def test_batching_store_gets_one_batch(self) -> None:
         """``accepts_batch`` true: the tool call arrives once, with every keyword."""
         store = DeclaredStore()
@@ -72,6 +74,7 @@ class TestBatchingIsOnTheProtocol:
             )
         ]
 
+    @pytest.mark.medium
     def test_per_write_store_gets_each_write_and_no_keyword(self) -> None:
         """``accepts_batch`` false: one call per write, and nothing opted out of."""
         store = PerWriteStore()
@@ -83,6 +86,7 @@ class TestBatchingIsOnTheProtocol:
             ("write", (Path("/v/c.md"), "", "rename"), {}),
         ]
 
+    @pytest.mark.medium
     def test_batching_store_gets_a_write_outside_a_tool_call_alone(self) -> None:
         """A write with no owning tool call reaches ``__call__``, keywords and all."""
         store = DeclaredStore()
@@ -108,6 +112,7 @@ class TestBatchingIsOnTheProtocol:
             )
         ]
 
+    @pytest.mark.small
     @pytest.mark.parametrize(
         "missing",
         [
@@ -160,6 +165,7 @@ def _probe_errors(tmp_path: Path, edit: Callable[[str], str]) -> list[str]:
     ]
 
 
+@pytest.mark.medium
 class TestStoresTypeCheckAgainstTheProtocol:
     """mypy holds a store to the declared members, flags and signatures."""
 

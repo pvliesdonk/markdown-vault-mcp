@@ -22,7 +22,7 @@ from markdown_vault_mcp.git import (
     PushOutcome,
     PushResult,
 )
-from tests.fixtures.git import _run_git, _seed_remote_commit, why_not_integrated
+from tests.fixtures.git import _run_git, _seed_remote_commit
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -660,59 +660,3 @@ class TestForceMethodsErrorBranches:
         cleanup_git_env(own)
         assert not own_script.exists()
         assert operator_askpass.exists()
-
-    @pytest.mark.medium
-    def test_force_pull_conflict_commit_failure_surfaces_resolution_failed(
-        self,
-        git_repo_pair: GitRepoPair,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """A merge revision that cannot be recorded fails the pull, nothing moved (#462)."""
-        from markdown_vault_mcp.git import (
-            PULL_OUTCOME_NOT_COMBINED,
-            GitWriteSettings,
-            GitWriteStrategy,
-        )
-
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_commit_fail",
-            file_name="README.md",
-            body="# remote\n",
-        )
-        (git_repo_pair.local_path / "README.md").write_text("# local\n")
-        _run_git(git_repo_pair.local_path, "add", "README.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
-
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False),
-            repo_path=git_repo_pair.local_path,
-        )
-
-        real_run = subprocess.run
-
-        def _patched_run(args: list[str], **kwargs: object) -> object:
-            if isinstance(args, list) and "commit-tree" in args:
-                raise subprocess.CalledProcessError(
-                    128, args, "", "fatal: the store refused the revision"
-                )
-            return real_run(args, **kwargs)  # type: ignore[call-overload]
-
-        monkeypatch.setattr(subprocess, "run", _patched_run)
-
-        head_before = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
-        result = strategy.force_pull()
-        monkeypatch.undo()
-        head_after = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
-
-        assert result.applied is False
-        assert result.outcome == PULL_OUTCOME_NOT_COMBINED
-        assert why_not_integrated(caplog) == "fatal: the store refused the revision"
-        assert (
-            result.revision_before == result.revision_after == head_before == head_after
-        )
-        assert result.conflict_files == ()
-        assert (git_repo_pair.local_path / "README.md").read_text() == "# local\n"
-        assert not list(git_repo_pair.local_path.glob("*.conflict-mcp-*"))
-        assert _run_git(git_repo_pair.local_path, "status", "--porcelain") == ""

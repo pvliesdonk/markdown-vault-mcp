@@ -95,6 +95,21 @@ def why_not_integrated(caplog: pytest.LogCaptureFixture) -> str:
     return record.getMessage().partition(" error=")[2]
 
 
+def served_bytes(root: Path) -> dict[str, bytes]:
+    """Return the bytes of every file under *root* outside ``.git``, by path."""
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file() and ".git" not in path.relative_to(root).parts
+    }
+
+
+def unfinished_operations(repo: Path) -> list[str]:
+    """Return what under ``.git`` marks a rebase or a merge as not concluded."""
+    markers = ("rebase-merge", "rebase-apply", "MERGE_HEAD")
+    return [name for name in markers if (repo / ".git" / name).exists()]
+
+
 def _git_clone(pair: GitRepoPair, tmp_path: Path) -> Path:
     other = tmp_path / "other"
     _run_git(tmp_path, "clone", "-q", str(pair.remote_path), str(other))

@@ -12,6 +12,7 @@ import subprocess
 import threading
 from typing import TYPE_CHECKING
 
+import frontmatter
 import pytest
 
 from markdown_vault_mcp._commit_scope import bound_commit_scope
@@ -24,7 +25,15 @@ from markdown_vault_mcp.git.types import (
     RevisionQuery,
 )
 from markdown_vault_mcp.vault import Vault, VaultSettings
-from tests.fixtures.git import GitRepoPair, _git_clone, _git_commit, _git_head, _run_git
+from tests.fixtures.git import (
+    GitRepoPair,
+    _git_clone,
+    _git_commit,
+    _git_head,
+    _run_git,
+    served_bytes,
+    unfinished_operations,
+)
 from tests.fixtures.git_engines import StoreMaker, keeps_history, scenario_store
 from tests.fixtures.git_engines import make_store as make_store
 from tests.fixtures.git_engines import store as store
@@ -37,6 +46,9 @@ if TYPE_CHECKING:
     from markdown_vault_mcp.facets.writer import WriterFacet
     from markdown_vault_mcp.git._engine import Engine
     from markdown_vault_mcp.git.strategy import GitWriteStrategy
+
+
+pytestmark = pytest.mark.medium
 
 
 def test_which_registered_engines_keep_a_history(
@@ -204,92 +216,114 @@ def test_sync_ahead_keeps_local_commit(
     assert (local / "local.md").read_bytes() == b"local\n"
 
 
-def _assert_dirty_sync(
-    local: Path,
-    store: GitWriteStrategy,
-    mode: str,
-    caplog: pytest.LogCaptureFixture,
-    outcome: tuple[str, str, bool],
-) -> None:
-    before, remote, advanced = outcome
-    assert not advanced and _git_head(local) == before
-    assert "git_worktree_dirty" in caplog.text
-    assert _run_git(local, "rev-parse", "origin/main").strip() == remote
-    assert _run_git(local, "rev-list", "--count", "HEAD..origin/main").strip() == "1"
-    assert (local / "README.md").read_bytes() == b"uncommitted local\n"
-    if mode == "diverged_dirty":
-        assert (local / "local.md").read_bytes() == b"committed local\n"
-    _run_git(local, "stash", "push", "-qm", "preserve dirty edit")
-    assert store.sync_once(local) is True
-    _run_git(local, "merge-base", "--is-ancestor", remote, "HEAD")
-    assert (local / "README.md").read_bytes() == b"remote\n"
-    assert _run_git(local, "show", "stash@{0}:README.md") == "uncommitted local\n"
+def _publish_from_other(pair: GitRepoPair, tmp_path: Path, name: str) -> str:
+    """Record *name* in a second clone, publish it, and return the revision."""
+    other = _git_clone(pair, tmp_path)
+    remote = _git_commit(other, name, "remote\n", "remote")
+    _run_git(other, "push")
+    return remote
 
 
-@pytest.mark.parametrize(
-    "mode", ["clean", "conflict", "union", "dirty", "diverged_dirty"]
-)
-def test_two_clone_divergence(
+def test_divergence_without_a_conflict_keeps_both_files(
     git_repo_pair: GitRepoPair,
     tmp_path: Path,
     store: GitWriteStrategy,
-    mode: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The remote transition preserves both sides, or refuses a dirty tree."""
+    """Two lines that touch different files are merged into one."""
     local = git_repo_pair.local_path
-    if mode == "union":
-        _git_commit(local, ".gitattributes", "README.md merge=union\n", "attributes")
-        _run_git(local, "push")
-    other = _git_clone(git_repo_pair, tmp_path)
-    if mode == "clean":
-        _git_commit(local, "local.md", "local\n", "local")
-        _git_commit(other, "remote.md", "remote\n", "remote")
-    elif mode in {"dirty", "diverged_dirty"}:
-        if mode == "diverged_dirty":
-            _git_commit(local, "local.md", "committed local\n", "local")
-        (local / "README.md").write_bytes(b"uncommitted local\n")
-        _git_commit(other, "README.md", "remote\n", "remote")
-    else:
-        _git_commit(local, "README.md", "local\n", "local")
-        _git_commit(other, "README.md", "remote\n", "remote")
-    before = _git_head(local)
-    remote = _git_head(other)
-    _run_git(other, "push")
-    with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
-        advanced = store.sync_once(local)
-    if mode in {"dirty", "diverged_dirty"}:
-        _assert_dirty_sync(local, store, mode, caplog, (before, remote, advanced))
-    else:
-        assert advanced
-        _run_git(local, "merge-base", "--is-ancestor", remote, "HEAD")
-        if mode == "clean":
-            assert "git_pull_merged" in caplog.text
-            assert (local / "local.md").read_text() == "local\n"
-            assert (local / "remote.md").read_text() == "remote\n"
-        elif mode == "union":
-            text = (local / "README.md").read_text()
-            assert "local\n" in text and "remote\n" in text
-            assert not list(local.glob("*.conflict-mcp-*.md"))
-        else:
-            siblings = list(local.glob("README.conflict-mcp-*.md"))
-            assert len(siblings) == 1
-            assert "git_conflict_resolved" in caplog.text
-            import frontmatter
+    remote = _publish_from_other(git_repo_pair, tmp_path, "remote.md")
+    _git_commit(local, "local.md", "local\n", "local")
 
-            original = frontmatter.loads((local / "README.md").read_text())
-            sibling = frontmatter.loads(siblings[0].read_text())
-            assert original.content == "remote"
-            assert sibling.content == "local"
-            assert (
-                original.metadata["x-markdown-vault-mcp-conflict-with"]
-                == siblings[0].name
-            )
-            assert sibling.metadata["x-markdown-vault-mcp-conflict-with"] == "README.md"
-            assert "x-markdown-vault-mcp-conflict-date" in original.metadata
-            assert "x-markdown-vault-mcp-conflict-date" in sibling.metadata
-    assert not (local / ".git/rebase-merge").exists()
-    assert not (local / ".git/rebase-apply").exists()
+    with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
+        assert store.sync_once(local)
+
+    _run_git(local, "merge-base", "--is-ancestor", remote, "HEAD")
+    assert "git_pull_merged" in caplog.text
+    assert (local / "local.md").read_text() == "local\n"
+    assert (local / "remote.md").read_text() == "remote\n"
+    assert unfinished_operations(local) == []
+
+
+def test_divergence_in_one_note_keeps_both_versions(
+    git_repo_pair: GitRepoPair,
+    tmp_path: Path,
+    store: GitWriteStrategy,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The remote's note stands, and the local one is beside it, each naming the other."""
+    local = git_repo_pair.local_path
+    remote = _publish_from_other(git_repo_pair, tmp_path, "README.md")
+    _git_commit(local, "README.md", "local\n", "local")
+
+    with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
+        assert store.sync_once(local)
+
+    _run_git(local, "merge-base", "--is-ancestor", remote, "HEAD")
+    assert "git_conflict_resolved" in caplog.text
+    (kept,) = local.glob("README.conflict-mcp-*.md")
+    original = frontmatter.loads((local / "README.md").read_text())
+    sibling = frontmatter.loads(kept.read_text())
+    assert (original.content, sibling.content) == ("remote", "local")
+    assert original.metadata["x-markdown-vault-mcp-conflict-with"] == kept.name
+    assert sibling.metadata["x-markdown-vault-mcp-conflict-with"] == "README.md"
+    assert "x-markdown-vault-mcp-conflict-date" in original.metadata
+    assert "x-markdown-vault-mcp-conflict-date" in sibling.metadata
+    assert unfinished_operations(local) == []
+
+
+def test_divergence_in_a_union_file_joins_both_sides(
+    git_repo_pair: GitRepoPair, tmp_path: Path, store: GitWriteStrategy
+) -> None:
+    """A file the repository says to merge by union has no conflict to keep."""
+    local = git_repo_pair.local_path
+    _git_commit(local, ".gitattributes", "README.md merge=union\n", "attributes")
+    _run_git(local, "push")
+    remote = _publish_from_other(git_repo_pair, tmp_path, "README.md")
+    _git_commit(local, "README.md", "local\n", "local")
+
+    assert store.sync_once(local)
+
+    _run_git(local, "merge-base", "--is-ancestor", remote, "HEAD")
+    text = (local / "README.md").read_text()
+    assert "local\n" in text and "remote\n" in text
+    assert not list(local.glob("*.conflict-mcp-*.md"))
+    assert unfinished_operations(local) == []
+
+
+@pytest.mark.parametrize("diverged", [False, True], ids=["behind", "diverged"])
+def test_a_note_with_an_unrecorded_edit_is_pulled_once_the_edit_is_put_aside(
+    git_repo_pair: GitRepoPair,
+    tmp_path: Path,
+    store: GitWriteStrategy,
+    caplog: pytest.LogCaptureFixture,
+    diverged: bool,
+) -> None:
+    """The edit stops the pull with nothing moved, and the next pull goes through."""
+    local = git_repo_pair.local_path
+    remote = _publish_from_other(git_repo_pair, tmp_path, "README.md")
+    if diverged:
+        _git_commit(local, "local.md", "committed local\n", "local")
+    (local / "README.md").write_bytes(b"uncommitted local\n")
+    before = _git_head(local)
+    files = served_bytes(local)
+
+    with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
+        assert not store.sync_once(local)
+
+    assert _git_head(local) == before
+    assert served_bytes(local) == files
+    assert "git_worktree_dirty" in caplog.text
+    assert _run_git(local, "rev-parse", "origin/main").strip() == remote
+    assert unfinished_operations(local) == []
+
+    _run_git(local, "stash", "push", "-qm", "preserve dirty edit")
+    assert store.sync_once(local) is True
+
+    _run_git(local, "merge-base", "--is-ancestor", remote, "HEAD")
+    assert (local / "README.md").read_bytes() == b"remote\n"
+    assert _run_git(local, "show", "stash@{0}:README.md") == "uncommitted local\n"
+    assert unfinished_operations(local) == []
 
 
 @pytest.mark.parametrize(
@@ -320,38 +354,55 @@ def test_glob_name_does_not_commit_matching_sibling(
     assert _paths(git_repo, "diff", "--name-only", "-z") == {sibling}
 
 
-@pytest.mark.parametrize(
-    "entry",
-    ["sync_once", "force_pull"],
-)
-def test_subdirectory_vault_conflict_keeps_both_sides(
-    git_repo_pair: GitRepoPair, tmp_path: Path, make_store: StoreMaker, entry: str
-) -> None:
-    """A vault one level below the git root resolves a conflict like a root vault."""
-    local = git_repo_pair.local_path
+def _conflict_below_the_root(pair: GitRepoPair, tmp_path: Path) -> tuple[Path, str]:
+    """Diverge in one note of a vault one level below the git root.
+
+    Returns:
+        The vault folder, and the revision the other copy published.
+    """
+    local = pair.local_path
     vault = local / "vault"
     vault.mkdir()
     _git_commit(local, "vault/note.md", "base\n", "seed")
     _run_git(local, "push")
-    other = _git_clone(git_repo_pair, tmp_path)
+    remote = _publish_from_other(pair, tmp_path, "vault/note.md")
     _git_commit(local, "vault/note.md", "local\n", "local")
-    remote = _git_commit(other, "vault/note.md", "remote\n", "remote")
-    _run_git(other, "push")
-    strategy = make_store(vault)
-    if entry == "force_pull":
-        result = strategy.force_pull()
-        assert result.outcome == PULL_OUTCOME_CONFLICTS_KEPT
-        reported = [vault / name for name in result.conflict_files]
-        assert reported == list(vault.glob("note.conflict-mcp-*.md"))
-    else:
-        assert strategy.sync_once(vault)
-    siblings = list(vault.glob("note.conflict-mcp-*.md"))
-    assert len(siblings) == 1
+    return vault, remote
+
+
+def _assert_both_sides_in(vault: Path, remote: str) -> Path:
+    """Assert *vault* holds both versions of its note, and return the kept one."""
+    (kept,) = vault.glob("note.conflict-mcp-*.md")
     assert (vault / "note.md").read_text().endswith("remote")
-    assert siblings[0].read_text().endswith("local")
+    assert kept.read_text().endswith("local")
     assert not (vault / "vault").exists()
-    _run_git(local, "merge-base", "--is-ancestor", remote, "HEAD")
-    assert not (local / ".git/rebase-merge").exists()
+    _run_git(vault, "merge-base", "--is-ancestor", remote, "HEAD")
+    assert unfinished_operations(vault.parent) == []
+    return kept
+
+
+def test_a_forced_pull_below_the_git_root_reports_the_kept_side_from_the_vault(
+    git_repo_pair: GitRepoPair, tmp_path: Path, make_store: StoreMaker
+) -> None:
+    """A vault one level below the git root resolves a conflict like a root vault."""
+    vault, remote = _conflict_below_the_root(git_repo_pair, tmp_path)
+
+    result = make_store(vault).force_pull()
+
+    kept = _assert_both_sides_in(vault, remote)
+    assert result.outcome == PULL_OUTCOME_CONFLICTS_KEPT
+    assert result.conflict_files == (kept.name,)
+
+
+def test_a_sync_below_the_git_root_works_from_that_root(
+    git_repo_pair: GitRepoPair, tmp_path: Path, make_store: StoreMaker
+) -> None:
+    """A sync is given the vault folder, and finds the repository above it."""
+    vault, remote = _conflict_below_the_root(git_repo_pair, tmp_path)
+
+    assert make_store(vault).sync_once(vault)
+
+    _assert_both_sides_in(vault, remote)
 
 
 def test_binary_conflict_keeps_both_sides(
