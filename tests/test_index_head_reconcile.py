@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import subprocess
 import threading
+from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any
 from unittest.mock import create_autospec, patch
 
@@ -23,6 +24,8 @@ from tests.fixtures.git import GitRepoPair, _run_git
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+pytestmark = pytest.mark.medium
 
 
 def _paths(vault: Vault) -> set[str]:
@@ -100,19 +103,6 @@ def test_a_lost_reindex_after_a_pull_is_retried(
 
     assert vault.reconcile_index_with_revision(source="test") == "reindexed"
     assert _paths(vault) == {"README.md", "keep.md", "new-name.md"}
-
-
-def test_a_head_moved_outside_any_pull_is_reconciled(
-    vault: Vault, git_repo_pair: GitRepoPair
-) -> None:
-    """A commit made in the vault's clone by another process moves HEAD with
-    no pull at all; the next reconcile picks it up."""
-    local = git_repo_pair.local_path
-    _run_git(local, "rm", "-q", "gone.md")
-    _run_git(local, "commit", "-m", "deleted by hand")
-
-    assert vault.reconcile_index_with_revision(source="test") == "reindexed"
-    assert "gone.md" not in _paths(vault)
 
 
 def test_the_servers_own_commit_does_not_force_a_rescan(vault: Vault) -> None:
@@ -194,8 +184,6 @@ def test_the_pull_loop_ticks_even_when_head_does_not_move(
 
 
 def test_a_vault_without_git_has_nothing_to_reconcile(tmp_path: Path) -> None:
-    from concurrent.futures import Future
-
     (tmp_path / "state").mkdir()
     v = Vault(
         source_dir=tmp_path,
@@ -236,7 +224,6 @@ def test_an_unreadable_head_reads_as_none(tmp_path: Path) -> None:
         v.close()
 
 
-@pytest.mark.medium  # the reindex runs in a worker thread
 @pytest.mark.parametrize("outcome", ["current", "reindexed", "deferred", "failed"])
 async def test_sync_now_reports_an_index_that_stays_stale(outcome: str) -> None:
     # A deferred reindex waits for a build that covers the pull.

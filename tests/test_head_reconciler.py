@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 import pytest
@@ -13,6 +14,8 @@ from markdown_vault_mcp.indexing.head_reconciler import IndexHeadReconciler
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+pytestmark = pytest.mark.small
 
 
 class _Repo:
@@ -171,8 +174,6 @@ def test_head_captured_before_the_reindex_is_what_gets_recorded() -> None:
 
 def test_a_pending_boot_reindex_defers_without_pausing_writes() -> None:
     """A tick during the boot reindex must not queue a second scan behind it."""
-    from concurrent.futures import Future
-
     repo = _Repo()
     rec = _reconciler(repo)
     boot: Future[object] = Future()
@@ -190,8 +191,6 @@ def test_a_pending_boot_reindex_defers_without_pausing_writes() -> None:
 
 @pytest.mark.parametrize("how", ["error", "cancelled"])
 def test_a_boot_reindex_that_did_not_complete_records_nothing(how: str) -> None:
-    from concurrent.futures import Future
-
     repo = _Repo()
     rec = _reconciler(repo)
     boot: Future[object] = Future()

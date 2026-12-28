@@ -3,13 +3,14 @@
 Exercised through the ``vault.writer.okf_*`` facet surface with a writable
 Vault, mirroring the ``tests/test_move_folder.py`` pattern
 (writable fixture + ``wait_for_writer_drain``).
+The last tests need no vault: they give the transforms doubles.
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
 from typing import TYPE_CHECKING
-from unittest.mock import Mock
+from unittest.mock import Mock, create_autospec
 
 import pytest
 
@@ -19,6 +20,10 @@ from markdown_vault_mcp.exceptions import (
     VaultUnavailableError,
 )
 from markdown_vault_mcp.managers.document import DocumentManager
+from markdown_vault_mcp.managers.git_query import GitQueryManager
+from markdown_vault_mcp.managers.link import LinkManager
+from markdown_vault_mcp.managers.okf_migrate import OkfMigrationManager
+from markdown_vault_mcp.managers.search import SearchManager
 from markdown_vault_mcp.okf_navigation import listing_entries
 from markdown_vault_mcp.types import ListedNote
 from markdown_vault_mcp.vault import Vault, VaultSettings
@@ -934,3 +939,54 @@ class TestNoCaseOnlyReservedFiles:
         doc_mgr = vault._doc_mgr
         assert doc_mgr.case_only_sibling("index.md") is None
         assert doc_mgr.case_only_sibling("missing/index.md") is None
+
+
+@pytest.fixture
+def doubles() -> Doubles:
+    return Doubles()
+
+
+class Doubles:
+    """The transforms over doubles, with an index that a refresh changes (#1464)."""
+
+    def __init__(self) -> None:
+        self.documents = create_autospec(DocumentManager, instance=True)
+        self.documents.in_submodule.return_value = False
+        self.documents.case_only_sibling.return_value = None
+        self.documents.read.return_value = None
+        self.links = create_autospec(LinkManager, instance=True)
+        self.links.get_outlinks.return_value = []
+        self.search = create_autospec(SearchManager, instance=True)
+        self.migration = OkfMigrationManager(
+            doc_mgr=self.documents,
+            link_mgr=self.links,
+            search_mgr=self.search,
+            git_query_mgr=create_autospec(GitQueryManager, instance=True),
+            require_built=lambda: None,
+        )
+
+    def listing(self, method: str, *, before: list[Mock], after: list[Mock]) -> None:
+        """Let *method* list *before* until the index is refreshed, then *after*."""
+        listed = getattr(self.search, method)
+        listed.return_value = before
+
+        def refresh() -> None:
+            listed.return_value = after
+
+        self.documents.ensure_index_current.side_effect = refresh
+
+
+@pytest.mark.small
+def test_links_are_converted_from_the_refreshed_index(doubles: Doubles) -> None:
+    doubles.listing("list_indexed", before=[], after=[Mock(path="late.md")])
+    assert doubles.migration.convert_links().notes_scanned == 1
+
+
+@pytest.mark.small
+def test_an_index_is_generated_from_the_refreshed_index(doubles: Doubles) -> None:
+    # The listing takes a note's title from its row in the index.
+    old, new = (Mock(path="a.md", title=title, frontmatter={}) for title in "XY")
+    doubles.listing("list_served_notes", before=[old], after=[new])
+    doubles.migration.generate_index()
+    (_, content), _ = doubles.documents.write.call_args
+    assert "[Y](/a.md)" in content

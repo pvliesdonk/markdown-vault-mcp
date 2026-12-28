@@ -73,13 +73,23 @@ class TestAVaultThatIsNotBuilt:
                 {"a.md": "# A\n\nnew\n"},
             ),
             (lambda v: v.writer.delete("a.md"), {}),
-            (lambda v: v.writer.rename("a.md", "b.md"), {"b.md": NOTE}),
+            (
+                lambda v: v.writer.rename("a.md", "b.md", update_links=True),
+                {"b.md": NOTE},
+            ),
+            (
+                lambda v: (
+                    v.writer.rename("a.md", "old/a.md"),
+                    v.writer.move_folder("old", "new"),
+                ),
+                {"new/a.md": NOTE},
+            ),
             (
                 lambda v: v.writer.write_attachment("b.bin", b"bytes"),
                 {"a.md": NOTE, "b.bin": "bytes"},
             ),
         ],
-        ids=["write", "edit", "delete", "rename", "write-attachment"],
+        ids=["write", "edit", "delete", "rename", "move-folder", "write-attachment"],
     )
     def test_files_can_be_changed(
         self,
@@ -90,7 +100,9 @@ class TestAVaultThatIsNotBuilt:
     ) -> None:
         change(vault)
         assert {
-            path.name: path.read_text(encoding="utf-8") for path in source.iterdir()
+            path.relative_to(source).as_posix(): path.read_text(encoding="utf-8")
+            for path in source.rglob("*")
+            if path.is_file()
         } == files
         assert not vault.index.is_queryable()
 
@@ -120,6 +132,8 @@ class TestAVaultThatIsNotBuilt:
             # It would say that a note that exists is not found.
             lambda v: v.reader.get_toc("a.md"),
             lambda v: v.reader.get_toc(".closed"),
+            lambda v: v.writer.okf_convert_links(),
+            lambda v: v.writer.okf_generate_index(),
         ],
         ids=[
             "backlinks",
@@ -129,14 +143,17 @@ class TestAVaultThatIsNotBuilt:
             "context",
             "toc",
             "toc-closed",
+            "okf-convert-links",
+            "okf-generate-index",
         ],
     )
     def test_what_needs_the_whole_index_refuses(
-        self, vault: Vault, ask: Callable[[Vault], object]
+        self, vault: Vault, source: Path, ask: Callable[[Vault], object]
     ) -> None:
         with pytest.raises(IndexUnavailableError) as refused:
             ask(vault)
         assert refused.value.reason == "never_built"
+        assert [path.name for path in source.iterdir()] == ["a.md"]
 
     def test_the_legacy_switch_asks_for_a_background_build(self, vault: Vault) -> None:
         assert vault.index.should_use_background_build()
