@@ -30,14 +30,12 @@ if TYPE_CHECKING:
 # would also close the stripped absolute spelling of a vault under a dot path.
 _NO_ACCESS = ["secret/**"]
 _CLOSED = "is closed to clients"
-# How the path starts: vault-relative, or as the vault's own absolute path.
-_SPELLINGS = ("relative", "absolute")
+# How the folder is spelled: vault-relative, as the vault's own absolute path,
+# or with a backslash, which the OKF folder tools fold to `/` after admission.
+_SPELLINGS = ("relative", "absolute", "backslash")
 
 
-@pytest.fixture(scope="module")
-def vault(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Vault]:
-    """A built vault, shared by the module: every write under test is refused."""
-    root = tmp_path_factory.mktemp("closed_writes") / "vault"
+def _build(root: Path) -> Vault:
     for folder in ("open", "secret"):
         (root / folder).mkdir(parents=True)
         (root / folder / "x.md").write_text("# X\n\nhello\n", encoding="utf-8")
@@ -53,6 +51,13 @@ def vault(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Vault]:
         ),
     )
     v.index.build_index()
+    return v
+
+
+@pytest.fixture(scope="module")
+def vault(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Vault]:
+    """A built vault, shared by the module: every write under test is refused."""
+    v = _build(tmp_path_factory.mktemp("closed_writes") / "vault")
     try:
         yield v
     finally:
@@ -148,15 +153,47 @@ def _tree(root: Path) -> dict[str, bytes]:
 @pytest.mark.medium
 @pytest.mark.parametrize("spelling", _SPELLINGS)
 @pytest.mark.parametrize("route", _WRITES)
-def test_a_closed_path_is_refused_by_either_spelling(
+def test_a_closed_path_is_refused_by_any_spelling(
     vault: Vault, route: str, spelling: str
 ) -> None:
     root = vault.source_dir
     before = _tree(root)
-    folder = f"{root}/secret" if spelling == "absolute" else "secret"
+    folder = {
+        "relative": "secret",
+        "absolute": f"{root}/secret",
+        "backslash": "\\secret",
+    }[spelling]
     with pytest.raises((InvalidRequestError, ToolError), match=_CLOSED):
         _WRITES[route](vault, folder)
     assert _tree(root) == before
+
+
+@pytest.mark.medium
+def test_every_write_route_refuses_a_parent_segment(vault: Vault) -> None:
+    before = _tree(vault.source_dir)
+    for name, route in _WRITES.items():
+        with pytest.raises((InvalidRequestError, ToolError)) as exc:
+            route(vault, "open/../secret")
+        assert "has a '..' segment" in str(exc.value), name
+    assert _tree(vault.source_dir) == before
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("spelling", ["relative", "absolute"])
+def test_no_write_route_calls_an_open_path_closed(
+    tmp_path: Path, spelling: str
+) -> None:
+    v = _build(tmp_path / "vault")
+    folder = f"{v.source_dir}/open" if spelling == "absolute" else "open"
+    try:
+        for name, route in _WRITES.items():
+            # A route may refuse for a reason of its own, such as a stale etag.
+            try:
+                route(v, folder)
+            except (ValueError, ToolError) as exc:
+                assert _CLOSED not in str(exc), name
+    finally:
+        v.close()
 
 
 @pytest.mark.medium
