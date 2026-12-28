@@ -54,7 +54,11 @@ from markdown_vault_mcp.exceptions import (
 )
 from markdown_vault_mcp.hashing import compute_etag
 from markdown_vault_mcp.managers._rewrite_ledger import LinkRewriteLedger
-from markdown_vault_mcp.managers._write_kernel import atomic_write, check_if_match
+from markdown_vault_mcp.managers._write_kernel import (
+    atomic_write,
+    check_if_match,
+    check_target_free,
+)
 from markdown_vault_mcp.managers._write_notifier import (
     OnWriteCallback,
     WriteNotifier,
@@ -1724,11 +1728,7 @@ class DocumentManager:
 
                 if not is_regular_file(old_abs):
                     raise DocumentNotFoundError.note(old_path)
-                if is_regular_file(new_abs):
-                    raise DocumentExistsError(
-                        f"Target already exists: {new_path!r}. Pass a new_path "
-                        "that is free; list_documents shows what exists."
-                    )
+                check_target_free(new_abs, new_path, listing="list_documents")
                 crossed = self._check_rename_etag(
                     old_abs, old_path, if_match, tolerate=tolerate_link_rewrites
                 )

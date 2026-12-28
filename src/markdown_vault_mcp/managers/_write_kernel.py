@@ -23,11 +23,14 @@ import tempfile
 import threading
 from pathlib import Path
 
-from markdown_vault_mcp.exceptions import ConcurrentModificationError
+from markdown_vault_mcp.exceptions import (
+    ConcurrentModificationError,
+    DocumentExistsError,
+)
 from markdown_vault_mcp.hashing import compute_file_hash
-from markdown_vault_mcp.utils.fs import is_regular_file
+from markdown_vault_mcp.utils.fs import is_directory, is_regular_file, path_exists
 
-__all__ = ["atomic_write", "check_if_match", "new_file_mode"]
+__all__ = ["atomic_write", "check_if_match", "check_target_free", "new_file_mode"]
 
 _UMASK_LOCK = threading.Lock()
 _umask: int | None = None
@@ -179,6 +182,31 @@ def check_if_match(abs_path: Path, path: str, if_match: str | None) -> None:
     current_hash = compute_file_hash(abs_path)
     if current_hash != if_match:
         raise ConcurrentModificationError(path, expected=if_match, actual=current_hash)
+
+
+def check_target_free(abs_path: Path, path: str, *, listing: str) -> None:
+    """Refuse a move to *abs_path* when anything is there.
+
+    Args:
+        abs_path: Absolute path the file would move to.
+        path: Vault-relative path, used in the error.
+        listing: The call that shows a caller which files exist.
+
+    Raises:
+        DocumentExistsError: If a file, a folder or anything else is at
+            *abs_path*. A folder counts because a move onto it would put
+            the file inside it (#3098).
+    """
+    if is_directory(abs_path):
+        raise DocumentExistsError(
+            f"Target already exists: {path!r} is a folder. Pass a new_path that "
+            "is free, such as a path inside that folder."
+        )
+    if path_exists(abs_path):
+        raise DocumentExistsError(
+            f"Target already exists: {path!r}. Pass a new_path that is free; "
+            f"{listing} shows what exists."
+        )
 
 
 def atomic_write(abs_path: Path, data: str | bytes) -> None:
