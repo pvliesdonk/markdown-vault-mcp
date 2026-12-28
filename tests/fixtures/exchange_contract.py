@@ -78,6 +78,16 @@ class ExchangeContract:
         with pytest.raises(EngineError):
             subject.engine.receive()
 
+    def test_an_unreachable_copy_fails_the_publish(
+        self, subject: ExchangeUnderTest
+    ) -> None:
+        subject.record_here()
+        subject.leave_unreachable()
+        with pytest.raises(EngineError) as failure:
+            subject.engine.publish()
+        said = getattr(failure.value, "stderr", None) or ""
+        assert push_failure_reason(said) == "failed"
+
     def test_no_line_has_no_name(self, subject: ExchangeUnderTest) -> None:
         subject.unlink()
         assert subject.engine.counterpart() is None

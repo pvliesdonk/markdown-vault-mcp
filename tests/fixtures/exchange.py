@@ -112,7 +112,7 @@ class FakeExchange:
     def record_here(self) -> str:
         """Record a revision on top of where the vault is, and return it."""
         base = self.here
-        self.here = f"{base}'"
+        self.here = "first" if base is None else f"{base}'"
         self._parents[self.here] = () if base is None else (base,)
         return self.here
 
@@ -199,10 +199,15 @@ class FakeExchange:
         )
 
     def publish(self) -> None:
-        """Move the other copy to where the vault is, unless it has more."""
+        """Move the other copy to where the vault is.
+
+        It fails when the other copy has more or is out of reach.
+        """
         self.calls.append("publish")
         if self.publish_failure is not None:
             raise self.publish_failure
+        if not self.reachable:
+            raise EngineCommandError(("publish",), 128, "the other copy is away")
         if self.there is not None and self.there not in self._history(self.here):
             raise EngineCommandError(("publish",), 1, "rejected (non-fast-forward)")
         self.there = self.here

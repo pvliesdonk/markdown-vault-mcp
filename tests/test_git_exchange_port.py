@@ -59,11 +59,6 @@ def other(git_repo_pair: GitRepoPair, tmp_path: Path) -> Path:
     return _git_clone(git_repo_pair, tmp_path)
 
 
-def _git(clone: Path, *args: str) -> None:
-    """Run git in *clone* for its effect."""
-    _run_git(clone, *args)
-
-
 def _publish_from(clone: Path, name: str) -> str:
     """Record *name* in *clone*, publish it, and return the new revision."""
     revision = _git_commit(clone, name, f"{name}\n", f"add {name}")
@@ -83,10 +78,10 @@ class TestGitCliEngineKeepsTheContract(ExchangeContract):
             GitCliEngine(local),
             base,
             record_here=lambda: _git_commit(local, "ours.md", "ours\n", "ours"),
-            leave_unreachable=lambda: _git(
+            leave_unreachable=lambda: _run_git(
                 local, "remote", "set-url", "origin", str(local / "gone.git")
             ),
-            unlink=lambda: _git(local, "remote", "remove", "origin"),
+            unlink=lambda: _run_git(local, "remote", "remove", "origin"),
         )
 
 
