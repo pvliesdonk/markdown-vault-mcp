@@ -57,7 +57,7 @@ def wire_domain(mcp: FastMCP, config: ProjectConfig, transport: str) -> frozense
     # handlers too — one call keeps a second host from branching here.
     register_webhook_routes(mcp, config, transport)
 
-    unregistered = _register_transfer(mcp, config, transport)
+    unregistered = register_transfer(mcp, config, transport)
     _hide_by_mode(mcp, config)
     withdrawn = _withhold_sync_tool(mcp, config, transport)
     _register_jobs(mcp, config)
@@ -148,10 +148,16 @@ def _contribute_identity(mcp: FastMCP, config: ProjectConfig) -> None:
     )
 
 
-def _register_transfer(
+def register_transfer(
     mcp: FastMCP, config: ProjectConfig, transport: str
 ) -> tuple[str, ...]:
     """Mount the capability-link transfer routes on an HTTP transport.
+
+    Args:
+        mcp: The server being built.
+        config: The configuration ``make_server`` loaded.
+        transport: ``"stdio"`` / ``"http"`` / ``"sse"``; stdio mounts nothing,
+            and neither does a configuration without a ``base_url``.
 
     Returns:
         The names of the link tools when they are not registered here.

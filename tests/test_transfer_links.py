@@ -157,6 +157,7 @@ def _transfer_route_count(mcp: FastMCP) -> int:
     )
 
 
+@pytest.mark.small
 class TestBaseUrlGuard:
     def test_unset_base_url_raises_at_register(self) -> None:
         with pytest.raises(ConfigurationError, match="base_url"):
@@ -168,6 +169,7 @@ class TestBaseUrlGuard:
             _register(base_url="")
 
 
+@pytest.mark.small
 class TestToolRegistration:
     async def test_both_link_tools_registered(self) -> None:
         mcp, _, _ = _register()
@@ -218,6 +220,7 @@ class TestToolRegistration:
         assert "write" not in tool.tags
 
 
+@pytest.mark.small
 class TestDomainNotes:
     # A verbatim fragment from the *second* paragraph of both tool docstrings.
     # Asserting a second-paragraph fragment (not just the opening sentence) is
@@ -266,6 +269,7 @@ class TestDomainNotes:
         assert not desc.endswith("\n")
 
 
+@pytest.mark.small
 class TestLinkMinting:
     async def test_download_link_shape_and_kind(self) -> None:
         mcp, _, validate = _register()
@@ -288,6 +292,7 @@ class TestLinkMinting:
         assert "com//transfer" not in res.structured_content["url"]
 
 
+@pytest.mark.small
 class TestTtlClamp:
     async def test_omitted_ttl_uses_default(self) -> None:
         mcp, _, _ = _register()
@@ -323,6 +328,7 @@ class TestTtlClamp:
         assert validate.calls == []
 
 
+@pytest.mark.small
 class TestValidatorRejection:
     """The ``validate`` hook's contract (ADR 0005, #364)."""
 
@@ -378,6 +384,7 @@ def _path_of(url: str) -> str:
     return "/" + url.split("/", 3)[3]
 
 
+@pytest.mark.small
 class TestEndToEnd:
     async def test_minted_download_link_redeems_over_http(self) -> None:
         mcp, sink, _ = _register()
@@ -443,6 +450,7 @@ class TestEndToEnd:
         assert second.status_code == 200
 
 
+@pytest.mark.small
 class TestBuildTransferLinksGuard:
     def test_unset_base_url_raises(self) -> None:
         with pytest.raises(ConfigurationError, match="base_url"):
@@ -453,6 +461,7 @@ class TestBuildTransferLinksGuard:
             _build_links(base_url="")
 
 
+@pytest.mark.small
 class TestBuildTransferLinksNoTools:
     async def test_registers_no_tools(self) -> None:
         # Path 2 mounts the route but registers no tools — the whole point.
@@ -464,6 +473,7 @@ class TestBuildTransferLinksNoTools:
         assert _transfer_route_count(mcp) == 1
 
 
+@pytest.mark.small
 class TestTransferLinksMinting:
     async def test_mint_download_shape(self) -> None:
         _, links, _ = _build_links()
@@ -484,6 +494,7 @@ class TestTransferLinksMinting:
         assert "com//transfer" not in res["url"]
 
 
+@pytest.mark.small
 class TestTransferLinksTtlClamp:
     async def test_omitted_ttl_uses_default(self) -> None:
         _, links, _ = _build_links()
@@ -507,6 +518,7 @@ class TestTransferLinksTtlClamp:
             await links.mint_download("h", ttl_s=0)
 
 
+@pytest.mark.small
 class TestPurePath2EndToEnd:
     async def test_minted_link_redeems_over_http(self) -> None:
         mcp, links, sink = _build_links()
@@ -518,6 +530,7 @@ class TestPurePath2EndToEnd:
         assert sink.read_handles == ["handle:doc:download"]
 
 
+@pytest.mark.small
 class TestMixedMode:
     async def test_register_returns_transfer_links(self) -> None:
         mcp = FastMCP("t")
@@ -559,6 +572,7 @@ class TestMixedMode:
         assert _transfer_route_count(mcp) == 1
 
 
+@pytest.mark.small
 class TestAddTransferWorkflow:
     """The core-shaped capability-link prose, reusable by path-2 servers (#288)."""
 
@@ -636,6 +650,7 @@ class TestAddTransferWorkflow:
         assert self._finalize(mcp) == "t: T."
 
 
+@pytest.mark.small
 class TestInstructionsSnippet:
     def test_workflow_snippet_present_when_both_tools_exposed(self) -> None:
         mcp, _, _ = _register()

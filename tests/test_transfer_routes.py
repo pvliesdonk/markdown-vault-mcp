@@ -1,269 +1,121 @@
 """Tests for transfer-route wiring (#979).
 
-``_transfer_links.register_transfer_routes`` registers the
+``register_transfer`` (``_server_wiring``) decides whether a server gets the
 ``create_download_link`` / ``create_upload_link`` tools and the
-``/transfer/{token}`` route, gated on an HTTP transport with ``base_url`` set.
-The ``VaultTransferSink`` supplies the reads and writes. The sink logic itself
-is covered by ``test_transfer_sink.py``.
+``/transfer/{token}`` route, gated on an HTTP transport with ``base_url`` set,
+and what their descriptions say about this vault. One test then takes a link
+through a whole server. What is not specific to the wiring is tested where it
+is decided: the tools' metadata, the 410/415/... status of a refused transfer
+and which refs are refused, in ``test_transfer_links.py``,
+``test_transfer_handler.py`` and ``test_transfer_sink.py``.
 """
 
 from __future__ import annotations
 
-import logging
-from dataclasses import replace
-from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock, patch
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from fastmcp import Client
-from fastmcp.exceptions import ToolError
+from fastmcp import Client, FastMCP
 from httpx import ASGITransport, AsyncClient
 
-from markdown_vault_mcp._transfer_links import TransferLinks
+from markdown_vault_mcp._server_wiring import register_transfer
+from markdown_vault_mcp._transfer_links import TRANSFER_TOOL_NAMES
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections.server import ServerConfig
-from tests.fixtures.git import make_nested_repository, make_superproject
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from fastmcp import FastMCP
+_BASE_URL = "https://mcp.example.com"
 
 
 def _config(
-    tmp_path: Path, base_url: str | None, *, read_only: bool = False
+    source_dir: Path, base_url: str | None = _BASE_URL, **fields: Any
 ) -> ProjectConfig:
     return ProjectConfig(
         server=ServerConfig(base_url=base_url, kv_store_url="memory://"),
-        source_dir=tmp_path,
-        read_only=read_only,
+        source_dir=source_dir,
+        read_only=False,
+        **fields,
     )
 
 
-def _has_transfer_route(server: FastMCP) -> bool:
-    return any(
-        "/transfer/" in getattr(r, "path", "") for r in server._additional_http_routes
-    )
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("transport", "base_url", "mounted"),
+    [("http", _BASE_URL, True), ("stdio", _BASE_URL, False), ("http", None, False)],
+)
+async def test_transfer_needs_http_and_a_base_url(
+    absent_dir: Path, transport: str, base_url: str | None, mounted: bool
+) -> None:
+    mcp = FastMCP("t")
+    unregistered = register_transfer(mcp, _config(absent_dir, base_url), transport)
+    tools = {tool.name for tool in await mcp.list_tools()}
+    routes = [getattr(r, "path", "") for r in mcp._additional_http_routes]
+    assert tools == (set(TRANSFER_TOOL_NAMES) if mounted else set())
+    assert routes == (["/transfer/{token}"] if mounted else [])
+    # An operator's allow-list may still name the tools (#2801).
+    assert unregistered == (() if mounted else TRANSFER_TOOL_NAMES)
 
 
-async def _has_tool(server: FastMCP, name: str) -> bool:
-    try:
-        return await server.get_tool(name) is not None
-    except Exception:
-        return False
-
-
-async def test_transfer_tools_and_route_on_http_with_base_url(tmp_path: Path) -> None:
-    server = make_server(
-        transport="http",
-        config=_config(tmp_path, base_url="https://mcp.example.com"),
-    )
-    assert await _has_tool(server, "create_download_link")
-    assert await _has_tool(server, "create_upload_link")
-    assert _has_transfer_route(server)
-
-
-async def test_transfer_absent_on_stdio(tmp_path: Path) -> None:
-    server = make_server(
-        transport="stdio",
-        config=_config(tmp_path, base_url="https://mcp.example.com"),
-    )
-    assert not await _has_tool(server, "create_download_link")
-    assert not await _has_tool(server, "create_upload_link")
-    assert not _has_transfer_route(server)
-
-
-async def test_transfer_absent_on_http_without_base_url(tmp_path: Path) -> None:
-    server = make_server(transport="http", config=_config(tmp_path, base_url=None))
-    assert not await _has_tool(server, "create_download_link")
-    assert not _has_transfer_route(server)
-
-
-async def test_transfer_tools_carry_title_hints_and_icons(tmp_path: Path) -> None:
-    """``_transfer_links`` registers the transfer tools with full metadata; the
-    domain adopts them as-is (no finalizer, no mutation)."""
-    server = make_server(
-        transport="http",
-        config=_config(tmp_path, base_url="https://mcp.example.com"),
-    )
-    for name, read_only in (
-        ("create_download_link", True),
-        ("create_upload_link", False),
-    ):
-        tool = await server.get_tool(name)
-        assert tool is not None
-        assert tool.annotations is not None
-        assert tool.annotations.title  # non-empty human-readable title
-        assert tool.annotations.read_only_hint is read_only
-        assert tool.icons
-
-
+@pytest.mark.small
 @pytest.mark.parametrize(("okf_mode", "offered"), [("auto", True), ("off", False)])
 async def test_download_description_names_okf_bundle_refs(
-    tmp_path: Path, okf_mode: str, offered: bool
+    absent_dir: Path, okf_mode: str, offered: bool
 ) -> None:
     """The model learns the bundle refs from the description, only where they work."""
-    config = replace(
-        _config(tmp_path, base_url="https://mcp.example.com"), okf_mode=okf_mode
-    )
-    server = make_server(transport="http", config=config)
-    async with Client(server) as client:
-        tools = {t.name: t for t in await client.list_tools()}
-    description = tools["create_download_link"].description or ""
-    assert ("okf-bundle" in description) is offered
+    mcp = FastMCP("t")
+    register_transfer(mcp, _config(absent_dir, okf_mode=okf_mode), "http")
+    tool = await mcp.get_tool("create_download_link")
+    assert tool is not None
+    description = tool.description or ""
+    assert ("okf-bundle for the whole vault" in description) is offered
     assert ("okf-bundle:projects" in description) is offered
 
 
-async def test_create_upload_link_hidden_in_read_only(tmp_path: Path) -> None:
-    """create_upload_link carries the ``write`` tag, so read-only mode
-    (``mcp.disable(tags={"write"})``) must hide it while download stays."""
-    server = make_server(
-        transport="http",
-        config=_config(tmp_path, base_url="https://mcp.example.com", read_only=True),
-    )
-    assert not await _has_tool(server, "create_upload_link")
-    assert await _has_tool(server, "create_download_link")
-
-
-@pytest.mark.parametrize("path", ["sub/new.md", "sub/new.png"])
-async def test_upload_link_refuses_submodule_before_minting(
-    tmp_path: Path, path: str, caplog: pytest.LogCaptureFixture
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("protected", "sentence"),
+    [(True, "It must not exist yet."), (False, "An existing file at ref is replaced.")],
+)
+async def test_upload_description_says_what_happens_to_an_existing_file(
+    absent_dir: Path, protected: bool, sentence: str
 ) -> None:
-    """The live link tool refuses a submodule destination before minting."""
-    source = make_superproject(tmp_path)
-    caplog.set_level(logging.INFO, logger="fastmcp.middleware.requests")
-    before = (source / "sub/note.md").read_bytes()
-    config = replace(
-        _config(source, base_url="https://mcp.example.com"),
-        index_path=tmp_path / "index.db",
-        boot_reindex=False,
-        file_watcher=False,
-        git_lfs=False,
+    mcp = FastMCP("t")
+    register_transfer(
+        mcp, _config(absent_dir, write_protect_existing=protected), "http"
     )
-    server = make_server(transport="http", config=config)
-    async with Client(server) as client:
-        with patch.object(TransferLinks, "mint_upload", new_callable=AsyncMock) as mint:
-            with pytest.raises(ToolError, match=rf"ref '{path}' is inside .*'sub'"):
-                await client.call_tool("create_upload_link", {"ref": path})
-            mint.assert_not_awaited()
-        download = await client.call_tool(
-            "create_download_link", {"ref": "sub/note.md"}
-        )
-        assert "/transfer/" in download.data["url"]
-        ordinary = await client.call_tool(
-            "create_upload_link", {"ref": "subway/new.md"}
-        )
-        assert "/transfer/" in ordinary.data["url"]
-    assert not (source / path).exists()
-    assert (source / "sub/note.md").read_bytes() == before
-    failures = [
-        record
-        for record in caplog.records
-        if record.getMessage().startswith("tool_call_failed tool=create_upload_link")
-    ]
-    assert len(failures) == 1
-    assert failures[0].levelname == "INFO"
-    assert failures[0].exc_info is None
-    assert "Pass a ref outside 'sub/'" in failures[0].getMessage()
+    tool = await mcp.get_tool("create_upload_link")
+    assert tool is not None
+    assert sentence in (tool.description or "")
 
 
-async def test_upload_link_refuses_nested_repository(tmp_path: Path) -> None:
-    """A plain nested repository is protected like a submodule (#1949)."""
-    source = make_nested_repository(tmp_path)
-    config = replace(
-        _config(source, base_url="https://mcp.example.com"),
-        index_path=tmp_path / "index.db",
-        boot_reindex=False,
-        file_watcher=False,
-        git_lfs=False,
-    )
-    server = make_server(transport="http", config=config)
-    async with Client(server) as client:
-        with patch.object(TransferLinks, "mint_upload", new_callable=AsyncMock) as mint:
-            with pytest.raises(ToolError, match=r"ref 'sub/new.md' is inside .*'sub'"):
-                await client.call_tool("create_upload_link", {"ref": "sub/new.md"})
-            mint.assert_not_awaited()
-
-
-@pytest.mark.parametrize("path", ["note.md", "pic.png"])
-@pytest.mark.parametrize("protected", [True, False])
-async def test_create_upload_link_checks_existing_destination(
-    tmp_path: Path, path: str, protected: bool
-) -> None:
-    """The live tool refuses existing targets before minting a capability."""
-    (tmp_path / path).write_bytes(b"original")
-    config = replace(
-        _config(tmp_path, base_url="https://mcp.example.com"),
-        write_protect_existing=protected,
-    )
-    server = make_server(transport="http", config=config)
-    async with Client(server) as client:
-        if protected:
-            with pytest.raises(ToolError, match="upload links require a new path"):
-                await client.call_tool("create_upload_link", {"ref": path})
-        else:
-            result = await client.call_tool("create_upload_link", {"ref": path})
-            assert result.data["url"].startswith("https://mcp.example.com/transfer/")
-    assert (tmp_path / path).read_bytes() == b"original"
-
-
-@pytest.mark.parametrize("path", ["new.md", "new.png"])
-@pytest.mark.parametrize("replay", [False, True])
-async def test_upload_conflict_returns_409(
-    tmp_path: Path, path: str, replay: bool
-) -> None:
-    """Late creates and upload retries return a conflict without spending the link."""
+@pytest.mark.medium
+async def test_upload_conflict_returns_409(tmp_path: Path) -> None:
+    """An upload retried through a whole server conflicts without spending the link."""
     # Another note keeps the vault folder from going empty when the test
     # deletes its upload below; an empty folder refuses writes (#1791).
     (tmp_path / "keep.md").write_text("# Keep\n")
-    server = make_server(
-        transport="http",
-        config=_config(tmp_path, base_url="https://mcp.example.com"),
-    )
-    async with (
-        Client(server) as client,
-        AsyncClient(transport=ASGITransport(app=server.http_app())) as http,
-    ):
-        result = await client.call_tool("create_upload_link", {"ref": path})
-        url = result.data["url"]
-        if replay:
-            response = await http.post(url, content=b"original")
-            assert response.status_code == 200
-        else:
-            (tmp_path / path).write_bytes(b"original")
-
-        response = await http.post(url, content=b"replacement")
-        assert response.status_code == 409
-        assert response.content == b""
-        assert (tmp_path / path).read_bytes() == b"original"
-
-        # The route releases the reservation on conflict. Once the destination
-        # is free again, the same live token can complete the upload.
-        (tmp_path / path).unlink()
-        response = await http.put(url, content=b"replacement")
-        assert response.status_code == 200
-        assert response.json() == {"path": path, "bytes": len(b"replacement")}
-        assert (tmp_path / path).read_bytes() == b"replacement"
-
-
-async def test_upload_not_utf8_returns_415_and_keeps_the_link(tmp_path: Path) -> None:
-    """A note body that is not UTF-8 is the client's to fix, not a server fault."""
-    server = make_server(
-        transport="http",
-        config=_config(tmp_path, base_url="https://mcp.example.com"),
-    )
+    server = make_server(transport="http", config=_config(tmp_path))
     async with (
         Client(server) as client,
         AsyncClient(transport=ASGITransport(app=server.http_app())) as http,
     ):
         result = await client.call_tool("create_upload_link", {"ref": "new.md"})
         url = result.data["url"]
-
-        response = await http.post(url, content=b"\xff\xfe\xfa")
-        assert response.status_code == 415
-        assert not (tmp_path / "new.md").exists()
-
-        response = await http.post(url, content=b"# Fixed\n")
+        response = await http.post(url, content=b"original")
         assert response.status_code == 200
-        assert (tmp_path / "new.md").read_bytes() == b"# Fixed\n"
+
+        response = await http.post(url, content=b"replacement")
+        assert response.status_code == 409
+        assert response.content == b""
+        assert (tmp_path / "new.md").read_bytes() == b"original"
+
+        # The route releases the reservation on conflict. Once the destination
+        # is free again, the same live token can complete the upload.
+        (tmp_path / "new.md").unlink()
+        response = await http.put(url, content=b"replacement")
+        assert response.status_code == 200
+        assert response.json() == {"path": "new.md", "bytes": len(b"replacement")}
+        assert (tmp_path / "new.md").read_bytes() == b"replacement"
