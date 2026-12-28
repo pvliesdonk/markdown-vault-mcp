@@ -98,6 +98,7 @@ async def _client(
             yield client
 
 
+@pytest.mark.small
 class TestPathDerivation:
     """A custom route lands at the app root, so the prefix is ours to derive."""
 
@@ -120,6 +121,7 @@ class TestPathDerivation:
             assert (await c.get("/health")).status_code == 404
 
 
+@pytest.mark.small
 class TestLiveness:
     @pytest.mark.asyncio
     async def test_stays_ok_while_a_dependency_is_down(self):
@@ -136,6 +138,7 @@ class TestLiveness:
             assert body["server"] == {"name": "probe-mcp", "version": "1.2.3"}
 
 
+@pytest.mark.small
 class TestReadiness:
     @pytest.mark.asyncio
     async def test_ready_when_every_check_passes(self):
@@ -183,6 +186,7 @@ class TestReadiness:
             assert checks == {"kv_store": True, "a": True, "b": False}
 
 
+@pytest.mark.small
 class TestStoreLifetime:
     @pytest.mark.asyncio
     async def test_the_kv_store_is_built_once_not_per_probe(self):
@@ -209,6 +213,7 @@ class TestStoreLifetime:
         assert build.call_count == 1
 
 
+@pytest.mark.small
 class TestReservedCheckNames:
     def test_a_domain_check_cannot_shadow_a_core_check(self):
         mcp = FastMCP("probe-mcp")
@@ -223,6 +228,7 @@ class TestReservedCheckNames:
             )
 
 
+@pytest.mark.small
 class TestDetailLevels:
     @pytest.mark.asyncio
     async def test_status_level_omits_identity_and_checks(self, monkeypatch):
@@ -273,6 +279,7 @@ class TestDetailLevels:
         assert warnings[0].levelno == logging.WARNING
 
 
+@pytest.mark.small
 class TestDetailResolution:
     """Pins the resolved value, not its downstream effect.
 
@@ -297,6 +304,7 @@ class TestDetailResolution:
         assert _resolve_detail(_ENV_PREFIX) == expected
 
 
+@pytest.mark.small
 class TestFullLevelRedaction:
     """``full`` is for trusted networks, but it still never emits a credential."""
 
@@ -318,6 +326,7 @@ class TestFullLevelRedaction:
         assert "cache.internal" in reported
 
 
+@pytest.mark.small
 class TestUnauthenticatedAccess:
     @pytest.mark.asyncio
     async def test_both_routes_answer_while_the_mcp_mount_requires_auth(self):
@@ -327,6 +336,7 @@ class TestUnauthenticatedAccess:
             assert (await c.get("/mcp")).status_code == 401
 
 
+@pytest.mark.medium
 class TestKvCheckDetectsARealFailure:
     """Against a real store, not the fake — the fake cannot prove this."""
 
@@ -358,6 +368,7 @@ class TestKvCheckDetectsARealFailure:
             assert (await c.get("/health/ready")).status_code == 503
 
 
+@pytest.mark.medium
 class TestCheckTimeout:
     @pytest.mark.asyncio
     async def test_a_hanging_check_is_not_ready_rather_than_hanging_the_probe(
@@ -376,6 +387,7 @@ class TestCheckTimeout:
         assert body["status"] == "not_ready"
 
 
+@pytest.mark.small
 class TestPrefixInjectivity:
     @pytest.mark.parametrize(
         ("mount", "expected"),
@@ -406,6 +418,7 @@ class TestPrefixInjectivity:
         assert _health_prefix("/scholar") == _health_prefix("/scholar/mcp")
 
 
+@pytest.mark.small
 class TestRedactionRobustness:
     @pytest.mark.parametrize(
         "url",

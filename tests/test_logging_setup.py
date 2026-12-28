@@ -41,6 +41,7 @@ def _record(msg: str, args: tuple[object, ...] | None = None) -> logging.LogReco
     )
 
 
+@pytest.mark.small
 def test_sets_debug_when_verbose_true(monkeypatch):
     monkeypatch.delenv("TEST_MCP_LOG_LEVEL", raising=False)
     monkeypatch.delenv("FASTMCP_LOG_LEVEL", raising=False)
@@ -48,12 +49,14 @@ def test_sets_debug_when_verbose_true(monkeypatch):
     assert logging.getLogger().getEffectiveLevel() == logging.DEBUG
 
 
+@pytest.mark.small
 def test_respects_prefixed_level(monkeypatch):
     monkeypatch.setenv("TEST_MCP_LOG_LEVEL", "WARNING")
     configure_logging_from_env("TEST_MCP")
     assert logging.getLogger().getEffectiveLevel() == logging.WARNING
 
 
+@pytest.mark.small
 def test_defaults_to_info_when_nothing_set(monkeypatch):
     monkeypatch.delenv("TEST_MCP_LOG_LEVEL", raising=False)
     monkeypatch.delenv("FASTMCP_LOG_LEVEL", raising=False)
@@ -61,12 +64,14 @@ def test_defaults_to_info_when_nothing_set(monkeypatch):
     assert logging.getLogger().getEffectiveLevel() == logging.INFO
 
 
+@pytest.mark.small
 def test_lowercase_level_name_handled(monkeypatch):
     monkeypatch.setenv("TEST_MCP_LOG_LEVEL", "warning")
     configure_logging_from_env("TEST_MCP")
     assert logging.getLogger().getEffectiveLevel() == logging.WARNING
 
 
+@pytest.mark.small
 def test_unknown_level_falls_back_to_info(monkeypatch):
     monkeypatch.setenv("TEST_MCP_LOG_LEVEL", "BOGUS")
     configure_logging_from_env("TEST_MCP")
@@ -83,6 +88,7 @@ def _bridge_warnings(caplog) -> list[logging.LogRecord]:
     return [r for r in caplog.records if "FASTMCP_LOG_LEVEL" in r.getMessage()]
 
 
+@pytest.mark.small
 def test_bridges_fastmcp_log_level_with_one_warning(monkeypatch, caplog):
     monkeypatch.delenv("TEST_MCP_LOG_LEVEL", raising=False)
     monkeypatch.setenv("FASTMCP_LOG_LEVEL", "WARNING")
@@ -93,6 +99,7 @@ def test_bridges_fastmcp_log_level_with_one_warning(monkeypatch, caplog):
     assert "TEST_MCP_LOG_LEVEL" in warning.getMessage()
 
 
+@pytest.mark.small
 def test_bridges_fastmcp_log_level_at_error_severity(monkeypatch, caplog):
     # Regression: a flat logger.warning(...) is silently dropped by an
     # operator's own ERROR/CRITICAL level (WARNING < ERROR), so the
@@ -107,6 +114,7 @@ def test_bridges_fastmcp_log_level_at_error_severity(monkeypatch, caplog):
     assert warning.levelno == logging.ERROR
 
 
+@pytest.mark.small
 def test_empty_legacy_log_level_is_not_bridged(monkeypatch, caplog):
     # env() treats an empty prefixed value as unset; the legacy variable
     # must be read the same way, or FASTMCP_LOG_LEVEL="" fires a spurious
@@ -119,6 +127,7 @@ def test_empty_legacy_log_level_is_not_bridged(monkeypatch, caplog):
     assert _bridge_warnings(caplog) == []
 
 
+@pytest.mark.small
 def test_prefixed_level_wins_and_is_silent(monkeypatch, caplog):
     # The effective-level assertion must live inside the `with` block:
     # caplog.at_level() restores the root logger's *pre-with* level on
@@ -133,6 +142,7 @@ def test_prefixed_level_wins_and_is_silent(monkeypatch, caplog):
     assert _bridge_warnings(caplog) == []
 
 
+@pytest.mark.small
 def test_verbose_overrides_both_and_is_silent(monkeypatch, caplog):
     monkeypatch.setenv("TEST_MCP_LOG_LEVEL", "ERROR")
     monkeypatch.setenv("FASTMCP_LOG_LEVEL", "ERROR")
@@ -142,17 +152,20 @@ def test_verbose_overrides_both_and_is_silent(monkeypatch, caplog):
     assert _bridge_warnings(caplog) == []
 
 
+@pytest.mark.small
 def test_verbose_no_longer_writes_the_fastmcp_env_var(monkeypatch):
     monkeypatch.delenv("FASTMCP_LOG_LEVEL", raising=False)
     configure_logging_from_env("TEST_MCP", verbose=True)
     assert os.environ.get("FASTMCP_LOG_LEVEL") is None
 
 
+@pytest.mark.small
 def test_env_prefix_is_required():
     with pytest.raises(TypeError):
         configure_logging_from_env()  # type: ignore[call-arg]
 
 
+@pytest.mark.small
 def test_stderr_is_tty_false_when_stream_lacks_isatty(monkeypatch):
     # Here monkeypatching sys.stderr itself is correct — unlike the
     # format-selection tests below, this exercises the probe directly
@@ -162,6 +175,7 @@ def test_stderr_is_tty_false_when_stream_lacks_isatty(monkeypatch):
     assert _logging_mod._stderr_is_tty() is False
 
 
+@pytest.mark.small
 def test_stderr_is_tty_false_when_isatty_raises(monkeypatch):
     class _ClosedStream:
         def isatty(self) -> bool:
@@ -171,6 +185,7 @@ def test_stderr_is_tty_false_when_isatty_raises(monkeypatch):
     assert _logging_mod._stderr_is_tty() is False
 
 
+@pytest.mark.small
 def test_stderr_is_tty_true_when_isatty_says_so(monkeypatch):
     class _TtyStream:
         def isatty(self) -> bool:
@@ -213,6 +228,7 @@ def _only_owned_handlers_at_root() -> Iterator[None]:
             root.addHandler(handler)
 
 
+@pytest.mark.small
 def test_format_json_installs_a_single_json_handler(monkeypatch, capsys):
     monkeypatch.setenv("TEST_MCP_LOG_FORMAT", "json")
     configure_logging_from_env("TEST_MCP")
@@ -227,6 +243,7 @@ def test_format_json_installs_a_single_json_handler(monkeypatch, capsys):
     assert payload["key"] == "value"
 
 
+@pytest.mark.small
 def test_format_rich_installs_the_pair_on_a_non_tty(monkeypatch):
     # A CI runner's stderr is not a TTY; an operator setting LOG_FORMAT=rich
     # explicitly must still get Rich there, since the whole point of the
@@ -241,6 +258,7 @@ def test_format_rich_installs_the_pair_on_a_non_tty(monkeypatch):
     assert all(isinstance(h, RichHandler) for h in owned)
 
 
+@pytest.mark.small
 def test_format_rich_renders_conforming_records_via_render_rich(monkeypatch, capsys):
     # Rich mode's non-exc_info handler must render through render_rich, not
     # a bare "%(message)s" substitution: a value containing a space is only
@@ -252,6 +270,7 @@ def test_format_rich_renders_conforming_records_via_render_rich(monkeypatch, cap
     assert 'key="has space"' in err
 
 
+@pytest.mark.small
 def test_format_rich_traceback_handler_renders_via_render_rich_too(monkeypatch, capsys):
     # RichHandler's rich_tracebacks path bypasses Formatter.format() for an
     # exc_info record and calls formatter.formatMessage() directly to build
@@ -269,6 +288,7 @@ def test_format_rich_traceback_handler_renders_via_render_rich_too(monkeypatch, 
     assert 'key="has space"' in err
 
 
+@pytest.mark.small
 def test_never_raise_filter_rich_mode_survives_arg_count_mismatch(monkeypatch, capsys):
     # Reproduces the installed-path bug directly: logging.Formatter.format
     # calls record.getMessage() *before* formatMessage ever runs, so an
@@ -285,6 +305,7 @@ def test_never_raise_filter_rich_mode_survives_arg_count_mismatch(monkeypatch, c
     assert "unrenderable log record" in err
 
 
+@pytest.mark.small
 def test_never_raise_filter_json_mode_survives_arg_count_mismatch(monkeypatch, capsys):
     # JSON mode never called getMessage() early, so it never raised to the
     # caller — but the same bad record used to render as typed fields with
@@ -300,6 +321,7 @@ def test_never_raise_filter_json_mode_survives_arg_count_mismatch(monkeypatch, c
     assert "unrenderable log record" in payload["message"]
 
 
+@pytest.mark.small
 def test_never_raise_filter_json_mode_survives_getmessage_raising_on_msg_str(
     monkeypatch, capsys
 ):
@@ -316,6 +338,7 @@ def test_never_raise_filter_json_mode_survives_getmessage_raising_on_msg_str(
     assert "unrenderable log record" in payload["message"]
 
 
+@pytest.mark.small
 def test_format_auto_picks_rich_on_a_tty(monkeypatch):
     monkeypatch.delenv("TEST_MCP_LOG_FORMAT", raising=False)
     # Monkeypatch the TTY probe itself, not sys.stderr: capsys/pytest already
@@ -331,6 +354,7 @@ def test_format_auto_picks_rich_on_a_tty(monkeypatch):
     assert all(isinstance(h, RichHandler) for h in owned)
 
 
+@pytest.mark.small
 def test_format_auto_picks_json_on_a_non_tty(monkeypatch):
     monkeypatch.delenv("TEST_MCP_LOG_FORMAT", raising=False)
     monkeypatch.setattr(
@@ -342,6 +366,7 @@ def test_format_auto_picks_json_on_a_non_tty(monkeypatch):
     assert not isinstance(owned[0], RichHandler)
 
 
+@pytest.mark.small
 def test_format_unrecognised_value_falls_back_to_auto_silently(monkeypatch, caplog):
     # Consistent with an unknown LOG_LEVEL falling back to INFO: a typo in
     # the format name must not stop a server from starting, or warn either
@@ -360,6 +385,7 @@ def test_format_unrecognised_value_falls_back_to_auto_silently(monkeypatch, capl
     assert all(isinstance(h, RichHandler) for h in owned)
 
 
+@pytest.mark.small
 def test_format_is_case_insensitive(monkeypatch):
     monkeypatch.setenv("TEST_MCP_LOG_FORMAT", "JSON")
     configure_logging_from_env("TEST_MCP")
@@ -370,6 +396,7 @@ def test_format_is_case_insensitive(monkeypatch):
     assert len(_owned_handlers()) == 2
 
 
+@pytest.mark.small
 def test_format_change_leaves_exactly_one_owned_chain(monkeypatch):
     # This is the case _OWNED_ATTR exists for: ``_logging_setup`` must recognise and
     # remove its own handlers from a *previous* mode, not just a previous
@@ -385,6 +412,7 @@ def test_format_change_leaves_exactly_one_owned_chain(monkeypatch):
     assert not isinstance(owned[0], RichHandler)
 
 
+@pytest.mark.small
 def test_format_json_exception_record_has_one_handler_and_an_exception_field(
     monkeypatch, capsys
 ):
@@ -401,6 +429,7 @@ def test_format_json_exception_record_has_one_handler_and_an_exception_field(
     assert "ValueError: boom" in payload["exception"]
 
 
+@pytest.mark.small
 def test_uvicorn_error_logger_untouched(monkeypatch):
     monkeypatch.setenv("TEST_MCP_LOG_LEVEL", "INFO")
     logging.getLogger("uvicorn.error").setLevel(logging.INFO)
@@ -408,6 +437,7 @@ def test_uvicorn_error_logger_untouched(monkeypatch):
     assert logging.getLogger("uvicorn.error").level == logging.INFO
 
 
+@pytest.mark.small
 def test_demotion_idempotent_across_level_flips(monkeypatch):
     # uvicorn.access is left at NOTSET and no longer demoted (it gets the
     # failures-only filter instead — see test_access_filter_* below), so
@@ -427,6 +457,7 @@ def test_demotion_idempotent_across_level_flips(monkeypatch):
     assert demoted.level == logging.NOTSET
 
 
+@pytest.mark.small
 def test_debug_flood_logger_capped_at_info_at_debug(monkeypatch):
     # docket.worker's poll loop emits a DEBUG record per iteration on an
     # idle queue; capping it at INFO keeps DEBUG readable for first-party
@@ -436,18 +467,21 @@ def test_debug_flood_logger_capped_at_info_at_debug(monkeypatch):
     assert logging.getLogger("docket.worker").level == logging.INFO
 
 
+@pytest.mark.small
 def test_debug_flood_logger_capped_at_info_via_verbose(monkeypatch):
     monkeypatch.delenv("TEST_MCP_LOG_LEVEL", raising=False)
     configure_logging_from_env("TEST_MCP", verbose=True)
     assert logging.getLogger("docket.worker").level == logging.INFO
 
 
+@pytest.mark.small
 def test_debug_flood_logger_untouched_below_debug(monkeypatch):
     monkeypatch.setenv("TEST_MCP_LOG_LEVEL", "INFO")
     configure_logging_from_env("TEST_MCP")
     assert logging.getLogger("docket.worker").level == logging.NOTSET
 
 
+@pytest.mark.small
 def test_debug_flood_logger_untouched_above_info(monkeypatch):
     # The cap must never *raise* the effective level: at WARNING the logger
     # stays on inheritance so warnings and errors still pass through.
@@ -456,6 +490,7 @@ def test_debug_flood_logger_untouched_above_info(monkeypatch):
     assert logging.getLogger("docket.worker").level == logging.NOTSET
 
 
+@pytest.mark.small
 def test_debug_flood_cap_idempotent_across_level_flips(monkeypatch):
     worker = logging.getLogger("docket.worker")
 
@@ -472,6 +507,7 @@ def test_debug_flood_cap_idempotent_across_level_flips(monkeypatch):
     assert worker.level == logging.INFO
 
 
+@pytest.mark.small
 def test_debug_flood_logger_filters_poll_records_at_debug(monkeypatch, caplog):
     # Behavioural check, not just a level assertion: at root DEBUG the poll
     # trace is dropped while the worker's INFO records survive.
@@ -488,6 +524,7 @@ def test_debug_flood_logger_filters_poll_records_at_debug(monkeypatch, caplog):
     assert [record.getMessage() for record in caplog.records] == ["Starting worker"]
 
 
+@pytest.mark.small
 def test_debug_flood_cap_leaves_first_party_debug_intact(monkeypatch, caplog):
     monkeypatch.setenv("TEST_MCP_LOG_LEVEL", "DEBUG")
     configure_logging_from_env("TEST_MCP")
@@ -509,6 +546,7 @@ class _Capture(logging.Handler):
         self.messages.append(record.getMessage())
 
 
+@pytest.mark.small
 def test_installs_one_handler_pair_at_root(monkeypatch):
     # Forces rich: this test is about the Rich-specific two-handler shape,
     # which auto-detection would not guarantee under pytest's own stderr
@@ -521,6 +559,7 @@ def test_installs_one_handler_pair_at_root(monkeypatch):
     assert len(owned) == 2
 
 
+@pytest.mark.small
 def test_repeated_calls_do_not_stack_handlers():
     configure_logging_from_env("TEST_MCP")
     first = len(logging.getLogger().handlers)
@@ -529,6 +568,7 @@ def test_repeated_calls_do_not_stack_handlers():
     assert len(logging.getLogger().handlers) == first
 
 
+@pytest.mark.small
 def test_fastmcp_logger_is_neutralised():
     configure_logging_from_env("TEST_MCP")
     fastmcp_logger = logging.getLogger("fastmcp")
@@ -537,6 +577,7 @@ def test_fastmcp_logger_is_neutralised():
     assert fastmcp_logger.level == logging.NOTSET
 
 
+@pytest.mark.small
 def test_temporary_log_level_cannot_revert_the_topology():
     """The regression that parked #323: fastmcp re-running its own config."""
     from fastmcp.utilities.logging import configure_logging, temporary_log_level
@@ -551,6 +592,7 @@ def test_temporary_log_level_cannot_revert_the_topology():
     assert fastmcp_logger.propagate is True
 
 
+@pytest.mark.small
 def test_fastmcp_debug_records_reach_root():
     configure_logging_from_env("TEST_MCP", verbose=True)
     capture = _Capture()
@@ -559,6 +601,7 @@ def test_fastmcp_debug_records_reach_root():
     assert "probe" in capture.messages
 
 
+@pytest.mark.small
 def test_replaces_a_pre_existing_console_handler():
     root = logging.getLogger()
     console = logging.StreamHandler()  # defaults to sys.stderr
@@ -567,6 +610,7 @@ def test_replaces_a_pre_existing_console_handler():
     assert console not in root.handlers
 
 
+@pytest.mark.small
 def test_replaces_a_pre_existing_foreign_rich_handler():
     # Exercises the console.file fallback in _is_console_handler: a foreign
     # RichHandler() (not one of ours, so unmarked by _OWNED_ATTR) still
@@ -579,6 +623,7 @@ def test_replaces_a_pre_existing_foreign_rich_handler():
     assert foreign not in root.handlers
 
 
+@pytest.mark.small
 def test_leaves_non_console_handlers_alone():
     """The #323 fix: an operator's OTLP handler at root must survive."""
     root = logging.getLogger()
@@ -591,6 +636,7 @@ def test_leaves_non_console_handlers_alone():
     assert capture.messages == ["exported", "also exported"]
 
 
+@pytest.mark.small
 def test_caplog_survives(caplog):
     """pytest's handler is a StreamHandler over StringIO — type-based
     console detection would detach it across the whole suite."""
@@ -600,6 +646,7 @@ def test_caplog_survives(caplog):
     assert "captured" in caplog.text
 
 
+@pytest.mark.small
 def test_writes_nothing_to_stdout(capsys):
     # Must fail in both directions: stdout must stay empty, and the record
     # must actually reach stderr — a handler pair that silently dropped
@@ -611,6 +658,7 @@ def test_writes_nothing_to_stdout(capsys):
     assert "stderr only" in captured.err
 
 
+@pytest.mark.small
 def test_exception_records_go_to_the_traceback_handler_only(monkeypatch):
     # Forces rich: this test is about the two-handler exc_info split, which
     # only exists in rich mode — JSON mode has one handler and no such
@@ -659,6 +707,7 @@ def _access_filter(monkeypatch):
     return [f for f in access.filters if type(f).__name__ == "_AccessLogFilter"]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("status", "kept"),
     [
@@ -678,6 +727,7 @@ def test_access_filter_keeps_only_failures(status, kept, monkeypatch):
     assert log_filter.filter(_access_record("GET", "/mcp", status)) is kept
 
 
+@pytest.mark.small
 def test_access_filter_strips_the_query_string(monkeypatch):
     (log_filter,) = _access_filter(monkeypatch)
     record = _access_record("GET", "/authorize?code=SECRET&state=xyz", 401)
@@ -686,6 +736,7 @@ def test_access_filter_strips_the_query_string(monkeypatch):
     assert "/authorize" in record.getMessage()
 
 
+@pytest.mark.small
 def test_access_filter_redacts_the_transfer_token(monkeypatch):
     (log_filter,) = _access_filter(monkeypatch)
     record = _access_record("GET", "/transfer/tok_abc123", 404)
@@ -694,6 +745,7 @@ def test_access_filter_redacts_the_transfer_token(monkeypatch):
     assert "transfer/<redacted>" in record.getMessage()
 
 
+@pytest.mark.small
 def test_access_filter_redacts_the_transfer_token_case_insensitively(monkeypatch):
     # Starlette routes case-sensitively, so "/TRANSFER/..." 404s — a status
     # this filter always keeps — and without a case-insensitive match the
@@ -706,6 +758,7 @@ def test_access_filter_redacts_the_transfer_token_case_insensitively(monkeypatch
     assert "transfer/<redacted>" in record.getMessage()
 
 
+@pytest.mark.small
 def test_access_filter_passes_records_of_another_shape(monkeypatch):
     (log_filter,) = _access_filter(monkeypatch)
     other = logging.LogRecord(
@@ -714,6 +767,7 @@ def test_access_filter_passes_records_of_another_shape(monkeypatch):
     assert log_filter.filter(other) is True
 
 
+@pytest.mark.small
 def test_access_filter_attaches_access_fields_when_it_keeps_a_record(monkeypatch):
     from markdown_vault_mcp._log_render import _ACCESS_FIELDS_ATTR
 
@@ -730,6 +784,7 @@ def test_access_filter_attaches_access_fields_when_it_keeps_a_record(monkeypatch
     assert isinstance(fields.status, int)
 
 
+@pytest.mark.small
 def test_access_filter_does_not_attach_fields_to_a_dropped_record(monkeypatch):
     from markdown_vault_mcp._log_render import _ACCESS_FIELDS_ATTR
 
@@ -739,6 +794,7 @@ def test_access_filter_does_not_attach_fields_to_a_dropped_record(monkeypatch):
     assert not hasattr(record, _ACCESS_FIELDS_ATTR)
 
 
+@pytest.mark.small
 def test_access_filter_does_not_attach_fields_to_an_unrecognised_record(monkeypatch):
     from markdown_vault_mcp._log_render import _ACCESS_FIELDS_ATTR
 
@@ -750,6 +806,7 @@ def test_access_filter_does_not_attach_fields_to_an_unrecognised_record(monkeypa
     assert not hasattr(other, _ACCESS_FIELDS_ATTR)
 
 
+@pytest.mark.small
 def test_end_to_end_json_access_line_carries_fields_not_message(monkeypatch, capsys):
     # Integration check, not unit-level: a real access.info(...) call must
     # pass through the installed filter and the installed JsonFormatter
@@ -778,6 +835,7 @@ def test_end_to_end_json_access_line_carries_fields_not_message(monkeypatch, cap
     assert "SECRET" not in line
 
 
+@pytest.mark.small
 def test_access_filter_present_and_keeps_success_at_debug():
     # Redaction must never be a side effect of verbosity: the filter stays
     # installed at DEBUG, it just stops dropping 2xx/3xx records.
@@ -789,6 +847,7 @@ def test_access_filter_present_and_keeps_success_at_debug():
     assert log_filter.filter(_access_record("GET", "/mcp", 200)) is True
 
 
+@pytest.mark.small
 def test_access_lines_redacted_at_debug():
     # Live handler attached at root, not the filter's return value: proves
     # the secrets are actually gone from what a handler receives, for the
@@ -828,6 +887,7 @@ def test_access_lines_redacted_at_debug():
         logging.getLogger().removeHandler(handler)
 
 
+@pytest.mark.small
 def test_access_filter_rule_tracks_the_latest_call(monkeypatch):
     # Idempotence must not go stale on a flip: the surviving instance after
     # DEBUG must apply DEBUG's rule (keep 200s), and after flipping back to
@@ -850,18 +910,21 @@ def test_access_filter_rule_tracks_the_latest_call(monkeypatch):
     assert filters[0].filter(_access_record("GET", "/mcp", 200)) is False
 
 
+@pytest.mark.small
 def test_repeated_calls_leave_one_access_filter(monkeypatch):
     configure_logging_from_env("TEST_MCP")
     configure_logging_from_env("TEST_MCP")
     assert len(_access_filter(monkeypatch)) == 1
 
 
+@pytest.mark.small
 def test_debug_then_info_leaves_no_residue(monkeypatch):
     configure_logging_from_env("TEST_MCP", verbose=True)
     configure_logging_from_env("TEST_MCP")
     assert len(_access_filter(monkeypatch)) == 1
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("name", ["mcp.server.lowlevel.server", "httpx", "httpcore"])
 def test_noisy_loggers_demoted_at_info(name, monkeypatch):
     monkeypatch.delenv("TEST_MCP_LOG_LEVEL", raising=False)
@@ -870,12 +933,14 @@ def test_noisy_loggers_demoted_at_info(name, monkeypatch):
     assert logging.getLogger(name).level == logging.WARNING
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("name", ["mcp.server.lowlevel.server", "httpx", "httpcore"])
 def test_noisy_loggers_restored_at_debug(name):
     configure_logging_from_env("TEST_MCP", verbose=True)
     assert logging.getLogger(name).level == logging.NOTSET
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("name", ["mcp.server.lowlevel.server", "httpx", "httpcore"])
 def test_noisy_loggers_never_louder_than_operator_level(name, monkeypatch):
     # Regression: a flat WARNING demotion *raises* the effective level for
@@ -887,11 +952,13 @@ def test_noisy_loggers_never_louder_than_operator_level(name, monkeypatch):
     assert logging.getLogger(name).level == logging.ERROR
 
 
+@pytest.mark.small
 def test_uvicorn_error_is_never_demoted():
     configure_logging_from_env("TEST_MCP")
     assert logging.getLogger("uvicorn.error").level == logging.NOTSET
 
 
+@pytest.mark.small
 def test_access_logger_level_is_notset():
     """Left at NOTSET rather than pinned: the filter decides which requests
     are worth a line, the level decides whether the operator wants request
@@ -900,11 +967,13 @@ def test_access_logger_level_is_notset():
     assert logging.getLogger("uvicorn.access").level == logging.NOTSET
 
 
+@pytest.mark.small
 def test_docket_worker_capped_at_debug():
     configure_logging_from_env("TEST_MCP", verbose=True)
     assert logging.getLogger("docket.worker").level == logging.INFO
 
 
+@pytest.mark.small
 def test_access_line_dropped_by_level_before_the_filter_sees_it(monkeypatch):
     # End-to-end check with a real handler attached at root, not caplog, and
     # a real logging call (access.info(...)) rather than a hand-built record
@@ -936,6 +1005,7 @@ def test_access_line_dropped_by_level_before_the_filter_sees_it(monkeypatch):
         logging.getLogger().removeHandler(handler)
 
 
+@pytest.mark.small
 def test_filter_and_redaction_survive_a_direct_uvicorn_dictconfig():
     """Defence in depth for a downstream that calls uvicorn directly.
 

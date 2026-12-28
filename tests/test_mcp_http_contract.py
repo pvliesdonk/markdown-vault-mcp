@@ -81,6 +81,7 @@ def _session(origin: str) -> Iterator[tuple[httpx.Client, dict[str, Any]]]:
         yield client, result
 
 
+@pytest.mark.medium
 def test_mvm_http_initialize_discover_search_read(discovery_source: Path) -> None:
     """Expose the real vault's instructions, reader schemas and native payloads."""
     config = ProjectConfig(source_dir=discovery_source, embedding_provider=None)
@@ -123,6 +124,7 @@ def test_mvm_http_initialize_discover_search_read(discovery_source: Path) -> Non
         assert json.loads(note["content"][0]["text"]) == note["structuredContent"]
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("kind", ["structured", "empty", "text", "error"])
 def test_http_whole_result_shapes(kind: str) -> None:
     """Retain distinct text, empty structured objects, nested metadata and errors."""
@@ -174,6 +176,7 @@ def test_http_whole_result_shapes(kind: str) -> None:
     assert calls == [kind]  # No implicit retry of the returned failure.
 
 
+@pytest.mark.medium
 def test_http_protocol_error_is_not_a_tool_result() -> None:
     """Keep an unknown JSON-RPC method distinct from a returned tool failure."""
     server = FastMCP("synthetic-protocol-contract")

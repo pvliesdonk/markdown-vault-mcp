@@ -89,6 +89,7 @@ def _serve(monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
     return level
 
 
+@pytest.mark.medium
 def test_verbose_flag_survives_server_construction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -96,6 +97,7 @@ def test_verbose_flag_survives_server_construction(
     assert _serve(monkeypatch, "-v") == logging.DEBUG
 
 
+@pytest.mark.medium
 def test_legacy_level_variable_warns_once(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
