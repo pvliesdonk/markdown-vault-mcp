@@ -1218,6 +1218,7 @@ def test_an_attempted_identity_that_did_not_land_is_not_adopted(store: Any) -> N
     assert store.identity == _ID
 
 
+@pytest.mark.medium
 def test_generation_replay_validates_before_yielding_rows() -> None:
     from markdown_vault_mcp.stores._postgres_rows import generation_replay
 
@@ -1235,26 +1236,48 @@ def test_generation_replay_validates_before_yielding_rows() -> None:
         assert [r[0] for r in replay.chunks()] == ["a.md", "b.md"]
 
 
-@pytest.mark.parametrize("failure", ["duplicate", "dimension", "json", "iterator"])
-def test_generation_replay_refuses_late_invalid_input(failure: str) -> None:
+def _unstorable_document() -> DocumentRows:
+    document = _doc("b.md", [[1, 0, 0]])
+    document.rows[0].metadata["bad"] = float("nan")
+    return document
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("late", "why"),
+    [
+        (_doc("a.md", [[1, 0, 0]]), r"'a\.md' twice"),
+        (_doc("b.md", [[1, 0]]), "holds dimension 3, the rows have 2"),
+        (_unstorable_document(), r"metadata of 'b\.md'"),
+    ],
+    ids=["duplicate", "dimension", "json"],
+)
+def test_generation_replay_refuses_a_late_invalid_document(
+    late: DocumentRows, why: str
+) -> None:
+    from markdown_vault_mcp.stores._postgres_rows import generation_replay
+
+    documents = iter([_doc("a.md", [[1, 0, 0]]), late])
+    with pytest.raises(ValueError, match=why), generation_replay(documents, 3):
+        pytest.fail("invalid generation reached the transaction")
+
+
+@pytest.mark.medium
+def test_generation_replay_passes_on_a_failure_of_its_source() -> None:
     from markdown_vault_mcp.stores._postgres_rows import generation_replay
 
     def documents() -> Iterator[DocumentRows]:
         yield _doc("a.md", [[1, 0, 0]])
-        if failure == "iterator":
-            raise RuntimeError("source failed")
-        document = _doc(
-            "a.md" if failure == "duplicate" else "b.md",
-            [[1, 0] if failure == "dimension" else [1, 0, 0]],
-        )
-        if failure == "json":
-            document.rows[0].metadata["bad"] = float("nan")
-        yield document
+        raise RuntimeError("source failed")
 
-    with pytest.raises((ValueError, RuntimeError)), generation_replay(documents(), 3):
-        pytest.fail("invalid generation reached the transaction")
+    with (
+        pytest.raises(RuntimeError, match="source failed"),
+        generation_replay(documents(), 3),
+    ):
+        pytest.fail("a broken generation reached the transaction")
 
 
+@pytest.mark.medium
 def test_generation_replay_closes_scratch_and_preserves_json() -> None:
     from markdown_vault_mcp.stores._postgres_rows import generation_replay
 
@@ -1272,6 +1295,7 @@ def test_generation_replay_closes_scratch_and_preserves_json() -> None:
     assert stream.closed
 
 
+@pytest.mark.medium
 def test_invalid_generation_never_enters_writing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1290,6 +1314,7 @@ def test_invalid_generation_never_enters_writing(
         )
 
 
+@pytest.mark.small
 def test_generation_load_copies_keys_before_replay() -> None:
     from unittest.mock import MagicMock
 
@@ -1317,6 +1342,7 @@ def test_generation_load_copies_keys_before_replay() -> None:
     assert events == ["a.md", "b.md", "chunk"]
 
 
+@pytest.mark.small
 def test_scratch_flush_failure_precedes_transaction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1350,6 +1376,7 @@ def test_scratch_flush_failure_precedes_transaction(
         store.publish_generation(_ID, [_doc("a.md", [[1, 0, 0]])])
 
 
+@pytest.mark.medium
 def test_postgres_generation_releases_older_vector_payloads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1384,6 +1411,7 @@ def test_postgres_generation_releases_older_vector_payloads(
         store.publish_generation(_ID, documents())
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("reset_pending", [False, True])
 def test_generation_publication_replays_once_and_adopts_identity(
     monkeypatch: pytest.MonkeyPatch, reset_pending: bool
@@ -1423,6 +1451,7 @@ def test_generation_publication_replays_once_and_adopts_identity(
     assert [row[0] for row in load_event[3]] == ["a.md"]
 
 
+@pytest.mark.medium
 def test_generation_closes_scratch_after_write_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
