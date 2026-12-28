@@ -802,6 +802,7 @@ def _queued_behind_close(store: Any, call: Callable[[], Any]) -> list[Exception]
         store._closed = True  # what close() does while it holds the lock
         store._registry.close()
     worker.join()
+    store._lock = held
     return errors
 
 

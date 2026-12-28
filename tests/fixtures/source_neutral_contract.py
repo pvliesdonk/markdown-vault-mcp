@@ -2,11 +2,12 @@
 
 Subclass :class:`SourceNeutralContract` beside
 :class:`~tests.fixtures.vector_store_contract.VectorStoreContract`; it uses
-the same ``make_store`` fixture. :class:`SourceNeutralRebuildContract` holds the
-one case that builds the whole store and takes it too. The source is a dict: notes reach the
-keyword index as :class:`ParsedNote` objects, the reconciler reads only the
-keyword index, and the dict answers the source probe. Nothing on disk is
-the source. Writer B's interleavings run inside writer A's provider or
+the same ``make_store`` fixture. :class:`SourceNeutralRebuildContract` holds
+the one case that builds the whole store and takes that fixture too.
+
+The source is a dict: notes reach the keyword index as :class:`ParsedNote`
+objects, the reconciler reads only the keyword index, and the dict answers
+the source probe. Nothing on disk is the source. Writer B's interleavings run inside writer A's provider or
 probe call, or just after A reads the keyword index: every window
 between A's reads and its write (#1508).
 """

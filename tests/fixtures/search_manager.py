@@ -34,6 +34,17 @@ if TYPE_CHECKING:
     from markdown_vault_mcp.providers import EmbeddingProvider
 
 
+def _index_of(notes: Mapping[str, str], indexed_fields: Sequence[str]) -> FTSIndex:
+    """Return a real index of *notes*, in memory."""
+    fts = FTSIndex(":memory:", indexed_frontmatter_fields=list(indexed_fields))
+    fts.build_from_notes(
+        parse_note_content(text.encode("utf-8"), path, 0.0)
+        for path, text in notes.items()
+    )
+    fts.resolve_vault_wikilinks()
+    return fts
+
+
 def search_manager(
     notes: Mapping[str, str],
     *,
@@ -58,13 +69,7 @@ def search_manager(
     Returns:
         The manager.
     """
-    fts = FTSIndex(":memory:", indexed_frontmatter_fields=list(indexed_fields))
-    fts.build_from_notes(
-        parse_note_content(text.encode("utf-8"), path, 0.0)
-        for path, text in notes.items()
-    )
-    fts.resolve_vault_wikilinks()
-    index = options.get("fts", fts)
+    index = options.get("fts") or _index_of(notes, indexed_fields)
     manager = SearchManager(
         source_dir=ABSENT_DIR,
         indexed_frontmatter_fields=list(indexed_fields),
