@@ -4489,7 +4489,8 @@ operations to them. No manager holds a back-reference to Vault.
 
 Each manager receives its dependencies as constructor arguments. This enables
 isolated unit testing and clear dependency boundaries. Pure utility functions
-live in ``utils/text.py`` (normalization, position mapping, fuzzy matching) and
+live in ``utils/text.py`` (normalization, position mapping, fuzzy matching),
+``utils/text_edit.py`` (what an edit replaces and when it is refused) and
 ``utils/links.py`` (link target computation and replacement).
 
 #### The file layer
