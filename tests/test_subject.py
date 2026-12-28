@@ -46,6 +46,7 @@ def patch_get_access_token() -> Callable[
     return _set
 
 
+@pytest.mark.small
 class TestGetSubjectAuthModeNone:
     def test_returns_local_when_no_token_and_mode_none(self, patch_get_access_token):
         # Simulate auth_mode=none after build_auth
@@ -54,6 +55,7 @@ class TestGetSubjectAuthModeNone:
             assert get_subject() == "local"
 
 
+@pytest.mark.small
 class TestGetSubjectBearerSingle:
     def test_returns_default_subject_from_client_id(self, patch_get_access_token):
         cfg = ServerConfig(bearer_token="x", bearer_default_subject="bearer-anon")
@@ -62,6 +64,7 @@ class TestGetSubjectBearerSingle:
             assert get_subject() == "bearer-anon"
 
 
+@pytest.mark.medium
 class TestGetSubjectBearerMapped:
     def test_returns_mapped_subject(self, patch_get_access_token, tmp_path):
         token_file = tmp_path / "tokens.toml"
@@ -76,6 +79,7 @@ class TestGetSubjectBearerMapped:
             assert get_subject() == "user:alice@example.com"
 
 
+@pytest.mark.small
 class TestGetSubjectOIDC:
     def test_returns_sub_claim(self, patch_get_access_token):
         # Mode pointer is irrelevant here — claims["sub"] always wins.
@@ -114,6 +118,7 @@ class TestGetSubjectOIDC:
             assert get_subject() is None
 
 
+@pytest.mark.small
 class TestGetSubjectMissing:
     def test_returns_none_when_no_token_and_auth_configured(
         self, patch_get_access_token
@@ -124,6 +129,7 @@ class TestGetSubjectMissing:
             assert get_subject() is None
 
 
+@pytest.mark.small
 class TestExplicitContextIsolation:
     def test_two_build_auth_calls_in_separate_contexts_dont_clobber(
         self, patch_get_access_token
@@ -187,6 +193,7 @@ class TestExplicitContextIsolation:
         assert observed["b"] is None
 
 
+@pytest.mark.small
 class TestGetClaims:
     def test_returns_claims_dict_when_token_has_claims(self, patch_get_access_token):
         claims = {"sub": "u1", "name": "Alice", "email": "alice@example.com"}
