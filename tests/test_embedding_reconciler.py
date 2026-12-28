@@ -849,6 +849,20 @@ class TestRebuild:
         hashes = {r["path"]: r["content_hash"] for r in fts.list_chunks()}
         assert (store.generation, store.tokens()) == (1, hashes)
 
+    def test_a_batch_that_overflows_float32_is_skipped_alone(self) -> None:
+        fts, provider, store, _ = _setup(NOTES)
+        real = provider.embed
+        provider.embed = (
+            lambda texts: [  # type: ignore[method-assign]
+                [1e39, *v[1:]] if "Apples" in t else v
+                for t, v in zip(texts, real(texts), strict=True)
+            ]
+        )
+        rec = _reconciler(fts, provider, batch_size=1)
+        outcome = rec.rebuild(store, store.identity)
+        assert (outcome.embedded, outcome.failed_batches) == (1, 1)
+        assert sorted(metadata_by_path(store)) == ["b.md"]
+
     def test_a_failed_batch_is_left_for_convergence(self) -> None:
         notes = {f"n{i}.md": f"# N{i}\n\nBody {i}.\n" for i in range(6)}
         _fts, provider, store, rec = _setup(notes)

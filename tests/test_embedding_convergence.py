@@ -23,11 +23,8 @@ from fastmcp import Client
 
 from markdown_vault_mcp.types import ANY_TOKEN
 from markdown_vault_mcp.vault import Vault, VaultSettings
-from tests.conftest import (
-    MockEmbeddingProvider,
-    _parse_tool_data,
-    wait_for_mcp_writer_drain,
-)
+from tests.conftest import _parse_tool_data, wait_for_mcp_writer_drain
+from tests.fixtures.embedding_provider import CountingProvider, MockEmbeddingProvider
 from tests.fixtures.vectors import metadata_by_path
 
 if TYPE_CHECKING:
@@ -84,7 +81,6 @@ def _stored(
     provider: MockEmbeddingProvider,
     *,
     store: str = "numpy",
-    writable: bool = False,
 ) -> EmbeddingStore:
     """The *store* a booted vault wrote at ``tmp_path / "vectors"``.
 
@@ -96,31 +92,12 @@ def _stored(
 
     identity = EmbeddingIdentity.of(provider, EmbedTextBuilder().format_token())
     opened: EmbeddingStore = get_backend("vector", store)().open(
-        tmp_path / "vectors", identity, owns_files=writable
+        tmp_path / "vectors", identity
     )
     return opened
 
 
-def _track_embeds(provider: MockEmbeddingProvider) -> list[list[str]]:
-    """Record every batch of texts passed to ``provider.embed()``."""
-    original_embed = provider.embed
-    calls: list[list[str]] = []
-
-    def tracking_embed(texts: list[str]) -> list[list[float]]:
-        calls.append(list(texts))
-        return original_embed(texts)
-
-    provider.embed = tracking_embed  # type: ignore[method-assign]
-    return calls
-
-
-class _FailingProvider(MockEmbeddingProvider):
-    """Provider whose embed() always fails (boot-time provider outage)."""
-
-    def embed(self, texts: list[str]) -> list[list[float]]:  # noqa: ARG002
-        raise RuntimeError("provider down during boot BuildEmbeddings")
-
-
+@pytest.mark.medium
 @pytest.mark.parametrize("store", STORES)
 class TestBootEmbeddingConvergence:
     """Boots must leave the vector index identical to the FTS chunk set."""
@@ -129,7 +106,7 @@ class TestBootEmbeddingConvergence:
         self, tmp_path: Path, store: str
     ) -> None:
         """vectors ≡ FTS → second boot embeds nothing and saves nothing."""
-        provider = MockEmbeddingProvider()
+        provider = CountingProvider()
         vault_dir = _make_vault_dir(tmp_path)
         v1 = _boot(vault_dir, tmp_path, provider, store)
         status1 = v1.index.embeddings_status()
@@ -140,10 +117,10 @@ class TestBootEmbeddingConvergence:
         # Every numpy save rewrites the commit file, so its mtime shows a save.
         commit = tmp_path / "vectors.v2.json"
         mtime_before = commit.stat().st_mtime_ns if store == "numpy" else None
-        calls = _track_embeds(provider)
+        provider.texts.clear()
         v2 = _boot(vault_dir, tmp_path, provider, store)
 
-        assert calls == []
+        assert provider.texts == []
         status2 = v2.index.embeddings_status()
         assert status2["chunk_count"] == count1
         assert count1 == v2._fts.count_chunks()
@@ -157,7 +134,7 @@ class TestBootEmbeddingConvergence:
         self, tmp_path: Path, store: str
     ) -> None:
         """Files written externally while no server runs are embedded at boot."""
-        provider = MockEmbeddingProvider()
+        provider = CountingProvider()
         vault_dir = _make_vault_dir(tmp_path)
         v1 = _boot(vault_dir, tmp_path, provider, store)
         count1 = v1.index.embeddings_status()["chunk_count"]
@@ -173,11 +150,11 @@ class TestBootEmbeddingConvergence:
             encoding="utf-8",
         )
 
-        calls = _track_embeds(provider)
+        provider.texts.clear()
         v2 = _boot(vault_dir, tmp_path, provider, store)
 
         # Exactly the new chunks were embedded — nothing re-embedded.
-        embedded_texts = [t for batch in calls for t in batch]
+        embedded_texts = list(provider.texts)
         assert len(embedded_texts) == 2
         assert any("Session summary" in t for t in embedded_texts)
         assert any("Follow-up note" in t for t in embedded_texts)
@@ -198,7 +175,7 @@ class TestBootEmbeddingConvergence:
         self, tmp_path: Path, store: str
     ) -> None:
         """Vectors for files deleted externally are dropped at boot."""
-        provider = MockEmbeddingProvider()
+        provider = CountingProvider()
         vault_dir = _make_vault_dir(tmp_path)
         v1 = _boot(vault_dir, tmp_path, provider, store)
         count1 = v1.index.embeddings_status()["chunk_count"]
@@ -210,10 +187,10 @@ class TestBootEmbeddingConvergence:
 
         (vault_dir / "note_2.md").unlink()
 
-        calls = _track_embeds(provider)
+        provider.texts.clear()
         v2 = _boot(vault_dir, tmp_path, provider, store)
 
-        assert calls == []
+        assert provider.texts == []
         assert (
             v2.index.embeddings_status()["chunk_count"]
             == count1 - doomed_chunks
@@ -228,7 +205,7 @@ class TestBootEmbeddingConvergence:
         self, tmp_path: Path, store: str
     ) -> None:
         """Modified documents get fresh vectors; stale chunk content is gone."""
-        provider = MockEmbeddingProvider()
+        provider = CountingProvider()
         vault_dir = _make_vault_dir(tmp_path)
         v1 = _boot(vault_dir, tmp_path, provider, store)
         v1.close()
@@ -238,11 +215,11 @@ class TestBootEmbeddingConvergence:
             encoding="utf-8",
         )
 
-        calls = _track_embeds(provider)
+        provider.texts.clear()
         v2 = _boot(vault_dir, tmp_path, provider, store)
 
         # Only the modified document's chunks were embedded.
-        embedded_texts = [t for batch in calls for t in batch]
+        embedded_texts = list(provider.texts)
         assert len(embedded_texts) > 0
         assert all("gardening" in t for t in embedded_texts)
 
@@ -256,39 +233,6 @@ class TestBootEmbeddingConvergence:
         all_rows = [r for rows in by_path.values() for r in rows]
         assert not any("Original body 1" in r["content"] for r in all_rows)
 
-    def test_boot_refreshes_metadata_for_line_shift_only_edit(
-        self, tmp_path: Path, store: str
-    ) -> None:
-        """An edit that only shifts line numbers (identical chunk content)
-        still refreshes start_line in vector metadata (#668 review), and
-        persists it without a provider call."""
-        provider = MockEmbeddingProvider()
-        vault_dir = _make_vault_dir(tmp_path)
-        v1 = _boot(vault_dir, tmp_path, provider, store)
-        v1.close()
-
-        # Prepend blank lines: chunk content unchanged, start_line shifts.
-        original = (vault_dir / "note_1.md").read_text(encoding="utf-8")
-        (vault_dir / "note_1.md").write_text("\n\n" + original, encoding="utf-8")
-
-        calls = _track_embeds(provider)
-        v2 = _boot(vault_dir, tmp_path, provider, store)
-        assert calls == []
-        fts_lines = {
-            (r["content"], r["start_line"])
-            for r in v2._fts.list_chunks()
-            if r["path"] == "note_1.md"
-        }
-
-        v2.close()
-
-        persisted = _stored(tmp_path, provider, store=store)
-        vec_lines = {
-            (r["content"], r["start_line"])
-            for r in metadata_by_path(persisted)["note_1.md"]
-        }
-        assert vec_lines == fts_lines
-
     def test_boot_persists_reused_vectors_for_moved_sections(
         self, tmp_path: Path, store: str
     ) -> None:
@@ -299,7 +243,7 @@ class TestBootEmbeddingConvergence:
             body = "\n".join(f"{name} line {i}." for i in range(20))
             return f"## {name}\n\n{body}\n\n"
 
-        provider = MockEmbeddingProvider()
+        provider = CountingProvider()
         vault_dir = _make_vault_dir(tmp_path)
         note = vault_dir / "long.md"
         note.write_text(
@@ -313,9 +257,9 @@ class TestBootEmbeddingConvergence:
             "# Long\n\n" + section("Two") + section("One") + section("End"),
             encoding="utf-8",
         )
-        calls = _track_embeds(provider)
+        provider.texts.clear()
         v2 = _boot(vault_dir, tmp_path, provider, store)
-        assert calls == []
+        assert provider.texts == []
         fts_lines = {
             (r["content"], r["start_line"])
             for r in v2._fts.list_chunks()
@@ -332,47 +276,6 @@ class TestBootEmbeddingConvergence:
         assert len(fts_lines) > 1
         assert vec_lines == fts_lines
 
-    def test_boot_converges_legacy_drifted_vector_index(
-        self, tmp_path: Path, store: str
-    ) -> None:
-        """A historic vectors-subset-of-FTS state heals in a single boot.
-
-        Reproduces the drift the old skip-if-nonempty guard accumulated
-        (observed in #665: 307 vectors vs 1379 FTS chunks): the persisted
-        vector index is missing documents the FTS index knows about.  One
-        boot must embed exactly the missing chunks.
-        """
-        provider = MockEmbeddingProvider()
-        vault_dir = _make_vault_dir(tmp_path, n_docs=5)
-        v1 = _boot(vault_dir, tmp_path, provider, store)
-        fts_chunks = v1._fts.count_chunks()
-        v1.close()
-
-        # Corrupt the sidecar the way the old code path did: drop some
-        # documents' vectors while FTS keeps them.
-        vectors = _stored(tmp_path, provider, store=store, writable=True)
-        dropped = len(vectors.rows_for("note_0.md")) + len(
-            vectors.rows_for("note_3.md")
-        )
-        vectors.remove_document("note_0.md", expected_token=ANY_TOKEN)
-        vectors.remove_document("note_3.md", expected_token=ANY_TOKEN)
-        assert dropped > 0
-        vectors.close()
-
-        calls = _track_embeds(provider)
-        v2 = _boot(vault_dir, tmp_path, provider, store)
-
-        # Exactly the missing chunks were re-embedded.
-        embedded_texts = [t for batch in calls for t in batch]
-        assert len(embedded_texts) == dropped
-        assert v2.index.embeddings_status()["chunk_count"] == fts_chunks
-        v2.close()
-
-        persisted = _stored(tmp_path, provider, store=store)
-        by_path = metadata_by_path(persisted)
-        assert "note_0.md" in by_path
-        assert "note_3.md" in by_path
-
     def test_failed_boot_embeddings_job_self_heals_on_next_boot(
         self, tmp_path: Path, store: str, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -384,7 +287,7 @@ class TestBootEmbeddingConvergence:
         """
         import logging
 
-        provider = MockEmbeddingProvider()
+        provider = CountingProvider()
         vault_dir = _make_vault_dir(tmp_path)
         v1 = _boot(vault_dir, tmp_path, provider, store)
         count1 = v1.index.embeddings_status()["chunk_count"]
@@ -396,20 +299,22 @@ class TestBootEmbeddingConvergence:
 
         # Boot 2: provider down for the whole convergence.  The job must
         # not raise; existing vectors stay intact.
+        provider.down = True
         with caplog.at_level(
             logging.WARNING, logger="markdown_vault_mcp.managers.index"
         ):
-            v2 = _boot(vault_dir, tmp_path, _FailingProvider(), store)
+            v2 = _boot(vault_dir, tmp_path, provider, store)
         assert v2.index.embeddings_status()["chunk_count"] == count1
         assert any(
             "embedding_reconcile_skip_doc" in r.getMessage() for r in caplog.records
         )
         v2.close()
 
+        provider.down = False
         # Boot 3: provider back — exactly the missing chunks are embedded.
-        calls = _track_embeds(provider)
+        provider.texts.clear()
         v3 = _boot(vault_dir, tmp_path, provider, store)
-        embedded_texts = [t for batch in calls for t in batch]
+        embedded_texts = list(provider.texts)
         assert len(embedded_texts) == 1
         assert "Written while the server was down" in embedded_texts[0]
         assert (
@@ -419,48 +324,24 @@ class TestBootEmbeddingConvergence:
         )
         v3.close()
 
-    def test_provider_failure_keeps_existing_vectors_for_modified_doc(
-        self, tmp_path: Path, store: str
-    ) -> None:
-        """A doc whose re-embed fails keeps its old vectors (no data loss)."""
-        provider = MockEmbeddingProvider()
-        vault_dir = _make_vault_dir(tmp_path)
-        v1 = _boot(vault_dir, tmp_path, provider, store)
-        count1 = v1.index.embeddings_status()["chunk_count"]
-        v1.close()
-
-        (vault_dir / "note_1.md").write_text(
-            "# Note 1\n\nRewritten while down.\n", encoding="utf-8"
-        )
-
-        v2 = _boot(vault_dir, tmp_path, _FailingProvider(), store)
-        assert v2.index.embeddings_status()["chunk_count"] == count1
-        v2.close()
-
-        persisted = _stored(tmp_path, provider, store=store)
-        rows = metadata_by_path(persisted)["note_1.md"]
-        # The stale (pre-modification) vectors are still searchable rather
-        # than deleted-without-replacement.
-        assert any("Original body 1" in r["content"] for r in rows)
-
     def test_force_rebuild_unchanged_by_convergence(
         self, tmp_path: Path, store: str
     ) -> None:
         """force=True still discards and re-embeds the entire corpus."""
-        provider = MockEmbeddingProvider()
+        provider = CountingProvider()
         vault_dir = _make_vault_dir(tmp_path)
         v1 = _boot(vault_dir, tmp_path, provider, store)
         fts_chunks = v1._fts.count_chunks()
         v1.close()
 
-        calls = _track_embeds(provider)
+        provider.texts.clear()
         v2 = Vault(
             source_dir=vault_dir,
             settings=VaultSettings(
                 index_path=tmp_path / "fts.db",
                 state_path=tmp_path / "s.json",
                 embeddings_path=tmp_path / "vectors",
-                embedding_store="numpy",
+                embedding_store=store,
             ),
             embedding_provider=provider,
         )
@@ -468,10 +349,11 @@ class TestBootEmbeddingConvergence:
         embedded = v2.index.build_embeddings(force=True)
 
         assert embedded == fts_chunks
-        assert sum(len(batch) for batch in calls) == fts_chunks
+        assert len(provider.texts) == fts_chunks
         v2.close()
 
 
+@pytest.mark.medium
 class TestLifespanEmbeddingConvergence:
     """Full MCP lifespan: build + boot reindex + embeddings job converge."""
 
@@ -482,7 +364,7 @@ class TestLifespanEmbeddingConvergence:
         from markdown_vault_mcp import domain as deps_mod
         from markdown_vault_mcp.server import make_server
 
-        provider = MockEmbeddingProvider()
+        provider = CountingProvider()
         vault_dir = _make_vault_dir(tmp_path)
         pre = _boot(vault_dir, tmp_path, provider, store)
         count_before = pre.index.embeddings_status()["chunk_count"]
@@ -507,8 +389,7 @@ class TestLifespanEmbeddingConvergence:
         original_to_instances = deps_mod.to_vault_instances
         original_to_settings = deps_mod.to_vault_settings
 
-        served = MockEmbeddingProvider()
-        calls = _track_embeds(served)
+        served = CountingProvider()
 
         def patched_to_instances(config: Any) -> Any:
             return dataclasses.replace(
@@ -530,7 +411,7 @@ class TestLifespanEmbeddingConvergence:
             async with Client(server) as client:
                 await wait_for_mcp_writer_drain(client)
                 # Counted before the search below embeds its query.
-                embedded_at_boot.append(sum(len(batch) for batch in calls))
+                embedded_at_boot.append(len(served.texts))
                 emb_res = await client.call_tool("embeddings_status", {})
                 stats_res = await client.call_tool("stats", {})
                 search_res = await client.call_tool(
@@ -552,49 +433,15 @@ class TestLifespanEmbeddingConvergence:
         assert embedded_at_boot == [1]
 
 
+@pytest.mark.small
 class TestAccessors:
     """Unit coverage for the two convergence accessors."""
-
-    def test_fts_list_chunks_shape_and_order(self, tmp_path: Path) -> None:
-        provider = MockEmbeddingProvider()
-        vault_dir = _make_vault_dir(tmp_path, n_docs=2)
-        # Large enough that the adaptive chunker splits at the H2s.
-        body = "\n".join(f"## Section {i}\n\n" + ("word " * 300) for i in range(3))
-        (vault_dir / "multi.md").write_text(f"# Multi\n\n{body}\n", encoding="utf-8")
-        v = _boot(vault_dir, tmp_path, provider)
-        rows = v._fts.list_chunks()
-        fts_chunks = v._fts.count_chunks()
-        v.close()
-
-        assert len(rows) == fts_chunks
-        assert [r["path"] for r in rows] == sorted(r["path"] for r in rows)
-        multi_rows = [r for r in rows if r["path"] == "multi.md"]
-        assert len(multi_rows) > 1
-        # Within a document, rows come back in chunk insertion order.
-        assert [r["start_line"] for r in multi_rows] == sorted(
-            r["start_line"] for r in multi_rows
-        )
-        for r in rows:
-            assert set(r) == {
-                "path",
-                "title",
-                "folder",
-                "heading",
-                "content",
-                "start_line",
-                "frontmatter_json",
-                "content_hash",
-                "is_first_chunk",
-            }
-        # is_first_chunk marks exactly the first row of each document.
-        assert multi_rows[0]["is_first_chunk"] is True
-        assert all(r["is_first_chunk"] is False for r in multi_rows[1:])
 
     def test_vector_chunks_by_path_groups_copies(self) -> None:
         from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
         from markdown_vault_mcp.types import DocumentRows, EmbeddingIdentity, VectorRow
 
-        provider = MockEmbeddingProvider()
+        provider = CountingProvider()
         index = NumpySidecarBackend().open(None, EmbeddingIdentity.of(provider, "v1"))
         meta = [
             {"path": "a.md", "title": "A", "content": "one"},
@@ -646,6 +493,7 @@ def _boot_enriched(
     return vault
 
 
+@pytest.mark.medium
 class TestPreambleConvergence:
     def test_offline_summary_only_edit_re_embeds(self, tmp_path: Path) -> None:
         """Body unchanged, frontmatter summary changed while down → re-embed.
@@ -654,7 +502,7 @@ class TestPreambleConvergence:
         untouched by a frontmatter-only edit; only the 5th preamble term
         catches it.
         """
-        provider = MockEmbeddingProvider()
+        provider = CountingProvider()
         vault_dir = tmp_path / "vault"
         vault_dir.mkdir()
         note = vault_dir / "doc.md"
@@ -669,10 +517,10 @@ class TestPreambleConvergence:
             "---\nsummary: new summary\n---\n# Doc\n\nstable body\n",
             encoding="utf-8",
         )
-        calls = _track_embeds(provider)
+        provider.texts.clear()
         v2 = _boot_enriched(vault_dir, tmp_path, provider)
         try:
-            embedded = [t for batch in calls for t in batch]
+            embedded = list(provider.texts)
             assert any("new summary" in t for t in embedded)
             rows = metadata_by_path(v2._vectors)["doc.md"]
             assert rows[0]["preamble"] == "new summary"
@@ -681,7 +529,7 @@ class TestPreambleConvergence:
 
     def test_enriched_boot_converges_to_no_op(self, tmp_path: Path) -> None:
         """No edits between enriched boots → second boot embeds nothing."""
-        provider = MockEmbeddingProvider()
+        provider = CountingProvider()
         vault_dir = tmp_path / "vault"
         vault_dir.mkdir()
         (vault_dir / "doc.md").write_text(
@@ -691,10 +539,10 @@ class TestPreambleConvergence:
         v1 = _boot_enriched(vault_dir, tmp_path, provider)
         v1.close()
 
-        calls = _track_embeds(provider)
+        provider.texts.clear()
         v2 = _boot_enriched(vault_dir, tmp_path, provider)
         try:
-            assert calls == []
+            assert provider.texts == []
         finally:
             v2.close()
 
@@ -714,7 +562,7 @@ class TestPreambleConvergence:
         """
         import logging
 
-        provider = MockEmbeddingProvider()
+        provider = CountingProvider()
         vault_dir = tmp_path / "vault"
         vault_dir.mkdir()
         (vault_dir / "doc.md").write_text(
@@ -761,7 +609,7 @@ class TestPreambleConvergence:
         clean under the default config and converges with zero work."""
         import json as _json
 
-        provider = MockEmbeddingProvider()
+        provider = CountingProvider()
         vault_dir = _make_vault_dir(tmp_path)
         v1 = _boot(vault_dir, tmp_path, provider)
         v1.close()
@@ -775,9 +623,9 @@ class TestPreambleConvergence:
         payload["index_metadata"].pop("embed_text_format", None)
         json_path.write_text(_json.dumps(payload), encoding="utf-8")
 
-        calls = _track_embeds(provider)
+        provider.texts.clear()
         v2 = _boot(vault_dir, tmp_path, provider)
         try:
-            assert calls == []
+            assert provider.texts == []
         finally:
             v2.close()

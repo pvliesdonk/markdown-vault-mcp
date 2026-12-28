@@ -89,6 +89,18 @@ class VaultStoreContract:
         assert store is not None
         return store
 
+    @staticmethod
+    def _stored_after_restart(
+        open_vault: Callable[..., Vault], settings: dict[str, Any] | None = None
+    ) -> list[str]:
+        """The paths a new vault finds in the store, which only a search opens."""
+        vault = open_vault(settings=settings)
+        vault.index.build_index()
+        vault.reader.search("pears", mode="semantic")
+        store = vault._vectors
+        assert store is not None
+        return sorted(metadata_by_path(store))
+
     def test_a_deleted_note_loses_its_vectors(
         self, open_vault: Callable[..., Vault]
     ) -> None:
@@ -98,6 +110,8 @@ class VaultStoreContract:
         vault.index.reindex()
         assert vault.index.wait_for_drain(timeout=10)
         assert sorted(metadata_by_path(store)) == ["alpha.md"]
+        vault.close()
+        assert self._stored_after_restart(open_vault) == ["alpha.md"]
 
     def test_a_newly_excluded_note_leaves_the_store_on_reindex(
         self, open_vault: Callable[..., Vault]
@@ -105,13 +119,16 @@ class VaultStoreContract:
         first = open_vault()
         self._built(first)
         first.close()
-        vault = open_vault(settings={"exclude_patterns": ["beta.md"]})
+        excluded = {"exclude_patterns": ["beta.md"]}
+        vault = open_vault(settings=excluded)
         vault.index.build_index()
         vault.index.reindex()
         assert vault.index.wait_for_drain(timeout=10)
         store = vault._vectors
         assert store is not None
         assert sorted(metadata_by_path(store)) == ["alpha.md"]
+        vault.close()
+        assert self._stored_after_restart(open_vault, excluded) == ["alpha.md"]
 
     def test_a_forced_rebuild_that_reads_nothing_keeps_every_vector(
         self, open_vault: Callable[..., Vault]

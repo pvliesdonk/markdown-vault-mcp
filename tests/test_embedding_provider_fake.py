@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.fixtures.embedding_provider import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import CountingProvider, MockEmbeddingProvider
 from tests.fixtures.embedding_provider_contract import EmbeddingProviderContract
 
 
@@ -13,6 +13,26 @@ class TestMockEmbeddingProviderConformance(EmbeddingProviderContract):
     @pytest.fixture
     def provider(self) -> MockEmbeddingProvider:
         return MockEmbeddingProvider(dim=8)
+
+
+@pytest.mark.small
+class TestCountingProviderConformance(EmbeddingProviderContract):
+    @pytest.fixture
+    def provider(self) -> CountingProvider:
+        return CountingProvider(dim=8)
+
+
+@pytest.mark.small
+def test_the_counting_provider_records_requests_and_fails_while_down() -> None:
+    provider = CountingProvider(dim=8)
+    vectors = provider.embed(["tides", "boats"])
+    assert vectors == MockEmbeddingProvider(dim=8).embed(["tides", "boats"])
+    provider.down = True
+    with pytest.raises(RuntimeError, match="provider down"):
+        provider.embed(["lost"])
+    provider.down = False
+    provider.embed(["ferries"])
+    assert (provider.calls, provider.texts) == (3, ["tides", "boats", "ferries"])
 
 
 @pytest.mark.small

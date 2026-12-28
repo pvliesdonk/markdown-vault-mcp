@@ -84,3 +84,37 @@ class MockEmbeddingProvider(EmbeddingProvider):
     def model_name(self) -> str:
         """The model name given, or ``mock-dim-<dimension>``."""
         return self._model or f"mock-dim-{self._dim}"
+
+
+class CountingProvider(MockEmbeddingProvider):
+    """A :class:`MockEmbeddingProvider` that records its work and can fail.
+
+    Attributes:
+        calls: How many requests it got, failed ones included.
+        texts: Every text it embedded, in order.
+        down: While true, each request raises ``RuntimeError``.
+    """
+
+    def __init__(self, dim: int = 32, model: str | None = None) -> None:
+        """Initialise with nothing recorded.
+
+        Args:
+            dim: Embedding dimension. Defaults to 32.
+            model: The model name; ``None`` names it after the dimension.
+        """
+        super().__init__(dim, model)
+        self.calls = 0
+        self.texts: list[str] = []
+        self.down = False
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        """Record the request and return the vectors of the plain fake.
+
+        Raises:
+            RuntimeError: While :attr:`down` is true.
+        """
+        self.calls += 1
+        if self.down:
+            raise RuntimeError("provider down")
+        self.texts.extend(texts)
+        return super().embed(texts)

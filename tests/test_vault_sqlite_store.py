@@ -10,7 +10,7 @@ import pytest
 
 from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.vault import Vault
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import CountingProvider, MockEmbeddingProvider
 from tests.fixtures.vault_store_contract import VaultStoreContract
 from tests.fixtures.vectors import metadata_by_path
 
@@ -18,16 +18,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-class _Counting(MockEmbeddingProvider):
-    def __init__(self) -> None:
-        super().__init__(dim=16)
-        self.calls = 0
-
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        self.calls += 1
-        return super().embed(texts)
-
-
+@pytest.mark.medium
 def test_a_vault_on_the_sqlite_store_keeps_its_vectors_across_a_restart(
     tmp_path: Path,
 ) -> None:
@@ -35,7 +26,7 @@ def test_a_vault_on_the_sqlite_store_keeps_its_vectors_across_a_restart(
     root.mkdir()
     (root / "alpha.md").write_text("# Alpha\n\nApples and pears.\n")
     (root / "beta.md").write_text("# Beta\n\nBoats and harbours.\n")
-    provider = _Counting()
+    provider = CountingProvider(dim=16)
 
     def vault() -> Vault:
         return Vault(
@@ -74,6 +65,7 @@ def test_a_vault_on_the_sqlite_store_keeps_its_vectors_across_a_restart(
         second.close()
 
 
+@pytest.mark.medium
 def test_importing_the_vault_registers_every_backend() -> None:
     """A fresh interpreter, so no other test module's imports register them."""
     import subprocess
@@ -90,6 +82,7 @@ def test_importing_the_vault_registers_every_backend() -> None:
     assert done.stdout.strip() == "('numpy', 'sqlite') ('sqlite',)"
 
 
+@pytest.mark.medium
 def test_a_failed_vector_write_does_not_stop_the_keyword_refresh(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -104,7 +97,7 @@ def test_a_failed_vector_write_does_not_stop_the_keyword_refresh(
         settings=VaultSettings(
             index_path=tmp_path / "index.db", read_only=False, embedding_store="sqlite"
         ),
-        embedding_provider=_Counting(),
+        embedding_provider=CountingProvider(dim=16),
     )
     try:
         vault.index.build_index()
@@ -125,6 +118,7 @@ def test_a_failed_vector_write_does_not_stop_the_keyword_refresh(
         vault.close()
 
 
+@pytest.mark.medium
 def test_status_counts_the_sqlite_rows_before_the_store_opens(tmp_path: Path) -> None:
     root = tmp_path / "vault"
     root.mkdir()
@@ -139,7 +133,7 @@ def test_status_counts_the_sqlite_rows_before_the_store_opens(tmp_path: Path) ->
                 read_only=False,
                 embedding_store="sqlite",
             ),
-            embedding_provider=_Counting(),
+            embedding_provider=CountingProvider(dim=16),
         )
 
     first = vault()
@@ -169,10 +163,11 @@ def _unbuilt(tmp_path: Path, store: str) -> Vault:
         settings=VaultSettings(
             index_path=tmp_path / "index.db", read_only=False, embedding_store=store
         ),
-        embedding_provider=_Counting(),
+        embedding_provider=CountingProvider(dim=16),
     )
 
 
+@pytest.mark.medium
 class TestStatusBeforeTheStoreOpens:
     def test_no_sqlite_database_counts_zero(self, tmp_path: Path) -> None:
         vault = _unbuilt(tmp_path, "sqlite")
@@ -259,6 +254,7 @@ def _streamed_vault(root: Path, tmp_path: Path, **kw: object) -> Vault:
     )
 
 
+@pytest.mark.medium
 def test_a_vault_on_streamed_search_keeps_no_rows_resident(tmp_path: Path) -> None:
     root = tmp_path / "vault"
     root.mkdir()
@@ -277,6 +273,7 @@ def test_a_vault_on_streamed_search_keeps_no_rows_resident(tmp_path: Path) -> No
         vault.close()
 
 
+@pytest.mark.medium
 def test_streamed_search_on_the_numpy_store_is_refused(tmp_path: Path) -> None:
     from markdown_vault_mcp.exceptions import ConfigurationError
 
@@ -293,6 +290,7 @@ def test_streamed_search_on_the_numpy_store_is_refused(tmp_path: Path) -> None:
         Vault(source_dir=root, settings=settings, embedding_provider=provider)
 
 
+@pytest.mark.medium
 def test_a_bad_workspace_from_a_library_caller_is_refused(tmp_path: Path) -> None:
     from markdown_vault_mcp.exceptions import ConfigurationError
 
@@ -302,6 +300,7 @@ def test_a_bad_workspace_from_a_library_caller_is_refused(tmp_path: Path) -> Non
         _streamed_vault(root, tmp_path, embedding_search_workspace_bytes=0)
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("mode", ["semantic", "hybrid"])
 def test_a_failed_streamed_read_is_not_an_empty_result(
     tmp_path: Path, mode: str, monkeypatch: pytest.MonkeyPatch
@@ -330,6 +329,7 @@ def test_a_failed_streamed_read_is_not_an_empty_result(
         vault.close()
 
 
+@pytest.mark.medium
 def test_status_reports_a_streamed_store_and_its_files(tmp_path: Path) -> None:
     root = tmp_path / "vault"
     root.mkdir()
@@ -351,6 +351,7 @@ def test_status_reports_a_streamed_store_and_its_files(tmp_path: Path) -> None:
         vault.close()
 
 
+@pytest.mark.medium
 def test_status_raises_when_a_streamed_store_cannot_be_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -378,12 +379,14 @@ def test_status_raises_when_a_streamed_store_cannot_be_read(
         vault.close()
 
 
+@pytest.mark.medium
 class TestSqliteVaultConformance(VaultStoreContract):
     @pytest.fixture
     def store_settings(self) -> dict[str, Any]:
         return {"embedding_store": "sqlite"}
 
 
+@pytest.mark.medium
 class TestStreamedSqliteVaultConformance(VaultStoreContract):
     @pytest.fixture
     def store_settings(self) -> dict[str, Any]:
