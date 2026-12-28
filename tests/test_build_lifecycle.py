@@ -7,6 +7,7 @@ writer thread would, so every state in between can be read without a thread.
 from __future__ import annotations
 
 from concurrent.futures import CancelledError, Future
+from contextlib import nullcontext
 from typing import Any
 from unittest.mock import create_autospec
 
@@ -198,3 +199,18 @@ def test_a_forced_build_scans_a_warm_index(bench: Bench) -> None:
     bench.warm = True
     assert not bench.submit(force=True).done()
     assert bench.writer.submit.call_args.args[0].force is True
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_the_legacy_build_is_scheduled_once(bench: Bench, refused: bool) -> None:
+    # A caller that starts it again after a refusal does not retry it either.
+    if refused:
+        bench.writer.submit.side_effect = RuntimeError("writer closed")
+    with pytest.raises(RuntimeError) if refused else nullcontext():
+        bench.builds.start_once(bench.writer)
+    bench.writer.submit.side_effect = None
+    bench.builds.start_once(bench.writer)
+    assert bench.writer.submit.call_count == 1
+    assert bench.state.status_fields()["status"] == (
+        "failed" if refused else "building"
+    )

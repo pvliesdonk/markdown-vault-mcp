@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 import threading
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
 from typing import TYPE_CHECKING, Any
 from unittest.mock import create_autospec
@@ -68,11 +68,13 @@ def manager() -> Any:
     return double
 
 
-def _coordinator(fts: FTSIndex, manager: Any, **changed: Any) -> IndexWriteCoordinator:
+def _coordinator(
+    fts: FTSIndex, manager: Any, *, index_path: Any = None, **changed: Any
+) -> IndexWriteCoordinator:
     return IndexWriteCoordinator(
         fts=fts,
         index_mgr=manager,
-        index_path=None,
+        index_path=index_path,
         file_write_lock=threading.RLock(),
         **{**SETTINGS, **changed},
     )
@@ -261,6 +263,53 @@ class TestReadiness:
         with pytest.raises(IndexUnavailableError, match="scan exploded") as refused:
             coord.wait_until_queryable(timeout=0)
         assert refused.value.reason == "build_failed"
+
+    def test_a_reader_waits_until_the_build_ends(
+        self, coord: IndexWriteCoordinator, manager: Any
+    ) -> None:
+        release = threading.Event()
+        built = manager.build_index.return_value
+
+        def held(**_: object) -> IndexStats:
+            assert release.wait(10)
+            return built
+
+        manager.build_index.side_effect = held
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            try:
+                coord.build_index_async(force=True)
+                reader = pool.submit(coord.wait_until_queryable, 10)
+                with pytest.raises(TimeoutError):
+                    reader.result(timeout=0.1)
+            finally:
+                release.set()
+            reader.result(timeout=10)
+        assert coord.is_queryable()
+
+    @pytest.mark.parametrize(
+        ("index_path", "completed", "expected"),
+        [
+            (None, False, False),
+            (":memory:", False, False),
+            ("index.db", False, True),
+            ("index.db", True, False),
+        ],
+    )
+    def test_only_a_cold_index_file_asks_for_a_background_build(
+        self,
+        fts: FTSIndex,
+        manager: Any,
+        index_path: str | None,
+        completed: bool,
+        expected: bool,
+    ) -> None:
+        if not completed:
+            fts.clear_build_completed()
+        coordinator = _coordinator(fts, manager, index_path=index_path)
+        try:
+            assert coordinator.should_use_background_build() is expected
+        finally:
+            coordinator.close(timeout=5)
 
 
 def test_marks_that_arrive_after_the_close_are_kept(
