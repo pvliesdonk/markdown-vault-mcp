@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import os
 from concurrent.futures import Future
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import patch
 
 import pytest
 
 from markdown_vault_mcp.indexing.offline_changes import OfflineChanges
 from markdown_vault_mcp.types import IndexStats, ReindexResult
+from tests.fixtures.index_manager import make_index_manager
 from tests.test_index_coordinator import make_coordinator
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from markdown_vault_mcp.fts_index import FTSIndex
@@ -42,85 +44,75 @@ def _close(coord: IndexWriteCoordinator) -> None:
     cast("FTSIndex", coord._fts).close()
 
 
+class _LateCallbacks(Future[Any]):
+    """A future whose done-callbacks have not run yet.
+
+    CPython wakes the waiters of ``result()`` before it runs the callbacks
+    (docs/design/reference/python-futures.md).
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.late: list[Callable[[Future[Any]], object]] = []
+
+    def add_done_callback(self, fn: Callable[[Future[Any]], object]) -> None:
+        self.late.append(fn)
+
+
+@pytest.mark.small
 class TestOfflineChanges:
     def test_nothing_run_is_not_reconciled(self) -> None:
         assert OfflineChanges().state() == "not_reconciled"
 
-    def test_a_pending_scan_is_reconciling(self) -> None:
+    @pytest.mark.parametrize(
+        ("result", "state"),
+        [
+            (_reindexed(), "reconciled"),
+            (_stats(), "reconciled"),
+            # The index is kept as it was when the folder is empty (#1791).
+            (_reindexed(vault_root_empty=True), "not_reconciled"),
+            (_reindexed(walk_complete=False), "not_reconciled"),
+            (_stats(walk_complete=False), "not_reconciled"),
+            (3, "not_reconciled"),
+        ],
+        ids=["reindex", "build", "empty", "reindex-gap", "build-gap", "other"],
+    )
+    def test_a_finished_scan_counts_when_it_saw_the_whole_vault(
+        self, result: object, state: str
+    ) -> None:
         tracker = OfflineChanges()
-        tracker.track(Future())
+        scan: Future[object] = Future()
+        tracker.track(scan)
         assert tracker.state() == "reconciling"
+        scan.set_result(result)
+        assert tracker.state() == state
 
-    def test_a_finished_scan_reconciles(self) -> None:
+    @pytest.mark.parametrize("cancelled", [False, True])
+    def test_a_scan_without_a_result_does_not_count(self, cancelled: bool) -> None:
         tracker = OfflineChanges()
         scan: Future[ReindexResult] = Future()
         tracker.track(scan)
-        scan.set_result(_reindexed())
-        assert tracker.state() == "reconciled"
-
-    def test_a_failed_scan_does_not(self) -> None:
-        tracker = OfflineChanges()
-        scan: Future[ReindexResult] = Future()
-        tracker.track(scan)
-        scan.set_exception(OSError("disk gone"))
-        assert tracker.state() == "not_reconciled"
-
-    def test_a_cancelled_scan_does_not(self) -> None:
-        tracker = OfflineChanges()
-        scan: Future[ReindexResult] = Future()
-        tracker.track(scan)
-        scan.cancel()
-        assert tracker.state() == "not_reconciled"
-
-    def test_a_scan_of_an_empty_vault_folder_does_not(self) -> None:
-        # The index is kept as it was when the folder is empty (#1791).
-        tracker = OfflineChanges()
-        scan: Future[ReindexResult] = Future()
-        tracker.track(scan)
-        scan.set_result(_reindexed(vault_root_empty=True))
-        assert tracker.state() == "not_reconciled"
-
-    def test_a_build_that_could_not_walk_every_folder_does_not(self) -> None:
-        tracker = OfflineChanges()
-        scan: Future[IndexStats] = Future()
-        tracker.track(scan)
-        scan.set_result(_stats(walk_complete=False))
-        assert tracker.state() == "not_reconciled"
-
-    def test_a_reindex_that_could_not_walk_every_folder_does_not(self) -> None:
-        tracker = OfflineChanges()
-        scan: Future[ReindexResult] = Future()
-        tracker.track(scan)
-        scan.set_result(_reindexed(walk_complete=False))
+        if cancelled:
+            scan.cancel()
+        else:
+            scan.set_exception(OSError("disk gone"))
         assert tracker.state() == "not_reconciled"
 
     def test_a_done_scan_counts_before_its_callbacks_run(self) -> None:
-        # CPython wakes result() waiters before it runs done-callbacks, so
-        # a caller that just waited on its reindex must read its outcome
-        # from the future itself (docs/design/reference/python-futures.md).
+        # A caller that just waited on its reindex reads its outcome.
         tracker = OfflineChanges()
-        scan: Future[ReindexResult] = Future()
-        tracker._pending.add(scan)  # tracked, callback not yet run
-        scan.set_result(_reindexed())
-        assert tracker.state() == "reconciled"
-
-    def test_a_result_of_another_kind_does_not(self) -> None:
-        tracker = OfflineChanges()
-        scan: Future[int] = Future()
+        scan = _LateCallbacks()
         tracker.track(scan)
-        scan.set_result(3)
-        assert tracker.state() == "not_reconciled"
-
-    def test_a_scan_read_before_its_callback_is_counted_once(self) -> None:
-        tracker = OfflineChanges()
-        scan: Future[ReindexResult] = Future()
-        tracker._pending.add(scan)
         scan.set_result(_reindexed())
         assert tracker.state() == "reconciled"
-        tracker._absorb(scan)  # the late callback finds it settled
+        for callback in scan.late:
+            callback(scan)  # finds the scan settled already
         assert tracker.state() == "reconciled"
 
-    def test_reconciled_stays_reconciled_through_a_later_scan(self) -> None:
+    @pytest.mark.parametrize("fails", [True, False], ids=["fails", "has-a-gap"])
+    def test_reconciled_stays_reconciled_through_a_later_scan(
+        self, fails: bool
+    ) -> None:
         tracker = OfflineChanges()
         first: Future[ReindexResult] = Future()
         tracker.track(first)
@@ -128,10 +120,14 @@ class TestOfflineChanges:
         later: Future[ReindexResult] = Future()
         tracker.track(later)
         assert tracker.state() == "reconciled"
-        later.set_exception(OSError("disk gone"))
+        if fails:
+            later.set_exception(OSError("disk gone"))
+        else:
+            later.set_result(_reindexed(walk_complete=False))
         assert tracker.state() == "reconciled"
 
 
+@pytest.mark.medium
 class TestCoordinatorReportsIt:
     def test_a_cold_build_reconciles(self, tmp_path: Path) -> None:
         coord = make_coordinator(tmp_path)
@@ -202,22 +198,20 @@ class TestCoordinatorReportsIt:
             _close(coord)
 
 
+@pytest.mark.medium
 @pytest.mark.skipif(
     hasattr(os, "geteuid") and os.geteuid() == 0,
     reason="root ignores permission bits",
 )
 def test_a_reindex_reports_an_unreadable_folder(tmp_path: Path) -> None:
-    coord = make_coordinator(tmp_path)
-    sub = tmp_path / "sub"
-    sub.mkdir()
+    sub = tmp_path / "vault" / "sub"
+    sub.mkdir(parents=True)
     (sub / "c.md").write_text("# C\n\ncharlie\n", encoding="utf-8")
+    mgr, _, _ = make_index_manager(tmp_path / "vault", tmp_path)
+    mgr.build_index()
+    sub.chmod(0)
     try:
-        coord.build_index()
-        sub.chmod(0)
-        try:
-            result = coord.reindex()
-        finally:
-            sub.chmod(0o755)
-        assert result.walk_complete is False
+        result = mgr.reindex()
     finally:
-        coord.close(timeout=5)
+        sub.chmod(0o755)
+    assert result.walk_complete is False

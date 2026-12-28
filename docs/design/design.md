@@ -2020,13 +2020,14 @@ BEGIN/COMMIT pair; no nested `with conn:` exists in the current code, so
 Python 3.12's implicit-transaction wrapper is never re-entered.
 
 Acceptance evidence: `tests/test_thread_safety.py` exercises per-thread
-identity, pragma application, pragmas-before-schema ordering, single
-schema run, close-closes-all, idempotent close, post-close rejection,
-close/open race safety, strong-ref retention across thread+gc, shared-cache
-`:memory:`, concurrent file writers via `_file_write_lock` (#559) routed
-through the single-owner IndexWriter, and the PR #518 failure pattern
-(background `build_index(force=True)` interleaved with main-thread
-`read/search/write/edit`).
+identity, pragma application, single schema run, closing the connection of
+a thread that has ended, post-close rejection, shared-cache `:memory:`,
+concurrent file writers via `_file_write_lock` (#559) routed through the
+single-owner IndexWriter, and the PR #518 failure pattern (background
+`build_index(force=True)` interleaved with main-thread
+`read/search/write/edit`). `tests/test_sqlite_connection_registry.py`
+exercises pragmas-before-schema ordering, idempotent close, a close that
+overtakes an open, and the cleanup after an interrupted or failed open.
 
 #### Optimistic Concurrency (`if_match`)
 
