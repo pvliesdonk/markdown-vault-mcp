@@ -141,20 +141,39 @@ class TestBothUpkeepGrants:
             vault.close()
 
 
+@pytest.mark.small
 class TestConfigValidation:
-    @pytest.mark.parametrize("grant", ["okf_maintain_index", "okf_maintain_log"])
-    def test_upkeep_grant_requires_non_off_mode(self, grant: str) -> None:
+    @pytest.mark.parametrize(
+        "grant", ["okf_write", "okf_maintain_index", "okf_maintain_log"]
+    )
+    def test_a_grant_requires_non_off_mode(self, grant: str) -> None:
         with pytest.raises(ConfigurationError, match=grant):
             ContentConfig(okf_mode="off", **{grant: True})
+
+    @pytest.mark.parametrize("mode", ["auto", "on"])
+    def test_a_grant_is_allowed_with_active_modes(self, mode: str) -> None:
+        assert ContentConfig(okf_mode=mode, okf_write=True).okf_write is True
 
     @pytest.mark.parametrize("grant", ["okf_maintain_index", "okf_maintain_log"])
     def test_upkeep_grants_default_off(self, grant: str) -> None:
         assert getattr(ContentConfig(), grant) is False
         assert getattr(VaultSettings(), grant) is False
 
-    @pytest.mark.parametrize("mode", ["off", "trust-auth"])
-    def test_okf_verify_no_longer_needs_okf_write(self, mode: str) -> None:
-        assert ContentConfig(okf_write=False, okf_verify=mode).okf_verify == mode
+    @pytest.mark.parametrize("okf_write", [False, True])
+    @pytest.mark.parametrize("mode", ["elicit", "off", "trust-auth"])
+    def test_okf_verify_does_not_depend_on_okf_write(
+        self, mode: str, okf_write: bool
+    ) -> None:
+        cfg = ContentConfig(okf_write=okf_write, okf_verify=mode)
+        assert cfg.okf_verify == mode
+
+    def test_okf_verify_defaults_to_elicit(self) -> None:
+        assert ContentConfig().okf_verify == "elicit"
+
+    @pytest.mark.parametrize("bad", ["nope", "ELICIT", ""])
+    def test_okf_verify_rejects_unknown_value(self, bad: str) -> None:
+        with pytest.raises(ConfigurationError, match="okf_verify must be one of"):
+            ContentConfig(okf_verify=bad)
 
     def test_okf_verify_with_okf_mode_off_is_not_an_error(self) -> None:
         cfg = ContentConfig(okf_mode="off", okf_verify="trust-auth")
