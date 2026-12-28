@@ -231,6 +231,7 @@ def test_a_lock_attempt_on_a_dead_connection_is_unavailable(
         leases._try_lock(closed, schema=postgres_schema.name)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("holder", "text"),
     [

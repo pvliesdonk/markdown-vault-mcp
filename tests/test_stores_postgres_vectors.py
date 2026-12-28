@@ -52,16 +52,19 @@ def _plant(
         )
 
 
+@pytest.mark.small
 def test_the_backend_is_registered() -> None:
     assert get_backend("vector", "postgres") is PostgresVectorBackend
 
 
+@pytest.mark.small
 def test_no_location_is_not_configured() -> None:
     backend = PostgresVectorBackend("host=db")
     with pytest.raises(StoreNotConfiguredError, match="schema"):
         backend.open(None, _ID)
 
 
+@pytest.mark.small
 def test_an_identity_is_required() -> None:
     backend = PostgresVectorBackend("host=db")
     with pytest.raises(ValueError, match="EmbeddingIdentity"):
@@ -144,6 +147,7 @@ def test_a_missing_schema_is_not_configured(postgres_server: PostgresServer) -> 
         backend.open("mvm_test_no_such_schema", _ID)
 
 
+@pytest.mark.medium
 def test_an_unreachable_server_is_unavailable_never_corrupt() -> None:
     backend = PostgresVectorBackend(
         "host=127.0.0.1 port=1 user=u password=LEAK-1504 dbname=d connect_timeout=2"
@@ -313,6 +317,7 @@ def test_the_store_never_shows_its_dsn(postgres_schema: PostgresSchema) -> None:
         store.close()
 
 
+@pytest.mark.medium
 def test_importing_without_the_extra_names_it() -> None:
     code = (
         "import sys; sys.modules['psycopg'] = None\n"
@@ -443,6 +448,7 @@ def test_open_fresh_still_refuses_a_missing_schema(
         backend.open_fresh("mvm_test_no_such_schema", _ID)
 
 
+@pytest.mark.small
 def test_open_fresh_without_a_schema_is_not_configured() -> None:
     backend = PostgresVectorBackend("host=db")
     with pytest.raises(StoreNotConfiguredError):

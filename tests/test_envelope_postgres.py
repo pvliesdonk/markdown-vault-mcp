@@ -29,6 +29,7 @@ linux_only = pytest.mark.skipif(
 )
 
 
+@pytest.mark.small
 class TestTheParsers:
     def test_docker_memory_usage_is_read_in_bytes(self) -> None:
         assert postgres.parse_mem_usage("123.5MiB / 125.4GiB") == int(123.5 * 2**20)
@@ -116,6 +117,7 @@ def _envelope_schemas(dsn: str) -> list[str]:
     return [row[0] for row in rows]
 
 
+@pytest.mark.small
 def test_a_database_never_shows_its_dsn_in_its_repr() -> None:
     db = postgres.Database("host=h password=hunter2", "MVM_TEST_POSTGRES_DSN")
     assert "hunter2" not in repr(db)
@@ -136,6 +138,7 @@ def _config(tmp_path: Path, backend: str) -> dict[str, Any]:
     }  # fmt: skip
 
 
+@pytest.mark.medium
 def test_a_failing_phase_never_shows_the_dsn(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -151,6 +154,7 @@ def test_a_failing_phase_never_shows_the_dsn(
     assert "phase build failed" in str(failure.value)
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("backend", ["numpy", "sqlite", "postgres"])
 def test_only_a_postgres_worker_gets_a_connection_string(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str
@@ -166,10 +170,12 @@ def test_only_a_postgres_worker_gets_a_connection_string(
     assert (worker.DSN_ENV in seen) == (backend == "postgres")
 
 
+@pytest.mark.small
 def test_a_bare_run_leaves_postgres_out() -> None:
     assert cli._parser().parse_args(["--out", "x"]).backends == ["numpy", "sqlite"]
 
 
+@pytest.mark.small
 def test_the_tables_name_where_the_database_came_from() -> None:
     result = {
         "size": "custom",
@@ -187,6 +193,7 @@ def test_the_tables_name_where_the_database_came_from() -> None:
     assert "| throwaway container pgvector/pgvector:0.8.1-pg17 |" in text
 
 
+@pytest.mark.small
 def test_a_failed_container_restart_is_not_reported_as_a_restart(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

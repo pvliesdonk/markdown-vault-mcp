@@ -164,3 +164,99 @@ tests = [
     "tests/test_okf_*.py",
     "tests/test_tools_okf.py",
 ]
+
+# Left out of the source list, because most of what they do is disk, a thread
+# or a database, and their tests are medium or large for it:
+# - tracker.py keeps the state file, managers/index.py reads the vault's notes
+#   and managers/embeddings.py opens the vector stores;
+# - indexing/coordinator.py and index_writer.py own the writer thread;
+# - indexing/_embedding_stage.py, embedding_reconciler.py and
+#   stores/_postgres_rows.py write a scratch file;
+# - stores/numpy_sidecar.py, sqlite_keyword.py, sqlite_vectors.py, _legacy.py,
+#   _quarantine.py and _writer_lock.py work on store files; postgres_vectors.py
+#   and the other _postgres*.py modules talk to a server;
+# - managers/embedding_import.py reads another store, and source_probe.py asks
+#   the file system about a note.
+[[subsystem]]
+name = "storage-and-search"
+issue = 2862
+source = [
+    "src/markdown_vault_mcp/_fts_connection.py",
+    "src/markdown_vault_mcp/_fts_queries.py",
+    "src/markdown_vault_mcp/_path_search.py",
+    "src/markdown_vault_mcp/embed_text.py",
+    "src/markdown_vault_mcp/fts_index.py",
+    "src/markdown_vault_mcp/indexing/build_lifecycle.py",
+    "src/markdown_vault_mcp/indexing/donor.py",
+    "src/markdown_vault_mcp/indexing/head_reconciler.py",
+    "src/markdown_vault_mcp/indexing/offline_changes.py",
+    "src/markdown_vault_mcp/indexing/readiness.py",
+    "src/markdown_vault_mcp/inventory.py",
+    "src/markdown_vault_mcp/managers/_ranking.py",
+    "src/markdown_vault_mcp/managers/_vector_slot.py",
+    "src/markdown_vault_mcp/managers/search.py",
+    "src/markdown_vault_mcp/providers.py",
+    "src/markdown_vault_mcp/query_types.py",
+    "src/markdown_vault_mcp/stores/_identity.py",
+    "src/markdown_vault_mcp/stores/_resident.py",
+    "src/markdown_vault_mcp/stores/_streamed.py",
+    "src/markdown_vault_mcp/stores/registry.py",
+    "src/markdown_vault_mcp/utils/fts.py",
+]
+tests = [
+    "tests/test_boot_reconciliation.py",
+    "tests/test_build_drops_offline_deletions.py",
+    "tests/test_build_embeddings_not_configured_log.py",
+    "tests/test_build_index_retries.py",
+    "tests/test_build_lifecycle.py",
+    "tests/test_build_mutation_outcomes.py",
+    "tests/test_build_payload_retention.py",
+    "tests/test_build_walk_errors.py",
+    "tests/test_content_enumeration.py",
+    "tests/test_corrupt_store_moved_aside.py",
+    "tests/test_default_embedding_store.py",
+    "tests/test_donor.py",
+    "tests/test_embed*.py",
+    "tests/test_empty_vault_root.py",
+    "tests/test_envelope_postgres.py",
+    "tests/test_failed_embedding_transition.py",
+    "tests/test_field_collapsing.py",
+    "tests/test_forced_rebuild_unread.py",
+    "tests/test_fts_*.py",
+    "tests/test_head_reconciler.py",
+    "tests/test_incremental_skips.py",
+    "tests/test_index_*.py",
+    "tests/test_indexing_readiness.py",
+    "tests/test_interfaces.py",
+    "tests/test_inventory.py",
+    "tests/test_list_documents_inventory.py",
+    "tests/test_managers_index.py",
+    "tests/test_managers_search.py",
+    "tests/test_mcp_postgres_store.py",
+    "tests/test_mutation_build_finalization.py",
+    "tests/test_offline_changes_status.py",
+    "tests/test_path_search.py",
+    "tests/test_path_search_properties.py",
+    "tests/test_providers.py",
+    "tests/test_scan_state_save.py",
+    "tests/test_search_*.py",
+    "tests/test_skip_tombstones.py",
+    "tests/test_source_probe.py",
+    "tests/test_sqlite_connection_registry.py",
+    "tests/test_stat_existence*.py",
+    "tests/test_storage_contract.py",
+    "tests/test_stores_*.py",
+    "tests/test_structured_quer*.py",
+    "tests/test_thread_safety.py",
+    "tests/test_tracker.py",
+    "tests/test_vault_close_while_writing.py",
+    "tests/test_vault_postgres_store.py",
+    "tests/test_vault_reads_through_store.py",
+    "tests/test_vault_reconciles_embeddings.py",
+    "tests/test_vault_sqlite_store.py",
+    "tests/test_vault_without_store.py",
+    "tests/test_vault_writes_through_store.py",
+    "tests/test_vector_slot.py",
+    "tests/test_vectors_damaged_after_open.py",
+    "tests/test_writer_cancellation_callbacks.py",
+]
