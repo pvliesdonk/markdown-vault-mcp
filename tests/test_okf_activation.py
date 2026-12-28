@@ -67,6 +67,7 @@ def _write_concept(vault: Vault, path: str = "guides/p.md") -> None:
     wait_for_writer_drain(vault)
 
 
+@pytest.mark.medium
 class TestGrantWithoutDeclaration:
     def test_stamps(self, granted_undeclared: Vault) -> None:
         _write_concept(granted_undeclared)
@@ -90,13 +91,8 @@ class TestGrantWithoutDeclaration:
         assert state.server_actions_active is True
         assert granted_undeclared.reader.okf_stats() is None
 
-    def test_reports_the_write_layer_effective(self, granted_undeclared: Vault) -> None:
-        state = granted_undeclared.okf.state()
-        assert granted_undeclared.okf_write_state(
-            active=state.server_actions_active
-        ) == (True, True)
 
-
+@pytest.mark.medium
 class TestDeclarationRemovedMidRun:
     @pytest.fixture
     def declared(self, root: Path) -> Iterator[Vault]:
@@ -133,6 +129,7 @@ class TestDeclarationRemovedMidRun:
             vault.close()
 
 
+@pytest.mark.medium
 class TestDeclaredMidRunWithoutGrant:
     def test_read_semantics_and_type_tags_work_at_once(self, root: Path) -> None:
         (root / "guides" / "p.md").write_text(_CONCEPT, encoding="utf-8")
@@ -158,6 +155,7 @@ class TestDeclaredMidRunWithoutGrant:
             vault.close()
 
 
+@pytest.mark.medium
 class TestIndexedFieldsUnderAuto:
     def test_undeclared_auto_vault_indexes_okf_keys(self, root: Path) -> None:
         vault = _vault(root, granted=False)

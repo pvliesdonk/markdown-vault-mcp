@@ -57,6 +57,7 @@ def bundle(tmp_path: Path) -> Iterator[Vault]:
         col.close()
 
 
+@pytest.mark.medium
 def test_the_audit_never_sees_an_unserved_file(bundle: Vault) -> None:
     report = bundle.reader.okf_validate()
     assert "private" not in repr(report)
@@ -67,6 +68,7 @@ def test_the_audit_never_sees_an_unserved_file(bundle: Vault) -> None:
     assert report.conformant_notes == 1
 
 
+@pytest.mark.medium
 def test_generated_listings_never_reach_an_unserved_folder(bundle: Vault) -> None:
     bundle.writer.okf_generate_index(folder="")
     wait_for_writer_drain(bundle)
@@ -78,6 +80,7 @@ def test_generated_listings_never_reach_an_unserved_folder(bundle: Vault) -> Non
     assert "SecretTitle" not in listing
 
 
+@pytest.mark.medium
 def test_the_export_holds_no_unserved_file(bundle: Vault) -> None:
     config = ProjectConfig(source_dir=bundle.source_dir, okf_mode="on")
     names = zipfile.ZipFile(
@@ -87,11 +90,13 @@ def test_the_export_holds_no_unserved_file(bundle: Vault) -> None:
     assert "notes/open.md" in names
 
 
+@pytest.mark.medium
 def test_a_link_to_an_unserved_file_is_broken(bundle: Vault) -> None:
     broken = {(b.source_path, b.target_path) for b in bundle.graph.get_broken_links()}
     assert ("notes/open.md", "private/secret.md") in broken
 
 
+@pytest.mark.medium
 def test_the_audit_leaves_out_vault_metadata(tmp_path: Path) -> None:
     root = tmp_path / "vault"
     (root / "sub").mkdir(parents=True)

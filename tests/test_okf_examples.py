@@ -54,6 +54,7 @@ def _build_vault_from_templates(dest: Path, pack: str, templates: list[str]) -> 
     return vault
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("pack", list(_PACKS))
 def test_example_templates_pass_okf_validate(tmp_path: Path, pack: str) -> None:
     templates = _PACKS[pack]
@@ -76,6 +77,7 @@ def okf_prompt_dir() -> Iterator[Path]:
     yield _EXAMPLES / "okf" / "prompts"
 
 
+@pytest.mark.medium
 def test_okf_prompt_pack_is_complete(okf_prompt_dir: Path) -> None:
     # The four prompts the issue calls for, each present and non-empty.
     expected = {

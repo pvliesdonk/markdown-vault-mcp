@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from markdown_vault_mcp.config import ProjectConfig
-from markdown_vault_mcp.okf_bundle import build_okf_bundle
+from markdown_vault_mcp.okf_bundle import _safe_abs, build_okf_bundle
 from markdown_vault_mcp.vault import Vault, VaultSettings
 
 if TYPE_CHECKING:
@@ -75,31 +75,23 @@ def _members(data: bytes) -> set[str]:
     return set(zipfile.ZipFile(io.BytesIO(data)).namelist())
 
 
-def test_bundle_includes_notes_and_attachments(vault: Vault, config: ProjectConfig):
+@pytest.mark.medium
+def test_bundle_holds_the_served_members_only(vault: Vault, config: ProjectConfig):
     result = build_okf_bundle(vault, config, folder="")
-    members = _members(result.data)
-    # Notes (incl. reserved navigation files) and the attachment are present.
-    assert {"index.md", "log.md", "a.md", "b.md", "guides/one.md", "pic.png"} <= members
-    assert result.attachments == 1
-    assert result.notes >= 5
+    # The reserved files and the attachment too, and no conventions file,
+    # template or dot path.
+    assert _members(result.data) == {
+        "index.md",
+        "log.md",
+        "a.md",
+        "b.md",
+        "guides/one.md",
+        "pic.png",
+    }
+    assert (result.notes, result.attachments) == (5, 1)
 
 
-def test_bundle_excludes_convention_and_template_files(
-    vault: Vault, config: ProjectConfig
-):
-    members = _members(build_okf_bundle(vault, config, folder="").data)
-    assert "_conventions.md" not in members
-    assert "_templates/t.md" not in members
-    assert not any(m.startswith("_templates/") for m in members)
-    assert not any(part.startswith(".") for m in members for part in m.split("/"))
-
-
-def test_bundle_keeps_reserved_index_and_log(vault: Vault, config: ProjectConfig):
-    members = _members(build_okf_bundle(vault, config, folder="").data)
-    assert "index.md" in members
-    assert "log.md" in members
-
-
+@pytest.mark.medium
 def test_bundle_rewrites_resolvable_wikilinks(vault: Vault, config: ProjectConfig):
     zf = zipfile.ZipFile(io.BytesIO(build_okf_bundle(vault, config, folder="").data))
     body = zf.read("a.md").decode("utf-8")
@@ -108,6 +100,7 @@ def test_bundle_rewrites_resolvable_wikilinks(vault: Vault, config: ProjectConfi
     assert "[[ghost]]" in body  # unresolvable left untouched
 
 
+@pytest.mark.medium
 def test_bundle_preserves_frontmatter_and_nonconformant(
     vault: Vault, config: ProjectConfig
 ):
@@ -118,6 +111,7 @@ def test_bundle_preserves_frontmatter_and_nonconformant(
     assert zf.read("b.md").decode("utf-8") == "# B\n"
 
 
+@pytest.mark.medium
 def test_bundle_folder_scope(vault: Vault, config: ProjectConfig):
     members = _members(build_okf_bundle(vault, config, folder="guides").data)
     assert members == {"guides/one.md"}
@@ -127,19 +121,20 @@ def test_bundle_folder_scope(vault: Vault, config: ProjectConfig):
     assert scoped.excluded == 0
 
 
+@pytest.mark.medium
 def test_bundle_is_byte_reproducible(vault: Vault, config: ProjectConfig):
     first = build_okf_bundle(vault, config, folder="").data
     second = build_okf_bundle(vault, config, folder="").data
     assert first == second
 
 
-def test_safe_abs_rejects_escape(tmp_path: Path):
-    from markdown_vault_mcp.okf_bundle import _safe_abs
-
+@pytest.mark.small
+def test_safe_abs_rejects_escape(absent_dir: Path):
     with pytest.raises(ValueError, match=r"escapes"):
-        _safe_abs(tmp_path, "../outside.md")
+        _safe_abs(absent_dir, "../outside.md")
 
 
+@pytest.mark.medium
 def test_bundle_reads_attachment_without_encoding(
     vault: Vault, config: ProjectConfig, monkeypatch: pytest.MonkeyPatch
 ) -> None:

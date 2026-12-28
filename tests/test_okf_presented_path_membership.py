@@ -47,6 +47,7 @@ def vault(tmp_path: Path) -> Iterator[Vault]:
         col.close()
 
 
+@pytest.mark.medium
 def test_a_plain_named_link_is_a_member_by_its_presented_path(vault: Vault) -> None:
     config = ProjectConfig(source_dir=vault.source_dir, okf_mode="on")
     names = zipfile.ZipFile(

@@ -91,7 +91,10 @@ def _archive(vault: Vault, folder: str = "") -> zipfile.ZipFile:
     return zipfile.ZipFile(io.BytesIO(result.data))
 
 
+@pytest.mark.medium
 def test_exports_every_served_member_whatever_the_index_admits(vault: Vault) -> None:
+    # Nor the conventions file or the templates folder: metadata the store
+    # does not list, so the export judges no configured name itself.
     names = set(_archive(vault).namelist())
     assert names == {
         "index.md",
@@ -106,14 +109,7 @@ def test_exports_every_served_member_whatever_the_index_admits(vault: Vault) -> 
     }
 
 
-def test_exports_vault_metadata_by_no_setting_of_its_own(vault: Vault) -> None:
-    # The conventions file and the templates folder are metadata the store
-    # does not list; the export judges no configured name itself.
-    names = set(_archive(vault).namelist())
-    assert "_conventions.md" not in names
-    assert not any(name.startswith("_templates/") for name in names)
-
-
+@pytest.mark.medium
 def test_exports_an_unindexed_note_byte_for_byte(vault: Vault) -> None:
     archive = _archive(vault)
     for path in ("drafts/d.md", "notitle.md", "bad.md"):
@@ -121,6 +117,7 @@ def test_exports_an_unindexed_note_byte_for_byte(vault: Vault) -> None:
     assert archive.read("binary.md") == _BINARY
 
 
+@pytest.mark.medium
 def test_rewrites_links_only_in_notes_the_index_holds(vault: Vault) -> None:
     archive = _archive(vault)
     assert "[b](/b.md)" in archive.read("a.md").decode("utf-8")
@@ -130,15 +127,18 @@ def test_rewrites_links_only_in_notes_the_index_holds(vault: Vault) -> None:
     assert b"[b](/b.md)" in archive.read("bom.md")
 
 
+@pytest.mark.medium
 def test_counts_the_members_it_writes(vault: Vault) -> None:
     result = build_okf_bundle(vault, _config(vault.source_dir), folder="")
     assert (result.notes, result.attachments, result.excluded) == (8, 1, 0)
 
 
+@pytest.mark.medium
 def test_a_folder_export_holds_its_excluded_notes(vault: Vault) -> None:
     assert _archive(vault, "drafts").namelist() == ["drafts/d.md"]
 
 
+@pytest.mark.medium
 def test_leaves_out_a_dot_path_the_store_serves(tmp_path: Path) -> None:
     # OKF 0.3 §3.2 rule 4 holds even where an operator serves a dot path.
     root = tmp_path / "vault"
@@ -168,6 +168,7 @@ def _incomplete(vault: Vault, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(vault._content, "list_content", incomplete)
 
 
+@pytest.mark.medium
 def test_refuses_an_incomplete_walk(
     vault: Vault, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -178,6 +179,7 @@ def test_refuses_an_incomplete_walk(
         build_okf_bundle(vault, _config(vault.source_dir), folder="drafts")
 
 
+@pytest.mark.medium
 @needs_permissions
 def test_refuses_a_folder_it_cannot_read(vault: Vault) -> None:
     locked = vault.source_dir / "drafts"
@@ -189,6 +191,7 @@ def test_refuses_a_folder_it_cannot_read(vault: Vault) -> None:
         locked.chmod(0o700)
 
 
+@pytest.mark.medium
 @needs_permissions
 def test_refuses_a_member_it_cannot_read(vault: Vault) -> None:
     locked = vault.source_dir / "b.md"
@@ -200,6 +203,7 @@ def test_refuses_a_member_it_cannot_read(vault: Vault) -> None:
         locked.chmod(0o600)
 
 
+@pytest.mark.medium
 def test_skips_a_member_deleted_during_the_export(
     vault: Vault, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -216,6 +220,7 @@ def test_skips_a_member_deleted_during_the_export(
     assert "a.md" in names
 
 
+@pytest.mark.medium
 def test_an_empty_vault_exports_an_empty_bundle(tmp_path: Path) -> None:
     root = tmp_path / "vault"
     root.mkdir()
@@ -229,6 +234,7 @@ def test_an_empty_vault_exports_an_empty_bundle(tmp_path: Path) -> None:
         col.close()
 
 
+@pytest.mark.medium
 async def test_the_download_reports_an_incomplete_walk_as_unavailable(
     vault: Vault, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -239,6 +245,7 @@ async def test_the_download_reports_an_incomplete_walk_as_unavailable(
     assert exc.value.status_code == 503
 
 
+@pytest.mark.medium
 def test_the_served_listing_admits_its_folder(vault: Vault) -> None:
     with pytest.raises(InvalidRequestError):
         vault.reader.list_served_content(folder="../outside")
@@ -251,6 +258,7 @@ def test_the_served_listing_admits_its_folder(vault: Vault) -> None:
     ] == ["drafts/d.md"]
 
 
+@pytest.mark.medium
 def test_exports_an_indexed_note_whose_bytes_are_no_longer_utf8(vault: Vault) -> None:
     # Changed on disk since it was indexed: written as stored, not decoded.
     (vault.source_dir / "a.md").write_bytes(b"# A\n\xff [[b]]\n")

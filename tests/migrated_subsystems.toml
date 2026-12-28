@@ -143,3 +143,24 @@ tests = [
     "tests/test_no_access_setting.py",
     "tests/test_path_policy.py",
 ]
+
+# Left out of the source list, because most of what they do is read or write
+# the vault's files, and their tests are medium for it:
+# - okf.py: the declaration probe and the audit read each file up to a limit,
+#   which the file layer the shared double stands in for does not offer;
+# - _okf_convention.py, _okf_log_repair.py and managers/okf_migrate.py;
+# - okf_bundle.py: the export reads its members as stored.
+[[subsystem]]
+name = "okf"
+issue = 2864
+source = [
+    "src/markdown_vault_mcp/_okf_capabilities.py",
+    "src/markdown_vault_mcp/_okf_write.py",
+    "src/markdown_vault_mcp/okf_navigation.py",
+]
+tests = [
+    "tests/test_cli_okf_write_state.py",
+    "tests/test_okf.py",
+    "tests/test_okf_*.py",
+    "tests/test_tools_okf.py",
+]
