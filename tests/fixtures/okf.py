@@ -5,8 +5,11 @@ from __future__ import annotations
 import datetime as _dt
 import re
 from typing import TYPE_CHECKING
+from unittest.mock import create_autospec
 
 import pytest
+
+from markdown_vault_mcp.okf import OkfDetector, OkfState
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -33,6 +36,18 @@ VERIFIED_NOTE = (
 KEPT_VERIFIED = [{"by": "human:peter", "at": "2026-01-01"}]
 
 _STAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+
+def stub_detector(*, active: bool = True, server_actions: bool = True) -> OkfDetector:
+    """A detector that answers with one state and reads no file."""
+    detector = create_autospec(OkfDetector, instance=True)
+    detector.state.return_value = OkfState(
+        mode="auto",
+        declared_version=None,
+        active=active and server_actions,
+        server_actions_active=server_actions,
+    )
+    return detector
 
 
 def assert_recent_utc_stamp(value: object) -> None:

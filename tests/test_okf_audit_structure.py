@@ -71,6 +71,7 @@ def vault(root: Path) -> Iterator[Vault]:
         col.close()
 
 
+@pytest.mark.medium
 def test_reports_a_bundle_root_inside_the_bundle(vault: Vault) -> None:
     report = vault.reader.okf_validate()
     assert report.nested_bundle_roots == OkfFinding(1, ("inner/index.md",))
@@ -78,6 +79,7 @@ def test_reports_a_bundle_root_inside_the_bundle(vault: Vault) -> None:
     assert report.index_frontmatter == OkfFinding(1, ("inner/index.md",))
 
 
+@pytest.mark.medium
 def test_counts_the_notes_the_exclude_settings_keep_out_of_search(
     vault: Vault,
 ) -> None:
@@ -87,6 +89,7 @@ def test_counts_the_notes_the_exclude_settings_keep_out_of_search(
     )
 
 
+@pytest.mark.medium
 def test_the_exclude_settings_never_change_conformance(root: Path) -> None:
     excluded = _vault(root, ["drafts/**"])
     plain = _vault(root, [])
@@ -103,6 +106,7 @@ def test_the_exclude_settings_never_change_conformance(root: Path) -> None:
     )
 
 
+@pytest.mark.medium
 def test_a_dot_path_is_neither_audited_nor_counted(tmp_path: Path) -> None:
     root = tmp_path / "vault"
     _write(root)
@@ -123,6 +127,7 @@ def test_a_dot_path_is_neither_audited_nor_counted(tmp_path: Path) -> None:
         col.close()
 
 
+@pytest.mark.medium
 def test_examples_are_capped(root: Path) -> None:
     report = audit_bundle(
         root,
@@ -133,12 +138,14 @@ def test_examples_are_capped(root: Path) -> None:
     assert report.retrieval_policy.index_excluded == OkfFinding(3, ("drafts/c.md",))
 
 
+@pytest.mark.medium
 def test_without_an_exclude_rule_nothing_is_excluded(root: Path) -> None:
     report = audit_bundle(root, content=FileContentEnumerator(root).list_content)
     assert report.retrieval_policy.index_excluded == OkfFinding(0, ())
     assert report.nested_bundle_roots.count == 1
 
 
+@pytest.mark.medium
 async def test_the_tool_reports_both_sections(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -160,6 +167,7 @@ async def test_the_tool_reports_both_sections(
     }
 
 
+@pytest.mark.medium
 def test_an_audit_over_a_partial_walk_says_it_is_incomplete(
     vault: Vault, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -177,6 +185,7 @@ def test_an_audit_over_a_partial_walk_says_it_is_incomplete(
     assert report.conformant_notes > 0
 
 
+@pytest.mark.medium
 def test_a_new_empty_vault_is_audited_completely(tmp_path: Path) -> None:
     root = tmp_path / "vault"
     root.mkdir()
@@ -188,5 +197,6 @@ def test_a_new_empty_vault_is_audited_completely(tmp_path: Path) -> None:
         col.close()
 
 
-def test_a_missing_vault_folder_is_not_audited_completely(tmp_path: Path) -> None:
-    assert audit_bundle(tmp_path / "absent").complete is False
+@pytest.mark.small
+def test_a_missing_vault_folder_is_not_audited_completely(absent_dir: Path) -> None:
+    assert audit_bundle(absent_dir).complete is False

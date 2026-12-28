@@ -17,6 +17,7 @@ from markdown_vault_mcp.okf import _parse_timestamp
 UTC = dt.UTC
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -48,6 +49,7 @@ def test_rfc3339_forms_parse(text: str, expected: dt.datetime) -> None:
     assert _as_instant(text) == expected
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "text",
     [
@@ -74,6 +76,7 @@ def test_non_rfc3339_forms_are_rejected(text: str) -> None:
     assert _as_instant(text) is None
 
 
+@pytest.mark.small
 def test_yaml_native_timestamps_are_still_accepted() -> None:
     # §5: "Consumers MUST accept a quoted string and a YAML-native
     # timestamp" — a YAML datetime is a value, not text to re-check.

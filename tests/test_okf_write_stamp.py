@@ -9,7 +9,6 @@ the hook on a ``Vault``'s writes, ``test_okf_write_tools.py`` the MCP tools.
 from __future__ import annotations
 
 import datetime as _dt
-from unittest.mock import create_autospec
 
 import frontmatter as fm
 import pytest
@@ -25,13 +24,11 @@ from markdown_vault_mcp._okf_write import (
     tool_actor,
 )
 from markdown_vault_mcp.okf import (
-    OkfDetector,
-    OkfState,
     append_okf_verification,
     apply_okf_write_stamp,
 )
 from markdown_vault_mcp.scanner import parse_frontmatter
-from tests.fixtures.okf import KEPT_VERIFIED, VERIFIED_NOTE
+from tests.fixtures.okf import KEPT_VERIFIED, VERIFIED_NOTE, stub_detector
 
 _NOW = _dt.datetime(2026, 8, 9, 14, 30, 5, tzinfo=_dt.UTC)
 #: The stamp the spec's examples show: UTC, ``Z``, seconds (#1372).
@@ -39,18 +36,6 @@ _ISO = "2026-08-09T14:30:05Z"
 
 #: The smallest concept: a non-reserved ``.md`` file with a ``type`` (§3.2).
 _CONCEPT = "---\ntype: Note\n---\n# N\n"
-
-
-def _detector(*, active: bool = True, server_actions: bool = True) -> OkfDetector:
-    """A detector that answers with one state and reads no file."""
-    detector = create_autospec(OkfDetector, instance=True)
-    detector.state.return_value = OkfState(
-        mode="auto",
-        declared_version=None,
-        active=active and server_actions,
-        server_actions_active=server_actions,
-    )
-    return detector
 
 
 @pytest.mark.small
@@ -348,13 +333,15 @@ class TestActorResolution:
 class TestBuildOkfWriteEnrich:
     def test_returns_none_when_disabled(self) -> None:
         assert (
-            build_okf_write_enrich(okf_write=False, detector=_detector(), version="1")
+            build_okf_write_enrich(
+                okf_write=False, detector=stub_detector(), version="1"
+            )
             is None
         )
 
     def test_stamps_on_active_write(self) -> None:
         enrich = build_okf_write_enrich(
-            okf_write=True, detector=_detector(), version="9.9"
+            okf_write=True, detector=stub_detector(), version="9.9"
         )
         assert enrich is not None
         meta = fm.loads(enrich(_CONCEPT, "write", path="n.md")).metadata
@@ -363,7 +350,7 @@ class TestBuildOkfWriteEnrich:
 
     def test_noop_on_delete_and_rename_ops(self) -> None:
         enrich = build_okf_write_enrich(
-            okf_write=True, detector=_detector(), version="1"
+            okf_write=True, detector=stub_detector(), version="1"
         )
         assert enrich is not None
         assert enrich(_CONCEPT, "delete", path="n.md") == _CONCEPT
@@ -371,21 +358,21 @@ class TestBuildOkfWriteEnrich:
 
     def test_noop_when_server_actions_off(self) -> None:
         enrich = build_okf_write_enrich(
-            okf_write=True, detector=_detector(server_actions=False), version="1"
+            okf_write=True, detector=stub_detector(server_actions=False), version="1"
         )
         assert enrich is not None
         assert enrich(_CONCEPT, "write", path="n.md") == _CONCEPT
 
     def test_a_grant_stamps_while_read_semantics_are_off(self) -> None:
         enrich = build_okf_write_enrich(
-            okf_write=True, detector=_detector(active=False), version="1"
+            okf_write=True, detector=stub_detector(active=False), version="1"
         )
         assert enrich is not None
         assert "generated" in fm.loads(enrich(_CONCEPT, "write", path="n.md")).metadata
 
     def test_suppress_intent_makes_it_a_noop(self) -> None:
         enrich = build_okf_write_enrich(
-            okf_write=True, detector=_detector(), version="1"
+            okf_write=True, detector=stub_detector(), version="1"
         )
         assert enrich is not None
         with okf_write_suppressed():
@@ -393,7 +380,7 @@ class TestBuildOkfWriteEnrich:
 
     def test_bound_intent_actor_is_used(self) -> None:
         enrich = build_okf_write_enrich(
-            okf_write=True, detector=_detector(), version="1"
+            okf_write=True, detector=stub_detector(), version="1"
         )
         assert enrich is not None
         with okf_write_intent(OkfWriteIntent(actor="human:peter")):
@@ -424,7 +411,7 @@ class TestBuildOkfWriteEnrich:
         # The stamp is for concepts: a non-reserved .md file whose written
         # frontmatter has a non-empty type (OKF 0.3 §3.2, #2486).
         enrich = build_okf_write_enrich(
-            okf_write=True, detector=_detector(), version="1"
+            okf_write=True, detector=stub_detector(), version="1"
         )
         assert enrich is not None
         assert enrich(text, "write", path=path) == text
@@ -432,7 +419,7 @@ class TestBuildOkfWriteEnrich:
 
     def test_a_write_that_gives_a_file_a_type_is_stamped(self) -> None:
         enrich = build_okf_write_enrich(
-            okf_write=True, detector=_detector(), version="1"
+            okf_write=True, detector=stub_detector(), version="1"
         )
         assert enrich is not None
         out = enrich(_CONCEPT, "edit", path="readme.md", stored="# Readme\n")
@@ -440,7 +427,7 @@ class TestBuildOkfWriteEnrich:
 
     def test_a_concept_with_json_frontmatter_is_stamped(self) -> None:
         enrich = build_okf_write_enrich(
-            okf_write=True, detector=_detector(), version="1"
+            okf_write=True, detector=stub_detector(), version="1"
         )
         assert enrich is not None
         out = enrich('{\n"title": "T", "type": "Note"\n}\n# T\n', "write", path="n.md")

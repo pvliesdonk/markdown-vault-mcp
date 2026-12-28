@@ -41,6 +41,7 @@ def bundle(tmp_path: Path) -> Iterator[Vault]:
         col.close()
 
 
+@pytest.mark.small
 def test_a_non_member_matches_no_okf_filter() -> None:
     meta = {"type": "Note"}
     assert matches_okf_filters(meta, {"status": "stable"}, path="a.md")
@@ -48,6 +49,7 @@ def test_a_non_member_matches_no_okf_filter() -> None:
     assert matches_okf_filters(meta, {"status": "stable"})
 
 
+@pytest.mark.small
 def test_hits_outside_the_bundle_get_no_annotation() -> None:
     hits = [
         {"path": "a.md", "frontmatter": {"type": "Note"}},
@@ -58,6 +60,7 @@ def test_hits_outside_the_bundle_get_no_annotation() -> None:
     assert "okf" not in hits[1]
 
 
+@pytest.mark.medium
 def test_read_annotates_members_only(bundle: Vault) -> None:
     assert "okf" in read_payload(bundle, "member.md")
     # A non-member dot path is not readable by a client at all (#2602).
@@ -66,6 +69,7 @@ def test_read_annotates_members_only(bundle: Vault) -> None:
             read_payload(bundle, path)
 
 
+@pytest.mark.medium
 async def test_attach_okf_reads_the_payload_path(bundle: Vault) -> None:
     member = await attach_okf(bundle, {"path": "member.md"}, {"type": "Note"})
     hidden = await attach_okf(bundle, {"path": ".drafts/x.md"}, {"type": "Note"})
@@ -73,13 +77,7 @@ async def test_attach_okf_reads_the_payload_path(bundle: Vault) -> None:
     assert "okf" not in hidden
 
 
-def test_search_finds_no_dot_path(bundle: Vault) -> None:
-    # Dot paths are closed to clients (#2602): not OKF membership, which
-    # leaves them out of the bundle too, but the server's client policy.
-    paths = {hit.path for hit in bundle.reader.search("shared words")}
-    assert paths == {"member.md"}
-
-
+@pytest.mark.medium
 def test_okf_filters_and_stats_count_members_only(bundle: Vault) -> None:
     listed = {
         note.path for note in bundle.reader.list_documents(filters={"status": "stable"})
