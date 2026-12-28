@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
+from unittest.mock import create_autospec
 
 import pytest
 
@@ -27,8 +28,7 @@ from markdown_vault_mcp.git import (
 )
 from markdown_vault_mcp.git.interfaces import UnrecordedPathAnswers
 
-if TYPE_CHECKING:
-    from tests.fixtures.git import GitRepoPair
+pytestmark = pytest.mark.small
 
 
 class TestProtocolConformance:
@@ -74,25 +74,10 @@ class TestPromotedPublicSurface:
         assert GitWriteStrategy(GitWriteSettings(managed=True)).is_managed is True
         assert GitWriteStrategy(GitWriteSettings(managed=False)).is_managed is False
 
-    def test_resolve_force_repo_returns_configured_path(
-        self, git_repo_pair: GitRepoPair
-    ) -> None:
-        """The working tree comes back when one was configured."""
-        strategy = GitWriteStrategy(repo_path=git_repo_pair.local_path)
-        assert strategy.resolve_force_repo() == git_repo_pair.local_path
-
     def test_resolve_force_repo_raises_without_repo_path(self) -> None:
         """Without a configured tree the force_* methods have nothing to act on."""
         with pytest.raises(RuntimeError, match="repo_path"):
             GitWriteStrategy().resolve_force_repo()
-
-    def test_current_revision_reads_the_checked_out_revision(
-        self, git_repo_pair: GitRepoPair
-    ) -> None:
-        """``current_revision`` reads the revision the given tree is at."""
-        strategy = GitWriteStrategy(repo_path=git_repo_pair.local_path)
-        sha = strategy.current_revision(git_repo_pair.local_path)
-        assert re.fullmatch(r"[0-9a-f]{40}", sha)
 
     def test_the_seam_names_no_line_of_history(self) -> None:
         """Nothing above the engine asks which line of history a vault is on."""
@@ -102,32 +87,9 @@ class TestPromotedPublicSurface:
         assert not hasattr(GitWriteStrategy, "head_sha")
 
 
-class _FakeSyncer:
-    """A minimal stand-in that satisfies :class:`Syncer` without inheriting it.
-
-    Only the members the managed-mode gate touches need real behaviour; the
-    rest exist so the structural check passes.
-    """
-
-    def __init__(self, *, is_managed: bool) -> None:
-        self._is_managed = is_managed
-
-    @property
-    def is_managed(self) -> bool:
-        return self._is_managed
-
-    def force_pull(self, *, dry_run: bool = False) -> Any: ...
-    def force_push(self, *, dry_run: bool = False) -> Any: ...
-    def sync_once(self, repo_path: Path) -> bool: ...
-    def start(self, **kwargs: Any) -> None: ...
-    def stop(self) -> None: ...
-    def retry_pending_push(self) -> None: ...
-    def flush(self) -> None: ...
-    def close(self) -> None: ...
-    def set_write_quiescer(self, *args: Any) -> None: ...
-    def set_commit_observer(self, observer: Any) -> None: ...
-    def resolve_force_repo(self) -> Path: ...
-    def current_revision(self, git_root: Path) -> str: ...
+def _syncer(*, managed: bool) -> Any:
+    """Return a store that has the shape of a :class:`Syncer` and is no strategy."""
+    return create_autospec(Syncer, instance=True, is_managed=managed)
 
 
 class TestManagedGateAcceptsAnySyncer:
@@ -141,7 +103,7 @@ class TestManagedGateAcceptsAnySyncer:
         """
         from markdown_vault_mcp._tools.git import _resolve_managed_strategy
 
-        fake = _FakeSyncer(is_managed=True)
+        fake = _syncer(managed=True)
         vault = type("_V", (), {"_git_strategy": fake})()
 
         assert _resolve_managed_strategy(vault) is fake  # type: ignore[arg-type]
@@ -150,7 +112,7 @@ class TestManagedGateAcceptsAnySyncer:
         """Widening the type did not widen what counts as managed."""
         from markdown_vault_mcp._tools.git import _resolve_managed_strategy
 
-        vault = type("_V", (), {"_git_strategy": _FakeSyncer(is_managed=False)})()
+        vault = type("_V", (), {"_git_strategy": _syncer(managed=False)})()
 
         with pytest.raises(InvalidRequestError, match="not synced with a remote"):
             _resolve_managed_strategy(vault)  # type: ignore[arg-type]

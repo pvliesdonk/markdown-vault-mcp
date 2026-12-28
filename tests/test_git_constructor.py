@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from tests.fixtures.git import GitRepoPair
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("name", ["commit_name_claim", "commit_email_claim"])
 @pytest.mark.parametrize("value", [None, "name"])
 def test_removed_claim_keyword_is_rejected(name: str, value: str | None) -> None:
@@ -40,6 +41,7 @@ _REMOVED_FLAT_KEYWORDS = [
 ]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("name", _REMOVED_FLAT_KEYWORDS)
 def test_removed_flat_keyword_is_rejected(name: str) -> None:
     """A setting is a settings field; the constructor has no keyword for it."""
@@ -48,13 +50,15 @@ def test_removed_flat_keyword_is_rejected(name: str) -> None:
         GitWriteStrategy(**kwargs)
 
 
-def test_a_second_positional_argument_is_refused(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_a_second_positional_argument_is_refused(absent_dir: Path) -> None:
     """Only the settings object may be positional."""
-    args: list[Any] = [GitWriteSettings(), tmp_path]
+    args: list[Any] = [GitWriteSettings(), absent_dir]
     with pytest.raises(TypeError, match="positional"):
         GitWriteStrategy(*args)
 
 
+@pytest.mark.medium
 def test_repo_path_is_keyword_only(tmp_path: Path) -> None:
     """The repository path stays usable by name, beside the settings."""
     signature = inspect.signature(GitWriteStrategy)
@@ -62,11 +66,12 @@ def test_repo_path_is_keyword_only(tmp_path: Path) -> None:
     strategy = GitWriteStrategy(GitWriteSettings(git_lfs=False), repo_path=tmp_path)
     try:
         assert strategy._git_lfs is False
-        assert strategy._repo_path == tmp_path
+        assert strategy.resolve_force_repo() == tmp_path
     finally:
         strategy.close()
 
 
+@pytest.mark.small
 def test_settings_are_accepted_positionally_and_by_keyword() -> None:
     """Both spellings configure the strategy from the same object."""
     settings = GitWriteSettings(push_delay_s=12, enable_push=False)
@@ -81,6 +86,7 @@ def test_settings_are_accepted_positionally_and_by_keyword() -> None:
         keyword.close()
 
 
+@pytest.mark.small
 def test_no_settings_means_the_default_settings() -> None:
     """A bare construction is configured as ``GitWriteSettings()`` is."""
     from dataclasses import fields
@@ -105,6 +111,7 @@ def test_no_settings_means_the_default_settings() -> None:
         explicit.close()
 
 
+@pytest.mark.small
 def test_the_removed_helper_is_not_importable() -> None:
     """``git_write_strategy`` left the package with the flat arguments."""
     import markdown_vault_mcp.git as git_package
@@ -115,6 +122,7 @@ def test_the_removed_helper_is_not_importable() -> None:
         from markdown_vault_mcp.git import git_write_strategy  # noqa: F401
 
 
+@pytest.mark.medium
 def test_default_committer_without_checkout_identity_needs_no_warning(
     git_repo_pair: GitRepoPair,
     monkeypatch: pytest.MonkeyPatch,
@@ -162,6 +170,7 @@ def test_default_committer_without_checkout_identity_needs_no_warning(
         strategy.close()
 
 
+@pytest.mark.small
 def test_settings_reach_the_strategy_and_its_collaborators() -> None:
     """Every setting configures the strategy and the collaborators it builds."""
     settings = GitWriteSettings(
@@ -201,6 +210,7 @@ def test_settings_reach_the_strategy_and_its_collaborators() -> None:
         strategy.close()
 
 
+@pytest.mark.small
 def test_settings_contract() -> None:
     """The constructor takes settings and a path; settings hide the token."""
     from dataclasses import FrozenInstanceError
