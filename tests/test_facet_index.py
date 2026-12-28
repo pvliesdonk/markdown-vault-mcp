@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import TYPE_CHECKING
+
+import pytest
 
 from markdown_vault_mcp.facets.index import IndexFacet
 from markdown_vault_mcp.vault import Vault
@@ -75,6 +78,7 @@ class TestIndexFacetSkippedFiles:
         assert status["skipped_files"] == []
         assert status["skipped_files_stale_since"] is None
 
+    @pytest.mark.medium
     def test_reports_parse_skip(self, vault_path: Path) -> None:
         col = Vault(source_dir=vault_path)
         try:
@@ -84,8 +88,10 @@ class TestIndexFacetSkippedFiles:
             )
             col.index.reindex()
             status = col.index.get_index_status()
+            skips = col.index.skipped_files()
         finally:
             col.close()
         entries = {e["path"]: e for e in status["skipped_files"]}
         assert entries["bad.md"]["category"] == "parse_error"
         assert set(entries["bad.md"]) == {"path", "category", "detail"}
+        assert [asdict(skip) for skip in skips] == status["skipped_files"]
