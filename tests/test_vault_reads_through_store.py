@@ -15,7 +15,7 @@ from markdown_vault_mcp.stores.numpy_sidecar import (
 )
 from markdown_vault_mcp.types import EmbeddingIdentity
 from markdown_vault_mcp.vault import Vault
-from tests.fixtures.embedding_provider import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import MockEmbeddingProvider, UnreachableProvider
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -206,18 +206,10 @@ class TestInMemory:
     def test_a_search_before_the_build_installs_nothing_and_skips_the_provider(
         self, tmp_path: Path
     ) -> None:
-        class DownProvider(MockEmbeddingProvider):
-            @property
-            def dimension(self) -> int:
-                raise RuntimeError("provider is down")
-
-            def embed_query(self, _texts: list[str]) -> list[list[float]]:
-                raise RuntimeError("provider is down")
-
         vault = Vault(
             source_dir=_vault_dir(tmp_path),
             settings=VaultSettings(read_only=False),
-            embedding_provider=DownProvider(),
+            embedding_provider=UnreachableProvider(),
         )
         try:
             vault.index.build_index()
@@ -243,21 +235,10 @@ class TestProviderDown:
         builder.index.build_embeddings()
         builder.close()
 
-        class DownProvider(MockEmbeddingProvider):
-            @property
-            def dimension(self) -> int:
-                raise ConnectionError("provider is down")
-
-            def embed(self, _texts: list[str]) -> list[list[float]]:
-                raise ConnectionError("provider is down")
-
-            def embed_query(self, _texts: list[str]) -> list[list[float]]:
-                raise ConnectionError("provider is down")
-
         vault = Vault(
             source_dir=source,
             settings=_settings(tmp_path),
-            embedding_provider=DownProvider(),
+            embedding_provider=UnreachableProvider(),
         )
         try:
             vault.index.build_index()  # warm: the index from the first vault

@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from tests.fixtures.embedding_provider import CountingProvider, MockEmbeddingProvider
+from tests.fixtures.embedding_provider import (
+    CountingProvider,
+    MockEmbeddingProvider,
+    UnreachableProvider,
+)
 from tests.fixtures.embedding_provider_contract import EmbeddingProviderContract
 
 
@@ -33,6 +37,36 @@ def test_the_counting_provider_records_requests_and_fails_while_down() -> None:
     provider.down = False
     provider.embed(["ferries"])
     assert (provider.calls, provider.texts) == (3, ["tides", "boats", "ferries"])
+    assert provider.requests == [["tides", "boats"], ["lost"], ["ferries"]]
+
+
+@pytest.mark.small
+def test_the_counting_provider_rejects_only_a_request_with_the_marked_text() -> None:
+    provider = CountingProvider(dim=8)
+    provider.rejects = "bad"
+    with pytest.raises(RuntimeError, match="rejected"):
+        provider.embed(["fine", "a bad one"])
+    provider.embed(["fine"])
+    assert provider.texts == ["fine"]
+
+
+@pytest.mark.small
+def test_the_counting_provider_can_return_vectors_wider_than_it_claims() -> None:
+    provider = CountingProvider(dim=8)
+    provider.wide = True
+    assert [len(v) for v in provider.embed(["tides"])] == [provider.dimension + 1]
+
+
+@pytest.mark.small
+def test_the_unreachable_provider_answers_nothing() -> None:
+    provider = UnreachableProvider()
+    for ask in (
+        lambda: provider.dimension,
+        lambda: provider.embed(["tides"]),
+        lambda: provider.embed_query(["tides"]),
+    ):
+        with pytest.raises(ConnectionError):
+            ask()
 
 
 @pytest.mark.small

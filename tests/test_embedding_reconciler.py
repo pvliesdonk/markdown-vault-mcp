@@ -852,12 +852,14 @@ class TestRebuild:
     def test_a_batch_that_overflows_float32_is_skipped_alone(self) -> None:
         fts, provider, store, _ = _setup(NOTES)
         real = provider.embed
-        provider.embed = (
-            lambda texts: [  # type: ignore[method-assign]
+
+        def overflows(texts: list[str]) -> list[list[float]]:
+            return [
                 [1e39, *v[1:]] if "Apples" in t else v
                 for t, v in zip(texts, real(texts), strict=True)
             ]
-        )
+
+        provider.embed = overflows  # type: ignore[method-assign]
         rec = _reconciler(fts, provider, batch_size=1)
         outcome = rec.rebuild(store, store.identity)
         assert (outcome.embedded, outcome.failed_batches) == (1, 1)

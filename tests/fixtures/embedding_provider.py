@@ -92,7 +92,12 @@ class CountingProvider(MockEmbeddingProvider):
     Attributes:
         calls: How many requests it got, failed ones included.
         texts: Every text it embedded, in order.
+        requests: The texts of every request, failed ones included.
         down: While true, each request raises ``RuntimeError``.
+        rejects: A request holding a text with this in it raises
+            ``RuntimeError``; ``None`` rejects nothing.
+        wide: While true, each vector is one value longer than
+            :attr:`dimension` says.
     """
 
     def __init__(self, dim: int = 32, model: str | None = None) -> None:
@@ -105,16 +110,37 @@ class CountingProvider(MockEmbeddingProvider):
         super().__init__(dim, model)
         self.calls = 0
         self.texts: list[str] = []
+        self.requests: list[list[str]] = []
         self.down = False
+        self.rejects: str | None = None
+        self.wide = False
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         """Record the request and return the vectors of the plain fake.
 
         Raises:
-            RuntimeError: While :attr:`down` is true.
+            RuntimeError: While :attr:`down` is true, or when a text holds
+                :attr:`rejects`.
         """
         self.calls += 1
+        self.requests.append(list(texts))
         if self.down:
             raise RuntimeError("provider down")
+        if self.rejects is not None and any(self.rejects in t for t in texts):
+            raise RuntimeError("provider rejected the request")
         self.texts.extend(texts)
-        return super().embed(texts)
+        vectors = super().embed(texts)
+        return [[*v, 0.5] for v in vectors] if self.wide else vectors
+
+
+class UnreachableProvider(MockEmbeddingProvider):
+    """A provider whose server never answers, not even for its dimension."""
+
+    @property
+    def dimension(self) -> int:
+        """Raise ``ConnectionError``: the size is asked of the server."""
+        raise ConnectionError("provider is down")
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        """Raise ``ConnectionError`` for any *texts*."""
+        raise ConnectionError(f"provider is down: {len(texts)} texts not embedded")

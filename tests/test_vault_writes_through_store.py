@@ -18,23 +18,17 @@ from markdown_vault_mcp.types import (
     VectorRow,
 )
 from markdown_vault_mcp.vault import Vault
-from tests.fixtures.embedding_provider import CountingProvider, MockEmbeddingProvider
+from tests.fixtures.embedding_provider import (
+    CountingProvider,
+    MockEmbeddingProvider,
+    UnreachableProvider,
+)
 from tests.fixtures.vectors import metadata_by_path, write_legacy_sidecar
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from markdown_vault_mcp.interfaces import EmbeddingStore
-
-
-class _Switchable(CountingProvider):
-    """Can also return vectors one wider than the dimension it claims."""
-
-    wide = False
-
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        vectors = super().embed(texts)
-        return [[*v, 0.5] for v in vectors] if self.wide else vectors
 
 
 def _source(tmp_path: Path) -> Path:
@@ -86,7 +80,7 @@ class TestTheColdBuild:
     def test_a_forced_rebuild_that_embeds_nothing_keeps_an_injected_store(
         self, tmp_path: Path
     ) -> None:
-        provider = _Switchable()
+        provider = CountingProvider()
         store = NumpySidecarBackend().open(None, EmbeddingIdentity.of(provider, "v1"))
         vault = Vault(
             source_dir=_source(tmp_path),
@@ -109,7 +103,7 @@ class TestTheColdBuild:
     def test_a_forced_rebuild_that_embeds_nothing_keeps_an_owned_store(
         self, tmp_path: Path
     ) -> None:
-        provider = _Switchable()
+        provider = CountingProvider()
         vault = _vault(tmp_path, provider)
         try:
             vault.index.build_index()
@@ -128,7 +122,7 @@ class TestTheColdBuild:
 @pytest.mark.medium
 class TestARefusedWriteKeepsTheOldRows:
     def test_on_reindex(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-        provider = _Switchable()
+        provider = CountingProvider()
         vault = _vault(tmp_path, provider)
         try:
             vault.index.build_index()
@@ -148,7 +142,7 @@ class TestARefusedWriteKeepsTheOldRows:
     def test_on_convergence(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
-        provider = _Switchable()
+        provider = CountingProvider()
         vault = _vault(tmp_path, provider)
         try:
             vault.index.build_index()
@@ -167,8 +161,10 @@ class TestARefusedWriteKeepsTheOldRows:
         finally:
             vault.close()
 
-    def test_on_the_dirty_flush(self, tmp_path: Path) -> None:
-        provider = _Switchable()
+    def test_on_the_dirty_flush(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        provider = CountingProvider()
         vault = _vault(tmp_path, provider)
         try:
             vault.index.build_index()
@@ -176,8 +172,13 @@ class TestARefusedWriteKeepsTheOldRows:
             old = metadata_by_path(_stored(vault))["alpha.md"]
             (tmp_path / "vault" / "alpha.md").write_text("# Alpha\n\nQuinces now.\n")
             provider.wide = True
-            vault._index_mgr._embeddings.flush_dirty_embeddings({"alpha.md"})
+            vault._index_mgr.process_dirty_paths({"alpha.md"})
+            with caplog.at_level(logging.WARNING):
+                vault._index_mgr.flush_dirty_embeddings({"alpha.md"})
             assert metadata_by_path(_stored(vault))["alpha.md"] == old
+            assert any(
+                r.msg.startswith("embedding_reconcile_refused") for r in caplog.records
+            )
         finally:
             vault.close()
 
@@ -187,7 +188,7 @@ class TestUpgradingFromALegacySidecar:
     def test_unchanged_notes_are_copied_in_without_embedding(
         self, tmp_path: Path
     ) -> None:
-        provider = _Switchable()
+        provider = CountingProvider()
         vault = _vault(tmp_path, provider)
         try:
             vault.index.build_index()
@@ -291,7 +292,7 @@ class TestAnInjectedStoreOfAnotherModel:
 @pytest.mark.medium
 class TestAProcessThatDoesNotOwnTheFiles:
     def test_a_forced_rebuild_is_refused_before_embedding(self, tmp_path: Path) -> None:
-        provider = _Switchable()
+        provider = CountingProvider()
         writer = _vault(tmp_path, provider)
         try:
             writer.index.build_index()
@@ -317,7 +318,7 @@ class TestRebuildingBeforeAnyRead:
     def test_a_failed_forced_rebuild_keeps_serving_the_stored_rows(
         self, tmp_path: Path
     ) -> None:
-        provider = _Switchable()
+        provider = CountingProvider()
         writer = _vault(tmp_path, provider)
         try:
             writer.index.build_index()
@@ -386,21 +387,13 @@ class TestAProviderThatIsDown:
     def test_reindex_beside_an_injected_store_still_indexes_keywords(
         self, tmp_path: Path
     ) -> None:
-        class Down(MockEmbeddingProvider):
-            @property
-            def dimension(self) -> int:
-                raise ConnectionError("provider down")
-
-            def embed(self, texts: list[str]) -> list[list[float]]:  # noqa: ARG002
-                raise ConnectionError("provider down")
-
         store = NumpySidecarBackend().open(
             None, EmbeddingIdentity.of(MockEmbeddingProvider(), "v1")
         )
         vault = Vault(
             source_dir=_source(tmp_path),
             settings=VaultSettings(read_only=False),  # held in memory
-            embedding_provider=Down(),
+            embedding_provider=UnreachableProvider(),
             vector_store=store,
         )
         try:

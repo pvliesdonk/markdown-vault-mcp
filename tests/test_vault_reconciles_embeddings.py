@@ -103,18 +103,8 @@ class TestRetriesFromEverySite:
     def test_a_rejected_note_is_retried_alone_by_the_next_flush(
         self, tmp_path: Path, via_writer: bool
     ) -> None:
-        class Rejecting(MockEmbeddingProvider):
-            def __init__(self) -> None:
-                super().__init__(dim=32)
-                self.calls: list[list[str]] = []
-
-            def embed(self, texts: list[str]) -> list[list[float]]:
-                self.calls.append(list(texts))
-                if any("Rejected" in text for text in texts):
-                    raise RuntimeError("rejected")
-                return super().embed(texts)
-
-        provider = Rejecting()
+        provider = CountingProvider()
+        provider.rejects = "Rejected"
         vault = _vault(tmp_path, provider)
         writer = vault._coordinator.writer
         try:
@@ -125,13 +115,13 @@ class TestRetriesFromEverySite:
                 for name, text in texts.items():
                     (vault.source_dir / name).write_text(text)
                 vault._index_mgr.process_dirty_paths(set(texts))
-                provider.calls.clear()
+                provider.requests.clear()
                 if via_writer:  # the retry waits in the writer
                     writer.mark_embedding_dirty(texts)
                     writer.submit(FlushDirtyEmbeddings()).result(5)
                 else:  # the retry waits in the manager
                     vault._index_mgr.flush_dirty_embeddings(set(texts))
-                return provider.calls
+                return list(provider.requests)
 
             calls = flush(
                 {
