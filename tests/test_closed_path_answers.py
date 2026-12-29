@@ -29,8 +29,8 @@ from markdown_vault_mcp.git.interfaces import UnrecordedPathAnswers
 from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.managers.git_query import GitQueryManager
 from markdown_vault_mcp.vault import Vault
+from tests.fixtures.summarizer import stub_summarizer
 from tests.server_factory import make_server
-from tests.test_summarize import FakeSummarizer
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -99,7 +99,7 @@ def served(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tuple[Vault, st
     v = Vault(
         source_dir=root,
         settings=VaultSettings(read_only=False, write_protect_existing=False),
-        summarizer=FakeSummarizer(),
+        summarizer=stub_summarizer(),
         **_versioned(),
     )
     v.index.build_index()
