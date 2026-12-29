@@ -22,6 +22,7 @@ from markdown_vault_mcp.exceptions import (
     DocumentNotFoundError,
     EditConflictError,
     InvalidRequestError,
+    NoteTooLargeError,
     ReadOnlyError,
 )
 from markdown_vault_mcp.git import GitWriteStrategy
@@ -30,9 +31,10 @@ from markdown_vault_mcp.types import (
     DeleteResult,
     EditResult,
     ListedNote,
-    NoteContent,
     NoteInfo,
     RenameResult,
+    SubtreeToc,
+    TocEntry,
     VaultStats,
     WriteResult,
 )
@@ -608,73 +610,36 @@ class TestSearch:
 
 
 # ---------------------------------------------------------------------------
-# Read tests
+# Reading: what the vault passes on; tested in test_managers_document_read.py
 # ---------------------------------------------------------------------------
 
 
-class TestRead:
-    def test_read_returns_content(self, vault: Vault) -> None:
-        """read() returns a NoteContent with correct fields."""
-        result = vault.reader.read("full_frontmatter.md")
-
-        assert isinstance(result, NoteContent)
-        assert result.path == "full_frontmatter.md"
-        assert result.title == "Full Frontmatter Note"
-        assert "Full Frontmatter Note" in result.content
-        assert result.frontmatter.get("cluster") == "fiction"
-        assert result.folder == ""
-
-    def test_read_subfolder_document(self, vault: Vault) -> None:
-        """read() works for documents nested in subfolders."""
-        result = vault.reader.read("subfolder/nested.md")
-
-        assert isinstance(result, NoteContent)
-        assert result.path == "subfolder/nested.md"
-        assert result.folder == "subfolder"
-
-    def test_read_not_found_returns_none(self, vault: Vault) -> None:
-        """read() returns None for a path that does not exist."""
-        result = vault.reader.read("nonexistent/missing.md")
-
-        assert result is None
-
-    def test_read_returns_etag(self, vault: Vault, vault_path: Path) -> None:
-        """read() returns an etag field containing the SHA256 hex digest."""
-        import hashlib
-
-        result = vault.reader.read("full_frontmatter.md")
-
-        assert result is not None
-        expected = hashlib.sha256(
-            (vault_path / "full_frontmatter.md").read_bytes()
-        ).hexdigest()
-        assert result.etag == expected
-
-    def test_read_etag_is_stable(self, vault: Vault) -> None:
-        """read() returns the same etag on repeated reads of unchanged content."""
-        result1 = vault.reader.read("full_frontmatter.md")
-        result2 = vault.reader.read("full_frontmatter.md")
-
-        assert result1 is not None
-        assert result2 is not None
-        assert result1.etag is not None
-        assert result1.etag == result2.etag
-        assert len(result1.etag) == 64  # SHA256 hex is 64 chars
-
-    def test_read_etag_changes_after_write(self, vault_path: Path) -> None:
-        """read() etag changes when file content changes."""
-        col = _make_vault(vault_path, read_only=False)
-        col.index.build_index()
-
-        result_before = col.reader.read("full_frontmatter.md")
-        assert result_before is not None
-        etag_before = result_before.etag
-
-        col.writer.write("full_frontmatter.md", "# Updated\n\nNew content.\n")
-
-        result_after = col.reader.read("full_frontmatter.md")
-        assert result_after is not None
-        assert result_after.etag != etag_before
+@pytest.mark.medium
+def test_reading_takes_its_arguments_and_the_read_limit(tmp_path: Path) -> None:
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "a.md").write_text("# A\n## Part\nbody\n")
+    (tmp_path / "sub" / "b.md").write_text("b")
+    vault = Vault(source_dir=tmp_path, settings=VaultSettings(max_note_read_bytes=8))
+    try:
+        vault.index.build_index()
+        reader = vault.reader
+        small = reader.read("sub/b.md")
+        assert small is not None
+        assert (small.path, small.content) == ("sub/b.md", "b")
+        assert reader.read_etag("sub/b.md").etag == small.etag
+        with pytest.raises(NoteTooLargeError):
+            reader.read("sub/a.md")
+        section = reader.read("sub/a.md", section="Part")
+        assert section is not None
+        assert section.content == "body"
+        outline = reader.get_toc("sub", max_level=1, max_notes=1)
+        assert isinstance(outline, SubtreeToc)
+        assert [(n.path, n.headings) for n in outline.notes] == [
+            ("sub/a.md", [TocEntry("A", 1)])
+        ]
+        assert outline.truncated is True
+    finally:
+        vault.close()
 
 
 # ---------------------------------------------------------------------------
@@ -3101,35 +3066,6 @@ class TestFtsRowToNoteInfoMalformedJson:
 
 
 # ---------------------------------------------------------------------------
-# Gap coverage: read() error paths
-# ---------------------------------------------------------------------------
-
-
-class TestReadErrorPaths:
-    def test_read_returns_none_for_path_traversal(self, vault: Vault) -> None:
-        """read() returns None for paths that escape the source directory."""
-        result = vault.reader.read("/secret.md")
-        assert result is None
-
-    def test_read_returns_none_when_file_deleted_from_disk(
-        self, vault_path: Path
-    ) -> None:
-        """read() returns None when file exists in index but was deleted from disk."""
-        col = _make_vault(vault_path)
-        col.index.build_index()
-
-        # Confirm the file is readable before deleting it.
-        assert col.reader.read("simple.md") is not None
-
-        # Delete the file directly from disk (bypassing the Vault API).
-        (vault_path / "simple.md").unlink()
-
-        # read() must return None — file no longer exists.
-        result = col.reader.read("simple.md")
-        assert result is None
-
-
-# ---------------------------------------------------------------------------
 # Gap coverage: search() on document with no frontmatter
 # ---------------------------------------------------------------------------
 
@@ -3145,103 +3081,6 @@ class TestSearchNoFrontmatter:
 
         assert len(no_fm_results) >= 1
         assert no_fm_results[0].frontmatter == {}
-
-
-# ---------------------------------------------------------------------------
-# get_toc
-# ---------------------------------------------------------------------------
-
-# A document long enough to be split by HeadingChunker (default threshold 30
-# lines). We need > 30 lines so that the chunker splits on headings rather than
-# returning the whole file as a single NULL-headed chunk.
-_LONG_DOC = """\
-# Long Document Title
-
-Introductory paragraph to pad the line count.
-Line 04.
-Line 05.
-Line 06.
-Line 07.
-Line 08.
-Line 09.
-Line 10.
-
-## Section Alpha
-
-Content under Alpha.
-Line 14.
-Line 15.
-Line 16.
-Line 17.
-Line 18.
-Line 19.
-Line 20.
-
-## Section Beta
-
-Content under Beta.
-Line 24.
-Line 25.
-Line 26.
-Line 27.
-Line 28.
-Line 29.
-Line 30.
-Line 31.
-"""
-
-
-@pytest.fixture
-def vault_with_long_doc(vault_path: Path) -> Iterator[Vault]:
-    """Vault with a long multi-section document added for ToC testing."""
-    (vault_path / "long_doc.md").write_text(_LONG_DOC, encoding="utf-8")
-    col = _make_vault(vault_path)
-    try:
-        col.index.build_index()
-        yield col
-    finally:
-        col.close()
-
-
-class TestVaultGetToc:
-    def test_get_toc_returns_headings(self, vault_with_long_doc: Vault) -> None:
-        """get_toc() returns headings for a document with multiple sections."""
-        toc = vault_with_long_doc.reader.get_toc("long_doc.md")
-
-        assert isinstance(toc, list)
-        assert len(toc) >= 2
-        headings = [entry.heading for entry in toc]
-        assert "Section Alpha" in headings
-        # All entries must have heading and level attributes.
-        for entry in toc:
-            assert hasattr(entry, "heading")
-            assert hasattr(entry, "level")
-
-    def test_get_toc_first_entry_is_synthetic_h1(
-        self, vault_with_long_doc: Vault
-    ) -> None:
-        """The first entry in get_toc() is always the document title at level 1."""
-        toc = vault_with_long_doc.reader.get_toc("long_doc.md")
-
-        assert toc[0].level == 1
-        assert toc[0].heading == "Long Document Title"
-
-    def test_get_toc_no_duplicate_h1(self, vault_with_long_doc: Vault) -> None:
-        """Synthetic H1 title must not duplicate a real H1 heading."""
-        toc = vault_with_long_doc.reader.get_toc("long_doc.md")
-
-        h1_entries = [e for e in toc if e.level == 1]
-        assert len(h1_entries) == 1, (
-            f"Expected 1 H1, got {len(h1_entries)}: {h1_entries}"
-        )
-        assert h1_entries[0].heading == "Long Document Title"
-
-    def test_get_toc_raises_for_nonexistent_document(
-        self, vault_with_long_doc: Vault
-    ) -> None:
-        """get_toc() raises ValueError for a path not in the index."""
-        with pytest.raises(ValueError, match="Document not found"):
-            vault_with_long_doc.reader.get_toc("does_not_exist.md")
 
 
 class TestReindexThreadSafety:
