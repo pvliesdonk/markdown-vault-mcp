@@ -260,3 +260,50 @@ tests = [
     "tests/test_vectors_damaged_after_open.py",
     "tests/test_writer_cancellation_callbacks.py",
 ]
+
+# Left out of the source list, because most of what they do is git, disk or a
+# thread, and their tests are medium for it:
+# - git/_cli_engine.py and git/_run.py run git;
+# - git/bootstrap.py clones a managed repository and hands git its credentials
+#   through a script on the disk;
+# - git/submodules.py walks the vault's folder for nested repositories;
+# - write_callback.py hands each write to a worker thread;
+# - _tools/git.py runs the vault's side of each tool in a thread, and most of
+#   its tests start a server.
+[[subsystem]]
+name = "version-control"
+issue = 2863
+source = [
+    "src/markdown_vault_mcp/_commit_scope.py",
+    "src/markdown_vault_mcp/_server_commit_scope.py",
+    "src/markdown_vault_mcp/_webhooks.py",
+    "src/markdown_vault_mcp/git/__init__.py",
+    "src/markdown_vault_mcp/git/_engine.py",
+    "src/markdown_vault_mcp/git/_engines.py",
+    "src/markdown_vault_mcp/git/_no_history.py",
+    "src/markdown_vault_mcp/git/conflict.py",
+    "src/markdown_vault_mcp/git/health.py",
+    "src/markdown_vault_mcp/git/interfaces.py",
+    "src/markdown_vault_mcp/git/push_scheduler.py",
+    "src/markdown_vault_mcp/git/query.py",
+    "src/markdown_vault_mcp/git/strategy.py",
+    "src/markdown_vault_mcp/git/types.py",
+    "src/markdown_vault_mcp/managers/git_query.py",
+]
+tests = [
+    "tests/test_callers_see_no_engine.py",
+    "tests/test_commit_scope.py",
+    "tests/test_git.py",
+    "tests/test_git_*.py",
+    "tests/test_history_reads_settle.py",
+    "tests/test_stats_remote_health.py",
+    "tests/test_submodule_writes.py",
+    "tests/test_sync_tool_offered.py",
+    "tests/test_utils_validate_history_path.py",
+    "tests/test_version_control_setting.py",
+    "tests/test_webhook_push_retry.py",
+    "tests/test_webhooks.py",
+    "tests/test_write_callback.py",
+    "tests/test_write_remote_health.py",
+    "tests/test_write_written_bytes.py",
+]
