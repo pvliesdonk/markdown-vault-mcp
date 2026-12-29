@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from markdown_vault_mcp import cli
+from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.config_sections._assembly import VaultInstances
 from markdown_vault_mcp.facets.index import IndexFacet
 from markdown_vault_mcp.facets.reader import ReaderFacet
@@ -25,6 +26,7 @@ class BuiltVault(NamedTuple):
     build: Mock
     vault: Mock
     instances: Mock
+    settings: VaultSettings
 
 
 @pytest.fixture
@@ -45,9 +47,10 @@ def built_vault() -> Iterator[BuiltVault]:
     vault.reader.search.return_value = []
     vault.okf.state.return_value.active = False
     instances = Mock(spec=VaultInstances)
+    settings = VaultSettings()
     with patch.object(cli, "_build_vault", autospec=True) as build:
-        build.return_value = cli._BuiltVault(vault, instances)
-        yield BuiltVault(build, vault, instances)
+        build.return_value = cli._BuiltVault(vault, instances, settings)
+        yield BuiltVault(build, vault, instances, settings)
 
 
 @pytest.fixture
