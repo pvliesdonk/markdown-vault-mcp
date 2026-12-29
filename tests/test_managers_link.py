@@ -168,8 +168,9 @@ _READS: dict[str, Callable[[LinkManager, str], object]] = {
         ("../../etc/passwd.md", InvalidRequestError, "Path traversal detected"),
         ("notes.txt", InvalidRequestError, r"Path must end with '\.md'"),
         ("ghost.md", DocumentNotFoundError, "ghost.md"),
+        ("Alpha.md", DocumentNotFoundError, r"Alpha\.md"),
     ],
-    ids=["outside", "not a note", "not indexed"],
+    ids=["outside", "not a note", "not indexed", "in another case"],
 )
 def test_a_path_that_is_no_note_of_the_vault_is_refused(
     links: LinkManager,

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from itertools import pairwise
 from typing import TYPE_CHECKING
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.types import (
@@ -14,6 +17,7 @@ from markdown_vault_mcp.types import (
     ParsedNote,
 )
 from tests.conftest import _meta_stale, _parse_tool_data, wait_for_mcp_writer_drain
+from tests.fixtures.link_index import link_index
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -465,6 +469,51 @@ class TestFTSGetConnectionPath:
         idx.upsert_note(make_note("a.md"))
         with pytest.raises(ValueError, match=r"missing\.md"):
             idx.get_connection_path("a.md", "missing.md")
+
+
+@pytest.mark.small
+def test_the_shorter_way_round_a_ring_is_found() -> None:
+    """Each note reaches the two that are two links away, not the long way round."""
+    ring = [f"n{i}.md" for i in range(5)]
+    notes = {path: f"[next]({ring[(i + 1) % 5]})\n" for i, path in enumerate(ring)}
+    with closing(link_index(notes)) as idx:
+        for i, path in enumerate(ring):
+            onward = [path, ring[(i + 1) % 5], ring[(i + 2) % 5]]
+            assert idx.get_connection_path(onward[0], onward[2]) == onward
+            assert idx.get_connection_path(onward[2], onward[0]) == onward[::-1]
+
+
+_PATHS = ["a.md", "b.md", "n/c.md", "n/ø.md", "n/deep/e.md"]
+_NUMBER = st.integers(0, len(_PATHS) - 1)
+
+
+@pytest.mark.medium  # Hypothesis runs a hundred examples.
+@given(st.sets(st.tuples(_NUMBER, _NUMBER)), _NUMBER, _NUMBER)
+def test_a_connection_is_a_shortest_one(
+    links: set[tuple[int, int]], source: int, target: int
+) -> None:
+    notes = {
+        path: "".join(f"[to](/{_PATHS[b]})\n" for a, b in sorted(links) if a == note)
+        for note, path in enumerate(_PATHS)
+    }
+    with closing(link_index(notes)) as idx:
+        found = idx.get_connection_path(_PATHS[source], _PATHS[target])
+
+    # Widen the reached set one link at a time, in either direction.
+    reached, hops = {source}, 0
+    while target not in reached and hops < len(_PATHS):
+        reached |= {b for a, b in links if a in reached} | {
+            a for a, b in links if b in reached
+        }
+        hops += 1
+    if target not in reached:
+        assert found is None
+        return
+    assert found is not None
+    assert (found[0], found[-1]) == (_PATHS[source], _PATHS[target])
+    assert len(found) - 1 == hops
+    for step in pairwise(_PATHS.index(path) for path in found):
+        assert step in links or step[::-1] in links
 
 
 # ---------------------------------------------------------------------------

@@ -21,11 +21,7 @@ from tests.fixtures.hypothesis_budget import examples
 
 @pytest.mark.usefixtures("discovery_source")
 @pytest.mark.medium
-@pytest.mark.parametrize(
-    "remote",
-    [False, pytest.param(True, marks=pytest.mark.quarantine(issue=2836))],
-    ids=["local", "http"],
-)
+@pytest.mark.parametrize("remote", [False, True], ids=["local", "http"])
 @pytest.mark.parametrize("output", ["json", "text", "agent"])
 @pytest.mark.parametrize(
     ("arguments", "projection", "expected"),
