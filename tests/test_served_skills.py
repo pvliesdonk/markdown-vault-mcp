@@ -97,7 +97,8 @@ async def test_a_hidden_skill_leaves_no_file_behind(server: FastMCP) -> None:
     """A client without the skills extension sees the files as resources."""
     async with Client(server) as client:
         before = {str(r.uri) for r in await client.list_resources()}
-        disable_skills(server, {"okf"})
+    disable_skills(server, {"okf"})
+    async with Client(server) as client:
         after = {str(r.uri) for r in await client.list_resources()}
         for uri in skill_file_uris("okf-spec"):
             with pytest.raises(MCPError):

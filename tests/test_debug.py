@@ -24,8 +24,13 @@ WAIT = call.wait_for_client()
 
 
 @pytest.fixture
-def debugpy(monkeypatch: pytest.MonkeyPatch) -> Mock:
-    """The package as the server finds it, in a process without a debugger yet."""
+def debugpy(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> Mock:
+    """The package as the server finds it, in a process without a debugger yet.
+
+    Warnings are captured whatever level the package's logger was left at; a
+    test that looks for more asks for it.
+    """
+    caplog.set_level(logging.WARNING, logger="markdown_vault_mcp")
     package = Mock(spec=["listen", "wait_for_client"])
     monkeypatch.setitem(sys.modules, "debugpy", package)
     monkeypatch.setattr(_debug, "_started", False)
