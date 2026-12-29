@@ -21,12 +21,14 @@ from markdown_vault_mcp.exceptions import (
     DocumentExistsError,
     DocumentNotFoundError,
     EditConflictError,
+    InvalidRequestError,
     ReadOnlyError,
 )
 from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.hashing import compute_etag
 from markdown_vault_mcp.managers.document import DocumentManager
 from markdown_vault_mcp.scanner import HeadingChunker, scan_directory
+from markdown_vault_mcp.types import EditResult
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -313,27 +315,26 @@ class TestWriteProtectExisting:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 class TestEdit:
-    """Tests for DocumentManager.edit()."""
+    """What an edit replaces is tested in ``test_utils_text_edit.py``."""
 
-    def test_edit_exact_match(self, doc_mgr: DocumentManager, doc_vault: Path) -> None:
+    def test_the_text_is_replaced_and_the_rest_stays(
+        self, doc_mgr: DocumentManager, doc_vault: Path
+    ) -> None:
         header = "---\nzeta: 1\nalpha: 2\n---\n"
-        (doc_vault / "alpha.md").write_text(header + "Hello world.", encoding="utf-8")
-        result = doc_mgr.edit("alpha.md", old_text="Hello world.", new_text="Goodbye.")
-        assert result.replacements == 1
-        assert result.match_type == "exact"
-        assert (doc_vault / "alpha.md").read_text(
-            encoding="utf-8"
-        ) == header + "Goodbye."
+        (doc_vault / "alpha.md").write_text(header + "one\u2014two\none-two\n")
+        result = doc_mgr.edit("alpha.md", "one-two", "new", line_start=5, line_end=5)
+        assert result == EditResult(
+            path="alpha.md", replacements=1, match_type="normalized"
+        )
+        assert (doc_vault / "alpha.md").read_text() == header + "new\none-two\n"
 
-        note = doc_mgr.read("alpha.md")
-        assert note is not None
-        assert "Goodbye." in note.content
-        assert "Hello world." not in note.content
-
-    def test_edit_returns_edit_result(self, doc_mgr: DocumentManager) -> None:
-        result = doc_mgr.edit("alpha.md", old_text="Hello world.", new_text="X")
-        assert result.path == "alpha.md"
+    def test_wrong_arguments_are_refused_before_the_note_is_looked_for(
+        self, doc_mgr: DocumentManager
+    ) -> None:
+        with pytest.raises(InvalidRequestError, match="Must provide old_text"):
+            doc_mgr.edit("missing.md")
 
     def test_edit_etag_validation(self, doc_mgr: DocumentManager) -> None:
         note = doc_mgr.read("alpha.md")
@@ -358,7 +359,6 @@ class TestEdit:
         with pytest.raises(DocumentNotFoundError):
             doc_mgr.edit("missing.md", old_text="x", new_text="y")
 
-    @pytest.mark.medium
     def test_edit_not_found_raises_conflict(self, doc_mgr: DocumentManager) -> None:
         with pytest.raises(EditConflictError, match=r"not found in alpha\.md$"):
             doc_mgr.edit("alpha.md", old_text="NOPE NOPE NOPE", new_text="x")
@@ -367,42 +367,6 @@ class TestEdit:
         with pytest.raises(ReadOnlyError):
             ro_doc_mgr.edit("alpha.md", old_text="Hello", new_text="Bye")
 
-    def test_edit_line_range(self, doc_mgr: DocumentManager) -> None:
-        # alpha.md has: ---\ntitle: Alpha\n---\n# Alpha\n\nHello world.\n
-        # Lines: 1=---, 2=title: Alpha, 3=---, 4=# Alpha, 5=(empty), 6=Hello world.
-        result = doc_mgr.edit(
-            "alpha.md", new_text="Replaced line.", line_start=6, line_end=6
-        )
-        assert result.match_type == "exact"
-        note = doc_mgr.read("alpha.md")
-        assert note is not None
-        assert "Replaced line." in note.content
-
-    def test_edit_line_range_empty_new_text_removes_lines(
-        self, doc_mgr: DocumentManager
-    ) -> None:
-        doc_mgr.edit("alpha.md", line_start=5, line_end=6)
-        note = doc_mgr.read("alpha.md")
-        assert note is not None
-        assert note.content == "---\ntitle: Alpha\n---\n# Alpha\n"
-
-    def test_edit_line_range_empty_new_text_removes_middle_line(
-        self, doc_mgr: DocumentManager
-    ) -> None:
-        doc_mgr.edit("alpha.md", new_text="", line_start=5, line_end=5)
-        note = doc_mgr.read("alpha.md")
-        assert note is not None
-        assert note.content == "---\ntitle: Alpha\n---\n# Alpha\nHello world.\n"
-
-    def test_edit_empty_old_text_raises(self, doc_mgr: DocumentManager) -> None:
-        with pytest.raises(ValueError, match="old_text must not be empty"):
-            doc_mgr.edit("alpha.md", old_text="", new_text="x")
-
-    def test_edit_no_params_raises(self, doc_mgr: DocumentManager) -> None:
-        with pytest.raises(ValueError, match="Must provide"):
-            doc_mgr.edit("alpha.md")
-
-    @pytest.mark.medium
     def test_an_edit_drops_a_byte_order_mark(
         self, doc_mgr: DocumentManager, doc_vault: Path
     ) -> None:
