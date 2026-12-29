@@ -2068,6 +2068,10 @@ class TestSyncConfigFromEnv:
         cfg = ProjectConfig.from_env().sync
         assert cfg.file_watcher_root_floor is True
 
+    def test_debounce_custom(self, monkeypatch):
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_FILE_WATCHER_DEBOUNCE_S", "5.0")
+        assert ProjectConfig.from_env().sync.file_watcher_debounce_s == 5.0
+
     def test_debounce_invalid_raises(self, monkeypatch):
         """A non-numeric FILE_WATCHER_DEBOUNCE_S raises (no warn-and-default; #638)."""
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_FILE_WATCHER_DEBOUNCE_S", "notanumber")
