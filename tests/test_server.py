@@ -8,7 +8,6 @@ the vault in ``test_service_startup.py``.
 
 from __future__ import annotations
 
-import logging
 from importlib.metadata import PackageNotFoundError, version
 from typing import TYPE_CHECKING
 
@@ -25,25 +24,18 @@ from markdown_vault_mcp.exceptions import ConfigurationError
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from pathlib import Path
 
     from fastmcp import FastMCP
 
-# Every server here is a whole one, with its key-value store.
-pytestmark = pytest.mark.medium
+pytestmark = [
+    # Every server here is a whole one, with its key-value store.
+    pytest.mark.medium,
+    # Making one sets up logging.
+    pytest.mark.usefixtures("restore_logging_topology"),
+]
 
 VERSION = version("markdown-vault-mcp")
-
-
-@pytest.fixture(autouse=True)
-def _root_logger() -> Iterator[None]:
-    """Undo the logging a server sets up when it is made."""
-    root = logging.getLogger()
-    handlers, level = root.handlers[:], root.level
-    yield
-    root.handlers[:] = handlers
-    root.setLevel(level)
 
 
 def _logged(caplog: pytest.LogCaptureFixture, event: str) -> list[tuple[str, str]]:
@@ -87,9 +79,15 @@ class TestSigningIn:
             )
         ]
 
+    @pytest.mark.parametrize("mode", ["", "multi"])
     def test_without_one_the_server_is_open(
-        self, caplog: pytest.LogCaptureFixture
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        mode: str,
     ) -> None:
+        """It says so too when the settings name a mode and nothing to use in it."""
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_AUTH_MODE", mode)
         server = make_server()
         assert server.auth is None
         ((_, line),) = _logged(caplog, "server_configured")

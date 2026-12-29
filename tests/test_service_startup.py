@@ -215,14 +215,13 @@ async def test_the_remote_is_read_before_the_index_is_built(
 
 
 @pytest.mark.medium
-@pytest.mark.parametrize(
-    "provider", [MockEmbeddingProvider(), None], ids=["one", "none"]
-)
+@pytest.mark.parametrize("configured", [True, False])
 async def test_the_notes_are_embedded_after_the_index_when_there_is_a_provider(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    provider: MockEmbeddingProvider | None,
+    configured: bool,
 ) -> None:
+    provider = MockEmbeddingProvider() if configured else None
     vault = _stub_vault()
     built = _vaults(monkeypatch, vault)
     real = domain.to_vault_instances
@@ -234,7 +233,7 @@ async def test_the_notes_are_embedded_after_the_index_when_there_is_a_provider(
     service = Service(_config(tmp_path))
     await service.start()
     await service.stop()
-    embedded = [] if provider is None else [call.build_embeddings_async()]
+    embedded = [call.build_embeddings_async()] if configured else []
     assert vault.index.mock_calls == [
         call.build_index_async(),
         call.reindex_async(),
