@@ -79,7 +79,8 @@ def stub_tools(_tool_server: tuple[FastMCP, SimpleNamespace]) -> StubTools:
     """Give a test the tools over a vault of its own.
 
     The index is built and has nothing to write; the vault is no bundle, has no
-    folder conventions and no git, and reads an attachment of any size.
+    folder conventions and no git, reads an attachment of any size, and reports
+    no unresolved links.
     """
     server, service = _tool_server
     # Not a MagicMock: FastMCP would enter it as a context manager.
@@ -96,5 +97,6 @@ def stub_tools(_tool_server: tuple[FastMCP, SimpleNamespace]) -> StubTools:
     vault.okf.state.return_value.active = False
     vault._git_strategy = None
     vault.max_attachment_size_mb = 0
+    vault.report_unresolved_links = False
     service.vault = vault
     return StubTools(server, vault)
