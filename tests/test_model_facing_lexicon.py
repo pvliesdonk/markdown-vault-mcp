@@ -1,34 +1,24 @@
-"""No operator or developer vocabulary reaches the model-facing surface (#1599).
+"""No text for the model names what a model cannot act on (#1599).
 
-The ``writing-model-facing-text`` skill's first gate: every sentence a client
-sends the model must be something the model can act on while it chooses or
-fills in a call.  An environment variable, a Sphinx role, an issue number, a
-git command-line flag, a reST literal or an exception class fails it on sight:
-the model cannot set, open, pass or catch any of them.  Those are the leaks a
-pattern can find, so this test finds them everywhere the client lists text:
-instructions, tool descriptions, every input-schema description, resources,
-resource templates, prompts and prompt arguments.
-
-The template-owned ``test_model_facing_text.py`` checks shape (sections,
-length, the prompt schema note) on a default deployment.  This file builds the
-largest surface instead, so text registered only when git, OKF writes or
-summarization is configured is checked too.
+The first gate of the ``writing-model-facing-text`` skill: a model chooses a call or
+fills it in, and can do nothing with an environment variable, a Sphinx role, an
+issue number, a git flag, a reST literal or an exception class. These are the leaks a
+pattern can find. The shape of the texts is checked in ``test_model_facing_text.py``.
 """
 
 from __future__ import annotations
 
 import re
-from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated
 
 import pytest
-from fastmcp import Client, FastMCP
+from fastmcp import FastMCP
+from pydantic import BaseModel, Field
 
-from tests.server_factory import make_server
+from tests.fixtures.model_texts import ModelText, model_texts
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Iterator
-    from pathlib import Path
+    from collections.abc import Iterable
 
 # Each pattern names one vocabulary the model cannot act on.
 _LEAKS = {
@@ -43,93 +33,80 @@ _LEAKS = {
 }
 
 
-@pytest.fixture
-def maximal_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FastMCP:
-    """Every optional feature on, so every conditional description is listed."""
-    from markdown_vault_mcp import server as server_module
-
-    @asynccontextmanager
-    async def _skip_lifespan(_: FastMCP) -> AsyncGenerator[dict[str, Any]]:
-        yield {}
-
-    monkeypatch.setattr(server_module, "server_lifespan", _skip_lifespan)
-    (tmp_path / "index.md").write_text(
-        "---\nokf_version: 0.2\n---\n# Index\n", encoding="utf-8"
-    )
-    env = {
-        "SOURCE_DIR": str(tmp_path),
-        "READ_ONLY": "false",
-        "BASE_URL": "https://vault.example",
-        "SUMMARIZE_OPENAI_API_KEY": "sk-test",
-        "OKF_MODE": "on",
-        "OKF_WRITE": "true",
-        "OKF_VERIFY": "elicit",
-        "GIT_REPO_URL": "https://github.com/example/vault.git",
-        "KV_STORE_URL": "memory://",
+def _leaks(texts: Iterable[ModelText]) -> set[tuple[str, str, str]]:
+    """Where a text has a leak, of which kind, and the words themselves."""
+    return {
+        (where, kind, match.group(0))
+        for _, where, text in texts
+        for kind, pattern in _LEAKS.items()
+        for match in pattern.finditer(text)
     }
-    for key, value in env.items():
-        monkeypatch.setenv(f"MARKDOWN_VAULT_MCP_{key}", value)
-    return make_server(transport="http")
 
 
-def _schema_descriptions(schema: Any, where: str) -> Iterator[tuple[str, str]]:
-    """Every ``description`` in a JSON schema, with the path that holds it."""
-    if isinstance(schema, dict):
-        for key, value in schema.items():
-            if key == "description" and isinstance(value, str):
-                yield where, value
-            else:
-                yield from _schema_descriptions(value, f"{where}.{key}")
-    elif isinstance(schema, list):
-        for index, item in enumerate(schema):
-            yield from _schema_descriptions(item, f"{where}[{index}]")
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("text", "kind", "words"),
+    [
+        ("Set READ_ONLY.", "environment variable or setting name", "READ_ONLY"),
+        ("See :func:`x`.", "Sphinx role", ":func:"),
+        ("Pass ``path``.", "reST literal", "``"),
+        ("As in #1599.", "issue or PR reference", "#1599"),
+        ("Like --find-renames.", "command-line flag", "--find-renames"),
+        ("Raises a ValueError.", "exception class", "ValueError"),
+        ("Ends in a KeyException.", "exception class", "KeyException"),
+    ],
+)
+def test_a_leak_is_found(text: str, kind: str, words: str) -> None:
+    assert _leaks([ModelText("tool", "t", text)]) == {("t", kind, words)}
 
 
-def _app_only(tool: Any) -> bool:
-    """An MCP Apps backend the host routes and never shows the model."""
-    ui = (tool.meta or {}).get("ui")
-    return isinstance(ui, dict) and ui.get("visibility") == ["app"]
+@pytest.mark.small
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Pass `path`, an ISO 8601 date, or a JSON object.",
+        "The heading `# Part 1` of a#1 and &#39;.",
+        "A line `---` opens it; use well-known names--or none.",
+        "An error tells what to do.",
+    ],
+    ids=["code", "number sign", "dashes", "error"],
+)
+def test_plain_words_are_no_leak(text: str) -> None:
+    assert _leaks([ModelText("tool", "t", text)]) == set()
 
 
-async def _surface(server: FastMCP) -> list[tuple[str, str]]:
-    """``(where, text)`` for every model-facing text the client lists."""
-    found = [("instructions", server.instructions or "")]
-    async with Client(server) as client:
-        for tool in await client.list_tools():
-            if _app_only(tool):
-                continue
-            found.append((f"tool {tool.name}", tool.description or ""))
-            found += _schema_descriptions(tool.input_schema, f"tool {tool.name}")
-        for resource in await client.list_resources():
-            found.append((f"resource {resource.uri}", resource.description or ""))
-        for template in await client.list_resource_templates():
-            found.append(
-                (f"template {template.uri_template}", template.description or "")
-            )
-        for prompt in await client.list_prompts():
-            found.append((f"prompt {prompt.name}", prompt.description or ""))
-            found += [
-                (f"prompt {prompt.name}.{arg.name}", arg.description or "")
-                for arg in prompt.arguments or []
-            ]
-    return found
+class _Item(BaseModel):
+    name: str = Field(description="in a nested field #5")
 
 
-@pytest.mark.asyncio
-async def test_surface_carries_no_operator_or_developer_vocabulary(
-    maximal_server: FastMCP,
+@pytest.mark.small
+async def test_every_place_a_text_can_stand_is_looked_at() -> None:
+    server = FastMCP("s", instructions="in the instructions #1")
+
+    @server.tool(description="in a tool #2")
+    async def tool(
+        plain: Annotated[str, Field(description="in a parameter #3")],
+        items: list[_Item],
+        either: Annotated[int, Field(description="in an option #4")] | str = "",
+    ) -> None: ...
+
+    @server.resource("r://r", description="in a resource #6")
+    async def resource() -> str: ...
+
+    @server.resource("r://{name}", description="in a template #7")
+    async def template(name: str) -> str: ...
+
+    @server.prompt(description="in a prompt #8")
+    async def prompt(
+        given: Annotated[str, Field(description="in an argument #9")],
+    ) -> str: ...
+
+    found = {words for _, _, words in _leaks(await model_texts(server))}
+    assert found == {f"#{number}" for number in range(1, 10)}
+
+
+@pytest.mark.medium  # Builds whole servers.
+def test_surface_carries_no_operator_or_developer_vocabulary(
+    served_texts: list[ModelText],
 ) -> None:
-    """Nothing the model cannot set, open, pass or catch reaches it."""
-    leaks = sorted(
-        {
-            f"{where}: {kind} {match.group(0)!r}"
-            for where, text in await _surface(maximal_server)
-            for kind, pattern in _LEAKS.items()
-            for match in pattern.finditer(text)
-        }
-    )
-    assert not leaks, (
-        "model-facing text names something the model cannot act on; move it "
-        "to the operator docs, the error text or a # comment "
-        "(writing-model-facing-text skill):\n" + "\n".join(leaks)
-    )
+    assert _leaks(served_texts) == set(), "see the writing-model-facing-text skill"
