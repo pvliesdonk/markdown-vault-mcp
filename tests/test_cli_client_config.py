@@ -45,6 +45,13 @@ def test_url_precedence_and_local_override(
         resolve_settings(options)
 
 
+def test_remote_resolution_ignores_bad_local(tmp_path: Path) -> None:
+    config = tmp_path / "markdown-vault-mcp/client.toml"
+    config.parent.mkdir()
+    config.write_text('local="bad"\n[remote]\nurl="https://example.com/mcp"\n')
+    assert resolve_settings(ClientOptions()).url == "https://example.com/mcp"
+
+
 @pytest.mark.parametrize("token", ["secret-value", " secret-value "])
 def test_credentials_are_remote_only_and_redacted(
     monkeypatch: pytest.MonkeyPatch,
