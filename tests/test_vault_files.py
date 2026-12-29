@@ -90,6 +90,17 @@ def test_disk_reports_a_link_loop_as_absent(tmp_path: Path) -> None:
     assert DISK_FILES.facts(tmp_path / "a.png") is None
 
 
+@pytest.mark.medium
+def test_disk_replaces_a_file_instead_of_writing_into_it(tmp_path: Path) -> None:
+    """A second hard link keeps the old bytes only when a new file took the name."""
+    target, old_file = tmp_path / "a.png", tmp_path / "old.png"
+    target.write_bytes(b"old")
+    old_file.hardlink_to(target)
+    DISK_FILES.write_atomic(target, b"new")
+    assert target.read_bytes() == b"new"
+    assert old_file.read_bytes() == b"old"
+
+
 @pytest.fixture
 def other_filesystem(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A folder that a rename into is refused, as on another filesystem.

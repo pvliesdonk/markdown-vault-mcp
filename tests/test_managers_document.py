@@ -404,13 +404,7 @@ class TestWriteProtectExisting:
         result = protected_doc_mgr.append("alpha.md", "More text.\n")
         assert result.created is False
 
-    def test_new_attachment_is_written(
-        self, protected_doc_mgr: DocumentManager, doc_vault: Path
-    ) -> None:
-        result = protected_doc_mgr.write_attachment("fresh.pdf", b"data")
-        assert result.created is True
-        assert (doc_vault / "fresh.pdf").read_bytes() == b"data"
-
+    @pytest.mark.medium
     def test_blind_attachment_overwrite_raises(
         self, protected_doc_mgr: DocumentManager, doc_vault: Path
     ) -> None:
@@ -418,16 +412,6 @@ class TestWriteProtectExisting:
         with pytest.raises(DocumentExistsError, match=r"image\.png"):
             protected_doc_mgr.write_attachment("image.png", b"replaced")
         assert (doc_vault / "image.png").read_bytes() == before
-
-    def test_attachment_overwrite_with_valid_if_match_succeeds(
-        self, protected_doc_mgr: DocumentManager, doc_vault: Path
-    ) -> None:
-        attachment = protected_doc_mgr.read_attachment("image.png")
-        result = protected_doc_mgr.write_attachment(
-            "image.png", b"replaced", if_match=attachment.etag
-        )
-        assert result.created is False
-        assert (doc_vault / "image.png").read_bytes() == b"replaced"
 
     def test_disabled_by_default(
         self, doc_mgr: DocumentManager, doc_vault: Path
@@ -633,6 +617,7 @@ class TestDelete:
         with pytest.raises(ReadOnlyError):
             ro_doc_mgr.delete("alpha.md")
 
+    @pytest.mark.medium
     def test_delete_attachment(self, doc_mgr: DocumentManager, doc_vault: Path) -> None:
         result = doc_mgr.delete("image.png")
         assert result.path == "image.png"
@@ -679,6 +664,7 @@ class TestRename:
         with pytest.raises(ReadOnlyError):
             ro_doc_mgr.rename("alpha.md", "other.md")
 
+    @pytest.mark.medium
     def test_rename_attachment(self, doc_mgr: DocumentManager, doc_vault: Path) -> None:
         result = doc_mgr.rename("image.png", "photo.png")
         assert result.old_path == "image.png"
@@ -728,6 +714,7 @@ def test_links_are_rewritten_from_the_refreshed_index(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 class TestAttachments:
     """Tests for read_attachment and write_attachment."""
 
@@ -737,10 +724,6 @@ class TestAttachments:
         assert result.size_bytes > 0
         assert result.content_base64  # non-empty
         assert result.etag  # non-empty
-
-    def test_read_attachment_not_found(self, doc_mgr: DocumentManager) -> None:
-        with pytest.raises(ValueError, match="not found"):
-            doc_mgr.read_attachment("missing.png")
 
     def test_write_attachment(self, doc_mgr: DocumentManager, doc_vault: Path) -> None:
         data = b"fake PDF content"
@@ -999,52 +982,6 @@ class TestAttachmentSize:
         (doc_vault / "sized.bin").write_bytes(content)
         mgr = self._mgr(doc_vault)
         assert mgr.attachment_size("sized.bin") == 12345
-
-
-# ---------------------------------------------------------------------------
-# Attachment no-cap-at-manager-layer tests
-# ---------------------------------------------------------------------------
-
-
-class TestReadAttachmentNoCap:
-    """read_attachment() no longer enforces a size cap — that lives in the MCP tools."""
-
-    def test_large_attachment_succeeds(self, doc_vault: Path) -> None:
-        """read_attachment() returns >1 MB content without raising."""
-        big_file = doc_vault / "big.bin"
-        big_content = b"x" * (2 * 1024 * 1024)  # 2 MB
-        big_file.write_bytes(big_content)
-
-        mgr = DocumentManager(
-            fts=FTSIndex(db_path=":memory:"),
-            source_dir=doc_vault,
-            write_lock=threading.RLock(),
-            chunk_strategy=HeadingChunker(),
-            attachment_extensions=["bin"],
-        )
-
-        result = mgr.read_attachment("big.bin")
-        assert result.size_bytes == len(big_content)
-
-
-class TestWriteAttachmentNoCap:
-    """write_attachment() no longer enforces a size cap — that lives in the MCP tools."""
-
-    def test_large_attachment_succeeds(self, doc_vault: Path) -> None:
-        """write_attachment() writes >1 MB content without raising."""
-        big_content = b"x" * (2 * 1024 * 1024)  # 2 MB
-
-        mgr = DocumentManager(
-            fts=FTSIndex(db_path=":memory:"),
-            source_dir=doc_vault,
-            write_lock=threading.RLock(),
-            chunk_strategy=HeadingChunker(),
-            attachment_extensions=["bin"],
-            read_only=False,
-        )
-
-        result = mgr.write_attachment("big.bin", big_content)
-        assert result.path == "big.bin"
 
 
 # ---------------------------------------------------------------------------

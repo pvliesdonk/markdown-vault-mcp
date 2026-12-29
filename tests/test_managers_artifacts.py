@@ -247,12 +247,21 @@ class TestWrite:
         assert store.write("a.png", b"new", compute_etag(b"old")).created is False
         assert store.write("b.png", b"first").created is True
 
-    @pytest.mark.parametrize("path", ["a.png", "missing.png", "album.png"])
-    def test_an_etag_that_is_not_the_files_refuses(self, path: str) -> None:
+    @pytest.mark.parametrize(
+        ("path", "found"),
+        [
+            ("a.png", compute_etag(b"old")),
+            ("missing.png", "(file does not exist)"),
+            ("album.png", "(file does not exist)"),
+        ],
+    )
+    def test_an_etag_that_is_not_the_files_refuses(self, path: str, found: str) -> None:
         files, reports = _files(a=b"old"), []
         files.make_folders(files.root / "album.png")
-        with pytest.raises(ConcurrentModificationError):
-            _store(files, reports=reports).write(path, b"new", compute_etag(b"other"))
+        with pytest.raises(ConcurrentModificationError) as raised:
+            _store(files, reports=reports).write(path, b"new", "stale")
+        error = raised.value
+        assert (error.path, error.expected, error.actual) == (path, "stale", found)
         assert files.read_bytes(files.root / "a.png") == b"old"
         assert files.list_folder(files.root) == ["a.png", "album.png"]
         assert reports == []
