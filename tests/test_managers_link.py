@@ -1,4 +1,10 @@
-"""Tests for LinkManager in isolation (no Vault dependency)."""
+"""Tests for LinkManager over an in-memory index, with no Vault.
+
+What the index's own queries select and how they order it is in
+``test_graph.py`` and ``test_links.py``. These tests check what the manager
+adds: the path it accepts, the arguments it hands on and the values it
+returns.
+"""
 
 from __future__ import annotations
 
@@ -6,12 +12,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-from markdown_vault_mcp.fts_index import FTSIndex
+from markdown_vault_mcp.exceptions import DocumentNotFoundError, InvalidRequestError
 from markdown_vault_mcp.managers.link import LinkManager
-from markdown_vault_mcp.scanner import scan_directory
 from markdown_vault_mcp.types import (
     BacklinkInfo,
     BrokenLinkInfo,
@@ -19,281 +21,162 @@ from markdown_vault_mcp.types import (
     NoteInfo,
     OutlinkInfo,
 )
+from tests.fixtures.link_index import link_index
+from tests.fixtures.paths import ABSENT_DIR
 
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
+pytestmark = pytest.mark.small
 
-@pytest.fixture()
-def linked_vault(tmp_path: Path) -> Path:
-    """Create a small vault with interlinked notes.
-
-    Graph:
-        alpha.md -> beta.md  (markdown link)
-        alpha.md -> gamma.md (wikilink)
-        beta.md  -> alpha.md (markdown link)
-        gamma.md -> (no outlinks)
-        orphan.md -> (no outlinks, no inlinks)
-        alpha.md -> missing.md (broken link)
-    """
-    alpha = tmp_path / "alpha.md"
-    alpha.write_text(
-        "---\ntitle: Alpha\n---\n"
-        "# Alpha\n\n"
-        "Link to [beta](beta.md) and [[gamma]].\n"
-        "Also a broken link to [missing](missing.md).\n",
-        encoding="utf-8",
-    )
-    beta = tmp_path / "beta.md"
-    beta.write_text(
-        "---\ntitle: Beta\n---\n# Beta\n\nBack to [alpha](alpha.md).\n",
-        encoding="utf-8",
-    )
-    gamma = tmp_path / "gamma.md"
-    gamma.write_text(
-        "---\ntitle: Gamma\n---\n# Gamma\n\nNo outgoing links here.\n",
-        encoding="utf-8",
-    )
-    orphan = tmp_path / "orphan.md"
-    orphan.write_text(
-        "---\ntitle: Orphan\n---\n# Orphan\n\nCompletely disconnected.\n",
-        encoding="utf-8",
-    )
-    return tmp_path
+#: alpha and beta link to each other; alpha also links to a note in a folder
+#: and to one that does not exist; nothing links to or from orphan.
+NOTES = {
+    "alpha.md": (
+        "# Alpha\n\nSee [the beta](beta.md#part) and [[gamma]].\n"
+        "Gone: [missing](missing.md).\n"
+    ),
+    "beta.md": "# Beta\n\nBack to [alpha](alpha.md).\n",
+    "sub/gamma.md": "# Gamma\n\nSee [broken](nowhere.md).\n",
+    "orphan.md": "---\ntitle: Alone\n---\nNo links.\n",
+}
 
 
-@pytest.fixture()
-def link_mgr(linked_vault: Path) -> LinkManager:
-    """Build a LinkManager from a scanned vault."""
-    fts = FTSIndex(db_path=":memory:")
-    for note in scan_directory(linked_vault):
-        fts.upsert_note(note)
-    fts.resolve_vault_wikilinks()
-    return LinkManager(fts=fts, source_dir=linked_vault)
+@pytest.fixture
+def links() -> LinkManager:
+    """A manager over ``NOTES``."""
+    return LinkManager(fts=link_index(NOTES), source_dir=ABSENT_DIR)
 
 
-# ---------------------------------------------------------------------------
-# get_backlinks
-# ---------------------------------------------------------------------------
-
-
-class TestGetBacklinks:
-    def test_returns_backlink_info(self, link_mgr: LinkManager) -> None:
-        """get_backlinks returns BacklinkInfo objects."""
-        results = link_mgr.get_backlinks("beta.md")
-        assert len(results) >= 1
-        assert all(isinstance(r, BacklinkInfo) for r in results)
-        sources = [r.source_path for r in results]
-        assert "alpha.md" in sources
-
-    def test_finds_correct_sources(self, link_mgr: LinkManager) -> None:
-        """alpha.md has a backlink from beta.md."""
-        results = link_mgr.get_backlinks("alpha.md")
-        sources = [r.source_path for r in results]
-        assert "beta.md" in sources
-
-    def test_nonexistent_raises_value_error(self, link_mgr: LinkManager) -> None:
-        """Querying backlinks for a nonexistent note raises ValueError."""
-        with pytest.raises(ValueError, match="Document not found"):
-            link_mgr.get_backlinks("nonexistent.md")
-
-    def test_path_traversal_rejected(self, link_mgr: LinkManager) -> None:
-        """Path traversal attempt raises ValueError."""
-        with pytest.raises(ValueError, match="Path traversal detected"):
-            link_mgr.get_backlinks("../../etc/passwd.md")
-
-    def test_non_md_rejected(self, link_mgr: LinkManager) -> None:
-        """Non-.md path raises ValueError."""
-        with pytest.raises(ValueError, match=r"Path must end with '\.md'"):
-            link_mgr.get_backlinks("notes.txt")
-
-    def test_limit_parameter(self, link_mgr: LinkManager) -> None:
-        """limit parameter caps the number of results."""
-        # gamma has backlinks from alpha; use limit=1
-        all_results = link_mgr.get_backlinks("gamma.md")
-        limited = link_mgr.get_backlinks("gamma.md", limit=1)
-        assert len(limited) <= 1
-        assert len(limited) <= len(all_results)
-
-
-# ---------------------------------------------------------------------------
-# get_outlinks
-# ---------------------------------------------------------------------------
-
-
-class TestGetOutlinks:
-    def test_returns_outlink_info(self, link_mgr: LinkManager) -> None:
-        """get_outlinks returns OutlinkInfo objects."""
-        results = link_mgr.get_outlinks("alpha.md")
-        assert len(results) >= 2
-        assert all(isinstance(r, OutlinkInfo) for r in results)
-
-    def test_finds_correct_targets(self, link_mgr: LinkManager) -> None:
-        """alpha.md links to beta.md and gamma.md."""
-        results = link_mgr.get_outlinks("alpha.md")
-        targets = [r.target_path for r in results]
-        assert "beta.md" in targets
-        assert "gamma.md" in targets
-
-    def test_exists_flag_correct(self, link_mgr: LinkManager) -> None:
-        """Existing targets have exists=True, missing have exists=False."""
-        results = link_mgr.get_outlinks("alpha.md")
-        by_target = {r.target_path: r for r in results}
-        assert by_target["beta.md"].exists is True
-        assert by_target["missing.md"].exists is False
-
-    def test_nonexistent_raises_value_error(self, link_mgr: LinkManager) -> None:
-        """Querying outlinks for a nonexistent note raises ValueError."""
-        with pytest.raises(ValueError, match="Document not found"):
-            link_mgr.get_outlinks("nonexistent.md")
-
-    def test_limit_parameter(self, link_mgr: LinkManager) -> None:
-        """limit parameter caps the number of results."""
-        limited = link_mgr.get_outlinks("alpha.md", limit=1)
-        assert len(limited) == 1
-
-
-# ---------------------------------------------------------------------------
-# get_broken_links
-# ---------------------------------------------------------------------------
-
-
-class TestGetBrokenLinks:
-    def test_returns_broken_link_info(self, link_mgr: LinkManager) -> None:
-        """get_broken_links returns BrokenLinkInfo objects."""
-        results = link_mgr.get_broken_links()
-        assert len(results) >= 1
-        assert all(isinstance(r, BrokenLinkInfo) for r in results)
-
-    def test_finds_broken_links(self, link_mgr: LinkManager) -> None:
-        """The link from alpha.md to missing.md is broken."""
-        results = link_mgr.get_broken_links()
-        targets = [r.target_path for r in results]
-        assert "missing.md" in targets
-
-    def test_folder_filter(self, link_mgr: LinkManager) -> None:
-        """Folder filter restricts results (empty folder yields no results)."""
-        results = link_mgr.get_broken_links(folder="nonexistent_folder")
-        assert results == []
-
-    @pytest.mark.parametrize("spelling", ["sub", "sub/", "/sub", "/sub/", "sub\\"])
-    def test_folder_spellings_select_the_same_links(
-        self, tmp_path: Path, spelling: str
-    ) -> None:
-        """Every natural spelling of a folder selects the same links (#1103).
-
-        The SQL comparison used the value as received, so a trailing slash
-        matched no row and the call returned ``[]`` — indistinguishable
-        from a folder with no broken links.
-        """
-        (tmp_path / "sub").mkdir()
-        (tmp_path / "sub" / "note.md").write_text(
-            "---\ntitle: Note\n---\n# Note\n\nA [broken](missing.md) link.\n",
-            encoding="utf-8",
+def test_a_backlink_names_its_source_and_the_link(links: LinkManager) -> None:
+    assert links.get_backlinks("beta.md") == [
+        BacklinkInfo(
+            source_path="alpha.md",
+            source_title="Alpha",
+            link_text="the beta",
+            link_type="markdown",
+            fragment="part",
+            raw_target="beta.md#part",
         )
-        fts = FTSIndex(db_path=":memory:")
-        for note in scan_directory(tmp_path):
-            fts.upsert_note(note)
-        fts.resolve_vault_wikilinks()
-        mgr = LinkManager(fts=fts, source_dir=tmp_path)
-
-        results = mgr.get_broken_links(folder=spelling)
-        assert [r.source_path for r in results] == ["sub/note.md"]
-
-    def test_empty_folder_restricts_to_root_level(self, link_mgr: LinkManager) -> None:
-        """``folder=""`` selects root-level sources, not the whole vault (#1106)."""
-        results = link_mgr.get_broken_links(folder="")
-        assert results, "expected the root-level broken link"
-        assert all(r.source_path == "alpha.md" for r in results)
+    ]
 
 
-# ---------------------------------------------------------------------------
-# get_orphan_notes
-# ---------------------------------------------------------------------------
+def test_an_outlink_says_whether_its_target_exists(links: LinkManager) -> None:
+    found = {link.target_path: link for link in links.get_outlinks("alpha.md")}
+    assert found["beta.md"] == OutlinkInfo(
+        target_path="beta.md",
+        link_text="the beta",
+        link_type="markdown",
+        fragment="part",
+        exists=True,
+        raw_target="beta.md#part",
+    )
+    assert {path: link.exists for path, link in found.items()} == {
+        "beta.md": True,
+        "sub/gamma.md": True,
+        "missing.md": False,
+    }
 
 
-class TestGetOrphanNotes:
-    def test_returns_note_info(self, link_mgr: LinkManager) -> None:
-        """get_orphan_notes returns NoteInfo objects."""
-        results = link_mgr.get_orphan_notes()
-        assert all(isinstance(r, NoteInfo) for r in results)
-
-    def test_finds_orphans(self, link_mgr: LinkManager) -> None:
-        """orphan.md has no links in or out, so it is an orphan."""
-        results = link_mgr.get_orphan_notes()
-        paths = [r.path for r in results]
-        assert "orphan.md" in paths
-
-    def test_connected_notes_not_orphans(self, link_mgr: LinkManager) -> None:
-        """alpha.md, beta.md, gamma.md are all connected — not orphans."""
-        results = link_mgr.get_orphan_notes()
-        paths = [r.path for r in results]
-        assert "alpha.md" not in paths
-        assert "beta.md" not in paths
-        assert "gamma.md" not in paths
+def test_a_broken_link_names_its_source_and_the_missing_target(
+    links: LinkManager,
+) -> None:
+    assert links.get_broken_links(folder="") == [
+        BrokenLinkInfo(
+            source_path="alpha.md",
+            source_title="Alpha",
+            target_path="missing.md",
+            link_text="missing",
+            link_type="markdown",
+            fragment=None,
+            raw_target="missing.md",
+        )
+    ]
 
 
-# ---------------------------------------------------------------------------
-# get_most_linked
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("folder", "sources"),
+    [
+        (None, {"alpha.md", "sub/gamma.md"}),
+        ("", {"alpha.md"}),
+        ("sub", {"sub/gamma.md"}),
+        ("/sub\\", {"sub/gamma.md"}),
+        ("elsewhere", set()),
+    ],
+)
+def test_broken_links_are_those_of_the_folder(
+    links: LinkManager, folder: str | None, sources: set[str]
+) -> None:
+    """``""`` is the root alone (#1106); a folder's spelling is folded (#1103)."""
+    broken = links.get_broken_links(folder=folder)
+    assert {link.source_path for link in broken} == sources
 
 
-class TestGetMostLinked:
-    def test_returns_most_linked_note(self, link_mgr: LinkManager) -> None:
-        """get_most_linked returns MostLinkedNote objects."""
-        results = link_mgr.get_most_linked()
-        assert all(isinstance(r, MostLinkedNote) for r in results)
-
-    def test_ordering(self, link_mgr: LinkManager) -> None:
-        """Results are ordered by backlink count descending."""
-        results = link_mgr.get_most_linked()
-        if len(results) >= 2:
-            assert results[0].backlink_count >= results[1].backlink_count
-
-    def test_limit_parameter(self, link_mgr: LinkManager) -> None:
-        """limit parameter caps the number of results."""
-        results = link_mgr.get_most_linked(limit=1)
-        assert len(results) <= 1
+def test_an_orphan_is_a_note(links: LinkManager) -> None:
+    (orphan,) = links.get_orphan_notes()
+    assert isinstance(orphan, NoteInfo)
+    assert (orphan.path, orphan.title) == ("orphan.md", "Alone")
 
 
-# ---------------------------------------------------------------------------
-# get_connection_path
-# ---------------------------------------------------------------------------
+def test_the_most_linked_note_carries_its_count_and_folder() -> None:
+    notes = {
+        "sub/hub.md": "# Hub\n",
+        "a.md": "[hub](sub/hub.md)\n",
+        "b.md": "[hub](sub/hub.md) and [a](a.md)\n",
+    }
+    links = LinkManager(fts=link_index(notes), source_dir=ABSENT_DIR)
+    hub = MostLinkedNote(path="sub/hub.md", title="Hub", folder="sub", backlink_count=2)
+    assert links.get_most_linked(limit=1) == [hub]
+    assert [note.path for note in links.get_most_linked()] == ["sub/hub.md", "a.md"]
 
 
-class TestGetConnectionPath:
-    def test_direct_connection(self, link_mgr: LinkManager) -> None:
-        """alpha -> beta is a direct connection."""
-        path = link_mgr.get_connection_path("alpha.md", "beta.md")
-        assert path is not None
-        assert path[0] == "alpha.md"
-        assert path[-1] == "beta.md"
+def test_a_limit_caps_the_links() -> None:
+    notes = {
+        "a.md": "[t](t.md) and [b](b.md)\n",
+        "b.md": "[t](t.md)\n",
+        "t.md": "# T\n",
+    }
+    links = LinkManager(fts=link_index(notes), source_dir=ABSENT_DIR)
+    for read, path in ((links.get_backlinks, "t.md"), (links.get_outlinks, "a.md")):
+        assert len(read(path)) == 2
+        assert len(read(path, limit=1)) == 1
 
-    def test_indirect_connection(self, link_mgr: LinkManager) -> None:
-        """beta -> gamma goes through alpha (beta->alpha->gamma)."""
-        path = link_mgr.get_connection_path("beta.md", "gamma.md")
-        assert path is not None
-        assert path[0] == "beta.md"
-        assert path[-1] == "gamma.md"
-        assert len(path) >= 2
 
-    def test_no_connection_returns_none(self, link_mgr: LinkManager) -> None:
-        """orphan.md has no connections to anyone."""
-        path = link_mgr.get_connection_path("orphan.md", "alpha.md")
-        assert path is None
+def test_a_connection_is_searched_no_deeper_than_asked(links: LinkManager) -> None:
+    chain = ["beta.md", "alpha.md", "sub/gamma.md"]
+    assert links.get_connection_path("beta.md", "sub/gamma.md") == chain
+    assert links.get_connection_path("beta.md", "sub/gamma.md", max_depth=1) is None
 
-    def test_path_traversal_rejected(self, link_mgr: LinkManager) -> None:
-        """Path traversal in source raises ValueError."""
-        with pytest.raises(ValueError, match="Path traversal detected"):
-            link_mgr.get_connection_path("../../etc/passwd.md", "alpha.md")
 
-    def test_path_traversal_rejected_target(self, link_mgr: LinkManager) -> None:
-        """Path traversal in target raises ValueError."""
-        with pytest.raises(ValueError, match="Path traversal detected"):
-            link_mgr.get_connection_path("alpha.md", "../../etc/passwd.md")
+#: Each read of one note's links, called with the path under test.
+_READS: dict[str, Callable[[LinkManager, str], object]] = {
+    "backlinks": lambda links, path: links.get_backlinks(path),
+    "outlinks": lambda links, path: links.get_outlinks(path),
+    "connection source": lambda links, path: links.get_connection_path(
+        path, "alpha.md"
+    ),
+    "connection target": lambda links, path: links.get_connection_path(
+        "alpha.md", path
+    ),
+}
 
-    def test_non_md_rejected(self, link_mgr: LinkManager) -> None:
-        """Non-.md path raises ValueError."""
-        with pytest.raises(ValueError, match=r"Path must end with '\.md'"):
-            link_mgr.get_connection_path("alpha.txt", "beta.md")
+
+@pytest.mark.parametrize("read", _READS.values(), ids=_READS)
+@pytest.mark.parametrize(
+    ("path", "error", "text"),
+    [
+        ("../../etc/passwd.md", InvalidRequestError, "Path traversal detected"),
+        ("notes.txt", InvalidRequestError, r"Path must end with '\.md'"),
+        ("ghost.md", DocumentNotFoundError, "ghost.md"),
+    ],
+    ids=["outside", "not a note", "not indexed"],
+)
+def test_a_path_that_is_no_note_of_the_vault_is_refused(
+    links: LinkManager,
+    read: Callable[[LinkManager, str], object],
+    path: str,
+    error: type[Exception],
+    text: str,
+) -> None:
+    with pytest.raises(error, match=text):
+        read(links, path)

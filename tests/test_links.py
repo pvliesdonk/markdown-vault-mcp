@@ -983,17 +983,6 @@ class TestLinkRowsInTheIndex:
             assert idx.count_broken_links() == 0
 
 
-@pytest.mark.medium
-class TestVaultOutlinks:
-    def test_get_outlinks_path_traversal_rejected(self, linked_vault: Path) -> None:
-        """Path traversal in get_outlinks raises ValueError."""
-        col = Vault(source_dir=linked_vault)
-        col.index.build_index()
-
-        with pytest.raises(ValueError):
-            col.graph.get_outlinks("../../secret.md")
-
-
 @pytest.mark.small
 class TestLinkLimitSQL:
     """SQL LIMIT is pushed into get_backlinks/get_outlinks queries."""
