@@ -17,7 +17,7 @@ from typer.testing import CliRunner
 from markdown_vault_mcp.cli import _ENV_PREFIX, app
 from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.vault import Vault
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import CountingProvider
 from tests.fixtures.sidecar_v5_1.notes import NOTES
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sidecar_v5_1"
@@ -25,19 +25,10 @@ EDITED = ("beta.md", "# Beta\n\nFerries cross the harbour at dawn.\n")
 STORES = ["numpy", "sqlite"]
 
 
-class _Counting(MockEmbeddingProvider):
-    """``mock/mock-dim-32``, counting embedded texts across a test."""
-
-    texts: list[str] = []  # noqa: RUF012 - shared by every instance a run builds
-
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        _Counting.texts.extend(texts)
-        return super().embed(texts)
-
-
-@pytest.fixture(autouse=True)
-def _fresh_count(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_Counting, "texts", [])
+@pytest.fixture
+def provider() -> CountingProvider:
+    """The one provider of every vault a test starts."""
+    return CountingProvider()
 
 
 def _write_notes(tmp_path: Path, notes: dict[str, str] = NOTES) -> None:
@@ -52,14 +43,14 @@ def _edit(tmp_path: Path) -> None:
     (tmp_path / "vault" / name).write_text(text)
 
 
-def _run(tmp_path: Path, store: str) -> Vault:
+def _run(tmp_path: Path, store: str, provider: CountingProvider) -> None:
     """Start a vault, catch its index and embeddings up as a start does, stop it."""
     vault = Vault(
         source_dir=tmp_path / "vault",
         settings=VaultSettings(
             index_path=tmp_path / "index.db", read_only=False, embedding_store=store
         ),
-        embedding_provider=_Counting(),
+        embedding_provider=provider,
     )
     try:
         vault.index.build_index()  # a no-op once the index holds notes
@@ -67,7 +58,6 @@ def _run(tmp_path: Path, store: str) -> Vault:
         vault.index.build_embeddings()
     finally:
         vault.close()
-    return vault
 
 
 def _store_files(folder: Path) -> list[Path]:
@@ -92,39 +82,40 @@ def _put_back(backup: Path, folder: Path, prefix: str) -> None:
         shutil.copy2(path, folder / path.name)
 
 
-def _only_the_edited_note_was_embedded() -> bool:
-    return bool(_Counting.texts) and all("Ferries" in t for t in _Counting.texts)
+def _only_the_edited_note_was_embedded(provider: CountingProvider) -> bool:
+    return bool(provider.texts) and all("Ferries" in t for t in provider.texts)
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("store", STORES)
 def test_an_older_store_backup_embeds_only_the_notes_changed_since(
-    tmp_path: Path, store: str
+    tmp_path: Path, store: str, provider: CountingProvider
 ) -> None:
     _write_notes(tmp_path)
-    _run(tmp_path, store)
+    _run(tmp_path, store, provider)
     _back_up(_store_files(tmp_path), tmp_path / "backup")
     _edit(tmp_path)
-    _run(tmp_path, store)
+    _run(tmp_path, store, provider)
     _put_back(tmp_path / "backup", tmp_path, "index-db-embeddings")
-    _Counting.texts.clear()
-    _run(tmp_path, store)
-    assert _only_the_edited_note_was_embedded()
+    provider.texts.clear()
+    _run(tmp_path, store, provider)
+    assert _only_the_edited_note_was_embedded(provider)
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("store", STORES)
 def test_an_older_index_db_with_a_newer_store_embeds_nothing(
-    tmp_path: Path, store: str
+    tmp_path: Path, store: str, provider: CountingProvider
 ) -> None:
     _write_notes(tmp_path)
-    _run(tmp_path, store)
+    _run(tmp_path, store, provider)
     _back_up([tmp_path / "index.db"], tmp_path / "backup")  # complete after close
     _edit(tmp_path)
-    _run(tmp_path, store)
+    _run(tmp_path, store, provider)
     _put_back(tmp_path / "backup", tmp_path, "index.db")
-    _Counting.texts.clear()
-    vault = _run(tmp_path, store)
-    assert _Counting.texts == []
-    del vault
+    provider.texts.clear()
+    _run(tmp_path, store, provider)
+    assert provider.texts == []
     reopened = Vault(
         source_dir=tmp_path / "vault",
         settings=VaultSettings(index_path=tmp_path / "index.db", read_only=False),
@@ -136,22 +127,27 @@ def test_an_older_index_db_with_a_newer_store_embeds_nothing(
         reopened.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("store", STORES)
 def test_a_store_restored_without_index_db_embeds_nothing(
-    tmp_path: Path, store: str
+    tmp_path: Path, store: str, provider: CountingProvider
 ) -> None:
     _write_notes(tmp_path)
-    _run(tmp_path, store)
+    _run(tmp_path, store, provider)
     for path in tmp_path.glob("index.db*"):
         path.unlink()
-    _Counting.texts.clear()
-    _run(tmp_path, store)
-    assert _Counting.texts == []
+    provider.texts.clear()
+    _run(tmp_path, store, provider)
+    assert provider.texts == []
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("store", STORES)
 def test_upgrading_again_after_a_downgrade_embeds_only_changed_notes(
-    tmp_path: Path, store: str, caplog: pytest.LogCaptureFixture
+    tmp_path: Path,
+    store: str,
+    provider: CountingProvider,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     for suffix in (".json", ".npy"):
         shutil.copy(
@@ -159,15 +155,15 @@ def test_upgrading_again_after_a_downgrade_embeds_only_changed_notes(
             tmp_path / f"index-db-embeddings{suffix}",
         )
     _write_notes(tmp_path)
-    _run(tmp_path, store)  # the upgrade: the new store is now active
-    assert _Counting.texts == []
+    _run(tmp_path, store, provider)  # the upgrade: the new store is now active
+    assert provider.texts == []
     _edit(tmp_path)  # a note changed while the older release ran
     # ...which rewrote its sidecar; unreadable bytes prove it is not read again.
     (tmp_path / "index-db-embeddings.json").write_text("{written by 5.1")
     caplog.clear()  # an earlier test's log level can let the upgrade's lines in
     with caplog.at_level(logging.INFO):
-        _run(tmp_path, store)
-    assert _only_the_edited_note_was_embedded()
+        _run(tmp_path, store, provider)
+    assert _only_the_edited_note_was_embedded(provider)
     events = [r.msg.split(" ", 1)[0] for r in caplog.records]
     assert "build_embeddings_converged" in events  # the capture saw INFO lines
     assert "embeddings_upgrade_started" not in events
@@ -182,21 +178,25 @@ def _sums(files: list[Path]) -> dict[str, str]:
     }
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("store", STORES)
 def test_a_restore_through_import_from_path_embeds_nothing(
-    tmp_path: Path, store: str, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    store: str,
+    provider: CountingProvider,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import markdown_vault_mcp.providers as providers_mod
 
     _write_notes(tmp_path)
-    _run(tmp_path, store)
+    _run(tmp_path, store, provider)
     backup = tmp_path / "backup"
     _back_up(_store_files(tmp_path), backup)
     for path in _store_files(tmp_path):
         path.unlink()
     before = _sums(list(backup.iterdir()))
-    _Counting.texts.clear()
-    monkeypatch.setattr(providers_mod, "get_embedding_provider", lambda _c: _Counting())
+    provider.texts.clear()
+    monkeypatch.setattr(providers_mod, "get_embedding_provider", lambda _c: provider)
     env: dict[str, Any] = {
         "SOURCE_DIR": tmp_path / "vault",
         "INDEX_PATH": tmp_path / "index.db",
@@ -218,24 +218,25 @@ def test_a_restore_through_import_from_path_embeds_nothing(
         ],
     )
     assert result.exit_code == 0, result.output
-    assert _Counting.texts == []
+    assert provider.texts == []
     assert _store_files(tmp_path)  # the configured store holds the vectors again
     assert _sums(list(backup.iterdir())) == before  # the backup is only read
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("store", STORES)
 def test_a_forced_index_rebuild_keeps_the_embeddings(
-    tmp_path: Path, store: str
+    tmp_path: Path, store: str, provider: CountingProvider
 ) -> None:
     _write_notes(tmp_path)
-    _run(tmp_path, store)
-    _Counting.texts.clear()
+    _run(tmp_path, store, provider)
+    provider.texts.clear()
     vault = Vault(
         source_dir=tmp_path / "vault",
         settings=VaultSettings(
             index_path=tmp_path / "index.db", read_only=False, embedding_store=store
         ),
-        embedding_provider=_Counting(),
+        embedding_provider=provider,
     )
     try:
         vault.index.build_index(force=True)  # what `reindex --force` runs
@@ -243,4 +244,4 @@ def test_a_forced_index_rebuild_keeps_the_embeddings(
         vault.index.build_embeddings()
     finally:
         vault.close()
-    assert _Counting.texts == []
+    assert provider.texts == []

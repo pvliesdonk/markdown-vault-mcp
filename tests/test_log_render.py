@@ -12,6 +12,8 @@ from __future__ import annotations
 import json
 import logging
 
+import pytest
+
 from markdown_vault_mcp._log_render import (
     _ACCESS_FIELDS_ATTR,
     JsonFormatter,
@@ -52,6 +54,7 @@ def _record(
 # --- binding -----------------------------------------------------------------
 
 
+@pytest.mark.small
 def test_conforming_template_binds_placeholder_and_literal_fields():
     record = _record("cache_write ttl=%d hit=%s status=warm", (3600, True))
     bound = bind_record(record)
@@ -65,6 +68,7 @@ def test_conforming_template_binds_placeholder_and_literal_fields():
     ]
 
 
+@pytest.mark.small
 def test_bare_event_binds_with_no_fields():
     record = _record("server_started", ())
     bound = bind_record(record)
@@ -74,21 +78,25 @@ def test_bare_event_binds_with_no_fields():
     assert fields == ()
 
 
+@pytest.mark.small
 def test_non_conforming_template_returns_none():
     record = _record("Scanned %d style(s) from %s", (3, "/tmp"))
     assert bind_record(record) is None
 
 
+@pytest.mark.small
 def test_arg_count_mismatch_returns_none():
     record = _record("cache_write ttl=%d hit=%s", (3600,))
     assert bind_record(record) is None
 
 
+@pytest.mark.small
 def test_non_str_msg_returns_none():
     record = _record({"a": 1}, ())
     assert bind_record(record) is None
 
 
+@pytest.mark.small
 def test_mapping_args_returns_none():
     # Mirrors real ``Logger.info(msg, {"k": "v"})`` usage: the caller passes
     # one positional dict, which logging's own ``LogRecord.__init__``
@@ -102,11 +110,13 @@ def test_mapping_args_returns_none():
 # --- rich ----------------------------------------------------------------
 
 
+@pytest.mark.small
 def test_rich_renders_typed_values_bare():
     record = _record("cache_write ttl=%d hit=%s", (3600, True))
     assert render_rich(record) == "cache_write ttl=3600 hit=True"
 
 
+@pytest.mark.small
 def test_rich_matches_the_documented_line_byte_for_byte():
     record = _record(
         "tool_call_failed tool=%s duration_ms=%s error=%s",
@@ -119,21 +129,25 @@ def test_rich_matches_the_documented_line_byte_for_byte():
     assert render_rich(record) == expected
 
 
+@pytest.mark.small
 def test_rich_quotes_value_containing_whitespace():
     record = _record("event name=%s", ("has space",))
     assert render_rich(record) == 'event name="has space"'
 
 
+@pytest.mark.small
 def test_rich_quotes_value_containing_double_quote():
     record = _record("event name=%s", ('say"hi"',))
     assert render_rich(record) == r'event name="say\"hi\""'
 
 
+@pytest.mark.small
 def test_rich_falls_back_to_formatted_message_for_non_conforming_record():
     record = _record("Scanned %d style(s) from %s", (3, "/tmp"))
     assert render_rich(record) == "Scanned 3 style(s) from /tmp"
 
 
+@pytest.mark.small
 def test_rich_tuple_value_renders_as_one_field_not_unpacked():
     # A tuple argument for a single ``%s`` placeholder must not be treated
     # as multiple positional args to the ``%`` operator (which would raise
@@ -145,6 +159,7 @@ def test_rich_tuple_value_renders_as_one_field_not_unpacked():
     assert render_rich(record) == 'batch_done items="(1, 2)"'
 
 
+@pytest.mark.small
 def test_rich_never_raises_when_conversion_mismatches_value_type():
     # Grammar-conforming shape, but a runtime type mismatch (%d given a
     # string) that even ``record.getMessage()`` cannot format — must not
@@ -155,11 +170,13 @@ def test_rich_never_raises_when_conversion_mismatches_value_type():
     render_rich(record)
 
 
+@pytest.mark.small
 def test_render_value_bare_for_plain_token():
     assert render_value(3600) == "3600"
     assert render_value("plain") == "plain"
 
 
+@pytest.mark.small
 def test_render_value_quotes_whitespace_and_quotes():
     assert render_value("has space") == '"has space"'
     assert render_value('say"hi"') == r'"say\"hi\""'
@@ -168,6 +185,7 @@ def test_render_value_quotes_whitespace_and_quotes():
 # --- json ------------------------------------------------------------------
 
 
+@pytest.mark.small
 def test_json_conforming_record_carries_event_and_typed_fields():
     record = _record("cache_write ttl=%d hit=%s", (3600, True))
     line = JsonFormatter().format(record)
@@ -179,6 +197,7 @@ def test_json_conforming_record_carries_event_and_typed_fields():
     assert "message" not in payload
 
 
+@pytest.mark.small
 def test_json_envelope_has_ts_level_logger_first():
     record = _record("server_started", ())
     payload = json.loads(JsonFormatter().format(record))
@@ -187,6 +206,7 @@ def test_json_envelope_has_ts_level_logger_first():
     assert payload["logger"] == _LOGGER_NAME
 
 
+@pytest.mark.small
 def test_json_ts_is_iso8601_utc():
     record = _record("server_started", ())
     payload = json.loads(JsonFormatter().format(record))
@@ -195,6 +215,7 @@ def test_json_ts_is_iso8601_utc():
     assert payload["ts"].endswith("+00:00") or payload["ts"].endswith("Z")
 
 
+@pytest.mark.small
 def test_json_non_conforming_record_carries_message():
     record = _record("Scanned %d style(s) from %s", (3, "/tmp"))
     payload = json.loads(JsonFormatter().format(record))
@@ -202,12 +223,14 @@ def test_json_non_conforming_record_carries_message():
     assert "event" not in payload
 
 
+@pytest.mark.small
 def test_json_literal_field_is_a_string():
     record = _record("epo_ops status=configured", ())
     payload = json.loads(JsonFormatter().format(record))
     assert payload["status"] == "configured"
 
 
+@pytest.mark.small
 def test_json_non_serialisable_value_is_stringified():
     from pathlib import Path
 
@@ -216,12 +239,14 @@ def test_json_non_serialisable_value_is_stringified():
     assert payload["path"] == str(Path("/tmp/x"))
 
 
+@pytest.mark.small
 def test_json_exception_value_is_stringified_not_raised():
     record = _record("event error=%s", (ValueError("boom"),))
     payload = json.loads(JsonFormatter().format(record))
     assert payload["error"] == "boom"
 
 
+@pytest.mark.small
 def test_json_carries_exception_traceback_string():
     try:
         raise ValueError("boom")
@@ -246,6 +271,7 @@ def _assert_correlated(record) -> None:
     assert payload["span_id"] == "b" * 16
 
 
+@pytest.mark.small
 def test_json_carries_trace_and_span_ids_when_present_on_record():
     record = _record(
         "event",
@@ -255,6 +281,7 @@ def test_json_carries_trace_and_span_ids_when_present_on_record():
     _assert_correlated(record)
 
 
+@pytest.mark.small
 def test_json_omits_trace_and_span_ids_when_absent():
     record = _record("event", ())
     payload = json.loads(JsonFormatter().format(record))
@@ -262,6 +289,7 @@ def test_json_omits_trace_and_span_ids_when_absent():
     assert "span_id" not in payload
 
 
+@pytest.mark.small
 def test_json_key_order_is_envelope_then_event_then_trace_then_exception():
     try:
         raise ValueError("boom")
@@ -309,6 +337,7 @@ def _access_record(
     return record
 
 
+@pytest.mark.small
 def test_json_access_record_carries_client_method_path_status_as_fields():
     record = _access_record("1.2.3.4:5678", "GET", "/mcp", 404)
     payload = json.loads(JsonFormatter().format(record))
@@ -320,6 +349,7 @@ def test_json_access_record_carries_client_method_path_status_as_fields():
     assert "message" not in payload
 
 
+@pytest.mark.small
 def test_json_access_record_carries_the_already_redacted_path():
     # The attribute is the single source: JsonFormatter must not re-derive
     # the path, only read whatever value the filter already redacted.
@@ -328,6 +358,7 @@ def test_json_access_record_carries_the_already_redacted_path():
     assert payload["path"] == "/transfer/<redacted>"
 
 
+@pytest.mark.small
 def test_json_access_record_without_the_attribute_falls_back_to_message():
     # A uvicorn.access record the filter did not understand (or that never
     # passed through the filter) carries no attribute, and must render like
@@ -342,6 +373,7 @@ def test_json_access_record_without_the_attribute_falls_back_to_message():
     assert payload["message"] == '1.2.3.4:5678 - "GET /mcp HTTP/1.1" 404'
 
 
+@pytest.mark.small
 def test_rich_ignores_the_access_fields_attribute():
     # Rich mode is unchanged: the attribute is a JSON-only concern.
     record = _access_record("1.2.3.4:5678", "GET", "/mcp", 404)
@@ -356,33 +388,39 @@ class _RaisingStr:
         raise RuntimeError("str exploded")
 
 
+@pytest.mark.small
 def test_rich_never_raises_when_message_str_raises():
     record = _record(_RaisingStr(), ())
     # Must not raise; the exact fallback text is an implementation detail.
     render_rich(record)
 
 
+@pytest.mark.small
 def test_json_never_raises_when_message_str_raises():
     record = _record(_RaisingStr(), ())
     JsonFormatter().format(record)
 
 
+@pytest.mark.small
 def test_json_tuple_value_renders_as_one_field_not_unpacked():
     record = _record("batch_done items=%s", ((1, 2),))
     payload = json.loads(JsonFormatter().format(record))
     assert payload["items"] == "(1, 2)"
 
 
+@pytest.mark.small
 def test_json_never_raises_when_conversion_mismatches_value_type():
     record = _record("event count=%d", ("not-a-number",))
     JsonFormatter().format(record)
 
 
+@pytest.mark.small
 def test_json_never_raises_when_field_value_str_raises():
     record = _record("event value=%s", (_RaisingStr(),))
     JsonFormatter().format(record)
 
 
+@pytest.mark.small
 def test_rich_never_raises_when_field_value_str_raises():
     record = _record("event value=%s", (_RaisingStr(),))
     render_rich(record)
@@ -392,6 +430,7 @@ def test_rich_never_raises_when_field_value_str_raises():
 # the envelope's own ts/level/logger/event) ----------------------------------
 
 
+@pytest.mark.small
 def test_json_conforming_field_names_do_not_overwrite_the_envelope():
     record = _record("e level=%s logger=%s ts=%s", ("L1", "other", "T"))
     payload = json.loads(JsonFormatter().format(record))
@@ -406,6 +445,7 @@ def test_json_conforming_field_names_do_not_overwrite_the_envelope():
     assert payload["field_ts"] == "T"
 
 
+@pytest.mark.small
 def test_json_field_named_event_does_not_overwrite_the_event_name():
     # "event" collides with the key _conforming itself writes first, not
     # just with a later envelope.update — a field named "event" would
@@ -419,6 +459,7 @@ def test_json_field_named_event_does_not_overwrite_the_event_name():
 # --- trace correlation (item 4: the otel* attribute fallback) ---------------
 
 
+@pytest.mark.small
 def test_json_carries_otel_trace_and_span_ids_when_present_on_record():
     record = _record(
         "event", (), extra={"otelTraceID": "a" * 32, "otelSpanID": "b" * 16}
@@ -426,6 +467,7 @@ def test_json_carries_otel_trace_and_span_ids_when_present_on_record():
     _assert_correlated(record)
 
 
+@pytest.mark.small
 def test_json_omits_otel_ids_that_are_the_no_span_sentinel():
     # opentelemetry-instrumentation-logging sets both to the literal "0"
     # when no valid span is in scope; that must not surface as a fake
@@ -436,6 +478,7 @@ def test_json_omits_otel_ids_that_are_the_no_span_sentinel():
     assert "span_id" not in payload
 
 
+@pytest.mark.small
 def test_json_explicit_trace_id_wins_over_otel_trace_id():
     record = _record(
         "event", (), extra={"trace_id": "explicit", "otelTraceID": "a" * 32}
@@ -448,6 +491,7 @@ def test_json_explicit_trace_id_wins_over_otel_trace_id():
 # str() raises must not break the one-JSON-object-per-line stream) ----------
 
 
+@pytest.mark.small
 def test_json_nan_field_value_does_not_emit_invalid_json():
     record = _record("event value=%s", (float("nan"),))
     line = JsonFormatter().format(record)
@@ -456,6 +500,7 @@ def test_json_nan_field_value_does_not_emit_invalid_json():
     assert "message" in payload
 
 
+@pytest.mark.small
 def test_json_suffix_value_str_raise_does_not_break_line_orientation():
     # trace_id/span_id come straight from extra= without going through
     # _conforming's per-field str() guard, so a raising __str__ here only
@@ -467,6 +512,7 @@ def test_json_suffix_value_str_raise_does_not_break_line_orientation():
     assert "message" in payload
 
 
+@pytest.mark.small
 def test_json_reserved_rename_does_not_clobber_an_existing_field_name():
     """The rename must not lose a value it collides with in turn.
 

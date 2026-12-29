@@ -20,6 +20,7 @@ src/markdown_vault_mcp/
   utils/
     __init__.py        -- shared path-traversal guard (resolve_inside + validate_path variants) + attachment/exclusion helpers re-exported for managers and facets (#876)
     text.py            -- text normalization, position mapping, fuzzy matching
+    text_edit.py       -- the text rules of an edit: check_edit_target refuses arguments that name no text, edit_text replaces a line range or the one match of old_text (#2865)
     links.py           -- link target computation and replacement; decode_link_target/decode_markdown_destination read a destination, build_plain_destination/encode_uri_path/encode_plain_destination/escape_link_text write one (#1494, #1513, #2417); find_bracket_span/iter_bracket_links/iter_inline_links live here, not in scanner.py, so the index and the rewrite agree on which links exist and where each destination starts (#1521, #1526); iter_bracket_links holds CommonMark's delimiter stack for both link families, each passing only its own test for what must follow a closed span (#1528) — the reference family's is a closure over the definition table, because its ladder resolves against it (#1531); inline_link_follows is that ladder's rung zero, asking whether an inline link *closed* on a span rather than whether it yielded a target, since §6.3 gives the inline form precedence and the shortcut rung resolves on text alone
     serialization.py   -- toc_payload: TocEntry/SubtreeToc → JSON-able dicts
     content_kind.py    -- is_note/has_md_suffix/artifact_suffix/is_allowed_artifact(_suffix): single owner of the note-vs-artifact boundary + the registry of the three '.md' axes (#1235); names_attachment/canonical_attachment_extensions: whether a link *target* names an attachment, and the allowlist's provenance rendering (#1333)
@@ -36,9 +37,9 @@ src/markdown_vault_mcp/
     embeddings.py      -- EmbeddingsManager: vector lifecycle — cold build, convergence, inline embed, deferred flush, status (#1157); internal collaborator, not re-exported
     embedding_import.py -- import_embeddings: `embeddings import` from another store — source resolution (DSN from the environment only), the refusals in order, the dry-run count, ImportReport/ImportRefused (#1505)
     document.py        -- DocumentManager: note CRUD, backlinks, delete/rename/move orchestration; artifact CRUD delegated to ArtifactStore (#1235)
-    artifacts.py       -- ArtifactStore: validate/size/read/read_bytes/write/unlink/move for non-.md artifacts over the manager's shared lock + notifier (#1235); internal collaborator, not re-exported
+    artifacts.py       -- ArtifactStore: validate/size/read/read_bytes/write/unlink/move for non-.md artifacts over the file layer and the manager's shared lock + notifier (#1235); internal collaborator, not re-exported
     _write_notifier.py -- WriteNotifier: single owner of write-callback dispatch shape incl. the old_path opt-in probe (#894, #1235) and the written-bytes one (#2726)
-    _write_kernel.py   -- atomic_write / check_if_match / umask cache: the pure write primitives both the note and artifact paths use (#1235)
+    _write_kernel.py   -- atomic_write / check_if_match / check_target_free / umask cache: the pure write primitives both the note and artifact paths use (#1235)
     _rewrite_ledger.py -- LinkRewriteLedger: bounded in-memory record of link rewrites (path, hash before/after) that lets a rename accept an etag only those rewrites made stale (#1492)
     git_query.py       -- GitQueryManager: git history/diff/revision reads (#610, #1137); always holds a store, which answers for a vault with no history (#2504)
     summarize.py       -- SummarizeManager: LLM-backed note/subtree summarization, map-reduce batching (#922)
@@ -106,7 +107,7 @@ src/markdown_vault_mcp/
   query_types.py       -- validated note/path requests and typed population/discovery results
   _path_search.py      -- exact/prefix/substring path tiers and bounded ASCII edit matching over indexed metadata
   _path_policy.py      -- PathPolicy: admits every client-supplied vault path at the facets and returns its canonical spelling; refuses `..` segments (#2605); closes the paths the server does not serve (by default every dot path, always `.git`) to clients, by spelling and by real location (#2602)
-  _vault_files.py      -- VaultFiles / DiskFiles / DISK_FILES / FileFacts: the file operations vault units make (read, facts, atomic write, folders, remove, move, list), so a unit can take the in-memory double through a seam; refused is an error, never absent (#2859)
+  _vault_files.py      -- VaultFiles / DiskFiles / DISK_FILES / FileFacts: the file operations vault units make (read, content hash, facts, atomic write, folders, remove, move, list), so a unit can take the in-memory double through a seam; refused is an error, never absent (#2859)
   _required_fields.py  -- RequiredFieldsGuard: names the required frontmatter fields a content write leaves out of a note it creates or removes from one, as advice for the write result; excluded paths and, in an active OKF bundle, reserved files exempt (#1606)
   _clock.py            -- Clock / SystemClock / SYSTEM_CLOCK: the time a unit reads and waits on (monotonic, now, sleep), so a small test passes the fake clock through a seam (#2860)
   _scheduler.py        -- Scheduler / ThreadScheduler / THREAD_SCHEDULER: delayed, cancellable callbacks; Debouncer: one action after a quiet period, owned by the file watcher; a small test passes the fake scheduler (#2890)

@@ -21,6 +21,8 @@ from tests.fixtures.cli_graph import graph_source  # noqa: F401
 # F811 redefinition check on the parameter shadowing).
 from tests.fixtures.cli_http import cli_client_profile  # noqa: F401
 from tests.fixtures.cli_paths import path_source  # noqa: F401
+from tests.fixtures.cli_queries import query_index, query_notes  # noqa: F401
+from tests.fixtures.cli_vault import built_vault, one_note_folder  # noqa: F401
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.git import (  # noqa: F401
     empty_repo_pair,
@@ -45,8 +47,10 @@ pytest_plugins = [
     "pytester",
     "tests.fixtures.large_tests",
     "tests.fixtures.migrated_subsystems",
+    "tests.fixtures.paths",
     "tests.fixtures.quarantine",
     "tests.fixtures.size_guard",
+    "tests.fixtures.timer_guard",
 ]
 
 
@@ -111,8 +115,8 @@ def config_contract_env() -> dict[str, str]:
     ``env(..., required=True)``, with a value a test can build with.
     ``tests/test_config_contract.py`` fails, naming the variable, while one
     is missing.  Every template-owned test that builds from the environment
-    applies these; ``test_smoke.py`` and ``test_cli.py`` are this project's
-    own, so wire them yourself where they need it.
+    applies these; ``test_smoke.py`` and the ``test_cli_*.py`` files are this
+    project's own, so wire them yourself where they need it.
 
     Empty: ``from_env`` reads no variable with ``required=True``; an absent
     vault directory is a startup condition (``source_dir_problem``), not a
@@ -180,8 +184,7 @@ def mock_provider() -> MockEmbeddingProvider:
 def populated_vault(tmp_path: Path):
     """A small Vault with one doc that has 'foo' in multiple sections.
 
-    Used by test_search_grouping and other tests that exercise the
-    field-collapsed shape with multi-chunk documents.
+    Used by the CLI tests that need built embeddings.
     """
     from markdown_vault_mcp.vault import Vault
 
@@ -205,26 +208,6 @@ def populated_vault(tmp_path: Path):
     try:
         col.index.build_index()
         col.index.build_embeddings()
-        yield col
-    finally:
-        col.close()
-
-
-@pytest.fixture(scope="module")
-def _shared_vault_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Module-scoped copy of the markdown fixtures for read-only sharing (#618)."""
-    fixtures_dir = Path(__file__).parent / "fixtures"
-    return _copy_md_fixtures(fixtures_dir, tmp_path_factory.mktemp("shared_vault"))
-
-
-@pytest.fixture(scope="module")
-def built(_shared_vault_path: Path):
-    """A built Vault over the shared read-only vault fixture (module-scoped, #618)."""
-    from markdown_vault_mcp.vault import Vault
-
-    col = Vault(source_dir=_shared_vault_path)
-    try:
-        col.index.build_index()
         yield col
     finally:
         col.close()
@@ -318,22 +301,10 @@ def wait_for_writer_drain(col: object, timeout: float = 5.0) -> None:
     Raises:
         AssertionError: If the writer did not drain within *timeout*.
     """
-    import time
-
-    deadline = time.monotonic() + timeout
-    status: dict[str, object] = {}
-    while time.monotonic() < deadline:
-        status = col._coordinator.writer.get_status()  # type: ignore[attr-defined]
-        if (
-            status["queue_depth"] == 0
-            and status["in_flight"] is None
-            and status["dirty_paths"] == 0
-            and status["dirty_embeddings"] == 0
-        ):
-            return
-        time.sleep(0.01)
-    msg = f"Writer did not drain in {timeout}s: {status}"
-    raise AssertionError(msg)
+    index = col.index  # type: ignore[attr-defined]
+    if not index.wait_for_drain(timeout):
+        msg = f"Writer did not drain in {timeout}s: {index.get_index_status()}"
+        raise AssertionError(msg)
 
 
 async def wait_for_mcp_writer_drain(client: object, timeout: float = 5.0) -> None:

@@ -108,7 +108,7 @@ where the account holder ruled that a departure from the standard is a bug.
   that contain unknown keys. A producer that modifies an existing file MUST
   keep the keys that it does not know." Future versions will not define
   `x-` keys. [source: spec] (§4.1)
-  [pins: tests/test_okf_write.py::TestApplyOkfWriteStamp::test_preserves_sources_and_other_fields, tests/test_okf_write.py::TestApplyOkfWriteStamp::test_keeps_unknown_keys_inside_generated]
+  [pins: tests/test_okf_write_stamp.py::TestApplyOkfWriteStamp::test_preserves_sources_and_other_fields, tests/test_okf_write_stamp.py::TestApplyOkfWriteStamp::test_keeps_unknown_keys_inside_generated]
 - The body is CommonMark with GFM tables and `[^label]` footnotes.
   [source: spec] (§4.2)
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
 import pytest
@@ -22,6 +23,7 @@ def query_notes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     }
     for path, text in notes.items():
         (source / path).write_text(text, encoding="utf-8")
+        os.utime(source / path, (1700000000, 1700000000))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(source))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEX_PATH", ":memory:")
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEXED_FIELDS", "tags")

@@ -14,6 +14,8 @@ from tests.test_git_revision import _commit, _git, _init, _read_at, _write
 if TYPE_CHECKING:
     from pathlib import Path
 
+pytestmark = pytest.mark.medium
+
 
 def _fail(monkeypatch: pytest.MonkeyPatch, subcommand: str) -> None:
     """Make one git subcommand exit 128, as a broken repository would."""

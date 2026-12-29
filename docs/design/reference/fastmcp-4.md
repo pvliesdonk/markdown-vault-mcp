@@ -94,7 +94,7 @@ does not attempt to catalogue the rest of FastMCP's API.
 - A default `fastmcp.Client` uses `mode="auto"` and negotiates the modern
   MCP 2026-07-28 era when the server supports it; `mode="legacy"` selects a
   handshake-era connection. [source: upgrade]
-  [pins: tests/test_okf_write.py::TestOkfVerifyElicit::test_legacy_connection_uses_server_initiated_elicitation]
+  [pins: tests/test_okf_write_tools.py::TestOkfVerifyElicit::test_legacy_connection_uses_server_initiated_elicitation]
 
 ### Elicitation
 
@@ -102,16 +102,16 @@ does not attempt to catalogue the rest of FastMCP's API.
   `ctx.elicit()` mid-request. It returns an `InputRequiredResult`, and the
   client answers by making a fresh request whose keyed answers are available
   through `ctx.input_responses`. [source: elicitation]
-  [pins: tests/test_okf_write.py::TestOkfVerifyElicit::test_writes_on_affirmative_elicitation]
+  [pins: tests/test_okf_write_tools.py::TestOkfVerifyElicit::test_writes_on_affirmative_elicitation]
 - On handshake-era connections, the inverse applies: the handler calls
   `ctx.elicit()`, and returning `InputRequiredResult` is rejected. A server
   supporting both eras must branch on `ctx.request_context.protocol_version`.
   [source: elicitation]
-  [pins: tests/test_okf_write.py::TestOkfVerifyElicit::test_legacy_connection_uses_server_initiated_elicitation]
+  [pins: tests/test_okf_write_tools.py::TestOkfVerifyElicit::test_legacy_connection_uses_server_initiated_elicitation]
 - A modern elicitation answer must be checked for `action == "accept"` before
   reading `content`; decline and cancel answers may carry no content.
   [source: elicitation]
-  [pins: tests/test_okf_write.py::TestOkfVerifyElicit::test_declined_elicitation_writes_nothing, tests/test_okf_write.py::TestOkfVerifyElicit::test_negative_reply_writes_nothing]
+  [pins: tests/test_okf_write_tools.py::TestOkfVerifyElicit::test_declined_elicitation_writes_nothing, tests/test_okf_write_tools.py::TestOkfVerifyElicit::test_negative_reply_writes_nothing]
 
 ### Resource-template path screening
 
@@ -137,7 +137,7 @@ does not attempt to catalogue the rest of FastMCP's API.
 - An explicit project `TASKS_URL` wins; otherwise a Redis `KV_STORE_URL` is
   reused, and otherwise the extension's native setting or `memory://` default
   applies. [source: pvl-tasks]
-  [pins: tests/test_task_backend.py::test_tasks_url_reaches_the_backend, tests/test_task_backend.py::test_redis_kv_store_url_is_reused_for_tasks]
+  [pins: tests/test_tasks.py::TestExplicitTasksUrl::test_wins_over_redis_kv_store_url, tests/test_tasks.py::TestKvDerivation::test_redis_kv_store_url_reused]
 - FastMCP 4's `Client.call_tool()` transparently polls a protocol-native task
   to completion, while `mode="legacy"` cannot negotiate tasks and exercises a
   task-capable tool's foreground fallback. [source: upgrade]
@@ -190,6 +190,6 @@ does not attempt to catalogue the rest of FastMCP's API.
 The hosted CLI additionally depends on these client APIs, checked with FastMCP 4.1.3 and MCP SDK 2.2.0 on 2026-10-21. The current vendor documentation describes explicit HTTP transport selection, discovery schemas and context-managed cleanup: [client transports](https://gofastmcp.com/clients/transports), [calling tools](https://gofastmcp.com/clients/tools), and [client lifecycle](https://gofastmcp.com/clients/client).
 
 - `StreamableHttpTransport` preserves the supplied endpoint path; explicit transport selection avoids interpreting a path as a subprocess. [observed: installed fastmcp/client/transports/http.py constructor; vendor client-transports page] [pins: tests/test_cli_remote.py::test_remote_search_uses_server_with_invalid_local_env]
-- `list_tools()` returns schemas as `input_schema`; `call_tool_mcp()` retains raw `structured_content`, `is_error`, content and `meta`. Both APIs use SDK v2 snake_case. [observed: installed fastmcp/client/mixins/tools.py and mcp/types.py] [pins: tests/test_cli_remote.py::test_remote_result_and_freshness]
+- `list_tools()` returns schemas as `input_schema`; `call_tool_mcp()` retains raw `structured_content`, `is_error`, content and `meta`. Both APIs use SDK v2 snake_case. [observed: installed fastmcp/client/mixins/tools.py and mcp/types.py] [pins: tests/test_cli_remote.py::TestAReply::test_remote_result_and_freshness]
 - SDK 2.2's streamable HTTP uses origin-restricted request helpers, independently of the HTTP client's follow-redirects setting. [observed: installed mcp/client/streamable_http.py and mcp/shared/_httpx_utils.py] [pins: tests/test_cli_remote.py::test_cross_origin_redirect_is_not_followed]
 - A context-managed Client closes transport resources on exit; a supplied bearer header does not start an interactive OAuth acquisition flow. [observed: installed StreamableHttpTransport.connect_session and _set_auth] [pins: tests/test_cli_remote.py::test_remote_deadline_bounds_slow_tool, tests/test_cli_remote.py::test_authenticated_transport_and_unauthorized_diagnostic]

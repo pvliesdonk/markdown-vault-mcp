@@ -19,9 +19,9 @@ import pytest
 from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.managers import index as index_module
 from markdown_vault_mcp.vault import Vault, VaultSettings
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.coordinator import make_coordinator
+from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.vectors import metadata_by_path
-from tests.test_index_coordinator import make_coordinator
 
 if TYPE_CHECKING:
     from markdown_vault_mcp.indexing.coordinator import IndexWriteCoordinator
@@ -52,6 +52,7 @@ def _assert_converged(coord: IndexWriteCoordinator) -> None:
     assert _indexed(coord) == ["a.md"]
 
 
+@pytest.mark.medium
 def test_a_build_after_a_provenance_change_drops_a_deleted_note(
     tmp_path: Path,
 ) -> None:
@@ -64,6 +65,7 @@ def test_a_build_after_a_provenance_change_drops_a_deleted_note(
         _close(coord)
 
 
+@pytest.mark.medium
 def test_a_build_resuming_an_interrupted_one_drops_a_deleted_note(
     tmp_path: Path,
 ) -> None:
@@ -79,6 +81,7 @@ def test_a_build_resuming_an_interrupted_one_drops_a_deleted_note(
         _close(coord)
 
 
+@pytest.mark.medium
 @pytest.mark.skipif(
     hasattr(os, "geteuid") and os.geteuid() == 0,
     reason="root ignores permission bits",
@@ -99,6 +102,7 @@ def test_a_build_keeps_the_notes_of_a_folder_it_cannot_read(tmp_path: Path) -> N
         (tmp_path / "sub").chmod(0o755)
 
 
+@pytest.mark.medium
 @pytest.mark.skipif(
     hasattr(os, "geteuid") and os.geteuid() == 0,
     reason="root ignores permission bits",
@@ -125,6 +129,7 @@ def test_a_deleted_note_beside_a_folder_it_cannot_read_is_dropped(
         (tmp_path / "sub").chmod(0o755)
 
 
+@pytest.mark.medium
 def test_a_note_that_fails_to_index_keeps_its_row(tmp_path: Path) -> None:
     (tmp_path / "c.md").write_text("# C\n\ncharlie\n", encoding="utf-8")
     _built_then_deleted(tmp_path)
@@ -166,6 +171,7 @@ def _vault(
     )
 
 
+@pytest.mark.medium
 def test_a_build_drops_the_tombstone_of_a_deleted_file(tmp_path: Path) -> None:
     """A guard: the tracker sync dropped such a tombstone before #1965 too."""
     root = tmp_path / "vault"
@@ -187,6 +193,7 @@ def test_a_build_drops_the_tombstone_of_a_deleted_file(tmp_path: Path) -> None:
         second.close()
 
 
+@pytest.mark.medium
 def test_the_embedding_build_after_it_drops_the_deleted_notes_vectors(
     tmp_path: Path,
 ) -> None:
@@ -214,6 +221,7 @@ def test_the_embedding_build_after_it_drops_the_deleted_notes_vectors(
         second.close()
 
 
+@pytest.mark.medium
 def test_a_tombstone_dropped_on_a_transient_read_error_returns(tmp_path: Path) -> None:
     root = tmp_path / "vault"
     root.mkdir()

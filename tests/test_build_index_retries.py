@@ -9,7 +9,7 @@ from unittest import mock
 import pytest
 
 from markdown_vault_mcp.fts_index import FTSIndex
-from tests.test_index_coordinator import make_coordinator
+from tests.fixtures.coordinator import make_coordinator
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from markdown_vault_mcp.types import ParsedNote
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("force", [False, True])
 def test_reindex_retries_a_note_that_failed_during_build(
     tmp_path: Path, force: bool

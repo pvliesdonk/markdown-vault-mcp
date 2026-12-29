@@ -5,11 +5,58 @@ from __future__ import annotations
 import pytest
 
 from markdown_vault_mcp.exceptions import (
+    DocumentNotFoundError,
+    EmbeddingsNotConfiguredError,
     IndexUnavailableError,
+    InvalidRequestError,
     MarkdownMCPError,
+    NoteTooLargeError,
 )
 
 
+@pytest.mark.small
+class TestInvalidRequest:
+    """What the caller got wrong, as opposed to a server fault (#1608)."""
+
+    def test_it_is_a_library_error_and_still_a_value_error(self) -> None:
+        assert issubclass(InvalidRequestError, MarkdownMCPError)
+        assert issubclass(InvalidRequestError, ValueError)
+
+    @pytest.mark.parametrize(
+        "error",
+        [DocumentNotFoundError, EmbeddingsNotConfiguredError, NoteTooLargeError],
+    )
+    def test_a_more_exact_refusal_is_one_too(self, error: type[Exception]) -> None:
+        assert issubclass(error, InvalidRequestError)
+
+    @pytest.mark.parametrize(
+        ("error", "message"),
+        [
+            (
+                DocumentNotFoundError.note("a.md"),
+                "Document not found: 'a.md'. "
+                "Find the path with search or list_documents.",
+            ),
+            (
+                DocumentNotFoundError.attachment("a.png"),
+                "Attachment not found: 'a.png'. "
+                "Find the path with list_documents(include_attachments=True).",
+            ),
+            (
+                DocumentNotFoundError.folder("f"),
+                "Folder not found: 'f'. Find the path with list_folders.",
+            ),
+        ],
+        ids=["note", "attachment", "folder"],
+    )
+    def test_what_is_missing_comes_with_the_tool_that_finds_it(
+        self, error: DocumentNotFoundError, message: str
+    ) -> None:
+        """Callers match on the prefix; the model reads the next step (#1639)."""
+        assert str(error) == message
+
+
+@pytest.mark.small
 class TestIndexUnavailableError:
     def test_constructs_with_never_built_reason(self) -> None:
         err = IndexUnavailableError("not built", reason="never_built")
@@ -45,6 +92,7 @@ class TestIndexUnavailableError:
             assert e.reason == "timeout"
 
 
+@pytest.mark.small
 def test_index_unavailable_reason_literal_values() -> None:
     """The Literal type carries the five expected discriminator values.
 
@@ -57,6 +105,7 @@ def test_index_unavailable_reason_literal_values() -> None:
         assert err.reason == value
 
 
+@pytest.mark.small
 class TestConfigurationErrorCanonical:
     """ConfigurationError is the project's one config error (#638, #2283)."""
 

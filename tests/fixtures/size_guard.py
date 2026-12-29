@@ -19,11 +19,12 @@ Disk access is refused where a file is opened (``open``, ``io.open``,
 changes (``os.mkdir``, ``os.unlink``, ``os.remove``, ``os.rmdir``,
 ``os.rename``, ``os.replace``), so ``pathlib`` is covered too. Reading the
 interpreter's files, installed packages, this package's own files and any
-``.py`` source stays allowed, and so does an open of an existing descriptor.
+``.py`` source stays allowed, and so do an open of an existing descriptor and
+the folders ``importlib.metadata`` lists to look up a package's version.
 Session-scoped fixtures set up without the disk check: they are shared
-infrastructure, built once, such as pytest's base temporary directory, which
-this plugin creates up front. A small test that reads what such a fixture
-wrote is still refused. It does not see:
+infrastructure, built once, such as pytest's base temporary directory and the
+system's MIME types, which this plugin creates and loads up front. A small
+test that reads what such a fixture wrote is still refused. It does not see:
 
 - ``os.stat`` and the calls built on it (``Path.exists``, ``Path.resolve``);
 - SQLite opening a database file, which does not go through Python's ``open``;
@@ -42,6 +43,7 @@ from __future__ import annotations
 import builtins
 import functools
 import io
+import mimetypes
 import multiprocessing.process
 import os
 import socket
@@ -202,6 +204,21 @@ def _readable(target: Any) -> bool:
     )
 
 
+def _asked_by_importlib() -> bool:
+    """Whether the guarded call this runs in was made by ``importlib``.
+
+    ``importlib.metadata`` lists every folder on ``sys.path`` to find an
+    installed package's version, and lists one again once it has changed.
+    ``sys.path`` holds folders of this repository too, such as ``scripts``
+    when a test module has put it there.
+
+    Returns:
+        ``True`` when the caller of the guarded function is ``importlib``.
+    """
+    caller = sys._getframe(2).f_globals.get("__name__", "")
+    return caller.partition(".")[0] == "importlib"
+
+
 def _guard_disk(patcher: pytest.MonkeyPatch, owner: int) -> None:
     """Refuse opening, listing or changing files on *owner*, except reads it may make.
 
@@ -242,7 +259,7 @@ def _guard_disk(patcher: pytest.MonkeyPatch, owner: int) -> None:
         ) -> Any:
             # None means the working directory, as "." does.
             where = "." if path is None else path
-            if on_owner() and not _readable(where):
+            if on_owner() and not (_readable(where) or _asked_by_importlib()):
                 _fail(f"listed a folder (os.{_name} {where!r})")
             return _original(path)
 
@@ -359,6 +376,16 @@ def _size_guard_basetemp(tmp_path_factory: pytest.TempPathFactory) -> None:
     session fixture, keeps that one-time write out of a small test's phase.
     """
     tmp_path_factory.getbasetemp()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _size_guard_mime_types() -> None:
+    """Load the system's MIME types before any small test runs.
+
+    ``mimetypes`` reads ``/etc/mime.types`` and its like on first use, once per
+    process, so that read would fail whichever small test asked first.
+    """
+    mimetypes.init()
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)

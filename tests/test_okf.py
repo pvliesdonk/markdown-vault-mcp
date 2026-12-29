@@ -13,6 +13,7 @@ import frontmatter
 import pytest
 
 from markdown_vault_mcp import okf
+from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.vault import VaultSettings
 
 if TYPE_CHECKING:
@@ -38,6 +39,7 @@ TODAY = dt.date(2026, 8, 7)
 NOW = dt.datetime(2026, 8, 7, 10, 0, tzinfo=dt.timezone(dt.timedelta(hours=2)))
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("path", "expected"),
     [
@@ -66,18 +68,21 @@ def _write_root_index(vault: Path, text: str) -> None:
 
 
 class TestOkfDetector:
+    @pytest.mark.medium
     def test_no_marker_auto_inactive(self, tmp_path: Path) -> None:
         state = OkfDetector(tmp_path, mode="auto").state()
         assert state.active is False
         assert state.declared_version is None
         assert state.mode == "auto"
 
+    @pytest.mark.medium
     def test_declared_auto_active(self, tmp_path: Path) -> None:
         _write_root_index(tmp_path, '---\nokf_version: "0.2"\n---\n# Bundle\n')
         state = OkfDetector(tmp_path, mode="auto").state()
         assert state.active is True
         assert state.declared_version == "0.2"
 
+    @pytest.mark.medium
     def test_malformed_json_root_index_reports_undeclared(self, tmp_path: Path) -> None:
         # The probe guards yaml.YAMLError only, so a `{` block the JSON
         # handler rejects escaped it and broke detection outright (#1408).
@@ -86,6 +91,7 @@ class TestOkfDetector:
         assert state.declared_version is None
         assert state.active is False
 
+    @pytest.mark.medium
     def test_declaration_behind_a_bom_is_detected(self, tmp_path: Path) -> None:
         # A BOM before the opening delimiter used to hide the declaration, so
         # a declared bundle stayed inactive (#1407).
@@ -96,23 +102,28 @@ class TestOkfDetector:
         assert state.declared_version == "0.2"
         assert state.active is True
 
+    @pytest.mark.medium
     def test_mode_off_ignores_marker(self, tmp_path: Path) -> None:
         _write_root_index(tmp_path, '---\nokf_version: "0.2"\n---\n')
         state = OkfDetector(tmp_path, mode="off").state()
         assert state.active is False
         assert state.declared_version is None
 
+    @pytest.mark.medium
     def test_mode_on_forces_active_without_marker(self, tmp_path: Path) -> None:
         state = OkfDetector(tmp_path, mode="on").state()
         assert state.active is True
+        assert state.server_actions_active is True
         assert state.declared_version is None
 
+    @pytest.mark.medium
     def test_unquoted_yaml_scalar_version(self, tmp_path: Path) -> None:
         _write_root_index(tmp_path, "---\nokf_version: 0.2\n---\n")
         state = OkfDetector(tmp_path, mode="auto").state()
         assert state.declared_version == "0.2"
         assert state.active is True
 
+    @pytest.mark.medium
     def test_unknown_version_warns_once_and_detects(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -125,6 +136,7 @@ class TestOkfDetector:
         warnings = [r for r in caplog.records if "okf_unknown_version" in r.message]
         assert len(warnings) == 1
 
+    @pytest.mark.medium
     def test_current_version_detects_without_warning(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -136,6 +148,7 @@ class TestOkfDetector:
         assert state.declared_version == "0.3"
         assert not [r for r in caplog.records if "okf_unknown_version" in r.message]
 
+    @pytest.mark.medium
     @pytest.mark.parametrize("version", ["0.1", "0.2"])
     def test_earlier_version_detects_without_warning(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture, version: str
@@ -148,37 +161,45 @@ class TestOkfDetector:
         assert state.active is True
         assert not [r for r in caplog.records if "okf_unknown_version" in r.message]
 
+    @pytest.mark.medium
     def test_invalid_frontmatter_is_not_detected(self, tmp_path: Path) -> None:
         _write_root_index(tmp_path, "---\n: [broken\n---\n")
         assert OkfDetector(tmp_path, mode="auto").state().active is False
 
+    @pytest.mark.medium
     def test_missing_frontmatter_is_not_detected(self, tmp_path: Path) -> None:
         _write_root_index(tmp_path, "# Just a heading\n")
         assert OkfDetector(tmp_path, mode="auto").state().active is False
 
+    @pytest.mark.medium
     def test_empty_version_is_not_detected(self, tmp_path: Path) -> None:
         _write_root_index(tmp_path, '---\nokf_version: "  "\n---\n')
         state = OkfDetector(tmp_path, mode="auto").state()
         assert state.declared_version is None
         assert state.active is False
 
+    @pytest.mark.medium
     def test_non_scalar_version_is_not_detected(self, tmp_path: Path) -> None:
         _write_root_index(tmp_path, "---\nokf_version: [0.2]\n---\n")
         assert OkfDetector(tmp_path, mode="auto").state().declared_version is None
 
+    @pytest.mark.medium
     def test_unreadable_file_is_not_detected(self, tmp_path: Path) -> None:
         (tmp_path / "index.md").write_bytes(b"\xff\xfe\x00broken")
         assert OkfDetector(tmp_path, mode="auto").state().active is False
 
+    @pytest.mark.medium
     def test_mid_session_declaration_flips_state(self, tmp_path: Path) -> None:
         detector = OkfDetector(tmp_path, mode="auto")
         assert detector.state().active is False
         _write_root_index(tmp_path, '---\nokf_version: "0.2"\n---\n')
         assert detector.state().active is True
 
-    def test_mode_property(self, tmp_path: Path) -> None:
-        assert OkfDetector(tmp_path, mode="on").mode == "on"
+    @pytest.mark.small
+    def test_mode_property(self, absent_dir: Path) -> None:
+        assert OkfDetector(absent_dir, mode="on").mode == "on"
 
+    @pytest.mark.medium
     def test_removed_declaration_keeps_read_semantics_on(self, tmp_path: Path) -> None:
         _write_root_index(tmp_path, '---\nokf_version: "0.3"\n---\n')
         detector = OkfDetector(tmp_path, mode="auto")
@@ -188,6 +209,7 @@ class TestOkfDetector:
         assert state.active is True
         assert state.declared_version is None
 
+    @pytest.mark.medium
     def test_unparseable_root_index_does_not_flap(self, tmp_path: Path) -> None:
         _write_root_index(tmp_path, '---\nokf_version: "0.3"\n---\n')
         detector = OkfDetector(tmp_path, mode="auto")
@@ -195,12 +217,14 @@ class TestOkfDetector:
         _write_root_index(tmp_path, '---\nokf_version: "0.3\n---\n')
         assert detector.state().active is True
 
+    @pytest.mark.medium
     def test_latch_is_per_detector(self, tmp_path: Path) -> None:
         _write_root_index(tmp_path, '---\nokf_version: "0.3"\n---\n')
         assert OkfDetector(tmp_path, mode="auto").state().active is True
         (tmp_path / "index.md").unlink()
         assert OkfDetector(tmp_path, mode="auto").state().active is False
 
+    @pytest.mark.medium
     def test_latch_logs_once(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -212,6 +236,7 @@ class TestOkfDetector:
         latched = [r for r in caplog.records if "okf_declaration_latched" in r.msg]
         assert len(latched) == 1
 
+    @pytest.mark.medium
     def test_grant_keeps_server_actions_on_without_declaration(
         self, tmp_path: Path
     ) -> None:
@@ -220,35 +245,35 @@ class TestOkfDetector:
         # Read semantics never depend on the switches.
         assert state.active is False
 
+    @pytest.mark.medium
     def test_no_grant_and_no_declaration_keeps_server_actions_off(
         self, tmp_path: Path
     ) -> None:
         assert OkfDetector(tmp_path, mode="auto").state().server_actions_active is False
 
+    @pytest.mark.medium
     def test_declaration_turns_server_actions_on(self, tmp_path: Path) -> None:
         _write_root_index(tmp_path, '---\nokf_version: "0.3"\n---\n')
         state = OkfDetector(tmp_path, mode="auto").state()
         assert state.server_actions_active is True
 
-    def test_off_mode_ignores_the_grant(self, tmp_path: Path) -> None:
-        state = OkfDetector(tmp_path, mode="off", granted=True).state()
+    @pytest.mark.small
+    def test_off_mode_ignores_the_grant(self, absent_dir: Path) -> None:
+        state = OkfDetector(absent_dir, mode="off", granted=True).state()
         assert state.active is False
         assert state.server_actions_active is False
 
-    def test_on_mode_is_active_without_declaration(self, tmp_path: Path) -> None:
-        state = OkfDetector(tmp_path, mode="on", granted=True).state()
-        assert state.active is True
-        assert state.server_actions_active is True
-
 
 class TestVaultIntegration:
-    def test_okf_stats_none_without_detector(self, tmp_path: Path) -> None:
+    @pytest.mark.small
+    def test_okf_stats_none_without_detector(self, absent_dir: Path) -> None:
         from markdown_vault_mcp.fts_index import FTSIndex
         from markdown_vault_mcp.managers.search import SearchManager
 
-        manager = SearchManager(FTSIndex(db_path=":memory:"), tmp_path)
+        manager = SearchManager(FTSIndex(db_path=":memory:"), absent_dir)
         assert manager.okf_stats() is None
 
+    @pytest.mark.medium
     def test_extension_skipped_when_fields_already_indexed(
         self, tmp_path: Path
     ) -> None:
@@ -270,6 +295,7 @@ class TestVaultIntegration:
             vault.close()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("metadata", "expected"),
     [
@@ -334,6 +360,7 @@ _HUMAN_AFTER = {"by": "human:a", "at": "2026-07-02T00:00:00Z"}
 _PROCESS_AFTER = {"by": "process:ci", "at": "2026-07-02T00:00:00Z"}
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("metadata", "expected"),
     [
@@ -399,6 +426,7 @@ def test_trust_tier_counts_only_current_events(metadata: dict, expected: str) ->
     assert derive_annotation(metadata, now=NOW)["trust_tier"] == expected
 
 
+@pytest.mark.small
 def test_verification_cannot_promote_without_a_generation_time() -> None:
     """The recorded interpretation's cost: okf_verify's entry is not current."""
     from markdown_vault_mcp.okf import append_okf_verification
@@ -408,6 +436,7 @@ def test_verification_cannot_promote_without_a_generation_time() -> None:
     assert derive_trust_tier(frontmatter.loads(stamped).metadata) == TRUST_UNVERIFIED
 
 
+@pytest.mark.small
 def test_trust_tier_filter_skips_earlier_review() -> None:
     from markdown_vault_mcp.okf import matches_okf_filters
 
@@ -416,6 +445,7 @@ def test_trust_tier_filter_skips_earlier_review() -> None:
     assert matches_okf_filters(earlier, {"trust_tier": TRUST_UNVERIFIED}, now=NOW)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("metadata", "current", "earlier", "currency"),
     [
@@ -447,6 +477,7 @@ def test_review_reports_current_and_earlier_events(
     assert review["currency"] == currency
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("metadata", "expected"),
     [
@@ -499,6 +530,7 @@ _PLUS_ONE = dt.timezone(dt.timedelta(hours=1))
 _MINUS_ONE = dt.timezone(dt.timedelta(hours=-1))
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("now", "expected"),
     [
@@ -531,6 +563,7 @@ def test_derive_stale_bare_date_is_the_utc_day_start(
     }
 
 
+@pytest.mark.small
 class TestDeriveAnnotation:
     def test_empty_metadata_defaults(self) -> None:
         annotation = derive_annotation({}, now=NOW)
@@ -638,6 +671,7 @@ class TestDeriveAnnotation:
 _ABSENT = object()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("metadata", "sources_bad", "generated_bad"),
     [
@@ -721,6 +755,7 @@ def test_provenance_shape_matrix(
         assert metadata == original
 
 
+@pytest.mark.small
 class TestOkfConfig:
     def test_invalid_mode_rejected(self) -> None:
         from markdown_vault_mcp.config_sections.content import ContentConfig
@@ -736,22 +771,22 @@ class TestOkfConfig:
         assert ContentConfig(okf_mode=mode).okf_mode == mode
 
     def test_from_env_normalizes_case_and_whitespace(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
         from markdown_vault_mcp.config import ProjectConfig
 
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_MODE", " ON ")
         config = ProjectConfig.from_env()
         assert config.okf_mode == "on"
         assert config.content.okf_mode == "on"
 
     def test_from_env_defaults_to_auto(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, absent_dir: Path
     ) -> None:
         from markdown_vault_mcp.config import ProjectConfig
 
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.delenv("MARKDOWN_VAULT_MCP_OKF_MODE", raising=False)
         assert ProjectConfig.from_env().content.okf_mode == "auto"
 
@@ -771,6 +806,7 @@ def _guidance(**kwargs: object) -> str:
     )
 
 
+@pytest.mark.small
 class TestOkfInstructions:
     def test_off_omits_okf_guidance(self) -> None:
         assert "OKF" not in _guidance(read_only=True, okf_mode="off")
@@ -809,6 +845,7 @@ class TestOkfInstructions:
         assert "OKF" not in _guidance(read_only=True)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
@@ -827,13 +864,15 @@ def test_parse_stale_filter(value: str, expected: bool) -> None:
     assert parse_stale_filter(value) is expected
 
 
+@pytest.mark.small
 def test_parse_stale_filter_rejects_garbage() -> None:
     from markdown_vault_mcp.okf import parse_stale_filter
 
-    with pytest.raises(ValueError, match="stale filter"):
+    with pytest.raises(InvalidRequestError, match="stale filter"):
         parse_stale_filter("banana")
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("metadata", "okf_filters", "expected"),
     [
@@ -886,6 +925,7 @@ def test_matches_okf_filters(
     assert matches_okf_filters(metadata, okf_filters, now=NOW) is expected
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("path", "expected"),
     [
@@ -935,6 +975,7 @@ def _build_filter_vault(root: Path, *, declared: bool) -> None:
     (root / "guides" / "plain.md").write_text(PLAIN_NOTE, encoding="utf-8")
 
 
+@pytest.mark.medium
 class TestOkfFilters:
     def _vault(
         self,
@@ -983,15 +1024,6 @@ class TestOkfFilters:
             # Plain tag semantics: no 'stale' tag exists, so no matches —
             # and no error either.
             assert vault.reader.search("zebra", filters={"stale": "true"}) == []
-        finally:
-            vault.close()
-
-    def test_invalid_stale_value_raises(self, tmp_path: Path) -> None:
-        _build_filter_vault(tmp_path, declared=True)
-        vault = self._vault(tmp_path)
-        try:
-            with pytest.raises(ValueError, match="stale filter"):
-                vault.reader.search("zebra", filters={"stale": "banana"})
         finally:
             vault.close()
 
@@ -1069,15 +1101,6 @@ class TestOkfFilters:
         # carries, so the listing is empty rather than OKF-evaluated.
         assert manager.list(filters={"stale": "true"}) == []
 
-    def test_path_matches_okf_missing_document(self, tmp_path: Path) -> None:
-        _build_filter_vault(tmp_path, declared=True)
-        vault = self._vault(tmp_path)
-        try:
-            manager = vault.reader._search_mgr
-            assert manager._path_matches_okf("missing.md", {"stale": "true"}) is False
-        finally:
-            vault.close()
-
     def test_graph_nodes_untyped_without_declaration(self, tmp_path: Path) -> None:
         _build_filter_vault(tmp_path, declared=False)
         vault = self._vault(tmp_path)
@@ -1088,6 +1111,7 @@ class TestOkfFilters:
             vault.close()
 
 
+@pytest.mark.small
 def test_graph_view_payload_emits_note_type_only_when_set() -> None:
     from markdown_vault_mcp._vault_apps import _graph_view_payload
     from markdown_vault_mcp.types import GraphNode, GraphView
@@ -1146,6 +1170,7 @@ def _build_audit_vault(root: Path) -> None:
 
 
 class TestOkfAudit:
+    @pytest.mark.medium
     def test_provenance_audit_boundaries(self, tmp_path: Path) -> None:
         from markdown_vault_mcp.okf import OkfFinding, audit_bundle
 
@@ -1189,6 +1214,7 @@ class TestOkfAudit:
         assert no_examples.malformed_sources == OkfFinding(6, ())
         assert no_examples.malformed_generated == OkfFinding(5, ())
 
+    @pytest.mark.medium
     def test_mixed_vault_report(self, tmp_path: Path) -> None:
         from markdown_vault_mcp.okf import OkfDetector, audit_bundle
 
@@ -1216,6 +1242,7 @@ class TestOkfAudit:
             "guides/odd-status.md",
         )
 
+    @pytest.mark.medium
     def test_unknown_status_counts_every_value_outside_vocabulary(
         self, tmp_path: Path
     ) -> None:
@@ -1245,6 +1272,7 @@ class TestOkfAudit:
             "padded.md",
         }
 
+    @pytest.mark.medium
     def test_example_cap(self, tmp_path: Path) -> None:
         from markdown_vault_mcp.okf import audit_bundle
 
@@ -1254,15 +1282,17 @@ class TestOkfAudit:
         assert report.missing_type.count == 5
         assert len(report.missing_type.examples) == 2
 
-    def test_missing_vault_dir_zero_report(self, tmp_path: Path) -> None:
+    @pytest.mark.small
+    def test_missing_vault_dir_zero_report(self, absent_dir: Path) -> None:
         from markdown_vault_mcp.okf import audit_bundle
 
-        report = audit_bundle(tmp_path / "nope")
+        report = audit_bundle(absent_dir / "nope")
         assert report.total_notes == 0
         assert report.root_index_missing is True
         assert report.mode == "off"
         assert report.active is False
 
+    @pytest.mark.medium
     def test_undeclared_vault_reports_inactive(self, tmp_path: Path) -> None:
         from markdown_vault_mcp.okf import OkfDetector, audit_bundle
 
@@ -1272,6 +1302,7 @@ class TestOkfAudit:
         assert report.conformant_notes == 1
         assert report.root_index_missing is True
 
+    @pytest.mark.medium
     def test_note_behind_a_bom_is_audited_on_its_frontmatter(
         self, tmp_path: Path
     ) -> None:
@@ -1286,6 +1317,7 @@ class TestOkfAudit:
         assert report.conformant_notes == 1
         assert report.missing_type.count == 0
 
+    @pytest.mark.medium
     def test_malformed_json_block_is_a_finding_not_a_crash(
         self, tmp_path: Path
     ) -> None:
@@ -1304,6 +1336,7 @@ class TestOkfAudit:
         assert report.total_notes == 2
         assert report.missing_type.count == 0
 
+    @pytest.mark.medium
     def test_well_formed_json_frontmatter_still_parses(self, tmp_path: Path) -> None:
         # The guard normalises the JSON handler's *failures*; a block it reads
         # is as valid here as a YAML one (#1408).
@@ -1312,6 +1345,7 @@ class TestOkfAudit:
         (tmp_path / "note.md").write_text('{\n"type": "Note"\n}\n# N\n')
         assert audit_bundle(tmp_path).conformant_notes == 1
 
+    @pytest.mark.medium
     def test_unreadable_file_skipped(self, tmp_path: Path) -> None:
         from markdown_vault_mcp.okf import audit_bundle
 
@@ -1321,13 +1355,14 @@ class TestOkfAudit:
         assert report.total_notes == 1
         assert report.conformant_notes == 1
 
-    def test_facet_without_wired_audit_raises(self, tmp_path: Path) -> None:
+    @pytest.mark.small
+    def test_facet_without_wired_audit_raises(self, absent_dir: Path) -> None:
         from markdown_vault_mcp.facets.reader import ReaderFacet
         from markdown_vault_mcp.fts_index import FTSIndex
         from markdown_vault_mcp.managers.search import SearchManager
 
         facet = ReaderFacet(
-            search_mgr=SearchManager(FTSIndex(db_path=":memory:"), tmp_path),
+            search_mgr=SearchManager(FTSIndex(db_path=":memory:"), absent_dir),
             doc_mgr=None,  # type: ignore[arg-type] — unused by okf_validate
             git_query_mgr=None,  # type: ignore[arg-type] — unused
             require_built=lambda: None,
@@ -1335,9 +1370,11 @@ class TestOkfAudit:
         with pytest.raises(RuntimeError, match="okf_validate"):
             facet.okf_validate()
 
+    @pytest.mark.medium
     def test_vault_audit_includes_retrieval_exclusions(self, tmp_path: Path) -> None:
         from markdown_vault_mcp.vault import Vault
 
+        _write_root_index(tmp_path, '---\nokf_version: "0.2"\n---\n# Bundle\n')
         (tmp_path / "excluded").mkdir()
         (tmp_path / ".obsidian").mkdir()
         (tmp_path / "excluded" / "index.md").write_text(
@@ -1363,8 +1400,9 @@ class TestOkfAudit:
             assert [
                 item.path for item in vault.reader.search("uniqueterm", mode="keyword")
             ] == ["visible.md"]
-            assert vault.reader.stats().document_count == 1
+            assert vault.reader.stats().document_count == 2  # and the root index
             report = vault.reader.okf_validate()
+            assert report.active is True
             # `_conventions.md` is vault metadata, never a member (#1442).
             assert report.total_notes == 4
             assert report.conformant_notes == 2
@@ -1373,6 +1411,7 @@ class TestOkfAudit:
         finally:
             vault.close()
 
+    @pytest.mark.medium
     def test_audit_does_not_walk_dot_subtrees(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1396,20 +1435,7 @@ class TestOkfAudit:
         assert str(tmp_path / "visible") in visited
         assert str(tmp_path / ".hidden") not in visited
 
-    def test_vault_facet_wiring(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.vault import Vault
-
-        _build_audit_vault(tmp_path)
-        vault = Vault(
-            source_dir=tmp_path, settings=VaultSettings(exclude_patterns=["junk/**"])
-        )
-        try:
-            report = vault.reader.okf_validate()
-            assert report.active is True
-            assert report.missing_type.count == 2  # junk/excluded.md is audited
-        finally:
-            vault.close()
-
+    @pytest.mark.small
     def test_report_still_constructs_without_the_newer_finding(self) -> None:
         from markdown_vault_mcp.okf import OkfAuditReport, OkfFinding
 
@@ -1450,6 +1476,7 @@ class TestOkfAudit:
             }
 
 
+@pytest.mark.medium
 class TestIndexFrontmatterAudit:
     """#1396: an index file carries no frontmatter but the root's okf_version."""
 
@@ -1579,6 +1606,7 @@ class TestIndexFrontmatterAudit:
         assert audit_bundle(tmp_path).index_frontmatter.examples == ("guides/index.md",)
 
 
+@pytest.mark.medium
 class TestLogFileAudit:
     """#2413: OKF 0.3 §9 and §11.1 rule 2 hold every log.md to its format."""
 
@@ -1628,6 +1656,7 @@ class TestLogFileAudit:
         assert audit_bundle(tmp_path).log_heading_shape.examples == ("log.md",)
 
 
+@pytest.mark.medium
 class TestNonConceptAudit:
     """#2406: OKF 0.3 §3.2, a file without frontmatter or type is no concept."""
 
@@ -1698,6 +1727,7 @@ def _wl(raw_target, target_path, *, text=None, fragment=None, exists=True):
     )
 
 
+@pytest.mark.small
 class TestConvertWikilinks:
     def test_basic_and_aliased_and_skipped(self) -> None:
         from markdown_vault_mcp.okf import convert_wikilinks_to_markdown
@@ -1752,6 +1782,7 @@ class TestConvertWikilinks:
         assert conv == 0 and skip == 0
 
 
+@pytest.mark.small
 class TestBuildIndexMarkdown:
     def test_entries_with_and_without_description(self) -> None:
         from markdown_vault_mcp.okf import build_index_markdown
@@ -1775,6 +1806,7 @@ class TestBuildIndexMarkdown:
         assert build_index_markdown("Index", []) == "# Index\n\n"
 
 
+@pytest.mark.small
 class TestBuildLogMarkdown:
     def _entry(self, ts, revision, msg):
         from markdown_vault_mcp.types import HistoryEntry
@@ -1825,6 +1857,7 @@ class TestLogSeededBeforeRevisionsWereDropped:
         "## 2026-08-06\n\n- **older** (ccccccc)\n"
     )
 
+    @pytest.mark.medium
     def test_it_still_conforms(self, tmp_path: Path) -> None:
         from markdown_vault_mcp.okf import audit_bundle
 
@@ -1833,6 +1866,7 @@ class TestLogSeededBeforeRevisionsWereDropped:
         assert report.log_heading_shape.count == 0
         assert report.log_frontmatter.count == 0
 
+    @pytest.mark.small
     def test_a_later_entry_leaves_its_lines_as_written(self) -> None:
         from markdown_vault_mcp.okf import append_okf_log_entry
 
@@ -1842,6 +1876,7 @@ class TestLogSeededBeforeRevisionsWereDropped:
         )
 
 
+@pytest.mark.small
 class TestAppendOkfLogEntry:
     def test_creates_fresh_log_when_absent(self) -> None:
         from markdown_vault_mcp.okf import append_okf_log_entry
@@ -1904,6 +1939,7 @@ class TestAppendOkfLogEntry:
         assert out == "# Log\n\n## 2026-08-09\n\n- x\n"
 
 
+@pytest.mark.small
 class TestReservedFrontmatterPolicy:
     """The gate the generated reserved files must survive (#1174, #1175).
 

@@ -25,12 +25,14 @@ def _request_logging_mws(mcp: FastMCP) -> list[RequestLoggingMiddleware]:
     return [m for m in mcp.middleware if isinstance(m, RequestLoggingMiddleware)]
 
 
+@pytest.mark.small
 def test_installs_single_request_logging_middleware():
     mcp = FastMCP(name="t")
     wire_middleware_stack(mcp)
     assert len(_request_logging_mws(mcp)) == 1
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("rich_raw", [None, "true", "false"])
 def test_rich_logging_env_var_no_longer_read(monkeypatch, rich_raw):
     """``wire_middleware_stack`` no longer selects an output mode itself —
@@ -49,6 +51,7 @@ def test_rich_logging_env_var_no_longer_read(monkeypatch, rich_raw):
     assert not hasattr(mws[0], "structured")
 
 
+@pytest.mark.small
 def test_include_traceback_inferred_from_debug_log_level(caplog):
     """include_traceback is inferred True when the root logger is at DEBUG."""
     with caplog.at_level(logging.DEBUG):
@@ -57,6 +60,7 @@ def test_include_traceback_inferred_from_debug_log_level(caplog):
     assert _request_logging_mws(mcp)[0].include_traceback is True
 
 
+@pytest.mark.small
 def test_include_traceback_inferred_off_when_root_above_debug(caplog):
     """include_traceback is inferred False when the root logger sits above DEBUG."""
     with caplog.at_level(logging.WARNING):
@@ -65,11 +69,12 @@ def test_include_traceback_inferred_off_when_root_above_debug(caplog):
     assert _request_logging_mws(mcp)[0].include_traceback is False
 
 
+@pytest.mark.small
 async def test_real_tool_dispatch_logs_conforming_tool_pair(caplog):
     mcp = FastMCP(name="t")
 
     @mcp.tool
-    def echo(value: str) -> str:
+    async def echo(value: str) -> str:
         return value
 
     wire_middleware_stack(mcp)
@@ -102,6 +107,7 @@ async def _era_messages(mcp: FastMCP, caplog, mode: str | None) -> list[str]:
     ]
 
 
+@pytest.mark.small
 async def test_legacy_era_negotiation_traffic_logs_conforming_pairs(caplog):
     """FastMCP 4 middleware sees *all* inbound traffic — on the legacy era
     that includes the ``notifications/initialized`` notification, which
@@ -133,6 +139,7 @@ async def test_legacy_era_negotiation_traffic_logs_conforming_pairs(caplog):
     )
 
 
+@pytest.mark.small
 async def test_auto_negotiation_reaches_sessionless_discover_pair(caplog):
     """Auto negotiation against a v4 server reaches the sessionless era,
     which replaces the ``initialize`` handshake with ``server/discover`` —

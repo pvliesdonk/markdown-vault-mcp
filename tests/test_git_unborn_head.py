@@ -25,6 +25,7 @@ def unborn(tmp_path: Path) -> Path:
     return repo
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("scope", ["vault", "file", "folder"])
 def test_history_is_empty(unborn: Path, scope: str) -> None:
     path = {"vault": None, "file": unborn / "note.md", "folder": unborn}[scope]
@@ -34,6 +35,7 @@ def test_history_is_empty(unborn: Path, scope: str) -> None:
     assert entries == []
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(("per_revision", "empty"), [(False, ""), (True, [])])
 def test_diff_since_a_timestamp_is_empty(
     unborn: Path, per_revision: bool, empty: object
@@ -48,13 +50,13 @@ def test_diff_since_a_timestamp_is_empty(
     assert diff == empty
 
 
+@pytest.mark.medium
 def test_head_probe_outside_a_repository_is_a_fault(tmp_path: Path) -> None:
-    from markdown_vault_mcp.git._cli_engine import GitCliEngine
-
     with pytest.raises(ValueError, match="could not read HEAD"):
         GitCliEngine(tmp_path, None).has_history()
 
 
+@pytest.mark.medium
 def test_corrupt_branch_ref_is_a_fault_not_an_empty_history(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
@@ -72,6 +74,7 @@ def test_corrupt_branch_ref_is_a_fault_not_an_empty_history(tmp_path: Path) -> N
 # revision yet (#2771).
 
 
+@pytest.mark.medium
 def test_the_engine_is_at_no_revision_until_one_is_recorded(
     empty_repo_pair: GitRepoPair,
 ) -> None:
@@ -83,6 +86,7 @@ def test_the_engine_is_at_no_revision_until_one_is_recorded(
     assert engine.current_revision() == recorded
 
 
+@pytest.mark.medium
 def test_an_unreadable_head_is_a_fault_not_no_revision(
     empty_repo_pair: GitRepoPair, tmp_path: Path
 ) -> None:
@@ -97,6 +101,7 @@ def test_an_unreadable_head_is_a_fault_not_no_revision(
             GitCliEngine(root).current_revision()
 
 
+@pytest.mark.medium
 def test_an_empty_remote_has_a_counterpart_with_no_revision(
     empty_repo_pair: GitRepoPair,
 ) -> None:
@@ -113,6 +118,7 @@ def test_an_empty_remote_has_a_counterpart_with_no_revision(
     assert engine.counterpart() is None
 
 
+@pytest.mark.medium
 def test_a_remote_that_holds_another_line_is_no_counterpart(
     empty_repo_pair: GitRepoPair, tmp_path: Path
 ) -> None:

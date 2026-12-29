@@ -19,7 +19,14 @@ from markdown_vault_mcp.git.types import (
     PullResult,
     PushResult,
 )
-from tests.fixtures.git import GitRepoPair, _git_clone, _git_commit, _git_head, _run_git
+from tests.fixtures.git import (
+    GitRepoPair,
+    _git_clone,
+    _git_commit,
+    _git_head,
+    _run_git,
+    unfinished_operations,
+)
 from tests.fixtures.git_engines import make_store as make_store
 from tests.fixtures.git_engines import store as store
 from tests.fixtures.git_engines import version_control as version_control
@@ -31,7 +38,8 @@ if TYPE_CHECKING:
     from tests.fixtures.git_engines import StoreMaker
 
 _NOTE = "".join(f"line {number}\n" for number in range(10))
-_UNFINISHED = ("rebase-merge", "rebase-apply", "MERGE_HEAD")
+
+pytestmark = pytest.mark.medium
 
 
 def _seeded(pair: GitRepoPair, tmp_path: Path, name: str, content: str | bytes) -> Path:
@@ -43,10 +51,6 @@ def _seeded(pair: GitRepoPair, tmp_path: Path, name: str, content: str | bytes) 
 
 def _body(path: Path) -> str:
     return str(frontmatter.loads(path.read_text()).content)
-
-
-def _assert_nothing_unfinished(repo: Path) -> None:
-    assert [name for name in _UNFINISHED if (repo / ".git" / name).exists()] == []
 
 
 @pytest.mark.parametrize("diverged", [False, True], ids=["behind", "diverged"])
@@ -121,7 +125,7 @@ def test_pull_moves_nothing_over_an_untracked_file(
     assert _git_head(local) == before
     assert kept.read_bytes() == b"keep\n"
     assert _run_git(local, "status", "--porcelain") == status
-    _assert_nothing_unfinished(local)
+    assert unfinished_operations(local) == []
 
 
 def test_a_rename_there_takes_the_edit_made_here(
@@ -176,7 +180,7 @@ def test_an_unrelated_remote_history_is_refused_and_nothing_moves(
     assert _git_head(local) == before
     assert sorted(path.name for path in local.iterdir()) == files
     assert _run_git(local, "status", "--porcelain") == status
-    _assert_nothing_unfinished(local)
+    assert unfinished_operations(local) == []
     health = strategy.sync_health()
     assert health is not None and health.reason == "unrelated_history"
     assert strategy.sync_once(local) is False
@@ -363,9 +367,8 @@ def test_a_pull_between_two_empty_copies_brings_nothing(
     assert _has_no_revision(local)
 
 
-@pytest.mark.parametrize("entry", ["force_pull", "sync_once"])
 def test_an_empty_copy_receives_the_first_revisions(
-    empty_repo_pair: GitRepoPair, tmp_path: Path, make_store: StoreMaker, entry: str
+    empty_repo_pair: GitRepoPair, tmp_path: Path, make_store: StoreMaker
 ) -> None:
     """What the other copy published arrives; a file it does not name stays."""
     local = empty_repo_pair.local_path
@@ -376,25 +379,22 @@ def test_an_empty_copy_receives_the_first_revisions(
     (local / "loose.md").write_bytes(b"loose\n")
     strategy = make_store(local)
 
-    if entry == "sync_once":
-        assert strategy.sync_once(local)
-    else:
-        predicted = strategy.force_pull(dry_run=True)
-        assert _has_no_revision(local)
-        assert predicted == PullResult(
-            applied=False,
-            revisions_received=2,
-            revision_before="",
-            revision_after=remote,
-            outcome="would_advance",
-        )
-        assert strategy.force_pull() == PullResult(
-            applied=True,
-            revisions_received=2,
-            revision_before="",
-            revision_after=remote,
-            outcome="advanced",
-        )
+    predicted = strategy.force_pull(dry_run=True)
+    assert _has_no_revision(local)
+    assert predicted == PullResult(
+        applied=False,
+        revisions_received=2,
+        revision_before="",
+        revision_after=remote,
+        outcome="would_advance",
+    )
+    assert strategy.force_pull() == PullResult(
+        applied=True,
+        revisions_received=2,
+        revision_before="",
+        revision_after=remote,
+        outcome="advanced",
+    )
 
     assert _git_head(local) == strategy.current_revision(local) == remote
     assert (local / "first.md").read_bytes() == b"first\n"
@@ -427,7 +427,7 @@ def test_an_empty_copy_moves_nothing_over_an_unrecorded_file(
     assert _has_no_revision(local)
     assert (local / "clash.md").read_bytes() == b"keep\n"
     assert _run_git(local, "status", "--porcelain") == status
-    _assert_nothing_unfinished(local)
+    assert unfinished_operations(local) == []
 
 
 def test_first_revisions_recorded_apart_share_no_history(
@@ -451,7 +451,7 @@ def test_first_revisions_recorded_apart_share_no_history(
     assert _git_head(local) == before
     assert not (local / "theirs.md").exists()
     assert _run_git(local, "status", "--porcelain") == status
-    _assert_nothing_unfinished(local)
+    assert unfinished_operations(local) == []
 
 
 @pytest.mark.parametrize("publish", ["force_push", "flush"])
@@ -497,6 +497,45 @@ def test_the_first_revision_is_published_to_an_empty_remote(
     received = make_store(other).force_pull()
     assert (received.outcome, received.revision_after) == ("advanced", head)
     assert (other / "note.md").read_bytes() == b"first\n"
+
+
+def test_closing_the_store_publishes_what_is_waiting(
+    git_repo_pair: GitRepoPair, make_store: StoreMaker
+) -> None:
+    """A write whose push still waits for the timer is not left behind."""
+    local, remote = git_repo_pair.local_path, git_repo_pair.remote_path
+    strategy = make_store(local, enable_push=True, push_delay_s=3600.0)
+    published = _git_head(remote)
+    head = _write(strategy, local, "note.md", "first\n")
+    assert _git_head(remote) == published
+
+    strategy.close()
+
+    assert _git_head(remote) == head
+
+
+def test_the_pull_loop_publishes_a_push_the_remote_had_rejected(
+    git_repo_pair: GitRepoPair, tmp_path: Path, make_store: StoreMaker
+) -> None:
+    """The tick merges what the remote had first, so its push goes through (#957)."""
+    local, remote = git_repo_pair.local_path, git_repo_pair.remote_path
+    other = _git_clone(git_repo_pair, tmp_path)
+    strategy = make_store(local, enable_push=True, push_delay_s=3600.0)
+    _write(strategy, local, "mine.md", "mine\n")
+    theirs = _git_commit(other, "theirs.md", "theirs\n", "theirs")
+    _run_git(other, "push", "-q")
+    strategy.flush()
+    assert _git_head(remote) == theirs
+    ticked = threading.Event()
+
+    strategy.start(repo_path=local, pull_interval_s=3600, on_tick=ticked.set)
+    assert ticked.wait(timeout=10)
+    # The tick pushes after on_tick; stopping waits for it to end.
+    strategy.stop()
+
+    assert _git_head(remote) == _git_head(local)
+    assert (local / "theirs.md").exists()
+    assert strategy.sync_health() is None
 
 
 def test_revisions_recorded_before_startup_reach_an_empty_remote(

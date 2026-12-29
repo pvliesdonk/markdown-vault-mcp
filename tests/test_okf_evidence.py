@@ -36,6 +36,7 @@ NOW = dt.datetime(2026, 11, 15, 12, tzinfo=dt.UTC)
 AT = "2026-11-14T09:00:00Z"
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "value",
     [
@@ -63,6 +64,7 @@ def test_malformed_expiry_never_means_unexpired(value: Any) -> None:
     assert annotation["recorded"] == {"stale_after": value}
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("value", "state", "basis"),
     [
@@ -81,6 +83,7 @@ def test_freshness_basis(value: Any, state: str, basis: str) -> None:
     assert result["stale"] == (state == "expired")
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "entry",
     [
@@ -114,6 +117,7 @@ def test_malformed_review_never_promotes(entry: Any) -> None:
     assert result["recorded"]["verified"] == [entry]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("actor", "tier"),
     [
@@ -162,6 +166,7 @@ def test_recorded_claim_survives_malformed_sibling(actor: str, tier: str) -> Non
         assert result["recorded"]["verified"] == value
 
 
+@pytest.mark.small
 def test_absent_null_empty_and_scalar_review() -> None:
     # OKF 0.3 §11.2 rule 1: null, "" and [] are the same as an absent key;
     # rule 2: one item is a one-item list, so a scalar is one malformed entry.
@@ -180,6 +185,7 @@ def test_absent_null_empty_and_scalar_review() -> None:
         assert "recorded" not in derive_annotation(metadata, now=NOW)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("value", [None, "", []])
 def test_null_or_empty_fields_are_absent(value: Any) -> None:
     # OKF 0.3 §11.2 rule 1; §5.5: "An empty or null `stale_after` is the
@@ -194,6 +200,7 @@ def test_null_or_empty_fields_are_absent(value: Any) -> None:
     assert "sources" not in result
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("value", ["null", "''", "[]"])
 def test_audit_reads_null_or_empty_fields_as_absent(tmp_path: Path, value: str) -> None:
     (tmp_path / "a.md").write_text(
@@ -213,6 +220,7 @@ class _NaiveZone(dt.tzinfo):
         return None
 
 
+@pytest.mark.small
 def test_timezone_object_without_offset_is_naive() -> None:
     value = dt.datetime(2026, 11, 14, tzinfo=_NaiveZone())
     metadata = {"verified": {"by": "human:alice", "at": value}, "stale_after": value}
@@ -225,6 +233,7 @@ def test_timezone_object_without_offset_is_naive() -> None:
     assert result["recorded"] == metadata
 
 
+@pytest.mark.small
 def test_parsed_dates_and_extensions_serialize_without_mutation() -> None:
     metadata = {
         "verified": {"by": "human:alice", "at": NOW, "extra": ["value"]},
@@ -235,6 +244,7 @@ def test_parsed_dates_and_extensions_serialize_without_mutation() -> None:
     assert result["recorded"] == metadata
 
 
+@pytest.mark.medium
 def test_audit_evidence_is_separate_from_conformance(tmp_path: Path) -> None:
     files = {
         "a.md": "---\ntype: Concept\nverified: {}\nstale_after: nonsense\n---\nbody",
@@ -254,6 +264,7 @@ def test_audit_evidence_is_separate_from_conformance(tmp_path: Path) -> None:
     assert asdict(report)["malformed_review"]["count"] == 1
 
 
+@pytest.mark.medium
 def test_audit_limit_withholds_only_new_evidence_findings(tmp_path: Path) -> None:
     prefix = "---\ntype: Concept\nverified: {}\n---\n"
     (tmp_path / "exact.md").write_text(prefix + "a" * (_MAX_READ_CHARS - len(prefix)))
@@ -269,6 +280,7 @@ def test_audit_limit_withholds_only_new_evidence_findings(tmp_path: Path) -> Non
     assert report.evidence_unavailable == OkfFinding(2, ("large.md", "unreadable.md"))
 
 
+@pytest.mark.medium
 def test_audit_evidence_examples_capped_sorted(tmp_path: Path) -> None:
     for name in ("z.md", "b.md", "a.md"):
         (tmp_path / name).write_text(
@@ -279,6 +291,7 @@ def test_audit_evidence_examples_capped_sorted(tmp_path: Path) -> None:
     assert report.malformed_review == OkfFinding(3, ("a.md",))
 
 
+@pytest.mark.small
 def test_report_old_positional_constructor() -> None:
     empty = OkfFinding(0, ())
     report = OkfAuditReport(
@@ -288,6 +301,7 @@ def test_report_old_positional_constructor() -> None:
     assert report.malformed_review == empty
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("metadata", "applicability", "review_state"),
     [
@@ -338,6 +352,7 @@ def test_review_applicability(
     assert result["review"]["state"] == review_state
 
 
+@pytest.mark.small
 def test_review_written_for_a_spaced_subject_reads_back_recorded() -> None:
     text = append_okf_verification(
         "---\ntype: concept\n---\nBody\n", subject="Jane Doe", now=NOW
@@ -360,6 +375,7 @@ def _generation(state: str) -> dict[str, str]:
     return {"state": state, "basis": "supplied_metadata_only"}
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("sources", "expected"),
     [
@@ -389,6 +405,7 @@ def test_sources_reported_like_review(sources: Any, expected: dict[str, Any]) ->
         assert "malformed_sources" not in result
 
 
+@pytest.mark.small
 def test_one_source_mapping_is_a_one_item_list() -> None:
     # OKF 0.3 §11.2 rule 2: "Where a field is a list (`tags`, `sources`,
     # `verified`, `parameters`), consumers MUST accept one item as a list
@@ -400,12 +417,14 @@ def test_one_source_mapping_is_a_one_item_list() -> None:
     assert compact["sources_count"] == 1
 
 
+@pytest.mark.small
 def test_absent_provenance_is_missing() -> None:
     result = derive_annotation({}, now=NOW)
     assert result["attribution"] == _attribution("missing")
     assert result["generation"] == _generation("missing")
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "generated",
     [
@@ -430,6 +449,7 @@ def test_generated_malformed_under_okf_5_2(generated: Any) -> None:
         assert review["state"] == "malformed"
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "actor",
     [
@@ -447,6 +467,7 @@ def test_generated_recorded_for_a_usable_actor(actor: str) -> None:
     assert result["generation"] == _generation("recorded")
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("at", ["2026-06-25", "'2026-06-25'"])
 def test_date_only_at_is_recorded(at: str) -> None:
     # OKF 0.3 §5: a date only, quoted or YAML-native, is a valid timestamp
@@ -464,6 +485,7 @@ def test_date_only_at_is_recorded(at: str) -> None:
     assert result["trust_tier"] == "human-reviewed"
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("at", [None, ""])
 def test_generated_null_or_empty_at_is_absent(at: str | None) -> None:
     # OKF 0.3 §11.2 rule 1 applies inside a family too.
@@ -473,6 +495,7 @@ def test_generated_null_or_empty_at_is_absent(at: str | None) -> None:
     assert review["review"]["state"] == "malformed"
 
 
+@pytest.mark.small
 def test_generated_at_is_optional_but_verified_at_is_not() -> None:
     # OKF §5.2 requires `by` within `generated` and gives every verification
     # event both `by` and `at`.
@@ -486,6 +509,7 @@ def test_generated_at_is_optional_but_verified_at_is_not() -> None:
     )
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("intent_actor", "expected_by"),
     [
@@ -519,6 +543,7 @@ def test_server_generated_stamp_reads_back_recorded(
     assert report.malformed_generated == report.malformed_sources == OkfFinding(0, ())
 
 
+@pytest.mark.medium
 def test_audit_provenance_shares_the_annotation_rules(tmp_path: Path) -> None:
     files = {
         "by-number.md": f"---\ntype: Concept\ngenerated: {{by: 7, at: '{AT}'}}\n---\n",
@@ -542,6 +567,7 @@ def test_audit_provenance_shares_the_annotation_rules(tmp_path: Path) -> None:
     assert report.malformed_sources == OkfFinding(2, ("mixed.md", "no-resource.md"))
 
 
+@pytest.mark.medium
 def test_over_cap_provenance_is_withheld_like_evidence(tmp_path: Path) -> None:
     prefix = "---\ntype: Concept\nsources: nope\ngenerated: {by: 7}\n---\n"
     (tmp_path / "exact.md").write_text(prefix + "a" * (_MAX_READ_CHARS - len(prefix)))

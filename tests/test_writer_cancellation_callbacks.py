@@ -11,12 +11,10 @@ if TYPE_CHECKING:
 import pytest
 
 from markdown_vault_mcp.indexing import BuildIndex, IndexWriter
+from tests.fixtures.signals import Signal
 
 
-class _StopWorker(BaseException):
-    pass
-
-
+@pytest.mark.medium
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
 def test_crash_cancellation_callbacks_can_submit_without_deadlock() -> None:
     entered, release, callback_done = (
@@ -29,7 +27,7 @@ def test_crash_cancellation_callbacks_can_submit_without_deadlock() -> None:
     def fatal(_job: object, _ctx: object) -> None:
         entered.set()
         assert release.wait(5)
-        raise _StopWorker()
+        raise Signal()
 
     writer = IndexWriter(runners={"build_index": fatal}, ctx=None)
     writer.start()
@@ -59,7 +57,7 @@ def test_crash_cancellation_callbacks_can_submit_without_deadlock() -> None:
         pending = writer.submit(BuildIndex())
         pending.add_done_callback(cancelled)
         release.set()
-        with pytest.raises(_StopWorker):
+        with pytest.raises(Signal):
             active.result(5)
         assert callback_done.wait(5)
         assert pending.cancelled()
@@ -70,6 +68,7 @@ def test_crash_cancellation_callbacks_can_submit_without_deadlock() -> None:
         writer.close(timeout=5)
 
 
+@pytest.mark.medium
 def test_close_from_worker_callback_is_joined_by_external_close() -> None:
     entered, release, callback_done = (
         threading.Event(),
@@ -104,6 +103,7 @@ def test_close_from_worker_callback_is_joined_by_external_close() -> None:
         writer.close(timeout=5)
 
 
+@pytest.mark.small
 def test_close_before_writer_start_is_terminal() -> None:
     writer = IndexWriter(runners={}, ctx=None)
     writer.close(timeout=0)

@@ -136,6 +136,7 @@ async def _mint_upload(
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_download_serves_bytes_then_grace_settles() -> None:
     store = _make_store(grace_seconds=300.0)
     sink = _FakeSink()
@@ -154,6 +155,7 @@ async def test_download_serves_bytes_then_grace_settles() -> None:
         assert again.content == b"hello world"
 
 
+@pytest.mark.medium
 async def test_download_link_expires_after_grace() -> None:
     # Once the grace window lapses, the settled link is gone (404) — grace is a
     # short retry window, not an unbounded reuse.
@@ -172,6 +174,7 @@ async def test_download_link_expires_after_grace() -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_upload_commits_via_sink_then_grace_settles() -> None:
     store = _make_store(grace_seconds=300.0)
     sink = _FakeSink()
@@ -188,6 +191,7 @@ async def test_upload_commits_via_sink_then_grace_settles() -> None:
         assert sink.writes["u1"] == b"retry"
 
 
+@pytest.mark.small
 async def test_upload_accepts_put_as_well_as_post() -> None:
     store = _make_store()
     sink = _FakeSink()
@@ -203,6 +207,7 @@ async def test_upload_accepts_put_as_well_as_post() -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_sink_read_failure_releases_the_link() -> None:
     store = _make_store()
     sink = _FakeSink()
@@ -219,6 +224,7 @@ async def test_sink_read_failure_releases_the_link() -> None:
         assert retry.content == b"data"
 
 
+@pytest.mark.small
 async def test_sink_write_failure_releases_the_link() -> None:
     store = _make_store()
     sink = _FakeSink()
@@ -233,6 +239,7 @@ async def test_sink_write_failure_releases_the_link() -> None:
         assert sink.writes["u1"] == b"body"
 
 
+@pytest.mark.small
 async def test_release_failure_does_not_mask_the_original_error(
     monkeypatch, caplog
 ) -> None:
@@ -271,6 +278,7 @@ _SIGNALS = [
 ]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(("exc", "status"), _SIGNALS)
 async def test_download_sink_signal_maps_status_and_releases(
     exc: TransferSinkError, status: int
@@ -290,6 +298,7 @@ async def test_download_sink_signal_maps_status_and_releases(
         assert retry.content == b"DATA"
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(("exc", "status"), _SIGNALS)
 async def test_upload_sink_signal_maps_status_and_releases(
     exc: TransferSinkError, status: int
@@ -316,6 +325,7 @@ async def test_upload_sink_signal_maps_status_and_releases(
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_over_cap_upload_is_rejected_and_releases_the_link() -> None:
     store = _make_store()
     sink = _FakeSink()
@@ -333,6 +343,7 @@ async def test_over_cap_upload_is_rejected_and_releases_the_link() -> None:
         assert sink.writes["u1"] == b"ok"
 
 
+@pytest.mark.small
 async def test_over_cap_across_many_under_cap_chunks_is_rejected() -> None:
     # The cap is enforced by accumulating across streamed chunks. A body split
     # into many individually-under-cap chunks whose SUM exceeds the cap must
@@ -352,6 +363,7 @@ async def test_over_cap_across_many_under_cap_chunks_is_rejected() -> None:
         assert "u1" not in sink.writes
 
 
+@pytest.mark.small
 async def test_upload_exactly_at_cap_succeeds() -> None:
     store = _make_store()
     sink = _FakeSink()
@@ -367,6 +379,7 @@ async def test_upload_exactly_at_cap_succeeds() -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_unknown_token_is_404() -> None:
     store = _make_store()
     sink = _FakeSink()
@@ -375,6 +388,7 @@ async def test_unknown_token_is_404() -> None:
         assert resp.status_code == 404
 
 
+@pytest.mark.medium
 async def test_expired_token_is_404() -> None:
     store = _make_store()
     sink = _FakeSink()
@@ -386,6 +400,7 @@ async def test_expired_token_is_404() -> None:
         assert resp.status_code == 404
 
 
+@pytest.mark.small
 async def test_wrong_kind_is_404() -> None:
     store = _make_store()
     sink = _FakeSink()
@@ -401,6 +416,7 @@ async def test_wrong_kind_is_404() -> None:
         assert (await client.get(f"/transfer/{upload_token}")).status_code == 404
 
 
+@pytest.mark.small
 async def test_in_flight_token_is_409() -> None:
     store = _make_store(lease_seconds=300.0)
     sink = _FakeSink()
@@ -413,6 +429,7 @@ async def test_in_flight_token_is_409() -> None:
         assert resp.status_code == 409
 
 
+@pytest.mark.small
 async def test_unsupported_method_with_body_is_405_and_closes_connection() -> None:
     store = _make_store()
     sink = _FakeSink()
@@ -433,6 +450,7 @@ async def test_unsupported_method_with_body_is_405_and_closes_connection() -> No
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 async def test_non_ascii_filename_uses_rfc5987_encoding() -> None:
     store = _make_store()
     sink = _FakeSink()
@@ -446,6 +464,7 @@ async def test_non_ascii_filename_uses_rfc5987_encoding() -> None:
         assert "filename*=UTF-8''r%C3%A9sum%C3%A9.pdf" in cd
 
 
+@pytest.mark.small
 async def test_filename_with_crlf_cannot_inject_headers() -> None:
     store = _make_store()
     sink = _FakeSink()
@@ -465,6 +484,7 @@ async def test_filename_with_crlf_cannot_inject_headers() -> None:
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("bad", [0, -1])
 def test_non_positive_upload_cap_rejected(bad: int) -> None:
     store = _make_store()

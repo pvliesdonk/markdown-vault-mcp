@@ -1,23 +1,27 @@
-"""Native MCP reads preserve result shapes without constructing a local vault."""
+"""Reading from a server: what is asked, what is accepted, what a failure says."""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import re
-from typing import Any
+import sys
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import pytest
 from fastmcp import FastMCP
 from fastmcp.tools import ToolResult
-from mcp.types import TextContent
+from mcp.types import ImageContent, TextContent
 from typer.testing import CliRunner
 
 from markdown_vault_mcp._cli_client import ClientError, ClientOptions, ClientSettings
-from markdown_vault_mcp._cli_remote import call_read
+from markdown_vault_mcp._cli_remote import RemoteReply, call_read, run_read
 from markdown_vault_mcp.cli import app
-from tests.fixtures.cli_http import serve_http
+from tests.fixtures.cli_http import answer_in_memory, serve_http
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 HITS = [
     {
@@ -29,8 +33,198 @@ HITS = [
         "search_type": "keyword",
     }
 ]
+_SETTINGS = ClientSettings("https://example.com/mcp", token="secret-token")
 
 
+def _text(*texts: str) -> ToolResult:
+    """Return a reply that holds its data as text blocks only."""
+    return ToolResult(content=[TextContent(type="text", text=text) for text in texts])
+
+
+def _server(answer: Callable[[], Any], tool: str = "search") -> FastMCP:
+    """Return a server whose one tool takes a query and gives *answer*'s result."""
+    server = FastMCP("synthetic-vault")
+
+    async def read(query: str) -> ToolResult:  # noqa: ARG001 -- synthetic tool schema
+        result: ToolResult = answer()
+        return result
+
+    server.tool(read, name=tool)
+    return server
+
+
+@pytest.mark.small
+class TestAReply:
+    """What a server may answer, asked over the real MCP client in memory."""
+
+    @pytest.mark.parametrize("as_text", [False, True])
+    def test_remote_result_and_freshness(self, as_text: bool) -> None:
+        def answer() -> ToolResult:
+            if as_text:
+                block = TextContent(type="text", text=json.dumps(HITS))
+                return ToolResult(content=[block], meta={"index_stale": True})
+            return ToolResult(
+                structured_content={"result": HITS}, meta={"index_stale": True}
+            )
+
+        with answer_in_memory(_server(answer)):
+            reply = call_read(_SETTINGS, "search", {"query": "x"})
+        assert reply.data == HITS
+        assert reply.meta["index_stale"] is True
+
+    def test_only_an_envelope_is_unwrapped(self) -> None:
+        # "result" beside another key is the payload's own.
+        payload = {"result": 1, "notes": 3}
+        server = _server(lambda: ToolResult(structured_content=payload), "stats")
+        with answer_in_memory(server):
+            assert call_read(_SETTINGS, "stats", {"query": "x"}).data == payload
+
+    @pytest.mark.parametrize(
+        ("result", "message"),
+        [
+            (_text("secret, not JSON"), "invalid JSON read payload"),
+            (_text("[]", "[]"), "unsupported read payload"),
+            (ToolResult(content=[]), "unsupported read payload"),
+            (
+                ToolResult(
+                    content=[ImageContent(type="image", data="", mime_type="image/png")]
+                ),
+                "unsupported read payload",
+            ),
+            (
+                ToolResult(structured_content={"result": [{"path": "secret.md"}]}),
+                "invalid search payload",
+            ),
+        ],
+        ids=["not-json", "two-blocks", "empty", "image", "not-a-hit"],
+    )
+    def test_an_unusable_reply_is_refused_without_showing_it(
+        self, result: ToolResult, message: str
+    ) -> None:
+        with (
+            answer_in_memory(_server(lambda: result)),
+            pytest.raises(ClientError, match=message) as error,
+        ):
+            call_read(_SETTINGS, "search", {"query": "x"})
+        assert error.value.code == 1
+        assert "secret" not in str(error.value)
+
+    def test_a_tool_that_failed_is_reported_without_its_text(self) -> None:
+        def fail() -> ToolResult:
+            raise ValueError("secret-server-detail")
+
+        with (
+            answer_in_memory(_server(fail)),
+            pytest.raises(ClientError, match="Remote read failed") as error,
+        ):
+            call_read(_SETTINGS, "search", {"query": "x"})
+        assert error.value.code == 1
+        assert "secret" not in str(error.value)
+
+
+def _caused_by(cause: BaseException) -> Exception:
+    """Return an error with *cause* as its cause."""
+    error = RuntimeError("secret")
+    error.__cause__ = cause
+    return error
+
+
+def _loop() -> Exception:
+    """Return a ``ValueError`` whose cause has that same error as its cause."""
+    first = ValueError("secret")
+    first.__cause__ = _caused_by(first)
+    return first
+
+
+@pytest.mark.small
+class TestARefusal:
+    """What stops a read before or while the server is asked."""
+
+    @pytest.mark.parametrize(
+        ("tool", "message"),
+        [
+            ("search", "the requested options; upgrade the server"),
+            ("search_paths", "this read tool; upgrade the server"),
+        ],
+    )
+    def test_what_the_server_does_not_offer_is_never_called(
+        self, tool: str, message: str
+    ) -> None:
+        called: list[str] = []
+
+        def answer() -> ToolResult:
+            called.append(tool)
+            return ToolResult(structured_content={"result": []})
+
+        with (
+            answer_in_memory(_server(answer)),
+            pytest.raises(ClientError, match=message) as error,
+        ):
+            call_read(_SETTINGS, tool, {"query": "x", "filters": {"tags": "x"}})
+        assert error.value.code == 1
+        assert called == []
+
+    def test_a_remote_read_needs_a_url(self) -> None:
+        settings = ClientSettings(None)
+        with pytest.raises(ClientError, match="require a server URL") as error:
+            call_read(settings, "search", {})
+        assert error.value.code == 2
+
+    def test_without_the_extra_only_local_reads_work(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # None makes the import raise ImportError.
+        monkeypatch.setitem(sys.modules, "fastmcp", None)
+        with pytest.raises(ClientError, match=r"markdown-vault-mcp\[mcp\]"):
+            call_read(_SETTINGS, "search", {"query": "x"})
+        reply = run_read("search", {}, ClientOptions(local=True), lambda: HITS)
+        assert reply == RemoteReply(HITS)
+
+    @pytest.mark.parametrize(
+        ("failure", "kind"),
+        [
+            (OSError("secret"), "OSError"),
+            (
+                ExceptionGroup("secret", [_caused_by(ConnectionRefusedError())]),
+                "ConnectionRefusedError",
+            ),
+            (ExceptionGroup("secret", [ValueError(), KeyError()]), "ExceptionGroup"),
+            (_loop(), "ValueError"),
+        ],
+        ids=["plain", "one-in-a-group", "several-in-a-group", "loop"],
+    )
+    def test_a_failed_connection_names_the_root_cause_and_hides_its_text(
+        self, failure: BaseException, kind: str
+    ) -> None:
+        with (
+            patch(
+                "fastmcp.client.transports.StreamableHttpTransport",
+                side_effect=failure,
+            ),
+            pytest.raises(ClientError, match=rf"connection failed \({kind}\)") as error,
+        ):
+            call_read(_SETTINGS, "search", {"query": "x"})
+        assert error.value.code == 1
+        assert "secret" not in str(error.value)
+
+
+@pytest.mark.medium  # a real server on localhost, and a deadline on the event loop
+def test_remote_deadline_bounds_slow_tool() -> None:
+    server = FastMCP("slow-vault")
+
+    @server.tool()
+    async def search(query: str) -> list[dict[str, Any]]:  # noqa: ARG001 -- synthetic tool schema
+        await asyncio.Event().wait()
+        return []
+
+    with serve_http(server.http_app()) as origin:
+        settings = ClientSettings(origin + "/mcp", timeout=0.2)
+        with pytest.raises(ClientError, match="timed out") as error:
+            call_read(settings, "search", {"query": "x"})
+    assert error.value.code == 1
+
+
+@pytest.mark.medium  # a real server on localhost
 def test_remote_search_uses_server_with_invalid_local_env(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -65,96 +259,7 @@ def test_remote_search_uses_server_with_invalid_local_env(
     assert json.loads(result.stdout) == HITS
 
 
-@pytest.mark.parametrize(
-    "kind", ["structured", "text", "error", "malformed", "bad-title"]
-)
-def test_remote_result_and_freshness(kind: str) -> None:
-    server = FastMCP("result-shapes")
-
-    @server.tool()
-    def search(query: str) -> ToolResult:  # noqa: ARG001 -- synthetic tool schema
-        if kind == "error":
-            raise ValueError("secret-server-detail")
-        if kind == "text":
-            return ToolResult(
-                content=[TextContent(type="text", text=json.dumps(HITS))],
-                meta={"index_stale": True},
-            )
-        if kind == "malformed":
-            return ToolResult(content=[TextContent(type="text", text="not JSON")])
-        if kind == "bad-title":
-            return ToolResult(structured_content={"result": [{**HITS[0], "title": 42}]})
-        return ToolResult(
-            structured_content={"result": HITS}, meta={"index_stale": True}
-        )
-
-    with serve_http(server.http_app()) as origin:
-        settings = ClientSettings(origin + "/mcp", token="secret-token")
-        if kind in {"error", "malformed", "bad-title"}:
-            with pytest.raises(ClientError) as error:
-                call_read(settings, "search", {"query": "x"})
-            assert error.value.code == 1
-            assert "secret" not in str(error.value)
-        else:
-            reply = call_read(settings, "search", {"query": "x"})
-            assert reply.data == HITS
-            assert reply.meta["index_stale"] is True
-
-
-@pytest.mark.parametrize("missing", [False, True])
-def test_remote_rejects_unsupported_argument_before_call(missing: bool) -> None:
-    server = FastMCP("old-vault")
-
-    @server.tool()
-    def search(query: str) -> list[dict[str, Any]]:  # noqa: ARG001 -- synthetic tool schema
-        raise AssertionError("unsupported request was called")
-
-    if missing:
-        server = FastMCP("no-search-tool")
-    with serve_http(server.http_app()) as origin:
-        settings = ClientSettings(origin + "/mcp")
-        with pytest.raises(ClientError, match=r"server.*support"):
-            call_read(settings, "search", {"query": "x", "filters": {"tags": "x"}})
-
-
-def test_remote_deadline_bounds_slow_tool() -> None:
-    server = FastMCP("slow-vault")
-
-    @server.tool()
-    async def search(query: str) -> list[dict[str, Any]]:  # noqa: ARG001 -- synthetic tool schema
-        await asyncio.sleep(10)
-        return []
-
-    with serve_http(server.http_app()) as origin:
-        settings = ClientSettings(origin + "/mcp", timeout=0.2)
-        with pytest.raises(ClientError, match="timed out"):
-            call_read(settings, "search", {"query": "x"})
-
-
-def test_local_selection_never_imports_remote_transport(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from markdown_vault_mcp._cli_read import run_read
-
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_CLIENT_TOKEN", "")
-    assert run_read("search", {}, ClientOptions(local=True), lambda: HITS).data == HITS
-
-
-@pytest.mark.parametrize("score", [True, float("nan"), float("inf")])
-def test_invalid_remote_scores_fail(score: float | bool) -> None:
-    from types import SimpleNamespace
-
-    from markdown_vault_mcp._cli_remote import _payload
-
-    result = SimpleNamespace(
-        is_error=False,
-        structured_content={"result": [{"path": "a.md", "score": score}]},
-        meta={},
-    )
-    with pytest.raises(ClientError):
-        _payload(result, "search")
-
-
+@pytest.mark.medium  # a real server on localhost
 def test_authenticated_transport_and_unauthorized_diagnostic() -> None:
     from starlette.responses import Response
 
@@ -192,6 +297,7 @@ def test_authenticated_transport_and_unauthorized_diagnostic() -> None:
         assert re.search(r"failed \((?!ExceptionGroup)\w+\)", str(error.value))
 
 
+@pytest.mark.medium  # a real server on localhost
 def test_cross_origin_redirect_is_not_followed() -> None:
     from starlette.applications import Starlette
     from starlette.responses import RedirectResponse, Response
@@ -219,43 +325,7 @@ def test_cross_origin_redirect_is_not_followed() -> None:
     assert received == []
 
 
-def test_remote_extra_missing_has_actionable_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import builtins
-
-    original = builtins.__import__
-
-    def missing(name: str, *args: Any, **kwargs: Any) -> Any:
-        if name == "fastmcp":
-            raise ImportError("synthetic missing extra")
-        return original(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", missing)
-    settings = ClientSettings("https://example.com/mcp")
-    with pytest.raises(ClientError, match=r"markdown-vault-mcp\[mcp\]"):
-        call_read(settings, "search", {"query": "x"})
-    from markdown_vault_mcp._cli_read import run_read
-
-    assert run_read("search", {}, ClientOptions(local=True), lambda: HITS).data == HITS
-
-
-def test_human_remote_output_escapes_terminal_controls() -> None:
-    from markdown_vault_mcp._cli_remote import RemoteReply
-
-    hits = [{"path": "café\x1b[31m.md", "title": "title\r\nforged", "score": 1.0}]
-    with patch(
-        "markdown_vault_mcp._cli_remote.call_read", return_value=RemoteReply(hits)
-    ):
-        result = CliRunner().invoke(
-            app, ["search", "x", "--server", "https://example.com/mcp"], color=True
-        )
-    assert result.exit_code == 0, result.output
-    assert "café" in result.stdout
-    assert "\x1b" not in result.stdout
-    assert "title\r\nforged" not in result.stdout
-
-
+@pytest.mark.medium  # a real server on localhost, and the CLI in a process of its own
 def test_interrupt_closes_remote_command_with_exit_130() -> None:
     import signal
     import subprocess
@@ -306,62 +376,3 @@ def test_interrupt_closes_remote_command_with_exit_130() -> None:
             if process.poll() is None:
                 process.kill()
                 process.communicate()
-
-
-@pytest.mark.parametrize(
-    "options", [["--source-dir", "."], ["--local"], ["--mode", "typo"]]
-)
-def test_invalid_remote_selection_fails_before_io(options: list[str]) -> None:
-    with (
-        patch(
-            "markdown_vault_mcp.cli._build_vault",
-            side_effect=AssertionError("local construction"),
-        ),
-        patch(
-            "markdown_vault_mcp._cli_remote.call_read",
-            side_effect=AssertionError("network call"),
-        ),
-    ):
-        result = CliRunner().invoke(
-            app, ["search", "x", "--server", "https://example.com/mcp", *options]
-        )
-    assert result.exit_code == 2, result.output
-
-
-def test_unusable_content_and_local_only_remote_settings_fail() -> None:
-    from mcp.types import CallToolResult
-
-    from markdown_vault_mcp._cli_remote import _payload
-
-    result = CallToolResult(content=[])
-    with pytest.raises(ClientError):
-        _payload(result, "search")
-    settings = ClientSettings(None)
-    with pytest.raises(ClientError):
-        call_read(settings, "search", {})
-
-
-def test_interrupt_diagnostic_exits_130() -> None:
-    with patch(
-        "markdown_vault_mcp._cli_remote.call_read", side_effect=KeyboardInterrupt
-    ):
-        result = CliRunner().invoke(
-            app, ["search", "x", "--server", "https://example.com/mcp"]
-        )
-    assert result.exit_code == 130
-
-
-def test_failure_kind_names_root_cause_without_text() -> None:
-    from markdown_vault_mcp._cli_remote import _failure_kind
-
-    root = ConnectionRefusedError("secret-bearing text")
-    wrapper = RuntimeError("Client failed to connect")
-    wrapper.__cause__ = root
-    assert _failure_kind(ExceptionGroup("g", [wrapper])) == "ConnectionRefusedError"
-    assert _failure_kind(ExceptionGroup("g", [ValueError(), KeyError()])) == (
-        "ExceptionGroup"
-    )
-    looped = ValueError()
-    looped.__cause__ = KeyError()
-    looped.__cause__.__cause__ = looped
-    assert _failure_kind(looped) == "ValueError"

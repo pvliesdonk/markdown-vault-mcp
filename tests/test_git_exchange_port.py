@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy, _cli_engine
+from markdown_vault_mcp.git import _cli_engine
 from markdown_vault_mcp.git import strategy as strategy_module
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git._engine import (
@@ -24,9 +24,13 @@ from markdown_vault_mcp.git._engine import (
     UnrelatedHistory,
 )
 from markdown_vault_mcp.git.health import push_failure_reason
-from markdown_vault_mcp.git.strategy import _INTERACTIVE_PULL, _LOOP_PULL, _PullEntry
 from markdown_vault_mcp.git.types import PullResult
-from tests.fixtures.exchange import FakeExchange
+from tests.fixtures.exchange import (
+    FakeExchange,
+    exchanging_store,
+    record_quiescing,
+)
+from tests.fixtures.exchange_contract import ExchangeContract, ExchangeUnderTest
 from tests.fixtures.git import (
     _git_clone,
     _git_commit,
@@ -39,6 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from markdown_vault_mcp.git import GitWriteStrategy
     from markdown_vault_mcp.git._engine import Integration
     from markdown_vault_mcp.git.types import PullOutcome
     from tests.fixtures.git import GitRepoPair
@@ -66,6 +71,49 @@ def _publish_from(clone: Path, name: str) -> str:
     return revision
 
 
+@pytest.mark.medium
+class TestGitCliEngineKeepsTheContract(ExchangeContract):
+    """The git command line, on two clones of one remote."""
+
+    @pytest.fixture
+    def subject(self, local: Path, other: Path) -> ExchangeUnderTest:
+        base = _git_head(local)
+        _publish_from(other, "theirs.md")
+        return ExchangeUnderTest(
+            GitCliEngine(local),
+            base,
+            record_here=lambda: _git_commit(local, "ours.md", "ours\n", "ours"),
+            leave_unreachable=lambda: _run_git(
+                local, "remote", "set-url", "origin", str(local / "gone.git")
+            ),
+            unlink=lambda: _run_git(local, "remote", "remove", "origin"),
+        )
+
+
+@pytest.mark.small
+class TestFakeExchangeKeepsTheContract(ExchangeContract):
+    """The double the policy is tested on."""
+
+    @pytest.fixture
+    def subject(self) -> ExchangeUnderTest:
+        engine = FakeExchange({"a": (), "b": ("a",)}, here="a", there="b")
+
+        def set_unreachable() -> None:
+            engine.reachable = False
+
+        def unlink() -> None:
+            engine.linked = False
+
+        return ExchangeUnderTest(
+            engine,
+            "a",
+            record_here=engine.record_here,
+            leave_unreachable=set_unreachable,
+            unlink=unlink,
+        )
+
+
+@pytest.mark.medium
 class TestCliEngine:
     """Each exchange operation of :class:`GitCliEngine`, against real repositories."""
 
@@ -418,6 +466,7 @@ def _present(conflict: Conflict) -> tuple[bool, bool, bool]:
     )
 
 
+@pytest.mark.medium
 class TestCliIntegration:
     """Integrating two revisions and recording the result, against real repositories."""
 
@@ -727,6 +776,7 @@ class TestCliIntegration:
 
         _diverge(local, other, change)
         integration = _integrate(local)
+        before = _git_head(local)
         engine = GitCliEngine(local)
         by_path = {conflict.path: conflict for conflict in integration.conflicts}
         ours = by_path["data.bin"].here
@@ -749,6 +799,7 @@ class TestCliIntegration:
         assert (held("note.md"), held("note.ours.md")) == ("theirs", "kept\n")
         assert (held("data.bin"), held("data.ours.bin")) == ("\x00theirs", "\x00ours")
         assert "gone.md" not in _run_git(local, "ls-tree", "--name-only", merged)
+        assert _git_head(local) == before
         assert _run_git(local, "status", "--porcelain") == ""
         assert not list((local / ".git").glob("record-index-*"))
 
@@ -769,35 +820,15 @@ _LINE: dict[str, tuple[str, ...]] = {
 }
 
 
-@pytest.fixture
-def no_git(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fail any attempt to run a command."""
-
-    def refuse(*args: object, **_kwargs: object) -> None:
-        raise AssertionError(f"the policy ran a command: {args}")
-
-    monkeypatch.setattr(subprocess, "run", refuse)
-
-
-def _strategy(engine: FakeExchange) -> GitWriteStrategy:
-    """Return a sync policy that exchanges through *engine*."""
-    strategy = GitWriteStrategy(
-        GitWriteSettings(enable_pull=True, enable_push=True, git_lfs=False)
-    )
-    strategy._exchange = lambda _root, _env=None: engine  # type: ignore[method-assign]
-    strategy._reading = lambda _root, _env=None: engine  # type: ignore[method-assign,return-value]
-    return strategy
-
-
-@pytest.mark.usefixtures("no_git")
+@pytest.mark.small
 class TestPullPolicy:
     """The pull classification is policy: it runs over an engine that is not git."""
 
     @pytest.mark.parametrize("dry_run", [False, True])
-    def test_up_to_date_brings_nothing_in(self, tmp_path: Path, dry_run: bool) -> None:
+    def test_up_to_date_brings_nothing_in(self, dry_run: bool) -> None:
         engine = FakeExchange(_LINE, here="c", there="c")
 
-        result = _strategy(engine)._pull_locked(tmp_path, None, dry_run=dry_run)
+        result = exchanging_store(engine).force_pull(dry_run=dry_run)
 
         assert (result.applied, result.outcome, result.revisions_received) == (
             True,
@@ -808,20 +839,20 @@ class TestPullPolicy:
         assert engine.calls == ["receive"]
 
     @pytest.mark.parametrize("dry_run", [False, True])
-    def test_only_ahead_stays_where_it_is(self, tmp_path: Path, dry_run: bool) -> None:
+    def test_only_ahead_stays_where_it_is(self, dry_run: bool) -> None:
         engine = FakeExchange(_LINE, here="d", there="b")
 
-        result = _strategy(engine)._pull_locked(tmp_path, None, dry_run=dry_run)
+        result = exchanging_store(engine).force_pull(dry_run=dry_run)
 
         assert (result.applied, result.revisions_received) == (True, 0)
         assert result.outcome == "up_to_date"
         assert (result.revision_before, result.revision_after) == ("d", "d")
         assert engine.here == "d"
 
-    def test_behind_advances_to_what_was_received(self, tmp_path: Path) -> None:
+    def test_behind_advances_to_what_was_received(self) -> None:
         engine = FakeExchange(_LINE, here="b", there="d")
 
-        result = _strategy(engine)._pull_locked(tmp_path, None)
+        result = exchanging_store(engine).force_pull()
 
         assert (result.applied, result.outcome, result.revisions_received) == (
             True,
@@ -832,24 +863,25 @@ class TestPullPolicy:
         assert engine.calls == ["receive", "advance d"]
 
     @pytest.mark.parametrize(
-        ("entry", "level"),
-        [(_INTERACTIVE_PULL, logging.WARNING), (_LOOP_PULL, logging.DEBUG)],
+        ("timer_driven", "level"),
+        [(False, logging.WARNING), (True, logging.DEBUG)],
         ids=["caused", "timer"],
     )
     def test_behind_where_the_engine_refuses_to_advance_is_final(
         self,
-        tmp_path: Path,
         caplog: pytest.LogCaptureFixture,
-        entry: _PullEntry,
+        timer_driven: bool,
         level: int,
     ) -> None:
         engine = FakeExchange(_LINE, here="b", there="d")
         engine.unfinished_operation = True
 
         with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git"):
-            result = _strategy(engine)._pull_locked(tmp_path, None, entry=entry)
+            advanced = exchanging_store(engine).sync_once(
+                engine.root, timer_driven=timer_driven
+            )
 
-        assert result == PullResult.head_unchanged_failure("b", "not_combined")
+        assert not advanced
         assert engine.here == "b"
         # Refused is final for this pull: the two lines are not integrated.
         assert engine.calls == ["receive", "advance d"]
@@ -857,95 +889,224 @@ class TestPullPolicy:
         assert line.levelno == level
         assert "not advanced: a rebase is in progress" in line.getMessage()
 
+    def test_a_refused_advance_is_told_to_the_one_who_asked(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        engine = FakeExchange(_LINE, here="b", there="d")
+        engine.unfinished_operation = True
+
+        with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
+            result = exchanging_store(engine).force_pull()
+
+        assert result == PullResult.head_unchanged_failure("b", "not_combined")
+        assert why_not_integrated(caplog) == "not advanced: a rebase is in progress"
+
     @pytest.mark.parametrize(("here", "there"), [("c", "c"), ("d", "b")])
     def test_nothing_to_bring_in_asks_the_engine_to_move_nothing(
-        self, tmp_path: Path, here: str, there: str
+        self, here: str, there: str
     ) -> None:
         engine = FakeExchange(_LINE, here=here, there=there)
         engine.unfinished_operation = True
 
-        result = _strategy(engine)._pull_locked(tmp_path, None)
+        result = exchanging_store(engine).force_pull()
 
         assert (result.applied, result.revisions_received) == (True, 0)
         assert engine.calls == ["receive"]
 
-    def test_behind_in_a_dry_run_is_not_refused(self, tmp_path: Path) -> None:
+    def test_behind_in_a_dry_run_is_not_refused(self) -> None:
         engine = FakeExchange(_LINE, here="b", there="d")
         engine.unfinished_operation = True
 
-        result = _strategy(engine)._pull_locked(tmp_path, None, dry_run=True)
+        result = exchanging_store(engine).force_pull(dry_run=True)
 
         assert (result.applied, result.outcome) == (False, "would_advance")
         assert engine.calls == ["receive"]
 
-    def test_behind_in_a_dry_run_predicts_and_moves_nothing(
-        self, tmp_path: Path
-    ) -> None:
+    def test_behind_in_a_dry_run_predicts_and_moves_nothing(self) -> None:
         engine = FakeExchange(_LINE, here="b", there="d")
 
-        result = _strategy(engine)._pull_locked(tmp_path, None, dry_run=True)
+        result = exchanging_store(engine).force_pull(dry_run=True)
 
         assert (result.applied, result.revisions_received) == (False, 2)
         assert (result.revision_after, result.outcome) == ("d", "would_advance")
         assert engine.here == "b"
 
-    def test_diverged_in_a_dry_run_says_so(self, tmp_path: Path) -> None:
+    def test_diverged_in_a_dry_run_says_so(self) -> None:
         engine = FakeExchange(_LINE, here="x", there="d")
 
-        result = _strategy(engine)._pull_locked(tmp_path, None, dry_run=True)
+        result = exchanging_store(engine).force_pull(dry_run=True)
 
         assert (result.applied, result.revisions_received) == (False, 2)
         assert (result.revision_after, result.outcome) == ("d", "would_merge")
         assert engine.calls == ["receive"]
 
     def test_an_engine_that_cannot_tell_is_not_promised_a_fast_forward(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         engine = FakeExchange(_LINE, here="b", there="d")
         engine.comparable = False
 
         with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
-            result = _strategy(engine)._pull_locked(tmp_path, None, dry_run=True)
+            result = exchanging_store(engine).force_pull(dry_run=True)
 
         assert result.outcome == "would_merge"
-        assert any(r.msg.startswith("git_merge_base_failed") for r in caplog.records)
+        lines = [r for r in caplog.records if "git_merge_base_failed" in r.msg]
+        assert lines
+        assert all(r.getMessage().endswith("stderr=cannot tell why") for r in lines)
 
-    def test_a_count_the_engine_fails_leaves_as_it_always_did(
-        self, tmp_path: Path
+    def test_a_count_that_is_no_number_is_logged_as_none(
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         engine = FakeExchange(_LINE, here="b", there="d")
-        engine.countable = False
+        engine.count_failure = EngineError("not-a-number")
+
+        with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
+            result = exchanging_store(engine).force_pull()
+
+        assert (result.outcome, result.revisions_received) == ("advanced", 0)
+        assert engine.here == "d"
+        (line,) = caplog.records
+        assert line.msg.startswith("git_rev_list_count_parse_failed")
+        assert "raw_count='not-a-number'" in line.getMessage()
+
+    def test_a_line_with_no_revision_yet_brings_nothing_in(self) -> None:
+        engine = FakeExchange(_LINE, here="b", there=None)
+
+        result = exchanging_store(engine).force_pull()
+
+        # The other copy was reached and is empty, which is not no_remote (#2771).
+        assert (result.applied, result.outcome, result.revisions_received) == (
+            True,
+            "up_to_date",
+            0,
+        )
+        assert (result.revision_before, result.revision_after) == ("b", "b")
+        assert engine.calls == ["receive"]
+
+    def test_a_count_the_engine_fails_leaves_as_it_always_did(self) -> None:
+        engine = FakeExchange(_LINE, here="b", there="d")
+        engine.count_failure = EngineCommandError(("count",), 128, "cannot count")
 
         with pytest.raises(subprocess.CalledProcessError) as failure:
-            _strategy(engine)._pull_locked(tmp_path, None)
+            exchanging_store(engine).force_pull()
         assert (failure.value.returncode, failure.value.stderr) == (128, "cannot count")
         assert engine.here == "b"
 
-    def test_an_unreachable_copy_is_a_failed_receive(self, tmp_path: Path) -> None:
+    def test_an_unreachable_copy_is_a_failed_receive(self) -> None:
         engine = FakeExchange(_LINE, here="b", there="d")
         engine.reachable = False
 
-        result = _strategy(engine)._pull_locked(tmp_path, None)
+        result = exchanging_store(engine).force_pull()
 
         assert (result.applied, result.outcome) == (False, "remote_unreachable")
         assert (result.revision_before, result.revision_after) == ("b", "b")
 
-    def test_no_line_to_exchange_with_is_no_remote(self, tmp_path: Path) -> None:
-        engine = FakeExchange(_LINE, here="b", there=None)
+    def test_no_line_to_exchange_with_is_no_remote(self) -> None:
+        engine = FakeExchange(_LINE, here="b", there=None, linked=False)
 
-        result = _strategy(engine)._pull_locked(tmp_path, None)
+        result = exchanging_store(engine).force_pull()
 
         assert (result.applied, result.outcome) == (False, "no_remote")
 
 
-@pytest.mark.usefixtures("no_git")
+@pytest.mark.small
+class TestPullHoldsWritesBack:
+    """A pull lets no write land between the last one recorded and the merge (#571)."""
+
+    @pytest.mark.parametrize(
+        "pull",
+        [
+            lambda store, _root: store.force_pull(),
+            lambda store, root: store.sync_once(root),
+        ],
+        ids=["force_pull", "sync_once"],
+    )
+    def test_waiting_writes_are_recorded_before_anything_is_received(
+        self, pull: Callable[[GitWriteStrategy, Path], object]
+    ) -> None:
+        engine = FakeExchange(_LINE, here="a", there="b")
+        store = exchanging_store(engine)
+        record_quiescing(store, engine.calls)
+
+        pull(store, engine.root)
+
+        assert engine.calls == ["pause", "drain", "receive", "advance b", "resume"]
+
+    def test_a_dry_run_holds_no_write_back(self) -> None:
+        engine = FakeExchange(_LINE, here="a", there="b")
+        store = exchanging_store(engine)
+        record_quiescing(store, engine.calls)
+
+        store.force_pull(dry_run=True)
+
+        assert engine.calls == ["receive"]
+
+    def test_writes_that_will_not_drain_do_not_stop_the_pull(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        engine = FakeExchange(_LINE, here="a", there="b")
+        store = exchanging_store(engine)
+        record_quiescing(store, engine.calls, drained=False)
+
+        with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
+            result = store.force_pull()
+
+        assert (result.applied, engine.here) == (True, "b")
+        assert caplog.messages == [
+            "git_write_queue_drain_incomplete action=proceed_anyway"
+        ]
+
+
+@pytest.mark.small
+class TestContentKeptApart:
+    """Fetching large-file content never fails the pull that asked for it."""
+
+    def test_a_fetch_is_logged(self, caplog: pytest.LogCaptureFixture) -> None:
+        engine = FakeExchange(_LINE, here="a", there="b")
+        store = exchanging_store(engine, git_lfs=True)
+
+        with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
+            store.force_pull()
+
+        assert "git_lfs_pull_succeeded" in caplog.messages
+
+    @pytest.mark.parametrize(
+        ("failure", "logged"),
+        [
+            (
+                EngineCommandError(("receive_content",), 2, "error: no\n  object\n"),
+                "git_lfs_pull_failed command=('receive_content',) returncode=2 "
+                "error=error: no object",
+            ),
+            (
+                FileNotFoundError("git"),
+                "git_lfs_pull_failed reason=git_not_found_on_path",
+            ),
+        ],
+        ids=["command-failed", "no-git"],
+    )
+    def test_a_failure_is_logged_and_the_pull_stands(
+        self, caplog: pytest.LogCaptureFixture, failure: Exception, logged: str
+    ) -> None:
+        engine = FakeExchange(_LINE, here="a", there="b")
+        engine.content_failure = failure
+        store = exchanging_store(engine, git_lfs=True)
+
+        with caplog.at_level("ERROR", logger="markdown_vault_mcp.git"):
+            result = store.force_pull()
+
+        assert (result.applied, result.outcome) == (True, "advanced")
+        assert caplog.messages == [logged]
+
+
+@pytest.mark.small
 class TestPushPolicy:
     """What a push reports is policy too."""
 
-    def test_ahead_publishes_and_counts(self, tmp_path: Path) -> None:
+    def test_ahead_publishes_and_counts(self) -> None:
         engine = FakeExchange(_LINE, here="d", there="b")
 
-        result = _strategy(engine)._push_locked(tmp_path)
+        result = exchanging_store(engine).force_push()
 
         assert (result.applied, result.revisions_published) == (True, 2)
         assert (result.remote_revision_before, result.remote_revision_after) == (
@@ -954,55 +1115,180 @@ class TestPushPolicy:
         )
         assert engine.there == "d"
 
-    def test_a_count_the_engine_fails_leaves_as_it_always_did(
-        self, tmp_path: Path
-    ) -> None:
+    def test_a_count_the_engine_fails_leaves_as_it_always_did(self) -> None:
         engine = FakeExchange(_LINE, here="d", there="b")
-        engine.countable = False
+        engine.count_failure = EngineCommandError(("count",), 128, "cannot count")
 
         with pytest.raises(subprocess.CalledProcessError) as failure:
-            _strategy(engine)._push_locked(tmp_path)
+            exchanging_store(engine).force_push()
         assert (failure.value.returncode, failure.value.stderr) == (128, "cannot count")
         assert engine.calls == []
 
-    def test_nothing_to_publish_contacts_nobody(self, tmp_path: Path) -> None:
-        engine = FakeExchange(_LINE, here="c", there="c")
+    def test_a_count_that_is_no_number_is_logged_as_none(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        engine = FakeExchange(_LINE, here="d", there="b")
+        engine.count_failure = EngineError("not-a-number")
 
-        result = _strategy(engine)._push_locked(tmp_path)
+        with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
+            result = exchanging_store(engine).force_push()
 
-        assert (result.applied, result.revisions_published) == (True, 0)
+        assert (result.outcome, result.revisions_published) == ("published", 0)
+        assert engine.there == "d"
+        (line,) = caplog.records
+        assert line.msg.startswith("git_rev_list_count_parse_failed")
+        assert "raw_count='not-a-number'" in line.getMessage()
+
+    @pytest.mark.parametrize(
+        ("enable_push", "there"), [(True, "d"), (False, "b")], ids=["on", "off"]
+    )
+    def test_a_retry_publishes_what_is_pending_where_pushing_is_on(
+        self, enable_push: bool, there: str
+    ) -> None:
+        """What the pull loop and a webhook delivery end with (#957, #2506)."""
+        engine = FakeExchange(_LINE, here="d", there="b")
+        store = exchanging_store(engine, enable_push=enable_push, push_delay_s=0)
+        # A recorded write asks for this; the store has no public way to.
+        store._push_scheduler.schedule_push()
+
+        store.retry_pending_push()
+
+        assert engine.there == there
+
+    def test_a_retry_that_fails_says_so_at_debug_only(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """It runs without anybody asking, so a warning would repeat (#1330)."""
+        engine = FakeExchange(_LINE, here="d", there="b")
+        store = exchanging_store(engine, push_delay_s=0)
+        store._push_scheduler.schedule_push()
+        engine.reachable = False
+
+        with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git.push_scheduler"):
+            store.retry_pending_push()
+
+        (line,) = [r for r in caplog.records if r.msg.startswith("git_push_failed")]
+        assert line.levelname == "DEBUG"
+        assert engine.there == "b"
+
+    def test_a_dry_run_is_not_previewable(self) -> None:
+        engine = FakeExchange(_LINE, here="d", there="b")
+
+        result = exchanging_store(engine).force_push(dry_run=True)
+
+        assert (result.applied, result.outcome, result.revisions_published) == (
+            False,
+            "not_previewable",
+            0,
+        )
+        assert (result.remote_revision_before, result.remote_revision_after) == (
+            "b",
+            "b",
+        )
+        assert "dry_run false" in (result.hint or "")
         assert engine.calls == []
 
-    def test_a_copy_that_has_more_is_reported_as_remote_has_newer(
-        self, tmp_path: Path
+    def test_a_push_the_other_copy_does_not_take_is_failed(self) -> None:
+        engine = FakeExchange(_LINE, here="d", there="b")
+        engine.publish_failure = EngineCommandError(("publish",), 128, "host away")
+
+        result = exchanging_store(engine).force_push()
+
+        assert (result.applied, result.outcome, result.revisions_published) == (
+            False,
+            "failed",
+            0,
+        )
+        assert engine.there == "b"
+        # The hint is the server's sentence; what the engine said is not in it.
+        assert (result.hint or "").startswith("The remote did not accept the push")
+        assert "host away" not in (result.hint or "")
+
+    def test_what_the_other_copy_said_reaches_the_log_and_not_the_result(
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
+        """An operator reads the words, on one line; a caller never does (#2502)."""
+        engine = FakeExchange(_LINE, here="d", there="b")
+        engine.publish_failure = EngineCommandError(
+            ("publish",), 1, "remote: policy says no\nTo /srv/vault\n"
+        )
+
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+            result = exchanging_store(engine).force_push()
+
+        failed, unsynced = (record.getMessage() for record in caplog.records)
+        words = "remote: policy says no To /srv/vault"
+        assert failed == f"git_push_failed strategy=force_push error={words}"
+        assert unsynced.startswith("git_remote_unsynced kind=push reason=push_failed ")
+        assert unsynced.endswith(f"cause={words}")
+        assert "policy" not in repr(result)
+
+    def test_a_copy_that_has_more_is_explained_to_the_operator(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The cause says what will bring the revisions in, not what git said."""
         engine = FakeExchange(_LINE, here="x", there="d")
 
-        result = _strategy(engine)._push_locked(tmp_path)
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+            exchanging_store(engine).force_push()
+
+        (line,) = [record.getMessage() for record in caplog.records]
+        assert line == (
+            "git_remote_unsynced kind=push reason=non_fast_forward "
+            "detail=writes_not_reaching_remote "
+            "cause=The remote has commits this clone has not received, so it "
+            "rejected the push. The periodic pull merges them in and then "
+            "retries a push that a write left pending, and so does a webhook "
+            "delivery; with neither, they arrive when a client calls the "
+            "sync_now tool, and with pulling disabled only by a merge made "
+            "in this clone by hand."
+        )
+
+    def test_nothing_to_publish_contacts_nobody(self) -> None:
+        engine = FakeExchange(_LINE, here="c", there="c")
+
+        result = exchanging_store(engine).force_push()
+
+        assert (result.applied, result.outcome) == (True, "nothing_to_publish")
+        assert result.revisions_published == 0
+        assert (result.remote_revision_before, result.remote_revision_after) == (
+            "c",
+            "c",
+        )
+        assert engine.calls == []
+
+    def test_a_copy_that_has_more_is_reported_as_remote_has_newer(self) -> None:
+        engine = FakeExchange(_LINE, here="x", there="d")
+
+        result = exchanging_store(engine).force_push()
 
         assert (result.applied, result.outcome) == (False, "remote_has_newer")
         assert engine.there == "d"
 
-    def test_no_line_to_exchange_with_is_no_remote(self, tmp_path: Path) -> None:
-        engine = FakeExchange(_LINE, here="b", there=None)
+    def test_no_line_to_exchange_with_is_no_remote(self) -> None:
+        engine = FakeExchange(_LINE, here="b", there=None, linked=False)
 
-        result = _strategy(engine)._push_locked(tmp_path)
+        result = exchanging_store(engine).force_push()
 
         assert (result.applied, result.outcome) == (False, "no_remote")
+        assert "Tell the user" in (result.hint or "")
+        assert engine.calls == []
 
 
-@pytest.mark.usefixtures("no_git")
+@pytest.mark.small
 class TestDivergedPullPolicy:
     """What a diverged pull does is policy: it runs over an engine that is not git."""
 
     def test_two_lines_without_conflict_are_merged(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         engine = FakeExchange(_LINE, here="x", there="d")
-        strategy = _strategy(engine)
+        strategy = exchanging_store(
+            engine, commit_name=_SERVER.name, commit_email=_SERVER.email
+        )
 
         with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
-            result = strategy._pull_locked(tmp_path, None)
+            result = strategy.force_pull()
 
         assert result == PullResult(
             applied=True,
@@ -1021,36 +1307,27 @@ class TestDivergedPullPolicy:
         assert engine.recorded == [
             (
                 "merge: 2 revisions from the other copy",
-                Signatory(strategy._commit_name, strategy._commit_email),
+                _SERVER,
             )
         ]
         assert any(r.msg.startswith("git_pull_merged") for r in caplog.records)
 
-    def test_one_received_revision_is_counted_in_the_singular(
-        self, tmp_path: Path
-    ) -> None:
+    def test_one_received_revision_is_counted_in_the_singular(self) -> None:
         engine = FakeExchange(_LINE, here="x", there="c")
 
-        result = _strategy(engine)._pull_locked(tmp_path, None)
+        result = exchanging_store(engine).force_pull()
 
         assert (result.outcome, result.revisions_received) == ("merged", 1)
         assert engine.recorded[0][0] == "merge: 1 revision from the other copy"
 
-    def test_the_content_kept_apart_is_fetched_after_the_vault_moved(
-        self, tmp_path: Path
-    ) -> None:
+    def test_the_content_kept_apart_is_fetched_after_the_vault_moved(self) -> None:
         engine = FakeExchange(_LINE, here="x", there="d")
-        strategy = _strategy(engine)
-        strategy._git_lfs = True
-        strategy._git_root = tmp_path
-
-        strategy._pull_locked(tmp_path, None)
+        exchanging_store(engine, git_lfs=True).force_pull()
 
         assert engine.calls[-2:] == ["advance x+d", "receive_content"]
 
     def test_the_other_copy_stands_and_this_copy_is_kept(
         self,
-        tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
@@ -1063,10 +1340,12 @@ class TestDivergedPullPolicy:
             Conflict("back.bin", "removed", ours, None, theirs),
         )
         engine.held = {("d", "img/a.conflict-mcp-20261208-093015.png")}
-        strategy = _strategy(engine)
+        strategy = exchanging_store(
+            engine, commit_name=_SERVER.name, commit_email=_SERVER.email
+        )
 
         with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
-            result = strategy._pull_locked(tmp_path, None)
+            result = strategy.force_pull()
 
         kept = ("img/a.conflict-mcp-20261208-093015-2.png",)
         kept += ("gone.conflict-mcp-20261208-093015.bin",)
@@ -1091,7 +1370,7 @@ class TestDivergedPullPolicy:
             (
                 "conflict: saved 2 MCP version(s) for manual reconciliation\n\n"
                 + ", ".join(kept),
-                Signatory(strategy._commit_name, strategy._commit_email),
+                _SERVER,
             )
         ]
         assert engine.here == "x+d"
@@ -1107,21 +1386,19 @@ class TestDivergedPullPolicy:
         ]
         assert summary.getMessage().endswith("received=2 conflict_files=2")
 
-    def test_a_conflict_that_keeps_nothing_is_a_plain_merge(
-        self, tmp_path: Path
-    ) -> None:
+    def test_a_conflict_that_keeps_nothing_is_a_plain_merge(self) -> None:
         theirs = Stored("theirs", "100644")
         engine = FakeExchange(_LINE, here="x", there="d")
         engine.conflicts = (Conflict("back.md", "removed", theirs, None, theirs),)
 
-        result = _strategy(engine)._pull_locked(tmp_path, None)
+        result = exchanging_store(engine).force_pull()
 
         assert (result.outcome, result.conflict_files) == ("merged", ())
         assert engine.resolved == [(Standing("back.md", theirs),)]
         assert engine.recorded[0][0] == "merge: 2 revisions from the other copy"
 
     def test_a_conflict_the_policy_does_not_decide_records_nothing(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         ours, theirs = Stored("ours", "100644"), Stored("theirs", "100644")
         engine = FakeExchange(_LINE, here="x", there="d")
@@ -1131,7 +1408,7 @@ class TestDivergedPullPolicy:
         )
 
         with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git"):
-            result = _strategy(engine)._pull_locked(tmp_path, None)
+            result = exchanging_store(engine).force_pull()
 
         assert result == PullResult.head_unchanged_failure("x", "not_combined")
         assert engine.calls == ["receive", "integrate x d"]
@@ -1140,7 +1417,7 @@ class TestDivergedPullPolicy:
         assert "renamed on both sides" in line.getMessage()
 
     def test_a_side_that_cannot_be_read_records_nothing(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         ours, theirs = Stored("ours", "100644"), Stored("theirs", "100644")
         engine = FakeExchange(_LINE, here="x", there="d")
@@ -1152,7 +1429,7 @@ class TestDivergedPullPolicy:
         engine.read_object = unreadable  # type: ignore[method-assign]
 
         with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
-            result = _strategy(engine)._pull_locked(tmp_path, None)
+            result = exchanging_store(engine).force_pull()
 
         assert result == PullResult.head_unchanged_failure("x", "not_combined")
         assert why_not_integrated(caplog) == "no object ours"
@@ -1182,7 +1459,6 @@ class TestDivergedPullPolicy:
     )
     def test_an_engine_that_will_not_integrate_moves_nothing(
         self,
-        tmp_path: Path,
         caplog: pytest.LogCaptureFixture,
         failure: EngineError,
         detail: str,
@@ -1190,10 +1466,10 @@ class TestDivergedPullPolicy:
     ) -> None:
         engine = FakeExchange(_LINE, here="x", there="d")
         engine.integration_failure = failure
-        strategy = _strategy(engine)
+        strategy = exchanging_store(engine)
 
         with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git"):
-            result = strategy._pull_locked(tmp_path, None)
+            result = strategy.force_pull()
 
         assert result == PullResult.head_unchanged_failure("x", outcome)
         assert engine.calls == ["receive", "integrate x d"]
@@ -1209,25 +1485,45 @@ class TestDivergedPullPolicy:
         assert "kind=pull reason=conflict_resolution_failed " in unsynced.getMessage()
         assert unsynced.getMessage().endswith(f"cause={detail}")
 
-    def test_an_advance_that_would_overwrite_a_change_moves_nothing(
-        self, tmp_path: Path
+    def test_a_merge_that_cannot_be_recorded_moves_nothing(
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
+        """Every sibling was decided by then, and the caller is told of none (#462)."""
+        ours, theirs = Stored("ours", "100644"), Stored("theirs", "100644")
+        engine = FakeExchange(_LINE, here="x", there="d")
+        engine.conflicts = (Conflict("a.png", "contents", None, ours, theirs),)
+        engine.recording_failure = EngineCommandError(
+            ("record",), 128, "fatal: the store refused the revision\n"
+        )
+
+        with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
+            result = exchanging_store(engine).force_pull()
+
+        assert result == PullResult.head_unchanged_failure("x", "not_combined")
+        assert why_not_integrated(caplog) == "fatal: the store refused the revision"
+        assert engine.calls == ["receive", "integrate x d", "record_integration x+d"]
+        assert engine.here == "x"
+        assert "git_conflict_resolved" not in caplog.text
+
+    def test_an_advance_that_would_overwrite_a_change_moves_nothing(self) -> None:
         engine = FakeExchange(_LINE, here="x", there="d")
         engine.unrecorded_change = True
 
-        result = _strategy(engine)._pull_locked(tmp_path, None)
+        result = exchanging_store(engine).force_pull()
 
         assert result == PullResult.head_unchanged_failure("x", "not_combined")
         assert engine.here == "x"
 
     def test_a_failure_on_a_timer_tick_stays_quiet(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         engine = FakeExchange(_LINE, here="x", there="d")
         engine.unrecorded_change = True
 
+        store = exchanging_store(engine)
+
         with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git"):
-            _strategy(engine)._pull_locked(tmp_path, None, entry=_LOOP_PULL)
+            assert store.sync_once(engine.root, timer_driven=True) is False
 
         # The tick's own line stays quiet; the outage it opens is announced
         # once, by the health tracker.
@@ -1235,12 +1531,14 @@ class TestDivergedPullPolicy:
         assert [msg.split()[0] for msg in loud] == ["git_remote_unsynced"]
         assert any("git_integration_failed" in r.msg for r in caplog.records)
 
-    def test_a_merged_pull_ends_an_outage(self, tmp_path: Path) -> None:
+    def test_a_merged_pull_ends_an_outage(self) -> None:
         engine = FakeExchange(_LINE, here="x", there="d")
-        strategy = _strategy(engine)
-        strategy._health.pull_failed("not_combined")
+        strategy = exchanging_store(engine)
+        engine.unrecorded_change = True
+        strategy.force_pull()
         assert strategy.sync_health() is not None
+        engine.unrecorded_change = False
 
-        strategy._record_pull(strategy._pull_locked(tmp_path, None))
+        assert strategy.force_pull().applied
 
         assert strategy.sync_health() is None

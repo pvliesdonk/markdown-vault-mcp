@@ -51,6 +51,7 @@ def _patch_context(
     monkeypatch.setattr("markdown_vault_mcp._subject.get_claims", lambda: claims)
 
 
+@pytest.mark.small
 class TestPrincipalOkfActor:
     """okf_actor implements the design-§6 actor rules."""
 
@@ -68,6 +69,7 @@ class TestPrincipalOkfActor:
         assert p.okf_actor("1.2.3") == "markdown-vault-mcp/1.2.3"
 
 
+@pytest.mark.small
 class TestPrincipalContextVar:
     """bound_principal / current_principal mirror the OKF intent contextvar."""
 
@@ -89,6 +91,7 @@ class TestPrincipalContextVar:
             assert current_principal() is outer
 
 
+@pytest.mark.small
 class TestResolveMcpPrincipal:
     """resolve_mcp_principal: subject rules + configured-claim extraction."""
 
@@ -194,11 +197,12 @@ class TestResolveMcpPrincipal:
         assert p.display_name == "Alice"
 
 
+@pytest.mark.small
 class TestOkfResolversPreferBoundPrincipal:
     """_okf_write's resolvers use the bound Principal when one exists (#1160).
 
     The context-reading fallback path is pinned — unmodified — by
-    ``tests/test_okf_write.py``; these tests cover the new preferred branch.
+    ``tests/test_okf_write_stamp.py``; these tests cover the new preferred branch.
     """
 
     def test_resolve_human_subject_uses_principal(
@@ -219,6 +223,7 @@ class TestOkfResolversPreferBoundPrincipal:
             assert resolve_human_subject() is None
 
 
+@pytest.mark.small
 class TestConfigureIdentityClaims:
     def test_registration_is_read_by_resolution(
         self, monkeypatch: pytest.MonkeyPatch
@@ -244,6 +249,7 @@ def _claim_lines(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [r for r in caplog.records if "git_commit_claim_unusable" in r.message]
 
 
+@pytest.mark.small
 class TestAbsentCommitClaimIsReported:
     """The silent half of #1331: a configured claim that never arrives.
 
@@ -346,6 +352,7 @@ class TestAbsentCommitClaimIsReported:
         assert len(_claim_lines(caplog)) == 2
 
 
+@pytest.mark.small
 class TestServicePrincipals:
     @pytest.mark.parametrize("subject", ["bearer-anon", "agent", "user:peter", "local"])
     async def test_real_bearer_verifier_is_not_human(self, subject: str) -> None:
@@ -402,6 +409,7 @@ class TestServicePrincipals:
             assert resolve_verify_subject() == "local"
 
 
+@pytest.mark.small
 class TestIssuerServiceMarkers:
     """A token the issuer marks as issued to an application is a service (#1480).
 
@@ -466,6 +474,7 @@ class TestIssuerServiceMarkers:
             assert resolve_human_subject() is None
 
 
+@pytest.mark.small
 class TestDeclaredServiceSubjects:
     """A subject the operator declares is a service, whatever the token says (#1480)."""
 

@@ -1,7 +1,14 @@
-"""One process writes a built-in vector store at a time (#1505 child 6a)."""
+"""One process writes a built-in vector store at a time (#1505 child 6a).
+
+A lock belongs to an open file description, so a second description in this
+process conflicts with the store's as another process's does. Most tests take
+the other side of the lock that way (:func:`_held_elsewhere`, :func:`_is_free`).
+The two that start a real process are the refusal itself and a killed writer.
+"""
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import logging
 import os
@@ -22,10 +29,13 @@ from markdown_vault_mcp.stores import _writer_lock
 from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
 from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorBackend
 from markdown_vault_mcp.types import ANY_TOKEN
+from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.vector_store_contract import IDENT, doc
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+pytestmark = pytest.mark.medium  # the lock file and its lock are the behaviour
 
 BACKENDS = {"numpy": NumpySidecarBackend, "sqlite": SqliteVectorBackend}
 _ROOT = str(Path(__file__).resolve().parents[1])
@@ -44,37 +54,6 @@ _HOLDER = textwrap.dedent(
     store.close()
     """
 )
-
-
-_PROBE = textwrap.dedent(
-    """
-    import sys
-    from pathlib import Path
-    from markdown_vault_mcp.exceptions import StoreBusyError
-    from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-    from markdown_vault_mcp.stores.sqlite_vectors import SqliteVectorBackend
-    from tests.fixtures.vector_store_contract import IDENT
-    backend = {"numpy": NumpySidecarBackend, "sqlite": SqliteVectorBackend}[sys.argv[1]]
-    try:
-        backend().open(Path(sys.argv[2]), IDENT).close()
-    except StoreBusyError:
-        print("busy")
-    else:
-        print("wrote")
-    """
-)
-
-
-def _another_process_writes(name: str, base: Path) -> bool:
-    """Whether another process may open a writer on *base* now."""
-    out = subprocess.run(
-        [sys.executable, "-c", _PROBE, name, str(base)],
-        capture_output=True,
-        text=True,
-        cwd=_ROOT,
-        check=True,
-    ).stdout.strip()
-    return out == "wrote"
 
 
 class Holder:
@@ -107,6 +86,32 @@ class Holder:
         self.process.wait(timeout=30)
 
 
+@contextlib.contextmanager
+def _held_elsewhere(lock: Path, pid: int | None = None) -> Iterator[None]:
+    """Hold *lock* through another open file description, naming *pid* in it."""
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if pid is not None:
+            os.write(fd, f"{pid}\n".encode())
+        yield
+    finally:
+        os.close(fd)
+
+
+def _is_free(base: Path) -> bool:
+    """Whether another process could take the lock of the store at *base* now."""
+    fd = os.open(base.with_suffix(".lock"), os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    finally:
+        os.close(fd)
+    return True
+
+
 @pytest.fixture(params=sorted(BACKENDS))
 def name(request: pytest.FixtureRequest) -> str:
     return str(request.param)
@@ -117,31 +122,27 @@ def base(tmp_path: Path) -> Path:
     return tmp_path / "emb"
 
 
-@pytest.fixture
-def holder(name: str, base: Path) -> Iterator[Holder]:
-    held = Holder(name, base)
-    try:
-        yield held
-    finally:
-        held.stop()
-
-
 def _backend(name: str) -> Any:
     return BACKENDS[name]()
 
 
-def test_a_second_process_may_not_write(name: str, base: Path, holder: Holder) -> None:
+def test_a_second_process_may_not_write(name: str, base: Path) -> None:
+    holder = Holder(name, base)
     backend = _backend(name)
-    with pytest.raises(StoreBusyError) as failure:
-        backend.open(base, IDENT)
+    try:
+        with pytest.raises(StoreBusyError, match="stop that process first") as failure:
+            backend.open(base, IDENT)
+    finally:
+        holder.stop()
     assert isinstance(failure.value, StoreUnavailableError)
-    assert f"pid {holder.pid}" in str(failure.value)
+    assert f"(pid {holder.pid})" in str(failure.value)
 
 
-@pytest.mark.usefixtures("holder")
-def test_a_second_process_may_not_open_fresh(name: str, base: Path) -> None:
+def test_a_fresh_store_may_not_be_written_beside_another_writer(
+    name: str, base: Path
+) -> None:
     backend = _backend(name)
-    with pytest.raises(StoreBusyError):
+    with _held_elsewhere(base.with_suffix(".lock")), pytest.raises(StoreBusyError):
         backend.open_fresh(base, IDENT)
 
 
@@ -159,17 +160,17 @@ def test_one_process_never_blocks_itself(name: str, base: Path) -> None:
     fresh = backend.open_fresh(base, IDENT)
     fresh.replace_document(doc("a.md", [[1, 0, 0]]), expected_token=ANY_TOKEN)
     first.close()
-    assert not _another_process_writes(name, base)  # two writers still hold it
+    assert not _is_free(base)  # two writers still hold it
     second.close()
-    assert not _another_process_writes(name, base)
+    assert not _is_free(base)
     fresh.close()
-    assert _another_process_writes(name, base)  # free once the last one closed
+    assert _is_free(base)  # free once the last one closed
 
 
-@pytest.mark.usefixtures("holder")
 def test_a_reader_is_never_blocked(name: str, base: Path) -> None:
-    reader = _backend(name).open(base, IDENT, owns_files=False)
-    reader.close()
+    with _held_elsewhere(base.with_suffix(".lock")):
+        reader = _backend(name).open(base, IDENT, owns_files=False)
+        reader.close()
 
 
 def test_a_failed_open_releases_the_lock(name: str, base: Path) -> None:
@@ -179,12 +180,7 @@ def test_a_failed_open_releases_the_lock(name: str, base: Path) -> None:
     backend = _backend(name)
     with pytest.raises(StoreCorruptError):
         backend.open(base, IDENT)
-    assert os.path.realpath(base.with_suffix(".lock")) not in _writer_lock._HELD
-    fd = os.open(base.with_suffix(".lock"), os.O_RDWR)
-    try:  # a fresh open file description takes it, so it was released
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    finally:
-        os.close(fd)
+    assert _is_free(base)
 
 
 @pytest.mark.skipif(
@@ -230,8 +226,10 @@ def test_the_lock_file_is_named_like_the_store(name: str, tmp_path: Path) -> Non
     assert (tmp_path / "emb.lock").is_file()  # with_suffix, as #819 names files
 
 
-def test_the_holder_writes_its_pid(base: Path, holder: Holder) -> None:
-    assert base.with_suffix(".lock").read_text().strip() == str(holder.pid)
+def test_the_holder_writes_its_pid(name: str, base: Path) -> None:
+    store = _backend(name).open(base, IDENT)
+    assert base.with_suffix(".lock").read_text() == f"{os.getpid()}\n"
+    store.close()
 
 
 def test_an_unclosed_store_releases_its_share_when_collected(
@@ -242,7 +240,7 @@ def test_an_unclosed_store_releases_its_share_when_collected(
     store = _backend(name).open(base, IDENT)
     del store
     gc.collect()
-    Holder(name, base).stop()  # another process can write again
+    assert _is_free(base)
 
 
 def test_a_file_system_without_locks_writes_as_before(
@@ -264,15 +262,12 @@ def test_a_file_system_without_locks_writes_as_before(
     ] == ["unwritable"]
 
 
-def test_a_holder_that_wrote_no_pid_is_named_generically(
-    name: str, base: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def held(_fd: int, _op: int) -> None:
-        raise BlockingIOError
-
-    monkeypatch.setattr(_writer_lock.fcntl, "flock", held)
+def test_a_holder_that_wrote_no_pid_is_named_generically(name: str, base: Path) -> None:
     backend = _backend(name)
-    with pytest.raises(StoreBusyError, match=r"written by another process; stop"):
+    with (
+        _held_elsewhere(base.with_suffix(".lock")),
+        pytest.raises(StoreBusyError, match=r"written by another process; stop"),
+    ):
         backend.open(base, IDENT)
 
 
@@ -289,7 +284,7 @@ def test_a_fresh_open_that_fails_releases_the_lock(
     backend = NumpySidecarBackend()
     with pytest.raises(PermissionError):
         backend.open_fresh(base, IDENT)
-    assert os.path.realpath(base.with_suffix(".lock")) not in _writer_lock._HELD
+    assert _is_free(base)
 
 
 def test_a_writer_opened_before_its_directory_exists_is_locked(
@@ -299,7 +294,7 @@ def test_a_writer_opened_before_its_directory_exists_is_locked(
     store = _backend(name).open(base, IDENT)
     try:
         assert base.with_suffix(".lock").is_file()
-        assert not _another_process_writes(name, base)
+        assert not _is_free(base)
     finally:
         store.close()
 
@@ -308,15 +303,13 @@ def test_a_slot_keeps_the_lock_while_it_swaps_in_a_fresh_store(
     name: str, base: Path
 ) -> None:
     from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
-    from tests.conftest import MockEmbeddingProvider
 
-    key = os.path.realpath(base.with_suffix(".lock"))
     seen: list[bool] = []
     real = BACKENDS[name]
 
     class Watching(real):  # type: ignore[valid-type,misc]
         def open_fresh(self, location: Any, identity: Any) -> Any:
-            seen.append(key in _writer_lock._HELD)  # no gap another process could take
+            seen.append(_is_free(base))  # no gap another process could take
             return super().open_fresh(location, identity)
 
     slot = VectorStoreSlot(
@@ -330,7 +323,7 @@ def test_a_slot_keeps_the_lock_while_it_swaps_in_a_fresh_store(
         slot.fresh()
     finally:
         slot.close()
-    assert seen == [True]
+    assert seen == [False]
 
 
 def test_a_stale_pid_is_not_named(name: str, base: Path) -> None:
@@ -339,18 +332,12 @@ def test_a_stale_pid_is_not_named(name: str, base: Path) -> None:
     assert base.with_suffix(".lock").read_text() == ""  # cleared on the last release
 
 
-def test_its_own_pid_is_not_named(
-    name: str, base: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    base.parent.mkdir(parents=True, exist_ok=True)
-    base.with_suffix(".lock").write_text(f"{os.getpid()}\n")
-
-    def held(_fd: int, _op: int) -> None:
-        raise BlockingIOError
-
-    monkeypatch.setattr(_writer_lock.fcntl, "flock", held)
+def test_its_own_pid_is_not_named(name: str, base: Path) -> None:
     backend = _backend(name)
-    with pytest.raises(StoreBusyError) as failure:
+    with (
+        _held_elsewhere(base.with_suffix(".lock"), pid=os.getpid()),
+        pytest.raises(StoreBusyError) as failure,
+    ):
         backend.open(base, IDENT)
     assert "(pid " not in str(failure.value)
 
@@ -365,16 +352,9 @@ def test_a_lock_file_this_user_cannot_write_still_locks(name: str, base: Path) -
     lock.chmod(0o444)  # left by another user, say root through docker exec
     store = _backend(name).open(base, IDENT)
     try:
-        assert not _another_process_writes(name, base)
+        assert not _is_free(base)
     finally:
         store.close()
-
-
-@pytest.mark.usefixtures("holder")
-def test_the_message_names_the_remedy(name: str, base: Path) -> None:
-    backend = _backend(name)
-    with pytest.raises(StoreBusyError, match="stop that process first"):
-        backend.open(base, IDENT)
 
 
 def test_a_close_that_raises_still_releases(
@@ -389,7 +369,7 @@ def test_a_close_that_raises_still_releases(
     monkeypatch.setattr(store, "checkpoint", full)
     with pytest.raises(OSError, match="disk full"):
         store.close()
-    assert _another_process_writes("numpy", base)
+    assert _is_free(base)
 
 
 def test_a_store_that_fails_to_construct_gives_its_share_back(
@@ -407,7 +387,7 @@ def test_a_store_that_fails_to_construct_gives_its_share_back(
     backend = _backend(name)
     with pytest.raises(RuntimeError, match="constructor failed"):
         backend.open_fresh(base, IDENT)
-    assert os.path.realpath(base.with_suffix(".lock")) not in _writer_lock._HELD
+    assert _is_free(base)
 
 
 def test_a_forked_child_does_not_think_it_holds_the_lock(name: str, base: Path) -> None:
@@ -437,7 +417,7 @@ def test_a_finalizer_inside_a_lock_operation_does_not_deadlock(
         _writer_lock.release_from_finalizer(share)  # returns: no deadlock
     _backend(name).open(base.parent / "other", IDENT).close()
     # The next lock operation returned the share the finalizer left.
-    assert os.path.realpath(base.with_suffix(".lock")) not in _writer_lock._HELD
+    assert _is_free(base)
     store.close()
 
 
@@ -447,13 +427,6 @@ def test_holding_an_in_memory_store_locks_nothing(
     monkeypatch.chdir(tmp_path)
     _backend(name).hold_writer(":memory:").release()
     assert list(tmp_path.iterdir()) == []
-
-
-def _lock_elsewhere(lock: Path) -> int:
-    """Hold *lock* through a second open file description, as another process would."""
-    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
-    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    return fd
 
 
 def test_a_named_lock_file_is_used_as_given(tmp_path: Path) -> None:
@@ -470,17 +443,11 @@ def test_a_named_lock_file_is_used_as_given(tmp_path: Path) -> None:
 
 def test_the_refusal_names_the_label(tmp_path: Path) -> None:
     db = tmp_path / "index.db"
-    fd = _lock_elsewhere(tmp_path / "index.db.lock")
-    try:
-        with pytest.raises(StoreBusyError) as failure:
-            _writer_lock.hold_writer_lock(
-                db,
-                backend="sqlite",
-                lock_file=tmp_path / "index.db.lock",
-                label="Keyword index",
-            )
-    finally:
-        os.close(fd)
+    lock = tmp_path / "index.db.lock"
+    with _held_elsewhere(lock), pytest.raises(StoreBusyError) as failure:
+        _writer_lock.hold_writer_lock(
+            db, backend="sqlite", lock_file=lock, label="Keyword index"
+        )
     assert str(failure.value).startswith(
         f"Keyword index at {db} is being written by another process"
     )

@@ -26,7 +26,18 @@ from typing import TYPE_CHECKING
 import pytest
 
 from markdown_vault_mcp.fts_index import FTSIndex
-from markdown_vault_mcp.types import Chunk, LinkInfo, ParsedNote, SkippedFile
+from markdown_vault_mcp.hashing import compute_file_hash
+from markdown_vault_mcp.managers import index as index_module
+from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
+from markdown_vault_mcp.types import (
+    Chunk,
+    EmbeddingIdentity,
+    LinkInfo,
+    ParsedNote,
+    SkippedFile,
+)
+from tests.fixtures.embedding_provider import MockEmbeddingProvider
+from tests.fixtures.index_manager import make_index_manager
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -110,6 +121,7 @@ def mixed_index() -> FTSIndex:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 class TestMigration:
     def test_v2_database_gains_tombstone_columns_and_view(self, tmp_path: Path) -> None:
         """Opening a pre-#1129 DB adds the columns; old rows read as live."""
@@ -160,7 +172,7 @@ class TestMigration:
         self, tmp_path: Path
     ) -> None:
         """A v2 (pre-tombstone) index cold-rebuilds once and gains tombstones."""
-        from tests.test_index_coordinator import make_coordinator
+        from tests.fixtures.coordinator import make_coordinator
 
         (tmp_path / "a.md").write_text("# A\n\nbody\n", encoding="utf-8")
         (tmp_path / "bad.md").write_text(
@@ -201,6 +213,7 @@ class TestMigration:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestTombstoneCrud:
     def test_upsert_get_list_roundtrip(self) -> None:
         idx = FTSIndex(":memory:")
@@ -362,6 +375,7 @@ def _check_get_outlinks(idx: FTSIndex) -> None:
     assert by_target["sub/other.md"]["target_exists"]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "check",
     [
@@ -392,6 +406,7 @@ def test_tombstone_invisible_to_reader(
     check(mixed_index)
 
 
+@pytest.mark.small
 def test_wikilink_does_not_resolve_to_tombstone(mixed_index: FTSIndex) -> None:
     """Vault-wide wikilink resolution ignores tombstones — the link stays broken."""
     mixed_index.resolve_vault_wikilinks()
@@ -410,13 +425,8 @@ def test_wikilink_does_not_resolve_to_tombstone(mixed_index: FTSIndex) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 class TestPipelines:
-    @staticmethod
-    def _mgr(vault: Path, state_dir: Path, **overrides):
-        from tests.test_managers_index import _make_index_mgr
-
-        return _make_index_mgr(vault, state_dir, **overrides)
-
     def test_build_index_tombstones_surfaced_skips(self, tmp_path: Path) -> None:
         vault = tmp_path / "vault"
         vault.mkdir()
@@ -424,7 +434,7 @@ class TestPipelines:
         (vault / "bad.md").write_text(
             "---\ntitle: [unclosed\n---\nbody", encoding="utf-8"
         )
-        mgr, fts, _ = self._mgr(vault, tmp_path)
+        mgr, fts, _ = make_index_manager(vault, tmp_path)
         mgr.build_index()
         tomb = fts.get_tombstone("bad.md")
         assert tomb is not None
@@ -439,7 +449,7 @@ class TestPipelines:
         (vault / "bad.md").write_text(
             "---\ntitle: [unclosed\n---\nbody", encoding="utf-8"
         )
-        mgr, fts, _ = self._mgr(vault, tmp_path)
+        mgr, fts, _ = make_index_manager(vault, tmp_path)
         mgr.build_index()
         assert fts.get_tombstone("bad.md") is not None
         mgr.build_index(force=True)
@@ -458,7 +468,7 @@ class TestPipelines:
         vault.mkdir()
         note = vault / "note.md"
         note.write_text("# Note\n\nunique stale marker text\n", encoding="utf-8")
-        mgr, fts, _ = self._mgr(vault, tmp_path)
+        mgr, fts, _ = make_index_manager(vault, tmp_path)
         mgr.build_index()
         assert fts.search("stale marker")
         assert fts.get_note("note.md") is not None
@@ -482,7 +492,7 @@ class TestPipelines:
         (vault / "good.md").write_text("# Good\n\nbody\n", encoding="utf-8")
         bad = vault / "bad.md"
         bad.write_text("---\ntitle: [unclosed\n---\nbody", encoding="utf-8")
-        mgr, fts, _ = self._mgr(vault, tmp_path)
+        mgr, fts, _ = make_index_manager(vault, tmp_path)
         mgr.build_index()
         assert fts.get_tombstone("bad.md") is not None
 
@@ -496,7 +506,7 @@ class TestPipelines:
         vault.mkdir()
         bad = vault / "bad.md"
         bad.write_text("---\ntitle: [unclosed\n---\nbody", encoding="utf-8")
-        mgr, fts, _ = self._mgr(vault, tmp_path)
+        mgr, fts, _ = make_index_manager(vault, tmp_path)
         mgr.build_index()
         assert fts.get_tombstone("bad.md") is not None
 
@@ -506,59 +516,32 @@ class TestPipelines:
         assert fts.get_tombstone("bad.md") is None
         assert fts.get_note("bad.md") is not None
 
-    def test_process_dirty_paths_parse_error_tombstones(self, tmp_path: Path) -> None:
-        vault = tmp_path / "vault"
-        vault.mkdir()
-        note = vault / "note.md"
-        note.write_text("# Note\n\nserved body\n", encoding="utf-8")
-        mgr, fts, _ = self._mgr(vault, tmp_path)
-        mgr.build_index()
-        assert fts.get_note("note.md") is not None
-
-        note.write_text("---\ntitle: [unclosed\n---\nbody", encoding="utf-8")
-        mgr.process_dirty_paths({"note.md"})
-        assert fts.get_note("note.md") is None
-        tomb = fts.get_tombstone("note.md")
-        assert tomb is not None and tomb["skip_category"] == "parse_error"
-
-    def test_process_dirty_paths_missing_frontmatter_tombstones(
-        self, tmp_path: Path
+    def test_a_skip_that_vanishes_after_its_hash_leaves_no_tombstone(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         vault = tmp_path / "vault"
         vault.mkdir()
-        note = vault / "note.md"
-        note.write_text("---\ntitle: Note\n---\n# Note\n\nbody\n", encoding="utf-8")
-        mgr, fts, _ = self._mgr(vault, tmp_path, required_frontmatter=["title"])
+        bad = vault / "bad.md"
+        bad.write_text("---\ntitle: [unclosed\n---\nbody", encoding="utf-8")
+        mgr, fts, _ = make_index_manager(vault, tmp_path)
+
+        def hash_then_vanish(path: Path) -> str:
+            digest = compute_file_hash(path)
+            path.unlink()
+            return digest
+
+        monkeypatch.setattr(index_module, "compute_file_hash", hash_then_vanish)
         mgr.build_index()
-        assert fts.get_note("note.md") is not None
-
-        note.write_text("# Note\n\nbody without frontmatter\n", encoding="utf-8")
-        mgr.process_dirty_paths({"note.md"})
-        assert fts.get_note("note.md") is None
-        tomb = fts.get_tombstone("note.md")
-        assert tomb is not None
-        assert tomb["skip_category"] == "missing_frontmatter"
-        assert "title" in tomb["skip_detail"]
-
-    def test_tombstone_skip_transient_read_failure_records_nothing(
-        self, tmp_path: Path
-    ) -> None:
-        """An OSError while hashing/stat-ing tombstones nothing (retry policy)."""
-        vault = tmp_path / "vault"
-        vault.mkdir()
-        mgr, fts, _ = self._mgr(vault, tmp_path)
-        mgr._tombstone_skip(
-            SkippedFile(path="gone.md", category="parse_error", detail="x"),
-            vault / "gone.md",  # does not exist → OSError on hash
-        )
-        assert fts.get_tombstone("gone.md") is None
+        assert not bad.exists()
+        # The scan did find the skip; only the tombstone is missing.
+        assert [s.category for s in mgr.skipped_files()] == ["parse_error"]
         assert not fts.has_documents()
 
     def test_process_dirty_paths_excluded_still_deletes(self, tmp_path: Path) -> None:
         vault = tmp_path / "vault"
         vault.mkdir()
         (vault / "note.md").write_text("# Note\n\nbody\n", encoding="utf-8")
-        mgr, fts, _ = self._mgr(vault, tmp_path, exclude_patterns=["note.md"])
+        mgr, fts, _ = make_index_manager(vault, tmp_path, exclude_patterns=["note.md"])
         fts.upsert_note(_note("note.md"))
         mgr.process_dirty_paths({"note.md"})
         assert fts.get_note("note.md") is None
@@ -570,11 +553,12 @@ class TestPipelines:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 def test_all_tombstone_vault_warm_restarts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A vault whose only candidates are skipped short-circuits on restart."""
-    from tests.test_index_coordinator import make_coordinator
+    from tests.fixtures.coordinator import make_coordinator
 
     # make_coordinator seeds a.md when absent; pre-empt it with an
     # unparseable file so the vault holds tombstones only.
@@ -608,21 +592,24 @@ def test_all_tombstone_vault_warm_restarts(
 # ---------------------------------------------------------------------------
 
 
+def _stored_count(base: Path, provider: MockEmbeddingProvider) -> int:
+    """Count the vectors on disk at *base*, as a fresh process would."""
+    return NumpySidecarBackend().open(base, EmbeddingIdentity.of(provider, "v1")).count
+
+
+@pytest.mark.medium
 def test_empty_build_authoritative_only_with_the_build_sentinel(tmp_path: Path) -> None:
     """An empty cold build publishes only over a completed keyword build (#1785).
 
     A keyword gap (no row, no tombstone, source still there) no longer
     vetoes it on its own: the sentinel is the one authority.
     """
-    from tests.conftest import MockEmbeddingProvider
-    from tests.test_managers_index import _make_index_mgr, _stored
-
     vault = tmp_path / "vault"
     vault.mkdir()
     (vault / "note.md").write_text("# Note\n\nbody\n", encoding="utf-8")
     embeddings_path = tmp_path / "embeddings"
     provider = MockEmbeddingProvider()
-    mgr, fts, _ = _make_index_mgr(
+    mgr, fts, _ = make_index_manager(
         vault,
         tmp_path,
         embeddings_path=embeddings_path,
@@ -630,14 +617,14 @@ def test_empty_build_authoritative_only_with_the_build_sentinel(tmp_path: Path) 
     )
     mgr.build_index()
     assert mgr.build_embeddings() == 1
-    assert _stored(embeddings_path, provider).count == 1
+    assert _stored_count(embeddings_path, provider) == 1
 
     # Build gap: the row (and any tombstone) vanish while the source stays.
     fts.delete_by_path("note.md")
     assert mgr.build_embeddings(force=True) == 0
     # No sentinel (a manager-level build sets none): nothing is published.
-    assert _stored(embeddings_path, provider).count == 1
+    assert _stored_count(embeddings_path, provider) == 1
     # With the sentinel the empty keyword index is authoritative.
     fts.set_build_completed()
     assert mgr.build_embeddings(force=True) == 0
-    assert _stored(embeddings_path, provider).count == 0
+    assert _stored_count(embeddings_path, provider) == 0

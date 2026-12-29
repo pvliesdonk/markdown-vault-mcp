@@ -21,9 +21,8 @@ from markdown_vault_mcp.git import (
     PullResult,
     PushOutcome,
     PushResult,
-    _cli_engine,
 )
-from tests.fixtures.git import _run_git, why_not_integrated
+from tests.fixtures.git import _run_git, _seed_remote_commit
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -31,27 +30,7 @@ if TYPE_CHECKING:
     from tests.fixtures.git import GitRepoPair
 
 
-def _seed_remote_commit(
-    pair: GitRepoPair, *, clone_name: str, file_name: str, body: str
-) -> None:
-    """Push one new commit to the bare remote from a sibling clone.
-
-    This simulates an out-of-band update to the upstream that the local
-    clone in *pair* has not yet seen.
-    """
-    sibling = pair.remote_path.parent / clone_name
-    sibling.mkdir()
-    _run_git(sibling, "init", "--initial-branch=main")
-    _run_git(sibling, "config", "user.email", "other@example.com")
-    _run_git(sibling, "config", "user.name", "Other")
-    _run_git(sibling, "remote", "add", "origin", str(pair.remote_path))
-    _run_git(sibling, "pull", "origin", "main")
-    (sibling / file_name).write_text(body)
-    _run_git(sibling, "add", file_name)
-    _run_git(sibling, "commit", "-m", f"remote commit: {file_name}")
-    _run_git(sibling, "push", "origin", "main")
-
-
+@pytest.mark.small
 class TestPullOutcomes:
     """What a pull did is one of a closed set, and always said."""
 
@@ -110,6 +89,7 @@ def _pushed(outcome: object) -> PushResult:
     )
 
 
+@pytest.mark.small
 class TestPushOutcomes:
     """What a push did is one of a closed set, and always said."""
 
@@ -156,6 +136,7 @@ class TestPushOutcomes:
         assert not [name for name in vars(git) if name.startswith("PUSH_REASON_")]
 
 
+@pytest.mark.medium
 class TestForcePull:
     """:meth:`GitWriteStrategy.force_pull` pulls from origin synchronously."""
 
@@ -184,48 +165,8 @@ class TestForcePull:
         assert (git_repo_pair.local_path / "new.md").exists()
         assert result.revision_before != result.revision_after
 
-    def test_already_up_to_date_returns_zero_commits(
-        self, git_repo_pair: GitRepoPair
-    ) -> None:
-        """No upstream changes → applied=True, commits_pulled=0, no SHA move."""
-        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False),
-            repo_path=git_repo_pair.local_path,
-        )
-        result = strategy.force_pull()
-
-        assert result.applied is True
-        assert result.revisions_received == 0
-        assert result.revision_before == result.revision_after
-
-    def test_dry_run_does_not_modify_head(self, git_repo_pair: GitRepoPair) -> None:
-        """dry_run=True predicts the would-be pull without moving HEAD."""
-        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone2dry",
-            file_name="drynew.md",
-            body="dry\n",
-        )
-
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False),
-            repo_path=git_repo_pair.local_path,
-        )
-        head_before = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
-        result = strategy.force_pull(dry_run=True)
-        head_after = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
-
-        assert head_before == head_after
-        assert result.applied is False  # dry-run reports prediction only
-        assert result.outcome == "would_advance"
-        assert result.revisions_received == 1  # would pull 1 commit
-        assert not (git_repo_pair.local_path / "drynew.md").exists()
-
-
+@pytest.mark.medium
 class TestPullDivergenceClassification:
     """#1292: the pipeline classifies the clone before merging or predicting.
 
@@ -240,58 +181,6 @@ class TestPullDivergenceClassification:
         (repo / file_name).write_text(body)
         _run_git(repo, "add", file_name)
         _run_git(repo, "commit", "-m", f"local commit: {file_name}")
-
-    def _diverged_strategy(
-        self, pair: GitRepoPair, clone_name: str
-    ) -> GitWriteStrategy:
-        """Move the remote and the local clone onto the same file."""
-        _seed_remote_commit(
-            pair,
-            clone_name=clone_name,
-            file_name="shared.md",
-            body="from remote\n",
-        )
-        self._local_commit(pair.local_path, "shared.md", "from local\n")
-        return GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False),
-            repo_path=pair.local_path,
-        )
-
-    def test_dry_run_on_a_diverged_clone_says_diverged(
-        self, git_repo_pair: GitRepoPair
-    ) -> None:
-        """The projection reports the divergence instead of a fast-forward."""
-        strategy = self._diverged_strategy(git_repo_pair, "clone_diverged_dry")
-        head_before = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
-
-        result = strategy.force_pull(dry_run=True)
-
-        assert result.outcome == "would_merge"
-        assert result.applied is False
-        # The remote-only commit is still counted: it is what the pull would
-        # reconcile against, even though the real pull merges rather than
-        # fast-forwarding it in.
-        assert result.revisions_received == 1
-        assert result.revision_after != result.revision_before
-        assert (
-            _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
-            == head_before
-        )
-
-    def test_the_dry_run_prediction_holds_for_the_real_pull(
-        self, git_repo_pair: GitRepoPair
-    ) -> None:
-        """The real pull on the same divergence also cannot fast-forward."""
-        strategy = self._diverged_strategy(git_repo_pair, "clone_diverged_real")
-
-        predicted = strategy.force_pull(dry_run=True)
-        actual = strategy.force_pull()
-
-        assert predicted.outcome == "would_merge"
-        # The real pull resolves the divergence rather than refusing it here;
-        # what the dry run promised is only that it would not be a
-        # fast-forward.
-        assert actual.outcome == "conflicts_kept"
 
     def test_a_clone_that_is_only_ahead_pulls_nothing(
         self, git_repo_pair: GitRepoPair
@@ -318,22 +207,6 @@ class TestPullDivergenceClassification:
         assert result.revision_before == head
         assert result.revision_after == head
         assert _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip() == head
-
-    def test_a_dry_run_on_a_clone_that_is_only_ahead_predicts_no_move(
-        self, git_repo_pair: GitRepoPair
-    ) -> None:
-        """Same clone, projected: nothing to pull, so no SHA move to report."""
-        self._local_commit(git_repo_pair.local_path, "unpushed.md", "local\n")
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False),
-            repo_path=git_repo_pair.local_path,
-        )
-
-        result = strategy.force_pull(dry_run=True)
-
-        assert (result.applied, result.outcome) == (True, "up_to_date")
-        assert result.revisions_received == 0
-        assert result.revision_before == result.revision_after
 
     def test_an_available_fast_forward_can_still_fail_on_a_dirty_tree(
         self, git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture
@@ -385,54 +258,8 @@ class TestPullDivergenceClassification:
             git_repo_pair.local_path / "README.md"
         ).read_text() == "uncommitted local\n"
 
-    def test_an_unusable_ancestry_answer_does_not_promise_a_fast_forward(
-        self,
-        git_repo_pair: GitRepoPair,
-        caplog: pytest.LogCaptureFixture,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """``merge-base`` failing outright must not read as "fast-forward".
 
-        Exit status is the whole answer, so any status other than 0 / 1
-        leaves the pipeline without one.  It then declines to promise the
-        fast-forward it cannot verify.
-        """
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_broken_mergebase",
-            file_name="seeded.md",
-            body="seeded\n",
-        )
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False),
-            repo_path=git_repo_pair.local_path,
-        )
-        real_capturing = _cli_engine.run_git_capturing
-
-        def _capturing(
-            git_root: Path, *args: str, **kwargs: object
-        ) -> subprocess.CompletedProcess[str]:
-            if args[:2] == ("merge-base", "--is-ancestor"):
-                return subprocess.CompletedProcess(
-                    args=["git", *args],
-                    returncode=128,
-                    stdout="",
-                    stderr="boom\n  details\n",
-                )
-            return real_capturing(git_root, *args, **kwargs)  # type: ignore[arg-type]
-
-        monkeypatch.setattr(_cli_engine, "run_git_capturing", _capturing)
-
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
-            result = strategy.force_pull(dry_run=True)
-
-        assert result.outcome == "would_merge"
-        line = next(
-            r for r in caplog.records if r.msg.startswith("git_merge_base_failed")
-        )
-        assert line.getMessage().endswith("stderr=boom details")
-
-
+@pytest.mark.medium
 class TestForcePush:
     """:meth:`GitWriteStrategy.force_push` pushes to origin synchronously."""
 
@@ -461,20 +288,6 @@ class TestForcePush:
         assert result.revisions_published == 1
         assert result.remote_revision_before == remote_before
         assert result.remote_revision_after == local_head
-
-    def test_nothing_to_push_returns_zero(self, git_repo_pair: GitRepoPair) -> None:
-        """No local commits ahead → applied=True, revisions_published=0."""
-        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=False, enable_push=True),
-            repo_path=git_repo_pair.local_path,
-        )
-        result = strategy.force_push()
-
-        assert result.applied is True
-        assert result.revisions_published == 0
-        assert result.remote_revision_before == result.remote_revision_after
 
     def test_remote_has_newer_returns_hint(self, git_repo_pair: GitRepoPair) -> None:
         """Remote moves ahead + local diverges → the push is rejected as behind."""
@@ -507,120 +320,16 @@ class TestForcePush:
         # HEAD on remote did not move.
         assert result.remote_revision_before == result.remote_revision_after
 
-    def test_dry_run_is_not_previewable(self, git_repo_pair: GitRepoPair) -> None:
-        """``dry_run=True`` is a no-op — git has no safe remote-acceptance probe."""
-        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-
-        # Stage a local commit so we know there's something that *would* push.
-        (git_repo_pair.local_path / "dryrun.md").write_text("dry-run\n")
-        _run_git(git_repo_pair.local_path, "add", "dryrun.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "dry-run commit")
-
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=False, enable_push=True),
-            repo_path=git_repo_pair.local_path,
-        )
-        result = strategy.force_push(dry_run=True)
-
-        assert result.applied is False
-        assert result.revisions_published == 0
-        assert result.outcome == "not_previewable"
-        assert result.hint is not None
-        assert "dry_run false" in result.hint
-        # Dry-run must not touch the remote.
-        assert result.remote_revision_before == result.remote_revision_after
-
-
-class TestUnparseableCommitCount:
-    """``git rev-list --count`` answering something that is not a number.
-
-    Documented as "broken in a way we should surface rather than silently
-    report 0 commits": both paths log and fall back to zero rather than
-    raising ``ValueError`` out of a pull or a push.
-    """
-
-    @staticmethod
-    def _garbled_counts(monkeypatch: pytest.MonkeyPatch) -> None:
-        """Make every ``rev-list --count`` return text an int cannot hold."""
-        real_git = _cli_engine.run_git
-
-        def _git(git_root: Path, *args: str, **kwargs: object) -> str:
-            if args[:2] == ("rev-list", "--count"):
-                return "not-a-number\n"
-            return real_git(git_root, *args, **kwargs)  # type: ignore[arg-type]
-
-        monkeypatch.setattr(_cli_engine, "run_git", _git)
-
-    def test_a_pull_reports_zero_commits_and_says_so(
-        self,
-        git_repo_pair: GitRepoPair,
-        caplog: pytest.LogCaptureFixture,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """The pull still applies; only the count is unusable."""
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_bad_count_pull",
-            file_name="seeded.md",
-            body="seeded\n",
-        )
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False),
-            repo_path=git_repo_pair.local_path,
-        )
-        self._garbled_counts(monkeypatch)
-
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
-            result = strategy.force_pull()
-
-        assert result.applied is True
-        assert result.revisions_received == 0
-        assert any(
-            "git_rev_list_count_parse_failed" in r.message for r in caplog.records
-        )
-
-    def test_a_push_reports_zero_commits_and_says_so(
-        self,
-        git_repo_pair: GitRepoPair,
-        caplog: pytest.LogCaptureFixture,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """The push still happens; only the count is unusable."""
-        (git_repo_pair.local_path / "local.md").write_text("# local\n")
-        _run_git(git_repo_pair.local_path, "add", "local.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=True),
-            repo_path=git_repo_pair.local_path,
-        )
-        self._garbled_counts(monkeypatch)
-
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
-            result = strategy.force_push()
-
-        assert result.applied is True
-        assert result.revisions_published == 0
-        assert any(
-            "git_rev_list_count_parse_failed" in r.message for r in caplog.records
-        )
-
 
 class TestForceMethodsErrorBranches:
     """Error-path coverage for ``force_pull`` / ``force_push``.
 
-    These tests target the branches the happy-path tests do not exercise:
-
-    * ``resolve_force_repo`` raising when constructed without ``repo_path``
-    * ``force_pull`` ``remote_unreachable`` (remote URL unreachable)
-    * ``force_pull`` ``no_remote`` (no upstream and no ``origin/HEAD``)
-    * ``force_pull`` ``merged`` (divergent histories on different files)
-      and ``conflicts_kept`` (on the same file)
-    * ``force_push`` ``no_remote`` (same upstream-resolution failure)
-    * ``force_push`` ``push_failed`` (generic remote rejection, not non-ff)
-
-    Together they take the ``git.py`` diff coverage from ~75% to >=80%.
+    What each answer of the engine makes the store report is tested without
+    a repository in ``tests/test_git_exchange_port.py``. These tests keep the
+    cases git itself has to produce.
     """
 
+    @pytest.mark.small
     def test_force_pull_without_repo_path_raises_runtime_error(self) -> None:
         """``force_pull`` requires ``repo_path`` set at construction time."""
         from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
@@ -631,6 +340,7 @@ class TestForceMethodsErrorBranches:
         with pytest.raises(RuntimeError, match="repo_path"):
             strategy.force_pull()
 
+    @pytest.mark.small
     def test_force_push_without_repo_path_raises_runtime_error(self) -> None:
         """``force_push`` requires ``repo_path`` set at construction time."""
         from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
@@ -641,6 +351,7 @@ class TestForceMethodsErrorBranches:
         with pytest.raises(RuntimeError, match="repo_path"):
             strategy.force_push()
 
+    @pytest.mark.medium
     def test_force_pull_fetch_failed_when_remote_unreachable(
         self, tmp_path: Path
     ) -> None:
@@ -677,6 +388,7 @@ class TestForceMethodsErrorBranches:
         assert result.revision_before == head_before
         assert result.revision_after == head_before
 
+    @pytest.mark.medium
     def test_force_pull_no_remote_when_upstream_and_origin_head_missing(
         self, tmp_path: Path
     ) -> None:
@@ -690,9 +402,6 @@ class TestForceMethodsErrorBranches:
           ``git push -u``),
         * ``rev-parse origin/HEAD`` fails (the empty bare remote has no
           ``HEAD`` symbolic ref to populate ``origin/HEAD``).
-
-        That triple condition exercises the ``no_remote`` return inside
-        ``force_pull`` (lines 1029-1042).
         """
         from markdown_vault_mcp.git import (
             PULL_OUTCOME_NO_REMOTE,
@@ -725,46 +434,14 @@ class TestForceMethodsErrorBranches:
         assert result.outcome == PULL_OUTCOME_NO_REMOTE
         assert result.revisions_received == 0
 
-    def test_force_pull_brings_nothing_from_a_line_with_no_revision(
-        self, git_repo_pair: GitRepoPair, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A named line whose revision cannot be read holds none yet (#2771).
-
-        That is the line of a remote that is still empty; it was
-        ``no_remote`` before a pull could tell the two apart.  The remote
-        was reached and there is nothing to bring in.
-        """
-        from markdown_vault_mcp.git import (
-            PULL_OUTCOME_UP_TO_DATE,
-            GitWriteSettings,
-            GitWriteStrategy,
-        )
-
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False),
-            repo_path=git_repo_pair.local_path,
-        )
-        monkeypatch.setattr(
-            strategy, "_tracking_ref", lambda *_args: "origin/ghost-branch"
-        )
-        head_before = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
-        result = strategy.force_pull()
-
-        assert result.applied is True
-        assert result.outcome == PULL_OUTCOME_UP_TO_DATE
-        assert result.revisions_received == 0
-        assert result.revision_before == head_before
-        assert result.revision_after == head_before
-
+    @pytest.mark.medium
     def test_force_pull_merged_when_divergent_on_different_files(
         self, git_repo_pair: GitRepoPair
     ) -> None:
         """Divergent commits touching different files → one merge revision.
 
-        Covers the ``PULL_OUTCOME_MERGED`` success path, which is not
-        exercised by the conflict-resolution test in ``test_git_sync.py``
-        (that path edits the same file on both sides and ends up in the
-        sibling-resolution branch).
+        Edits to the same file on both sides are kept apart instead;
+        ``tests/test_git_conflicted_pull.py`` has those.
         """
         from markdown_vault_mcp.git import (
             PULL_OUTCOME_MERGED,
@@ -804,6 +481,7 @@ class TestForceMethodsErrorBranches:
         assert (git_repo_pair.local_path / "remote_only.md").exists()
         assert (git_repo_pair.local_path / "local_only.md").exists()
 
+    @pytest.mark.medium
     @pytest.mark.parametrize(
         ("remote_file", "local_edits", "outcome"),
         [
@@ -920,6 +598,7 @@ class TestForceMethodsErrorBranches:
             f"{GitWriteStrategy.DEFAULT_COMMIT_NAME} <{GitWriteStrategy.DEFAULT_COMMIT_EMAIL}>"
         )
 
+    @pytest.mark.medium
     def test_git_env_carries_the_commit_identity(self) -> None:
         """``git_env`` puts the identity in the env with or without a token."""
         from markdown_vault_mcp.git._run import cleanup_git_env, git_env
@@ -947,6 +626,7 @@ class TestForceMethodsErrorBranches:
         finally:
             cleanup_git_env(with_token)
 
+    @pytest.mark.medium
     def test_cleanup_leaves_an_inherited_askpass_alone(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -980,144 +660,3 @@ class TestForceMethodsErrorBranches:
         cleanup_git_env(own)
         assert not own_script.exists()
         assert operator_askpass.exists()
-
-    def test_force_push_no_remote_when_upstream_and_origin_head_missing(
-        self, tmp_path: Path
-    ) -> None:
-        """No tracking branch and no ``origin/HEAD`` → ``outcome='no_remote'``.
-
-        Mirrors the ``force_pull`` ``no_remote`` test for the push side
-        (lines 1334-1351).  ``force_push`` does not call ``git fetch``, so
-        an empty bare remote is enough to make both upstream lookups fail.
-        """
-        from markdown_vault_mcp.git import (
-            PUSH_OUTCOME_NO_REMOTE,
-            GitWriteSettings,
-            GitWriteStrategy,
-        )
-
-        empty_remote = tmp_path / "empty.git"
-        empty_remote.mkdir()
-        _run_git(empty_remote, "init", "--bare", "--initial-branch=main")
-
-        repo = tmp_path / "repo"
-        repo.mkdir()
-        _run_git(repo, "init", "--initial-branch=main")
-        _run_git(repo, "config", "user.email", "x@example.com")
-        _run_git(repo, "config", "user.name", "X")
-        _run_git(repo, "remote", "add", "origin", str(empty_remote))
-        (repo / "f.md").write_text("hi\n")
-        _run_git(repo, "add", "f.md")
-        _run_git(repo, "commit", "-m", "initial")
-        # No ``git push -u`` — upstream tracking is intentionally absent.
-
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=False, enable_push=True), repo_path=repo
-        )
-        result = strategy.force_push()
-
-        assert result.applied is False
-        assert result.outcome == PUSH_OUTCOME_NO_REMOTE
-        assert result.revisions_published == 0
-        assert result.hint is not None
-        assert "Tell the user" in result.hint
-
-    def test_force_pull_conflict_commit_failure_surfaces_resolution_failed(
-        self,
-        git_repo_pair: GitRepoPair,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """A merge revision that cannot be recorded fails the pull, nothing moved (#462)."""
-        from markdown_vault_mcp.git import (
-            PULL_OUTCOME_NOT_COMBINED,
-            GitWriteSettings,
-            GitWriteStrategy,
-        )
-
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_commit_fail",
-            file_name="README.md",
-            body="# remote\n",
-        )
-        (git_repo_pair.local_path / "README.md").write_text("# local\n")
-        _run_git(git_repo_pair.local_path, "add", "README.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
-
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False),
-            repo_path=git_repo_pair.local_path,
-        )
-
-        real_run = subprocess.run
-
-        def _patched_run(args: list[str], **kwargs: object) -> object:
-            if isinstance(args, list) and "commit-tree" in args:
-                raise subprocess.CalledProcessError(
-                    128, args, "", "fatal: the store refused the revision"
-                )
-            return real_run(args, **kwargs)  # type: ignore[call-overload]
-
-        monkeypatch.setattr(subprocess, "run", _patched_run)
-
-        head_before = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
-        result = strategy.force_pull()
-        monkeypatch.undo()
-        head_after = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
-
-        assert result.applied is False
-        assert result.outcome == PULL_OUTCOME_NOT_COMBINED
-        assert why_not_integrated(caplog) == "fatal: the store refused the revision"
-        assert (
-            result.revision_before == result.revision_after == head_before == head_after
-        )
-        assert result.conflict_files == ()
-        assert (git_repo_pair.local_path / "README.md").read_text() == "# local\n"
-        assert not list(git_repo_pair.local_path.glob("*.conflict-mcp-*"))
-        assert _run_git(git_repo_pair.local_path, "status", "--porcelain") == ""
-
-    def test_force_push_to_unreachable_remote_returns_failed(
-        self, git_repo_pair: GitRepoPair
-    ) -> None:
-        """Generic push failure (not non-ff) → ``outcome='failed'`` + the server's hint.
-
-        Repoint origin at a non-existent path so ``git push`` fails with a
-        connection / lookup error rather than the well-known non-fast-forward
-        message.  Covers the error-handling tail of ``force_push`` (lines
-        1441-1453).
-        """
-        from markdown_vault_mcp.git import (
-            PUSH_OUTCOME_FAILED,
-            GitWriteSettings,
-            GitWriteStrategy,
-        )
-
-        # Stage a local commit so there's actually something to push.
-        (git_repo_pair.local_path / "to_push.md").write_text("payload\n")
-        _run_git(git_repo_pair.local_path, "add", "to_push.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "to push")
-
-        # Re-point origin at a bogus path — ``rev-parse @{upstream}`` still
-        # works (tracking metadata remains), but ``git push`` fails.
-        _run_git(
-            git_repo_pair.local_path,
-            "remote",
-            "set-url",
-            "origin",
-            str(git_repo_pair.local_path.parent / "definitely-not-a-repo"),
-        )
-
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=False, enable_push=True),
-            repo_path=git_repo_pair.local_path,
-        )
-        result = strategy.force_push()
-
-        assert result.applied is False
-        assert result.outcome == PUSH_OUTCOME_FAILED
-        assert result.revisions_published == 0
-        # The hint is the server's sentence; what git said is not in it.
-        assert result.hint is not None
-        assert result.hint.startswith("The remote did not accept the push")
-        assert "definitely-not-a-repo" not in result.hint

@@ -23,7 +23,8 @@ from markdown_vault_mcp.exceptions import (
     NoteTooLargeError,
     VaultUnavailableError,
 )
-from markdown_vault_mcp.types import NavigationEntry
+from markdown_vault_mcp.okf_navigation import synthesize_navigation
+from markdown_vault_mcp.types import ListedNote, NavigationEntry
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import _parse_tool_data, wait_for_mcp_writer_drain
 from tests.server_factory import make_server
@@ -65,6 +66,55 @@ def _write(root: Path, files: dict[str, str | bytes]) -> None:
             target.write_text(content, encoding="utf-8")
 
 
+def _note(path: str, title: str = "T", **frontmatter: object) -> ListedNote:
+    return ListedNote(path, title, path.rpartition("/")[0], frontmatter, 0.0)
+
+
+@pytest.mark.small
+class TestSynthesizeNavigation:
+    """What a synthesized listing names, from the notes under the folder."""
+
+    def test_names_each_note_with_its_description(self) -> None:
+        nav = synthesize_navigation(
+            "s",
+            [
+                _note("s/a.md", "Alpha", description="  The first one. "),
+                _note("s/b.md", "Bravo", description=" "),
+                _note("s/c.md", "Charlie", description=["not text"]),
+            ],
+        )
+        assert nav.entries == (
+            NavigationEntry("s/a.md", "note", "Alpha", "The first one."),
+            NavigationEntry("s/b.md", "note", "Bravo", None),
+            NavigationEntry("s/c.md", "note", "Charlie", None),
+        )
+        assert (nav.folder, nav.source) == ("s", "synthesized")
+        assert nav.content.startswith("# s\n")
+        assert "[Alpha](/s/a.md) - The first one." in nav.content
+
+    def test_links_a_subfolder_to_its_index_where_it_has_one(self) -> None:
+        nav = synthesize_navigation(
+            "s", [_note("s/with/index.md"), _note("s/bare/deep/n.md")]
+        )
+        assert nav.entries == (
+            NavigationEntry("s/bare", "folder", "bare", None),
+            NavigationEntry("s/with", "folder", "with", None),
+        )
+        assert "(/s/bare/)" in nav.content
+        assert "(/s/with/index.md)" in nav.content
+
+    def test_names_no_reserved_file_and_no_dot_path(self) -> None:
+        # OKF 0.3 §3.2 rule 4 holds even where an operator serves a dot path.
+        paths = ["a.md", "log.md", ".n.md", ".claude/n.md", "sub/.wip/n.md"]
+        nav = synthesize_navigation("", [_note(path) for path in paths])
+        assert [entry.path for entry in nav.entries] == ["a.md"]
+
+    def test_a_nested_folder_is_titled_by_its_own_name(self) -> None:
+        nav = synthesize_navigation("s/t", [_note("s/t/n.md")])
+        assert nav.content.startswith("# t\n")
+        assert [entry.path for entry in nav.entries] == ["s/t/n.md"]
+
+
 @pytest.fixture
 def vault(tmp_path: Path) -> Iterator[Vault]:
     root = tmp_path / "vault"
@@ -86,6 +136,7 @@ def vault(tmp_path: Path) -> Iterator[Vault]:
         col.close()
 
 
+@pytest.mark.medium
 def test_serves_an_authored_index_as_written(vault: Vault) -> None:
     nav = vault.reader.okf_navigation("guides")
     assert (nav.folder, nav.source, nav.content, nav.entries) == (
@@ -96,12 +147,14 @@ def test_serves_an_authored_index_as_written(vault: Vault) -> None:
     )
 
 
+@pytest.mark.medium
 def test_serves_the_root_index_with_its_frontmatter(vault: Vault) -> None:
     nav = vault.reader.okf_navigation("")
     assert nav.source == "authored"
     assert nav.content == _FILES["index.md"]
 
 
+@pytest.mark.medium
 def test_synthesizes_a_listing_where_no_index_exists(vault: Vault) -> None:
     nav = vault.reader.okf_navigation("topics/")
     assert (nav.folder, nav.source) == ("topics", "synthesized")
@@ -120,11 +173,13 @@ def test_synthesizes_a_listing_where_no_index_exists(vault: Vault) -> None:
     assert "(/topics/deep/)" in nav.content
 
 
+@pytest.mark.medium
 def test_never_writes_a_synthesized_listing(vault: Vault) -> None:
     vault.reader.okf_navigation("topics")
     assert not (vault.source_dir / "topics" / "index.md").exists()
 
 
+@pytest.mark.medium
 def test_a_folder_entry_leads_to_that_folders_navigation(vault: Vault) -> None:
     deep = vault.reader.okf_navigation("topics").entries[-3]
     inner = vault.reader.okf_navigation(deep.path)
@@ -134,27 +189,14 @@ def test_a_folder_entry_leads_to_that_folders_navigation(vault: Vault) -> None:
     ] == ["topics/deep/inner/n.md"]
 
 
-def test_lists_no_dot_path_the_store_serves(tmp_path: Path) -> None:
-    # OKF 0.3 §3.2 rule 4 holds even where an operator serves a dot path.
-    root = tmp_path / "vault"
-    _write(root, {"a.md": "# A\n", ".claude/notes.md": "# Agent\n", ".n.md": "# N\n"})
-    col = Vault(
-        source_dir=root,
-        settings=VaultSettings(read_only=False, no_access_patterns=[".git"]),
-    )
-    try:
-        col.index.build_index()
-        assert [e.path for e in col.reader.okf_navigation("").entries] == ["a.md"]
-    finally:
-        col.close()
-
-
+@pytest.mark.medium
 def test_never_replaces_an_index_it_cannot_read(vault: Vault) -> None:
     (vault.source_dir / "topics" / "index.md").write_bytes(b"# Topics\n\xff\n")
     with pytest.raises(DocumentUnreadableError):
         vault.reader.okf_navigation("topics")
 
 
+@pytest.mark.medium
 def test_refuses_to_synthesize_from_an_incomplete_walk(
     vault: Vault, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -170,6 +212,7 @@ def test_refuses_to_synthesize_from_an_incomplete_walk(
     assert vault.reader.okf_navigation("guides").source == "authored"
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("folder", ["nowhere", "topics/a.md", ".hidden", "_templates"])
 def test_a_folder_that_holds_nothing_served_is_not_found(
     vault: Vault, folder: str
@@ -180,11 +223,13 @@ def test_a_folder_that_holds_nothing_served_is_not_found(
         vault.reader.okf_navigation(folder)
 
 
+@pytest.mark.medium
 def test_refuses_a_folder_with_a_parent_segment(vault: Vault) -> None:
     with pytest.raises(InvalidRequestError):
         vault.reader.okf_navigation("../outside")
 
 
+@pytest.mark.medium
 def test_an_empty_vault_has_empty_root_navigation(tmp_path: Path) -> None:
     root = tmp_path / "vault"
     root.mkdir()
@@ -204,6 +249,7 @@ def _serve(root: Path, monkeypatch: pytest.MonkeyPatch, **env: str) -> None:
         monkeypatch.setenv(f"MARKDOWN_VAULT_MCP_{key}", value)
 
 
+@pytest.mark.medium
 async def test_the_tool_returns_the_navigation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -224,6 +270,7 @@ async def test_the_tool_returns_the_navigation(
     ]
 
 
+@pytest.mark.medium
 async def test_the_tool_reports_a_missing_folder_to_the_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -236,6 +283,7 @@ async def test_the_tool_reports_a_missing_folder_to_the_model(
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
+@pytest.mark.medium
 async def test_the_tool_is_hidden_when_okf_is_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -247,6 +295,7 @@ async def test_the_tool_is_hidden_when_okf_is_off(
     assert "okf_navigation" not in names
 
 
+@pytest.mark.medium
 def test_an_index_whose_frontmatter_does_not_parse_is_unreadable(vault: Vault) -> None:
     # Read as read reads it, and never replaced by a listing.
     (vault.source_dir / "topics" / "index.md").write_text(
@@ -256,6 +305,7 @@ def test_an_index_whose_frontmatter_does_not_parse_is_unreadable(vault: Vault) -
         vault.reader.okf_navigation("topics")
 
 
+@pytest.mark.medium
 def test_an_index_over_the_read_limit_is_read_by_section(tmp_path: Path) -> None:
     root = tmp_path / "vault"
     _write(root, {"guides/index.md": "# Guides\n\n" + "x" * 200 + "\n"})

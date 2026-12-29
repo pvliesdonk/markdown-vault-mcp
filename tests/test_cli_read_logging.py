@@ -1,116 +1,69 @@
-"""Local read logging is quiet by default and restores process policy."""
+"""What a read logs: a local one its warnings, a remote one nothing.
+
+How the level is set is tested in ``test_logging_setup.py``.
+"""
 
 from __future__ import annotations
 
 import json
 import logging
-import os
-import subprocess
-import sys
 from logging.handlers import BufferingHandler
 from typing import TYPE_CHECKING, Any
+from unittest.mock import Mock
 
 import pytest
+from fastmcp import FastMCP
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
+from typer.testing import CliRunner
 
 from markdown_vault_mcp._cli_client import ClientOptions, ClientSettings
-from markdown_vault_mcp._cli_remote import RemoteReply, run_read
+from markdown_vault_mcp._cli_remote import run_read
+from markdown_vault_mcp.cli import app
 from markdown_vault_mcp.exceptions import ConfigurationError
+from tests.fixtures.cli_http import answer_in_memory
 from tests.fixtures.hypothesis_budget import examples
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
-@pytest.mark.parametrize(
-    ("backend", "verbosity", "output"),
-    [
-        ("memory", "default", "text"),
-        ("memory", "INFO", "json"),
-        ("memory", "DEBUG", "agent"),
-        ("memory", "legacy", "text"),
-        ("memory", "verbose", "json"),
-        ("memory", "WARNING", "agent"),
-        ("okf-disk", "default", "json"),
-        ("okf-disk", "DEBUG", "text"),
-        ("unknown", "default", "agent"),
-        ("unknown", "DEBUG", "json"),
-        ("unknown", "WARNING", "text"),
-        ("plain-disk", "default", "text"),
-    ],
-)
-def test_natural_read_logs(
-    tmp_path: Path, backend: str, output: str, verbosity: str
+def _logged(*command: str) -> dict[str, set[str]]:
+    """Run *command* and return the events it logged, by level."""
+    result = CliRunner().invoke(app, command)
+    assert result.exit_code == 0, result.output
+    logged: dict[str, set[str]] = {}
+    for line in result.stderr.splitlines():
+        record = json.loads(line)
+        logged.setdefault(record["level"], set()).add(record.get("event", ""))
+    return logged
+
+
+@pytest.mark.medium  # A vault builds an index of files.
+@pytest.mark.usefixtures("restore_logging_topology")
+def test_a_local_read_logs_its_warnings_and_no_routine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Real memory/OKF INFO is quiet; DEBUG, warnings and admin logs survive."""
-    source = tmp_path / "vault"
-    source.mkdir()
-    (source / "note.md").write_text("# Quartz\nA synthetic note.\n")
-    version = {"okf-disk": "0.2", "unknown": "999.0"}.get(backend)
-    if version:
-        (source / "index.md").write_text(
-            f'---\nokf_version: "{version}"\n---\n# Index\n'
-        )
-    env = dict(
-        os.environ,
-        HOME=str(tmp_path / "home"),
-        XDG_CONFIG_HOME=str(tmp_path / "config"),
-        MARKDOWN_VAULT_MCP_SOURCE_DIR=str(source),
-        MARKDOWN_VAULT_MCP_LOG_FORMAT="json",
-    )
-    env.pop("FASTMCP_LOG_LEVEL", None)
-    if "disk" in backend:
-        env["MARKDOWN_VAULT_MCP_INDEX_PATH"] = str(tmp_path / "index.db")
-        setup = subprocess.run(
-            [sys.executable, "-m", "markdown_vault_mcp.cli", "admin", "index"],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=20,
-        )
-        assert setup.returncode == 0, setup.stderr
-        if backend == "okf-disk" and verbosity == "default":
-            assert '"level": "INFO"' in setup.stderr
-    if verbosity in {"INFO", "DEBUG", "legacy", "WARNING"}:
-        env[
-            "FASTMCP_LOG_LEVEL"
-            if verbosity == "legacy"
-            else "MARKDOWN_VAULT_MCP_LOG_LEVEL"
-        ] = "DEBUG" if verbosity == "legacy" else verbosity
-    command = [
-        sys.executable,
-        "-m",
-        "markdown_vault_mcp.cli",
-        *(["-v"] if verbosity == "verbose" else []),
-        "stats",
-        "--local",
-        *([] if output == "text" else ["--" + output]),
-    ]
-    result = subprocess.run(
-        command, env=env, capture_output=True, text=True, timeout=20
-    )
-    assert result.returncode == 0, result.stderr
-    assert "document_count" in result.stdout
-    records = [json.loads(line) for line in result.stderr.splitlines()]
-    verbose = verbosity in {"DEBUG", "legacy", "verbose"}
-    if not verbose:
-        assert not any(record["level"] == "INFO" for record in records)
-    elif backend != "plain-disk":
-        assert any(record["level"] == "INFO" for record in records)
-    if backend == "unknown":
-        assert any(record.get("event") == "okf_unknown_version" for record in records)
-    if verbosity == "legacy":
-        assert "log_level_env_deprecated" in result.stderr
+    (tmp_path / "index.md").write_text('---\nokf_version: "999.0"\n---\n# Index\n')
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_LOG_FORMAT", "json")
+    quiet = _logged("stats", "--local")
+    assert quiet == {"WARNING": {"okf_unknown_version"}}
+    # -v asks for everything, and any other command logs its routine unasked.
+    for command in (["-v", "stats", "--local"], ["admin", "index"]):
+        logged = _logged(*command)
+        assert logged["WARNING"] == {"okf_unknown_version"}
+        assert logged["INFO"]
 
 
+@pytest.mark.medium  # Hypothesis runs many examples.
 @given(
     st.sampled_from([10, 20, 30, 40, 50]),
     st.integers(min_value=0, max_value=60),
     st.sampled_from([None, ConfigurationError, RuntimeError, KeyboardInterrupt]),
 )
 @example(20, 0, None)
-@settings(max_examples=examples(80))
+@settings(max_examples=examples(80), deadline=None)
 def test_local_read_restores_logging(level: int, previous: int, fault: Any) -> None:
     """Every callback outcome retains stricter policy and restores the prior state."""
     root = logging.getLogger()
@@ -168,28 +121,29 @@ def test_local_read_restores_logging(level: int, previous: int, fault: Any) -> N
         logging.disable(saved[1])
 
 
-def test_remote_keeps_security_suppression(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+@pytest.mark.small
+def test_a_remote_read_hides_what_its_transport_logs(
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Remote DEBUG still hides credential-bearing transport logs and skips local."""
+    server = FastMCP("synthetic-vault")
 
-    async def remote(*_args: Any) -> RemoteReply:
-        logging.getLogger(__name__).error("synthetic_secret")
-        return RemoteReply("remote")
+    @server.tool
+    async def stats() -> str:
+        logging.getLogger("httpx").error("a secret of the connection")
+        return "remote"
 
-    def forbidden() -> None:
-        raise AssertionError("local callback reached")
-
-    monkeypatch.setattr("markdown_vault_mcp._cli_remote._call", remote)
-    previous = logging.root.manager.disable
-    with caplog.at_level(logging.DEBUG):
-        result = run_read(
+    local = Mock()
+    with caplog.at_level(logging.DEBUG), answer_in_memory(server):
+        previous = logging.root.manager.disable
+        reply = run_read(
             "stats",
             {},
             ClientOptions(),
-            forbidden,
+            local,
             settings=ClientSettings("https://example.invalid/mcp"),
         )
-    assert result.data == "remote"
+        # caplog restores it too, so look before it does.
+        assert logging.root.manager.disable == previous
+    assert reply.data == "remote"
     assert not caplog.records
-    assert logging.root.manager.disable == previous
+    local.assert_not_called()

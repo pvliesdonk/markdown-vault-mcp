@@ -3,20 +3,32 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 from typing import TYPE_CHECKING
-from unittest.mock import patch
 
 import pytest
 
+from markdown_vault_mcp.git._cli_engine import _has_uncommitted_changes
+from markdown_vault_mcp.git._engine import EngineError
+from markdown_vault_mcp.git.health import SyncHealthTracker
 from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
+from tests.fixtures.clock import FakeClock
+from tests.fixtures.exchange import (
+    FakeExchange,
+    exchanging_settings,
+    exchanging_store,
+)
 from tests.fixtures.git import _run_git
+from tests.fixtures.recording import ROOT, FakeRecorder, recording_settings
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from tests.fixtures.git import GitRepoPair
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("change", ["modified", "staged", "deleted", "untracked"])
 @pytest.mark.parametrize("managed", [False, True])
 def test_startup_reports_but_preserves_uncommitted_work(
@@ -64,68 +76,145 @@ def test_startup_reports_but_preserves_uncommitted_work(
         strategy.close()
 
 
-@pytest.mark.parametrize("entry", ["constructor", "start", "sync", "closed"])
-def test_startup_entry_points_check_only_an_open_strategy(
-    git_repo_pair: GitRepoPair, entry: str
+def _left_dirty() -> FakeExchange:
+    """Return an engine at one revision, with leftovers and no remote."""
+    engine = FakeExchange({"a": ()}, here="a", there=None, linked=False)
+    engine.leftovers = True
+    return engine
+
+
+def _unstarted(engine: FakeExchange) -> GitWriteStrategy:
+    """Return a store that was told of no vault folder yet."""
+    return GitWriteStrategy(exchanging_settings(engine, enable_push=False))
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    "enter",
+    [
+        lambda store, root: store.validate_startup(root),
+        lambda store, root: store.start(repo_path=root, pull_interval_s=0),
+    ],
+    ids=["validate", "start"],
+)
+def test_startup_reports_leftovers_without_a_usable_remote(
+    enter: Callable[[GitWriteStrategy, Path], None],
 ) -> None:
-    """Open lifecycle entry points inspect even without a usable remote."""
+    engine = _left_dirty()
+    store = _unstarted(engine)
+    assert store.sync_health() is None
+
+    enter(store, engine.root)
+
+    health = store.sync_health()
+    assert health is not None
+    assert health.reason == "unrecorded_changes"
+
+
+@pytest.mark.small
+def test_a_first_sync_reports_leftovers_without_a_usable_remote() -> None:
+    engine = _left_dirty()
+    store = _unstarted(engine)
+
+    assert store.sync_once(engine.root) is False
+
+    assert store.sync_health() is not None
+    assert engine.calls == []
+
+
+@pytest.mark.small
+def test_a_closed_store_does_not_look() -> None:
+    engine = _left_dirty()
+    store = _unstarted(engine)
+    store.close()
+
+    store.start(repo_path=engine.root, pull_interval_s=600)
+
+    assert store.sync_health() is None
+    assert engine.inspections == 0
+
+
+@pytest.mark.medium
+def test_an_ignored_file_is_no_leftover(
+    git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture
+) -> None:
     repo = git_repo_pair.local_path
-    _run_git(repo, "remote", "remove", "origin")
-    (repo / "README.md").write_text("pending\n")
-    strategy = GitWriteStrategy(
-        GitWriteSettings(enable_push=False, git_lfs=False),
-        repo_path=repo if entry == "constructor" else None,
-    )
-    try:
-        if entry == "closed":
-            strategy.close()
-            with patch("subprocess.run", side_effect=AssertionError("closed git")):
-                strategy.start(repo_path=repo, pull_interval_s=600)
-            assert strategy.sync_health() is None
-            return
-        if entry == "start":
-            strategy.start(repo_path=repo, pull_interval_s=0)
-        elif entry == "sync":
-            strategy.sync_once(repo)
-        assert strategy.sync_health() is not None
-    finally:
-        strategy.close()
+    (repo / ".git" / "info" / "exclude").write_text("ignored.txt\n")
+    (repo / "ignored.txt").write_text("ignored\n")
 
-
-@pytest.mark.parametrize("with_git", [False, True])
-def test_clean_or_non_git_startup_stays_quiet(
-    git_repo_pair: GitRepoPair,
-    tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
-    with_git: bool,
-) -> None:
-    """Ignored files do not create a warning, nor does a plain-directory vault."""
-    repo = git_repo_pair.local_path if with_git else tmp_path
-    if with_git:
-        (repo / ".git" / "info" / "exclude").write_text("ignored.txt\n")
-        (repo / "ignored.txt").write_text("ignored\n")
-    strategy = GitWriteStrategy(
+    store = GitWriteStrategy(
         GitWriteSettings(enable_push=False, git_lfs=False), repo_path=repo
     )
-    try:
-        assert strategy.sync_health() is None
-        assert "git_worktree_dirty" not in caplog.text
-        if with_git:
-            # Normal queued writes after a clean startup must not open a
-            # startup condition while another path is still pending.
-            (repo / "pending.md").write_text("pending\n")
-            (repo / "written.md").write_text("written\n")
-            strategy(repo / "written.md", "written\n", "write")
-            assert strategy.sync_health() is None
-    finally:
-        strategy.close()
+
+    assert store.sync_health() is None
+    assert "git_worktree_dirty" not in caplog.text
 
 
+@pytest.mark.medium
+def test_a_folder_in_no_repository_stays_quiet(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = GitWriteStrategy(
+        GitWriteSettings(enable_push=False, git_lfs=False), repo_path=tmp_path
+    )
+
+    assert store.sync_health() is None
+    assert "git_worktree" not in caplog.text
+
+
+@pytest.mark.small
+def test_a_write_after_a_clean_startup_opens_no_startup_condition() -> None:
+    """Another write may still wait for its turn; that is not leftover work."""
+    recorder = FakeRecorder()
+    store = GitWriteStrategy(recording_settings(recorder), repo_path=ROOT)
+    recorder.leftovers = True
+
+    store(ROOT / "written.md", "written\n", "write")
+
+    assert [revision.names for revision in recorder.revisions] == [("written.md",)]
+    assert store.sync_health() is None
+
+
+def _record_by_write(store: GitWriteStrategy, repo: Path) -> None:
+    store(repo / "other.md", "other pending\n", "write")
+
+
+def _record_by_batch(store: GitWriteStrategy, repo: Path) -> None:
+    store.on_write_batch([(repo / "other.md", "write", None, None)], "write")
+
+
+def _operator_records(store: GitWriteStrategy, repo: Path) -> None:
+    before = store.sync_health()
+    _run_git(repo, "add", "other.md")
+    _run_git(repo, "commit", "-m", "operator recovery")
+    # What a write result reads is remembered; it runs no git of its own.
+    assert store.sync_health() == before
+
+
+def _operator_records_before_a_pull(store: GitWriteStrategy, repo: Path) -> None:
+    _operator_records(store, repo)
+    store.sync_once(repo)
+
+
+def _operator_records_before_a_push(store: GitWriteStrategy, repo: Path) -> None:
+    _operator_records(store, repo)
+    store.force_push()
+
+
+@pytest.mark.medium
 @pytest.mark.parametrize(
-    "repair", ["commit", "batch", "external_pull", "external_push"]
+    "repair",
+    [
+        _record_by_write,
+        _record_by_batch,
+        _operator_records_before_a_pull,
+        _operator_records_before_a_push,
+    ],
 )
 def test_startup_dirt_clears_only_after_observing_a_clean_tree(
-    git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture, repair: str
+    git_repo_pair: GitRepoPair,
+    caplog: pytest.LogCaptureFixture,
+    repair: Callable[[GitWriteStrategy, Path], None],
 ) -> None:
     """Success at the remote or on one path does not hide another dirty path."""
     repo = git_repo_pair.local_path
@@ -145,20 +234,7 @@ def test_startup_dirt_clears_only_after_observing_a_clean_tree(
         strategy(repo / "README.md", "pending\n", "write")
         assert strategy.sync_health() == first
         with caplog.at_level(logging.INFO):
-            if repair == "commit":
-                strategy(repo / "other.md", "other pending\n", "write")
-            elif repair == "batch":
-                strategy.on_write_batch(
-                    [(repo / "other.md", "write", None, None)], "write"
-                )
-            else:
-                _run_git(repo, "add", "other.md")
-                _run_git(repo, "commit", "-m", "operator recovery")
-                assert strategy.sync_health() == first  # cached, not a subprocess
-                if repair == "external_push":
-                    strategy.force_push()
-                else:
-                    strategy.sync_once(repo)
+            repair(strategy, repo)
         assert strategy.sync_health() is None
         assert caplog.text.count("git_worktree_dirty") == 1
         assert caplog.text.count("git_worktree_clean") == 1
@@ -166,14 +242,13 @@ def test_startup_dirt_clears_only_after_observing_a_clean_tree(
         strategy.close()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("dirt_clears_first", [False, True])
 @pytest.mark.parametrize("last_remote", ["push", "pull"])
 def test_worktree_and_remote_recovery_are_reported_independently(
     caplog: pytest.LogCaptureFixture, dirt_clears_first: bool, last_remote: str
 ) -> None:
     """Each condition logs recovery once, whichever one remains outstanding."""
-    from markdown_vault_mcp.git.health import SyncHealthTracker
-
     tracker = SyncHealthTracker()
     with caplog.at_level(logging.INFO):
         tracker.worktree_observed(dirty=True)
@@ -213,37 +288,40 @@ def test_worktree_and_remote_recovery_are_reported_independently(
         assert caplog.text.count("git_worktree_clean") == 1
 
 
+#: How a look at the working tree can fail: git's own errors, and the one
+#: any other engine raises.
+_FAILED_LOOKS = [
+    OSError("private detail"),
+    subprocess.TimeoutExpired("git", 10),
+    subprocess.CalledProcessError(1, "git", stderr="private detail"),
+    EngineError("private detail"),
+]
+
+
+@pytest.mark.small
+@pytest.mark.parametrize("failure", _FAILED_LOOKS, ids=lambda exc: type(exc).__name__)
 def test_failed_status_does_not_clear_dirty_health(
-    git_repo_pair: GitRepoPair,
-    caplog: pytest.LogCaptureFixture,
-    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture, failure: Exception
 ) -> None:
     """A failed or timed-out observation is not evidence that work was saved."""
-    import subprocess
+    engine = _left_dirty()
+    store = exchanging_store(engine)
+    dirty = store.sync_health()
+    assert dirty is not None
+    engine.leftovers = failure
 
-    monkeypatch.setattr("markdown_vault_mcp.git.strategy._WORKTREE_RETRY_S", 0.0)
-    repo = git_repo_pair.local_path
-    (repo / "README.md").write_text("pending\n")
-    strategy = GitWriteStrategy(
-        GitWriteSettings(enable_push=False, git_lfs=False), repo_path=repo
+    store.sync_once(engine.root)
+
+    assert engine.inspections == 2
+    assert store.sync_health() == dirty
+    assert (
+        f"git_worktree_check_failed action=inspect_git_status error={type(failure).__name__}"
+        in caplog.text
     )
-    dirty = strategy.sync_health()
-    try:
-        for failure in (
-            OSError("private detail"),
-            subprocess.TimeoutExpired("git", 10),
-            subprocess.CalledProcessError(1, "git", stderr="private detail"),
-        ):
-            with patch("subprocess.run", side_effect=failure):
-                with strategy._lock:
-                    strategy._observe_worktree(repo)
-                assert strategy.sync_health() == dirty
-        assert "git_worktree_check_failed" in caplog.text
-        assert "private detail" not in caplog.text
-    finally:
-        strategy.close()
+    assert "private detail" not in caplog.text
 
 
+@pytest.mark.medium
 def test_subdirectory_vault_reports_changes_in_its_repository(
     git_repo_pair: GitRepoPair,
 ) -> None:
@@ -261,41 +339,30 @@ def test_subdirectory_vault_reports_changes_in_its_repository(
         strategy.close()
 
 
+@pytest.mark.small
 def test_first_failed_check_is_retried_after_a_commit(
-    git_repo_pair: GitRepoPair,
     caplog: pytest.LogCaptureFixture,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A startup inspection that failed is retried, warning only once."""
-    import subprocess
+    clock = FakeClock()
+    recorder = FakeRecorder()
+    recorder.leftovers = subprocess.TimeoutExpired("git", 10)
+    store = GitWriteStrategy(recording_settings(recorder, clock=clock), repo_path=ROOT)
+    clock.advance(60)
+    store(ROOT / "one.md", "written\n", "write")
+    assert store.sync_health() is None
+    assert caplog.text.count("git_worktree_check_failed") == 1
 
-    monkeypatch.setattr("markdown_vault_mcp.git.strategy._WORKTREE_RETRY_S", 0.0)
-    repo = git_repo_pair.local_path
-    (repo / "other.md").write_text("left behind\n")
-    real_run = subprocess.run
+    recorder.leftovers = True
+    clock.advance(60)
+    store(ROOT / "two.md", "written\n", "write")
 
-    def status_times_out(args: list[str], *a: object, **k: object) -> object:
-        if "status" in args:
-            raise subprocess.TimeoutExpired("git", 10)
-        return real_run(args, *a, **k)  # type: ignore[call-overload]
-
-    with patch("subprocess.run", side_effect=status_times_out):
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_push=False, git_lfs=False), repo_path=repo
-        )
-        with strategy._lock:
-            strategy._observe_worktree(repo)
-    try:
-        assert strategy.sync_health() is None
-        assert caplog.text.count("git_worktree_check_failed") == 1
-        strategy(repo / "README.md", "written\n", "write")
-        health = strategy.sync_health()
-        assert health is not None
-        assert health.reason == "unrecorded_changes"
-    finally:
-        strategy.close()
+    health = store.sync_health()
+    assert health is not None
+    assert health.reason == "unrecorded_changes"
 
 
+@pytest.mark.medium
 def test_nested_repositories_and_lagging_submodules_are_not_dirt(
     git_repo_pair: GitRepoPair, tmp_path: Path
 ) -> None:
@@ -336,6 +403,7 @@ def test_nested_repositories_and_lagging_submodules_are_not_dirt(
         strategy.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("status", "dirty"),
     [
@@ -349,39 +417,23 @@ def test_nested_repositories_and_lagging_submodules_are_not_dirt(
 )
 def test_status_parser(tmp_path: Path, status: bytes, dirty: bool) -> None:
     """Only untracked directories holding a repository are discounted."""
-    from markdown_vault_mcp.git._cli_engine import _has_uncommitted_changes
-
     (tmp_path / "nested" / ".git").mkdir(parents=True)
     (tmp_path / "plain").mkdir()
     assert _has_uncommitted_changes(status, tmp_path) is dirty
 
 
-def test_failed_check_backs_off_before_retrying(
-    git_repo_pair: GitRepoPair,
-) -> None:
-    """A status that keeps failing is not rerun on every commit."""
-    import subprocess
+@pytest.mark.small
+def test_failed_check_backs_off_before_retrying() -> None:
+    """A status that keeps failing is rerun once a minute, not on every sync."""
+    clock = FakeClock()
+    engine = _left_dirty()
+    engine.leftovers = subprocess.TimeoutExpired("git", 10)
+    store = exchanging_store(engine, clock=clock)
 
-    repo = git_repo_pair.local_path
-    strategy = GitWriteStrategy(GitWriteSettings(enable_push=False, git_lfs=False))
-    try:
-        calls = 0
+    inspections = []
+    for seconds in (0, 59, 1, 59, 1):
+        clock.advance(seconds)
+        store.sync_once(engine.root)
+        inspections.append(engine.inspections)
 
-        def status_times_out(*_a: object, **_k: object) -> object:
-            nonlocal calls
-            calls += 1
-            raise subprocess.TimeoutExpired("git", 10)
-
-        with (
-            patch("subprocess.run", side_effect=status_times_out),
-            strategy._lock,
-        ):
-            strategy._observe_worktree(repo)
-            strategy._observe_worktree(repo)
-        assert calls == 1
-        strategy._worktree_retry_at = 0.0  # back-off elapsed
-        with strategy._lock:
-            strategy._observe_worktree(repo)
-        assert strategy._worktree_retry_at is None
-    finally:
-        strategy.close()
+    assert inspections == [1, 1, 2, 2, 3]

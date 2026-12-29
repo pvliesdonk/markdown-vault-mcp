@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
@@ -49,6 +50,7 @@ def test_resolve_path_field(value: object, expected: str | None) -> None:
     assert resolve_path_field(value, "metrics/old.md") == expected
 
 
+@pytest.mark.small
 def test_only_a_deprecated_note_carries_superseded_by() -> None:
     meta = {"type": "Metric", "superseded_by": "new.md"}
     assert "superseded_by" not in derive_annotation(meta, path="m/old.md")
@@ -62,6 +64,7 @@ def test_only_a_deprecated_note_carries_superseded_by() -> None:
     assert "superseded_by" not in derive_annotation(deprecated)
 
 
+@pytest.mark.small
 def test_hits_carry_the_resolved_replacement() -> None:
     hits = [
         {
@@ -91,6 +94,7 @@ def bundle(tmp_path: Path) -> Iterator[Vault]:
         col.close()
 
 
+@pytest.mark.medium
 def test_read_gives_the_replacement_path(bundle: Vault) -> None:
     okf = read_payload(bundle, "metrics/old.md")["okf"]
     assert okf["superseded_by"] == "metrics/gross-margin.md"

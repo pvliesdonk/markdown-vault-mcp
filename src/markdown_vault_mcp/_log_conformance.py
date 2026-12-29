@@ -151,19 +151,26 @@ def _is_level_call(call: ast.Call, receivers: set[str]) -> bool:
     )
 
 
-def _scan_file(path: Path) -> list[LogCallViolation]:
-    """Violations in the single file at *path*; empty when it has none.
+def nonconforming_calls_in_source(source: bytes, path: Path) -> list[LogCallViolation]:
+    """Report every logging call in one module's *source* that breaks the grammar.
 
-    Also empty, without walking the tree, when the file binds no
+    Empty, without walking the tree, when the module binds no
     ``logging.getLogger(...)`` receiver at all — there is nothing a call in
     it could conform or fail to conform to.
+
+    Args:
+        source: The module's bytes. Not text: ``ast.parse`` decodes bytes per
+            PEP 263 (an encoding cookie or a BOM) the way the interpreter
+            does, while text would already carry the reader's guess.
+        path: The file the source came from, named in each violation.
+
+    Returns:
+        Violations, sorted by line; empty when everything conforms.
+
+    Raises:
+        SyntaxError: If *source* cannot be parsed.
     """
-    # Bytes, not str: ``ast.parse`` decodes per PEP 263 (an encoding cookie
-    # or a BOM) the same way the interpreter does, independent of the
-    # locale. ``Path.read_text()`` would decode with the locale encoding
-    # instead, so a non-ASCII source file would raise ``UnicodeDecodeError``
-    # under e.g. ``LC_ALL=C``.
-    tree = ast.parse(path.read_bytes(), filename=str(path))
+    tree = ast.parse(source, filename=str(path))
     receivers = _logger_names(tree)
     if not receivers:
         return []
@@ -173,7 +180,7 @@ def _scan_file(path: Path) -> list[LogCallViolation]:
             found = _violation(path, node)
             if found is not None:
                 violations.append(found)
-    return violations
+    return sorted(violations, key=lambda v: v.line)
 
 
 def find_nonconforming_log_calls(root: Path) -> list[LogCallViolation]:
@@ -205,6 +212,6 @@ def find_nonconforming_log_calls(root: Path) -> list[LogCallViolation]:
     if not is_directory(root):
         raise NotADirectoryError(f"not a directory: {root}")
     violations: list[LogCallViolation] = []
-    for path in sorted(root.rglob("*.py")):
-        violations.extend(_scan_file(path))
-    return sorted(violations, key=lambda v: (str(v.path), v.line))
+    for path in sorted(root.rglob("*.py"), key=str):
+        violations.extend(nonconforming_calls_in_source(path.read_bytes(), path))
+    return violations

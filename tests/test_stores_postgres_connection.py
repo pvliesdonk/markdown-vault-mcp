@@ -43,6 +43,7 @@ def _connect_error(*, needs: bool, used: bool) -> psycopg.OperationalError:
     )
 
 
+@pytest.mark.small
 def test_unavailable_names_the_reason_and_logs_it(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -58,12 +59,14 @@ def test_unavailable_names_the_reason_and_logs_it(
     assert record.args == (_SCHEMA, "refused", "PostgreSQL refused.")
 
 
+@pytest.mark.small
 def test_not_configured_carries_backend_and_schema() -> None:
     exc = pg.not_configured("Create it.", schema=_SCHEMA)
     assert isinstance(exc, StoreNotConfiguredError)
     assert (exc.backend, exc.location) == ("postgres", _SCHEMA)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("exc", "reason"),
     [
@@ -82,6 +85,7 @@ def test_connect_failures_get_the_documented_reason(
     assert str(outcome).endswith(f"(reason={reason})")
 
 
+@pytest.mark.small
 def test_needs_password_is_tested_before_used_password() -> None:
     """libpq sets used_password when none was supplied too (reference: libpq-status)."""
     outcome = pg.classify_connect_failure(
@@ -90,6 +94,7 @@ def test_needs_password_is_tested_before_used_password() -> None:
     assert "reason=no_password" in str(outcome)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("sqlstate", "reason"),
     [
@@ -115,6 +120,7 @@ def test_errors_after_connecting_are_unavailable_by_class(
         assert sqlstate in str(outcome)
 
 
+@pytest.mark.small
 def test_error_without_sqlstate_is_unavailable_connect() -> None:
     outcome = pg.classify_error(
         psycopg.OperationalError("server closed the connection unexpectedly"),
@@ -125,6 +131,7 @@ def test_error_without_sqlstate_is_unavailable_connect() -> None:
     assert str(outcome).endswith("(reason=connect)")
 
 
+@pytest.mark.small
 def test_prepare_conninfo_adds_the_defaults() -> None:
     params = conninfo_to_dict(pg.prepare_conninfo("host=db dbname=x", schema=_SCHEMA))
     assert params["connect_timeout"] == "10"
@@ -133,6 +140,7 @@ def test_prepare_conninfo_adds_the_defaults() -> None:
     assert (params["keepalives_interval"], params["keepalives_count"]) == ("10", "3")
 
 
+@pytest.mark.small
 def test_prepare_conninfo_keeps_what_the_operator_set() -> None:
     dsn = "postgresql://u@db/x?connect_timeout=3&application_name=mine&keepalives=0"
     params = conninfo_to_dict(pg.prepare_conninfo(dsn, schema=_SCHEMA))
@@ -140,6 +148,7 @@ def test_prepare_conninfo_keeps_what_the_operator_set() -> None:
     assert params["keepalives"] == "0"
 
 
+@pytest.mark.small
 def test_an_invalid_dsn_is_not_configured_without_echoing_it() -> None:
     with pytest.raises(
         StoreNotConfiguredError, match="not a valid connection string"
@@ -230,6 +239,7 @@ def test_connect_reports_a_refused_port_as_connect(
     assert _reason_of(_with(postgres_server, port="1")) == "connect"
 
 
+@pytest.mark.medium
 def test_connect_reports_a_silent_peer_as_timeout(silent_port: int) -> None:
     conninfo = pg.prepare_conninfo(
         f"host=127.0.0.1 port={silent_port} user=u password=p dbname=d "
@@ -483,6 +493,7 @@ def test_pool_sets_search_path_for_a_mixed_case_schema(
         )
 
 
+@pytest.mark.medium
 def test_pool_that_cannot_connect_is_unavailable_pool_and_closed(
     silent_port: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -508,6 +519,7 @@ def test_pool_that_cannot_connect_is_unavailable_pool_and_closed(
     assert not [t for t in threading.enumerate() if t.name.startswith("mvm-vectors-")]
 
 
+@pytest.mark.small
 def test_a_pool_size_below_one_is_refused() -> None:
     conninfo = pg.prepare_conninfo("host=x", schema=_SCHEMA)
     extension = pg.Extension("public", (0, 8, 0))
@@ -531,6 +543,7 @@ def test_a_connection_lost_before_the_catalogue_read_is_unavailable_connect(
     assert failure.value.__cause__ is None
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "dsn",
     [
@@ -547,6 +560,7 @@ def test_an_unparsable_dsn_carries_no_libpq_text(dsn: str) -> None:
     assert failure.value.__cause__ is None
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "dsn",
     ["postgresql://u:S@CRET@127.0.0.1/x", "host='db CRET' dbname=x"],
@@ -557,6 +571,7 @@ def test_a_host_that_holds_a_password_fragment_is_refused(dsn: str) -> None:
     assert "CRET" not in str(failure.value)
 
 
+@pytest.mark.small
 def test_empty_settings_take_the_defaults() -> None:
     params = conninfo_to_dict(
         pg.prepare_conninfo(
@@ -567,6 +582,7 @@ def test_empty_settings_take_the_defaults() -> None:
     assert params["application_name"] == f"markdown-vault-mcp:{_SCHEMA}"
 
 
+@pytest.mark.small
 def test_libpq_environment_settings_are_respected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -577,6 +593,7 @@ def test_libpq_environment_settings_are_respected(
     assert "application_name" not in params
 
 
+@pytest.mark.small
 def test_a_malformed_setting_is_not_configured_not_a_raw_error() -> None:
     conninfo = pg.prepare_conninfo("host=127.0.0.1 connect_timeout=abc", schema=_SCHEMA)
     with pytest.raises(StoreNotConfiguredError, match="connect_timeout") as failure:
@@ -584,12 +601,14 @@ def test_a_malformed_setting_is_not_configured_not_a_raw_error() -> None:
     assert failure.value.__cause__ is None
 
 
+@pytest.mark.small
 def test_conninfo_hides_itself() -> None:
     conninfo = pg.prepare_conninfo("host=db password=TOPSECRET", schema=_SCHEMA)
     assert "TOPSECRET" not in repr(conninfo)
     assert "TOPSECRET" in conninfo  # still the real string for psycopg
 
 
+@pytest.mark.small
 def test_redact_keeps_safe_tokens_and_hides_the_rest() -> None:
     text = (
         'connection to server at "127.0.0.1", port 1 failed: FATAL: database "x" '
@@ -614,6 +633,7 @@ def test_connect_failure_messages_keep_the_diagnosis(
     assert not str(failure.value).endswith("\n")
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("settings", "match"),
     [
@@ -633,6 +653,7 @@ def test_pool_settings_out_of_range_are_refused(
         pg.open_pool(conninfo, schema=_SCHEMA, extension=extension, settings=settings)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("seconds", "milliseconds"), [(0, 0), (0.0004, 1), (0.0015, 2), (30, 30_000)]
 )
@@ -644,6 +665,7 @@ def test_statement_timeout_rounds_to_milliseconds_without_reaching_none(
     )
 
 
+@pytest.mark.small
 def test_a_statement_timeout_above_postgresqls_maximum_is_refused() -> None:
     too_long = pg.PoolSettings(statement_timeout_s=1e9)
     with pytest.raises(ValueError, match="statement_timeout_s"):
@@ -704,6 +726,7 @@ def test_an_extension_schema_without_usage_is_unavailable_privilege(
         )
 
 
+@pytest.mark.small
 def test_only_a_held_lease_is_busy() -> None:
     held = pg.unavailable("Taken.", reason="lease", schema=_SCHEMA)
     refused = pg.unavailable("PostgreSQL refused.", reason="refused", schema=_SCHEMA)

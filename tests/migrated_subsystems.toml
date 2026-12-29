@@ -46,3 +46,348 @@ tests = [
     "tests/test_utils_text.py",
     "tests/test_yaml12.py",
 ]
+
+# Left out of the source list, because their tests cannot be small:
+# - _jobs.py: its deadlines run on the real event loop (#2889);
+# - _transfer_sink.py: it hands the vault's work to a thread.
+[[subsystem]]
+name = "settings-and-runtime"
+issue = 2866
+source = [
+    "src/markdown_vault_mcp/config.py",
+    "src/markdown_vault_mcp/config_sections/*.py",
+    "src/markdown_vault_mcp/_config_surface.py",
+    "src/markdown_vault_mcp/_env.py",
+    "src/markdown_vault_mcp/_auth.py",
+    "src/markdown_vault_mcp/_identity.py",
+    "src/markdown_vault_mcp/_subject.py",
+    "src/markdown_vault_mcp/_connection.py",
+    "src/markdown_vault_mcp/_logging_setup.py",
+    "src/markdown_vault_mcp/_log_conformance.py",
+    "src/markdown_vault_mcp/_log_grammar.py",
+    "src/markdown_vault_mcp/_log_render.py",
+    "src/markdown_vault_mcp/_request_logging.py",
+    "src/markdown_vault_mcp/_health.py",
+    "src/markdown_vault_mcp/_http_path.py",
+    "src/markdown_vault_mcp/_serve.py",
+    "src/markdown_vault_mcp/_kv_store.py",
+    "src/markdown_vault_mcp/_job_store.py",
+    "src/markdown_vault_mcp/_job_tools.py",
+    "src/markdown_vault_mcp/_tasks.py",
+    "src/markdown_vault_mcp/_fetch.py",
+    "src/markdown_vault_mcp/_transfer_contract.py",
+    "src/markdown_vault_mcp/_transfer_links.py",
+    "src/markdown_vault_mcp/_transfer_routes.py",
+    "src/markdown_vault_mcp/_transfer_store.py",
+]
+tests = [
+    "tests/test_auth_advertised_scopes.py",
+    "tests/test_auth_bearer_tokens_file.py",
+    "tests/test_auth_builders.py",
+    "tests/test_auth_internal_helpers.py",
+    "tests/test_auth_mode.py",
+    "tests/test_auth_mode_announcement.py",
+    "tests/test_build_auth.py",
+    "tests/test_cli_logging_lifetime.py",
+    "tests/test_config.py",
+    "tests/test_config_contract.py",
+    "tests/test_config_surface.py",
+    "tests/test_connection_identity.py",
+    "tests/test_container_logging.py",
+    "tests/test_docket_documented_values.py",
+    "tests/test_env.py",
+    "tests/test_env_typing.py",
+    "tests/test_error_masking.py",
+    "tests/test_event_store.py",
+    "tests/test_exceptions.py",
+    "tests/test_fetch.py",
+    "tests/test_health.py",
+    "tests/test_health_routes.py",
+    "tests/test_http_path.py",
+    "tests/test_identity.py",
+    "tests/test_job_store.py",
+    "tests/test_job_tools.py",
+    "tests/test_jobs.py",
+    "tests/test_jobs_config.py",
+    "tests/test_kv_store.py",
+    "tests/test_log_conformance.py",
+    "tests/test_log_grammar.py",
+    "tests/test_log_render.py",
+    "tests/test_logging_setup.py",
+    "tests/test_logging_standard.py",
+    "tests/test_mcp_http_contract.py",
+    "tests/test_middleware_stack.py",
+    "tests/test_oidc_discovery_routes.py",
+    "tests/test_request_logging.py",
+    "tests/test_serve.py",
+    "tests/test_serve_logging.py",
+    "tests/test_server_config.py",
+    "tests/test_subject.py",
+    "tests/test_task_backend.py",
+    "tests/test_tasks.py",
+    "tests/test_transfer_*.py",
+    "tests/test_vault_settings.py",
+]
+
+# The routes that ask for admission belong to the subsystems of their facets.
+[[subsystem]]
+name = "path-admission"
+issue = 2867
+source = ["src/markdown_vault_mcp/_path_policy.py"]
+tests = [
+    "tests/test_absolute_folder_args.py",
+    "tests/test_client_dot_paths.py",
+    "tests/test_closed_path_*.py",
+    "tests/test_dot_paths_never_surface.py",
+    "tests/test_no_access_setting.py",
+    "tests/test_path_policy.py",
+]
+
+# Left out of the source list, because most of what they do is read or write
+# the vault's files, and their tests are medium for it:
+# - okf.py: the declaration probe and the audit read each file up to a limit,
+#   which the file layer the shared double stands in for does not offer;
+# - _okf_convention.py, _okf_log_repair.py and managers/okf_migrate.py;
+# - okf_bundle.py: the export reads its members as stored.
+[[subsystem]]
+name = "okf"
+issue = 2864
+source = [
+    "src/markdown_vault_mcp/_okf_capabilities.py",
+    "src/markdown_vault_mcp/_okf_write.py",
+    "src/markdown_vault_mcp/okf_navigation.py",
+]
+tests = [
+    "tests/test_cli_okf_write_state.py",
+    "tests/test_okf.py",
+    "tests/test_okf_*.py",
+    "tests/test_tools_okf.py",
+]
+
+# Left out of the source list, because most of what they do is disk, a thread
+# or a database, and their tests are medium or large for it:
+# - tracker.py keeps the state file, managers/index.py reads the vault's notes
+#   and managers/embeddings.py opens the vector stores;
+# - indexing/coordinator.py and index_writer.py own the writer thread;
+# - indexing/_embedding_stage.py, embedding_reconciler.py and
+#   stores/_postgres_rows.py write a scratch file;
+# - stores/numpy_sidecar.py, sqlite_keyword.py, sqlite_vectors.py, _legacy.py,
+#   _quarantine.py and _writer_lock.py work on store files; postgres_vectors.py
+#   and the other _postgres*.py modules talk to a server;
+# - managers/embedding_import.py reads another store, and source_probe.py asks
+#   the file system about a note.
+[[subsystem]]
+name = "storage-and-search"
+issue = 2862
+source = [
+    "src/markdown_vault_mcp/_fts_connection.py",
+    "src/markdown_vault_mcp/_fts_queries.py",
+    "src/markdown_vault_mcp/_path_search.py",
+    "src/markdown_vault_mcp/embed_text.py",
+    "src/markdown_vault_mcp/fts_index.py",
+    "src/markdown_vault_mcp/indexing/build_lifecycle.py",
+    "src/markdown_vault_mcp/indexing/donor.py",
+    "src/markdown_vault_mcp/indexing/head_reconciler.py",
+    "src/markdown_vault_mcp/indexing/offline_changes.py",
+    "src/markdown_vault_mcp/indexing/readiness.py",
+    "src/markdown_vault_mcp/inventory.py",
+    "src/markdown_vault_mcp/managers/_ranking.py",
+    "src/markdown_vault_mcp/managers/_vector_slot.py",
+    "src/markdown_vault_mcp/managers/search.py",
+    "src/markdown_vault_mcp/providers.py",
+    "src/markdown_vault_mcp/query_types.py",
+    "src/markdown_vault_mcp/stores/_identity.py",
+    "src/markdown_vault_mcp/stores/_resident.py",
+    "src/markdown_vault_mcp/stores/_streamed.py",
+    "src/markdown_vault_mcp/stores/registry.py",
+    "src/markdown_vault_mcp/utils/fts.py",
+]
+tests = [
+    "tests/test_boot_reconciliation.py",
+    "tests/test_build_drops_offline_deletions.py",
+    "tests/test_build_embeddings_not_configured_log.py",
+    "tests/test_build_index_retries.py",
+    "tests/test_build_lifecycle.py",
+    "tests/test_build_mutation_outcomes.py",
+    "tests/test_build_payload_retention.py",
+    "tests/test_build_walk_errors.py",
+    "tests/test_content_enumeration.py",
+    "tests/test_corrupt_store_moved_aside.py",
+    "tests/test_default_embedding_store.py",
+    "tests/test_donor.py",
+    "tests/test_embed*.py",
+    "tests/test_empty_vault_root.py",
+    "tests/test_envelope_postgres.py",
+    "tests/test_failed_embedding_transition.py",
+    "tests/test_field_collapsing.py",
+    "tests/test_forced_rebuild_unread.py",
+    "tests/test_fts_*.py",
+    "tests/test_head_reconciler.py",
+    "tests/test_incremental_skips.py",
+    "tests/test_index_*.py",
+    "tests/test_indexing_readiness.py",
+    "tests/test_interfaces.py",
+    "tests/test_inventory.py",
+    "tests/test_list_documents_inventory.py",
+    "tests/test_managers_index.py",
+    "tests/test_managers_search.py",
+    "tests/test_mcp_postgres_store.py",
+    "tests/test_mutation_build_finalization.py",
+    "tests/test_offline_changes_status.py",
+    "tests/test_path_search.py",
+    "tests/test_path_search_properties.py",
+    "tests/test_providers.py",
+    "tests/test_scan_state_save.py",
+    "tests/test_search_*.py",
+    "tests/test_skip_tombstones.py",
+    "tests/test_source_probe.py",
+    "tests/test_sqlite_connection_registry.py",
+    "tests/test_stat_existence*.py",
+    "tests/test_storage_contract.py",
+    "tests/test_stores_*.py",
+    "tests/test_structured_quer*.py",
+    "tests/test_thread_safety.py",
+    "tests/test_tracker.py",
+    "tests/test_vault_close_while_writing.py",
+    "tests/test_vault_postgres_store.py",
+    "tests/test_vault_reads_through_store.py",
+    "tests/test_vault_reconciles_embeddings.py",
+    "tests/test_vault_sqlite_store.py",
+    "tests/test_vault_without_store.py",
+    "tests/test_vault_writes_through_store.py",
+    "tests/test_vector_slot.py",
+    "tests/test_vectors_damaged_after_open.py",
+    "tests/test_writer_cancellation_callbacks.py",
+]
+
+# Left out of the source list, because most of what they do is git, disk or a
+# thread, and their tests are medium for it:
+# - git/_cli_engine.py and git/_run.py run git;
+# - git/bootstrap.py clones a managed repository and hands git its credentials
+#   through a script on the disk;
+# - git/submodules.py walks the vault's folder for nested repositories;
+# - write_callback.py hands each write to a worker thread;
+# - _tools/git.py runs the vault's side of each tool in a thread, and most of
+#   its tests start a server.
+[[subsystem]]
+name = "version-control"
+issue = 2863
+source = [
+    "src/markdown_vault_mcp/_commit_scope.py",
+    "src/markdown_vault_mcp/_server_commit_scope.py",
+    "src/markdown_vault_mcp/_webhooks.py",
+    "src/markdown_vault_mcp/git/__init__.py",
+    "src/markdown_vault_mcp/git/_engine.py",
+    "src/markdown_vault_mcp/git/_engines.py",
+    "src/markdown_vault_mcp/git/_no_history.py",
+    "src/markdown_vault_mcp/git/conflict.py",
+    "src/markdown_vault_mcp/git/health.py",
+    "src/markdown_vault_mcp/git/interfaces.py",
+    "src/markdown_vault_mcp/git/push_scheduler.py",
+    "src/markdown_vault_mcp/git/query.py",
+    "src/markdown_vault_mcp/git/strategy.py",
+    "src/markdown_vault_mcp/git/types.py",
+    "src/markdown_vault_mcp/managers/git_query.py",
+]
+tests = [
+    "tests/test_callers_see_no_engine.py",
+    "tests/test_commit_scope.py",
+    "tests/test_git.py",
+    "tests/test_git_*.py",
+    "tests/test_history_reads_settle.py",
+    "tests/test_stats_remote_health.py",
+    "tests/test_submodule_writes.py",
+    "tests/test_sync_tool_offered.py",
+    "tests/test_utils_validate_history_path.py",
+    "tests/test_version_control_setting.py",
+    "tests/test_webhook_push_retry.py",
+    "tests/test_webhooks.py",
+    "tests/test_write_callback.py",
+    "tests/test_write_remote_health.py",
+    "tests/test_write_written_bytes.py",
+]
+
+# Left out of the source list, because their tests are mostly medium:
+# - vault.py wires the units together and starts the index writer's thread;
+# - managers/document.py and managers/text_replace.py read and write the notes
+#   themselves, until #3090 hands them the file layer;
+# - managers/_write_kernel.py, _vault_files.py and utils/fs.py are the disk;
+# - conventions.py reads the convention files from the disk;
+# - _file_watcher.py runs on the threads of its observer and its timer;
+# - managers/summarize.py asks for the parts of a long summary in threads;
+# - domain.py builds the vault in a thread.
+# tests/test_graph.py and tests/test_summarize.py join the test list with
+# #2868, which sizes the server tests in them.
+[[subsystem]]
+name = "vault"
+issue = 2865
+source = [
+    "src/markdown_vault_mcp/_clock.py",
+    "src/markdown_vault_mcp/_required_fields.py",
+    "src/markdown_vault_mcp/_scheduler.py",
+    "src/markdown_vault_mcp/facets/*.py",
+    "src/markdown_vault_mcp/managers/_replace_worker.py",
+    "src/markdown_vault_mcp/managers/_rewrite_ledger.py",
+    "src/markdown_vault_mcp/managers/_write_notifier.py",
+    "src/markdown_vault_mcp/managers/artifacts.py",
+    "src/markdown_vault_mcp/managers/citations.py",
+    "src/markdown_vault_mcp/managers/link.py",
+    "src/markdown_vault_mcp/managers/link_report.py",
+    "src/markdown_vault_mcp/summarizer.py",
+    "src/markdown_vault_mcp/types.py",
+    "src/markdown_vault_mcp/utils/__init__.py",
+    "src/markdown_vault_mcp/utils/serialization.py",
+    "src/markdown_vault_mcp/utils/text_edit.py",
+]
+tests = [
+    "tests/test_clock.py",
+    "tests/test_conventions.py",
+    "tests/test_custom_title_threading.py",
+    "tests/test_facet_*.py",
+    "tests/test_file_watcher.py",
+    "tests/test_managers_artifacts.py",
+    "tests/test_managers_document*.py",
+    "tests/test_managers_link.py",
+    "tests/test_managers_rewrite_ledger.py",
+    "tests/test_managers_summarize.py",
+    "tests/test_required_fields_writes.py",
+    "tests/test_scheduler.py",
+    "tests/test_service_startup.py",
+    "tests/test_text_replace.py",
+    "tests/test_types.py",
+    "tests/test_utils_fs.py",
+    "tests/test_utils_normalize_folder.py",
+    "tests/test_utils_resolve_inside.py",
+    "tests/test_utils_serialization.py",
+    "tests/test_utils_text_edit.py",
+    "tests/test_vault.py",
+    "tests/test_vault_files.py",
+    "tests/test_write_kernel.py",
+    "tests/test_write_link_report.py",
+]
+
+# Left out of the source list, because most of what they do is disk or a
+# thread, and their tests are medium for it:
+# - _cli_client.py reads the profile file that names a server;
+# - _cli_read.py builds the local vault that a reader command asks.
+# _serve.py and _http_path.py belong to settings-and-runtime.
+[[subsystem]]
+name = "cli"
+issue = 2869
+source = [
+    "src/markdown_vault_mcp/_cli_admin.py",
+    "src/markdown_vault_mcp/_cli_discovery.py",
+    "src/markdown_vault_mcp/_cli_graph.py",
+    "src/markdown_vault_mcp/_cli_options.py",
+    "src/markdown_vault_mcp/_cli_output.py",
+    "src/markdown_vault_mcp/_cli_paths.py",
+    "src/markdown_vault_mcp/_cli_query.py",
+    "src/markdown_vault_mcp/_cli_reader.py",
+    "src/markdown_vault_mcp/_cli_remote.py",
+    "src/markdown_vault_mcp/_http_logging.py",
+    "src/markdown_vault_mcp/cli.py",
+]
+tests = [
+    "tests/test_cli_*.py",
+    "tests/test_http_logging.py",
+]

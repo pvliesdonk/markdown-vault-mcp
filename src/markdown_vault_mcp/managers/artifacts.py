@@ -30,10 +30,9 @@ import base64
 import dataclasses
 import logging
 import mimetypes
-import shutil
-import stat as stat_module
 from typing import TYPE_CHECKING
 
+from markdown_vault_mcp._vault_files import DISK_FILES
 from markdown_vault_mcp.exceptions import (
     DocumentExistsError,
     DocumentNotFoundError,
@@ -41,7 +40,7 @@ from markdown_vault_mcp.exceptions import (
     ReadOnlyError,
 )
 from markdown_vault_mcp.hashing import compute_etag
-from markdown_vault_mcp.managers._write_kernel import atomic_write, check_if_match
+from markdown_vault_mcp.managers._write_kernel import check_if_match, check_target_free
 from markdown_vault_mcp.source_probe import require_vault_root
 from markdown_vault_mcp.types import AttachmentContent, WriteResult
 from markdown_vault_mcp.utils import (
@@ -52,14 +51,13 @@ from markdown_vault_mcp.utils import (
     reject_nul,
     resolve_inside,
 )
-from markdown_vault_mcp.utils.fs import is_regular_file
 
 if TYPE_CHECKING:
-    import os
     import threading
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
+    from markdown_vault_mcp._vault_files import FileFacts, VaultFiles
     from markdown_vault_mcp.git.submodules import SubmoduleGuard
     from markdown_vault_mcp.managers._write_notifier import WriteNotifier
 
@@ -103,6 +101,7 @@ class ArtifactStore:
             an empty vault folder is refused (#1791). ``None`` skips the check.
         submodule_guard: Refuses a write into a git submodule or nested
             repository, which would never be committed (#1564, #1949). ``None`` refuses nothing.
+        files: The file operations every read and write is made with.
     """
 
     def __init__(
@@ -114,8 +113,10 @@ class ArtifactStore:
         policy: ArtifactPolicy,
         indexed: Callable[[], bool] | None = None,
         submodule_guard: SubmoduleGuard | None = None,
+        files: VaultFiles = DISK_FILES,
     ) -> None:
         self._source_dir = source_dir
+        self._files = files
         self._submodule_guard = submodule_guard
         self._indexed = indexed
         self._file_write_lock = write_lock
@@ -162,7 +163,7 @@ class ArtifactStore:
         """
         if not self._policy.write_protect_existing or if_match is not None:
             return
-        if is_regular_file(abs_path):
+        if self._is_file(abs_path):
             # The operator's setting goes in the log, not the model's text (#1639).
             logger.info(
                 "write_refused_protected path=%s setting=%s",
@@ -243,30 +244,33 @@ class ArtifactStore:
             DocumentNotFoundError: If no regular file is at the path.
             ValueError: If the file system refuses the ``stat`` (#1608).
         """
-        return self._stat(path, self.validate_path(path)).st_size
+        return self._facts(path, self.validate_path(path)).size
 
-    @staticmethod
-    def _stat(path: str, abs_path: Path) -> os.stat_result:
-        """Stat an attachment, telling absence apart from a refused stat.
+    def _is_file(self, abs_path: Path) -> bool:
+        """Whether a regular file is at *abs_path*.
 
-        ``Path.is_file()`` returns ``False`` for a path it cannot stat, so a
-        permission error would read as "not found" (#1625).
+        Raises:
+            OSError: If the file system refuses the check (#1625).
+        """
+        facts = self._files.facts(abs_path)
+        return facts is not None and facts.kind == "file"
+
+    def _facts(self, path: str, abs_path: Path) -> FileFacts:
+        """Stat an attachment, telling absence apart from a refused stat (#1625).
 
         Raises:
             DocumentNotFoundError: If nothing, or no regular file, is there.
             ValueError: If the file system refuses the ``stat``.
         """
         try:
-            st = abs_path.stat()
-        except (FileNotFoundError, NotADirectoryError) as exc:
-            raise DocumentNotFoundError.attachment(path) from exc
+            facts = self._files.facts(abs_path)
         except OSError as exc:
             raise ValueError(
                 f"Attachment {path} exists but cannot be read: {exc}"
             ) from exc
-        if not stat_module.S_ISREG(st.st_mode):
+        if facts is None or facts.kind != "file":
             raise DocumentNotFoundError.attachment(path)
-        return st
+        return facts
 
     def read(self, path: str) -> AttachmentContent:
         """Read an artifact's bytes, base64-encoded, with its metadata.
@@ -284,15 +288,15 @@ class ArtifactStore:
                 (#1608).
         """
         abs_path = self.validate_path(path)
-        stat = self._stat(path, abs_path)
+        facts = self._facts(path, abs_path)
         mime_type, _ = mimetypes.guess_type(path)
         raw = self._read_bytes(path, abs_path)
         return AttachmentContent(
             path=path,
             mime_type=mime_type,
-            size_bytes=stat.st_size,
+            size_bytes=facts.size,
             content_base64=base64.b64encode(raw).decode("ascii"),
-            modified_at=stat.st_mtime,
+            modified_at=facts.modified_at,
             etag=compute_etag(raw),
         )
 
@@ -314,14 +318,13 @@ class ArtifactStore:
             ValueError: If the file system refuses the stat or read.
         """
         abs_path = self.validate_path(path)
-        self._stat(path, abs_path)
+        self._facts(path, abs_path)
         return self._read_bytes(path, abs_path)
 
-    @staticmethod
-    def _read_bytes(path: str, abs_path: Path) -> bytes:
+    def _read_bytes(self, path: str, abs_path: Path) -> bytes:
         """Read a validated file, distinguishing disappearance from refusal."""
         try:
-            return abs_path.read_bytes()
+            return self._files.read_bytes(abs_path)
         except (FileNotFoundError, NotADirectoryError) as exc:
             # Removed between the stat and the read: absent, as in
             # DocumentManager.read (#745).
@@ -357,10 +360,10 @@ class ArtifactStore:
             abs_path = self.validate_path(path)
             self._refuse_submodule(abs_path, "path", path)
             self._check_no_clobber(abs_path, path, if_match)
-            check_if_match(abs_path, path, if_match)
-            created = not is_regular_file(abs_path)
-            abs_path.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write(abs_path, content)
+            check_if_match(abs_path, path, if_match, files=self._files)
+            created = not self._is_file(abs_path)
+            self._files.make_folders(abs_path.parent)
+            self._files.write_atomic(abs_path, content)
             result = WriteResult(path=path, created=created)
             self._notifier.fire(abs_path, "", "write", content)
         return result
@@ -395,10 +398,10 @@ class ArtifactStore:
         with self._file_write_lock:
             abs_path = self.validate_path(path)
             self._refuse_submodule(abs_path, "path", path)
-            if not is_regular_file(abs_path):
+            if not self._is_file(abs_path):
                 raise DocumentNotFoundError.attachment(path)
-            check_if_match(abs_path, path, if_match)
-            abs_path.unlink()
+            check_if_match(abs_path, path, if_match, files=self._files)
+            self._files.remove_file(abs_path)
         return abs_path
 
     def move(
@@ -432,15 +435,15 @@ class ArtifactStore:
             new_abs = self.validate_path(new_path)
             self._refuse_submodule(old_abs, "old_path", old_path)
             self._refuse_submodule(new_abs, "new_path", new_path)
-            if not is_regular_file(old_abs):
+            if not self._is_file(old_abs):
                 raise DocumentNotFoundError.attachment(old_path)
-            if is_regular_file(new_abs):
-                raise DocumentExistsError(
-                    f"Target already exists: {new_path!r}. Pass a new_path that "
-                    "is free; list_documents(include_attachments=True) shows "
-                    "what exists."
-                )
-            check_if_match(old_abs, old_path, if_match)
-            new_abs.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(old_abs), str(new_abs))
+            check_target_free(
+                new_abs,
+                new_path,
+                listing="list_documents(include_attachments=True)",
+                files=self._files,
+            )
+            check_if_match(old_abs, old_path, if_match, files=self._files)
+            self._files.make_folders(new_abs.parent)
+            self._files.move(old_abs, new_abs)
         return old_abs, new_abs

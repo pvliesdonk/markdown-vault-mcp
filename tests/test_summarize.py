@@ -1,26 +1,20 @@
-"""Tests for the LLM-backed summarize feature.
+"""The summarize settings, the backends, and how the vault wires them.
 
-Covers the provider-neutral config, the Summarizer abstraction + factory, the
-SummarizeManager orchestration, the SummarizeFacet/Vault wiring, and the
-end-to-end MCP tool gating. Uses a deterministic fake Summarizer and a fake
-``openai`` module so no network or real SDK is required.
+The model backend is a stub or a fake ``openai`` module, so no network and no
+SDK is needed. What a summary covers and what it asks the model is in
+``test_managers_summarize.py``.
 """
 
 from __future__ import annotations
 
-import logging
 import sys
 import types
-from collections.abc import Callable, Iterator
+from contextlib import closing
 from typing import TYPE_CHECKING, Any
+from unittest.mock import Mock, create_autospec
 
 import pytest
 from fastmcp import Client
-
-from markdown_vault_mcp.vault import VaultSettings
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections import SummarizeConfig
@@ -28,74 +22,26 @@ from markdown_vault_mcp.config_sections._assembly import (
     to_vault_instances,
     to_vault_settings,
 )
-from markdown_vault_mcp.exceptions import ConfigurationError
-from markdown_vault_mcp.summarizer import (
-    OpenAISummarizer,
-    Summarizer,
-    get_summarizer,
-)
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.exceptions import ConfigurationError, IndexUnavailableError
+from markdown_vault_mcp.facets.summarize import SummarizeFacet
+from markdown_vault_mcp.managers.summarize import SummarizeManager
+from markdown_vault_mcp.summarizer import OpenAISummarizer, get_summarizer
+from markdown_vault_mcp.types import SummarySkip, SummarySource
+from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_mcp_writer_drain
+from tests.fixtures.paths import ABSENT_DIR
+from tests.fixtures.summarizer import stub_summarizer
 from tests.server_factory import make_server
 
-
-class FakeSummarizer(Summarizer):
-    """Deterministic summarizer that records its prompts."""
-
-    def __init__(self, text: str = "FAKE SUMMARY") -> None:
-        self.text = text
-        self.calls: list[tuple[str, str]] = []
-
-    def summarize(self, system: str, user: str) -> str:
-        self.calls.append((system, user))
-        return self.text
-
-    @property
-    def provider_name(self) -> str:
-        return "fake"
-
-
-VaultFactory = Callable[..., Vault]
-
-
-@pytest.fixture
-def make_vault(tmp_path: Path) -> Iterator[VaultFactory]:
-    """Factory building a built Vault over a small tmp vault; closes on teardown."""
-    built: list[Vault] = []
-
-    def _factory(
-        *,
-        summarizer: Summarizer | None = None,
-        notes: dict[str, str] | None = None,
-        settings: VaultSettings | None = None,
-    ) -> Vault:
-        root = tmp_path / f"vault{len(built)}"
-        root.mkdir()
-        content = notes or {
-            "alpha.md": "# Alpha\n\nAlpha body about cats.",
-            "beta.md": "# Beta\n\nBeta body about dogs.",
-            "sub/one.md": "# One\n\nSub one body.",
-            "sub/two.md": "# Two\n\nSub two body.",
-        }
-        for rel, text in content.items():
-            path = root / rel
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
-        vault = Vault(source_dir=root, summarizer=summarizer, settings=settings)
-        vault.index.build_index()
-        built.append(vault)
-        return vault
-
-    yield _factory
-    for vault in built:
-        vault.close()
-
+if TYPE_CHECKING:
+    from pathlib import Path
 
 # ---------------------------------------------------------------------------
 # SummarizeConfig
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestSummarizeConfig:
     def test_from_env_reads_bare_key_and_prefixed_model(
         self, monkeypatch: pytest.MonkeyPatch
@@ -180,18 +126,17 @@ class TestSummarizeConfig:
         assert cfg.has_provider() is False
 
     @pytest.mark.parametrize(
-        "kwargs",
+        ("field", "bound"),
         [
-            {"max_tokens": 0},
-            {"max_notes": 0},
-            {"max_input_chars": 0},
-            {"timeout": 0},
-            {"timeout": -1.0},
+            ("max_tokens", ">= 1"),
+            ("max_notes", ">= 1"),
+            ("max_input_chars", ">= 1"),
+            ("timeout", "> 0"),
         ],
     )
-    def test_validation_rejects_non_positive(self, kwargs: dict[str, int]) -> None:
-        with pytest.raises(ValueError):
-            SummarizeConfig(**kwargs)
+    def test_validation_rejects_zero(self, field: str, bound: str) -> None:
+        with pytest.raises(ValueError, match=f"^{field} must be {bound}, got 0$"):
+            SummarizeConfig(**{field: 0})  # type: ignore[arg-type]
 
     def test_timeout_defaults(self) -> None:
         cfg = SummarizeConfig()
@@ -208,10 +153,11 @@ class TestSummarizeConfig:
 # ---------------------------------------------------------------------------
 
 
-def _config_with(summarize: SummarizeConfig, tmp_path: Path) -> ProjectConfig:
+def _config_with(summarize: SummarizeConfig) -> ProjectConfig:
     """Build a ProjectConfig whose flat summarize_* fields mirror *summarize*."""
     return ProjectConfig(
-        source_dir=tmp_path,
+        source_dir=ABSENT_DIR,
+        version_control="none",
         summarize_provider=summarize.provider,
         summarize_openai_api_key=summarize.openai_api_key,
         summarize_openai_base_url=summarize.openai_base_url,
@@ -223,43 +169,36 @@ def _config_with(summarize: SummarizeConfig, tmp_path: Path) -> ProjectConfig:
     )
 
 
+@pytest.mark.small
 class TestGetSummarizer:
-    def test_no_backend_raises_runtime_error(self, tmp_path: Path) -> None:
-        cfg = _config_with(SummarizeConfig(), tmp_path)
+    def test_no_backend_raises_runtime_error(self) -> None:
+        cfg = _config_with(SummarizeConfig())
         with pytest.raises(RuntimeError, match="No summarization backend"):
             get_summarizer(cfg)
 
-    def test_unknown_provider_raises_configuration_error(self, tmp_path: Path) -> None:
-        cfg = _config_with(
-            SummarizeConfig(provider="bogus", openai_api_key="k"), tmp_path
-        )
+    def test_unknown_provider_raises_configuration_error(self) -> None:
+        cfg = _config_with(SummarizeConfig(provider="bogus", openai_api_key="k"))
         with pytest.raises(ConfigurationError, match="Unrecognised summarize"):
             get_summarizer(cfg)
 
-    def test_removed_anthropic_provider_raises_migration_error(
-        self, tmp_path: Path
-    ) -> None:
-        cfg = _config_with(
-            SummarizeConfig(provider="anthropic", openai_api_key="k"), tmp_path
-        )
+    def test_removed_anthropic_provider_raises_migration_error(self) -> None:
+        cfg = _config_with(SummarizeConfig(provider="anthropic", openai_api_key="k"))
         with pytest.raises(ConfigurationError, match="was removed"):
             get_summarizer(cfg)
 
-    def test_explicit_openai_without_backend_raises_eagerly(
-        self, tmp_path: Path
-    ) -> None:
+    def test_explicit_openai_without_backend_raises_eagerly(self) -> None:
         # Explicit provider with no key and no base URL must fail at config
         # time, not at request time with a placeholder key.
-        cfg = _config_with(SummarizeConfig(provider="openai"), tmp_path)
+        cfg = _config_with(SummarizeConfig(provider="openai"))
         with pytest.raises(RuntimeError, match="no backend is configured"):
             get_summarizer(cfg)
 
     def test_missing_sdk_raises_import_error(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # Force `import openai` to fail regardless of install state.
         monkeypatch.setitem(sys.modules, "openai", None)
-        cfg = _config_with(SummarizeConfig(openai_api_key="k"), tmp_path)
+        cfg = _config_with(SummarizeConfig(openai_api_key="k"))
         with pytest.raises(ImportError, match="markdown-vault-mcp\\[summarize\\]"):
             get_summarizer(cfg)
 
@@ -351,6 +290,7 @@ def _install_fake_openai(
     return captured
 
 
+@pytest.mark.small
 class TestOpenAISummarizer:
     def test_summarize_sends_expected_request(
         self, monkeypatch: pytest.MonkeyPatch
@@ -498,385 +438,114 @@ class TestOpenAISummarizer:
             summ.summarize("s", "u")
 
     def test_get_summarizer_auto_detects_on_key(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _install_fake_openai(monkeypatch)
-        cfg = _config_with(SummarizeConfig(openai_api_key="k"), tmp_path)
+        cfg = _config_with(SummarizeConfig(openai_api_key="k"))
         assert isinstance(get_summarizer(cfg), OpenAISummarizer)
 
     def test_get_summarizer_auto_detects_on_base_url(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        captured = _install_fake_openai(monkeypatch)
-        cfg = _config_with(
-            SummarizeConfig(openai_base_url="http://localhost:11434/v1"), tmp_path
-        )
-        assert isinstance(get_summarizer(cfg), OpenAISummarizer)
-        assert captured["base_url"] == "http://localhost:11434/v1"
-
-    def test_get_summarizer_explicit_provider(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _install_fake_openai(monkeypatch)
-        cfg = _config_with(
-            SummarizeConfig(provider="openai", openai_api_key="k"), tmp_path
+        cfg = _config_with(SummarizeConfig(openai_base_url="http://localhost:11434/v1"))
+        assert isinstance(get_summarizer(cfg), OpenAISummarizer)
+
+    def test_get_summarizer_passes_the_backend_settings(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        captured = _install_fake_openai(monkeypatch)
+        config = SummarizeConfig(
+            openai_api_key="k",
+            openai_base_url="http://localhost:11434/v1",
+            openai_model="llama3.2",
+            max_tokens=99,
+            timeout=42.0,
         )
+        get_summarizer(_config_with(config)).summarize("s", "u")
+        assert captured["api_key"] == "k"
+        assert captured["base_url"] == "http://localhost:11434/v1"
+        assert captured["timeout"] == 42.0
+        [request] = captured["calls"]
+        assert request["model"] == "llama3.2"
+        assert request["max_completion_tokens"] == 99
+
+    def test_get_summarizer_explicit_provider(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _install_fake_openai(monkeypatch)
+        cfg = _config_with(SummarizeConfig(provider=" OpenAI ", openai_api_key="k"))
         assert isinstance(get_summarizer(cfg), OpenAISummarizer)
 
 
 # ---------------------------------------------------------------------------
-# SummarizeManager / SummarizeFacet via Vault
+# SummarizeFacet and Vault wiring
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestSummarizeFacet:
-    def test_single_note(self, make_vault: VaultFactory) -> None:
-        fake = FakeSummarizer("S1")
-        vault = make_vault(summarizer=fake)
-        result = vault.summarizer.summarize(["alpha.md"])
-        assert result.summary == "S1"
-        assert [s.path for s in result.sources] == ["alpha.md"]
-        assert result.mode == "synthesis"
-        assert result.truncated is False
-        # The note path and body reached the model.
-        _system, user = fake.calls[0]
-        assert "alpha.md" in user
-        assert "cats" in user
-
-    def test_unreadable_note_is_skipped(
-        self, make_vault: VaultFactory, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """One unreadable note does not abort the summary, and is logged (#1608)."""
-        vault = make_vault(summarizer=FakeSummarizer("S"))
-        (vault.source_dir / "bad.md").write_bytes(b"# caf\xe9\n")
-        with caplog.at_level(logging.WARNING):
-            result = vault.summarizer.summarize(["alpha.md", "bad.md"])
-        assert [s.path for s in result.sources] == ["alpha.md"]
-        assert any(
-            r.levelno == logging.WARNING
-            and r.msg.startswith("summarize_skip_unreadable")
-            for r in caplog.records
+    def test_the_request_reaches_the_manager(self) -> None:
+        manager = create_autospec(SummarizeManager, instance=True)
+        facet = SummarizeFacet(summarize_mgr=manager, require_built=lambda: None)
+        result = facet.summarize(["a.md"], focus="dates", mode="per_note", max_notes=3)
+        assert result is manager.summarize.return_value
+        manager.summarize.assert_called_once_with(
+            ["a.md"], focus="dates", mode="per_note", max_notes=3, closed=frozenset()
         )
 
-    def test_multi_note_synthesis(self, make_vault: VaultFactory) -> None:
-        fake = FakeSummarizer()
-        vault = make_vault(summarizer=fake)
-        result = vault.summarizer.summarize(["alpha.md", "beta.md"])
-        assert [s.path for s in result.sources] == ["alpha.md", "beta.md"]
-        system, _user = fake.calls[0]
-        assert "reference that note by its path" in system
-        # Tool results are terminal; the prompt must forbid assistant-style
-        # offers of further help (#921).
-        assert "no offers of further help" in system
-
-    def test_subtree_expansion(self, make_vault: VaultFactory) -> None:
-        vault = make_vault(summarizer=FakeSummarizer())
-        result = vault.summarizer.summarize(["sub"])
-        assert {s.path for s in result.sources} == {"sub/one.md", "sub/two.md"}
-
-    def test_dedup(self, make_vault: VaultFactory) -> None:
-        vault = make_vault(summarizer=FakeSummarizer())
-        result = vault.summarizer.summarize(["alpha.md", "alpha.md"])
-        assert [s.path for s in result.sources] == ["alpha.md"]
-
-    def test_per_note_mode(self, make_vault: VaultFactory) -> None:
-        fake = FakeSummarizer()
-        vault = make_vault(summarizer=fake)
-        vault.summarizer.summarize(["alpha.md"], mode="per_note")
-        system, _user = fake.calls[0]
-        assert "separate concise summary for each note" in system
-        assert "no offers of further help" in system
-
-    def test_focus_is_folded_into_system(self, make_vault: VaultFactory) -> None:
-        fake = FakeSummarizer()
-        vault = make_vault(summarizer=fake)
-        vault.summarizer.summarize(["alpha.md"], focus="action items")
-        system, _user = fake.calls[0]
-        assert "Focus specifically on: action items" in system
-
-    def test_max_notes_truncation(self, make_vault: VaultFactory) -> None:
-        vault = make_vault(
-            summarizer=FakeSummarizer(), settings=VaultSettings(summarize_max_notes=1)
+    def test_nothing_is_summarized_before_the_index_is_built(self) -> None:
+        manager = create_autospec(SummarizeManager, instance=True)
+        gate = Mock(
+            side_effect=IndexUnavailableError("not built", reason="never_built")
         )
-        result = vault.summarizer.summarize(["sub"])
-        assert len(result.sources) == 1
-        assert result.truncated is True
-        # The omission is quantified, not just flagged (#922), the effective
-        # limit is reported, and the result carries recovery guidance (#925).
-        assert result.notes_included == 1
-        assert result.notes_omitted == 1
-        assert result.notes_limit == 1
-        assert result.hint is not None
-        assert "1 of 2 matched notes" in result.hint
-        assert "subfolders" in result.hint
+        facet = SummarizeFacet(summarize_mgr=manager, require_built=gate)
+        with pytest.raises(IndexUnavailableError):
+            facet.summarize(["a.md"])
+        manager.summarize.assert_not_called()
 
-    def test_per_call_max_notes_narrows_coverage(
-        self, make_vault: VaultFactory
+
+@pytest.mark.medium  # a Vault starts its writer thread
+class TestVaultSummarizer:
+    def test_the_vaults_notes_are_summarized_within_its_limits(
+        self, tmp_path: Path
     ) -> None:
-        vault = make_vault(summarizer=FakeSummarizer())
-        result = vault.summarizer.summarize(["sub"], max_notes=1)
-        assert result.notes_included == 1
-        assert result.notes_omitted == 1
-        assert result.notes_limit == 1
-        assert result.hint is not None
+        (tmp_path / "alpha.md").write_text("# Alpha\n\nabout cats", encoding="utf-8")
+        (tmp_path / "sub").mkdir()
+        (tmp_path / "sub/big.md").write_text("x" * 65, encoding="utf-8")
+        (tmp_path / "sub/one.md").write_text("# One\n\nfirst", encoding="utf-8")
+        (tmp_path / "sub/two.md").write_text("# Two\n\nsecond", encoding="utf-8")
+        settings = VaultSettings(summarize_max_notes=3, max_note_read_bytes=64)
+        with closing(
+            Vault(source_dir=tmp_path, summarizer=stub_summarizer(), settings=settings)
+        ) as vault:
+            vault.index.build_index()
+            result = vault.summarizer.summarize(["alpha.md", "sub"])
+        assert result.sources == [
+            SummarySource("alpha.md", "Alpha"),
+            SummarySource("sub/one.md", "One"),
+        ]
+        assert result.skipped == [SummarySkip("sub/big.md", "over_read_limit")]
+        assert (result.notes_limit, result.notes_omitted) == (3, 1)
 
-    def test_per_call_max_notes_clamped_to_server_cap(
-        self, make_vault: VaultFactory
-    ) -> None:
-        # The server cap is the operator's per-call ceiling; a caller cannot
-        # exceed it (#925).
-        vault = make_vault(
-            summarizer=FakeSummarizer(), settings=VaultSettings(summarize_max_notes=1)
-        )
-        result = vault.summarizer.summarize(["sub"], max_notes=99)
-        assert result.notes_limit == 1
-        assert result.notes_included == 1
-        assert result.notes_omitted == 1
+    def test_a_request_is_kept_to_the_vaults_size(self, tmp_path: Path) -> None:
+        (tmp_path / "a.md").write_text("x" * 100, encoding="utf-8")
+        backend = stub_summarizer()
+        settings = VaultSettings(summarize_max_input_chars=80)
+        with closing(
+            Vault(source_dir=tmp_path, summarizer=backend, settings=settings)
+        ) as vault:
+            vault.index.build_index()
+            assert vault.summarizer.summarize(["a.md"]).truncated
+        [call] = backend.summarize.call_args_list
+        assert len(call.args[1]) <= 80
 
-    def test_per_call_max_notes_below_one_rejected(
-        self, make_vault: VaultFactory
-    ) -> None:
-        vault = make_vault(summarizer=FakeSummarizer())
-        with pytest.raises(ValueError, match="max_notes must be >= 1"):
-            vault.summarizer.summarize(["sub"], max_notes=0)
-
-    def test_full_coverage_has_no_hint(self, make_vault: VaultFactory) -> None:
-        vault = make_vault(summarizer=FakeSummarizer())
-        result = vault.summarizer.summarize(["sub"])
-        assert result.notes_omitted == 0
-        assert result.hint is None
-
-    def test_max_input_chars_truncation(self, make_vault: VaultFactory) -> None:
-        vault = make_vault(
-            summarizer=FakeSummarizer(),
-            settings=VaultSettings(
-                summarize_max_input_chars=10,
-            ),
-        )
-        result = vault.summarizer.summarize(["alpha.md", "beta.md"])
-        assert result.truncated is True
-
-    def test_over_budget_input_spills_into_batches_not_dropped(
-        self, make_vault: VaultFactory
-    ) -> None:
-        # Pre-#922 the second note was dropped at the aggregate cap; now the
-        # cap is per-request and both notes are covered via batching.
-        vault = make_vault(
-            summarizer=FakeSummarizer(),
-            notes={"a.md": "hello", "b.md": "world"},
-            settings=VaultSettings(
-                summarize_max_input_chars=40,
-            ),
-        )
-        result = vault.summarizer.summarize(["a.md", "b.md"])
-        assert [s.path for s in result.sources] == ["a.md", "b.md"]
-        assert result.truncated is False
-        assert result.notes_included == 2
-        assert result.notes_omitted == 0
-
-    def test_subtree_cap_honours_configured_max_notes_above_200(
-        self, make_vault: VaultFactory
-    ) -> None:
-        # get_toc defaults max_notes to 200; a configured cap above that must
-        # win, not be silently clamped to 200 by the subtree expansion.
-        notes = {f"big/n{i:03d}.md": f"# N{i}\n\nbody {i}" for i in range(205)}
-        vault = make_vault(
-            summarizer=FakeSummarizer(),
-            notes=notes,
-            settings=VaultSettings(
-                summarize_max_notes=250,
-            ),
-        )
-        result = vault.summarizer.summarize(["big"])
-        assert len(result.sources) == 205
-        assert result.truncated is False
-
-    def test_empty_subtree_raises_no_notes_found(
-        self, make_vault: VaultFactory
-    ) -> None:
-        # A folder that exists but contains no markdown resolves to zero notes.
-        vault = make_vault(
-            summarizer=FakeSummarizer(),
-            notes={"docs/notes.txt": "not markdown", "top.md": "# Top\n\nx"},
-        )
-        with pytest.raises(ValueError, match="No notes found"):
-            vault.summarizer.summarize(["docs"])
-
-    def test_skips_oversized_note_in_subtree(self, make_vault: VaultFactory) -> None:
-        vault = make_vault(
-            summarizer=FakeSummarizer(),
-            notes={
-                "sub/small.md": "# Small\n\ntiny",
-                "sub/big.md": "# Big\n\n" + ("x " * 500),
-            },
-            settings=VaultSettings(
-                max_note_read_bytes=64,
-            ),
-        )
-        result = vault.summarizer.summarize(["sub"])
-        assert [s.path for s in result.sources] == ["sub/small.md"]
-
-    def test_invalid_mode_raises(self, make_vault: VaultFactory) -> None:
-        vault = make_vault(summarizer=FakeSummarizer())
-        with pytest.raises(ValueError, match="mode must be one of"):
-            vault.summarizer.summarize(["alpha.md"], mode="nope")
-
-    def test_empty_paths_raises(self, make_vault: VaultFactory) -> None:
-        vault = make_vault(summarizer=FakeSummarizer())
-        with pytest.raises(ValueError, match="at least one"):
-            vault.summarizer.summarize([])
-
-    def test_no_readable_notes_raises(self, make_vault: VaultFactory) -> None:
-        vault = make_vault(summarizer=FakeSummarizer())
-        with pytest.raises(ValueError, match="No readable notes"):
-            vault.summarizer.summarize(["missing.md"])
-
-    def test_nonexistent_folder_raises_no_notes_found(
-        self, make_vault: VaultFactory
-    ) -> None:
-        vault = make_vault(summarizer=FakeSummarizer())
-        with pytest.raises(ValueError, match="No notes found"):
-            vault.summarizer.summarize(["no-such-folder"])
-
-    def test_unconfigured_vault_raises(self, make_vault: VaultFactory) -> None:
-        vault = make_vault(summarizer=None)
-        with pytest.raises(RuntimeError, match="Summarization is not configured"):
+    def test_without_a_backend_there_is_no_summarizer(self, tmp_path: Path) -> None:
+        with (
+            closing(Vault(source_dir=tmp_path)) as vault,
+            pytest.raises(RuntimeError, match="Summarization is not configured"),
+        ):
             _ = vault.summarizer
-
-
-# ---------------------------------------------------------------------------
-# Map-reduce batching (#922)
-# ---------------------------------------------------------------------------
-
-
-_THREE_NOTES = {
-    "one.md": "# One\n\n" + ("alpha " * 12),
-    "two.md": "# Two\n\n" + ("bravo " * 12),
-    "three.md": "# Three\n\n" + ("charlie " * 10),
-}
-# Each formatted block is ~100 chars: a 130-char request budget fits exactly
-# one block per batch, forcing three map calls.
-_SMALL_BUDGET = 130
-
-
-class TestMapReduce:
-    def test_multi_batch_synthesis_maps_then_reduces(
-        self, make_vault: VaultFactory
-    ) -> None:
-        fake = FakeSummarizer("PART")
-        vault = make_vault(
-            summarizer=fake,
-            notes=_THREE_NOTES,
-            settings=VaultSettings(
-                summarize_max_input_chars=_SMALL_BUDGET,
-            ),
-        )
-        result = vault.summarizer.summarize(["one.md", "two.md", "three.md"])
-
-        # Three parallel map calls plus one final reduce.
-        assert len(fake.calls) == 4
-        map_calls = [c for c in fake.calls if "one part of a larger" in c[0]]
-        reduce_calls = [c for c in fake.calls if "combine partial summaries" in c[0]]
-        assert len(map_calls) == 3
-        assert len(reduce_calls) == 1
-        # The reduce is last and consumes the map outputs.
-        assert "combine partial summaries" in fake.calls[-1][0]
-        assert "PART" in fake.calls[-1][1]
-        assert result.summary == "PART"
-        assert [s.path for s in result.sources] == ["one.md", "two.md", "three.md"]
-        assert result.truncated is False
-        assert result.notes_included == 3
-        assert result.notes_omitted == 0
-
-    def test_multi_batch_per_note_concatenates_without_reduce(
-        self, make_vault: VaultFactory
-    ) -> None:
-        fake = FakeSummarizer("NOTE-SUM")
-        vault = make_vault(
-            summarizer=fake,
-            notes=_THREE_NOTES,
-            settings=VaultSettings(
-                summarize_max_input_chars=_SMALL_BUDGET,
-            ),
-        )
-        result = vault.summarizer.summarize(
-            ["one.md", "two.md", "three.md"], mode="per_note"
-        )
-
-        assert len(fake.calls) == 3
-        assert all("separate concise summary" in system for system, _ in fake.calls)
-        assert not any("combine partial" in system for system, _ in fake.calls)
-        assert result.summary == "NOTE-SUM\n\nNOTE-SUM\n\nNOTE-SUM"
-
-    def test_focus_threads_into_map_and_reduce(self, make_vault: VaultFactory) -> None:
-        fake = FakeSummarizer()
-        vault = make_vault(
-            summarizer=fake,
-            notes=_THREE_NOTES,
-            settings=VaultSettings(
-                summarize_max_input_chars=_SMALL_BUDGET,
-            ),
-        )
-        vault.summarizer.summarize(
-            ["one.md", "two.md", "three.md"], focus="action items"
-        )
-        assert all(
-            "Focus specifically on: action items" in system for system, _ in fake.calls
-        )
-
-    def test_single_batch_keeps_direct_prompt(self, make_vault: VaultFactory) -> None:
-        # Small inputs must not pay map-reduce overhead or prompt changes.
-        fake = FakeSummarizer()
-        vault = make_vault(summarizer=fake, notes=_THREE_NOTES)
-        vault.summarizer.summarize(["one.md", "two.md", "three.md"])
-        assert len(fake.calls) == 1
-        system, _user = fake.calls[0]
-        assert "single cohesive" in system
-        assert "one part of a larger" not in system
-
-    def test_reduce_recurses_when_partials_exceed_budget(
-        self, make_vault: VaultFactory
-    ) -> None:
-        # The fake returns ~100-char summaries against a 130-char budget, so
-        # no two partials fit one request: the reduce phase must recurse
-        # (via the forced pairwise merge) and still terminate.
-        fake = FakeSummarizer("R" * 100)
-        vault = make_vault(
-            summarizer=fake,
-            notes=_THREE_NOTES,
-            settings=VaultSettings(
-                summarize_max_input_chars=_SMALL_BUDGET,
-            ),
-        )
-        result = vault.summarizer.summarize(["one.md", "two.md", "three.md"])
-
-        assert result.summary == "R" * 100
-        reduce_calls = [c for c in fake.calls if "combine partial summaries" in c[0]]
-        # Round one pairwise-merges 3 partials into 2 calls, round two merges
-        # those into 1; the lone survivor is returned without a redundant
-        # extra summarize pass (review finding on #924).
-        assert len(reduce_calls) == 3
-        assert "combine partial summaries" in fake.calls[-1][0]
-        # The forced pairwise merges clipped content to fit the budget, and
-        # that loss is surfaced (review finding on #924).
-        assert result.truncated is True
-
-    def test_oversized_note_clipped_to_request_budget(
-        self, make_vault: VaultFactory
-    ) -> None:
-        fake = FakeSummarizer()
-        vault = make_vault(
-            summarizer=fake,
-            notes={"big.md": "# Big\n\n" + ("x" * 500)},
-            settings=VaultSettings(summarize_max_input_chars=120),
-        )
-        result = vault.summarizer.summarize(["big.md"])
-        assert len(fake.calls) == 1
-        _system, user = fake.calls[0]
-        assert len(user) <= 120
-        assert result.truncated is True
-        assert result.notes_included == 1
-        assert result.notes_omitted == 0
 
 
 # ---------------------------------------------------------------------------
@@ -884,14 +553,14 @@ class TestMapReduce:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestVaultInstancesSummarizer:
     def test_backend_loaded_passes_summarizer_and_caps(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _install_fake_openai(monkeypatch)
         cfg = _config_with(
-            SummarizeConfig(openai_api_key="k", max_notes=9, max_input_chars=1234),
-            tmp_path,
+            SummarizeConfig(openai_api_key="k", max_notes=9, max_input_chars=1234)
         )
         instances = to_vault_instances(cfg)
         settings = to_vault_settings(cfg, instances=instances)
@@ -900,35 +569,31 @@ class TestVaultInstancesSummarizer:
         assert settings.summarize_max_input_chars == 1234
 
     def test_explicit_provider_load_failure_raises(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setitem(sys.modules, "openai", None)  # force ImportError
-        cfg = _config_with(
-            SummarizeConfig(provider="openai", openai_api_key="k"), tmp_path
-        )
+        cfg = _config_with(SummarizeConfig(provider="openai", openai_api_key="k"))
         with pytest.raises(ConfigurationError, match="explicitly configured"):
             to_vault_instances(cfg)
 
     def test_removed_anthropic_provider_raises_migration_error(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _install_fake_openai(monkeypatch)
-        cfg = _config_with(
-            SummarizeConfig(provider="anthropic", openai_api_key="k"), tmp_path
-        )
+        cfg = _config_with(SummarizeConfig(provider="anthropic", openai_api_key="k"))
         with pytest.raises(ConfigurationError, match="was removed"):
             to_vault_instances(cfg)
 
     def test_autodetect_load_failure_disables_silently(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setitem(sys.modules, "openai", None)  # force ImportError
-        cfg = _config_with(SummarizeConfig(openai_api_key="k"), tmp_path)
+        cfg = _config_with(SummarizeConfig(openai_api_key="k"))
         instances = to_vault_instances(cfg)
         assert instances.summarizer is None
 
-    def test_no_provider_no_summarizer(self, tmp_path: Path) -> None:
-        cfg = _config_with(SummarizeConfig(), tmp_path)
+    def test_no_provider_no_summarizer(self) -> None:
+        cfg = _config_with(SummarizeConfig())
         instances = to_vault_instances(cfg)
         assert instances.summarizer is None
 
@@ -1008,6 +673,7 @@ def test_instructions_leave_the_note_limit_to_the_tool() -> None:
     assert "summarize-subtree" in guidance()
 
 
+@pytest.mark.medium  # starts a server
 async def test_summarize_visible_with_base_url_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1020,7 +686,7 @@ async def test_summarize_visible_with_base_url_only(
     )
     monkeypatch.setattr(
         "markdown_vault_mcp.summarizer.get_summarizer",
-        lambda _config: FakeSummarizer(),
+        lambda _config: stub_summarizer(),
     )
     server = make_server()
     async with Client(server) as client:
@@ -1028,6 +694,7 @@ async def test_summarize_visible_with_base_url_only(
     assert "summarize" in names
 
 
+@pytest.mark.medium  # starts a server
 async def test_summarize_visible_and_callable_with_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1035,10 +702,10 @@ async def test_summarize_visible_and_callable_with_key(
     _base_env(monkeypatch, tmp_path)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
 
-    fake = FakeSummarizer("SERVER SUMMARY")
+    backend = stub_summarizer("SERVER SUMMARY")
     monkeypatch.setattr(
         "markdown_vault_mcp.summarizer.get_summarizer",
-        lambda _config: fake,
+        lambda _config: backend,
     )
 
     server = make_server()
@@ -1061,4 +728,4 @@ async def test_summarize_visible_and_callable_with_key(
     assert data["notes_limit"] == 5
     assert data["hint"] is None
     # The note content reached the (fake) model.
-    assert "cats" in fake.calls[0][1]
+    assert "cats" in backend.summarize.call_args.args[1]

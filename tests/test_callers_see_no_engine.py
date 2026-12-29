@@ -102,6 +102,7 @@ async def _call(client: Client[Any], tool: str, **arguments: Any) -> Any:
         return {"refusal": str(exc)}
 
 
+@pytest.mark.medium
 @pytest.mark.usefixtures("managed_vault")
 async def test_the_listing_and_the_instructions_name_no_engine() -> None:
     """No tool name, title, description, parameter or instruction names git."""
@@ -123,6 +124,7 @@ async def test_the_listing_and_the_instructions_name_no_engine() -> None:
     assert list(_hits(instructions, "instructions")) == []
 
 
+@pytest.mark.medium
 async def test_results_and_refusals_name_no_engine(
     git_repo_pair: GitRepoPair, managed_vault: Path
 ) -> None:
@@ -185,6 +187,7 @@ async def test_results_and_refusals_name_no_engine(
     assert found == {}
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "reason",
     [

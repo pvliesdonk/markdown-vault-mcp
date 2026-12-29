@@ -19,6 +19,8 @@ from markdown_vault_mcp.git.types import (
 from tests.fixtures.git import GitRepoPair, _git_clone, _git_commit, _run_git
 from tests.fixtures.hypothesis_budget import examples
 
+pytestmark = pytest.mark.medium
+
 _MARKERS = ["\r", "\r\n", "\n", "\t", "é", "plain"]
 _BODY = "".join(f"line {i}\n" for i in range(30))
 

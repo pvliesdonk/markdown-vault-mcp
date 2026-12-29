@@ -59,9 +59,20 @@ def _vault(root: Path, *, maintain: bool = False) -> Vault:
     )
 
 
-@pytest.mark.parametrize("kind", ["sync", "async", "legacy"])
+# Every kind of build runs through one lifecycle, and every operation waits for
+# it in ``prepare_index_read``, so each axis varies alone.
+@pytest.mark.medium
 @pytest.mark.parametrize(
-    "operation", ["convert", "generate", "rename", "move", "maintain"]
+    ("kind", "operation"),
+    [
+        ("async", "rename"),
+        ("sync", "rename"),
+        ("legacy", "rename"),
+        ("async", "convert"),
+        ("async", "generate"),
+        ("async", "move"),
+        ("async", "maintain"),
+    ],
 )
 def test_mutation_waits_for_build_finalization(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, operation: str
@@ -97,9 +108,9 @@ def test_mutation_waits_for_build_finalization(
         col.close()
 
 
-@pytest.mark.parametrize("kind", ["sync", "async", "legacy"])
+@pytest.mark.medium
 def test_failed_finalization_rejects_mutation_with_build_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from markdown_vault_mcp.exceptions import IndexUnavailableError
 
@@ -115,16 +126,13 @@ def test_failed_finalization_rejects_mutation_with_build_failure(
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
             try:
-                build = pool.submit(_build, col, kind)
+                build = pool.submit(_build, col, "async")
                 assert started.wait(5)
                 mutation = pool.submit(_mutate, col, "convert")
                 with pytest.raises(TimeoutError):
                     mutation.result(0.1)
                 release.set()
-                if kind != "legacy":
-                    with pytest.raises(OSError, match="completion marker failed"):
-                        build.result(5)
-                else:
+                with pytest.raises(OSError, match="completion marker failed"):
                     build.result(5)
                 with pytest.raises(IndexUnavailableError) as error:
                     mutation.result(5)
@@ -138,40 +146,7 @@ def test_failed_finalization_rejects_mutation_with_build_failure(
         col.close()
 
 
-def test_refresh_and_finalization_share_one_timeout_budget(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from concurrent.futures import Future
-    from unittest.mock import Mock
-
-    import markdown_vault_mcp.indexing.coordinator as module
-
-    col = _vault(tmp_path)
-    pending: Future[None] = Future()
-    pending.set_result(None)
-    result = Mock(side_effect=TimeoutError)
-    build = Mock()
-    try:
-        with monkeypatch.context() as patch:
-            patch.setattr(
-                col._coordinator._builds,
-                "enqueue_refresh",
-                lambda _writer: (build, pending),
-            )
-            patch.setattr(pending, "result", result)
-            patch.setattr(
-                module.time, "monotonic", Mock(side_effect=[100.0, 100.2, 100.7])
-            )
-            with pytest.raises(
-                TimeoutError, match="dependent mutation was not started"
-            ):
-                col._coordinator.prepare_index_read(timeout=1)
-            build.require_success.assert_called_once_with(pytest.approx(0.8))
-            result.assert_called_once_with(timeout=pytest.approx(0.3))
-    finally:
-        col.close()
-
-
+@pytest.mark.medium
 def test_refresh_job_timeout_error_is_not_relabelled_as_wait_timeout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

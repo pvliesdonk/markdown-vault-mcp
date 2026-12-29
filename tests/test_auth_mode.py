@@ -16,12 +16,15 @@ def _cfg(**kwargs) -> ServerConfig:
 
 
 class TestResolveAuthMode:
+    @pytest.mark.small
     def test_none_when_no_auth_configured(self):
         assert resolve_auth_mode(_cfg()) == "none"
 
+    @pytest.mark.small
     def test_bearer_only(self):
         assert resolve_auth_mode(_cfg(bearer_token="x")) == "bearer-single"
 
+    @pytest.mark.small
     def test_oidc_proxy_when_all_four_oidc_vars_set(self):
         assert (
             resolve_auth_mode(
@@ -35,6 +38,7 @@ class TestResolveAuthMode:
             == "oidc-proxy"
         )
 
+    @pytest.mark.small
     def test_remote_when_only_base_url_and_config_url(self):
         assert (
             resolve_auth_mode(
@@ -46,6 +50,7 @@ class TestResolveAuthMode:
             == "remote"
         )
 
+    @pytest.mark.small
     def test_multi_when_bearer_and_oidc_proxy(self):
         assert (
             resolve_auth_mode(
@@ -60,6 +65,7 @@ class TestResolveAuthMode:
             == "multi"
         )
 
+    @pytest.mark.small
     def test_multi_when_bearer_and_remote(self):
         assert (
             resolve_auth_mode(
@@ -72,21 +78,21 @@ class TestResolveAuthMode:
             == "multi"
         )
 
-    def test_bearer_mapped_when_tokens_file_set(self, tmp_path):
-        token_file = tmp_path / "tokens.toml"
-        token_file.write_text('[tokens]\n"abc" = "user:alice"\n', encoding="utf-8")
+    @pytest.mark.small
+    def test_bearer_mapped_when_tokens_file_set(self, absent_dir):
+        token_file = absent_dir / "tokens.toml"
         cfg = _cfg(bearer_tokens_file=token_file)
         assert resolve_auth_mode(cfg) == "bearer-mapped"
 
-    def test_bearer_mapped_takes_precedence_when_both_set(self, tmp_path):
-        token_file = tmp_path / "tokens.toml"
-        token_file.write_text('[tokens]\n"abc" = "user:alice"\n', encoding="utf-8")
+    @pytest.mark.small
+    def test_bearer_mapped_takes_precedence_when_both_set(self, absent_dir):
+        token_file = absent_dir / "tokens.toml"
         cfg = _cfg(bearer_token="x", bearer_tokens_file=token_file)
         assert resolve_auth_mode(cfg) == "bearer-mapped"
 
-    def test_multi_with_bearer_mapped(self, tmp_path):
-        token_file = tmp_path / "tokens.toml"
-        token_file.write_text('[tokens]\n"abc" = "user:alice"\n', encoding="utf-8")
+    @pytest.mark.small
+    def test_multi_with_bearer_mapped(self, absent_dir):
+        token_file = absent_dir / "tokens.toml"
         cfg = _cfg(
             bearer_tokens_file=token_file,
             base_url="https://x",
@@ -95,6 +101,7 @@ class TestResolveAuthMode:
         assert resolve_auth_mode(cfg) == "multi"
 
 
+@pytest.mark.small
 class TestExplicitOverride:
     def test_override_remote_when_all_four_oidc_vars_set(self):
         # Explicit 'remote' beats auto-detected 'oidc-proxy' when all four

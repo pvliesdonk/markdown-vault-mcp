@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import replace
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -17,6 +18,7 @@ from tests.fixtures.structured_queries import add_note
 corpora = st.lists(st.tuples(st.text(), st.lists(st.text(), max_size=5)), max_size=8)
 
 
+@pytest.mark.medium
 @settings(max_examples=examples(60), deadline=None)
 @given(corpora, st.integers(min_value=1, max_value=1000))
 def test_pages_partition_fixture_population(
@@ -41,6 +43,7 @@ def test_pages_partition_fixture_population(
         index.close()
 
 
+@pytest.mark.medium
 @settings(max_examples=examples(60), deadline=None)
 @given(corpora, st.text(), st.sampled_from(["prefix", "substring"]))
 def test_literal_path_count_matches_python(
@@ -69,6 +72,7 @@ def test_literal_path_count_matches_python(
         index.close()
 
 
+@pytest.mark.medium
 @settings(max_examples=examples(60), deadline=None)
 @given(corpora, st.sampled_from(["tags", "kind", "other"]))
 def test_grouped_unique_values_match_per_note_sets(
@@ -89,6 +93,7 @@ def test_grouped_unique_values_match_per_note_sets(
         index.close()
 
 
+@pytest.mark.medium
 @settings(max_examples=examples(60), deadline=None)
 @given(st.text(), st.sampled_from(["tags", "kind", "other"]))
 def test_indexed_filter_round_trip(value: str, field: str) -> None:
@@ -103,6 +108,7 @@ def test_indexed_filter_round_trip(value: str, field: str) -> None:
         index.close()
 
 
+@pytest.mark.medium
 @settings(max_examples=examples(60), deadline=None)
 @given(corpora, st.text(), st.integers(min_value=0))
 def test_count_intersects_fixture_filters_independent_of_page(
@@ -123,6 +129,7 @@ def test_count_intersects_fixture_filters_independent_of_page(
         index.close()
 
 
+@pytest.mark.medium
 @settings(max_examples=examples(40), deadline=None)
 @given(st.integers(min_value=60, max_value=99), st.sampled_from(["+", "-"]))
 def test_invalid_timezone_minutes_rejected(minutes: int, sign: str) -> None:
@@ -133,6 +140,7 @@ def test_invalid_timezone_minutes_rejected(minutes: int, sign: str) -> None:
         NoteQuery(modified_before=f"2026-01-01T00:00:00{sign}01:{minutes:02}")
 
 
+@pytest.mark.medium
 @settings(max_examples=examples(80), deadline=None)
 @given(
     st.one_of(

@@ -123,6 +123,7 @@ def test_reader_logging_survives_capture_teardown(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("fmt", "outcome"),
     [

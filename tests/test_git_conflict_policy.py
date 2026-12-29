@@ -18,6 +18,8 @@ from markdown_vault_mcp.git.conflict import (
     resolve_conflicts,
 )
 
+pytestmark = pytest.mark.small
+
 # What ``write_conflict_files`` wrote for these inputs before the policy
 # replaced it on the pull path, captured by running it.
 _EXPECTED: dict[str, Any] = json.loads(

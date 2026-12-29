@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
+import pytest
 from fastmcp import Client
 
 from markdown_vault_mcp.vault import Vault, VaultSettings
@@ -21,8 +22,6 @@ from tests.conftest import _parse_tool_data, wait_for_mcp_writer_drain
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 
 def _make_vault_dir(tmp_path: Path, n_docs: int = 3) -> Path:
@@ -58,6 +57,7 @@ def _prebuild(vault: Path, tmp_path: Path) -> int:
     return count
 
 
+@pytest.mark.medium
 class TestWarmBootReconciliation:
     """Warm boots must apply the offline delta after startup settles."""
 
@@ -201,6 +201,7 @@ class TestWarmBootReconciliation:
         assert build_idx < reindex_idx, "reindex must be enqueued after the build"
 
 
+@pytest.mark.medium
 class TestColdBootReconciliation:
     """Cold boots must not pay for the reconciliation pass twice."""
 
@@ -246,6 +247,7 @@ class TestColdBootReconciliation:
         assert status["last_reindex_error"] is None
 
 
+@pytest.mark.medium
 class TestConcurrentWarmBoots:
     """Concurrent server instances booting against the same index must not
     fail with lock errors (production pattern: several MCP clients spawn
@@ -283,6 +285,7 @@ class TestConcurrentWarmBoots:
             assert status["documents_indexed"] == 4
 
 
+@pytest.mark.medium
 class TestBootReindexDisabled:
     """MARKDOWN_VAULT_MCP_BOOT_REINDEX=false skips offline reconciliation (#1535)."""
 

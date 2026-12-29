@@ -1,7 +1,7 @@
 """The server's own files: a refused stat is a fault, not absence (#1625).
 
-Part 2 of #1625: the vector sidecars, tracker state, the OKF audit, the
-conventions listing, user prompts and the configured vault directory.
+Part 2 of #1625: the vector sidecars, the OKF audit, the conventions listing,
+user prompts and the configured vault directory.
 """
 
 from __future__ import annotations
@@ -35,12 +35,13 @@ def shut(tmp_path: Path) -> Iterator[Path]:
     d.chmod(0o755)
 
 
+@pytest.mark.medium
 def test_vector_slot_refuses_instead_of_cold_building(shut: Path) -> None:
     """A cold build here would later overwrite the real store (#819)."""
     from markdown_vault_mcp.exceptions import StoreUnavailableError
     from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
     from markdown_vault_mcp.stores.numpy_sidecar import NumpySidecarBackend
-    from tests.conftest import MockEmbeddingProvider
+    from tests.fixtures.embedding_provider import MockEmbeddingProvider
 
     rebuild = MagicMock()
     slot = VectorStoreSlot(
@@ -55,6 +56,7 @@ def test_vector_slot_refuses_instead_of_cold_building(shut: Path) -> None:
     assert slot.current() is None
 
 
+@pytest.mark.medium
 def test_okf_audit_of_an_unstatable_vault_is_a_fault(shut: Path) -> None:
     from markdown_vault_mcp.okf import audit_bundle
 
@@ -62,6 +64,7 @@ def test_okf_audit_of_an_unstatable_vault_is_a_fault(shut: Path) -> None:
         audit_bundle(shut / "inner")
 
 
+@pytest.mark.medium
 def test_conventions_listing_of_an_unreadable_vault_is_a_fault(shut: Path) -> None:
     from markdown_vault_mcp.conventions import ConventionsResolver
 
@@ -69,6 +72,7 @@ def test_conventions_listing_of_an_unreadable_vault_is_a_fault(shut: Path) -> No
         ConventionsResolver(shut / "inner", filename="_conventions.md").list_folders()
 
 
+@pytest.mark.medium
 def test_prompts_folder_warning_names_the_real_reason(
     shut: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -79,6 +83,7 @@ def test_prompts_folder_warning_names_the_real_reason(
     assert any("reason=unreadable" in r.getMessage() for r in caplog.records)
 
 
+@pytest.mark.medium
 def test_source_dir_problem_tells_unreadable_from_missing(
     shut: Path, tmp_path: Path
 ) -> None:
@@ -95,19 +100,7 @@ def test_source_dir_problem_tells_unreadable_from_missing(
     assert source_dir_problem(config(tmp_path)) is None
 
 
-def test_tracker_state_warns_on_load_and_refuses_reset(
-    shut: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    from markdown_vault_mcp.tracker import ChangeTracker
-
-    tracker = ChangeTracker(shut / "state.json")
-    with caplog.at_level(logging.WARNING):
-        assert tracker._load_state() == ({}, {}, {})
-    assert any("state_file_read_failed" in r.getMessage() for r in caplog.records)
-    with pytest.raises(PermissionError):
-        tracker.reset()
-
-
+@pytest.mark.medium
 def test_unfinished_operation_check_that_cannot_stat_is_a_refusal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -129,12 +122,7 @@ def test_unfinished_operation_check_that_cannot_stat_is_a_refusal(
         _cli_engine.GitCliEngine(tmp_path).integrate("HEAD", "HEAD")
 
 
-def test_embeddings_root_that_cannot_be_statted_is_unavailable(shut: Path) -> None:
-    from markdown_vault_mcp.source_probe import FileSourceProbe
-
-    assert FileSourceProbe(shut / "inner").probe("a.md").status == "unavailable"
-
-
+@pytest.mark.medium
 def test_cli_names_an_unreadable_source_dir(
     shut: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

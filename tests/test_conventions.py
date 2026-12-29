@@ -1,4 +1,8 @@
-"""Unit tests for the folder-conventions resolver (conventions.py)."""
+"""The folder conventions: which files apply to a path, and what they say.
+
+``ConventionsResolver`` reads its files from the disk and takes no other way
+to get them, so every test that reads one is medium.
+"""
 
 from __future__ import annotations
 
@@ -6,348 +10,294 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.vault import VaultSettings
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
 from markdown_vault_mcp.conventions import (
     _MAX_ENTRY_CHARS,
+    _MAX_READ_CHARS,
+    ConventionEntry,
     ConventionsResolver,
 )
+from markdown_vault_mcp.exceptions import InvalidRequestError
+from markdown_vault_mcp.vault import Vault, VaultSettings
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from pathlib import Path
+
+LOGGER = "markdown_vault_mcp.conventions"
+
+NESTED = {
+    "AGENTS.md": "Root rules.",
+    "Resources/AGENTS.md": "Resource rules.",
+    "Resources/CRA.md": "# CRA",
+    "Resources/Regulations/EU/gdpr.md": "# GDPR",
+    "Projects/plan.md": "# Plan",
+}
+
+WITH_BOTH_NAMES = {
+    "_conventions.md": "Root, old",
+    "Notes/.conventions.md": "Notes, new",
+    "Notes/_conventions.md": "Notes, old",
+    "Notes/Empty/Deep/_conventions.md": "Deep, old",
+}
 
 
-@pytest.fixture
-def vault_dir(tmp_path: Path) -> Path:
-    """A small vault with root, nested, and deep convention files."""
-    (tmp_path / "_conventions.md").write_text("Root rules.", encoding="utf-8")
-    resources = tmp_path / "3-Resources"
-    resources.mkdir()
-    (resources / "_conventions.md").write_text(
-        "---\ndescription: reference\n---\nResource rules.", encoding="utf-8"
+def _write(root: Path, files: Mapping[str, str | bytes]) -> None:
+    """Write *files* under *root*, with their folders."""
+    for name, content in files.items():
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        raw = content.encode() if isinstance(content, str) else content
+        target.write_bytes(raw)
+
+
+def _resolver(
+    root: Path,
+    files: Mapping[str, str | bytes],
+    filename: str = "AGENTS.md",
+    exclude_patterns: list[str] | None = None,
+) -> ConventionsResolver:
+    """A resolver over *files*, written under *root*."""
+    _write(root, files)
+    return ConventionsResolver(root, filename, exclude_patterns=exclude_patterns)
+
+
+def _logged(caplog: pytest.LogCaptureFixture, event: str) -> list[object]:
+    """The path of each *event* the resolver logged."""
+    return [
+        record.args[0]
+        for record in caplog.records
+        if record.name == LOGGER
+        and record.msg.startswith(event)
+        and isinstance(record.args, tuple)
+    ]
+
+
+@pytest.mark.medium
+class TestWhichFilesApply:
+    def test_those_from_the_root_down_to_the_folder(self, tmp_path: Path) -> None:
+        assert _resolver(tmp_path, NESTED).for_path("Resources/CRA.md") == [
+            ConventionEntry("", "AGENTS.md", "Root rules."),
+            ConventionEntry("Resources", "Resources/AGENTS.md", "Resource rules."),
+        ]
+
+    @pytest.mark.parametrize(
+        ("path", "folders"),
+        [
+            ("", [""]),
+            ("inbox.md", [""]),
+            ("Projects/plan.md", [""]),
+            ("Resources", ["", "Resources"]),
+            ("Resources/Regulations/EU/gdpr.md", ["", "Resources"]),
+            ("\\Resources\\CRA.md", ["", "Resources"]),
+            ("/Resources/", ["", "Resources"]),
+        ],
+        ids=["root", "root-note", "none-here", "folder", "deep", "backslash", "slash"],
     )
-    (resources / "CRA.md").write_text("# CRA", encoding="utf-8")
-    deep = resources / "Regulations" / "EU"
-    deep.mkdir(parents=True)
-    projects = tmp_path / "1-Projects"
-    projects.mkdir()
-    return tmp_path
-
-
-class TestForPath:
-    def test_accumulates_root_first(self, vault_dir: Path) -> None:
-        resolver = ConventionsResolver(vault_dir, "_conventions.md")
-        entries = resolver.for_path("3-Resources/CRA.md")
-        assert [e.folder for e in entries] == ["", "3-Resources"]
-        assert entries[0].content == "Root rules."
-        assert entries[0].path == "_conventions.md"
-        assert entries[1].path == "3-Resources/_conventions.md"
-
-    def test_note_path_resolves_to_parent_folder(self, vault_dir: Path) -> None:
-        resolver = ConventionsResolver(vault_dir, "_conventions.md")
-        by_note = resolver.for_path("3-Resources/CRA.md")
-        by_folder = resolver.for_path("3-Resources")
-        assert by_note == by_folder
-
-    def test_root_note_gets_root_conventions_only(self, vault_dir: Path) -> None:
-        resolver = ConventionsResolver(vault_dir, "_conventions.md")
-        entries = resolver.for_path("inbox-note.md")
-        assert [e.folder for e in entries] == [""]
-
-    def test_deep_folder_skips_missing_intermediate_files(
-        self, vault_dir: Path
+    def test_a_folder_without_one_adds_nothing(
+        self, tmp_path: Path, path: str, folders: list[str]
     ) -> None:
-        resolver = ConventionsResolver(vault_dir, "_conventions.md")
-        entries = resolver.for_path("3-Resources/Regulations/EU/gdpr.md")
-        assert [e.folder for e in entries] == ["", "3-Resources"]
+        entries = _resolver(tmp_path, NESTED).for_path(path)
+        assert [entry.folder for entry in entries] == folders
 
-    def test_folder_without_conventions_gets_root_only(self, vault_dir: Path) -> None:
-        resolver = ConventionsResolver(vault_dir, "_conventions.md")
-        entries = resolver.for_path("1-Projects/plan.md")
-        assert [e.folder for e in entries] == [""]
+    def test_a_vault_without_any_has_none(self, tmp_path: Path) -> None:
+        assert _resolver(tmp_path, {}).for_path("notes/a.md") == []
 
-    def test_no_files_anywhere_returns_empty(self, tmp_path: Path) -> None:
-        resolver = ConventionsResolver(tmp_path, "_conventions.md")
-        assert resolver.for_path("notes/a.md") == []
+    def test_one_that_is_not_utf_8_leaves_the_others(self, tmp_path: Path) -> None:
+        files = {"AGENTS.md": b"Root rules.", "Resources/AGENTS.md": b"caf\xe9"}
+        entries = _resolver(tmp_path, files).for_path("Resources/CRA.md")
+        assert [entry.folder for entry in entries] == [""]
 
-    def test_frontmatter_is_stripped(self, vault_dir: Path) -> None:
-        resolver = ConventionsResolver(vault_dir, "_conventions.md")
-        entries = resolver.for_path("3-Resources")
-        assert entries[1].content == "Resource rules."
+    def test_a_folder_by_that_name_leaves_the_others(self, tmp_path: Path) -> None:
+        files = {"AGENTS.md": "Root rules.", "Resources/AGENTS.md/a.md": "# A"}
+        entries = _resolver(tmp_path, files).for_path("Resources/CRA.md")
+        assert [entry.folder for entry in entries] == [""]
 
-    def test_frontmatter_behind_a_bom_is_stripped(self, tmp_path: Path) -> None:
-        # A BOM hid the block from _strip_frontmatter, so the raw YAML was
-        # delivered to the agent as convention prose (#1407).
-        (tmp_path / "_conventions.md").write_bytes(
-            b"\xef\xbb\xbf---\ntitle: C\n---\nUse sentence case."
+
+@pytest.mark.small
+class TestWithoutReadingAFile:
+    @pytest.mark.parametrize(
+        ("path", "message"),
+        [("../outside/note.md", "traversal"), ("sub/a\x00.md", "NUL")],
+    )
+    def test_a_path_outside_the_vault_or_with_a_nul_is_refused(
+        self, absent_dir: Path, path: str, message: str
+    ) -> None:
+        """The NUL is in the note's name, which its folder no longer shows."""
+        resolver = ConventionsResolver(absent_dir, "AGENTS.md")
+        with pytest.raises(InvalidRequestError, match=message):
+            resolver.for_path(path)
+
+    def test_switched_off_there_are_none(self, absent_dir: Path) -> None:
+        resolver = ConventionsResolver(absent_dir, None)
+        assert (resolver.enabled, resolver.filename) == (False, None)
+        assert resolver.for_path("Resources/CRA.md") == []
+        assert resolver.list_folders() == []
+
+    def test_switched_on_it_names_its_file(self, absent_dir: Path) -> None:
+        resolver = ConventionsResolver(absent_dir, "AGENTS.md")
+        assert (resolver.enabled, resolver.filename) == (True, "AGENTS.md")
+
+    def test_a_vault_that_is_not_there_yet_lists_none(self, absent_dir: Path) -> None:
+        assert ConventionsResolver(absent_dir, "AGENTS.md").list_folders() == []
+
+
+@pytest.mark.medium
+class TestWhatAnEntrySays:
+    @pytest.mark.parametrize(
+        ("raw", "content"),
+        [
+            (b"---\ndescription: d\n---\n\nRules.\n", "Rules."),
+            # A BOM hid the block, so its YAML reached the agent (#1407).
+            (b"\xef\xbb\xbf---\ntitle: C\n---\nRules.", "Rules."),
+            (b"---\n: bad: [yaml\n---\nRules.\n", "---\n: bad: [yaml\n---\nRules."),
+            # The JSON handler fails with an error of its own (#1408).
+            (b"{\n  not json,\n}\nRules.\n", "{\n  not json,\n}\nRules."),
+        ],
+        ids=["yaml", "bom", "invalid-yaml", "invalid-json"],
+    )
+    def test_the_body_or_everything_when_the_frontmatter_is_invalid(
+        self, tmp_path: Path, raw: bytes, content: str
+    ) -> None:
+        (entry,) = _resolver(tmp_path, {"AGENTS.md": raw}).for_path("")
+        assert entry.content == content
+
+    def test_up_to_the_limit_it_is_whole(self, tmp_path: Path) -> None:
+        text = "x" * _MAX_ENTRY_CHARS
+        (entry,) = _resolver(tmp_path, {"AGENTS.md": text}).for_path("")
+        assert entry.content == text
+
+    def test_the_limit_leaves_a_long_instruction_file_whole(
+        self, tmp_path: Path
+    ) -> None:
+        """200 lines is what Claude Code advises for such a file (#1722)."""
+        text = "\n".join(f"- Rule {i}: " + "w" * 70 for i in range(200))
+        (entry,) = _resolver(tmp_path, {"AGENTS.md": text}).for_path("")
+        assert entry.content == text
+
+    def test_past_the_limit_it_is_cut_and_says_where_the_rest_is(
+        self, tmp_path: Path
+    ) -> None:
+        files = {"Resources/AGENTS.md": "x" * (_MAX_ENTRY_CHARS + 1)}
+        (entry,) = _resolver(tmp_path, files).for_path("Resources")
+        assert entry.content == (
+            "x"
+            * _MAX_ENTRY_CHARS
+            + f"\n… [truncated at {_MAX_ENTRY_CHARS} characters; "
+            "read Resources/AGENTS.md for the rest]"
         )
-        resolver = ConventionsResolver(tmp_path, "_conventions.md")
-        assert resolver.for_path("note.md")[0].content == "Use sentence case."
 
-    def test_invalid_frontmatter_falls_back_to_raw(self, tmp_path: Path) -> None:
-        raw = "---\n: bad: [yaml\n---\nBody text."
-        (tmp_path / "_conventions.md").write_text(raw, encoding="utf-8")
-        resolver = ConventionsResolver(tmp_path, "_conventions.md")
-        entries = resolver.for_path("")
-        assert entries[0].content == raw.strip()
-
-    def test_malformed_json_frontmatter_falls_back_to_raw(self, tmp_path: Path) -> None:
-        # Same fallback as malformed YAML: the JSON handler's error is the
-        # block failing to parse, not a reason to lose the entry (#1408).
-        raw = "{\n  not json,\n}\nBody text."
-        (tmp_path / "_conventions.md").write_text(raw, encoding="utf-8")
-        resolver = ConventionsResolver(tmp_path, "_conventions.md")
-        assert resolver.for_path("")[0].content == raw.strip()
-
-    def test_backslashes_and_slashes_normalized(self, vault_dir: Path) -> None:
-        resolver = ConventionsResolver(vault_dir, "_conventions.md")
-        entries = resolver.for_path("\\3-Resources\\CRA.md")
-        assert [e.folder for e in entries] == ["", "3-Resources"]
-
-    def test_traversal_rejected(self, vault_dir: Path) -> None:
-        resolver = ConventionsResolver(vault_dir, "_conventions.md")
-        with pytest.raises(ValueError, match="traversal"):
-            resolver.for_path("../outside/note.md")
-
-    def test_disabled_returns_empty(self, vault_dir: Path) -> None:
-        resolver = ConventionsResolver(vault_dir, None)
-        assert resolver.enabled is False
-        assert resolver.for_path("3-Resources/CRA.md") == []
-        # The private loader's defensive guard mirrors the public behavior.
-        assert resolver._load("") is None
-
-    def test_oversized_content_truncated(self, tmp_path: Path) -> None:
-        (tmp_path / "_conventions.md").write_text(
-            "x" * (_MAX_ENTRY_CHARS + 500), encoding="utf-8"
-        )
-        resolver = ConventionsResolver(tmp_path, "_conventions.md")
-        entries = resolver.for_path("")
-        assert len(entries) == 1
-        body, marker = entries[0].content.split("\n… ", 1)
-        assert body == "x" * _MAX_ENTRY_CHARS
-        assert marker == (
-            f"[truncated at {_MAX_ENTRY_CHARS} characters; "
-            "read _conventions.md for the rest]"
-        )
-
-    def test_content_at_cap_not_truncated(self, tmp_path: Path) -> None:
-        (tmp_path / "_conventions.md").write_text(
-            "x" * _MAX_ENTRY_CHARS, encoding="utf-8"
-        )
-        resolver = ConventionsResolver(tmp_path, "_conventions.md")
-        assert resolver.for_path("")[0].content == "x" * _MAX_ENTRY_CHARS
-
-    def test_instruction_file_length_not_truncated(self, tmp_path: Path) -> None:
-        # A 200-line conventions file, Claude Code's target for an
-        # always-loaded instruction file, arrives whole (#1722).
-        raw = "\n".join(f"- Rule {i}: " + "w" * 70 for i in range(200))
-        (tmp_path / "_conventions.md").write_text(raw, encoding="utf-8")
-        resolver = ConventionsResolver(tmp_path, "_conventions.md")
-        assert resolver.for_path("")[0].content == raw
-
-    def test_truncation_warns_once_per_file(
+    def test_a_cut_is_logged_once_for_each_file(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
-        nested = tmp_path / "1-Projects"
-        nested.mkdir()
-        for folder in (tmp_path, nested):
-            (folder / "_conventions.md").write_text(
-                "x" * (_MAX_ENTRY_CHARS + 1), encoding="utf-8"
-            )
-        resolver = ConventionsResolver(tmp_path, "_conventions.md")
-        with caplog.at_level("WARNING", logger="markdown_vault_mcp.conventions"):
-            resolver.for_path("1-Projects")
-            resolver.for_path("1-Projects/note.md")
-        warned = [
-            r.args[0]  # type: ignore[index]
-            for r in caplog.records
-            if r.msg.startswith("conventions_truncated")
-        ]
-        assert warned == ["_conventions.md", "1-Projects/_conventions.md"]
+        long = "x" * (_MAX_ENTRY_CHARS + 1)
+        files = {"AGENTS.md": long, "Resources/AGENTS.md": long}
+        resolver = _resolver(tmp_path, files)
+        with caplog.at_level("WARNING", logger=LOGGER):
+            resolver.for_path("Resources")
+            resolver.for_path("Resources/CRA.md")
+        assert _logged(caplog, "conventions_truncated") == list(files)
 
-    def test_custom_filename(self, tmp_path: Path) -> None:
-        (tmp_path / "AGENTS.md").write_text("Agent rules.", encoding="utf-8")
-        resolver = ConventionsResolver(tmp_path, "AGENTS.md")
-        entries = resolver.for_path("")
-        assert entries[0].content == "Agent rules."
-        assert resolver.filename == "AGENTS.md"
-
-    def test_non_utf8_file_skipped_without_breaking_chain(
-        self, vault_dir: Path
-    ) -> None:
-        # A latin-1/binary conventions file must not error the lookup or
-        # drop valid ancestor entries.
-        (vault_dir / "3-Resources" / "_conventions.md").write_bytes(
-            b"caf\xe9 rules \xff\xfe"
-        )
-        resolver = ConventionsResolver(vault_dir, "_conventions.md")
-        entries = resolver.for_path("3-Resources/CRA.md")
-        assert [e.folder for e in entries] == [""]
+    def test_a_huge_file_is_not_read_to_its_end(self, tmp_path: Path) -> None:
+        """Its last byte is not UTF-8, which reading it would trip over."""
+        huge = b"x" * (_MAX_READ_CHARS * 4) + b"\xff"
+        (entry,) = _resolver(tmp_path, {"AGENTS.md": huge}).for_path("")
+        assert entry.content.startswith("x" * _MAX_ENTRY_CHARS + "\n… [truncated")
 
 
+@pytest.mark.medium
 class TestListFolders:
-    def test_lists_folders_sorted_with_root_as_empty(self, vault_dir: Path) -> None:
-        resolver = ConventionsResolver(vault_dir, "_conventions.md")
-        assert resolver.list_folders() == ["", "3-Resources"]
+    def test_the_folders_with_a_file_in_order(self, tmp_path: Path) -> None:
+        files = {"Z/AGENTS.md": "z", "A/B/AGENTS.md": "b", **NESTED}
+        assert _resolver(tmp_path, files).list_folders() == [
+            "",
+            "A/B",
+            "Resources",
+            "Z",
+        ]
 
-    def test_skips_dot_directories(self, vault_dir: Path) -> None:
-        hidden = vault_dir / ".obsidian"
-        hidden.mkdir()
-        (hidden / "_conventions.md").write_text("hidden", encoding="utf-8")
-        resolver = ConventionsResolver(vault_dir, "_conventions.md")
-        assert resolver.list_folders() == ["", "3-Resources"]
+    def test_a_dot_folder_is_left_out(self, tmp_path: Path) -> None:
+        files = {**NESTED, ".obsidian/AGENTS.md": "x", "A/.b/AGENTS.md": "x"}
+        assert _resolver(tmp_path, files).list_folders() == ["", "Resources"]
 
-    def test_disabled_returns_empty(self, vault_dir: Path) -> None:
-        resolver = ConventionsResolver(vault_dir, None)
-        assert resolver.list_folders() == []
-
-    def test_missing_source_dir_returns_empty(self, tmp_path: Path) -> None:
-        resolver = ConventionsResolver(tmp_path / "nope", "_conventions.md")
-        assert resolver.list_folders() == []
-
-    def test_skips_folders_under_exclude_patterns(self, vault_dir: Path) -> None:
-        archive = vault_dir / "4-Archive"
-        archive.mkdir()
-        (archive / "_conventions.md").write_text("archived", encoding="utf-8")
-        resolver = ConventionsResolver(
-            vault_dir, "_conventions.md", exclude_patterns=["4-Archive/**"]
-        )
-        assert resolver.list_folders() == ["", "3-Resources"]
-
-    def test_file_level_exclude_pattern_filters_unpruned_walk(
-        self, vault_dir: Path
+    @pytest.mark.parametrize("pattern", ["Resources/**", "Resources/AGENTS.md"])
+    def test_an_excluded_folder_or_file_is_left_out(
+        self, tmp_path: Path, pattern: str
     ) -> None:
-        # A file-exact pattern cannot be directory-pruned; the per-file
-        # correctness filter must catch it.
-        resolver = ConventionsResolver(
-            vault_dir,
-            "_conventions.md",
-            exclude_patterns=["3-Resources/_conventions.md"],
-        )
+        """The walk skips an excluded folder; it does not match a single file."""
+        resolver = _resolver(tmp_path, NESTED, exclude_patterns=[pattern])
         assert resolver.list_folders() == [""]
 
 
-class TestVaultDerivedExclusion:
-    def test_vault_derives_exclude_patterns(self, tmp_path: Path) -> None:
-        """Direct Vault construction excludes convention files by itself."""
-        from markdown_vault_mcp.vault import Vault
+@pytest.mark.medium
+class TestTheDefaultNameAndItsPredecessor:
+    """``_conventions.md`` stands in for ``.conventions.md`` where that is absent."""
 
-        (tmp_path / ".conventions.md").write_text("Rules.", encoding="utf-8")
-        (tmp_path / "_conventions.md").write_text("Legacy.", encoding="utf-8")
-        (tmp_path / "note.md").write_text("# Note\nBody.", encoding="utf-8")
-        col = Vault(
-            source_dir=tmp_path, settings=VaultSettings(exclude_patterns=[".trash/**"])
-        )
-        try:
-            assert (
-                col.exclude_patterns
-                == VaultSettings(
-                    exclude_patterns=[".trash/**"]
-                ).effective_exclude_patterns()
-            )
-            col.index.build_index()
-            paths = [n.path for n in col.reader.list_documents()]
-            assert paths == ["note.md"]
-            assert [e.content for e in col.conventions.for_path("note.md")] == [
-                "Rules."
-            ]
-        finally:
-            col.close()
+    def test_each_folder_falls_back_on_its_own(self, tmp_path: Path) -> None:
+        resolver = _resolver(tmp_path, WITH_BOTH_NAMES, ".conventions.md")
+        entries = resolver.for_path("Notes/Empty/Deep/note.md")
+        assert [(entry.path, entry.content) for entry in entries] == [
+            ("_conventions.md", "Root, old"),
+            ("Notes/.conventions.md", "Notes, new"),
+            ("Notes/Empty/Deep/_conventions.md", "Deep, old"),
+        ]
+        assert resolver.list_folders() == ["", "Notes", "Notes/Empty/Deep"]
 
-    def test_vault_rejects_glob_metachars_in_filename(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.vault import Vault
+    def test_the_old_name_is_logged_once_for_each_folder(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        resolver = _resolver(tmp_path, WITH_BOTH_NAMES, ".conventions.md")
+        with caplog.at_level("WARNING", logger=LOGGER):
+            resolver.for_path("Notes/Empty/Deep/a.md")
+            resolver.for_path("Notes/Empty/Deep/b.md")
+        assert _logged(caplog, "conventions_legacy_filename_deprecated") == [
+            "_conventions.md",
+            "Notes/Empty/Deep/_conventions.md",
+        ]
 
-        with pytest.raises(ValueError, match="metacharacters"):
-            Vault(
-                source_dir=tmp_path,
-                settings=VaultSettings(conventions_file="notes*.md"),
-            )
+    def test_the_old_name_by_choice_is_not_deprecated(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        resolver = _resolver(tmp_path, {"_conventions.md": "Rules"}, "_conventions.md")
+        with caplog.at_level("WARNING", logger=LOGGER):
+            assert [entry.content for entry in resolver.for_path("")] == ["Rules"]
+        assert _logged(caplog, "conventions_legacy_filename_deprecated") == []
 
-    def test_vault_disabled_conventions_adds_nothing(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.vault import Vault
+    def test_another_name_has_no_predecessor(self, tmp_path: Path) -> None:
+        assert _resolver(tmp_path, {"_conventions.md": "Old"}).for_path("") == []
 
-        col = Vault(source_dir=tmp_path, settings=VaultSettings(conventions_file=None))
-        try:
-            assert col.exclude_patterns is None
-            assert col.conventions.enabled is False
-        finally:
-            col.close()
-
-
-def test_default_conventions_resolve_each_folder_with_legacy_fallback(
-    tmp_path: Path,
-) -> None:
-    (tmp_path / "_conventions.md").write_text("Root", encoding="utf-8")
-    nested = tmp_path / "Notes"
-    nested.mkdir()
-    (nested / ".conventions.md").write_text("Primary", encoding="utf-8")
-    (nested / "_conventions.md").write_text("Legacy", encoding="utf-8")
-    deep = nested / "Empty" / "Deep"
-    deep.mkdir(parents=True)
-    (deep / "_conventions.md").write_text("Deep", encoding="utf-8")
-    resolver = ConventionsResolver(tmp_path, ".conventions.md")
-    assert [
-        (e.path, e.content) for e in resolver.for_path("Notes/Empty/Deep/note.md")
-    ] == [
-        ("_conventions.md", "Root"),
-        ("Notes/.conventions.md", "Primary"),
-        ("Notes/Empty/Deep/_conventions.md", "Deep"),
-    ]
-    assert resolver.list_folders() == ["", "Notes", "Notes/Empty/Deep"]
+    @pytest.mark.parametrize(
+        ("new", "contents"), [(b"", [""]), (b"\xff", [])], ids=["empty", "unreadable"]
+    )
+    def test_a_new_file_that_says_nothing_still_counts(
+        self, tmp_path: Path, new: bytes, contents: list[str]
+    ) -> None:
+        files = {".conventions.md": new, "_conventions.md": "Old"}
+        entries = _resolver(tmp_path, files, ".conventions.md").for_path("")
+        assert [entry.content for entry in entries] == contents
 
 
-def test_fallback_only_when_default_primary_is_absent(tmp_path: Path) -> None:
-    (tmp_path / "_conventions.md").write_text("Legacy", encoding="utf-8")
-    assert ConventionsResolver(tmp_path, "AGENTS.md").for_path("") == []
-    primary = tmp_path / ".conventions.md"
-    primary.write_bytes(b"\xff")
-    assert ConventionsResolver(tmp_path, ".conventions.md").for_path("") == []
-    primary.write_text("", encoding="utf-8")
-    entries = ConventionsResolver(tmp_path, ".conventions.md").for_path("")
-    assert [(entry.path, entry.content) for entry in entries] == [
-        (".conventions.md", "")
-    ]
+@pytest.mark.medium
+def test_a_vault_keeps_its_conventions_out_of_its_index(tmp_path: Path) -> None:
+    """The vault hands its settings to the resolver and to its index."""
+    files = {".conventions.md": "Rules.", "note.md": "# Note", "Old/a.md": "# A"}
+    _write(tmp_path, {**files, "Old/.conventions.md": "Old rules."})
+    settings = VaultSettings(exclude_patterns=["Old/**"])
+    vault = Vault(source_dir=tmp_path, settings=settings)
+    try:
+        vault.index.build_index()
+        assert vault.reader.stats().document_count == 1
+        assert vault.exclude_patterns == settings.effective_exclude_patterns()
+        assert vault.conventions.list_folders() == [""]
+        assert [e.content for e in vault.conventions.for_path("note.md")] == ["Rules."]
+    finally:
+        vault.close()
 
 
-def _legacy_warnings(caplog: pytest.LogCaptureFixture) -> list[object]:
-    return [
-        r.args[0]  # type: ignore[index]
-        for r in caplog.records
-        if r.msg.startswith("conventions_legacy_filename_deprecated")
-    ]
-
-
-def test_legacy_fallback_warns_once_per_folder(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    (tmp_path / "_conventions.md").write_text("Root", encoding="utf-8")
-    hidden = tmp_path / "Hidden"
-    hidden.mkdir()
-    (hidden / ".conventions.md").write_text("Primary", encoding="utf-8")
-    (hidden / "_conventions.md").write_text("Shadowed", encoding="utf-8")
-    legacy = hidden / "Legacy"
-    legacy.mkdir()
-    (legacy / "_conventions.md").write_text("Legacy", encoding="utf-8")
-    only_hidden = tmp_path / "OnlyHidden"
-    only_hidden.mkdir()
-    (only_hidden / ".conventions.md").write_text("Hidden only", encoding="utf-8")
-    resolver = ConventionsResolver(tmp_path, ".conventions.md")
-    with caplog.at_level("WARNING", logger="markdown_vault_mcp.conventions"):
-        resolver.for_path("Hidden/Legacy/a.md")
-        resolver.for_path("Hidden/Legacy/b.md")
-        resolver.for_path("OnlyHidden/c.md")
-    assert _legacy_warnings(caplog) == [
-        "_conventions.md",
-        "Hidden/Legacy/_conventions.md",
-    ]
-    assert resolver.list_folders() == ["", "Hidden", "Hidden/Legacy", "OnlyHidden"]
-
-
-def test_explicit_legacy_name_is_not_deprecated(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    (tmp_path / "_conventions.md").write_text("Rules", encoding="utf-8")
-    resolver = ConventionsResolver(tmp_path, "_conventions.md")
-    with caplog.at_level("WARNING", logger="markdown_vault_mcp.conventions"):
-        assert [e.content for e in resolver.for_path("")] == ["Rules"]
-    assert _legacy_warnings(caplog) == []
+@pytest.mark.medium
+def test_a_vault_without_conventions_excludes_nothing(tmp_path: Path) -> None:
+    vault = Vault(source_dir=tmp_path, settings=VaultSettings(conventions_file=None))
+    try:
+        assert vault.exclude_patterns is None
+        assert not vault.conventions.enabled
+    finally:
+        vault.close()

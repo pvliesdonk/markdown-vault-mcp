@@ -120,6 +120,7 @@ def task_backend(monkeypatch: pytest.MonkeyPatch) -> _TaskBackendCapture:
     return capture
 
 
+@pytest.mark.medium
 def test_make_server_configures_the_task_backend(
     task_backend: _TaskBackendCapture,
 ) -> None:
@@ -149,22 +150,13 @@ def _config_with(server: ServerConfig) -> ProjectConfig:
     return replace(ProjectConfig.from_env(), server=server)
 
 
+@pytest.mark.medium
 def test_tasks_url_reaches_the_backend(task_backend: _TaskBackendCapture) -> None:
-    """An explicit `MARKDOWN_VAULT_MCP_TASKS_URL` selects the Docket backend."""
+    """An explicit `MARKDOWN_VAULT_MCP_TASKS_URL` selects the Docket backend.
+
+    Proves `make_server` hands over the project's real `ServerConfig` rather
+    than a default-constructed one.
+    """
     config = _config_with(ServerConfig(tasks_url="redis://tasks.test:6379/1"))
     make_server(config=config)
     assert task_backend.settings().url == "redis://tasks.test:6379/1"
-
-
-def test_redis_kv_store_url_is_reused_for_tasks(
-    task_backend: _TaskBackendCapture,
-) -> None:
-    """One `redis://` KV URL configures the task queue as well.
-
-    Proves `make_server` hands over the project's real `ServerConfig` rather
-    than a default-constructed one: the derivation can only see `kv_store_url`
-    if the config passed through.
-    """
-    config = _config_with(ServerConfig(kv_store_url="redis://kv.test:6379/0"))
-    make_server(config=config)
-    assert task_backend.settings().url == "redis://kv.test:6379/0"

@@ -19,10 +19,8 @@ from markdown_vault_mcp.fts_index import (
     FTSIndex,
     should_optimize,
 )
-from markdown_vault_mcp.managers.index import IndexManager
-from markdown_vault_mcp.scanner import HeadingChunker
-from markdown_vault_mcp.tracker import ChangeTracker
 from markdown_vault_mcp.types import Chunk, ParsedNote
+from tests.fixtures.index_manager import make_index_manager
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -84,33 +82,6 @@ class _FailingConnection:
         raise sqlite3.OperationalError(self._message)
 
 
-def _make_index_mgr(
-    vault: Path,
-    state_dir: Path,
-    **overrides: object,
-) -> tuple[IndexManager, FTSIndex]:
-    """Build an IndexManager with default wiring.
-
-    Args:
-        vault: Source directory containing markdown files.
-        state_dir: Directory for the change-tracker state file.
-        **overrides: Keyword overrides for the IndexManager constructor;
-            ``fts`` may be passed to share an index between managers.
-
-    Returns:
-        Tuple of (manager, fts index).
-    """
-    fts = overrides.pop("fts", None) or FTSIndex(db_path=":memory:")
-    defaults: dict = {
-        "fts": fts,
-        "tracker": ChangeTracker(state_dir / ".state" / "state.json"),
-        "source_dir": vault,
-        "chunk_strategy": HeadingChunker(),
-    }
-    defaults.update(overrides)
-    return IndexManager(**defaults), fts
-
-
 def _write_docs(directory: Path, count: int, prefix: str = "doc") -> list[Path]:
     """Write *count* small markdown files into *directory*.
 
@@ -157,6 +128,7 @@ def _dbstat_fts_data_size(db_path: Path) -> int | None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestShouldOptimize:
     """Unit tests for the bulk-purge optimize threshold."""
 
@@ -193,6 +165,7 @@ class TestShouldOptimize:
 class TestOptimize:
     """Unit tests for FTSIndex.optimize()."""
 
+    @pytest.mark.small
     def test_optimize_runs_and_returns_true(self) -> None:
         """optimize() executes the FTS5 optimize command and reports success."""
         idx = FTSIndex(":memory:")
@@ -201,6 +174,7 @@ class TestOptimize:
 
         assert idx.optimize() is True
 
+    @pytest.mark.small
     def test_optimize_preserves_search_results(self) -> None:
         """Surviving documents remain searchable after optimize()."""
         idx = FTSIndex(":memory:")
@@ -226,6 +200,7 @@ class TestOptimize:
         results = idx.search("zanzibar")
         assert [r.path for r in results] == ["keep.md"]
 
+    @pytest.mark.medium
     def test_optimize_shrinks_dead_segments(self, tmp_path: Path) -> None:
         """After a bulk delete, optimize() shrinks the FTS5 segment b-trees.
 
@@ -264,6 +239,7 @@ class TestOptimize:
             pytest.skip("dbstat virtual table not available in this SQLite build")
         assert size_after < size_before
 
+    @pytest.mark.small
     def test_optimize_tolerates_busy_database(self, monkeypatch) -> None:
         """A busy database skips the optimize instead of raising."""
         idx = FTSIndex(":memory:")
@@ -274,6 +250,7 @@ class TestOptimize:
         )
         assert idx.optimize() is False
 
+    @pytest.mark.small
     def test_optimize_tolerates_locked_past_retry_budget(self, monkeypatch) -> None:
         """A lock held past the retry budget skips the optimize."""
         idx = FTSIndex(":memory:")
@@ -287,6 +264,7 @@ class TestOptimize:
         )
         assert idx.optimize() is False
 
+    @pytest.mark.small
     def test_optimize_propagates_other_operational_errors(self, monkeypatch) -> None:
         """Non-lock OperationalErrors are not swallowed."""
         idx = FTSIndex(":memory:")
@@ -301,86 +279,36 @@ class TestOptimize:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
+@pytest.mark.parametrize(("purged", "runs"), [(26, 1), (1, 0)])
 class TestBulkPurgeOptimize:
-    """Integration tests for the optimize trigger in IndexManager."""
+    """The index manager optimizes after a purge past the threshold (#255)."""
 
-    def test_reindex_bulk_delete_triggers_optimize(self, tmp_path: Path) -> None:
-        """Deleting >= threshold docs in one reindex pass runs FTS optimize."""
-        vault = tmp_path / "vault"
-        files = _write_docs(vault, 30)
-        mgr, fts = _make_index_mgr(vault, tmp_path)
-        mgr.build_index()
-
-        # Remove 26 files (>= OPTIMIZE_MIN_PURGED_DOCS) from disk.
-        for f in files[:26]:
-            f.unlink()
-
-        with patch.object(fts, "optimize", wraps=fts.optimize) as spy:
-            result = mgr.reindex()
-
-        assert result.deleted == 26
-        assert spy.call_count == 1
-
-    def test_reindex_small_delete_does_not_optimize(self, tmp_path: Path) -> None:
-        """A purge below both thresholds skips the FTS optimize."""
-        vault = tmp_path / "vault"
-        files = _write_docs(vault, 30)
-        mgr, fts = _make_index_mgr(vault, tmp_path)
-        mgr.build_index()
-
-        # Remove 1 of 30 files: below 25 docs and below 10% of the corpus.
-        files[0].unlink()
-
-        with patch.object(fts, "optimize", wraps=fts.optimize) as spy:
-            result = mgr.reindex()
-
-        assert result.deleted == 1
-        assert spy.call_count == 0
-
-    def test_exclusion_upgrade_purge_triggers_optimize(self, tmp_path: Path) -> None:
-        """Newly-configured exclude patterns purging >= threshold docs
-        (issue #255 upgrade path) trigger an FTS optimize on build_index."""
-        vault = tmp_path / "vault"
-        _write_docs(vault, 5)
-        _write_docs(vault / ".claude", 26, prefix="transcript")
-
-        # Phase 1: index WITHOUT exclude_patterns (old configuration).
-        mgr1, fts = _make_index_mgr(vault, tmp_path / "s1")
-        mgr1.build_index()
-        assert len(fts.list_notes()) == 31
-
-        # Phase 2: rebuild WITH exclude_patterns on the same index.
-        mgr2, _ = _make_index_mgr(
-            vault,
-            tmp_path / "s2",
-            fts=fts,
-            exclude_patterns=[".claude/**"],
-        )
-        with patch.object(fts, "optimize", wraps=fts.optimize) as spy:
-            mgr2.build_index()
-
-        assert len(fts.list_notes()) == 5
-        assert spy.call_count == 1
-
-    def test_exclusion_upgrade_small_purge_does_not_optimize(
-        self, tmp_path: Path
+    def test_a_reindex_counts_the_deleted_notes(
+        self, tmp_path: Path, purged: int, runs: int
     ) -> None:
-        """An exclusion purge below both thresholds skips the FTS optimize."""
+        vault = tmp_path / "vault"
+        files = _write_docs(vault, 30)
+        mgr, fts, _ = make_index_manager(vault, tmp_path)
+        mgr.build_index()
+        for path in files[:purged]:
+            path.unlink()
+        with patch.object(fts, "optimize", wraps=fts.optimize) as spy:
+            assert mgr.reindex().deleted == purged
+        assert spy.call_count == runs
+
+    def test_a_build_counts_the_newly_excluded_notes(
+        self, tmp_path: Path, purged: int, runs: int
+    ) -> None:
         vault = tmp_path / "vault"
         _write_docs(vault, 30)
-        _write_docs(vault / ".claude", 1, prefix="transcript")
-
-        mgr1, fts = _make_index_mgr(vault, tmp_path / "s1")
-        mgr1.build_index()
-
-        mgr2, _ = _make_index_mgr(
-            vault,
-            tmp_path / "s2",
-            fts=fts,
-            exclude_patterns=[".claude/**"],
+        _write_docs(vault / ".claude", purged, prefix="transcript")
+        before, fts, _ = make_index_manager(vault, tmp_path / "s1")
+        before.build_index()
+        mgr, _, _ = make_index_manager(
+            vault, tmp_path / "s2", fts=fts, exclude_patterns=[".claude/**"]
         )
         with patch.object(fts, "optimize", wraps=fts.optimize) as spy:
-            mgr2.build_index()
-
+            mgr.build_index()
         assert len(fts.list_notes()) == 30
-        assert spy.call_count == 0
+        assert spy.call_count == runs

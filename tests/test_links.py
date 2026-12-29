@@ -5,7 +5,6 @@ from __future__ import annotations
 import sqlite3
 from contextlib import closing
 from typing import TYPE_CHECKING, Any
-from unittest.mock import patch
 
 import pytest
 
@@ -789,7 +788,6 @@ class TestRawTargetInFTS:
     @pytest.mark.medium
     def test_schema_migration_adds_column_to_existing_db(self, tmp_path: Path) -> None:
         """Opening an existing DB without raw_target column applies migration."""
-        import sqlite3
 
         db_file = tmp_path / "test.db"
         # Create DB with old schema (no raw_target column).
@@ -906,6 +904,8 @@ class TestLinkRowsInTheIndex:
             assert len(idx.get_backlinks("notes/other.md", limit=-1)) == 2
             assert idx.get_outlinks("index.md", limit=0) == []
             assert len(idx.get_outlinks("index.md", limit=-1)) == 2
+            assert idx.get_most_linked(limit=0) == []
+            assert len(idx.get_most_linked(limit=-1)) == 3
 
     def test_no_link_is_broken_when_every_target_exists(self) -> None:
         with closing(link_index(LINKED)) as idx:
@@ -981,17 +981,6 @@ class TestLinkRowsInTheIndex:
             assert targets(idx, "source.md") == ["artificial-intelligence.md"]
             assert idx.get_broken_links() == []
             assert idx.count_broken_links() == 0
-
-
-@pytest.mark.medium
-class TestVaultOutlinks:
-    def test_get_outlinks_path_traversal_rejected(self, linked_vault: Path) -> None:
-        """Path traversal in get_outlinks raises ValueError."""
-        col = Vault(source_dir=linked_vault)
-        col.index.build_index()
-
-        with pytest.raises(ValueError):
-            col.graph.get_outlinks("../../secret.md")
 
 
 @pytest.mark.small
@@ -1140,296 +1129,6 @@ class TestParsedNoteDefault:
             LinkInfo(target_path="x.md", link_text="X", link_type="markdown")
         )
         assert n2.links == []
-
-
-# ---------------------------------------------------------------------------
-# ReaderFacet.get_context
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.medium
-class TestVaultGetContext:
-    """Tests for ReaderFacet.get_context(), including graceful degradation."""
-
-    @pytest.fixture
-    def context_vault(self, tmp_path: Path) -> Path:
-        """Vault with interlinked notes and a root-level peer."""
-        vault = tmp_path / "vault"
-        vault.mkdir()
-        (vault / "index.md").write_text(
-            "# Index\n\nSee [Topic](notes/topic.md).\n",
-            encoding="utf-8",
-        )
-        (vault / "home.md").write_text(
-            "# Home\n\nAnother root note.\n",
-            encoding="utf-8",
-        )
-        (vault / "notes").mkdir()
-        (vault / "notes" / "topic.md").write_text(
-            "# Topic\n\nBack to [Index](../index.md).\n",
-            encoding="utf-8",
-        )
-        (vault / "notes" / "peer.md").write_text(
-            "# Peer\n\nA sibling note.\n",
-            encoding="utf-8",
-        )
-        return vault
-
-    def test_get_context_basic_fields(self, context_vault: Path) -> None:
-        """get_context populates path, title, folder, frontmatter, modified_at."""
-        col = Vault(source_dir=context_vault)
-        col.index.build_index()
-        result = col.reader.get_context("index.md")
-        assert result.path == "index.md"
-        assert result.title == "Index"
-        assert result.folder == ""
-        assert isinstance(result.frontmatter, dict)
-        assert isinstance(result.modified_at, float)
-        assert result.modified_at > 0
-
-    def test_get_context_backlinks_outlinks_empty_without_links_table(
-        self, context_vault: Path
-    ) -> None:
-        """backlinks and outlinks are empty when the links table methods raise."""
-        col = Vault(source_dir=context_vault)
-        col.index.build_index()
-
-        # Simulate missing links table by making FTS methods raise OperationalError.
-        err = sqlite3.OperationalError("no such table: links")
-        with (
-            patch.object(col._fts, "get_backlinks", side_effect=err),
-            patch.object(col._fts, "get_outlinks", side_effect=err),
-        ):
-            result = col.reader.get_context("index.md")
-
-        assert result.backlinks == []
-        assert result.outlinks == []
-
-
-# ---------------------------------------------------------------------------
-# WriterFacet.rename update_links
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def rename_vault(tmp_path: Path) -> Path:
-    """Vault with notes that link to a target that will be renamed.
-
-    Layout:
-        target.md            the note that will be renamed
-        linker_md.md         contains a markdown link to target.md
-        linker_wiki.md       contains a wikilink to target.md
-        linker_ref.md        contains a reference-style link to target.md
-        linker_frag.md       contains a markdown link with fragment to target.md
-        linker_alias.md      contains a wikilink with alias to target.md
-        linker_wiki_frag.md  contains a wikilink with fragment [[target#heading]]
-        no_links.md          no links — should not be modified
-        subdir/linker_rel.md contains a relative markdown link ../target.md
-        linker_rootrel.md    contains a root-relative markdown link /target.md
-    """
-    vault = tmp_path / "vault"
-    vault.mkdir()
-    (vault / "subdir").mkdir()
-
-    (vault / "target.md").write_text("# Target\n\nThis is the target.\n")
-    (vault / "linker_md.md").write_text(
-        "# Linker MD\n\nSee [Target](target.md) for details.\n"
-    )
-    (vault / "linker_wiki.md").write_text(
-        "# Linker Wiki\n\nSee [[target]] for details.\n"
-    )
-    (vault / "linker_ref.md").write_text(
-        "# Linker Ref\n\nSee [Target][ref]\n\n[ref]: target.md\n"
-    )
-    (vault / "linker_frag.md").write_text(
-        "# Linker Frag\n\nSee [Section](target.md#section) for details.\n"
-    )
-    (vault / "linker_alias.md").write_text(
-        "# Linker Alias\n\nSee [[target|My Target]] for details.\n"
-    )
-    (vault / "linker_wiki_frag.md").write_text(
-        "# Linker Wiki Frag\n\nSee [[target#heading]] for details.\n"
-    )
-    (vault / "subdir" / "linker_rel.md").write_text(
-        "# Linker Rel\n\nSee [Target](../target.md) for details.\n"
-    )
-    (vault / "linker_rootrel.md").write_text(
-        "# Linker Root Rel\n\nSee [Target](/target.md) for details.\n"
-    )
-    (vault / "no_links.md").write_text("# No Links\n\nJust prose.\n")
-    return vault
-
-
-@pytest.mark.medium
-class TestRenameUpdateLinks:
-    def test_update_links_false_default_does_not_modify_sources(
-        self, rename_vault: Path
-    ) -> None:
-        """update_links=False (default): source files are not modified."""
-        col = Vault(source_dir=rename_vault, settings=VaultSettings(read_only=False))
-        col.index.build_index()
-
-        result = col.writer.rename("target.md", "renamed.md")
-
-        assert result.updated_links == 0
-        # linker_md.md still has the old link
-        content = (rename_vault / "linker_md.md").read_text()
-        assert "target.md" in content
-
-    def test_update_links_unrelated_file_not_modified(self, rename_vault: Path) -> None:
-        """Files with no links to the renamed note are not modified."""
-        col = Vault(source_dir=rename_vault, settings=VaultSettings(read_only=False))
-        col.index.build_index()
-        original_mtime = (rename_vault / "no_links.md").stat().st_mtime
-
-        col.writer.rename("target.md", "renamed.md", update_links=True)
-
-        assert (rename_vault / "no_links.md").stat().st_mtime == original_mtime
-
-    def test_update_links_updated_links_count(self, rename_vault: Path) -> None:
-        """updated_links counts source documents successfully updated."""
-        col = Vault(source_dir=rename_vault, settings=VaultSettings(read_only=False))
-        col.index.build_index()
-
-        result = col.writer.rename("target.md", "renamed.md", update_links=True)
-
-        # linker_md, linker_wiki, linker_ref, linker_frag, linker_alias,
-        # linker_wiki_frag, subdir/linker_rel, linker_rootrel = 8
-        assert result.updated_links == 8
-
-    def test_update_links_failure_does_not_prevent_rename(
-        self, rename_vault: Path
-    ) -> None:
-        """A write failure on a source file does not prevent the rename."""
-        import contextlib
-        from pathlib import Path as _Path
-
-        col = Vault(source_dir=rename_vault, settings=VaultSettings(read_only=False))
-        col.index.build_index()
-
-        linker_abs = str(rename_vault / "linker_md.md")
-        original_replace = _Path.replace
-
-        def failing_replace(self: _Path, target: _Path) -> _Path:
-            if str(target) == linker_abs:
-                # Clean up the temp file and simulate a write failure.
-                with contextlib.suppress(OSError):
-                    self.unlink()
-                raise PermissionError(f"simulated: cannot write {target}")
-            return original_replace(self, target)
-
-        with patch.object(_Path, "replace", failing_replace):
-            result = col.writer.rename("target.md", "renamed.md", update_links=True)
-
-        # Rename succeeded even though one source update failed.
-        assert (rename_vault / "renamed.md").is_file()
-        assert not (rename_vault / "target.md").is_file()
-        # updated_links is less than the total of 8 (one failure)
-        assert result.updated_links < 8
-
-    def test_single_bracket_wikilink_survives_rename(self, tmp_path: Path) -> None:
-        """Index and rewrite a literal closing bracket in a note name (#1384)."""
-        (tmp_path / "Sq]uare.md").write_text("# Heading\n")
-        (tmp_path / "source.md").write_text("[[Sq]uare#Heading|Square]]\n")
-        vault = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-        try:
-            vault.index.build_index()
-            assert [
-                row["target_path"] for row in vault._fts.get_outlinks("source.md")
-            ] == ["Sq]uare.md"]
-            result = vault.writer.rename("Sq]uare.md", "New]name.md", update_links=True)
-            assert result.updated_links == 1
-            assert (
-                tmp_path / "source.md"
-            ).read_text() == "[[New]name#Heading|Square]]\n"
-            wait_for_writer_drain(vault)
-            assert [
-                row["target_path"] for row in vault._fts.get_outlinks("source.md")
-            ] == ["New]name.md"]
-        finally:
-            vault.close()
-
-    def test_update_links_fts_reindexed_after_update(self, rename_vault: Path) -> None:
-        """Updated source documents are re-indexed in FTS."""
-        col = Vault(source_dir=rename_vault, settings=VaultSettings(read_only=False))
-        col.index.build_index()
-
-        col.writer.rename("target.md", "renamed.md", update_links=True)
-        wait_for_writer_drain(col)
-
-        # linker_md now has a link to renamed.md, not target.md
-        outlinks = col._fts.get_outlinks("linker_md.md")
-        targets = {r["target_path"] for r in outlinks}
-        assert "renamed.md" in targets
-        assert "target.md" not in targets
-
-    def test_update_links_self_referencing(self, rename_vault: Path) -> None:
-        """A note that links to itself has its own link updated after rename."""
-        (rename_vault / "self_link.md").write_text(
-            "# Self\n\nSee [Self](self_link.md) for more.\n"
-        )
-        col = Vault(source_dir=rename_vault, settings=VaultSettings(read_only=False))
-        col.index.build_index()
-
-        col.writer.rename("self_link.md", "self_renamed.md", update_links=True)
-
-        content = (rename_vault / "self_renamed.md").read_text()
-        assert "(self_renamed.md)" in content
-        assert "(self_link.md)" not in content
-
-    def test_update_links_on_attachment_says_it_does_not_apply(
-        self, rename_vault: Path
-    ) -> None:
-        """Renaming an embedded attachment with update_links=True sets ``hint``.
-
-        The embed is not a tracked link (#1333), so nothing is rewritten and
-        ``updated_links`` is honestly 0 — but the caller asked for a rewrite
-        and gets told why none happened instead of a bare zero (#1338).
-        """
-        (rename_vault / "Images").mkdir()
-        (rename_vault / "Images" / "pic.png").write_bytes(b"\x89PNG\r\n")
-        (rename_vault / "embedder.md").write_text("# N\n\n![[Images/pic.png]]\n")
-        col = Vault(
-            source_dir=rename_vault,
-            settings=VaultSettings(read_only=False, attachment_extensions=["png"]),
-        )
-        col.index.build_index()
-
-        result = col.writer.rename(
-            "Images/pic.png", "Images/renamed.png", update_links=True
-        )
-
-        assert result.updated_links == 0
-        assert result.hint is not None
-        assert "update_links" in result.hint
-        assert (rename_vault / "Images" / "renamed.png").is_file()
-        assert "![[Images/pic.png]]" in (rename_vault / "embedder.md").read_text()
-
-    def test_attachment_rename_without_update_links_has_no_hint(
-        self, rename_vault: Path
-    ) -> None:
-        """The hint answers a request that was made; no request, no hint."""
-        (rename_vault / "image.png").write_bytes(b"\x89PNG\r\n")
-        col = Vault(
-            source_dir=rename_vault,
-            settings=VaultSettings(read_only=False, attachment_extensions=["png"]),
-        )
-        col.index.build_index()
-
-        result = col.writer.rename("image.png", "photo.png")
-
-        assert result.updated_links == 0
-        assert result.hint is None
-
-    def test_note_rename_has_no_hint(self, rename_vault: Path) -> None:
-        """The note branch honours update_links, so it never carries the hint."""
-        col = Vault(source_dir=rename_vault, settings=VaultSettings(read_only=False))
-        col.index.build_index()
-
-        result = col.writer.rename("target.md", "renamed.md", update_links=True)
-
-        assert result.updated_links > 0
-        assert result.hint is None
 
 
 # ---------------------------------------------------------------------------

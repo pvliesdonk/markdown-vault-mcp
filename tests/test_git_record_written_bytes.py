@@ -6,6 +6,7 @@ import logging
 import shutil
 import subprocess
 from typing import TYPE_CHECKING
+from unittest import mock
 
 import pytest
 
@@ -22,6 +23,8 @@ from tests.fixtures.git import _git_commit, _git_head, _run_git
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+pytestmark = pytest.mark.medium
 
 _SERVER = Signatory("Server", "server@example.com")
 
@@ -206,6 +209,36 @@ class TestMoves:
         assert _run_git(git_repo, "show", "HEAD:moved.md") == "never recorded\n"
         assert _status(git_repo) == ""
 
+    def test_a_move_leaves_other_work_as_it_was(self, git_repo: Path) -> None:
+        """An edit made outside the server is not the server's to record (#894)."""
+        for name in ("staged.md", "edited.md"):
+            _git_commit(git_repo, name, "one\n", name)
+            (git_repo / name).write_text("two\n")
+        _run_git(git_repo, "add", "staged.md")
+        (git_repo / "staged.md").write_text("three\n")
+        old, new = git_repo / "README.md", git_repo / "archive" / "moved.md"
+        new.parent.mkdir()
+        old.rename(new)
+        _record(git_repo, PendingChange("move", new, old), message="rename")
+        assert _changes(git_repo) == "rename\n\nR100\tREADME.md\tarchive/moved.md\n"
+        assert _status(git_repo) == " M edited.md\nMM staged.md\n"
+        assert _run_git(git_repo, "show", ":staged.md") == "two\n"
+
+    def test_a_name_like_a_pattern_is_one_path(self, git_repo: Path) -> None:
+        """``b[1].md`` read as a pattern is ``b1.md`` (#1304)."""
+        old, new = git_repo / "b[1].md", git_repo / "b[2].md"
+        for name in ("b1.md", "b2.md", old.name):
+            _git_commit(git_repo, name, f"{name}\n", name)
+        for name in ("b1.md", "b2.md"):
+            (git_repo / name).write_text("still being written\n")
+        old.rename(new)
+        _record(git_repo, PendingChange("move", new, old), message="rename")
+        assert _changes(git_repo) == "rename\n\nR100\tb[1].md\tb[2].md\n"
+        new.unlink()
+        _record(git_repo, PendingChange("remove", new), message="delete")
+        assert _changes(git_repo) == "delete\n\nD\tb[2].md\n"
+        assert _status(git_repo) == " M b1.md\n M b2.md\n"
+
     def test_a_move_keeps_the_recorded_mode(self, git_repo: Path) -> None:
         script = git_repo / "run.sh"
         script.write_bytes(b"#!/bin/sh\n")
@@ -341,6 +374,98 @@ class TestExcludedPaths:
         _run_git(cache.parent, "add", "-f", "cache/forced.md")
         _record(cache.parent, PendingChange("put", note, content=b"forced\n"))
         assert _changes(cache.parent) == "write\n\nA\tcache/forced.md\n"
+
+    @pytest.mark.parametrize("name", ["README.md", "cache/tracked.md"])
+    def test_a_move_to_an_ignored_path_records_the_departure(
+        self, cache: Path, name: str
+    ) -> None:
+        """An exclude rule over the previous path does not hide its deletion."""
+        old, new = cache.parent / name, cache / "moved.md"
+        old.rename(new)
+        _record(cache.parent, PendingChange("move", new, old), message="rename")
+        assert _changes(cache.parent) == f"rename\n\nD\t{name}\n"
+        assert _status(cache.parent) == ""
+        assert new.exists()
+
+    def test_a_move_out_of_an_ignored_folder_records_both_sides(
+        self, cache: Path
+    ) -> None:
+        old, new = cache / "tracked.md", cache.parent / "kept.md"
+        old.rename(new)
+        _record(cache.parent, PendingChange("move", new, old), message="rename")
+        assert _changes(cache.parent) == "rename\n\nR100\tcache/tracked.md\tkept.md\n"
+        assert _status(cache.parent) == ""
+
+    def test_a_move_asks_the_exclude_rules_once(self, cache: Path) -> None:
+        """A folder move accepts every file, so a second call doubles its cost (#1250)."""
+        old, new = cache / "tracked.md", cache / "moved.md"
+        old.rename(new)
+        with mock.patch.object(subprocess, "run", wraps=subprocess.run) as run:
+            GitCliEngine(cache.parent).accept(PendingChange("move", new, old))
+        asked = [call for call in run.call_args_list if "check-ignore" in call.args[0]]
+        assert len(asked) == 1
+
+
+class TestTheExcludeProbe:
+    """``_ignored_paths`` reports a subset, keyed by the strings it was given."""
+
+    @pytest.mark.parametrize("marker", ["\r", "\r\n", "\n", "\t", "é", "plain"])
+    def test_it_reports_only_the_excluded_paths(
+        self, git_repo: Path, marker: str
+    ) -> None:
+        """A mixed batch comes back as the excluded subset, verbatim."""
+        (git_repo / ".gitignore").write_text("cache/\n")
+        excluded = git_repo / "cache" / f"{marker}note.md"
+        kept = git_repo / "\nnote.md"
+        assert engine_module._ignored_paths(str(git_repo), (excluded, kept)) == {
+            str(excluded)
+        }
+
+    def test_a_tracked_file_under_an_ignored_directory_still_counts(
+        self, git_repo: Path
+    ) -> None:
+        """The answer comes from the rules alone; tracking is asked separately."""
+        (git_repo / ".gitignore").write_text("cache/\n")
+        tracked = git_repo / "cache" / "tracked.md"
+        tracked.parent.mkdir()
+        tracked.write_text("tracked\n")
+        _run_git(git_repo, "add", "-f", "cache/tracked.md")
+        assert engine_module._ignored_paths(str(git_repo), (tracked,)) == {str(tracked)}
+
+    def test_no_paths_asks_git_nothing(self, git_repo: Path) -> None:
+        with mock.patch.object(subprocess, "run") as run:
+            assert engine_module._ignored_paths(str(git_repo), ()) == set()
+        run.assert_not_called()
+
+    def test_a_failing_probe_reports_no_exclusions(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Exit 1 means "none"; above that is a failure, answered the same way.
+
+        An exclusion nobody asked for would leave a real path out of the
+        revision.
+        """
+        with caplog.at_level(logging.WARNING):
+            found = engine_module._ignored_paths(str(tmp_path), (tmp_path / "x.md",))
+        assert found == set()
+        assert "git_check_ignore_failed" in caplog.text
+
+    def test_a_signalled_probe_is_a_failure_too(
+        self, git_repo: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A killed probe reports a negative code, which no ``> 1`` test catches."""
+        killed = subprocess.CompletedProcess(
+            ["git", "check-ignore"], -9, stdout=b"", stderr=b"partial\n error\n"
+        )
+        with (
+            mock.patch.object(subprocess, "run", return_value=killed),
+            caplog.at_level(logging.WARNING),
+        ):
+            found = engine_module._ignored_paths(str(git_repo), (git_repo / "x.md",))
+        assert found == set()
+        (line,) = caplog.messages
+        assert line.startswith("git_check_ignore_failed")
+        assert line.endswith("stderr=partial error")
 
 
 class TestHooks:

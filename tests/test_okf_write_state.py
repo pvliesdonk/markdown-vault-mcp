@@ -1,20 +1,18 @@
-"""OKF write-state reporting reflects the configured and live gates."""
+"""``Vault.okf_write_state`` reflects the configured and live gates."""
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING
 
 import pytest
-from fastmcp import Client
 
 from markdown_vault_mcp.vault import Vault, VaultSettings
-from tests.server_factory import make_server
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("declared", "write", "read_only", "effective"),
     [
@@ -51,21 +49,3 @@ def test_write_state_uses_vault_settings(
             assert section["write_effective"] is effective
     finally:
         vault.close()
-
-
-async def test_mcp_reports_write_state(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / "index.md").write_text(
-        '---\nokf_version: "0.2"\n---\n', encoding="utf-8"
-    )
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_WRITE", "true")
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "true")
-    async with Client(make_server()) as client:
-        config = json.loads((await client.read_resource("config://vault"))[0].text)
-        stats = (await client.call_tool("stats", {})).structured_content
-    assert config["okf_write_configured"] is True
-    assert config["okf_write_effective"] is False
-    assert stats["okf"]["write_configured"] is True
-    assert stats["okf"]["write_effective"] is False

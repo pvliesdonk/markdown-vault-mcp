@@ -17,16 +17,14 @@ from markdown_vault_mcp.managers.text_replace import ReplaceRequest
 from markdown_vault_mcp.vault import Vault
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
     from pathlib import Path
 
 # Anchored at the vault root, so it cannot match a system path above it.
 _NO_ACCESS = ["secret/**"]
 
 
-@pytest.fixture
-def vault(tmp_path: Path) -> Iterator[Vault]:
-    root = tmp_path / "vault"
+def _build(root: Path) -> Vault:
     for folder in ("open", "secret"):
         (root / folder).mkdir(parents=True)
         (root / folder / "x.md").write_text(
@@ -43,24 +41,22 @@ def vault(tmp_path: Path) -> Iterator[Vault]:
         ),
     )
     v.index.build_index()
-    try:
-        yield v
-    finally:
-        v.close()
+    return v
 
 
 def _replace(folder: str) -> ReplaceRequest:
     return ReplaceRequest(pattern="hello", replacement="bye", folders=(folder,))
 
 
-# Each takes the folder as spelled.
+# Each takes the folder as spelled. The reads come first: a generated index
+# changes what they answer.
 _ROUTES: dict[str, Callable[[Vault, str], Any]] = {
+    "okf_navigation": lambda v, f: v.reader.okf_navigation(f),
+    "list_served_content": lambda v, f: v.reader.list_served_content(folder=f),
     "okf_generate_index": lambda v, f: v.writer.okf_generate_index(folder=f),
     "okf_seed_log": lambda v, f: v.writer.okf_seed_log(folder=f),
     "okf_convert_links": lambda v, f: v.writer.okf_convert_links(folder=f),
     "replace preview": lambda v, f: v.writer.preview_replace(_replace(f)),
-    "okf_navigation": lambda v, f: v.reader.okf_navigation(f),
-    "list_served_content": lambda v, f: v.reader.list_served_content(folder=f),
 }
 
 
@@ -79,53 +75,37 @@ def _folders(v: Vault) -> set[str]:
     return {p.relative_to(v.source_dir).as_posix() for p in v.source_dir.rglob("*")}
 
 
-@pytest.mark.parametrize("route", sorted(_ROUTES))
-def test_an_absolute_folder_answers_as_the_relative_one(
-    tmp_path: Path, route: str
-) -> None:
-    answers = []
+@pytest.mark.medium
+def test_an_absolute_folder_answers_as_the_relative_one(tmp_path: Path) -> None:
+    # Two vaults, because some of the routes write: each runs all of them.
+    answers: dict[str, dict[str, object]] = {}
     for spelling in ("relative", "absolute"):
-        root = tmp_path / spelling
-        root.mkdir()
-        v = _build(root)
+        v = _build(tmp_path / spelling)
         try:
             before = _folders(v)
             folder = "open" if spelling == "relative" else _absolute(v, "open")
-            answers.append(_answer(lambda v=v, f=folder: _ROUTES[route](v, f)))
+            answers[spelling] = {
+                route: _answer(lambda v=v, r=route, f=folder: _ROUTES[r](v, f))
+                for route in _ROUTES
+            }
             created = _folders(v) - before
-            assert not any(not p.startswith("open/") for p in created), created
         finally:
             v.close()
-    assert answers[0] == answers[1]
+        assert created
+        assert all(path.startswith("open/") for path in created), created
+    assert answers["absolute"] == answers["relative"]
 
 
-@pytest.mark.parametrize("route", sorted(_ROUTES))
-def test_an_absolute_closed_folder_answers_as_the_relative_one(
-    vault: Vault, route: str
-) -> None:
-    before = _folders(vault)
-    relative = _answer(lambda: _ROUTES[route](vault, "secret"))
-    absolute = _answer(lambda: _ROUTES[route](vault, _absolute(vault, "secret")))
-    assert relative == absolute
-    assert _folders(vault) == before
-
-
-def _build(parent: Path) -> Vault:
-    root = parent / "vault"
-    for folder in ("open", "secret"):
-        (root / folder).mkdir(parents=True)
-        (root / folder / "x.md").write_text(
-            "---\ntype: Note\n---\n# X\n\nhello [[y]]\n", encoding="utf-8"
+@pytest.mark.medium
+def test_an_absolute_closed_folder_answers_as_the_relative_one(tmp_path: Path) -> None:
+    v = _build(tmp_path / "vault")
+    try:
+        before = _folders(v)
+        relative, absolute = (
+            {r: _answer(lambda r=r, f=folder: _ROUTES[r](v, f)) for r in _ROUTES}
+            for folder in ("secret", _absolute(v, "secret"))
         )
-        (root / folder / "y.md").write_text("# Y\n", encoding="utf-8")
-    v = Vault(
-        source_dir=root,
-        settings=VaultSettings(
-            no_access_patterns=_NO_ACCESS,
-            read_only=False,
-            write_protect_existing=False,
-            okf_mode="on",
-        ),
-    )
-    v.index.build_index()
-    return v
+        assert _folders(v) == before
+    finally:
+        v.close()
+    assert absolute == relative

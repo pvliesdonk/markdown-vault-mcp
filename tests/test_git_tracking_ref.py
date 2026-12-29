@@ -14,9 +14,11 @@ from __future__ import annotations
 import subprocess
 from typing import TYPE_CHECKING
 
+import pytest
+
 from markdown_vault_mcp.git._run import resolve_tracking_ref
-from tests.fixtures.git import _run_git
-from tests.test_git_force_methods import _seed_remote_commit
+from tests.fixtures.exchange import FakeExchange, exchanging_store
+from tests.fixtures.git import _run_git, _seed_remote_commit
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -24,6 +26,7 @@ if TYPE_CHECKING:
     from tests.fixtures.git import GitRepoPair
 
 
+@pytest.mark.medium
 class TestResolveTrackingRef:
     """:func:`resolve_tracking_ref` derives ``origin/<branch>`` locally."""
 
@@ -82,58 +85,34 @@ def _no_remote_repo(tmp_path: Path) -> Path:
     return repo
 
 
+@pytest.mark.small
 class TestNoRemoteRefGuards:
     """Sync entry points bail out when no remote-tracking ref resolves."""
 
-    def test_sync_once_skips_without_remote_ref(self, tmp_path: Path) -> None:
-        """:meth:`sync_once` returns ``False`` when ``origin/<branch>`` is absent."""
-        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
+    def test_sync_once_skips_without_remote_ref(self) -> None:
+        """:meth:`sync_once` contacts nobody and says HEAD did not move."""
+        engine = FakeExchange({"a": ()}, here="a", there=None, linked=False)
 
-        repo = _no_remote_repo(tmp_path)
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False), repo_path=repo
-        )
-        assert strategy.sync_once(repo) is False
+        assert exchanging_store(engine).sync_once(engine.root) is False
 
-    def test_start_disables_loop_without_remote_ref(self, tmp_path: Path) -> None:
-        """:meth:`start` does not spin up the pull thread without a remote ref."""
-        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
+        assert engine.calls == []
 
-        repo = _no_remote_repo(tmp_path)
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False), repo_path=repo
-        )
-        strategy.start(repo_path=repo, pull_interval_s=600)
-        assert strategy._pull_thread is None
+    def test_start_disables_loop_without_remote_ref(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """:meth:`start` starts no pull thread, which would fail a small test."""
+        engine = FakeExchange({"a": ()}, here="a", there=None, linked=False)
+
+        with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
+            exchanging_store(engine).start(repo_path=engine.root, pull_interval_s=600)
+
+        assert "context=start action=pull_loop_disabled" in caplog.text
+        assert engine.calls == []
 
 
+@pytest.mark.medium
 class TestForcePullWithoutTracking:
     """End-to-end: ``force_pull`` works without ``@{upstream}`` configured."""
-
-    def test_force_pull_pulls_on_non_tracking_checkout(
-        self, git_repo_pair: GitRepoPair
-    ) -> None:
-        """A clean ff pull succeeds even after the upstream tracking is unset."""
-        from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
-
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_no_track",
-            file_name="new.md",
-            body="from remote\n",
-        )
-        _run_git(git_repo_pair.local_path, "branch", "--unset-upstream")
-
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False),
-            repo_path=git_repo_pair.local_path,
-        )
-        result = strategy.force_pull()
-
-        assert result.applied is True
-        assert result.outcome == "advanced"
-        assert result.revisions_received == 1
-        assert (git_repo_pair.local_path / "new.md").exists()
 
     def test_force_pull_merges_on_non_tracking_checkout(
         self, git_repo_pair: GitRepoPair
@@ -142,8 +121,8 @@ class TestForcePullWithoutTracking:
 
         The merge takes the revision of the resolved ``origin/<branch>`` ref,
         not ``@{upstream}``, on a clone whose upstream tracking has been
-        unset — the path the fix exists for, which the fast-forward case
-        above never reaches.
+        unset, the path the fix exists for. A fast-forward and a conflict
+        ask the same engine for the same ref, so one case stands for all.
         """
         from markdown_vault_mcp.git import (
             PULL_OUTCOME_MERGED,
@@ -173,43 +152,3 @@ class TestForcePullWithoutTracking:
         assert result.outcome == PULL_OUTCOME_MERGED
         assert (git_repo_pair.local_path / "remote_only.md").exists()
         assert (git_repo_pair.local_path / "local_only.md").exists()
-
-    def test_force_pull_resolves_conflict_with_siblings_on_non_tracking_checkout(
-        self, git_repo_pair: GitRepoPair
-    ) -> None:
-        """Same-file divergence resolves to siblings via the derived ref.
-
-        Drives the rebase fallback's conflict-resolution branch (rebase onto
-        ``origin/main`` then Syncthing-style sibling write) on a clone with
-        upstream tracking unset, so the ``ref``-threaded rebase target is
-        exercised end-to-end on the non-tracking conflict path.
-        """
-        from markdown_vault_mcp.git import (
-            PULL_OUTCOME_CONFLICTS_KEPT,
-            GitWriteSettings,
-            GitWriteStrategy,
-        )
-
-        # Remote and local edit the SAME file differently → rebase conflict.
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_nt_conflict",
-            file_name="README.md",
-            body="# remote-edited\n",
-        )
-        (git_repo_pair.local_path / "README.md").write_text("# local-edited\n")
-        _run_git(git_repo_pair.local_path, "add", "README.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
-        _run_git(git_repo_pair.local_path, "branch", "--unset-upstream")
-
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False),
-            repo_path=git_repo_pair.local_path,
-        )
-        result = strategy.force_pull()
-
-        assert result.applied is True
-        assert result.outcome == PULL_OUTCOME_CONFLICTS_KEPT
-        assert result.conflict_files
-        for rel in result.conflict_files:
-            assert (git_repo_pair.local_path / rel).exists(), rel

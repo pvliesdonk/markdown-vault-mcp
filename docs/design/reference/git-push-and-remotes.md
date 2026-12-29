@@ -144,8 +144,8 @@ First stderr line(s) on git 2.43.0 pushing to a bare remote; `<url>` as git prin
 ### Credentials and prompts (`_run.py`)
 
 - Askpass order: `GIT_ASKPASS`, `core.askPass`, `SSH_ASKPASS`, then the terminal; the program gets the prompt as its argument and answers on stdout, read up to the first `\r`/`\n`. [source: gitcredentials] [source: src-prompt] (`git_prompt`, `do_askpass`)
-- Prompts are literally `Username for '<proto>://<host>': ` and `Password for '<proto>://<user>@<host>': `, built as `"%s for '%s': "` from bare `Username`/`Password` — not localised. [source: src-credential] (`credential_ask_one`) [observed: git 2.43.0, askpass logging `$1` against github.com] [pins: tests/test_git.py::TestGitWriteStrategyClass::test_git_env_askpass_uses_configured_username]
-- `GIT_TERMINAL_PROMPT=0` disables only the terminal fallback; askpass is still consulted, and with none set git dies `could not read Username for '...': terminal prompts disabled`. `GIT_ASKPASS` names an executable. [source: git-man] [source: src-prompt] [observed: git 2.43.0] [pins: tests/test_git.py::TestGitWriteStrategyClass::test_askpass_script_is_executable_and_cleanup_pops_key]
+- Prompts are literally `Username for '<proto>://<host>': ` and `Password for '<proto>://<user>@<host>': `, built as `"%s for '%s': "` from bare `Username`/`Password` — not localised. [source: src-credential] (`credential_ask_one`) [observed: git 2.43.0, askpass logging `$1` against github.com] [pins: tests/test_git_credentials.py::test_the_helper_answers_each_prompt_of_git]
+- `GIT_TERMINAL_PROMPT=0` disables only the terminal fallback; askpass is still consulted, and with none set git dies `could not read Username for '...': terminal prompts disabled`. `GIT_ASKPASS` names an executable. [source: git-man] [source: src-prompt] [observed: git 2.43.0] [pins: tests/test_git_credentials.py::test_the_helper_is_the_owners_to_run_and_gone_after_cleanup]
 
 ### Remote URLs (`_run.py`, `bootstrap.py`, `_cli_engine.py`)
 

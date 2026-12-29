@@ -58,21 +58,25 @@ def _minimal_valid_spec() -> dict[str, Any]:
     }
 
 
+@pytest.mark.medium
 def test_schema_itself_is_valid(schema: dict[str, Any]) -> None:
     jsonschema.Draft202012Validator.check_schema(schema)
 
 
+@pytest.mark.medium
 def test_shipped_spec_matches_schema(
     spec: dict[str, Any], schema: dict[str, Any]
 ) -> None:
     jsonschema.validate(spec, schema)
 
 
+@pytest.mark.medium
 def test_question_ids_are_unique(spec: dict[str, Any]) -> None:
     ids = [q["id"] for q in spec["questions"]]
     assert len(ids) == len(set(ids)), f"duplicate question id(s): {ids}"
 
 
+@pytest.mark.medium
 def test_showif_references_existing_ids(spec: dict[str, Any]) -> None:
     ids = {q["id"] for q in spec["questions"]}
     for q in spec["questions"]:
@@ -105,6 +109,7 @@ def _assert_gates_self_contained(
             )
 
 
+@pytest.mark.medium
 def test_showif_and_guard_gates_cascade(spec: dict[str, Any]) -> None:
     """Question ``showIf`` and guard ``when`` must stay self-contained.
 
@@ -144,6 +149,7 @@ def _sel(qid: str, show_if: dict[str, Any] | None = None) -> dict[str, Any]:
     return q
 
 
+@pytest.mark.small
 def test_cascade_check_enforces_full_transitive_closure() -> None:
     """The one-level-per-question check composes to full transitive closure.
 
@@ -167,6 +173,7 @@ def test_cascade_check_enforces_full_transitive_closure() -> None:
         test_showif_and_guard_gates_cascade(bad)
 
 
+@pytest.mark.medium
 def test_guard_when_references_existing_ids(spec: dict[str, Any]) -> None:
     ids = {q["id"] for q in spec["questions"]}
     for guard in spec.get("guards", []):
@@ -174,12 +181,14 @@ def test_guard_when_references_existing_ids(spec: dict[str, Any]) -> None:
             assert key in ids, f"guard.when references unknown question id: {key}"
 
 
+@pytest.mark.medium
 def test_secret_keys_are_declared_vars(spec: dict[str, Any]) -> None:
     declared = {q.get("var") for q in spec["questions"]}
     for key in spec.get("secretKeys", []):
         assert key in declared, f"secretKey not declared by any question var: {key}"
 
 
+@pytest.mark.medium
 def test_schema_rejects_unknown_guard_level(schema: dict[str, Any]) -> None:
     bad = _minimal_valid_spec()
     bad["guards"] = [
@@ -189,6 +198,7 @@ def test_schema_rejects_unknown_guard_level(schema: dict[str, Any]) -> None:
         jsonschema.validate(bad, schema)
 
 
+@pytest.mark.medium
 def test_schema_rejects_missing_meta(schema: dict[str, Any]) -> None:
     bad = _minimal_valid_spec()
     del bad["meta"]
@@ -196,6 +206,7 @@ def test_schema_rejects_missing_meta(schema: dict[str, Any]) -> None:
         jsonschema.validate(bad, schema)
 
 
+@pytest.mark.medium
 def test_schema_rejects_dockervolume_and_dockerpath_together(
     schema: dict[str, Any],
 ) -> None:
@@ -214,6 +225,7 @@ def test_schema_rejects_dockervolume_and_dockerpath_together(
         jsonschema.validate(bad, schema)
 
 
+@pytest.mark.medium
 def test_schema_accepts_dockervolume_alone(schema: dict[str, Any]) -> None:
     spec = _minimal_valid_spec()
     spec["questions"].append(
@@ -228,6 +240,7 @@ def test_schema_accepts_dockervolume_alone(schema: dict[str, Any]) -> None:
     jsonschema.validate(spec, schema)
 
 
+@pytest.mark.medium
 def test_schema_rejects_dockervolume_without_var(schema: dict[str, Any]) -> None:
     bad = _minimal_valid_spec()
     bad["questions"].append(
@@ -237,6 +250,7 @@ def test_schema_rejects_dockervolume_without_var(schema: dict[str, Any]) -> None
         jsonschema.validate(bad, schema)
 
 
+@pytest.mark.medium
 def test_schema_rejects_dockerpath_without_var(schema: dict[str, Any]) -> None:
     bad = _minimal_valid_spec()
     bad["questions"].append(
@@ -251,6 +265,7 @@ def test_schema_rejects_dockerpath_without_var(schema: dict[str, Any]) -> None:
         jsonschema.validate(bad, schema)
 
 
+@pytest.mark.medium
 def test_schema_accepts_dockerpath_alone(schema: dict[str, Any]) -> None:
     spec = _minimal_valid_spec()
     spec["questions"].append(

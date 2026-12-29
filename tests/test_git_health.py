@@ -10,10 +10,12 @@ transition is logged once rather than every cycle.
 from __future__ import annotations
 
 import logging
-import subprocess
+import threading
 from typing import TYPE_CHECKING
-from unittest.mock import patch
 
+import pytest
+
+from markdown_vault_mcp.git._engine import EngineCommandError
 from markdown_vault_mcp.git.health import SyncHealthTracker
 from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.types import (
@@ -24,36 +26,16 @@ from markdown_vault_mcp.git.types import (
     PUSH_OUTCOME_REMOTE_HAS_NEWER,
     REMOTE_STATE_UNSYNCED,
 )
-from tests.fixtures.git import _run_git, why_not_integrated
+from tests.fixtures.exchange import FakeExchange, exchanging_store, scheduler_over
+from tests.fixtures.git import (
+    _git_head,
+    _run_git,
+    _seed_remote_commit,
+    why_not_integrated,
+)
 
 if TYPE_CHECKING:
-    import threading
-    from pathlib import Path
-
-    import pytest
-
     from tests.fixtures.git import GitRepoPair
-
-
-def _seed_remote_commit(
-    pair: GitRepoPair, *, clone_name: str, file_name: str, body: str
-) -> None:
-    """Push one new commit to the bare remote from a sibling clone.
-
-    Mirrors the helper in ``test_git_sync.py`` so this module stands alone —
-    both drive the same bare-remote fixture at different layers.
-    """
-    sibling = pair.remote_path.parent / clone_name
-    sibling.mkdir()
-    _run_git(sibling, "init", "--initial-branch=main")
-    _run_git(sibling, "config", "user.email", "other@example.com")
-    _run_git(sibling, "config", "user.name", "Other")
-    _run_git(sibling, "remote", "add", "origin", str(pair.remote_path))
-    _run_git(sibling, "pull", "origin", "main")
-    (sibling / file_name).write_text(body)
-    _run_git(sibling, "add", file_name)
-    _run_git(sibling, "commit", "-m", f"remote commit: {file_name}")
-    _run_git(sibling, "push", "origin", "main")
 
 
 def _diverge_behind_a_refusing_signer(pair: GitRepoPair) -> None:
@@ -78,6 +60,7 @@ def _diverge_behind_a_refusing_signer(pair: GitRepoPair) -> None:
     _run_git(pair.local_path, "config", "gpg.program", str(signer))
 
 
+@pytest.mark.small
 class TestTrackerState:
     """What marks the clone unsynced, and what clears it again."""
 
@@ -190,6 +173,7 @@ class TestTrackerState:
         assert tracker.snapshot() is None
 
 
+@pytest.mark.small
 class TestTrackerPayload:
     """The shape the MCP write path hands to a caller."""
 
@@ -208,6 +192,7 @@ class TestTrackerPayload:
         assert "recorded in this copy only" in payload["detail"]
 
 
+@pytest.mark.small
 class TestTransitionLogging:
     """One line per state change, not one per failed cycle (#1287, item 3)."""
 
@@ -264,6 +249,16 @@ class TestTransitionLogging:
         assert [r for r in caplog.records if r.levelno >= logging.INFO] == []
 
 
+#: ``b`` and ``x`` are two lines that both start at ``a``.
+_LINE: dict[str, tuple[str, ...]] = {"a": (), "b": ("a",), "x": ("a",)}
+
+
+def _rejected(stderr: str) -> EngineCommandError:
+    """Return the error of a push the remote answered with *stderr*."""
+    return EngineCommandError(("git", "push", "origin"), 1, stderr)
+
+
+@pytest.mark.small
 class TestStrategyRecordsPushOutcomes:
     """The push paths feed the tracker (#1287)."""
 
@@ -271,184 +266,134 @@ class TestStrategyRecordsPushOutcomes:
         """A strategy that has not pushed makes no claim about the remote."""
         assert GitWriteStrategy().sync_health() is None
 
+    @pytest.mark.parametrize(
+        ("failure", "reason"),
+        [
+            (
+                _rejected("! [rejected] main -> main (non-fast-forward)"),
+                "remote_has_newer",
+            ),
+            (_rejected("fatal: authentication failed"), "failed"),
+            (OSError("boom"), "failed"),
+        ],
+        ids=["remote-has-newer", "refused", "not-run"],
+    )
     def test_a_failed_deferred_push_marks_the_clone_unsynced(
-        self, tmp_path: Path
+        self, failure: Exception, reason: str
     ) -> None:
         """The deferred push is the path that strands ordinary MCP writes."""
-        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
-        strategy._git_root = tmp_path
-        strategy._push_pending = True
-        rejected = subprocess.CalledProcessError(
-            returncode=1,
-            cmd=["git", "push", "origin"],
-            stderr="! [rejected] main -> main (non-fast-forward)",
-        )
+        engine = FakeExchange(_LINE, here="b", there="a")
+        engine.publish_failure = failure
+        tracker = SyncHealthTracker()
+        scheduler = scheduler_over(engine, tracker)
 
-        with patch("markdown_vault_mcp.git.push_scheduler._push", side_effect=rejected):
-            strategy._push_scheduler.do_push_safe()
+        scheduler.schedule_push()
+        scheduler.flush()
 
-        health = strategy.sync_health()
+        health = tracker.snapshot()
         assert health is not None
-        assert health.reason == "remote_has_newer"
+        assert health.reason == reason
 
-    def test_an_unclassifiable_push_failure_is_recorded_as_push_failed(
-        self, tmp_path: Path
-    ) -> None:
-        """Auth and network failures strand commits just as effectively."""
-        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
-        strategy._git_root = tmp_path
-        strategy._push_pending = True
-
-        with patch(
-            "markdown_vault_mcp.git.push_scheduler._push",
-            side_effect=OSError("boom"),
-        ):
-            strategy._push_scheduler.do_push_safe()
-
-        health = strategy.sync_health()
-        assert health is not None
-        assert health.reason == "failed"
-
-    def test_a_later_successful_push_clears_the_state(self, tmp_path: Path) -> None:
+    def test_a_later_successful_push_clears_the_state(self) -> None:
         """Recovery is observable, so a caller stops being warned."""
-        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
-        strategy._git_root = tmp_path
-        strategy._push_pending = True
-        rejected = subprocess.CalledProcessError(
-            returncode=1, cmd=["git", "push", "origin"], stderr="failed"
-        )
-        with patch("markdown_vault_mcp.git.push_scheduler._push", side_effect=rejected):
-            strategy._push_scheduler.do_push_safe()
+        engine = FakeExchange(_LINE, here="b", there="a")
+        engine.publish_failure = _rejected("failed")
+        tracker = SyncHealthTracker()
+        scheduler = scheduler_over(engine, tracker)
+        scheduler.schedule_push()
+        scheduler.flush()
+        assert tracker.snapshot() is not None
 
-        strategy._push_pending = True
-        with patch("markdown_vault_mcp.git.push_scheduler._push"):
-            strategy._push_scheduler.do_push()
+        engine.publish_failure = None
+        scheduler.flush()
 
-        assert strategy.sync_health() is None
+        assert tracker.snapshot() is None
+        assert engine.there == "b"
 
-    def test_a_failed_startup_push_marks_the_clone_unsynced(
-        self, git_repo_pair: GitRepoPair
-    ) -> None:
+    def test_a_failed_startup_push_marks_the_clone_unsynced(self) -> None:
         """Commits left over from a previous run are stranded the same way."""
-        (git_repo_pair.local_path / "unpushed.md").write_text("unpushed\n")
-        _run_git(git_repo_pair.local_path, "add", "unpushed.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "unpushed")
-        strategy = GitWriteStrategy(
-            GitWriteSettings(token=None, push_delay_s=0),
-            repo_path=git_repo_pair.local_path,
-        )
-        strategy._git_root = git_repo_pair.local_path
-        rejected = subprocess.CalledProcessError(
-            returncode=1, cmd=["git", "push", "origin"], stderr="fetch first"
-        )
+        engine = FakeExchange(_LINE, here="b", there="a")
+        engine.publish_failure = _rejected("fetch first")
+        tracker = SyncHealthTracker()
 
-        with patch("markdown_vault_mcp.git.push_scheduler._push", side_effect=rejected):
-            strategy._push_scheduler.push_if_unpushed()
+        scheduler_over(engine, tracker).push_if_unpushed()
 
-        health = strategy.sync_health()
+        health = tracker.snapshot()
         assert health is not None
         assert health.reason == "remote_has_newer"
 
-    def test_a_rejected_force_push_marks_the_clone_unsynced(
-        self, git_repo_pair: GitRepoPair
-    ) -> None:
+    def test_a_force_push_marks_the_clone_unsynced_until_one_succeeds(self) -> None:
         """The interactive push observes the same remote as the deferred one."""
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_health_push",
-            file_name="remote.md",
-            body="# remote\n",
-        )
-        (git_repo_pair.local_path / "local.md").write_text("# local\n")
-        _run_git(git_repo_pair.local_path, "add", "local.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=True),
-            repo_path=git_repo_pair.local_path,
-        )
-        _run_git(git_repo_pair.local_path, "fetch", "origin")
+        engine = FakeExchange(_LINE, here="b", there="a")
+        engine.publish_failure = _rejected("fetch first")
+        strategy = exchanging_store(engine)
 
-        result = strategy.force_push()
-
-        assert result.outcome == PUSH_OUTCOME_REMOTE_HAS_NEWER
+        assert strategy.force_push().outcome == PUSH_OUTCOME_REMOTE_HAS_NEWER
         health = strategy.sync_health()
         assert health is not None
         assert health.reason == "remote_has_newer"
 
-    def test_a_clean_force_push_clears_the_state(
-        self, git_repo_pair: GitRepoPair
-    ) -> None:
-        """Pushing successfully is the proof the commits left the host."""
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=True),
-            repo_path=git_repo_pair.local_path,
-        )
-        strategy._health.push_failed(PUSH_OUTCOME_FAILED)
-        (git_repo_pair.local_path / "local.md").write_text("# local\n")
-        _run_git(git_repo_pair.local_path, "add", "local.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
-
-        result = strategy.force_push()
-
-        assert result.applied is True
+        engine.publish_failure = None
+        assert strategy.force_push().applied is True
         assert strategy.sync_health() is None
 
 
 class TestStrategyRecordsPullOutcomes:
     """The pull pipeline feeds the tracker from both entry points (#1287)."""
 
+    @pytest.mark.medium
     def test_an_unresolvable_pull_marks_the_clone_unsynced(
-        self, git_repo_pair: GitRepoPair
+        self, git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """Divergence that cannot be integrated is what pushes break against."""
+        """Divergence that cannot be recorded is what pushes break against.
+
+        Git stops here on its own signer and not on a conflict, and its
+        words reach the one line that announces the outage (#1362).
+        """
         _diverge_behind_a_refusing_signer(git_repo_pair)
-        head = _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip()
+        head = _git_head(git_repo_pair.local_path)
         strategy = GitWriteStrategy(
             GitWriteSettings(enable_pull=True, enable_push=False),
             repo_path=git_repo_pair.local_path,
         )
 
-        result = strategy.force_pull()
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
+            result = strategy.force_pull()
 
         assert result.outcome == PULL_OUTCOME_NOT_COMBINED
         assert result.revision_before == result.revision_after == head
-        assert _run_git(git_repo_pair.local_path, "rev-parse", "HEAD").strip() == head
+        assert _git_head(git_repo_pair.local_path) == head
         health = strategy.sync_health()
         assert health is not None
         assert health.reason == "not_combined"
+        assert "the operator said no" in why_not_integrated(caplog)
+        (transition,) = [
+            r for r in caplog.records if "git_remote_unsynced" in r.message
+        ]
+        assert "kind=pull" in transition.getMessage()
+        assert "the operator said no" in transition.getMessage()
 
-    def test_a_clean_pull_clears_the_state(self, git_repo_pair: GitRepoPair) -> None:
-        """Reconciling with the remote ends the condition the divergence raised."""
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_health_pull_ok",
-            file_name="seeded.md",
-            body="seeded\n",
-        )
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False),
-            repo_path=git_repo_pair.local_path,
-        )
-        strategy._health.pull_failed(PULL_OUTCOME_NOT_COMBINED)
+    @pytest.mark.small
+    def test_a_clean_pull_clears_the_state_and_a_dry_run_does_not(self) -> None:
+        """Reconciling ends the condition; a prediction observes nothing."""
+        engine = FakeExchange(_LINE, here="a", there="b")
+        engine.unrecorded_change = True
+        strategy = exchanging_store(engine)
+        strategy.force_pull()
+        stranded = strategy.sync_health()
+        assert stranded is not None
+        engine.unrecorded_change = False
 
-        result = strategy.force_pull()
+        engine.there = "a"
+        assert strategy.force_pull(dry_run=True).outcome == "up_to_date"
+        assert strategy.sync_health() == stranded
 
-        assert result.applied is True
+        engine.there = "b"
+        assert strategy.force_pull().outcome == "advanced"
         assert strategy.sync_health() is None
 
-    def test_a_dry_run_pull_records_nothing(self, git_repo_pair: GitRepoPair) -> None:
-        """A prediction is not an observation of the clone's health."""
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False),
-            repo_path=git_repo_pair.local_path,
-        )
-        strategy._health.pull_failed(PULL_OUTCOME_NOT_COMBINED)
 
-        strategy.force_pull(dry_run=True)
-
-        assert strategy.sync_health() is not None
-
-
+@pytest.mark.small
 class TestOutageStartSurvivesPartialRecovery:
     """``since`` dates the outage, not the condition that outlived it."""
 
@@ -511,14 +456,7 @@ class _LockObservingTracker(SyncHealthTracker):
         super().pull_succeeded()
 
 
-def _observe_health(strategy: GitWriteStrategy) -> _LockObservingTracker:
-    """Swap in a tracker that reports the strategy lock's state per record."""
-    tracker = _LockObservingTracker(strategy._lock)
-    strategy._health = tracker
-    strategy._push_scheduler._health = tracker
-    return tracker
-
-
+@pytest.mark.small
 class TestOutcomesAreRecordedUnderTheStrategyLock:
     """Concurrent operations must not record their outcomes out of order.
 
@@ -529,60 +467,42 @@ class TestOutcomesAreRecordedUnderTheStrategyLock:
     while its commits are stranded. Reported on PR #1300.
     """
 
+    @pytest.mark.parametrize("failure", [None, _rejected("fetch first")])
     def test_a_deferred_push_records_before_releasing_the_lock(
-        self, tmp_path: Path
+        self, failure: Exception | None
     ) -> None:
         """The path ordinary MCP writes take."""
-        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
-        strategy._git_root = tmp_path
-        strategy._push_pending = True
-        tracker = _observe_health(strategy)
-        rejected = subprocess.CalledProcessError(
-            returncode=1, cmd=["git", "push", "origin"], stderr="fetch first"
-        )
+        engine = FakeExchange(_LINE, here="b", there="a")
+        engine.publish_failure = failure
+        lock = threading.Lock()
+        tracker = _LockObservingTracker(lock)
+        scheduler = scheduler_over(engine, tracker, lock=lock)
 
-        with patch("markdown_vault_mcp.git.push_scheduler._push", side_effect=rejected):
-            strategy._push_scheduler.do_push_safe()
+        scheduler.schedule_push()
+        scheduler.flush()
 
         assert tracker.held == [True]
 
+    @pytest.mark.parametrize("failure", [None, _rejected("fetch first")])
     def test_an_interactive_push_records_before_releasing_the_lock(
-        self, git_repo_pair: GitRepoPair
+        self, failure: Exception | None
     ) -> None:
         """``sync_now(direction="push")`` observes the same remote."""
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_lock_push",
-            file_name="remote.md",
-            body="# remote\n",
-        )
-        (git_repo_pair.local_path / "local.md").write_text("# local\n")
-        _run_git(git_repo_pair.local_path, "add", "local.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "local edit")
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=True),
-            repo_path=git_repo_pair.local_path,
-        )
+        engine = FakeExchange(_LINE, here="b", there="a")
+        engine.publish_failure = failure
+        strategy = exchanging_store(engine)
         tracker = _observe_health(strategy)
 
         strategy.force_push()
 
         assert tracker.held == [True]
 
-    def test_a_pull_records_before_releasing_the_lock(
-        self, git_repo_pair: GitRepoPair
-    ) -> None:
+    @pytest.mark.parametrize("blocked", [False, True])
+    def test_a_pull_records_before_releasing_the_lock(self, blocked: bool) -> None:
         """Two pulls are ordered by the lock; their outcomes must be too."""
-        _seed_remote_commit(
-            git_repo_pair,
-            clone_name="clone_lock_pull",
-            file_name="seeded.md",
-            body="seeded\n",
-        )
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False),
-            repo_path=git_repo_pair.local_path,
-        )
+        engine = FakeExchange(_LINE, here="a", there="b")
+        engine.unrecorded_change = blocked
+        strategy = exchanging_store(engine)
         tracker = _observe_health(strategy)
 
         strategy.force_pull()
@@ -590,11 +510,28 @@ class TestOutcomesAreRecordedUnderTheStrategyLock:
         assert tracker.held == [True]
 
 
+def _observe_health(strategy: GitWriteStrategy) -> _LockObservingTracker:
+    """Swap in a tracker that reports the strategy lock's state per record.
+
+    The strategy makes its own lock and tracker and takes neither as an
+    argument, so this reaches into it.
+    """
+    tracker = _LockObservingTracker(strategy._lock)
+    strategy._health = tracker
+    return tracker
+
+
 # ---------------------------------------------------------------------------
 # A stranded clone says why, at the level deployments run at (#1330)
 # ---------------------------------------------------------------------------
 
 
+def _lines(caplog: pytest.LogCaptureFixture, event: str) -> list[logging.LogRecord]:
+    """Return the records of *event*."""
+    return [r for r in caplog.records if r.msg.startswith(f"{event} ")]
+
+
+@pytest.mark.small
 class TestPushFailureIsDiagnosable:
     """What an operator can learn from the log when pushes stop landing.
 
@@ -604,246 +541,180 @@ class TestPushFailureIsDiagnosable:
     deployment ran at INFO.
     """
 
-    @staticmethod
-    def _rejected() -> subprocess.CalledProcessError:
-        return subprocess.CalledProcessError(
-            returncode=1,
-            cmd=["git", "push", "origin"],
-            stderr=(
-                "remote: GitLab: You are not allowed to push code to "
-                "protected branches on this project."
-            ),
-        )
+    #: As git prints it: several lines, padded with spaces.
+    _STDERR = (
+        "remote: You are not allowed to push to protected branches.        \n"
+        "To https://example.invalid/v.git\n"
+        " ! [remote rejected] main -> main (pre-receive hook declined)"
+    )
+    _ONE_LINE = (
+        "remote: You are not allowed to push to protected branches. "
+        "To https://example.invalid/v.git "
+        "! [remote rejected] main -> main (pre-receive hook declined)"
+    )
 
-    def test_the_per_attempt_line_carries_git_stderr_at_warning(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
-        strategy._git_root = tmp_path
-        strategy._push_pending = True
+    def _engine(self, failure: Exception | None = None) -> FakeExchange:
+        """Return an engine with a revision to push and a remote that refuses it."""
+        engine = FakeExchange(_LINE, here="b", there="a")
+        engine.publish_failure = failure or _rejected(self._STDERR)
+        return engine
 
-        with (
-            patch(
-                "markdown_vault_mcp.git.push_scheduler._push",
-                side_effect=self._rejected(),
-            ),
-            caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"),
-        ):
-            strategy._push_scheduler.do_push_safe()
-
-        line = next(r for r in caplog.records if "git_push_failed" in r.message)
-        assert line.levelno == logging.WARNING
-        assert "protected branches" in line.getMessage()
-
-    def test_the_attempt_line_is_one_line_however_git_wrapped_it(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """A line-oriented collector must not see continuation lines."""
-        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
-        strategy._git_root = tmp_path
-        strategy._push_pending = True
-        exc = subprocess.CalledProcessError(
-            returncode=1,
-            cmd=["git", "push", "origin"],
-            stderr="remote: no.        \nTo https://example.invalid/v.git\n ! rejected",
-        )
-
-        with (
-            patch("markdown_vault_mcp.git.push_scheduler._push", side_effect=exc),
-            caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"),
-        ):
-            strategy._push_scheduler.do_push_safe()
-
-        line = next(r for r in caplog.records if "git_push_failed" in r.message)
-        assert "\n" not in line.getMessage()
-        assert line.getMessage().endswith(
-            "stderr=remote: no. To https://example.invalid/v.git ! rejected"
-        )
-
-    def test_every_retry_logs_so_retrying_is_distinguishable_from_stopped(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """The transition line fires once; the attempts are what repeat."""
-        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
-        strategy._git_root = tmp_path
-
-        with (
-            patch(
-                "markdown_vault_mcp.git.push_scheduler._push",
-                side_effect=self._rejected(),
-            ),
-            caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"),
-        ):
-            for _ in range(3):
-                strategy._push_pending = True
-                strategy._push_scheduler.do_push_safe()
-
-        assert len([r for r in caplog.records if "git_push_failed" in r.message]) == 3
-
-    def test_the_pull_loop_retry_of_a_pending_push_stays_at_debug(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """A retry fires on the pull timer, so warning per tick is #1287 again."""
-        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
-        strategy._git_root = tmp_path
-        strategy._push_pending = True
-
-        with (
-            patch(
-                "markdown_vault_mcp.git.push_scheduler._push",
-                side_effect=self._rejected(),
-            ),
-            caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"),
-        ):
-            strategy._push_scheduler.do_push_safe(retry=True)
-
-        line = next(r for r in caplog.records if "git_push_failed" in r.message)
-        assert line.levelno == logging.DEBUG
-        assert "protected branches" in line.getMessage()
-
-    def test_a_whitespace_only_cause_reads_as_unavailable(
+    def test_a_deferred_push_says_why_at_warning_on_one_line(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        tracker = SyncHealthTracker()
-        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-            tracker.push_failed(PUSH_OUTCOME_FAILED, "  \n ")
+        """A line-oriented collector must not see continuation lines."""
+        scheduler = scheduler_over(self._engine(), SyncHealthTracker())
+        scheduler.schedule_push()
 
-        line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
-        assert line.getMessage().endswith("cause=unavailable")
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
+            scheduler.flush()
 
-    def test_the_transition_line_names_the_cause_not_just_the_bucket(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+        (line,) = _lines(caplog, "git_push_failed")
+        assert line.levelno == logging.WARNING
+        assert line.getMessage().endswith(f"returncode=1 stderr={self._ONE_LINE}")
+        # ``push_failed`` is the bucket every unrecognised stderr lands in,
+        # so the line announcing the outage names the cause as well.
+        (transition,) = _lines(caplog, "git_remote_unsynced")
+        assert transition.levelno == logging.ERROR
+        assert "reason=push_failed" in transition.getMessage()
+        assert transition.getMessage().endswith(f"cause={self._ONE_LINE}")
+
+    def test_every_retry_logs_so_retrying_is_distinguishable_from_stopped(
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """``push_failed`` is the bucket every unrecognised stderr lands in."""
-        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
-        strategy._git_root = tmp_path
-        strategy._push_pending = True
+        """The transition line fires once; the attempts are what repeat."""
+        scheduler = scheduler_over(self._engine(), SyncHealthTracker())
+        scheduler.schedule_push()
 
-        with (
-            patch(
-                "markdown_vault_mcp.git.push_scheduler._push",
-                side_effect=self._rejected(),
-            ),
-            caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"),
-        ):
-            strategy._push_scheduler.do_push_safe()
+        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
+            for _ in range(3):
+                scheduler.flush()
 
-        line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
+        assert len(_lines(caplog, "git_push_failed")) == 3
+        assert len(_lines(caplog, "git_remote_unsynced")) == 1
+
+    def test_the_pull_loop_retry_of_a_pending_push_stays_at_debug(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A retry fires on the pull timer, so warning per tick is #1287 again."""
+        scheduler = scheduler_over(self._engine(), SyncHealthTracker())
+        scheduler.schedule_push()
+
+        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
+            scheduler.do_push_safe(retry=True)
+
+        (line,) = _lines(caplog, "git_push_failed")
+        assert line.levelno == logging.DEBUG
         assert "protected branches" in line.getMessage()
 
     def test_the_cause_is_one_line_however_git_wrapped_it(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         """Git's stderr spans lines and pads them; a key=value line cannot."""
-        tracker = SyncHealthTracker()
-        stderr = (
-            "remote: GitLab: You are not allowed to push.        \n"
-            "To https://example.invalid/vault.git\n"
-            " ! [remote rejected] main -> main (pre-receive hook declined)"
-        )
         with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-            tracker.push_failed(PUSH_OUTCOME_FAILED, stderr)
+            SyncHealthTracker().push_failed(PUSH_OUTCOME_FAILED, self._STDERR)
 
-        line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
-        message = line.getMessage()
-        assert "\n" not in message
-        assert message.endswith(
-            "cause=remote: GitLab: You are not allowed to push. "
-            "To https://example.invalid/vault.git "
-            "! [remote rejected] main -> main (pre-receive hook declined)"
-        )
+        (line,) = _lines(caplog, "git_remote_unsynced")
+        assert line.getMessage().endswith(f"cause={self._ONE_LINE}")
 
-    def test_a_missing_cause_reads_as_unavailable_not_none(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    @pytest.mark.parametrize("detail", [None, "", "  \n "])
+    def test_a_cause_that_says_nothing_reads_as_unavailable(
+        self, caplog: pytest.LogCaptureFixture, detail: str | None
     ) -> None:
-        """An outcome with nothing to say still produces a readable line.
+        """A caller with nothing to quote still produces a readable line."""
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+            SyncHealthTracker().push_failed(PUSH_OUTCOME_FAILED, detail)
 
-        ``OSError()`` with no message makes ``str(exc)`` empty, which is the
-        shape ``_push_locked`` turns into a missing detail.
-        """
-        strategy = GitWriteStrategy(GitWriteSettings(token=None, push_delay_s=0))
-        strategy._git_root = tmp_path
-        strategy._push_pending = True
+        (line,) = _lines(caplog, "git_remote_unsynced")
+        assert line.getMessage().endswith("cause=unavailable")
 
-        with (
-            patch(
-                "markdown_vault_mcp.git.push_scheduler._push",
-                side_effect=OSError(),
-            ),
-            caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"),
-        ):
-            strategy._push_scheduler.do_push_safe()
-
-        line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
-        assert "cause=unavailable" in line.getMessage()
-
-    def test_a_push_result_without_a_hint_reads_as_unavailable(
+    def test_a_push_error_without_words_reads_as_unavailable_not_none(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """A caller with nothing to quote passes no cause at all."""
-        tracker = SyncHealthTracker()
-        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
-            tracker.push_failed(PUSH_OUTCOME_FAILED, None)
+        """``OSError()`` with no message makes ``str(exc)`` empty."""
+        scheduler = scheduler_over(self._engine(OSError()), SyncHealthTracker())
+        scheduler.schedule_push()
 
-        line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
-        assert "cause=unavailable" in line.getMessage()
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+            scheduler.flush()
+
+        (line,) = _lines(caplog, "git_remote_unsynced")
+        assert line.getMessage().endswith("cause=unavailable")
+
+    def test_a_failure_no_engine_reports_is_logged_with_its_traceback(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """It means a bug on the push path, and still does not reach the caller."""
+        scheduler = scheduler_over(self._engine(OSError("boom")), SyncHealthTracker())
+        scheduler.schedule_push()
+
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+            scheduler.flush()
+
+        (line,) = [r for r in caplog.records if r.msg == "git_push_unexpected_error"]
+        assert line.levelno == logging.ERROR
+        assert line.exc_info
 
     def test_the_startup_push_logs_its_rejection_at_warning(
-        self, git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         """On a restart with unpushed commits, nothing was logged at INFO."""
-        (git_repo_pair.local_path / "unpushed.md").write_text("unpushed\n")
-        _run_git(git_repo_pair.local_path, "add", "unpushed.md")
-        _run_git(git_repo_pair.local_path, "commit", "-m", "unpushed")
-        strategy = GitWriteStrategy(
-            GitWriteSettings(token=None, push_delay_s=0),
-            repo_path=git_repo_pair.local_path,
-        )
-        strategy._git_root = git_repo_pair.local_path
+        scheduler = scheduler_over(self._engine(), SyncHealthTracker())
 
-        with (
-            patch(
-                "markdown_vault_mcp.git.push_scheduler._push",
-                side_effect=self._rejected(),
-            ),
-            caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"),
-        ):
-            strategy._push_scheduler.push_if_unpushed()
+        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
+            scheduler.push_if_unpushed()
 
-        line = next(r for r in caplog.records if "git_startup_push_failed" in r.message)
+        (line,) = _lines(caplog, "git_startup_push_failed")
         assert line.levelno == logging.WARNING
-        assert "protected branches" in line.getMessage()
-        assert "\n" not in line.getMessage()
-        transition = next(
-            r for r in caplog.records if "git_remote_unsynced" in r.message
-        )
-        assert "protected branches" in transition.getMessage()
+        assert line.getMessage().endswith(f"stderr={self._ONE_LINE}")
+        (transition,) = _lines(caplog, "git_remote_unsynced")
+        assert transition.getMessage().endswith(f"cause={self._ONE_LINE}")
+
+
+@pytest.mark.medium
+class TestPushFailureKeepsTheToken:
+    """What the log may not say when a push fails."""
 
     def test_the_token_is_still_redacted_at_the_new_level(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """Raising the level must not raise a secret with it."""
+        """Raising the level must not raise a secret with it.
+
+        A push with a token writes its askpass script to the disk.
+        """
         secret = "glpat_secret_abc123"
-        strategy = GitWriteStrategy(GitWriteSettings(token=secret, push_delay_s=0))
-        strategy._git_root = tmp_path
-        strategy._push_pending = True
-        exc = subprocess.CalledProcessError(
-            returncode=128,
-            cmd=["git", "push", "origin"],
-            stderr=f"fatal: authentication failed — token={secret}",
-        )
+        engine = FakeExchange(_LINE, here="b", there="a")
+        engine.publish_failure = _rejected(f"fatal: refused, token={secret}")
+        scheduler = scheduler_over(engine, SyncHealthTracker(), token=secret)
+        scheduler.schedule_push()
 
-        with (
-            patch("markdown_vault_mcp.git.push_scheduler._push", side_effect=exc),
-            caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"),
-        ):
-            strategy._push_scheduler.do_push_safe()
+        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
+            scheduler.flush()
 
-        text = " ".join(r.getMessage() for r in caplog.records)
-        assert secret not in text
-        assert "***" in text
+        for event in ("git_push_failed", "git_remote_unsynced"):
+            (line,) = _lines(caplog, event)
+            assert secret not in line.getMessage()
+            assert "token=***" in line.getMessage()
+
+    def test_the_startup_push_redacts_the_token_too(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """It has its own line in the log, so its own chance to leak."""
+        secret = "glpat_secret_abc123"
+        engine = FakeExchange(_LINE, here="b", there="a")
+        engine.publish_failure = _rejected(f"fatal: refused, token={secret}")
+        scheduler = scheduler_over(engine, SyncHealthTracker(), token=secret)
+
+        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp.git"):
+            scheduler.push_if_unpushed()
+
+        for event in ("git_startup_push_failed", "git_remote_unsynced"):
+            (line,) = _lines(caplog, event)
+            assert secret not in line.getMessage()
+            assert "token=***" in line.getMessage()
 
 
+@pytest.mark.small
 class TestPullFailureIsDiagnosable:
     """What an operator can learn from the log when a pull cannot reconcile.
 
@@ -880,61 +751,29 @@ class TestPullFailureIsDiagnosable:
         line = next(r for r in caplog.records if "git_remote_unsynced" in r.message)
         assert line.getMessage().endswith("cause=unavailable")
 
-    def test_an_integration_that_fails_outside_a_conflict_carries_its_cause(
-        self, git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture
+    @pytest.mark.parametrize(
+        ("timer_driven", "level"),
+        [(False, logging.WARNING), (True, logging.DEBUG)],
+        ids=["caused", "timer"],
+    )
+    def test_the_attempt_line_follows_what_caused_the_pull(
+        self, caplog: pytest.LogCaptureFixture, timer_driven: bool, level: int
     ) -> None:
-        """An integration stopped by something other than a conflict is named once."""
-        _diverge_behind_a_refusing_signer(git_repo_pair)
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False),
-            repo_path=git_repo_pair.local_path,
-        )
+        """A caused pull may warn; a tick repeats while the divergence stands.
 
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
-            result = strategy.force_pull()
-
-        assert result.outcome == PULL_OUTCOME_NOT_COMBINED
-        assert "the operator said no" in why_not_integrated(caplog)
-        (transition,) = [
-            r for r in caplog.records if "git_remote_unsynced" in r.message
-        ]
-        message = transition.getMessage()
-        assert "kind=pull" in message
-        assert "cause=" in message
-        assert "the operator said no" in message
-
-    def test_a_caused_pull_warns_and_a_timer_tick_does_not(
-        self, git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """The failure's stderr logs at the level of what caused the pull.
-
-        ``sync_now`` is one attempt per cause, so its line may warn; the pull
-        loop's tick repeats for as long as the divergence stands, which is the
-        per-cycle line #1287 removed — it stays at DEBUG, and nothing else on
-        the tick reaches WARNING.
+        That is the per-cycle line #1287 removed, so once the outage is
+        announced nothing on a tick reaches WARNING.
         """
-        _diverge_behind_a_refusing_signer(git_repo_pair)
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=True, enable_push=False),
-            repo_path=git_repo_pair.local_path,
-        )
+        engine = FakeExchange(_LINE, here="b", there="x")
+        engine.integration_failure = _rejected("signer: \nthe operator said no\n")
+        strategy = exchanging_store(engine)
+        strategy.sync_once(engine.root)
 
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
-            strategy.force_pull()
-            caused = [
-                r for r in caplog.records if "git_integration_failed" in r.message
-            ]
             caplog.clear()
-            strategy.sync_once(git_repo_pair.local_path, timer_driven=True)
-            ticked = [
-                r for r in caplog.records if "git_integration_failed" in r.message
-            ]
-            loud_on_tick = [r for r in caplog.records if r.levelno >= logging.WARNING]
+            strategy.sync_once(engine.root, timer_driven=timer_driven)
 
-        assert [r.levelno for r in caused] == [logging.WARNING]
-        assert [r.levelno for r in ticked] == [logging.DEBUG]
-        assert all("the operator said no" in r.getMessage() for r in caused + ticked)
-        # Git's stderr spans lines (its own line, then the signer's); the
-        # attempt line is one line, as every attempt line is (#1330).
-        assert all("\n" not in r.getMessage() for r in caused + ticked)
-        assert loud_on_tick == []
+        (line,) = _lines(caplog, "git_integration_failed")
+        assert line.levelno == level
+        assert line.getMessage().endswith("error=signer: the operator said no")
+        assert max(r.levelno for r in caplog.records) == level

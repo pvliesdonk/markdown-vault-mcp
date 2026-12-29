@@ -19,8 +19,8 @@ _PREFIX = "MARKDOWN_VAULT_MCP"
 
 
 @pytest.fixture(autouse=True)
-def _env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv(f"{_PREFIX}_SOURCE_DIR", str(tmp_path))
+def _env(monkeypatch: pytest.MonkeyPatch, absent_dir: Path) -> None:
+    monkeypatch.setenv(f"{_PREFIX}_SOURCE_DIR", str(absent_dir))
     monkeypatch.delenv(f"{_PREFIX}_INDEX_EXCLUDE", raising=False)
     monkeypatch.delenv(f"{_PREFIX}_EXCLUDE", raising=False)
     monkeypatch.setattr(indexing_section, "_DEPRECATIONS_LOGGED", set())
@@ -30,6 +30,7 @@ def _deprecations(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [r for r in caplog.records if r.msg.startswith("exclude_env_deprecated")]
 
 
+@pytest.mark.medium
 def test_index_exclude_sets_the_patterns(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -41,6 +42,7 @@ def test_index_exclude_sets_the_patterns(
     assert _deprecations(caplog) == []
 
 
+@pytest.mark.small
 def test_the_old_name_still_works_and_logs_once(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -56,6 +58,7 @@ def test_the_old_name_still_works_and_logs_once(
     assert records[0].args == (2,)
 
 
+@pytest.mark.small
 def test_the_deprecation_survives_a_stricter_log_level(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -65,6 +68,7 @@ def test_the_deprecation_survives_a_stricter_log_level(
     assert [r.levelno for r in _deprecations(caplog)] == [logging.ERROR]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("blank", ["", " , "])
 def test_a_blank_old_name_is_unset_and_logs_nothing(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, blank: str
@@ -77,6 +81,7 @@ def test_a_blank_old_name_is_unset_and_logs_nothing(
     assert _deprecations(caplog) == []
 
 
+@pytest.mark.small
 def test_both_names_with_the_same_patterns_are_accepted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -86,6 +91,7 @@ def test_both_names_with_the_same_patterns_are_accepted(
     assert config.indexing.exclude_patterns == (".obsidian/**", ".trash/**")
 
 
+@pytest.mark.small
 def test_both_names_with_different_patterns_fail_at_startup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -98,18 +104,21 @@ def test_both_names_with_different_patterns_fail_at_startup(
     assert "MARKDOWN_VAULT_MCP_EXCLUDE" in message
 
 
-def test_direct_construction_refuses_the_conflict_too(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_direct_construction_refuses_the_conflict_too(absent_dir: Path) -> None:
     with pytest.raises(ConfigurationError, match="INDEX_EXCLUDE"):
-        ProjectConfig(source_dir=tmp_path, index_exclude=["a/**"], exclude=("b/**",))
+        ProjectConfig(source_dir=absent_dir, index_exclude=["a/**"], exclude=("b/**",))
 
 
-def test_direct_construction_compares_lists_and_tuples_alike(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_direct_construction_compares_lists_and_tuples_alike(absent_dir: Path) -> None:
     config = ProjectConfig(
-        source_dir=tmp_path, index_exclude=["a/**"], exclude=("a/**",)
+        source_dir=absent_dir, index_exclude=["a/**"], exclude=("a/**",)
     )
     assert config.indexing.exclude_patterns == ("a/**",)
 
 
-def test_direct_construction_with_the_old_field_still_works(tmp_path: Path) -> None:
-    config = ProjectConfig(source_dir=tmp_path, exclude=["a/**"])
+@pytest.mark.small
+def test_direct_construction_with_the_old_field_still_works(absent_dir: Path) -> None:
+    config = ProjectConfig(source_dir=absent_dir, exclude=["a/**"])
     assert config.indexing.exclude_patterns == ("a/**",)

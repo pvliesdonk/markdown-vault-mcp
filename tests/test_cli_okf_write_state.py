@@ -21,33 +21,16 @@ if TYPE_CHECKING:
 _DECLARATION = '---\nokf_version: "0.3"\n---\n'
 
 
-def test_stats_okf_write_state(
-    discovery_source: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (discovery_source / "index.md").write_text(
-        '---\nokf_version: "0.2"\n---\n# Index\n', encoding="utf-8"
-    )
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_WRITE", "true")
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "true")
-    with reader_backend(False) as connection:
-        result = CliRunner().invoke(app, ["stats", *connection, "--json"])
-    assert result.exit_code == 0, result.output
-    section = json.loads(result.stdout)["okf"]
-    assert section["write_configured"] is True
-    assert section["write_effective"] is False
-
-
-@pytest.mark.parametrize("declared", [False, True])
+@pytest.mark.medium
 @pytest.mark.parametrize("remote", [False, True])
 def test_cli_matches_config_capabilities(
     discovery_source: Path,
     monkeypatch: pytest.MonkeyPatch,
     remote: bool,
-    declared: bool,
 ) -> None:
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_WRITE", "true")
-    if declared:
-        (discovery_source / "index.md").write_text(_DECLARATION, encoding="utf-8")
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "true")
+    (discovery_source / "index.md").write_text(_DECLARATION, encoding="utf-8")
 
     async def resource_report() -> dict[str, Any]:
         async with Client(make_server()) as client:
@@ -59,9 +42,13 @@ def test_cli_matches_config_capabilities(
     with reader_backend(remote) as connection:
         result = CliRunner().invoke(app, ["stats", *connection, "--json"])
     assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout)["okf"]["capabilities"] == expected
+    section = json.loads(result.stdout)["okf"]
+    assert section["capabilities"] == expected
+    assert section["write_configured"] is True
+    assert section["write_effective"] is False
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("declared", [False, True])
 @pytest.mark.parametrize("transport", ["local", "mcp"])
 async def test_stats_uses_one_detection_snapshot(

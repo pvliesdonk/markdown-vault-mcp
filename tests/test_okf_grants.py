@@ -14,10 +14,13 @@ from typing import TYPE_CHECKING, Any
 import frontmatter as fm
 import pytest
 
+from markdown_vault_mcp._server_wiring import report_okf_settings
+from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections.content import ContentConfig
 from markdown_vault_mcp.exceptions import ConfigurationError
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
+from tests.server_factory import make_server
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -77,28 +80,21 @@ def _write_concept(vault: Vault, path: str = "guides/p.md") -> None:
     wait_for_writer_drain(vault)
 
 
+@pytest.mark.medium
 class TestEachGrantAlone:
-    def test_turns_server_actions_on(self, granted: tuple[str, Vault]) -> None:
-        _name, vault = granted
-        assert vault.okf.state().server_actions_active is True
-
-    def test_stamps_only_under_okf_write(self, granted: tuple[str, Vault]) -> None:
-        name, vault = granted
-        _write_concept(vault)
-        assert ("generated" in _meta(vault, "guides/p.md")) is (name == "stamp")
-
-    def test_keeps_log_only_under_maintain_log(
+    def test_a_write_triggers_only_the_granted_action(
         self, granted: tuple[str, Vault]
     ) -> None:
         name, vault = granted
+        assert vault.okf.state().server_actions_active is True
         _write_concept(vault)
-        assert (vault._source_dir / "guides" / "log.md").is_file() is (name == "log")
-
-    def test_lists_only_under_maintain_index(self, granted: tuple[str, Vault]) -> None:
-        name, vault = granted
-        _write_concept(vault)
-        listing = vault._source_dir / "guides" / "index.md"
-        assert listing.is_file() is (name == "index")
+        folder = vault.source_dir / "guides"
+        done = {
+            "stamp": "generated" in _meta(vault, "guides/p.md"),
+            "log": (folder / "log.md").is_file(),
+            "index": (folder / "index.md").is_file(),
+        }
+        assert done == {action: action == name for action in _GRANTS}
 
     def test_refreshes_after_delete_only_under_maintain_index(
         self, granted: tuple[str, Vault]
@@ -117,6 +113,7 @@ class TestEachGrantAlone:
         assert ("gone.md" in listing) is (name != "index")
 
 
+@pytest.mark.medium
 class TestNoGrant:
     def test_no_server_action(self, root: Path) -> None:
         vault = _vault(root)
@@ -129,6 +126,7 @@ class TestNoGrant:
             vault.close()
 
 
+@pytest.mark.medium
 class TestBothUpkeepGrants:
     def test_log_and_listing_without_stamp(self, root: Path) -> None:
         vault = _vault(root, okf_maintain_index=True, okf_maintain_log=True)
@@ -141,20 +139,39 @@ class TestBothUpkeepGrants:
             vault.close()
 
 
+@pytest.mark.small
 class TestConfigValidation:
-    @pytest.mark.parametrize("grant", ["okf_maintain_index", "okf_maintain_log"])
-    def test_upkeep_grant_requires_non_off_mode(self, grant: str) -> None:
+    @pytest.mark.parametrize(
+        "grant", ["okf_write", "okf_maintain_index", "okf_maintain_log"]
+    )
+    def test_a_grant_requires_non_off_mode(self, grant: str) -> None:
         with pytest.raises(ConfigurationError, match=grant):
             ContentConfig(okf_mode="off", **{grant: True})
+
+    @pytest.mark.parametrize("mode", ["auto", "on"])
+    def test_a_grant_is_allowed_with_active_modes(self, mode: str) -> None:
+        assert ContentConfig(okf_mode=mode, okf_write=True).okf_write is True
 
     @pytest.mark.parametrize("grant", ["okf_maintain_index", "okf_maintain_log"])
     def test_upkeep_grants_default_off(self, grant: str) -> None:
         assert getattr(ContentConfig(), grant) is False
         assert getattr(VaultSettings(), grant) is False
 
-    @pytest.mark.parametrize("mode", ["off", "trust-auth"])
-    def test_okf_verify_no_longer_needs_okf_write(self, mode: str) -> None:
-        assert ContentConfig(okf_write=False, okf_verify=mode).okf_verify == mode
+    @pytest.mark.parametrize("okf_write", [False, True])
+    @pytest.mark.parametrize("mode", ["elicit", "off", "trust-auth"])
+    def test_okf_verify_does_not_depend_on_okf_write(
+        self, mode: str, okf_write: bool
+    ) -> None:
+        cfg = ContentConfig(okf_write=okf_write, okf_verify=mode)
+        assert cfg.okf_verify == mode
+
+    def test_okf_verify_defaults_to_elicit(self) -> None:
+        assert ContentConfig().okf_verify == "elicit"
+
+    @pytest.mark.parametrize("bad", ["nope", "ELICIT", ""])
+    def test_okf_verify_rejects_unknown_value(self, bad: str) -> None:
+        with pytest.raises(ConfigurationError, match="okf_verify must be one of"):
+            ContentConfig(okf_verify=bad)
 
     def test_okf_verify_with_okf_mode_off_is_not_an_error(self) -> None:
         cfg = ContentConfig(okf_mode="off", okf_verify="trust-auth")
@@ -162,11 +179,11 @@ class TestConfigValidation:
 
 
 # ---------------------------------------------------------------------------
-# Server surface: env parsing, okf_verify exposure, startup logs, guidance
+# Server surface: env parsing, startup report, guidance
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.usefixtures("_mcp_env")
+@pytest.mark.small
 class TestEnv:
     @pytest.mark.parametrize(
         ("var", "field"),
@@ -176,10 +193,13 @@ class TestEnv:
         ],
     )
     def test_reads_upkeep_grant(
-        self, monkeypatch: pytest.MonkeyPatch, var: str, field: str
+        self,
+        absent_dir: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        var: str,
+        field: str,
     ) -> None:
-        from markdown_vault_mcp.config import ProjectConfig
-
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
         monkeypatch.setenv(f"MARKDOWN_VAULT_MCP_{var}", "true")
         config = ProjectConfig.from_env()
         assert getattr(config.content, field) is True
@@ -187,146 +207,103 @@ class TestEnv:
         assert getattr(settings, field) is True
 
 
-async def _tool_names() -> set[str]:
-    from fastmcp import Client
-
-    from tests.server_factory import make_server
-
-    async with Client(make_server()) as client:
-        return {tool.name for tool in await client.list_tools()}
-
-
-@pytest.mark.usefixtures("_mcp_env")
-class TestOkfVerifyExposure:
-    async def test_listed_without_okf_write(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "false")
-        assert "okf_verify" in await _tool_names()
-
-    async def test_hidden_by_okf_verify_off(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "false")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_VERIFY", "off")
-        assert "okf_verify" not in await _tool_names()
-
-    async def test_hidden_on_read_only(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "true")
-        assert "okf_verify" not in await _tool_names()
-
-    async def test_mode_off_ignores_okf_verify_with_info(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "false")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_MODE", "off")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_VERIFY", "trust-auth")
-        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp._server_wiring"):
-            names = await _tool_names()
-        assert "okf_verify" not in names
-        records = [
-            (r.levelno, r.getMessage())
-            for r in caplog.records
-            if r.getMessage().startswith("okf_verify_inert ")
-        ]
-        assert records == [
-            (logging.INFO, "okf_verify_inert reason=okf_mode_off okf_verify=trust-auth")
-        ]
+_STAMPING_ONLY = (
+    logging.WARNING,
+    "okf_write_stamping_only "
+    "needs=okf_maintain_index,okf_generated_indexes,okf_maintain_log",
+)
+_NO_DESIGNATION = (
+    logging.WARNING,
+    "okf_generated_indexes_empty grant=okf_maintain_index",
+)
+_NO_INDEX_GRANT = (
+    logging.INFO,
+    "okf_generated_indexes_inert reason=no_index_grant",
+)
 
 
-def _startup_messages(
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    prefix: str,
-    **env: str,
-) -> list[tuple[int, str]]:
-    from tests.server_factory import make_server
+def _inert(*, write: bool = False, index: bool = False, log: bool = False) -> Any:
+    return (
+        logging.INFO,
+        f"okf_grants_inert reason=read_only okf_write={write} "
+        f"okf_maintain_index={index} okf_maintain_log={log}",
+    )
 
-    for name, value in env.items():
-        monkeypatch.setenv(f"MARKDOWN_VAULT_MCP_{name}", value)
-    with caplog.at_level(logging.INFO, logger="markdown_vault_mcp._server_wiring"):
-        make_server(transport="stdio")
+
+def _reported(caplog: pytest.LogCaptureFixture) -> list[tuple[int, str]]:
     return [
         (r.levelno, r.getMessage())
         for r in caplog.records
-        if r.getMessage().startswith(prefix)
+        if r.name == "markdown_vault_mcp._server_wiring"
+        and r.getMessage().startswith("okf_")
     ]
 
 
-@pytest.mark.usefixtures("_mcp_env")
-class TestTransitionWarning:
-    def test_okf_write_alone_warns_once(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        records = _startup_messages(
-            monkeypatch,
-            caplog,
-            "okf_write_stamping_only ",
-            READ_ONLY="false",
-            OKF_WRITE="true",
-        )
-        assert len(records) == 1
-        assert records[0][0] == logging.WARNING
+class TestStartupReport:
+    """What the server logs once at startup about OKF settings that do little."""
 
+    @pytest.mark.small
     @pytest.mark.parametrize(
-        "env",
+        ("read_only", "content", "expected"),
         [
-            {"READ_ONLY": "false", "OKF_WRITE": "true", "OKF_MAINTAIN_INDEX": "true"},
-            {"READ_ONLY": "false", "OKF_WRITE": "true", "OKF_MAINTAIN_LOG": "true"},
-            {"READ_ONLY": "false", "OKF_WRITE": "false"},
-            {"READ_ONLY": "true", "OKF_WRITE": "true"},
+            (False, {}, []),
+            (False, {"okf_write": True}, [_STAMPING_ONLY]),
+            (False, {"okf_write": True, "okf_maintain_log": True}, []),
+            (
+                False,
+                {"okf_write": True, "okf_maintain_index": True},
+                [_NO_DESIGNATION],
+            ),
+            (
+                False,
+                {"okf_maintain_index": True, "okf_generated_indexes": ["."]},
+                [],
+            ),
+            (False, {"okf_generated_indexes": ["."]}, [_NO_INDEX_GRANT]),
+            (True, {}, []),
+            (False, {"okf_mode": "off"}, []),
+            (True, {"okf_generated_indexes": ["."]}, []),
+            (True, {"okf_write": True}, [_inert(write=True)]),
+            (True, {"okf_maintain_index": True}, [_inert(index=True)]),
+            (True, {"okf_maintain_log": True}, [_inert(log=True)]),
+            (
+                False,
+                {"okf_mode": "off", "okf_verify": "trust-auth"},
+                [
+                    (
+                        logging.INFO,
+                        "okf_verify_inert reason=okf_mode_off okf_verify=trust-auth",
+                    )
+                ],
+            ),
         ],
     )
-    def test_silent_otherwise(
+    def test_messages(
         self,
-        monkeypatch: pytest.MonkeyPatch,
+        absent_dir: Path,
         caplog: pytest.LogCaptureFixture,
-        env: dict[str, str],
+        read_only: bool,
+        content: dict[str, Any],
+        expected: list[tuple[int, str]],
     ) -> None:
-        records = _startup_messages(
-            monkeypatch, caplog, "okf_write_stamping_only ", **env
-        )
-        assert records == []
+        config = ProjectConfig(source_dir=absent_dir, read_only=read_only, **content)
+        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp._server_wiring"):
+            report_okf_settings(config)
+        assert _reported(caplog) == expected
 
-
-@pytest.mark.usefixtures("_mcp_env")
-class TestGrantsInertOnReadOnly:
-    @pytest.mark.parametrize(
-        "grant", ["OKF_WRITE", "OKF_MAINTAIN_INDEX", "OKF_MAINTAIN_LOG"]
-    )
-    def test_any_grant_logs_inert(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
-        grant: str,
-    ) -> None:
-        records = _startup_messages(
-            monkeypatch,
-            caplog,
-            "okf_grants_inert ",
-            READ_ONLY="true",
-            **{grant: "true"},
-        )
-        expected = {
-            "okf_write": "False",
-            "okf_maintain_index": "False",
-            "okf_maintain_log": "False",
-        }
-        expected[grant.lower()] = "True"
-        detail = " ".join(f"{k}={v}" for k, v in expected.items())
-        assert records == [
-            (logging.INFO, f"okf_grants_inert reason=read_only {detail}")
-        ]
-
-    def test_silent_without_a_grant(
+    @pytest.mark.medium
+    @pytest.mark.usefixtures("_mcp_env")
+    def test_the_server_reports_when_it_is_made(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
-        records = _startup_messages(
-            monkeypatch, caplog, "okf_grants_inert ", READ_ONLY="true"
-        )
-        assert records == []
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "true")
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_WRITE", "true")
+        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp._server_wiring"):
+            make_server(transport="stdio")
+        assert _reported(caplog) == [_inert(write=True)]
 
 
+@pytest.mark.small
 class TestGuidance:
     @staticmethod
     def _okf_sentence(**grants: object) -> str:

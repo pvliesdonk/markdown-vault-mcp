@@ -14,13 +14,13 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-import time
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import yaml
 
+from markdown_vault_mcp._clock import SYSTEM_CLOCK
 from markdown_vault_mcp._path_policy import is_canonical_vault_path, real_vault_path
 from markdown_vault_mcp.embed_text import EmbedTextBuilder
 from markdown_vault_mcp.fts_index import (
@@ -66,6 +66,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
     from pathlib import Path
 
+    from markdown_vault_mcp._clock import Clock
     from markdown_vault_mcp.interfaces import EmbeddingStore, KeywordGraphIndex
     from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
     from markdown_vault_mcp.providers import EmbeddingProvider
@@ -172,6 +173,7 @@ class IndexManager:
             ``_EMBEDDING_BATCH_SIZE``.
         vector_slot: Passed to ``EmbeddingsManager``: the vault's vector store.
         scratch_dir: Directory for full-build scratch; ``None`` uses the temporary directory.
+        clock: The clock the interval between mid-pass checkpoints is measured on.
     """
 
     def __init__(
@@ -194,8 +196,10 @@ class IndexManager:
         embedding_batch_size: int = _EMBEDDING_BATCH_SIZE,
         vector_slot: VectorStoreSlot | None = None,
         scratch_dir: Path | None = None,
+        clock: Clock = SYSTEM_CLOCK,
     ) -> None:
         self._fts = fts
+        self._clock = clock
         self._tracker = tracker
         self._source_dir = source_dir
         self._chunk_strategy = chunk_strategy
@@ -1225,7 +1229,7 @@ class IndexManager:
         indexed_added = 0
         indexed_modified = 0
         embed_kept = 0
-        last_checkpoint = time.monotonic()
+        last_checkpoint = self._clock.monotonic()
         for path, note in parsed:
             try:
                 self._fts.upsert_note(note)
@@ -1243,10 +1247,10 @@ class IndexManager:
                     embed_kept += 1
 
             if checkpoint is not None and (
-                time.monotonic() - last_checkpoint >= _CHECKPOINT_INTERVAL_S
+                self._clock.monotonic() - last_checkpoint >= _CHECKPOINT_INTERVAL_S
             ):
                 checkpoint()
-                last_checkpoint = time.monotonic()
+                last_checkpoint = self._clock.monotonic()
         if embed_kept:
             logger.warning(
                 "reindex_inline_embed_failed_docs total=%d "

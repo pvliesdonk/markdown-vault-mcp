@@ -10,6 +10,7 @@ from markdown_vault_mcp.config_sections.search import SearchConfig
 from markdown_vault_mcp.exceptions import ConfigurationError
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "weights,accepted",
     [
@@ -29,6 +30,7 @@ def test_normalised_folder_collisions(weights: object, accepted: bool) -> None:
         SearchConfig(folder_weights=weights)  # type: ignore[arg-type]
 
 
+@pytest.mark.small
 def test_literal_duplicate_env_entries() -> None:
     with pytest.raises(ConfigurationError, match=r"X.*'a'.*different weights"):
         parse_weight_map("a:1,a:2", "X")
@@ -36,6 +38,7 @@ def test_literal_duplicate_env_entries() -> None:
     assert parse_weight_map("a:1,b:2", "X") == {"a": 1, "b": 2}
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "name,value,message",
     [
@@ -52,14 +55,19 @@ def test_literal_duplicate_env_entries() -> None:
     ],
 )
 def test_environment_rejects_invalid_weights(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str, value: str, message: str
+    monkeypatch: pytest.MonkeyPatch,
+    absent_dir: Path,
+    name: str,
+    value: str,
+    message: str,
 ) -> None:
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(absent_dir))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_" + name, value)
     with pytest.raises(ConfigurationError, match=message):
         ProjectConfig.from_env()
 
 
+@pytest.mark.small
 def test_all_fts_columns_zero_is_rejected() -> None:
     columns = ("path", "title", "folder", "heading", "content", "summary")
     with pytest.raises(
@@ -75,6 +83,7 @@ def test_all_fts_columns_zero_is_rejected() -> None:
     assert SearchConfig(fts_weights={}).fts_weights == ()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("weights", [{"a": 2.0}, [("a", 2.0)]])
 def test_accessors_return_dicts(weights: object) -> None:
     config = SearchConfig(folder_weights=weights, fts_weights=[("title", 3.0)])  # type: ignore[arg-type]

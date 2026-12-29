@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
 
+from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.git import query
 from markdown_vault_mcp.git._cli_engine import _EMPTY_TREE_SHA, GitCliEngine
 from markdown_vault_mcp.git._engine import (
@@ -15,11 +17,15 @@ from markdown_vault_mcp.git._engine import (
     RevisionChanges,
     RevisionInfo,
 )
+from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from tests.fixtures.git import _git_commit, _git_head, _run_git
+from tests.fixtures.one_engine import OneEngine
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from pathlib import Path
+
+    from markdown_vault_mcp.types import RevisionDiff
 
 _BINARY = bytes(range(256)) * 4
 
@@ -46,6 +52,7 @@ def _history(monkeypatch: pytest.MonkeyPatch, repo: Path) -> dict[str, str]:
     return made
 
 
+@pytest.mark.medium
 class TestGitCliEngineComparison:
     """Each comparison operation, against a real repository."""
 
@@ -102,6 +109,21 @@ class TestGitCliEngineComparison:
         assert GitCliEngine(git_repo).empty_state() == _EMPTY_TREE_SHA
         assert GitCliEngine(tmp_path).empty_state() == _EMPTY_TREE_SHA
 
+    def test_empty_state_follows_the_repositorys_object_format(
+        self, tmp_path: Path
+    ) -> None:
+        """The SHA-1 id is no object of a SHA-256 repository (#1286)."""
+        init = subprocess.run(
+            ["git", "-C", str(tmp_path), "init", "--object-format=sha256"],
+            capture_output=True,
+            text=True,
+        )
+        if init.returncode != 0:
+            pytest.skip(f"git has no SHA-256 repositories here: {init.stderr.strip()}")
+        empty = GitCliEngine(tmp_path).empty_state()
+        assert len(empty) == 64
+        assert _run_git(tmp_path, "cat-file", "-t", empty).strip() == "tree"
+
     def test_is_binary(
         self, git_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -140,6 +162,36 @@ class TestGitCliEngineComparison:
         summary = engine.render(Comparison("b.bin", None, made["binary"]), summary=True)
         assert "b.bin | Bin 0 -> 1024 bytes" in summary
 
+    def test_a_comparison_without_a_change_renders_nothing(
+        self, git_repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        made = _history(monkeypatch, git_repo)
+        engine = GitCliEngine(git_repo)
+        unchanged = Comparison("b.bin", made["binary"], None)
+        assert not engine.is_binary(unchanged)
+        assert engine.render(unchanged) == ""
+
+    def test_a_renamed_binary_is_compared_with_what_it_was(
+        self, git_repo: Path
+    ) -> None:
+        """Only the pair shows a binary whose new version git reads as text (#342)."""
+        common = b"\x89PNG\r\n\x1a\n" + b"\xaa" * 200
+        (git_repo / "x.png").write_bytes(common + b"\x00" + b"\xbb" * 50)
+        _run_git(git_repo, "add", "x.png")
+        _run_git(git_repo, "commit", "-qm", "add")
+        before = _git_head(git_repo)
+        _run_git(git_repo, "mv", "x.png", "y.png")
+        (git_repo / "y.png").write_bytes(common + b"\x11" + b"\xcc" * 50)
+        _run_git(git_repo, "commit", "-qam", "rename")
+        engine = GitCliEngine(git_repo)
+        plain = Comparison("y.png", before, None)
+        paired = plain._replace(earlier_path="x.png")
+        assert not engine.is_binary(plain)
+        assert engine.is_binary(paired)
+        summary = engine.render(paired, summary=True)
+        assert "x.png => y.png" in summary
+        assert "Bin 259 -> 259 bytes" in summary
+
     def test_a_failed_render_carries_gits_own_account(
         self, git_repo: Path, tmp_path: Path
     ) -> None:
@@ -177,7 +229,11 @@ class _DiffEngine:
     def __init__(self, root: Path, *, creation_listed: bool = True) -> None:
         self._root = root
         self._creation_listed = creation_listed
-        self.binary = False
+        self.binary_at: set[str | None] = set()
+        self.asked: list[Comparison] = []
+        self.limits: list[int | None] = []
+        self.named = {"base": "base", "ba": "base"}
+        self.dated = {"day 0": "base"}
         self.failure: Exception | None = None
         self.rendered: list[tuple[Comparison, bool]] = []
         self.patch = "patch\n"
@@ -186,10 +242,23 @@ class _DiffEngine:
     def root(self) -> Path:
         return self._root
 
+    def keeps_history(self) -> bool:
+        return True
+
+    def has_history(self) -> bool:
+        return True
+
+    def resolve_revision(self, ref: str) -> str | None:
+        return self.named.get(ref)
+
+    def revision_before(self, when: str) -> str | None:
+        return self.dated.get(when)
+
     def revisions_since(
         self, path: str, revision: str, limit: int | None
     ) -> Sequence[RevisionInfo]:
         assert (path, revision) == (str(self._root / "new.md"), "base")
+        self.limits.append(limit)
         listed = [
             RevisionInfo("e", "day 3", "", "edit", ("new.md",)),
             RevisionInfo("r", "day 2", "", "rename", ("new.md",)),
@@ -219,7 +288,7 @@ class _DiffEngine:
     def changes_between(
         self, earlier: str | None, later: str | None
     ) -> Sequence[Change]:
-        if (earlier, later) in ((None, "r"), ("base", None)):
+        if (earlier, later) in ((None, "r"), ("a", "r"), ("base", None)):
             return [Change("R100", ("old.md", "new.md"))]
         return []
 
@@ -230,7 +299,8 @@ class _DiffEngine:
         return revision != "a"
 
     def is_binary(self, comparison: Comparison) -> bool:
-        return self.binary and comparison.path != ""
+        self.asked.append(comparison)
+        return comparison.later in self.binary_at
 
     def render(self, comparison: Comparison, *, summary: bool = False) -> str:
         self.rendered.append((comparison, summary))
@@ -238,7 +308,7 @@ class _DiffEngine:
             raise self.failure
         if comparison.later == "a":
             raise EngineError("no parent")
-        return "" if comparison.later == "r" else self.patch
+        return "" if comparison.later == "r" and not summary else self.patch
 
     def render_first(self, revision: str, path: str, *, summary: bool = False) -> str:
         if path != "old.md":
@@ -255,15 +325,16 @@ class _DiffEngine:
         raise self.failure or EngineError(f"no parents of {revision}")
 
 
+@pytest.mark.small
 class TestComparisonPolicyOverAnotherEngine:
     """Choosing what to compare needs the port, not git."""
 
     def test_each_revision_is_compared_under_the_name_it_had(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
-        engine = _DiffEngine(tmp_path)
+        engine = _DiffEngine(absent_dir)
         diffs = query._per_revision_diffs(
-            engine, tmp_path / "new.md", "base", None, summarize_binary=True
+            engine, absent_dir / "new.md", "base", None, summarize_binary=True
         )
         assert [(d.revision, d.timestamp, d.message) for d in diffs] == [
             ("e", "day 3", "edit"),
@@ -281,20 +352,62 @@ class TestComparisonPolicyOverAnotherEngine:
             (Comparison("old.md", None, "a"), False),
         ]
 
-    def test_the_limit_is_clamped_and_a_binary_summarized(self, tmp_path: Path) -> None:
-        engine = _DiffEngine(tmp_path)
-        engine.binary = True
+    def test_the_limit_is_clamped_and_a_binary_summarized(
+        self, absent_dir: Path
+    ) -> None:
+        engine = _DiffEngine(absent_dir)
+        engine.binary_at = {"e"}
         (diff,) = query._per_revision_diffs(
-            engine, tmp_path / "new.md", "base", 0, summarize_binary=True
+            engine, absent_dir / "new.md", "base", 0, summarize_binary=True
         )
         assert diff.revision == "e"
         assert engine.rendered == [(Comparison("new.md", None, "e"), True)]
+        for asked in (500, None):
+            query._per_revision_diffs(
+                engine, absent_dir / "new.md", "base", asked, summarize_binary=True
+            )
+        assert engine.limits == [1, 100, None]
 
-    def test_a_range_is_compared_across_the_rename(self, tmp_path: Path) -> None:
-        engine = _DiffEngine(tmp_path, creation_listed=False)
+    def test_each_revision_is_summarized_by_what_it_held_itself(
+        self, absent_dir: Path
+    ) -> None:
+        """Text at ``e``, a binary when it was renamed and when it was created."""
+        engine = _DiffEngine(absent_dir)
+        engine.binary_at = {"r", "a"}
+        diffs = query._per_revision_diffs(
+            engine, absent_dir / "new.md", "base", None, summarize_binary=True
+        )
+        assert [d.diff for d in diffs] == [
+            "patch\n",
+            "patch\n",
+            "first a summary=True\n",
+        ]
+        edit = Comparison("new.md", None, "e")
+        rename = Comparison("new.md", None, "r", earlier_path="old.md")
+        creation = Comparison("old.md", None, "a")
+        assert engine.rendered == [(edit, False), (rename, True), (creation, True)]
+        assert engine.asked == [
+            edit,
+            rename,
+            creation,
+            Comparison("old.md", "nothing", "a", from_empty=True),
+        ]
+
+    def test_an_oversized_revision_is_capped(self, absent_dir: Path) -> None:
+        engine = _DiffEngine(absent_dir)
+        engine.patch = "x" * (query._DIFF_MAX_BYTES + 7)
+        (diff,) = query._per_revision_diffs(
+            engine, absent_dir / "new.md", "base", 1, summarize_binary=False
+        )
+        assert diff.diff == (
+            "x" * query._DIFF_MAX_BYTES + "\n[diff truncated: 7 bytes omitted]"
+        )
+
+    def test_a_range_is_compared_across_the_rename(self, absent_dir: Path) -> None:
+        engine = _DiffEngine(absent_dir, creation_listed=False)
         engine.patch = "x" * (query._DIFF_MAX_BYTES + 7)
         diff = query._range_diff(
-            engine, tmp_path / "new.md", "base", summarize_binary=False
+            engine, absent_dir / "new.md", "base", summarize_binary=False
         )
         assert diff.endswith("\n[diff truncated: 7 bytes omitted]")
         assert engine.rendered == [
@@ -302,11 +415,11 @@ class TestComparisonPolicyOverAnotherEngine:
         ]
 
     def test_a_note_born_in_the_range_is_compared_with_nothing(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
-        engine = _DiffEngine(tmp_path)
-        engine.binary = True
-        note = tmp_path / "new.md"
+        engine = _DiffEngine(absent_dir)
+        engine.binary_at = {None}
+        note = absent_dir / "new.md"
         assert query._range_diff(engine, note, "base", summarize_binary=True) == (
             "patch\n"
         )
@@ -316,20 +429,20 @@ class TestComparisonPolicyOverAnotherEngine:
 
     @pytest.mark.parametrize("binary", [False, True])
     def test_a_failed_comparison_is_the_callers_error(
-        self, tmp_path: Path, binary: bool
+        self, absent_dir: Path, binary: bool
     ) -> None:
-        engine = _DiffEngine(tmp_path)
-        engine.binary = binary
+        engine = _DiffEngine(absent_dir)
+        engine.binary_at = {None, "a"} if binary else set()
         engine.failure = EngineError("boom")
-        note = tmp_path / "new.md"
+        note = absent_dir / "new.md"
         summary = " summary" if binary else ""
         with pytest.raises(
             ValueError, match=f"^Could not compute diff{summary} against 'base': boom$"
-        ):
+        ) as ranged:
             query._range_diff(engine, note, "base", summarize_binary=True)
         with pytest.raises(
             ValueError, match=r"^Could not retrieve diff for commit 'e': boom$"
-        ):
+        ) as single:
             query._per_revision_diffs(
                 engine, note, "base", None, summarize_binary=False
             )
@@ -337,15 +450,18 @@ class TestComparisonPolicyOverAnotherEngine:
             ValueError, match=r"^Could not retrieve diff for commit 'a': nothing there$"
         ):
             query._root_commit_diff(engine, "a", "x.md", summarize_binary=binary)
+        # The revision was found, so neither is a refusal of the request (#1608).
+        for raised in (ranged, single):
+            assert not isinstance(raised.value, InvalidRequestError)
 
-    def test_a_failed_supplement_costs_nothing(self, tmp_path: Path) -> None:
-        engine = _DiffEngine(tmp_path)
+    def test_a_failed_supplement_costs_nothing(self, absent_dir: Path) -> None:
+        engine = _DiffEngine(absent_dir)
         assert query._canonical_order(engine, {"e"}) == []
         assert query._commit_rows_for(engine, {"e"}, "new.md") == []
         assert query._parents(engine, "e") == []
 
-    def test_undecodable_output_is_a_fault(self, tmp_path: Path) -> None:
-        engine = _DiffEngine(tmp_path)
+    def test_undecodable_output_is_a_fault(self, absent_dir: Path) -> None:
+        engine = _DiffEngine(absent_dir)
         engine.failure = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")
         with pytest.raises(UnicodeDecodeError):
             query._canonical_order(engine, {"e"})
@@ -355,5 +471,94 @@ class TestComparisonPolicyOverAnotherEngine:
             query._parents(engine, "e")
         with pytest.raises(UnicodeDecodeError):
             query._range_diff(
-                engine, tmp_path / "new.md", "base", summarize_binary=False
+                engine, absent_dir / "new.md", "base", summarize_binary=False
             )
+
+
+def _diff(
+    engine: _DiffEngine,
+    ref: str | None,
+    since: str | None = None,
+    *,
+    per_revision: bool = False,
+) -> str | list[RevisionDiff]:
+    """Ask for the diff of ``new.md``, as the store does."""
+    return query.get_file_diff(
+        engine.root,
+        engine.root / "new.md",
+        ref,
+        per_revision,
+        since,
+        token=None,
+        username="",
+        engines=OneEngine(engine),  # type: ignore[arg-type]
+    )
+
+
+@pytest.mark.small
+class TestTheRevisionToCompareWith:
+    """Settling the base of a diff, before anything is compared."""
+
+    def test_a_date_stands_for_the_revision_it_names(self, absent_dir: Path) -> None:
+        engine = _DiffEngine(absent_dir, creation_listed=False)
+        assert _diff(engine, None, "day 0") == "patch\n"
+        assert engine.rendered == [
+            (Comparison("new.md", "base", None, earlier_path="old.md"), False)
+        ]
+        diffs = _diff(engine, None, "day 0", per_revision=True)
+        assert [d.revision for d in diffs if not isinstance(d, str)] == ["e", "r"]
+
+    def test_a_date_before_every_revision_has_nothing_to_compare(
+        self, absent_dir: Path
+    ) -> None:
+        engine = _DiffEngine(absent_dir)
+        assert _diff(engine, None, "day -1") == ""
+        assert _diff(engine, None, "day -1", per_revision=True) == []
+        assert engine.rendered == []
+
+    def test_a_short_id_is_compared_by_the_full_one(self, absent_dir: Path) -> None:
+        engine = _DiffEngine(absent_dir, creation_listed=False)
+        assert _diff(engine, "ba") == "patch\n"
+        assert engine.rendered[0][0].earlier == "base"
+
+    def test_an_unknown_revision_is_the_callers_to_correct(
+        self, absent_dir: Path
+    ) -> None:
+        engine = _DiffEngine(absent_dir)
+        with pytest.raises(InvalidRequestError, match=r"^'deadbeef' is not a revision"):
+            _diff(engine, "deadbeef")
+        assert engine.rendered == []
+
+    def test_a_name_is_resolved_across_one_revision(self, absent_dir: Path) -> None:
+        engines = OneEngine(_DiffEngine(absent_dir))  # type: ignore[arg-type]
+        resolved = query.resolve_path_at_ref(
+            absent_dir, "a", "new.md", None, to_ref="r", engines=engines
+        )
+        assert resolved == "old.md"
+
+
+@pytest.mark.small
+def test_the_store_passes_on_what_it_is_asked(absent_dir: Path) -> None:
+    engine = _DiffEngine(absent_dir)
+    engine.binary_at = {"e", None}
+    store = GitWriteStrategy(
+        GitWriteSettings(
+            engines=OneEngine(engine),  # type: ignore[arg-type]
+            enable_pull=False,
+            enable_push=False,
+            git_lfs=False,
+        )
+    )
+    note = absent_dir / "new.md"
+    edit = Comparison("new.md", None, "e")
+    try:
+        diffs = store.get_file_diff(
+            absent_dir, note, None, True, "day 0", 1, summarize_binary=True
+        )
+        assert [d.revision for d in diffs if not isinstance(d, str)] == ["e"]
+        assert engine.rendered == [(edit, True)]
+        store.get_file_diff(absent_dir, note, "base", True, limit=1)
+        assert engine.rendered[1:] == [(edit, False)]
+        assert store.get_file_diff(absent_dir, note, "base", False) == "patch\n"
+    finally:
+        store.close()

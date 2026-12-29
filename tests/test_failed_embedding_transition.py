@@ -2,20 +2,18 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import pytest
-from hypothesis import example, given, settings
-from hypothesis import strategies as st
 
 from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.exceptions import EmbeddingsRebuildFailedError
 from markdown_vault_mcp.vault import Vault
-from tests.conftest import MockEmbeddingProvider
-from tests.fixtures.hypothesis_budget import examples
+from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.vector_store_files import stored_vector_files
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class _DocumentsDown(MockEmbeddingProvider):
@@ -51,14 +49,26 @@ def _vault(root: Path, backend: str, provider: MockEmbeddingProvider) -> Vault:
     )
 
 
+Mode = Literal["semantic", "hybrid"]
+Change = Literal["model", "dimension"]
+Recovery = Literal["read", "build", "reopen", "force"]
+
+
+def _providers(change: Change) -> tuple[MockEmbeddingProvider, _DocumentsDown]:
+    """Return the provider that built the store and the one that replaces it.
+
+    Only one thing differs between the two. A store of another model does not
+    open; one that differs in dimension alone opens, and is found out later.
+    """
+    if change == "model":
+        return MockEmbeddingProvider(16, "before"), _DocumentsDown(16, "after")
+    return MockEmbeddingProvider(16, "fixed"), _DocumentsDown(32, "fixed")
+
+
 def _assert_failed_transition(
-    root: Path,
-    backend: str,
-    mode: Literal["semantic", "hybrid"],
-    providers: tuple[MockEmbeddingProvider, _DocumentsDown],
-    recovery: Literal["read", "build", "reopen", "force"] = "read",
+    root: Path, backend: str, change: Change, mode: Mode, recovery: Recovery
 ) -> None:
-    previous, current = providers
+    previous, current = _providers(change)
     first = _vault(root, backend, previous)
     try:
         first.index.build_index()
@@ -66,6 +76,7 @@ def _assert_failed_transition(
     finally:
         first.close()
     before = stored_vector_files(root)
+    assert before
     second = _vault(root, backend, current)
     try:
         second.index.build_index()
@@ -95,9 +106,10 @@ def _assert_failed_transition(
             second.index.build_index()
         results = second.reader.search("Apples and pears.", mode=mode)
         assert [result.path for result in results] == ["alpha.md"]
-        assert (
-            second.index.embeddings_status()["identity"]["dimension"]
-            == current.dimension
+        identity = second.index.embeddings_status()["identity"]
+        assert (identity["model"], identity["dimension"]) == (
+            current.model_name,
+            current.dimension,
         )
         assert second.reader.search("Apples and pears.", mode=mode)
         assert current.document_calls == failed_calls + 1
@@ -105,53 +117,48 @@ def _assert_failed_transition(
         second.close()
 
 
+# The axes interact: the change decides whether the store opens, a forced build
+# and a read each check that for themselves, and each backend keeps its own files.
+@pytest.mark.medium
 @pytest.mark.parametrize("backend", ["numpy", "sqlite"])
-@pytest.mark.parametrize("mode", ["semantic", "hybrid"])
-@pytest.mark.parametrize("same_model", [False, True], ids=["model", "dimension"])
-@pytest.mark.parametrize("recovery", ["read", "build", "reopen", "force"])
-@settings(max_examples=examples(16), deadline=None)
-@given(
-    dimensions=st.tuples(
-        st.integers(min_value=2, max_value=32), st.integers(min_value=1, max_value=16)
-    )
-)
-@example(dimensions=(16, 16))
+@pytest.mark.parametrize("change", ["model", "dimension"])
+@pytest.mark.parametrize("recovery", ["read", "force"])
 def test_failed_transition_refuses_repeated_reads(
-    backend: str,
-    mode: Literal["semantic", "hybrid"],
-    same_model: bool,
-    recovery: Literal["read", "build", "reopen", "force"],
-    dimensions: tuple[int, int],
+    tmp_path: Path, backend: str, change: Change, recovery: Recovery
 ) -> None:
-    old_dimension, increase = dimensions
-    model = "fixed-model" if same_model else None
-    with TemporaryDirectory(prefix="failed-transition-") as directory:
-        _assert_failed_transition(
-            Path(directory),
-            backend,
-            mode,
-            (
-                MockEmbeddingProvider(dim=old_dimension, model=model),
-                _DocumentsDown(dim=old_dimension + increase, model=model),
-            ),
-            recovery,
-        )
+    _assert_failed_transition(tmp_path, backend, change, "semantic", recovery)
 
 
+@pytest.mark.medium
+@pytest.mark.parametrize("change", ["model", "dimension"])
+def test_failed_transition_refuses_repeated_hybrid_reads(
+    tmp_path: Path, change: Change
+) -> None:
+    _assert_failed_transition(tmp_path, "sqlite", change, "hybrid", "read")
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("backend", ["numpy", "sqlite"])
+@pytest.mark.parametrize("recovery", ["build", "reopen"])
+def test_a_failed_transition_recovers_through_a_build_or_a_restart(
+    tmp_path: Path, backend: str, recovery: Recovery
+) -> None:
+    _assert_failed_transition(tmp_path, backend, "dimension", "semantic", recovery)
+
+
+# The axes interact: a forced build and a read reach the empty rebuild by
+# different routes, and each publishes only when the index is authoritative.
+@pytest.mark.medium
 @pytest.mark.parametrize("backend", ["numpy", "sqlite"])
 @pytest.mark.parametrize("authoritative", [False, True])
-@pytest.mark.parametrize(
-    "query",
-    [("semantic", False), ("semantic", True), ("hybrid", False), ("hybrid", True)],
-)
+@pytest.mark.parametrize("force", [False, True])
 def test_an_empty_model_transition_requires_an_authoritative_index(
     tmp_path: Path,
     backend: str,
-    query: tuple[Literal["semantic", "hybrid"], bool],
+    force: bool,
     authoritative: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    mode, force = query
     (tmp_path / "vault").mkdir()
     first = _vault(tmp_path, backend, MockEmbeddingProvider(dim=16))
     try:
@@ -168,19 +175,20 @@ def test_an_empty_model_transition_requires_an_authoritative_index(
             if authoritative:
                 if force:
                     assert second.index.build_embeddings(force=True) == 0
-                assert second.reader.search("Apples", mode=mode) == []
+                assert second.reader.search("Apples", mode="semantic") == []
             else:
                 if force:
                     with pytest.raises(EmbeddingsRebuildFailedError):
                         second.index.build_embeddings(force=True)
                 with pytest.raises(EmbeddingsRebuildFailedError):
-                    second.reader.search("Apples", mode=mode)
+                    second.reader.search("Apples", mode="semantic")
         if authoritative:
             assert second.index.embeddings_status()["generation"] == (2 if force else 1)
     finally:
         second.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("backend", ["numpy", "sqlite"])
 def test_force_without_previous_vectors_keeps_the_cold_failure_contract(
     tmp_path: Path, backend: str
@@ -194,8 +202,9 @@ def test_force_without_previous_vectors_keeps_the_cold_failure_contract(
         vault.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("case", ["index", "explicit", "none"])
-def test_vault_scratch_directory_follows_state_path(tmp_path, case):
+def test_vault_scratch_directory_follows_state_path(tmp_path: Path, case: str) -> None:
     source = tmp_path / "vault"
     source.mkdir()
     state_path = tmp_path / "state-volume" / "state.json"

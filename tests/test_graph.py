@@ -1,21 +1,23 @@
-"""Tests for orphan detection and hub notes (get_orphan_notes, get_most_linked)."""
+"""Tests for the index's link-graph queries, and for the tools that offer them."""
 
 from __future__ import annotations
 
+from contextlib import closing
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.types import (
     Chunk,
     LinkInfo,
-    MostLinkedNote,
-    NoteInfo,
     ParsedNote,
 )
-from markdown_vault_mcp.vault import Vault
 from tests.conftest import _meta_stale, _parse_tool_data, wait_for_mcp_writer_drain
+from tests.fixtures.link_index import link_index
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -47,6 +49,7 @@ def make_note(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestFTSGetOrphanNotes:
     def test_note_with_no_links_is_orphan(self) -> None:
         """A note with no outlinks and no backlinks is an orphan."""
@@ -136,6 +139,7 @@ class TestFTSGetOrphanNotes:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestFTSGetMostLinked:
     def test_most_linked_returns_correct_counts(self) -> None:
         """get_most_linked returns notes sorted by backlink_count descending."""
@@ -216,84 +220,6 @@ class TestFTSGetMostLinked:
 
 
 # ---------------------------------------------------------------------------
-# GraphFacet.get_orphan_notes / GraphFacet.get_most_linked
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def graph_vault(tmp_path: Path) -> Path:
-    """Vault with a hub note, a linked note, and an orphan note.
-
-    hub.md        linked to by source.md and source2.md
-    source.md     links to hub.md
-    source2.md    links to hub.md
-    orphan.md     no links in or out
-    """
-    vault = tmp_path / "vault"
-    vault.mkdir()
-    (vault / "hub.md").write_text("# Hub\n\nThe central note.\n")
-    (vault / "source.md").write_text("# Source\n\nSee [Hub](hub.md).\n")
-    (vault / "source2.md").write_text("# Source 2\n\nAlso see [Hub](hub.md).\n")
-    (vault / "orphan.md").write_text("# Orphan\n\nIsolated note.\n")
-    return vault
-
-
-class TestVaultOrphanAndHub:
-    def test_get_orphan_notes_returns_note_info(self, graph_vault: Path) -> None:
-        """GraphFacet.get_orphan_notes() returns NoteInfo objects."""
-        col = Vault(source_dir=graph_vault)
-        col.index.build_index()
-        orphans = col.graph.get_orphan_notes()
-        assert all(isinstance(n, NoteInfo) for n in orphans)
-
-    def test_get_orphan_notes_finds_orphan(self, graph_vault: Path) -> None:
-        """The orphan note appears in results."""
-        col = Vault(source_dir=graph_vault)
-        col.index.build_index()
-        paths = {n.path for n in col.graph.get_orphan_notes()}
-        assert "orphan.md" in paths
-
-    def test_get_orphan_notes_excludes_linked(self, graph_vault: Path) -> None:
-        """Notes with links (in or out) are not orphans."""
-        col = Vault(source_dir=graph_vault)
-        col.index.build_index()
-        paths = {n.path for n in col.graph.get_orphan_notes()}
-        assert "hub.md" not in paths
-        assert "source.md" not in paths
-        assert "source2.md" not in paths
-
-    def test_get_most_linked_returns_dataclasses(self, graph_vault: Path) -> None:
-        """GraphFacet.get_most_linked() returns list of MostLinkedNote dataclasses."""
-        col = Vault(source_dir=graph_vault)
-        col.index.build_index()
-        results = col.graph.get_most_linked()
-        assert all(isinstance(r, MostLinkedNote) for r in results)
-
-    def test_get_most_linked_hub_is_first(self, graph_vault: Path) -> None:
-        """The hub note (most backlinks) appears first."""
-        col = Vault(source_dir=graph_vault)
-        col.index.build_index()
-        results = col.graph.get_most_linked()
-        assert results[0].path == "hub.md"
-        assert results[0].backlink_count == 2
-
-    def test_get_most_linked_limit(self, graph_vault: Path) -> None:
-        """limit caps the result count."""
-        col = Vault(source_dir=graph_vault)
-        col.index.build_index()
-        results = col.graph.get_most_linked(limit=1)
-        assert len(results) == 1
-
-    def test_get_most_linked_includes_folder(self, graph_vault: Path) -> None:
-        """MostLinkedNote.folder is populated from the documents table."""
-        col = Vault(source_dir=graph_vault)
-        col.index.build_index()
-        results = col.graph.get_most_linked()
-        hub = next(r for r in results if r.path == "hub.md")
-        assert hub.folder == ""
-
-
-# ---------------------------------------------------------------------------
 # MCP tools
 # ---------------------------------------------------------------------------
 
@@ -368,6 +294,7 @@ class TestMCPGraphTools:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 class TestFTSGetConnectionPath:
     """Unit tests for FTSIndex.get_connection_path BFS logic."""
 
@@ -519,19 +446,15 @@ class TestFTSGetConnectionPath:
         assert result == ["a.md", "b.md"]
 
     def test_max_depth_clamped_high(self) -> None:
-        """max_depth=99 is clamped to 10; search still runs normally."""
+        """A path of ten links is found whatever is asked; one of eleven never is."""
         idx = self._make_idx()
-        idx.upsert_note(
-            make_note(
-                "a.md",
-                links=[
-                    LinkInfo(target_path="b.md", link_text="B", link_type="markdown")
-                ],
-            )
-        )
-        idx.upsert_note(make_note("b.md"))
-        result = idx.get_connection_path("a.md", "b.md", max_depth=99)
-        assert result == ["a.md", "b.md"]
+        chain = [f"n{i:02}.md" for i in range(12)]
+        for path, following in pairwise(chain):
+            link = LinkInfo(target_path=following, link_text="", link_type="markdown")
+            idx.upsert_note(make_note(path, links=[link]))
+        idx.upsert_note(make_note(chain[-1]))
+        assert idx.get_connection_path(chain[0], chain[10], max_depth=99) == chain[:11]
+        assert idx.get_connection_path(chain[0], chain[11], max_depth=99) is None
 
     def test_nonexistent_source_raises_value_error(self) -> None:
         """ValueError raised when source_path is not in documents table."""
@@ -548,63 +471,50 @@ class TestFTSGetConnectionPath:
             idx.get_connection_path("a.md", "missing.md")
 
 
-# ---------------------------------------------------------------------------
-# GraphFacet.get_connection_path
-# ---------------------------------------------------------------------------
+@pytest.mark.small
+def test_the_shorter_way_round_a_ring_is_found() -> None:
+    """Each note reaches the two that are two links away, not the long way round."""
+    ring = [f"n{i}.md" for i in range(5)]
+    notes = {path: f"[next]({ring[(i + 1) % 5]})\n" for i, path in enumerate(ring)}
+    with closing(link_index(notes)) as idx:
+        for i, path in enumerate(ring):
+            onward = [path, ring[(i + 1) % 5], ring[(i + 2) % 5]]
+            assert idx.get_connection_path(onward[0], onward[2]) == onward
+            assert idx.get_connection_path(onward[2], onward[0]) == onward[::-1]
 
 
-class TestVaultGetConnectionPath:
-    """Integration tests for GraphFacet.get_connection_path."""
+_PATHS = ["a.md", "b.md", "n/c.md", "n/ø.md", "n/deep/e.md"]
+_NUMBER = st.integers(0, len(_PATHS) - 1)
 
-    @pytest.fixture
-    def path_vault(self, tmp_path: Path) -> Path:
-        """Vault: a.md → b.md → c.md, plus isolated.md."""
-        vault = tmp_path / "vault"
-        vault.mkdir()
-        (vault / "a.md").write_text("# A\n\nSee [B](b.md).\n", encoding="utf-8")
-        (vault / "b.md").write_text("# B\n\nSee [C](c.md).\n", encoding="utf-8")
-        (vault / "c.md").write_text("# C\n\nEnd of chain.\n", encoding="utf-8")
-        (vault / "isolated.md").write_text(
-            "# Isolated\n\nNo links.\n", encoding="utf-8"
-        )
-        return vault
 
-    def test_direct_connection(self, path_vault: Path) -> None:
-        """Direct link a→b returns [a.md, b.md]."""
-        col = Vault(source_dir=path_vault)
-        col.index.build_index()
-        result = col.graph.get_connection_path("a.md", "b.md")
-        assert result == ["a.md", "b.md"]
+@pytest.mark.medium  # Hypothesis runs a hundred examples.
+@given(st.sets(st.tuples(_NUMBER, _NUMBER)), _NUMBER, _NUMBER)
+@settings(deadline=None)
+def test_a_connection_is_a_shortest_one(
+    links: set[tuple[int, int]], source: int, target: int
+) -> None:
+    notes = {
+        path: "".join(f"[to](/{_PATHS[b]})\n" for a, b in sorted(links) if a == note)
+        for note, path in enumerate(_PATHS)
+    }
+    with closing(link_index(notes)) as idx:
+        found = idx.get_connection_path(_PATHS[source], _PATHS[target])
 
-    def test_two_hop_connection(self, path_vault: Path) -> None:
-        """Two-hop path a→b→c returns [a.md, b.md, c.md]."""
-        col = Vault(source_dir=path_vault)
-        col.index.build_index()
-        result = col.graph.get_connection_path("a.md", "c.md")
-        assert result == ["a.md", "b.md", "c.md"]
-
-    def test_undirected_reverse(self, path_vault: Path) -> None:
-        """Reverse direction (c→a) is reachable via undirected graph."""
-        col = Vault(source_dir=path_vault)
-        col.index.build_index()
-        result = col.graph.get_connection_path("c.md", "a.md")
-        assert result is not None
-        assert result[0] == "c.md"
-        assert result[-1] == "a.md"
-
-    def test_unreachable_returns_none(self, path_vault: Path) -> None:
-        """Isolated note returns None."""
-        col = Vault(source_dir=path_vault)
-        col.index.build_index()
-        result = col.graph.get_connection_path("a.md", "isolated.md")
-        assert result is None
-
-    def test_path_traversal_rejected(self, path_vault: Path) -> None:
-        """Path traversal in source/target raises ValueError."""
-        col = Vault(source_dir=path_vault)
-        col.index.build_index()
-        with pytest.raises(ValueError):
-            col.graph.get_connection_path("../etc/passwd", "a.md")
+    # Widen the reached set one link at a time, in either direction.
+    reached, hops = {source}, 0
+    while target not in reached and hops < len(_PATHS):
+        reached |= {b for a, b in links if a in reached} | {
+            a for a, b in links if b in reached
+        }
+        hops += 1
+    if target not in reached:
+        assert found is None
+        return
+    assert found is not None
+    assert (found[0], found[-1]) == (_PATHS[source], _PATHS[target])
+    assert len(found) - 1 == hops
+    for step in pairwise(_PATHS.index(path) for path in found):
+        assert step in links or step[::-1] in links
 
 
 # ---------------------------------------------------------------------------

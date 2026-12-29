@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import builtins
+import mimetypes
 import multiprocessing.process
 import os
 import socket
@@ -182,6 +183,32 @@ def test_reads():
 
 
 @pytest.mark.medium
+def test_a_small_test_may_look_up_a_package_version(inner: pytest.Pytester) -> None:
+    # The lookup lists each `sys.path` folder it has not listed since the
+    # folder last changed, this one among them.
+    folder = inner.mkdir("on_the_path")
+    inner.makepyfile(
+        f"""{_IMPORTS}
+from importlib.metadata import version
+
+@pytest.mark.small
+def test_version(monkeypatch):
+    monkeypatch.syspath_prepend({str(folder)!r})
+    assert version("pytest")
+
+@pytest.mark.small
+def test_listing_it_directly():
+    os.listdir({str(folder)!r})
+"""
+    )
+
+    result = inner.runpytest(*_GUARD)
+
+    result.assert_outcomes(passed=1, failed=1)
+    result.stdout.fnmatch_lines(["*listed a folder (os.listdir*on_the_path*"])
+
+
+@pytest.mark.medium
 def test_a_small_test_may_not_use_tmp_path(inner: pytest.Pytester) -> None:
     inner.makepyfile(
         f"{_IMPORTS}\n@pytest.mark.small\ndef test_it(tmp_path):\n    pass\n"
@@ -215,6 +242,26 @@ def test_it(written):
 
     result.assert_outcomes(failed=1)
     result.stdout.fnmatch_lines(["*small test opened a file (open *note.md*"])
+
+
+@pytest.mark.medium  # writes the inner test file and the MIME table
+def test_a_small_test_may_guess_a_mime_type_first(
+    inner: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one-time load happens before it, whichever test runs first."""
+    table = inner.makefile(".types", known="image/x-known known\n")
+    monkeypatch.setattr(mimetypes, "knownfiles", [str(table)])
+    # What guess_type() loads the table for; this process has loaded one.
+    monkeypatch.setattr(mimetypes, "_db", None)
+    inner.makepyfile("""
+import mimetypes
+import pytest
+
+@pytest.mark.small
+def test_it():
+    assert mimetypes.guess_type("a.known") == ("image/x-known", None)
+""")
+    inner.runpytest(*_GUARD).assert_outcomes(passed=1)
 
 
 @pytest.mark.medium

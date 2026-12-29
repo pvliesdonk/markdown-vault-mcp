@@ -33,7 +33,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from fastmcp import FastMCP
 
 _DECLARED = '---\nokf_version: "0.3"\n---\n# Root\n'
 _AUTHORED = "# Authored navigation\n"
@@ -92,6 +91,7 @@ def vault(root: Path) -> Iterator[Vault]:
         vault.close()
 
 
+@pytest.mark.medium
 class TestClientWritesAreRefused:
     def test_write(self, vault: Vault, root: Path) -> None:
         before = _text(root, "guides/index.md")
@@ -149,6 +149,7 @@ class TestClientWritesAreRefused:
             vault.close()
 
 
+@pytest.mark.medium
 class TestResolvedSpellings:
     """Ported from #2227 (salmonumbrella): an alias is no way around it."""
 
@@ -175,6 +176,7 @@ class TestResolvedSpellings:
             vault.close()
 
 
+@pytest.mark.medium
 class TestWhatStaysWritable:
     def test_an_authored_listing(self, vault: Vault, root: Path) -> None:
         vault.writer.write("other/index.md", "# Mine\n")
@@ -230,6 +232,7 @@ class TestWhatStaysWritable:
             vault.close()
 
 
+@pytest.mark.medium
 class TestServerGeneratorsAreAdmitted:
     def test_upkeep_regenerates_after_a_note_write(
         self, vault: Vault, root: Path
@@ -244,6 +247,7 @@ class TestServerGeneratorsAreAdmitted:
         assert "/guides/note.md" in _text(root, "guides/index.md")
 
 
+@pytest.mark.medium
 class TestFolderMoves:
     def test_generated_listing_to_a_designated_place(self, root: Path) -> None:
         vault = _vault(root, "guides", "moved")
@@ -300,6 +304,7 @@ class TestFolderMoves:
             vault.close()
 
 
+@pytest.mark.medium
 class TestReplaceText:
     @pytest.mark.parametrize(
         ("selection", "listing"),
@@ -335,6 +340,7 @@ class TestReplaceText:
         assert _text(root, "guides/index.md") == before.replace("[Note]", "[Item]")
 
 
+@pytest.mark.medium
 class TestUploadLinks:
     @pytest.fixture
     def sink(self, root: Path, vault: Vault) -> VaultTransferSink:
@@ -361,31 +367,26 @@ class TestUploadLinks:
         assert await sink.validate("other/index.md", "upload") == "other/index.md"
 
 
-class TestTools:
-    @pytest.fixture
-    def server(self, root: Path, monkeypatch: pytest.MonkeyPatch) -> FastMCP:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(root))
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "false")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX", "true")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_GENERATED_INDEXES", "guides,docs")
-        return make_server()
-
-    @pytest.mark.parametrize(
-        ("tool", "args"),
-        [
-            ("write", {"path": "guides/index.md", "content": "# Mine\n"}),
-            ("delete", {"path": "guides/index.md"}),
-            ("rename", {"old_path": "guides/index.md", "new_path": "x.md"}),
-            ("move_folder", {"old_dir": "other", "new_dir": "docs"}),
-        ],
-    )
-    async def test_refusal_reaches_the_model(
-        self, server: FastMCP, root: Path, tool: str, args: dict[str, str]
-    ) -> None:
-        before = _text(root, "guides/index.md")
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
+@pytest.mark.medium
+async def test_refusal_reaches_the_model(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One server for the four tools: each maps the refusal to a tool error."""
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(root))
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "false")
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_MAINTAIN_INDEX", "true")
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_GENERATED_INDEXES", "guides,docs")
+    calls = {
+        "write": {"path": "guides/index.md", "content": "# Mine\n"},
+        "delete": {"path": "guides/index.md"},
+        "rename": {"old_path": "guides/index.md", "new_path": "x.md"},
+        "move_folder": {"old_dir": "other", "new_dir": "docs"},
+    }
+    before = _text(root, "guides/index.md")
+    async with Client(make_server()) as client:
+        await wait_for_mcp_writer_drain(client)
+        for tool, args in calls.items():
             with pytest.raises(ToolError, match=_REFUSED) as caught:
                 await client.call_tool(tool, args)
-        assert "MARKDOWN_VAULT_MCP" not in str(caught.value)
-        assert _text(root, "guides/index.md") == before
+            assert "MARKDOWN_VAULT_MCP" not in str(caught.value), tool
+            assert _text(root, "guides/index.md") == before, tool

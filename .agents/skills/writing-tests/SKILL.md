@@ -51,11 +51,12 @@ I/O.
 
   | I/O | Shared double |
   |-----|---------------|
-  | git and version-control engines | the in-memory exchange engine, `tests/fixtures/exchange.py` |
+  | a version-control engine | `tests.fixtures.exchange.FakeExchange` to pull and push, which passes `tests/fixtures/exchange_contract.py`; `tests.fixtures.recording.FakeRecorder` to record a write, which passes `tests/fixtures/recording_contract.py` |
   | a document store (the keyword index) | the real index in memory, `SqliteKeywordBackend().open(None)` from `markdown_vault_mcp.stores.sqlite_keyword`; its class passes `tests/fixtures/store_contract.py` |
   | a vector store | the real store in memory, `NumpySidecarBackend().open(None, identity)` from `markdown_vault_mcp.stores.numpy_sidecar`, which passes `tests/fixtures/vector_store_contract.py` |
   | an embedding provider | `tests.fixtures.embedding_provider.MockEmbeddingProvider`, which passes `tests/fixtures/embedding_provider_contract.py` |
   | vault files (read, write, move, list) | `tests.fixtures.vault_files.MemoryFiles`, passed through the unit's `VaultFiles` seam; it passes `tests/fixtures/vault_files_contract.py` with `DiskFiles` |
+  | a path the unit only carries and never opens | the `absent_dir` fixture (`tests/fixtures/paths.py`), in place of `tmp_path`, which creates a folder |
   | the clock or a wait | `tests.fixtures.clock.FakeClock`, through the unit's `clock` parameter (`markdown_vault_mcp._clock.Clock`), which passes `tests/fixtures/clock_contract.py`; or a `threading.Event` the test sets |
   | a timer or delayed callback | `tests.fixtures.scheduler.FakeScheduler`, through the unit's `scheduler` parameter (`markdown_vault_mcp._scheduler.Scheduler`), which passes `tests/fixtures/scheduler_contract.py`; `advance()` runs what falls due on the test's thread |
 
@@ -136,6 +137,9 @@ the missing seam in the PR body.
   write files under `tmp_path` in medium tests only. Never change module-level
   globals, the working directory or logging configuration without restoring
   them in the fixture's teardown.
+- Stop what the test starts: close a store or a `Vault` in the fixture's
+  teardown. A test that leaves a `threading.Timer` running gets an error at
+  teardown.
 - Write every test to pass in any order and on parallel workers
   (`uv run pytest -n logical`). Runs shuffle test order: reproduce an
   order-dependent failure with `--randomly-seed=<n>`, the seed printed in the

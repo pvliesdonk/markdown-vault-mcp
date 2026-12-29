@@ -30,6 +30,7 @@ _EXPECTED_SUFFIXES = frozenset(
 )
 
 
+@pytest.mark.small
 class TestDefaults:
     def test_construct_with_no_args_uses_defaults(self) -> None:
         cfg = TransferConfig()
@@ -50,6 +51,7 @@ class TestDefaults:
             cfg.lease_s = 5.0  # type: ignore[misc]
 
 
+@pytest.mark.small
 class TestPostInitValidation:
     @pytest.mark.parametrize(
         "field",
@@ -114,6 +116,7 @@ class TestPostInitValidation:
             TransferConfig(ttl_max_s=bad)
 
 
+@pytest.mark.small
 class TestFromEnv:
     def test_reads_all_vars(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("MYAPP_TRANSFER_TTL_DEFAULT_S", "111")
@@ -174,6 +177,7 @@ class TestFromEnv:
             TransferConfig.from_env("MYAPP")
 
 
+@pytest.mark.small
 class TestDomainEnvSuffixes:
     def test_returns_exactly_the_read_surface(self) -> None:
         assert domain_env_suffixes(TransferConfig) == _EXPECTED_SUFFIXES
@@ -187,6 +191,7 @@ class TestDomainEnvSuffixes:
         assert domain_env_suffixes(TransferConfig) == _EXPECTED_SUFFIXES
 
 
+@pytest.mark.small
 class TestDomainEnvSurface:
     """The metadata-carrying surface for the transfer section — the motivating
     case: composed ``TRANSFER_*`` vars must render documented, not required."""

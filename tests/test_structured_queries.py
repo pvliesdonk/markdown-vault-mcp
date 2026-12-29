@@ -2,19 +2,25 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery
+from tests.fixtures.hypothesis_budget import examples
 from tests.fixtures.structured_queries import add_note
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from markdown_vault_mcp.query_types import QueryScope
 
 
 @pytest.fixture
@@ -31,6 +37,7 @@ def index() -> Iterator[FTSIndex]:
         value.close()
 
 
+@pytest.mark.small
 def test_scope_and_distinct_population(index: FTSIndex) -> None:
     """Scope and distinct population."""
     add_note(index, "body.md", bodies=["target one", "target two"])
@@ -55,6 +62,7 @@ def test_scope_and_distinct_population(index: FTSIndex) -> None:
     assert index.count_documents_matching(NoteQuery(query="alpha AND beta")).total == 0
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "query", ["title:target OR target", "absent) OR title:target OR (absent"]
 )
@@ -66,6 +74,7 @@ def test_scope_cannot_be_widened(index: FTSIndex, query: str) -> None:
     )
 
 
+@pytest.mark.small
 def test_filters_folders_and_exact_path(index: FTSIndex) -> None:
     """Filters folders and exact path."""
     for path in [
@@ -87,6 +96,7 @@ def test_filters_folders_and_exact_path(index: FTSIndex) -> None:
             index.count_documents_matching(invalid)
 
 
+@pytest.mark.small
 def test_literal_path_modes_and_order(index: FTSIndex) -> None:
     """Literal path modes and order."""
     for path in ["Z.md", "a.md", "Straße[*]%.md", "STRASSE[*]%.md"]:
@@ -101,8 +111,12 @@ def test_literal_path_modes_and_order(index: FTSIndex) -> None:
     for mode, pattern in [("prefix", "strasse[*]"), ("substring", "ASSE[*]%")]:
         page = index.query_documents(NoteQuery(pattern=pattern, pattern_mode=mode))
         assert page.total == 2
+    # A glob, which a caller writes, does tell the cases apart.
+    globbed = index.query_documents(NoteQuery(pattern="[AZa].md", order="path"))
+    assert [item["path"] for item in globbed.items] == ["Z.md", "a.md"]
 
 
+@pytest.mark.small
 def test_group_population_and_missing(index: FTSIndex) -> None:
     """Group population and missing."""
     add_note(index, "a.md", frontmatter={"tags": ["one", "one", "two"]})
@@ -124,6 +138,21 @@ def test_group_population_and_missing(index: FTSIndex) -> None:
     assert limited.truncated
 
 
+@pytest.mark.small
+def test_a_group_is_a_folder_or_a_value_of_the_named_field(index: FTSIndex) -> None:
+    add_note(index, "a.md", frontmatter={"tags": ["wrong"], "kind": "wanted"})
+    add_note(index, "notes/deep/b.md", frontmatter={"kind": "wanted"})
+    kinds = index.aggregate_documents(NoteQuery(), NoteGrouping(by="tag", field="kind"))
+    assert kinds.buckets == [{"key": "wanted", "count": 2}]
+    assert kinds.missing == 0
+    folders = index.aggregate_documents(NoteQuery(), NoteGrouping(by="folder"))
+    assert folders.buckets == [
+        {"key": "", "count": 1},
+        {"key": "notes/deep", "count": 1},
+    ]
+
+
+@pytest.mark.small
 def test_time_and_fractional_month(index: FTSIndex) -> None:
     """Time and fractional month."""
     add_note(index, "a.md", modified_at=1769903999.99999)
@@ -149,6 +178,7 @@ def test_time_and_fractional_month(index: FTSIndex) -> None:
             NoteQuery(**kwargs)
 
 
+@pytest.mark.small
 def test_sections_snapshot_and_huge_offset(index: FTSIndex) -> None:
     """Sections snapshot and huge offset."""
     add_note(index, "a.md", bodies=["target " * 500, "target " * 500])
@@ -165,6 +195,7 @@ def test_sections_snapshot_and_huge_offset(index: FTSIndex) -> None:
     conn.rollback()
 
 
+@pytest.mark.small
 def test_malformed_fallback_and_blank_population(index: FTSIndex) -> None:
     """Malformed fallback and blank population."""
     add_note(index, "slug.md", bodies=["vault-mcp literal"])
@@ -180,6 +211,7 @@ def test_malformed_fallback_and_blank_population(index: FTSIndex) -> None:
     assert index.query_documents(NoteQuery(path="missing.md")).items == []
 
 
+@pytest.mark.small
 def test_count_and_group_do_not_read_frontmatter_or_sections(
     index: FTSIndex, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -199,6 +231,7 @@ def test_count_and_group_do_not_read_frontmatter_or_sections(
     assert not any("frontmatter_json" in sql or "snippet(" in sql for sql in statements)
 
 
+@pytest.mark.medium
 def test_read_only_page_total_share_view(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -232,6 +265,7 @@ def test_read_only_page_total_share_view(
         writer.close()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("query", ["*", "**"])
 def test_malformed_special_query_uses_literal_fallback(
     index: FTSIndex, query: str
@@ -241,6 +275,7 @@ def test_malformed_special_query_uses_literal_fallback(
     assert index.count_documents_matching(NoteQuery(query=query)).total == 0
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("offset", ["+00:60", "+01:99", "+24:00", "-00:60"])
 def test_invalid_rfc3339_offsets_rejected(offset: str) -> None:
     """Invalid rfc3339 offsets rejected."""
@@ -248,12 +283,14 @@ def test_invalid_rfc3339_offsets_rejected(offset: str) -> None:
         NoteQuery(modified_after="2026-01-01T00:00:00" + offset)
 
 
+@pytest.mark.small
 def test_nul_query_is_explicitly_invalid() -> None:
     """Nul query is explicitly invalid."""
     with pytest.raises(ValueError, match="NUL"):
         NoteQuery(query="x\x00y")
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("field", ["tags", ""])
 def test_persisted_empty_fields_override_constructor(
     index: FTSIndex, field: str
@@ -268,6 +305,7 @@ def test_persisted_empty_fields_override_constructor(
         index.count_documents_matching(unconfigured)
 
 
+@pytest.mark.small
 def test_failure_preserves_outer_transaction_and_backend_errors(
     index: FTSIndex,
 ) -> None:
@@ -292,6 +330,7 @@ def test_failure_preserves_outer_transaction_and_backend_errors(
     assert index.count_documents_matching(NoteQuery(query="target")).total == 1
 
 
+@pytest.mark.small
 def test_tombstones_excluded_and_full_sections(index: FTSIndex) -> None:
     """Tombstones excluded and full sections."""
     from markdown_vault_mcp.types import SkippedFile
@@ -310,6 +349,7 @@ def test_tombstones_excluded_and_full_sections(index: FTSIndex) -> None:
     assert index.query_documents(replace(spec, offset=1)).items == []
 
 
+@pytest.mark.small
 def test_null_empty_and_casefold_equal_tags_remain_distinct(index: FTSIndex) -> None:
     """Null empty and casefold equal tags remain distinct."""
     add_note(index, "a.md", frontmatter={"tags": ["", "Straße", "STRASSE"]})
@@ -324,6 +364,7 @@ def test_null_empty_and_casefold_equal_tags_remain_distinct(index: FTSIndex) -> 
     assert result.missing == 1
 
 
+@pytest.mark.small
 def test_filter_request_copies_input_and_validates_numeric_controls() -> None:
     """Filter request copies input and validates numeric controls."""
     filters = {"kind": "one"}
@@ -338,6 +379,7 @@ def test_filter_request_copies_input_and_validates_numeric_controls() -> None:
         NoteGrouping(by="tag", limit=1001)
 
 
+@pytest.mark.small
 def test_equivalent_offsets_and_inclusive_exclusive_bounds(index: FTSIndex) -> None:
     """Equivalent offsets and inclusive exclusive bounds."""
     add_note(index, "a.md", modified_at=1767225600.5)
@@ -350,6 +392,7 @@ def test_equivalent_offsets_and_inclusive_exclusive_bounds(index: FTSIndex) -> N
         )
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "kwargs",
     [
@@ -368,12 +411,85 @@ def test_remaining_request_validation_rejects_invalid_values(
         NoteQuery(**kwargs)
 
 
+@pytest.mark.small
 def test_invalid_grouping_axis() -> None:
     """Invalid grouping axis."""
     with pytest.raises(ValueError, match="by must"):
         NoteGrouping(by="bad")
 
 
+_RECORDS = st.lists(
+    st.tuples(
+        st.booleans(),
+        st.booleans(),
+        st.sampled_from(["", "nested/", "nested/deep/"]),
+        st.none() | st.text(),
+    ),
+    max_size=7,
+)
+
+
+@pytest.mark.medium  # Hypothesis
+@settings(max_examples=examples(100), deadline=None)
+@given(
+    records=_RECORDS,
+    scope=st.sampled_from(["all", "body", "metadata"]),
+    by_first_tag=st.booleans(),
+    size=st.integers(min_value=1, max_value=8),
+)
+@example(
+    records=[(False, True, "nested/", "Straße=值"), (False, True, "", "")],
+    scope="body",
+    by_first_tag=True,
+    size=1,
+)
+def test_pages_count_and_groups_agree_on_the_notes(
+    records: list[tuple[bool, bool, str, str | None]],
+    scope: QueryScope,
+    by_first_tag: bool,
+    size: int,
+) -> None:
+    """Each record is a note: in its title, in its body, its folder, its tag."""
+    wanted = records[0][3] if records and by_first_tag else None
+    expected: dict[str, str] = {}
+    index = FTSIndex(":memory:", indexed_frontmatter_fields=["tags"])
+    try:
+        for number, (in_title, in_body, folder, tag) in enumerate(records):
+            path = f"{folder}{number}.md"
+            add_note(
+                index,
+                path,
+                title="needle" if in_title else "Other",
+                bodies=["needle twice", "needle"] if in_body else ["Unrelated"],
+                frontmatter={} if tag is None else {"tags": [tag]},
+            )
+            found = {"all": in_title or in_body, "body": in_body, "metadata": in_title}
+            if found[scope] and wanted in (None, tag):
+                expected[path] = folder.rstrip("/")
+        filters = {} if wanted is None else {"tags": wanted}
+        spec = NoteQuery(query="needle", scope=scope, filters=filters, limit=size)
+        pages = [
+            index.query_documents(replace(spec, offset=offset))
+            for offset in range(0, len(expected) + 1, size)
+        ]
+        count = index.count_documents_matching(spec)
+        groups = index.aggregate_documents(spec, NoteGrouping(by="folder"))
+    finally:
+        index.close()
+    paths = [item["path"] for page in pages for item in page.items]
+    assert sorted(paths) == sorted(expected)
+    assert {page.total for page in pages} == {len(expected)}
+    assert [page.truncated for page in pages] == [
+        (number + 1) * size < len(expected) for number in range(len(pages))
+    ]
+    assert count.total == groups.total == len(expected)
+    assert {bucket["key"]: bucket["count"] for bucket in groups.buckets} == Counter(
+        expected.values()
+    )
+
+
+# Over the cap on purpose, so filling the index takes most of the time.
+@pytest.mark.medium
 def test_population_exceeds_maximum_output_page(index: FTSIndex) -> None:
     """Population exceeds maximum output page."""
     for i in range(1003):
@@ -388,6 +504,7 @@ def test_population_exceeds_maximum_output_page(index: FTSIndex) -> None:
     assert grouped.buckets == [{"key": "same", "count": 1003}]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("projection, budget", [("count", 100_000), ("page", 500_000)])
 def test_broad_query_work_stays_bounded(
     index: FTSIndex, projection: str, budget: int
@@ -416,6 +533,7 @@ def test_broad_query_work_stays_bounded(
         conn.set_progress_handler(None, 0)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("field", ["unknown", "status", "stale", "trust_tier"])
 def test_field_refusals_have_a_deliberate_request_type(
     index: FTSIndex, field: str
@@ -434,6 +552,7 @@ def test_field_refusals_have_a_deliberate_request_type(
             operation()
 
 
+@pytest.mark.small
 def test_query_functions_follow_a_replaced_thread_connection(index: FTSIndex) -> None:
     """A thread whose registry connection is replaced still has query_casefold."""
     add_note(index, "Alpha.md")

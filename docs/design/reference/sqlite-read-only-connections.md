@@ -119,7 +119,7 @@ sources:
   `X'00000001…'` to `X'00000002…'`, and another open connection saw
   `PRAGMA data_version` change. [observed: `markdown-vault-mcp search`
   against an index built by `index`, before #1758, comparing `iterdump()`
-  output] [pins: tests/test_cli.py::test_search_leaves_an_on_disk_index_unchanged]
+  output] [pins: tests/test_cli_search.py::TestOnDisk::test_an_index_opened_with_other_weights_is_unchanged]
 - A connection that is already open ranks with a `rank` value another
   connection commits, from its next query on: ordering flipped from
   `alpha, zzz` to `zzz, alpha` after a second connection set

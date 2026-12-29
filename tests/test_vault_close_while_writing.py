@@ -38,6 +38,7 @@ def _skipped(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     ]
 
 
+@pytest.mark.medium
 def test_close_leaves_the_index_open_while_its_writer_runs(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -96,6 +97,7 @@ def test_close_leaves_the_index_open_while_its_writer_runs(
         index.close()
 
 
+@pytest.mark.medium
 def test_close_closes_the_index_once_the_writer_stopped(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

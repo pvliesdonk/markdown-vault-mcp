@@ -114,7 +114,7 @@ tool search.
 - Claude Code shows a form-mode request as a dialog with the server's form
   fields, and asks whether to open a URL-mode request's link in the browser.
   On revision 2026-07-28 connections it declares `elicitation: {form: {},
-  url: {}}`. [source: cc-mcp] [pins: tests/test_okf_write.py::TestOkfVerifyElicit::test_writes_on_affirmative_elicitation, tests/test_okf_write.py::TestOkfVerifyElicit::test_legacy_connection_uses_server_initiated_elicitation]
+  url: {}}`. [source: cc-mcp] [pins: tests/test_okf_write_tools.py::TestOkfVerifyElicit::test_writes_on_affirmative_elicitation, tests/test_okf_write_tools.py::TestOkfVerifyElicit::test_legacy_connection_uses_server_initiated_elicitation]
 
 ### Skills
 

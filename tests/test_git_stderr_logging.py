@@ -18,6 +18,8 @@ from tests.fixtures.git import (
     _run_git,
 )
 
+pytestmark = pytest.mark.medium
+
 
 def test_force_push_logs_one_line_but_preserves_hint(
     git_repo_pair: GitRepoPair, caplog: pytest.LogCaptureFixture

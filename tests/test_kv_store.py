@@ -6,7 +6,7 @@ import contextlib
 import logging
 import os
 import sys
-import tempfile
+import traceback
 import types
 
 import pytest
@@ -17,6 +17,10 @@ from key_value.aio.wrappers.prefix_collections import PrefixCollectionsWrapper
 from markdown_vault_mcp._kv_store import build_kv_store
 from markdown_vault_mcp.config_sections.server import ServerConfig
 from markdown_vault_mcp.exceptions import ConfigurationError
+
+# NFKC-normalising host, so ``urlparse`` raises with the netloc in its message.
+# A constant, because Python 3.13+ tracebacks quote the call's source lines.
+_LEAKY_URL = "redis://alice:hunter2@h\u2100st"
 
 _IS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
 """Root ignores directory permission bits, so the unwritable-directory
@@ -50,6 +54,7 @@ def _fake_store_module(
     return calls
 
 
+@pytest.mark.small
 class TestBuildKvStoreMemoryBackend:
     def test_memory_url_returns_memory_backend(self):
         config = ServerConfig(kv_store_url="memory://")
@@ -87,24 +92,30 @@ class TestBuildKvStoreMemoryBackend:
 
 
 class TestBuildKvStoreFileBackend:
-    def test_file_url(self):
-        with tempfile.TemporaryDirectory() as td:
-            config = ServerConfig(kv_store_url=f"file://{td}/state")
-            store = build_kv_store(config, namespace="ns")
-            assert isinstance(store, PrefixCollectionsWrapper)
-            assert isinstance(store.key_value, FileTreeStore)
+    @pytest.mark.medium
+    def test_file_url_creates_the_directory(self, tmp_path):
+        config = ServerConfig(kv_store_url=f"file://{tmp_path}/new/state")
+        store = build_kv_store(config, namespace="ns")
+        assert isinstance(store, PrefixCollectionsWrapper)
+        assert isinstance(store.key_value, FileTreeStore)
+        assert (tmp_path / "new" / "state").is_dir()
 
-    def test_default_when_unset(self, tmp_path, monkeypatch):
-        """No URL and no legacy override → default file:// path."""
+    @pytest.mark.medium
+    @pytest.mark.parametrize(
+        "config",
+        [ServerConfig(), ServerConfig(event_store_url="")],
+        ids=["unset", "empty-legacy"],
+    )
+    def test_default_when_no_url_is_given(self, tmp_path, monkeypatch, config):
+        default_dir = tmp_path / "default-state"
         monkeypatch.setattr(
-            "markdown_vault_mcp._kv_store._DEFAULT_KV_STORE_DIR",
-            str(tmp_path / "default-state"),
+            "markdown_vault_mcp._kv_store._DEFAULT_KV_STORE_DIR", str(default_dir)
         )
-        config = ServerConfig()
         store = build_kv_store(config, namespace="ns")
         assert isinstance(store.key_value, FileTreeStore)
-        assert (tmp_path / "default-state").exists()
+        assert default_dir.is_dir()
 
+    @pytest.mark.small
     def test_file_url_with_netloc_rejected(self):
         # `file://relative/path` is a common typo for `file:///abs/path`
         # — netloc absorbs the would-be path leading segment. Reject
@@ -113,11 +124,13 @@ class TestBuildKvStoreFileBackend:
         with pytest.raises(ConfigurationError, match="host component"):
             build_kv_store(config, namespace="ns")
 
+    @pytest.mark.small
     def test_file_url_with_empty_path_rejected(self):
         config = ServerConfig(kv_store_url="file://")
         with pytest.raises(ConfigurationError, match="missing a path"):
             build_kv_store(config, namespace="ns")
 
+    @pytest.mark.small
     def test_file_url_error_does_not_leak_credentials(self):
         # A malformed `file://` URL with credentials in userinfo
         # (rare but possible operator misconfiguration) must not echo
@@ -142,29 +155,27 @@ class TestBuildKvStoreDefaultDirectoryUnusable:
     the default resolves to ``memory://`` instead.
     """
 
-    def test_missing_parent_falls_back_to_memory(self, tmp_path, monkeypatch):
-        # `/data` absent is the CI-runner / uvx case: the host never
-        # opted into the volume convention.
+    @pytest.mark.medium
+    def test_missing_parent_falls_back_to_memory_without_creating_it(
+        self, tmp_path, monkeypatch
+    ):
+        # `/data` absent is the CI-runner / uvx case: the host never opted
+        # into the volume convention. Its parent is writable here, because
+        # as root the old mkdir "succeeded" and left a root-level directory
+        # nobody mounted.
         default_dir = tmp_path / "absent-mount" / "state"
         monkeypatch.setattr(
             "markdown_vault_mcp._kv_store._DEFAULT_KV_STORE_DIR", str(default_dir)
         )
         store = build_kv_store(ServerConfig(), namespace="ns")
         assert isinstance(store.key_value, MemoryStore)
+        assert not default_dir.parent.exists()
 
-    def test_missing_parent_is_not_created(self, tmp_path, monkeypatch):
-        # Running as root the old mkdir silently "succeeded", leaking a
-        # root-level directory nobody mounted. The probe must not create
-        # the mount point — only a directory *inside* an existing one.
-        default_dir = tmp_path / "absent-mount" / "state"
-        monkeypatch.setattr(
-            "markdown_vault_mcp._kv_store._DEFAULT_KV_STORE_DIR", str(default_dir)
-        )
-        build_kv_store(ServerConfig(), namespace="ns")
-        assert not (tmp_path / "absent-mount").exists()
-
-    def test_fallback_warns_and_names_the_variable(self, tmp_path, monkeypatch, caplog):
-        default_dir = tmp_path / "absent-mount" / "state"
+    @pytest.mark.small
+    def test_fallback_warns_and_names_the_variable(
+        self, absent_dir, monkeypatch, caplog
+    ):
+        default_dir = absent_dir / "absent-mount" / "state"
         monkeypatch.setattr(
             "markdown_vault_mcp._kv_store._DEFAULT_KV_STORE_DIR", str(default_dir)
         )
@@ -174,12 +185,13 @@ class TestBuildKvStoreDefaultDirectoryUnusable:
         assert "memory://" in messages
         assert "KV_STORE_URL" in messages
 
+    @pytest.mark.small
     def test_fallback_warning_is_one_shot_per_process(
-        self, tmp_path, monkeypatch, caplog
+        self, absent_dir, monkeypatch, caplog
     ):
         # A server builds three namespaced stores (events, transfer,
         # jobs); the operator should see one warning, not three.
-        default_dir = tmp_path / "absent-mount" / "state"
+        default_dir = absent_dir / "absent-mount" / "state"
         monkeypatch.setattr(
             "markdown_vault_mcp._kv_store._DEFAULT_KV_STORE_DIR", str(default_dir)
         )
@@ -191,6 +203,7 @@ class TestBuildKvStoreDefaultDirectoryUnusable:
         fallbacks = [r for r in caplog.records if "memory://" in r.getMessage()]
         assert len(fallbacks) == 1
 
+    @pytest.mark.medium
     @pytest.mark.skipif(_IS_ROOT, reason="root bypasses directory permission checks")
     def test_unwritable_parent_falls_back_to_memory(self, tmp_path, monkeypatch):
         # `/data` present but not writable — the mkdir itself raises.
@@ -206,6 +219,7 @@ class TestBuildKvStoreDefaultDirectoryUnusable:
             mount.chmod(0o700)
         assert isinstance(store.key_value, MemoryStore)
 
+    @pytest.mark.medium
     @pytest.mark.skipif(_IS_ROOT, reason="root bypasses directory permission checks")
     def test_existing_unwritable_directory_falls_back_to_memory(
         self, tmp_path, monkeypatch
@@ -225,6 +239,7 @@ class TestBuildKvStoreDefaultDirectoryUnusable:
             default_dir.chmod(0o700)
         assert isinstance(store.key_value, MemoryStore)
 
+    @pytest.mark.medium
     @pytest.mark.skipif(_IS_ROOT, reason="root bypasses directory permission checks")
     def test_explicit_file_url_is_never_degraded(self, tmp_path):
         # The degradation is a property of the *default*, not of the
@@ -240,20 +255,8 @@ class TestBuildKvStoreDefaultDirectoryUnusable:
         finally:
             mount.chmod(0o700)
 
-    def test_legacy_url_still_takes_precedence_over_the_fallback(
-        self, tmp_path, monkeypatch
-    ):
-        # The default resolves only when *no* URL is configured; the
-        # legacy override must not be short-circuited by the probe.
-        monkeypatch.setattr(
-            "markdown_vault_mcp._kv_store._DEFAULT_KV_STORE_DIR",
-            str(tmp_path / "absent-mount" / "state"),
-        )
-        config = ServerConfig(event_store_url=f"file://{tmp_path}/legacy")
-        store = build_kv_store(config, namespace="ns")
-        assert isinstance(store.key_value, FileTreeStore)
 
-
+@pytest.mark.small
 class TestBuildKvStoreNamespaceValidation:
     def test_empty_namespace_rejected(self):
         # The whole isolation guarantee is "different subsystems pick
@@ -271,6 +274,7 @@ class TestBuildKvStoreNamespaceValidation:
 
 
 class TestBuildKvStoreUrlPrecedence:
+    @pytest.mark.small
     def test_kv_store_url_wins_over_event_store_url(self):
         config = ServerConfig(
             kv_store_url="memory://",
@@ -279,18 +283,23 @@ class TestBuildKvStoreUrlPrecedence:
         store = build_kv_store(config, namespace="ns")
         assert isinstance(store.key_value, MemoryStore)
 
-    def test_event_store_url_used_when_kv_store_url_unset(self):
-        with tempfile.TemporaryDirectory() as td:
-            config = ServerConfig(event_store_url=f"file://{td}/legacy")
-            store = build_kv_store(config, namespace="ns")
-            assert isinstance(store.key_value, FileTreeStore)
+    @pytest.mark.small
+    def test_event_store_url_used_when_kv_store_url_unset(self, monkeypatch):
+        calls = _fake_store_module(
+            monkeypatch, "key_value.aio.stores.redis", "RedisStore"
+        )
+        config = ServerConfig(event_store_url="redis://legacy-host:6379/0")
+        build_kv_store(config, namespace="ns")
+        assert calls == [{"url": "redis://legacy-host:6379/0"}]
 
+    @pytest.mark.small
     def test_legacy_event_store_url_warns(self, caplog):
         config = ServerConfig(event_store_url="memory://")
         with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp._kv_store"):
             build_kv_store(config, namespace="ns")
         assert any("legacy" in record.message.lower() for record in caplog.records)
 
+    @pytest.mark.small
     def test_legacy_warning_does_not_leak_credentials(self, caplog):
         # Operator-set URLs may carry secrets in userinfo
         # (redis://user:pass@host/0, mongodb://user:pass@host/db).
@@ -309,12 +318,14 @@ class TestBuildKvStoreUrlPrecedence:
         assert "carol" not in messages
         assert "redis.example" not in messages
 
+    @pytest.mark.small
     def test_kv_store_url_does_not_warn(self, caplog):
         config = ServerConfig(kv_store_url="memory://")
         with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp._kv_store"):
             build_kv_store(config, namespace="ns")
         assert not any("legacy" in record.message.lower() for record in caplog.records)
 
+    @pytest.mark.small
     def test_legacy_warning_is_one_shot_per_process(self, caplog):
         # Multiple subsystems (events, oauth-state, ...) calling
         # build_kv_store on the same legacy-configured config should
@@ -328,6 +339,7 @@ class TestBuildKvStoreUrlPrecedence:
         assert len(legacy_warnings) == 1
 
 
+@pytest.mark.small
 class TestBuildKvStoreBrokenBackendModule:
     """A store module that is present but cannot provide its symbol.
 
@@ -368,6 +380,7 @@ class TestBuildKvStoreBrokenBackendModule:
         assert isinstance(e.value.__cause__, ImportError)
 
 
+@pytest.mark.small
 class TestBuildKvStoreOptionalBackends:
     """The redis/dynamodb/mongodb backends are optional extras.
 
@@ -408,6 +421,7 @@ class TestBuildKvStoreOptionalBackends:
             build_kv_store(config, namespace="ns")
 
 
+@pytest.mark.small
 class TestBuildKvStoreUnparseableUrl:
     def test_unparseable_url_is_a_configuration_error(self):
         """`urlparse` rejects some URLs before any scheme dispatch.
@@ -432,19 +446,12 @@ class TestBuildKvStoreUnparseableUrl:
         the traceback. Caught post-push by the bot reviewer on PR #342
         after a local probe covered only the IPv6-bracket path.
         """
-        config = ServerConfig(kv_store_url="redis://alice:hunter2@h\u2100st")
         with pytest.raises(ConfigurationError) as exc_info:
-            build_kv_store(config, namespace="ns")
-        msg = str(exc_info.value)
-        assert "hunter2" not in msg
-        assert "alice" not in msg
-        # A chained cause would print the same netloc in the traceback.
-        assert exc_info.value.__cause__ is None
-        assert (
-            exc_info.value.__context__ is None
-            or not str(exc_info.value.__context__).count("hunter2")
-            or exc_info.value.__suppress_context__
-        )
+            build_kv_store(ServerConfig(kv_store_url=_LEAKY_URL), namespace="ns")
+        # Message and traceback: a chained cause would print the netloc too.
+        rendered = "".join(traceback.format_exception(exc_info.value))
+        assert "hunter2" not in rendered
+        assert "alice" not in rendered
 
     def test_unparseable_url_error_does_not_echo_the_url(self):
         """Same redaction promise as the ``file://`` guards.
@@ -461,6 +468,7 @@ class TestBuildKvStoreUnparseableUrl:
         assert "alice" not in msg
 
 
+@pytest.mark.small
 class TestBuildKvStoreUnknownScheme:
     def test_unknown_scheme_raises(self):
         config = ServerConfig(kv_store_url="postgres://localhost/db")
@@ -500,6 +508,7 @@ class TestBuildKvStoreUnknownScheme:
         ]
 
 
+@pytest.mark.small
 class TestBuildKvStoreNetworkBackends:
     """The redis and mongodb URLs reach their store verbatim."""
 
@@ -523,8 +532,9 @@ class TestBuildKvStoreNetworkBackends:
         assert calls == [{"url": url}]
 
 
+@pytest.mark.small
 def test_unreadable_default_parent_falls_back_to_memory(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
+    absent_dir, monkeypatch: pytest.MonkeyPatch
 ):
     """A parent whose stat is refused degrades to memory, not a crash."""
     import markdown_vault_mcp._kv_store as kv
@@ -533,11 +543,12 @@ def test_unreadable_default_parent_falls_back_to_memory(
         raise PermissionError(13, "Permission denied")
 
     monkeypatch.setattr(kv, "is_directory", _refuse)
-    monkeypatch.setattr(kv, "_DEFAULT_KV_STORE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr(kv, "_DEFAULT_KV_STORE_DIR", str(absent_dir / "state"))
     store = build_kv_store(ServerConfig(), namespace="ns")
     assert isinstance(store.key_value, MemoryStore)
 
 
+@pytest.mark.small
 def test_legacy_warning_on_an_unparseable_url_logs_a_placeholder(caplog):
     """The legacy warning runs before parsing, so it must not raise or echo."""
     config = ServerConfig(event_store_url="redis://alice:hunter2@h℀st")

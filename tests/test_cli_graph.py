@@ -1,327 +1,227 @@
-"""Graph commands expose native indexed topology and outcomes in either mode."""
+"""The ``links`` commands: the read each one asks for, and what it prints.
+
+Which notes and links a graph query finds is tested in ``test_graph.py`` and
+``test_managers_link.py``, and how a reply is printed in ``test_cli_output.py``.
+"""
 
 from __future__ import annotations
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
 
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 from typer.testing import CliRunner
 
+from markdown_vault_mcp._cli_client import ClientOptions
+from markdown_vault_mcp._cli_remote import RemoteReply
 from markdown_vault_mcp.cli import app
+from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.fixtures.cli_discovery import reader_backend
-from tests.fixtures.hypothesis_budget import examples
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+    from unittest.mock import MagicMock
 
 
-def _data(output: str, command: str, mode: str) -> Any:
-    if mode != "agent":
-        return json.loads(output)
-    header, *records = output.splitlines()
-    assert header.startswith(f"OK {command} ")
-    assert "index_stale=" in header
-    values = [json.loads(record) for record in records]
-    return values[0] if command == "links path" else values
+@pytest.fixture
+def run_read() -> Iterator[MagicMock]:
+    """Answer the read of each command with an empty list."""
+    with patch(
+        "markdown_vault_mcp._cli_discovery.run_read", autospec=True
+    ) as requested:
+        requested.return_value = RemoteReply([], {"index_stale": False})
+        yield requested
 
 
-@pytest.mark.usefixtures("graph_source")
-@pytest.mark.medium
-@pytest.mark.parametrize(
-    "remote",
-    [False, pytest.param(True, marks=pytest.mark.quarantine(issue=2836))],
-    ids=["local", "http"],
-)
-@pytest.mark.parametrize("mode", ["json", "text", "agent"])
-@pytest.mark.parametrize(
-    ("arguments", "key", "expected"),
-    [
-        (
-            ["links", "to", "notes/beta.md"],
-            "source_path",
-            ["alpha.md", "notes/deep/delta.md"],
-        ),
-        (
-            ["links", "from", "alpha.md"],
-            "target_path",
-            ["missing-root.md", "notes/beta.md"],
-        ),
-        (["links", "broken", "--folder", "notes"], "source_path", ["notes/beta.md"]),
-        (["links", "orphans"], "path", ["island.md"]),
-        (["links", "hubs", "--limit", "1"], "path", ["notes/beta.md"]),
-        (
-            ["links", "path", "notes/deep/delta.md", "notes/ø.md"],
-            "path",
-            ["notes/deep/delta.md", "notes/beta.md", "notes/ø.md"],
-        ),
-    ],
-)
-def test_graph_command_values(
-    remote: bool, mode: str, arguments: list[str], key: str, expected: list[str]
-) -> None:
-    """Wrong graph dispatch, folder, limit or source/target order changes real values."""
-    with reader_backend(remote) as connection:
-        result = CliRunner().invoke(
-            app, [*arguments, *connection, *([] if mode == "text" else ["--" + mode])]
-        )
-    assert result.exit_code == 0, result.output
-    data = _data(result.stdout, " ".join(arguments[:2]), mode)
-    if arguments[1] == "path":
-        assert data == {"found": True, "path": expected, "hops": 2}
-    else:
-        assert sorted(row[key] for row in data) == expected
-        if arguments[1] == "hubs":
-            assert data[0]["backlink_count"] == 2
-        if arguments[1] == "from":
-            assert {row["target_path"]: row["exists"] for row in data} == {
-                "missing-root.md": False,
-                "notes/beta.md": True,
-            }
+@pytest.mark.small
+class TestTheRequest:
+    """The tool and the arguments that each command asks for."""
 
-
-@pytest.mark.usefixtures("graph_source")
-@pytest.mark.parametrize("remote", [False, True], ids=["local", "http"])
-@pytest.mark.parametrize(
-    ("arguments", "expected"),
-    [
-        (["links", "to", "notes/beta.md", "--limit", "1"], 1),
-        (["links", "from", "alpha.md", "--limit", "0"], 0),
-        (["links", "broken", "--folder", ""], ["alpha.md"]),
-        (["links", "broken", "--folder", "notes/"], ["notes/beta.md"]),
-        (["links", "broken", "--folder", "absent"], []),
-        (["links", "to", "island.md"], []),
-        (["links", "from", "island.md"], []),
-        (
-            ["links", "path", "alpha.md", "island.md"],
-            {"found": False, "path": [], "hops": -1},
-        ),
-        (
-            ["links", "path", "notes/deep/delta.md", "notes/ø.md", "--max-depth", "1"],
-            {"found": False, "path": [], "hops": -1},
-        ),
-        (
-            ["links", "path", "notes/ø.md", "alpha.md", "--max-depth", "0"],
-            {"found": True, "path": ["notes/ø.md", "alpha.md"], "hops": 1},
-        ),
-        (
-            ["links", "path", "notes/ø.md", "notes/ø.md"],
-            {"found": True, "path": ["notes/ø.md"], "hops": 0},
-        ),
-    ],
-)
-def test_graph_native_boundaries(
-    remote: bool, arguments: list[str], expected: Any
-) -> None:
-    """Empty results stay successful, root/subtree scopes stay distinct, native depth clamps."""
-    with reader_backend(remote) as connection:
-        result = CliRunner().invoke(
-            app, [*arguments, *connection, "--json", "--wait-for-pending-writes"]
-        )
-    assert result.exit_code == 0, result.output
-    data = json.loads(result.stdout)
-    if type(expected) is int:
-        assert len(data) == expected
-    elif isinstance(expected, list) and expected:
-        assert [row["source_path"] for row in data] == expected
-    else:
-        assert data == expected
-
-
-@pytest.mark.usefixtures("graph_source")
-@pytest.mark.parametrize("remote", [False, True], ids=["local", "http"])
-@pytest.mark.parametrize(
-    "arguments",
-    [
-        ["links", "to", "ALPHA.md"],
-        ["links", "from", "missing.md"],
-        ["links", "path", "missing.md", "alpha.md"],
-        ["links", "path", "alpha.md", "missing.md"],
-        ["links", "path", "missing.md", "missing.md"],
-        ["links", "from", "../escape.md"],
-    ],
-)
-def test_graph_missing_endpoints_are_errors(remote: bool, arguments: list[str]) -> None:
-    """Missing, wrong-case and invalid identities must not become empty graph successes."""
-    with reader_backend(remote) as connection:
-        result = CliRunner().invoke(app, [*arguments, *connection, "--json"])
-    assert result.exit_code == 1, result.output
-    assert result.stdout == ""
-    assert "ERROR:" in result.stderr
-
-
-@pytest.mark.parametrize("remote", [False, True], ids=["local", "http"])
-def test_connection_upper_depth_clamp(graph_source: Path, remote: bool) -> None:
-    """Depth above ten cannot expose an eleven-hop connection."""
-    for i in range(12):
-        (graph_source / f"chain{i}.md").write_text(
-            f"# {i}\n" + (f"[Next](chain{i + 1}.md)\n" if i < 11 else "")
-        )
-    with reader_backend(remote) as connection:
-        found = CliRunner().invoke(
-            app,
-            [
-                "links",
-                "path",
-                "chain0.md",
-                "chain10.md",
-                "--max-depth",
-                "100",
-                *connection,
-                "--json",
-            ],
-        )
-        absent = CliRunner().invoke(
-            app,
-            [
-                "links",
-                "path",
-                "chain0.md",
-                "chain11.md",
-                "--max-depth",
-                "100",
-                *connection,
-                "--json",
-            ],
-        )
-    assert found.exit_code == absent.exit_code == 0, (found.output, absent.output)
-    assert json.loads(found.stdout) == {
-        "found": True,
-        "path": [f"chain{i}.md" for i in range(11)],
-        "hops": 10,
-    }
-    assert json.loads(absent.stdout) == {"found": False, "path": [], "hops": -1}
-
-
-_NAMES = ["a.md", "n/é.md", "n/ß.md", "isolated.md"]
-_EDGES = st.sets(st.tuples(st.integers(0, 3), st.integers(0, 3)))
-
-
-def _write_graph(root: Path, edges: set[tuple[int, int]]) -> None:
-    for i, name in enumerate(_NAMES):
-        note = root / name
-        note.parent.mkdir(exist_ok=True)
-        note.write_text(
-            f"# Note {i}\n"
-            + "".join(f"[edge](/{_NAMES[b]})\n" for a, b in sorted(edges) if a == i),
-            encoding="utf-8",
-        )
-
-
-def _invoke_local(directory: str, *args: str) -> Any:
-    result = CliRunner().invoke(
-        app, [*args, "--local", "--source-dir", directory, "--json"]
+    @pytest.mark.parametrize(
+        ("command", "tool", "arguments"),
+        [
+            ("to a.md", "get_backlinks", {"path": "a.md"}),
+            ("to a.md -n 0", "get_backlinks", {"path": "a.md", "limit": 0}),
+            ("from a.md", "get_outlinks", {"path": "a.md"}),
+            ("from a.md --limit 3", "get_outlinks", {"path": "a.md", "limit": 3}),
+            ("broken", "get_broken_links", {}),
+            # An empty folder is the root alone, so it is not left out.
+            ("broken --folder=", "get_broken_links", {"folder": ""}),
+            ("orphans", "get_orphan_notes", {}),
+            ("hubs", "get_most_linked", {"limit": 10}),
+            ("hubs -n 3", "get_most_linked", {"limit": 3}),
+            (
+                "path a.md b.md",
+                "get_connection_path",
+                {"source": "a.md", "target": "b.md", "max_depth": 10},
+            ),
+            (
+                "path a.md b.md --max-depth 2",
+                "get_connection_path",
+                {"source": "a.md", "target": "b.md", "max_depth": 2},
+            ),
+        ],
     )
-    assert result.exit_code == 0, result.output
-    return json.loads(result.stdout)
+    def test_a_command_asks_for_one_read(
+        self, run_read: MagicMock, command: str, tool: str, arguments: dict[str, Any]
+    ) -> None:
+        result = CliRunner().invoke(app, ["links", *command.split()])
+        assert result.exit_code == 0, result.output
+        run_read.assert_called_once()
+        assert run_read.call_args.args[:2] == (tool, arguments)
 
-
-@given(_EDGES, st.integers(0, 3))
-@settings(max_examples=examples(24), deadline=None)
-def test_graph_directed_edge_property(edges: set[tuple[int, int]], source: int) -> None:
-    """Backlink and outlink adapters preserve the fixture's exact directed edges."""
-    with TemporaryDirectory() as directory:
-        _write_graph(Path(directory), edges)
-        outgoing = _invoke_local(directory, "links", "from", _NAMES[source])
-        incoming = _invoke_local(directory, "links", "to", _NAMES[source])
-        assert {row["target_path"] for row in outgoing} == {
-            _NAMES[b] for a, b in edges if a == source
-        }
-        assert {row["source_path"] for row in incoming} == {
-            _NAMES[a] for a, b in edges if b == source
-        }
-
-
-@given(_EDGES, st.integers(0, 3), st.integers(0, 3))
-@settings(max_examples=examples(24), deadline=None)
-def test_graph_connection_property(
-    edges: set[tuple[int, int]], source: int, target: int
-) -> None:
-    """Connection adapters retain shortest undirected hops, endpoints and empty outcomes."""
-    distances = [[0 if a == b else 99 for b in range(4)] for a in range(4)]
-    for a, b in edges:
-        if a != b:
-            distances[a][b] = distances[b][a] = 1
-    # Independent all-pairs oracle; do not reuse native graph traversal.
-    for intermediate in range(4):
-        for a in range(4):
-            for b in range(4):
-                distances[a][b] = min(
-                    distances[a][b],
-                    distances[a][intermediate] + distances[intermediate][b],
-                )
-    with TemporaryDirectory() as directory:
-        _write_graph(Path(directory), edges)
-        forward = _invoke_local(
-            directory, "links", "path", _NAMES[source], _NAMES[target]
+    @pytest.mark.parametrize(
+        "command", ["to a.md", "from a.md", "broken", "orphans", "hubs", "path a b"]
+    )
+    def test_every_command_takes_the_shared_options(
+        self, run_read: MagicMock, command: str
+    ) -> None:
+        url = "https://example.com/mcp"
+        shared = ["--server", url, "--timeout", "5", "--wait-for-pending-writes"]
+        result = CliRunner().invoke(
+            app, ["links", *command.split(), *shared, "--agent"]
         )
-        reverse = _invoke_local(
-            directory, "links", "path", _NAMES[target], _NAMES[source]
-        )
-        distance = distances[source][target]
-        if distance == 99:
-            assert forward == reverse == {"found": False, "path": [], "hops": -1}
-        else:
-            assert forward["found"] is reverse["found"] is True
-            assert forward["hops"] == reverse["hops"] == distance
-            assert forward["path"][0] == reverse["path"][-1] == _NAMES[source]
-            assert forward["path"][-1] == reverse["path"][0] == _NAMES[target]
-            assert len(forward["path"]) == distance + 1
-            for a, b in zip(forward["path"], forward["path"][1:], strict=False):
-                assert (_NAMES.index(a), _NAMES.index(b)) in edges or (
-                    _NAMES.index(b),
-                    _NAMES.index(a),
-                ) in edges
+        assert result.exit_code == 0, result.output
+        _tool, arguments, options = run_read.call_args.args[:3]
+        assert arguments["wait_for_pending_writes"] is True
+        assert options == ClientOptions(url, False, 5.0)
+        assert result.stdout.startswith(f"OK links {command.split()[0]} count=0 ")
 
 
-@pytest.mark.parametrize("remote", [False, True], ids=["local", "http"])
-@pytest.mark.parametrize("command", ["links orphans", "links hubs", "links broken"])
-def test_empty_graph_lists_succeed(
-    graph_source: Path, remote: bool, command: str
+@pytest.mark.small
+def test_a_remote_read_ignores_a_broken_local_configuration(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A completed empty graph returns lists rather than unavailable or fabricated notes."""
-    for note in graph_source.rglob("*.md"):
-        note.unlink()
-    with reader_backend(remote) as connection:
-        result = CliRunner().invoke(app, [*command.split(), *connection, "--json"])
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", "/missing/client/vault")
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER", "not-a-provider")
+    with patch("markdown_vault_mcp._cli_remote.call_read", autospec=True) as called:
+        called.return_value = RemoteReply([], {"index_stale": False})
+        result = CliRunner().invoke(
+            app, ["links", "orphans", "--server", "https://example.com/mcp", "--json"]
+        )
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout) == []
 
 
-@pytest.mark.usefixtures("graph_source")
-def test_remote_graph_does_not_construct_local_config(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A graph HTTP read must succeed when client-side source configuration is invalid."""
-    with reader_backend(True) as connection:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", "/missing/client/vault")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER", "not-a-provider")
-        result = CliRunner().invoke(
-            app,
-            [
-                "links",
-                "path",
-                "notes/deep/delta.md",
-                "notes/ø.md",
-                *connection,
-                "--json",
-            ],
-        )
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout) == {
-        "found": True,
-        "path": ["notes/deep/delta.md", "notes/beta.md", "notes/ø.md"],
-        "hops": 2,
+def _link(source: str, title: str, target: str) -> dict[str, Any]:
+    """A backlink row from *source*, whose link is written as *target*."""
+    return {
+        "source_path": source,
+        "source_title": title,
+        "link_text": "Beta",
+        "link_type": "markdown",
+        "fragment": None,
+        "raw_target": target,
     }
 
 
-def test_graph_shared_index_never_initializes_embedding_model(
+# Medium: a vault builds an index of files, and a server answers over HTTP.
+@pytest.mark.medium
+@pytest.mark.usefixtures("graph_source")
+@pytest.mark.parametrize("remote", [False, True], ids=["local", "http"])
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        (
+            "to notes/beta.md",
+            [
+                _link("alpha.md", "Alpha", "notes/beta.md"),
+                _link("notes/deep/delta.md", "Delta", "../beta.md"),
+            ],
+        ),
+        (
+            "from notes/beta.md --limit 1",
+            [
+                {
+                    "target_path": "notes/ø.md",
+                    "link_text": "Gamma",
+                    "link_type": "markdown",
+                    "fragment": None,
+                    "exists": True,
+                    "raw_target": "ø.md",
+                }
+            ],
+        ),
+        (
+            "broken --folder notes",
+            [
+                {
+                    "source_path": "notes/beta.md",
+                    "source_title": "Beta",
+                    "target_path": "notes/missing.md",
+                    "link_text": "Lost",
+                    "link_type": "markdown",
+                    "fragment": None,
+                    "raw_target": "missing.md",
+                }
+            ],
+        ),
+        (
+            "orphans",
+            [
+                {
+                    "path": "island.md",
+                    "title": "Island",
+                    "folder": "",
+                    "frontmatter": {},
+                    "modified_at": 1700000000.0,
+                    "kind": "note",
+                    "content_chars": 22,
+                }
+            ],
+        ),
+        (
+            "hubs --limit 1",
+            [
+                {
+                    "path": "notes/beta.md",
+                    "title": "Beta",
+                    "folder": "notes",
+                    "backlink_count": 2,
+                }
+            ],
+        ),
+        (
+            "path notes/deep/delta.md notes/ø.md",
+            {
+                "found": True,
+                "path": ["notes/deep/delta.md", "notes/beta.md", "notes/ø.md"],
+                "hops": 2,
+            },
+        ),
+        (
+            "path notes/deep/delta.md notes/ø.md --max-depth 1",
+            {"found": False, "path": [], "hops": -1},
+        ),
+    ],
+)
+def test_a_vault_and_its_server_give_the_same_answer(
+    remote: bool, command: str, expected: Any
+) -> None:
+    with reader_backend(remote) as connection:
+        result = CliRunner().invoke(
+            app, ["links", *command.split(), *connection, "--json"]
+        )
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == expected
+
+
+@pytest.mark.medium  # A vault builds an index of files.
+@pytest.mark.usefixtures("graph_source")
+def test_a_note_that_does_not_exist_is_an_error() -> None:
+    result = CliRunner().invoke(app, ["links", "to", "absent.md", "--local", "--json"])
+    assert result.exit_code == 1, result.output
+    assert result.stdout == ""
+    assert result.stderr.startswith("ERROR: ")
+    assert "absent.md" in result.stderr
+
+
+@pytest.mark.medium  # A vault builds the index file that the command reads.
+def test_a_stored_index_is_read_without_a_model_and_left_as_it_is(
     graph_source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Graph reads need only the completed keyword index, even with a local model configured."""
-    from markdown_vault_mcp.vault import Vault, VaultSettings
-
     index = tmp_path / "graph.sqlite"
     vault = Vault(source_dir=graph_source, settings=VaultSettings(index_path=index))
     try:
@@ -329,95 +229,17 @@ def test_graph_shared_index_never_initializes_embedding_model(
     finally:
         vault.close()
     before = index.read_bytes()
+    vectors = tmp_path / "vectors.db"
+    vectors.write_bytes(b"the vectors of the operator")
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEX_PATH", str(index))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER", "fastembed")
-    vectors = tmp_path / "vectors.db"
-    vectors.write_bytes(b"operator-owned vector sidecar must stay untouched")
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", str(vectors))
-
-    def forbidden_model(*_args: Any, **_kwargs: Any) -> Any:
-        raise AssertionError("graph read initialized an embedding model")
-
-    monkeypatch.setattr(
-        "markdown_vault_mcp.providers.get_embedding_provider", forbidden_model
-    )
-    result = CliRunner().invoke(
-        app, ["links", "to", "notes/beta.md", "--local", "--json"]
-    )
-    assert result.exit_code == 0, (result.output, result.exception)
-    assert [row["source_path"] for row in json.loads(result.stdout)] == [
-        "alpha.md",
-        "notes/deep/delta.md",
-    ]
+    with patch(
+        "markdown_vault_mcp.providers.get_embedding_provider", autospec=True
+    ) as get_model:
+        result = CliRunner().invoke(app, ["links", "orphans", "--local", "--json"])
+    assert result.exit_code == 0, result.output
+    assert [note["path"] for note in json.loads(result.stdout)] == ["island.md"]
+    get_model.assert_not_called()
     assert index.read_bytes() == before
-    assert vectors.read_bytes() == b"operator-owned vector sidecar must stay untouched"
-
-
-@pytest.mark.parametrize("remote", [False, True], ids=["local", "http"])
-def test_graph_preserves_link_rows_and_distinct_hub_sources(
-    graph_source: Path, remote: bool
-) -> None:
-    """Repeated link rows retain all fields while hub counts remain distinct-note counts."""
-    (graph_source / "alpha.md").write_text(
-        "# Alpha\n[First](notes/beta.md#Heading)\n[Second](notes/beta.md)\n",
-        encoding="utf-8",
-    )
-    with reader_backend(remote) as connection:
-        outgoing = CliRunner().invoke(
-            app, ["links", "from", "alpha.md", *connection, "--json"]
-        )
-        hubs = CliRunner().invoke(
-            app, ["links", "hubs", "--limit", "1", *connection, "--json"]
-        )
-    assert outgoing.exit_code == hubs.exit_code == 0, (outgoing.output, hubs.output)
-    assert json.loads(outgoing.stdout) == [
-        {
-            "target_path": "notes/beta.md",
-            "link_text": "First",
-            "link_type": "markdown",
-            "fragment": "Heading",
-            "exists": True,
-            "raw_target": "notes/beta.md#Heading",
-        },
-        {
-            "target_path": "notes/beta.md",
-            "link_text": "Second",
-            "link_type": "markdown",
-            "fragment": None,
-            "exists": True,
-            "raw_target": "notes/beta.md",
-        },
-    ]
-    assert json.loads(hubs.stdout)[0] == {
-        "path": "notes/beta.md",
-        "title": "Beta",
-        "folder": "notes",
-        "backlink_count": 2,
-    }
-
-
-@given(st.one_of(st.none(), st.integers(-(2**63), 2**63 - 1)))
-@settings(max_examples=examples(16), deadline=None)
-def test_graph_limit_property(limit: int | None) -> None:
-    """Native link limits allow zero/negative values and have no hidden ten-row default."""
-    with TemporaryDirectory() as directory:
-        root = Path(directory)
-        (root / "hub.md").write_text(
-            "# Hub\n" + "".join(f"[Spoke](spoke{i}.md)\n" for i in range(12))
-        )
-        for i in range(12):
-            (root / f"spoke{i}.md").write_text(f"# Spoke {i}\n[Hub](hub.md)\n")
-        options = [] if limit is None else ["--limit", str(limit)]
-        for command in ["links to", "links from", "links hubs"]:
-            arguments = [] if command == "links hubs" else ["hub.md"]
-            rows = _invoke_local(directory, *command.split(), *arguments, *options)
-            population = 13 if command == "links hubs" else 12
-            cap = (
-                (10 if command == "links hubs" else population)
-                if limit is None
-                else limit
-            )
-            assert len(rows) == (population if cap < 0 else min(population, cap))
-            if command == "links hubs" and rows:
-                assert rows[0]["path"] == "hub.md"
-                assert rows[0]["backlink_count"] == 12
+    assert vectors.read_bytes() == b"the vectors of the operator"

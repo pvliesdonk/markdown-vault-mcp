@@ -10,7 +10,10 @@ best-effort probe whose reason is written at the call.
 from __future__ import annotations
 
 import ast
+import functools
 from pathlib import Path
+
+import pytest
 
 _SRC = Path(__file__).resolve().parents[1] / "src" / "markdown_vault_mcp"
 
@@ -64,6 +67,7 @@ def _enclosing(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> str:
     return "<module>"
 
 
+@functools.cache  # parsing the whole package takes most of a second
 def _calls() -> list[tuple[str, str, int]]:
     found: list[tuple[str, str, int]] = []
     for path in sorted(_SRC.rglob("*.py")):
@@ -82,6 +86,7 @@ def _calls() -> list[tuple[str, str, int]]:
     return found
 
 
+@pytest.mark.medium
 def test_no_pathlib_existence_predicates_outside_the_allowlist() -> None:
     offenders = [
         f"{rel}:{line} in {name}()"
@@ -94,12 +99,14 @@ def test_no_pathlib_existence_predicates_outside_the_allowlist() -> None:
     )
 
 
+@pytest.mark.medium
 def test_every_allowlisted_site_still_exists() -> None:
     """A stale allowlist entry would quietly permit a new call there."""
     present = {(rel, name) for rel, name, _ in _calls()}
     assert set(_ALLOWED) <= present
 
 
+@pytest.mark.small
 def test_the_guard_recognises_every_form() -> None:
     source = (
         "import os\n"

@@ -95,6 +95,21 @@ def why_not_integrated(caplog: pytest.LogCaptureFixture) -> str:
     return record.getMessage().partition(" error=")[2]
 
 
+def served_bytes(root: Path) -> dict[str, bytes]:
+    """Return the bytes of every file under *root* outside ``.git``, by path."""
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file() and ".git" not in path.relative_to(root).parts
+    }
+
+
+def unfinished_operations(repo: Path) -> list[str]:
+    """Return what under ``.git`` marks a rebase or a merge as not concluded."""
+    markers = ("rebase-merge", "rebase-apply", "MERGE_HEAD")
+    return [name for name in markers if (repo / ".git" / name).exists()]
+
+
 def _git_clone(pair: GitRepoPair, tmp_path: Path) -> Path:
     other = tmp_path / "other"
     _run_git(tmp_path, "clone", "-q", str(pair.remote_path), str(other))
@@ -109,6 +124,27 @@ def _git_commit(repo: Path, name: str, content: str | bytes, message: str) -> st
     _run_git(repo, "add", "--", name)
     _run_git(repo, "commit", "-qm", message)
     return _git_head(repo)
+
+
+def _seed_remote_commit(
+    pair: GitRepoPair, *, clone_name: str, file_name: str, body: str
+) -> None:
+    """Push one new commit to the bare remote from a sibling clone.
+
+    This simulates an out-of-band update to the upstream that the local
+    clone in *pair* has not yet seen.
+    """
+    sibling = pair.remote_path.parent / clone_name
+    sibling.mkdir()
+    _run_git(sibling, "init", "--initial-branch=main")
+    _run_git(sibling, "config", "user.email", "other@example.com")
+    _run_git(sibling, "config", "user.name", "Other")
+    _run_git(sibling, "remote", "add", "origin", str(pair.remote_path))
+    _run_git(sibling, "pull", "origin", "main")
+    (sibling / file_name).write_text(body)
+    _run_git(sibling, "add", file_name)
+    _run_git(sibling, "commit", "-m", f"remote commit: {file_name}")
+    _run_git(sibling, "push", "origin", "main")
 
 
 @pytest.fixture

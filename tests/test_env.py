@@ -10,6 +10,7 @@ from markdown_vault_mcp._env import env, env_float, env_int, parse_bool, parse_l
 from markdown_vault_mcp.exceptions import ConfigurationError
 
 
+@pytest.mark.small
 class TestEnv:
     def test_returns_default_when_unset(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.delenv("MYAPP_FOO", raising=False)
@@ -37,6 +38,7 @@ def _warnings(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [r for r in caplog.records if r.levelno == logging.WARNING]
 
 
+@pytest.mark.small
 class TestEnvInt:
     def test_unset_returns_default(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.delenv("MYAPP_N", raising=False)
@@ -186,6 +188,7 @@ class TestEnvInt:
         assert "MYAPP__N" not in str(exc.value)
 
 
+@pytest.mark.small
 class TestEnvFloat:
     def test_unset_returns_default(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.delenv("MYAPP_X", raising=False)
@@ -317,6 +320,7 @@ class TestEnvFloat:
         assert env_float("MYAPP", "X") == 1000.0
 
 
+@pytest.mark.small
 class TestParseBool:
     @pytest.mark.parametrize("value", ["1", "true", "True", "TRUE", "yes", "on"])
     def test_truthy(self, value: str):
@@ -327,6 +331,7 @@ class TestParseBool:
         assert parse_bool(value) is False
 
 
+@pytest.mark.small
 class TestParseList:
     def test_empty(self):
         assert parse_list("") == []
@@ -341,6 +346,7 @@ class TestParseList:
         assert parse_list("a,,b,") == ["a", "b"]
 
 
+@pytest.mark.small
 class TestRequired:
     @pytest.mark.parametrize("reader", [env, env_int, env_float])
     def test_unset_raises_naming_the_key(
@@ -414,6 +420,7 @@ class TestRequired:
         assert env_int("MYAPP", "FOO", 3, required=False) == 3
 
 
+@pytest.mark.medium
 def test_reading_the_environment_does_not_load_the_server_stack() -> None:
     """The CLI client's env read imports neither FastMCP nor pvl-core (#2016)."""
     import subprocess

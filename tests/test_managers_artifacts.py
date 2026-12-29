@@ -1,26 +1,21 @@
-"""Tests for :class:`ArtifactStore` (#1235).
+"""Tests for :class:`ArtifactStore` (#1235), over the in-memory file layer.
 
-Constructed directly, with no ``DocumentManager`` and no FTS index, so these
-exercise the store rather than the manager that composes it.
-
-Two are structural rather than behavioural. The wiring test pins that the
-store shares the manager's lock and notifier *by identity*: a private lock
-would stop artifact writes serialising against note writes and would leave
-``Vault.pause_writes`` unable to hold artifacts still during a git rebase. And
-``unlink``/``move`` are asserted to fire *no* callback, because the manager
-fires exactly one after its note/artifact branch closes — owning it in the
-store would double-fire or move it outside the lock.
+:meth:`~ArtifactStore.unlink` and :meth:`~ArtifactStore.move` report no write:
+the manager reports one after its note or attachment branch closes, so a
+report from the store would double it or move it outside the lock.
 """
 
 from __future__ import annotations
 
+import base64
 import logging
 import threading
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from unittest.mock import DEFAULT, MagicMock, Mock
 
 import pytest
 
+from markdown_vault_mcp._vault_files import VaultFiles
 from markdown_vault_mcp.exceptions import (
     ConcurrentModificationError,
     DocumentExistsError,
@@ -28,390 +23,437 @@ from markdown_vault_mcp.exceptions import (
     InvalidRequestError,
     ReadOnlyError,
 )
+from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.hashing import compute_etag
 from markdown_vault_mcp.managers._write_notifier import WriteNotifier
 from markdown_vault_mcp.managers.artifacts import ArtifactPolicy, ArtifactStore
+from markdown_vault_mcp.managers.document import DocumentManager
+from markdown_vault_mcp.scanner import HeadingChunker
+from tests.fixtures.vault_files import MemoryFiles
 
 if TYPE_CHECKING:
-    from markdown_vault_mcp.types import WriteOperation
+    from collections.abc import Callable
+    from pathlib import Path
+
+#: A write as the store reports it: path, content and operation.
+Report = tuple[Any, ...]
 
 
-class _Recorder:
-    """Captures the calls a WriteNotifier would forward."""
-
-    def __init__(self) -> None:
-        self.calls: list[tuple[Path, str, str]] = []
-        self.renames: list[tuple[Path, str, Path]] = []
-
-    def __call__(
-        self, path: Path, content: str, operation: WriteOperation, /, **_kw: Any
-    ) -> None:
-        if operation == "rename":
-            self.renames.append((path, content, Path()))
-        else:
-            self.calls.append((path, content, operation))
+def _files(**attachments: bytes) -> MemoryFiles:
+    """Return a vault holding *attachments*, each keyword naming a ``.png``."""
+    files = MemoryFiles()
+    for name, data in attachments.items():
+        files.add(files.root / f"{name}.png", data)
+    return files
 
 
 def _store(
-    tmp_path: Path,
+    files: MemoryFiles,
     *,
-    extensions: list[str] | None = None,
-    read_only: bool = False,
-    write_protect_existing: bool = False,
-) -> tuple[ArtifactStore, _Recorder]:
-    recorder = _Recorder()
-    store = ArtifactStore(
-        tmp_path,
-        write_lock=threading.RLock(),
-        notifier=WriteNotifier(recorder),
-        policy=ArtifactPolicy(
-            attachment_extensions=extensions,
-            read_only=read_only,
-            write_protect_existing=write_protect_existing,
-        ),
+    through: VaultFiles | None = None,
+    lock: Any = None,
+    reports: list[Report] | None = None,
+    **policy: Any,
+) -> ArtifactStore:
+    """Build a writable store over *files*.
+
+    Args:
+        files: The vault's files; its root is the vault folder.
+        through: The file operations the store makes, when a test stubs or
+            watches them; *files* itself otherwise.
+        lock: The shared write lock; a new one otherwise.
+        reports: Collects each write the store reports.
+        policy: Fields of ``ArtifactPolicy``.
+
+    Returns:
+        The store.
+    """
+    seen: list[Report] = [] if reports is None else reports
+    return ArtifactStore(
+        files.root,
+        write_lock=lock or threading.RLock(),
+        notifier=WriteNotifier(lambda *write: seen.append(write)),
+        policy=ArtifactPolicy(**{"read_only": False, **policy}),
+        files=through or files,
     )
-    return store, recorder
 
 
+def _watched(files: MemoryFiles) -> Mock:
+    """Return *files* behind a mock, to stub one operation or see its calls."""
+    return Mock(spec=VaultFiles, wraps=files)
+
+
+#: Every way to look at one attachment.
+LOOKS = pytest.mark.parametrize(
+    "look",
+    [ArtifactStore.size, ArtifactStore.read, ArtifactStore.read_bytes],
+    ids=["size", "read", "read_bytes"],
+)
+
+
+@pytest.mark.small
 class TestValidatePath:
-    def test_accepts_allowlisted(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path)
-        assert store.validate_path("assets/a.png") == tmp_path / "assets/a.png"
-
-    def test_rejects_markdown(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path)
-        with pytest.raises(ValueError, match="use the note read/write methods"):
-            store.validate_path("note.md")
-
-    def test_rejects_traversal(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path)
-        with pytest.raises(ValueError, match="traversal"):
-            store.validate_path("../outside.png")
-
-    def test_rejects_disallowed_extension_logging_the_env_var(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """The operator-facing hint is the contract, not an implementation detail.
-
-        It goes in the log, where the operator reads it; the model's text says
-        what is allowed and names no setting it cannot reach (#1639).
-        """
-        store, _ = _store(tmp_path, extensions=["png"])
-        with caplog.at_level(logging.INFO), pytest.raises(ValueError) as exc:
-            store.validate_path("a.xyz")
-        assert "not in the attachment allowlist" in str(exc.value)
-        assert "MARKDOWN_VAULT_MCP_ATTACHMENT_EXTENSIONS" not in str(exc.value)
-        assert any(
-            "MARKDOWN_VAULT_MCP_ATTACHMENT_EXTENSIONS" in r.getMessage()
-            for r in caplog.records
-        )
-
-    @pytest.mark.parametrize("configured", ["pdf", "PDF", ".pdf"])
-    def test_allowlist_spelling_does_not_change_what_it_matches(
-        self, tmp_path: Path, configured: str
-    ) -> None:
-        """The reported repro (#1239): `ATTACHMENT_EXTENSIONS=PDF` matched nothing.
-
-        The rejection even echoed the operator's own spelling back at them.
-        """
-        store, _ = _store(tmp_path, extensions=[configured])
-        assert store.validate_path("docs/report.pdf") == tmp_path / "docs/report.pdf"
-
-    def test_wildcard_accepts_anything_non_markdown(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path, extensions=["*"])
-        assert store.validate_path("a.whatever")
-        with pytest.raises(ValueError, match="use the note read/write methods"):
-            store.validate_path("a.md")
-
-
-class TestSize:
-    def test_returns_byte_size(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path)
-        (tmp_path / "a.png").write_bytes(b"12345")
-        assert store.size("a.png") == 5
-
-    def test_missing_raises(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path)
-        with pytest.raises(ValueError, match="Attachment not found"):
-            store.size("gone.png")
-
-    def test_stat_race_surfaces_as_value_error(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A file vanishing before its stat is absence, not an OSError leak."""
-        store, _ = _store(tmp_path)
-
-        class _Racy:
-            def stat(self) -> object:
-                raise FileNotFoundError("vanished mid-stat")
-
-        monkeypatch.setattr(store, "validate_path", lambda _p: _Racy())
-        with pytest.raises(DocumentNotFoundError, match="Attachment not found"):
-            store.size("gone.png")
-
-
-class TestRead:
-    def test_raw_bytes(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path)
-        (tmp_path / "a.png").write_bytes(b"\x00\xffraw")
-        assert store.read_bytes("a.png") == b"\x00\xffraw"
+    def test_an_allowed_path_resolves_under_the_vault(self) -> None:
+        files = _files()
+        path = _store(files).validate_path("assets/a.png")
+        assert path == files.root / "assets" / "a.png"
 
     @pytest.mark.parametrize(
         ("path", "message"),
         [
             ("note.md", "use the note read/write methods"),
-            ("../escape.png", "traversal"),
+            ("../outside.png", "traversal"),
+            ("/etc/passwd.pdf", "traversal"),
+            ("a\x00.png", "NUL"),
         ],
     )
-    def test_raw_bytes_validates_the_path(
-        self, tmp_path: Path, path: str, message: str
-    ) -> None:
-        store, _ = _store(tmp_path)
+    def test_a_path_it_does_not_serve_is_refused(self, path: str, message: str) -> None:
         with pytest.raises(InvalidRequestError, match=message):
-            store.read_bytes(path)
+            _store(_files()).validate_path(path)
 
-    @pytest.mark.parametrize("method", ["read", "read_bytes"])
-    def test_read_refusal_is_not_missing(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, method: str
+    @pytest.mark.parametrize("path", ["note.md", "a.xyz", "a\x00.png"])
+    def test_the_spelling_alone_can_refuse_a_path(self, path: str) -> None:
+        with pytest.raises(InvalidRequestError):
+            _store(_files()).check_path(path)
+
+    def test_a_refused_extension_names_the_setting_in_the_log_only(
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        store, _ = _store(tmp_path)
-        (tmp_path / "a.png").write_bytes(b"data")
+        """The model's text says what is allowed; the operator reads the log (#1639)."""
+        setting = "MARKDOWN_VAULT_MCP_ATTACHMENT_EXTENSIONS"
+        store = _store(_files(), attachment_extensions=["png"])
+        with (
+            caplog.at_level(logging.INFO),
+            pytest.raises(
+                InvalidRequestError, match=r"allowlist.*Allowed: \.png\."
+            ) as e,
+        ):
+            store.validate_path("a.xyz")
+        assert setting not in str(e.value)
+        assert setting in caplog.text
 
-        def fail(_path: Path) -> bytes:
-            raise PermissionError("read failed")
+    @pytest.mark.parametrize("configured", ["pdf", "PDF", ".pdf"])
+    def test_the_spelling_of_an_allowed_extension_does_not_matter(
+        self, configured: str
+    ) -> None:
+        """``ATTACHMENT_EXTENSIONS=PDF`` once matched nothing (#1239)."""
+        files = _files()
+        store = _store(files, attachment_extensions=[configured])
+        assert store.validate_path("report.pdf") == files.root / "report.pdf"
 
-        monkeypatch.setattr(Path, "read_bytes", fail)
-        with pytest.raises(ValueError, match="cannot be read") as exc:
-            getattr(store, method)("a.png")
-        assert not isinstance(exc.value, DocumentNotFoundError)
+    def test_the_wildcard_allows_everything_but_a_note(self) -> None:
+        files = _files()
+        store = _store(files, attachment_extensions=["*"])
+        assert store.validate_path("a.whatever") == files.root / "a.whatever"
+        with pytest.raises(InvalidRequestError, match="use the note read/write"):
+            store.validate_path("a.md")
 
-    def test_returns_content_and_metadata(self, tmp_path: Path) -> None:
-        import base64
 
-        store, _ = _store(tmp_path)
+@pytest.mark.small
+class TestRead:
+    def test_the_size_needs_no_read(self) -> None:
+        files = _files(a=b"12345")
+        watched = _watched(files)
+        assert _store(files, through=watched).size("a.png") == 5
+        watched.read_bytes.assert_not_called()
+
+    def test_the_raw_bytes(self) -> None:
+        store = _store(_files(a=b"\x00\xffraw"))
+        assert store.read_bytes("a.png") == b"\x00\xffraw"
+
+    def test_the_content_with_its_metadata(self) -> None:
         raw = b"\x89PNG fake"
-        (tmp_path / "a.png").write_bytes(raw)
-
-        got = store.read("a.png")
-
-        assert got.path == "a.png"
-        assert got.mime_type == "image/png"
-        assert got.size_bytes == len(raw)
+        files = _files(a=raw)
+        facts = files.facts(files.root / "a.png")
+        assert facts is not None
+        got = _store(files).read("a.png")
+        assert (got.path, got.mime_type, got.size_bytes) == ("a.png", "image/png", 9)
         assert base64.b64decode(got.content_base64) == raw
+        assert got.modified_at == facts.modified_at
         assert got.etag == compute_etag(raw)
 
-    def test_missing_raises(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path)
-        with pytest.raises(ValueError, match="Attachment not found"):
-            store.read("gone.png")
-
-
-class TestWrite:
-    def test_creates_and_reports_created(self, tmp_path: Path) -> None:
-        store, rec = _store(tmp_path)
-        result = store.write("assets/a.png", b"bytes")
-
-        assert result.created is True
-        assert (tmp_path / "assets/a.png").read_bytes() == b"bytes"
-        assert rec.calls == [(tmp_path / "assets/a.png", "", "write")]
-
-    def test_overwrite_reports_not_created(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path)
-        (tmp_path / "a.png").write_bytes(b"old")
-        assert store.write("a.png", b"new").created is False
-        assert (tmp_path / "a.png").read_bytes() == b"new"
-
-    def test_read_only_refuses(self, tmp_path: Path) -> None:
-        """Message pinned, not just the type.
-
-        The store and DocumentManager must refuse a read-only vault with the
-        same words: an operator hitting this sees one wording whichever path
-        raised, and pinning it is what stops the two drifting apart.
-        """
-        store, rec = _store(tmp_path, read_only=True)
-        with pytest.raises(
-            ReadOnlyError,
-            match="Vault is read-only; write operations are not permitted",
-        ):
-            store.write("a.png", b"x")
-        assert rec.calls == []
-
-    def test_read_only_message_matches_the_manager(self, tmp_path: Path) -> None:
-        """The two guards state the same rule, so they must say the same thing."""
-        from markdown_vault_mcp.fts_index import FTSIndex
-        from markdown_vault_mcp.managers.document import DocumentManager
-        from markdown_vault_mcp.scanner import HeadingChunker
-
-        store, _ = _store(tmp_path, read_only=True)
-        fts = FTSIndex(db_path=":memory:")
-        try:
-            mgr = DocumentManager(
-                fts,
-                tmp_path,
-                write_lock=threading.RLock(),
-                chunk_strategy=HeadingChunker(),
-                read_only=True,
-            )
-            with pytest.raises(ReadOnlyError) as from_store:
-                store.write("a.png", b"x")
-            with pytest.raises(ReadOnlyError) as from_manager:
-                mgr.write("a.md", "x")
-            assert str(from_store.value) == str(from_manager.value)
-        finally:
-            fts.close()
-
-    def test_write_protect_refuses_blind_overwrite(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path, write_protect_existing=True)
-        (tmp_path / "a.png").write_bytes(b"old")
-        with pytest.raises(DocumentExistsError, match="proof of read"):
-            store.write("a.png", b"new")
-
-    def test_write_protect_allows_with_if_match(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path, write_protect_existing=True)
-        (tmp_path / "a.png").write_bytes(b"old")
-        from markdown_vault_mcp.hashing import compute_file_hash
-
-        etag = compute_file_hash(tmp_path / "a.png")
-        assert store.write("a.png", b"new", etag).created is False
-
-    def test_if_match_mismatch_raises(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path)
-        (tmp_path / "a.png").write_bytes(b"old")
-        with pytest.raises(ConcurrentModificationError):
-            store.write("a.png", b"new", "not-the-etag")
-
-    def test_if_match_on_missing_file_raises(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path)
-        with pytest.raises(ConcurrentModificationError):
-            store.write("a.png", b"x", "some-etag")
-
-
-class TestUnlinkAndMove:
-    def test_unlink_removes_and_fires_nothing(self, tmp_path: Path) -> None:
-        """The manager owns the delete callback, so the store must stay silent."""
-        store, rec = _store(tmp_path)
-        (tmp_path / "a.png").write_bytes(b"x")
-
-        removed = store.unlink("a.png", None)
-
-        assert removed == tmp_path / "a.png"
-        assert not (tmp_path / "a.png").exists()
-        assert rec.calls == []
-        assert rec.renames == []
-
-    def test_unlink_missing_raises(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path)
-        with pytest.raises(DocumentNotFoundError, match="Attachment not found"):
-            store.unlink("gone.png", None)
-
-    def test_unlink_honours_if_match(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path)
-        (tmp_path / "a.png").write_bytes(b"x")
-        with pytest.raises(ConcurrentModificationError):
-            store.unlink("a.png", "wrong")
-
-    def test_move_relocates_and_fires_nothing(self, tmp_path: Path) -> None:
-        store, rec = _store(tmp_path)
-        (tmp_path / "a.png").write_bytes(b"x")
-
-        old_abs, new_abs = store.move("a.png", "sub/b.png", None)
-
-        assert old_abs == tmp_path / "a.png"
-        assert new_abs == tmp_path / "sub/b.png"
-        assert new_abs.read_bytes() == b"x"
-        assert rec.calls == []
-        assert rec.renames == []
-
-    def test_move_missing_source_raises(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path)
-        with pytest.raises(DocumentNotFoundError, match="Attachment not found"):
-            store.move("gone.png", "b.png", None)
-
-    def test_move_onto_existing_target_raises(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path)
-        (tmp_path / "a.png").write_bytes(b"x")
-        (tmp_path / "b.png").write_bytes(b"y")
-        with pytest.raises(DocumentExistsError, match="Target already exists"):
-            store.move("a.png", "b.png", None)
-
-    def test_move_honours_if_match(self, tmp_path: Path) -> None:
-        store, _ = _store(tmp_path)
-        (tmp_path / "a.png").write_bytes(b"x")
-        with pytest.raises(ConcurrentModificationError):
-            store.move("a.png", "b.png", "wrong")
-
-    def test_unlink_refuses_on_a_read_only_store(self, tmp_path: Path) -> None:
-        """The store enforces its own policy, not just the manager's.
-
-        DocumentManager.delete happens to check first, so this guard is
-        unreachable through that path -- which is exactly why it needs a test:
-        a store used directly would otherwise delete from a read-only vault.
-        """
-        store, _ = _store(tmp_path, read_only=True)
-        (tmp_path / "a.png").write_bytes(b"x")
-
-        with pytest.raises(ReadOnlyError):
-            store.unlink("a.png", None)
-
-        assert (tmp_path / "a.png").exists()
-
-    def test_move_refuses_on_a_read_only_store(self, tmp_path: Path) -> None:
-        """Same for move: policy holds however the store is reached."""
-        store, _ = _store(tmp_path, read_only=True)
-        (tmp_path / "a.png").write_bytes(b"x")
-
-        with pytest.raises(ReadOnlyError):
-            store.move("a.png", "b.png", None)
-
-        assert (tmp_path / "a.png").exists()
-        assert not (tmp_path / "b.png").exists()
-
-    def test_unlink_and_move_are_reentrant_under_the_managers_lock(
-        self, tmp_path: Path
+    @LOOKS
+    @pytest.mark.parametrize("path", ["gone.png", "album.png"])
+    def test_nothing_or_a_folder_there_is_not_found(
+        self, look: Callable[..., object], path: str
     ) -> None:
-        """Taking the lock inside must not deadlock the manager that holds it.
+        files = _files()
+        files.make_folders(files.root / "album.png")
+        with pytest.raises(DocumentNotFoundError, match="Attachment not found"):
+            look(_store(files), path)
 
-        DocumentManager.delete and .rename call these while already holding
-        the shared lock. It is an RLock, so re-acquiring on the same thread is
-        free -- this pins that, since a plain Lock here would hang the vault.
-        """
-        store, _ = _store(tmp_path)
-        (tmp_path / "a.png").write_bytes(b"x")
-        (tmp_path / "c.png").write_bytes(b"y")
+    @LOOKS
+    def test_a_refused_check_is_a_fault_not_absence(
+        self, look: Callable[..., object]
+    ) -> None:
+        files = _files()
+        files.add(files.root / "locked" / "a.png", b"x")
+        files.refuse(files.root / "locked")
+        with pytest.raises(ValueError, match="exists but cannot be read") as raised:
+            look(_store(files), "locked/a.png")
+        assert not isinstance(raised.value, InvalidRequestError)
 
-        with store._file_write_lock:
-            assert store.unlink("a.png", None) == tmp_path / "a.png"
-            old_abs, new_abs = store.move("c.png", "d.png", None)
+    @pytest.mark.parametrize("read", [ArtifactStore.read, ArtifactStore.read_bytes])
+    def test_a_refused_read_is_a_fault_not_absence(
+        self, read: Callable[..., object]
+    ) -> None:
+        files = _files(a=b"x")
+        stubbed = _watched(files)
+        stubbed.read_bytes.side_effect = PermissionError("read failed")
+        with pytest.raises(ValueError, match="cannot be read: read failed") as raised:
+            read(_store(files, through=stubbed), "a.png")
+        assert not isinstance(raised.value, InvalidRequestError)
 
-        assert not old_abs.exists()
-        assert new_abs.read_bytes() == b"y"
+    @pytest.mark.parametrize("read", [ArtifactStore.read, ArtifactStore.read_bytes])
+    def test_a_file_removed_before_its_read_is_not_found(
+        self, read: Callable[..., object]
+    ) -> None:
+        files = _files(a=b"x")
+        stubbed = _watched(files)
+        stubbed.read_bytes.side_effect = FileNotFoundError("vanished")
+        with pytest.raises(DocumentNotFoundError, match="Attachment not found"):
+            read(_store(files, through=stubbed), "a.png")
 
 
-class TestSharedWiring:
-    """The store must share the manager's lock and notifier, not copy them."""
+@pytest.mark.small
+class TestWrite:
+    def test_a_new_file_is_created_with_its_folders_and_reported(self) -> None:
+        files, reports = _files(), []
+        result = _store(files, reports=reports).write("deep/er/a.png", b"bytes")
+        target = files.root / "deep" / "er" / "a.png"
+        assert (result.path, result.created) == ("deep/er/a.png", True)
+        assert files.read_bytes(target) == b"bytes"
+        assert reports == [(target, "", "write")]
 
-    def test_manager_passes_its_own_lock_and_notifier(self, tmp_path: Path) -> None:
-        """Identity, not equality.
+    def test_an_overwrite_is_not_a_creation(self) -> None:
+        files = _files(a=b"old")
+        assert _store(files).write("a.png", b"new").created is False
+        assert files.read_bytes(files.root / "a.png") == b"new"
 
-        A private lock in the store would stop artifact writes serialising
-        against note writes, and would leave Vault.pause_writes unable to hold
-        artifacts still during a git rebase.
-        """
-        from markdown_vault_mcp.fts_index import FTSIndex
-        from markdown_vault_mcp.managers.document import DocumentManager
-        from markdown_vault_mcp.scanner import HeadingChunker
+    def test_a_protected_file_needs_proof_of_read(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        setting = "MARKDOWN_VAULT_MCP_WRITE_PROTECT_EXISTING"
+        files = _files(a=b"old")
+        store = _store(files, write_protect_existing=True)
+        with (
+            caplog.at_level(logging.INFO),
+            pytest.raises(DocumentExistsError, match="proof of read") as raised,
+        ):
+            store.write("a.png", b"new")
+        assert files.read_bytes(files.root / "a.png") == b"old"
+        assert setting not in str(raised.value)
+        assert setting in caplog.text
+        assert "if_match" in str(raised.value)
+        for note_tool in ("'edit'", "'append'"):
+            assert note_tool not in str(raised.value)
+        assert store.write("a.png", b"new", compute_etag(b"old")).created is False
+        assert store.write("b.png", b"first").created is True
 
-        fts = FTSIndex(db_path=":memory:")
-        try:
-            lock = threading.RLock()
-            mgr = DocumentManager(
-                fts,
-                tmp_path,
-                write_lock=lock,
-                chunk_strategy=HeadingChunker(),
-                read_only=False,
-            )
-            assert mgr._artifacts._file_write_lock is lock
-            assert mgr._artifacts._notifier is mgr._notifier
-        finally:
-            fts.close()
+    @pytest.mark.parametrize(
+        ("path", "found"),
+        [
+            ("a.png", compute_etag(b"old")),
+            ("missing.png", "(file does not exist)"),
+            ("album.png", "(file does not exist)"),
+        ],
+    )
+    def test_an_etag_that_is_not_the_files_refuses(self, path: str, found: str) -> None:
+        files, reports = _files(a=b"old"), []
+        files.make_folders(files.root / "album.png")
+        with pytest.raises(ConcurrentModificationError) as raised:
+            _store(files, reports=reports).write(path, b"new", "stale")
+        error = raised.value
+        assert (error.path, error.expected, error.actual) == (path, "stale", found)
+        assert files.read_bytes(files.root / "a.png") == b"old"
+        assert files.list_folder(files.root) == ["a.png", "album.png"]
+        assert reports == []
+
+
+@pytest.mark.small
+class TestUnlink:
+    def test_the_file_is_gone_and_nothing_is_reported(self) -> None:
+        files, reports = _files(a=b"x"), []
+        removed = _store(files, reports=reports).unlink("a.png", None)
+        assert removed == files.root / "a.png"
+        assert files.list_folder(files.root) == []
+        assert reports == []
+
+    @pytest.mark.parametrize("path", ["gone.png", "album.png"])
+    def test_nothing_or_a_folder_there_is_not_found(self, path: str) -> None:
+        files = _files()
+        files.make_folders(files.root / "album.png")
+        with pytest.raises(DocumentNotFoundError, match="Attachment not found"):
+            _store(files).unlink(path, None)
+
+    def test_only_the_files_own_etag_removes_it(self) -> None:
+        files = _files(a=b"x")
+        with pytest.raises(ConcurrentModificationError):
+            _store(files).unlink("a.png", compute_etag(b"other"))
+        assert files.list_folder(files.root) == ["a.png"]
+        _store(files).unlink("a.png", compute_etag(b"x"))
+        assert files.list_folder(files.root) == []
+
+    def test_an_etag_is_checked_without_reading_the_file_whole(self) -> None:
+        files = _files(a=b"x")
+        watched = _watched(files)
+        _store(files, through=watched).unlink("a.png", compute_etag(b"x"))
+        watched.read_bytes.assert_not_called()
+
+
+@pytest.mark.small
+class TestMove:
+    def test_the_file_moves_into_new_folders_and_nothing_is_reported(self) -> None:
+        files, reports = _files(a=b"x"), []
+        moved = _store(files, reports=reports).move("a.png", "sub/deep/b.png", None)
+        target = files.root / "sub" / "deep" / "b.png"
+        assert moved == (files.root / "a.png", target)
+        assert files.read_bytes(target) == b"x"
+        assert files.list_folder(files.root) == ["sub"]
+        assert reports == []
+
+    @pytest.mark.parametrize("path", ["gone.png", "album.png"])
+    def test_nothing_or_a_folder_there_is_not_found(self, path: str) -> None:
+        files = _files()
+        files.make_folders(files.root / "album.png")
+        with pytest.raises(DocumentNotFoundError, match="Attachment not found"):
+            _store(files).move(path, "b.png", None)
+
+    @pytest.mark.parametrize(
+        ("target", "message"),
+        [
+            (
+                "b.png",
+                r"'b\.png'\. .*new_path.*list_documents\(include_attachments=True\)",
+            ),
+            ("album.png", r"exists: 'album\.png' is a folder"),
+        ],
+    )
+    def test_a_taken_target_is_refused(self, target: str, message: str) -> None:
+        files = _files(a=b"x", b=b"y")
+        files.make_folders(files.root / "album.png")
+        with pytest.raises(DocumentExistsError, match=message):
+            _store(files).move("a.png", target, None)
+        assert files.read_bytes(files.root / "a.png") == b"x"
+        assert files.read_bytes(files.root / "b.png") == b"y"
+        assert files.list_folder(files.root / "album.png") == []
+
+    def test_only_the_files_own_etag_moves_it(self) -> None:
+        files = _files(a=b"x")
+        with pytest.raises(ConcurrentModificationError):
+            _store(files).move("a.png", "b.png", compute_etag(b"other"))
+        assert files.list_folder(files.root) == ["a.png"]
+        _store(files).move("a.png", "b.png", compute_etag(b"x"))
+        assert files.list_folder(files.root) == ["b.png"]
+
+
+#: Every change the store makes, with the file operation that makes it.
+CHANGES = pytest.mark.parametrize(
+    ("change", "operation"),
+    [
+        (lambda store: store.write("b.png", b"new"), "write_atomic"),
+        (lambda store: store.unlink("a.png", None), "remove_file"),
+        (lambda store: store.move("a.png", "b.png", None), "move"),
+    ],
+    ids=["write", "unlink", "move"],
+)
+
+
+@pytest.mark.small
+class TestEveryChange:
+    @CHANGES
+    def test_a_read_only_store_refuses(
+        self, change: Callable[[ArtifactStore], object], operation: str
+    ) -> None:
+        """The store refuses by itself, not only behind the manager's own check."""
+        files = _files(a=b"x")
+        watched = _watched(files)
+        with pytest.raises(ReadOnlyError):
+            change(_store(files, through=watched, read_only=True))
+        getattr(watched, operation).assert_not_called()
+
+    @CHANGES
+    def test_the_shared_lock_is_held_while_files_change(
+        self, change: Callable[[ArtifactStore], object], operation: str
+    ) -> None:
+        """Else a change could land in the middle of a git pull."""
+        files = _files(a=b"x")
+        watched, lock = _watched(files), MagicMock()
+        during: list[tuple[int, int]] = []
+
+        def note(*_args: object) -> object:
+            during.append((lock.__enter__.call_count, lock.__exit__.call_count))
+            return DEFAULT
+
+        getattr(watched, operation).side_effect = note
+        change(_store(files, through=watched, lock=lock))
+        assert during == [(1, 0)]
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda store: store.size("../out.png"),
+        lambda store: store.read("../out.png"),
+        lambda store: store.read_bytes("../out.png"),
+        lambda store: store.write("../out.png", b"new"),
+        lambda store: store.unlink("../out.png", None),
+        lambda store: store.move("../out.png", "in.png", None),
+        lambda store: store.move("a.png", "../new.png", None),
+    ],
+    ids=["size", "read", "read_bytes", "write", "unlink", "move from", "move to"],
+)
+def test_no_call_reaches_a_file_outside_the_vault(
+    call: Callable[[ArtifactStore], object],
+) -> None:
+    files = _files(a=b"x")
+    outside = files.root.parent
+    files.add(outside / "out.png", b"secret")
+    with pytest.raises(InvalidRequestError, match="traversal"):
+        call(_store(files))
+    assert files.read_bytes(outside / "out.png") == b"secret"
+    assert files.list_folder(outside) == ["out.png", files.root.name]
+    assert files.list_folder(files.root) == ["a.png"]
+
+
+@pytest.mark.small
+def test_the_store_and_the_manager_refuse_a_read_only_vault_alike() -> None:
+    files = _files()
+    fts = FTSIndex(db_path=":memory:")
+    try:
+        manager = DocumentManager(
+            fts,
+            files.root,
+            write_lock=threading.RLock(),
+            chunk_strategy=HeadingChunker(),
+            read_only=True,
+        )
+        with pytest.raises(ReadOnlyError, match="Vault is read-only") as from_store:
+            _store(files, read_only=True).write("a.png", b"x")
+        with pytest.raises(ReadOnlyError) as from_manager:
+            manager.write("a.md", "x")
+    finally:
+        fts.close()
+    assert str(from_store.value) == str(from_manager.value)
+
+
+@pytest.mark.medium  # the manager writes to the disk
+def test_the_manager_shares_its_lock_and_its_callback(tmp_path: Path) -> None:
+    """A lock of the store's own would let a write land during a git pull."""
+    lock, reports = MagicMock(), []
+    fts = FTSIndex(db_path=":memory:")
+    try:
+        manager = DocumentManager(
+            fts,
+            tmp_path,
+            write_lock=lock,
+            chunk_strategy=HeadingChunker(),
+            read_only=False,
+            on_write_callback=lambda *write: reports.append(write),
+        )
+        manager.write_attachment("a.png", b"x")
+    finally:
+        fts.close()
+    lock.__enter__.assert_called_once()
+    assert reports == [(tmp_path / "a.png", "", "write")]

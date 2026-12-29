@@ -96,7 +96,7 @@ v0.3](okf-v0.3.md), "Timestamps".
   [pins: tests/test_okf_rfc3339.py::test_rfc3339_forms_parse]
 - The server's own stamps are upper case, at seconds precision, in UTC
   with `Z` (`okf_timestamp`), which meets the SHOULD.
-  [pins: tests/test_okf_write.py::TestApplyOkfWriteStamp::test_the_stamp_is_a_quoted_string_not_a_yaml_timestamp]
+  [pins: tests/test_okf_write_stamp.py::TestApplyOkfWriteStamp::test_the_stamp_is_a_quoted_string_not_a_yaml_timestamp]
 
 ### Ranges (§5.6, §5.7)
 

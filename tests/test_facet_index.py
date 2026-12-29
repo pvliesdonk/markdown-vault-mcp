@@ -1,91 +1,91 @@
-"""Unit tests for IndexFacet (facade-decomposition PR3a, issue #604)."""
+"""What the index facet asks of the coordinator and the index manager."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import Any
+from unittest.mock import Mock, create_autospec
+
+import pytest
 
 from markdown_vault_mcp.facets.index import IndexFacet
-from markdown_vault_mcp.vault import Vault
+from markdown_vault_mcp.indexing import IndexWriteCoordinator
+from markdown_vault_mcp.managers.index import IndexManager
+from markdown_vault_mcp.types import SkippedFile
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-
-class TestIndexFacetAccessor:
-    def test_accessor_returns_index_facet(self, built: Vault) -> None:
-        assert isinstance(built.index, IndexFacet)
-
-    def test_accessor_is_stable(self, built: Vault) -> None:
-        assert built.index is built.index
+pytestmark = pytest.mark.small
 
 
-class TestIndexFacetBehaviour:
-    def test_is_queryable_after_build(self, built: Vault) -> None:
-        assert built.index.is_queryable() is True
-
-    def test_get_index_status_reports_queryable(self, built: Vault) -> None:
-        assert built.index.get_index_status()["status"] == "queryable"
-
-    def test_is_drained_after_build(self, built: Vault) -> None:
-        assert built.index.is_drained() is True
-
-    def test_write_generation_is_int(self, built: Vault) -> None:
-        assert isinstance(built.index.write_generation(), int)
-
-    def test_reindex_runs(self, vault_path: Path) -> None:
-        # Own vault: reindex() mutates index state -> must not share `built` (#618).
-        col = Vault(source_dir=vault_path)
-        try:
-            col.index.build_index()
-            result = col.index.reindex()
-            assert result is not None
-        finally:
-            col.close()
-
-    def test_embeddings_status_returns_dict(self, built: Vault) -> None:
-        assert isinstance(built.index.embeddings_status(), dict)
+def _facet() -> tuple[IndexFacet, Mock, Mock]:
+    """The facet, and the coordinator and index manager stubbed under it."""
+    coordinator = create_autospec(IndexWriteCoordinator, instance=True)
+    index = create_autospec(IndexManager, instance=True)
+    return IndexFacet(coordinator=coordinator, index_mgr=index), coordinator, index
 
 
-class TestIndexFacetEncapsulation:
-    def test_hides_coordinator_internals(self, built: Vault) -> None:
-        """The wrapper must NOT surface the coordinator's internal methods."""
-        for internal in (
-            "close",
-            "writer",
-            "require_built",
-            "mark_paths_dirty",
-            "rebuild_embeddings",
-        ):
-            assert not hasattr(built.index, internal), internal
+@pytest.mark.parametrize(
+    ("method", "options"),
+    [
+        ("is_queryable", {}),
+        ("is_drained", {}),
+        ("write_generation", {}),
+        ("wait_for_drain", {"timeout": 3}),
+        ("should_use_background_build", {}),
+        ("build_index", {"force": True}),
+        ("build_index_async", {"force": True}),
+        ("reindex", {}),
+        ("reindex_async", {}),
+        ("build_embeddings", {"force": True}),
+        ("build_embeddings_async", {"force": True}),
+    ],
+)
+def test_a_request_and_its_answer_are_passed_on(
+    method: str, options: dict[str, Any]
+) -> None:
+    facet, coordinator, _index = _facet()
+    asked = getattr(coordinator, method)
+    assert getattr(facet, method)(**options) is asked.return_value
+    asked.assert_called_once_with(**options)
 
 
-class TestIndexFacetSkippedFiles:
-    """get_index_status surfaces skipped_files (#775)."""
+@pytest.mark.parametrize(
+    ("method", "options"),
+    [
+        ("start_background_build_index", {}),
+        ("use_existing_index", {}),
+        ("wait_until_queryable", {"timeout": 3}),
+    ],
+)
+def test_a_request_without_an_answer_is_passed_on(
+    method: str, options: dict[str, Any]
+) -> None:
+    facet, coordinator, _index = _facet()
+    getattr(facet, method)(**options)
+    getattr(coordinator, method).assert_called_once_with(**options)
 
-    def test_clean_vault_has_empty_skipped_files(self, tmp_path: Path) -> None:
-        # A fresh tmp_path (not the shared `built` fixture, which
-        # deliberately includes malformed_yaml.md) has nothing to skip.
-        (tmp_path / "good.md").write_text("---\ntitle: ok\n---\nbody", encoding="utf-8")
-        col = Vault(source_dir=tmp_path)
-        try:
-            col.index.build_index()
-            status = col.index.get_index_status()
-        finally:
-            col.close()
-        assert status["skipped_files"] == []
-        assert status["skipped_files_stale_since"] is None
 
-    def test_reports_parse_skip(self, vault_path: Path) -> None:
-        col = Vault(source_dir=vault_path)
-        try:
-            col.index.build_index()
-            (vault_path / "bad.md").write_text(
-                "---\ntitle: [unclosed\n---\n", encoding="utf-8"
-            )
-            col.index.reindex()
-            status = col.index.get_index_status()
-        finally:
-            col.close()
-        entries = {e["path"]: e for e in status["skipped_files"]}
-        assert entries["bad.md"]["category"] == "parse_error"
-        assert set(entries["bad.md"]) == {"path", "category", "detail"}
+@pytest.mark.parametrize("method", ["embeddings_status", "skipped_files"])
+def test_the_index_manager_answers_for_the_index_contents(method: str) -> None:
+    facet, _coordinator, index = _facet()
+    assert getattr(facet, method)() is getattr(index, method).return_value
+
+
+def test_the_status_joins_the_build_state_and_the_skipped_files() -> None:
+    facet, coordinator, index = _facet()
+    coordinator.get_index_status.return_value = {"status": "queryable"}
+    index.skipped_files.return_value = [SkippedFile("a.md", "parse_error", "why")]
+    index.skip_status_stale_since = "2026-01-02T03:04:05Z"
+    assert facet.get_index_status() == {
+        "status": "queryable",
+        "skipped_files": [{"path": "a.md", "category": "parse_error", "detail": "why"}],
+        "skipped_files_stale_since": "2026-01-02T03:04:05Z",
+    }
+
+
+@pytest.mark.parametrize(
+    "internal",
+    ["close", "writer", "require_built", "mark_paths_dirty", "rebuild_embeddings"],
+)
+def test_the_coordinators_internals_are_not_offered(internal: str) -> None:
+    facet, coordinator, _index = _facet()
+    assert hasattr(coordinator, internal)
+    assert not hasattr(facet, internal)

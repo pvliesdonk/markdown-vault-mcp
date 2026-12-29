@@ -75,6 +75,7 @@ def holder(db: Path) -> Iterator[Holder]:
         held.stop()
 
 
+@pytest.mark.medium
 def test_a_second_process_may_not_write_the_index(db: Path, holder: Holder) -> None:
     backend = SqliteKeywordBackend()
     with pytest.raises(StoreBusyError) as failure:
@@ -86,6 +87,7 @@ def test_a_second_process_may_not_write_the_index(db: Path, holder: Holder) -> N
     assert failure.value.location == str(db)
 
 
+@pytest.mark.medium
 def test_the_refusal_writes_nothing(db: Path, tmp_path: Path) -> None:
     held = Holder(db, note=True)
     try:
@@ -103,6 +105,7 @@ def test_the_refusal_writes_nothing(db: Path, tmp_path: Path) -> None:
         held.stop()
 
 
+@pytest.mark.medium
 def test_a_first_open_locks_before_the_file_exists(tmp_path: Path) -> None:
     db = tmp_path / "new" / "state" / "index.db"
     held = Holder(db)
@@ -113,6 +116,7 @@ def test_a_first_open_locks_before_the_file_exists(tmp_path: Path) -> None:
         held.stop()
 
 
+@pytest.mark.medium
 def test_a_read_only_open_takes_no_lock(db: Path, holder: Holder) -> None:
     del holder  # owns the index while this process reads it
     reader = SqliteKeywordBackend().open(db, owns_files=False)
@@ -122,6 +126,7 @@ def test_a_read_only_open_takes_no_lock(db: Path, holder: Holder) -> None:
         reader.close()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("location", [None, ":memory:"])
 def test_an_in_memory_index_takes_no_lock(
     location: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -131,6 +136,7 @@ def test_an_in_memory_index_takes_no_lock(
     assert list(tmp_path.rglob("*.lock")) == []
 
 
+@pytest.mark.medium
 def test_the_same_process_may_open_twice(db: Path) -> None:
     first = SqliteKeywordBackend().open(db)
     second = SqliteKeywordBackend().open(db)
@@ -140,6 +146,7 @@ def test_the_same_process_may_open_twice(db: Path) -> None:
     assert _another_process_writes(db)
 
 
+@pytest.mark.medium
 def test_close_releases_the_lock(db: Path) -> None:
     SqliteKeywordBackend().open(db).close()
     assert _another_process_writes(db)
@@ -166,6 +173,7 @@ def _lock_is_free(lock: Path) -> bool:
     return out == "free"
 
 
+@pytest.mark.medium
 def test_a_failed_open_releases_the_lock(db: Path) -> None:
     db.write_bytes(b"not a database at all, just bytes " * 200)
     backend = SqliteKeywordBackend()
@@ -174,6 +182,7 @@ def test_a_failed_open_releases_the_lock(db: Path) -> None:
     assert _lock_is_free(Path(f"{db}.lock"))
 
 
+@pytest.mark.medium
 def test_an_unclosed_index_releases_its_share_when_collected(db: Path) -> None:
     import gc
 
@@ -183,6 +192,7 @@ def test_an_unclosed_index_releases_its_share_when_collected(db: Path) -> None:
     assert _another_process_writes(db)
 
 
+@pytest.mark.medium
 def test_a_vault_that_fails_to_build_releases_the_lock(tmp_path: Path) -> None:
     import dataclasses
     import gc
@@ -200,6 +210,7 @@ def test_a_vault_that_fails_to_build_releases_the_lock(tmp_path: Path) -> None:
     assert _another_process_writes(db)
 
 
+@pytest.mark.medium
 def test_two_names_for_one_index_share_one_lock(tmp_path: Path) -> None:
     real = tmp_path / "real" / "index.db"
     real.parent.mkdir()

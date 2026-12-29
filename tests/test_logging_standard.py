@@ -24,12 +24,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from markdown_vault_mcp._log_conformance import find_nonconforming_log_calls
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC = REPO_ROOT / "src"
 
 
+@pytest.mark.medium
 def test_first_party_log_calls_follow_the_grammar() -> None:
     violations = find_nonconforming_log_calls(SRC)
     report = "\n".join(

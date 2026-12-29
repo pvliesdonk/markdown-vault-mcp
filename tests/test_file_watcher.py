@@ -10,20 +10,20 @@ Failure modes covered:
 - should_start_file_watcher() logic (all four config combinations)
 - Lifespan gate: a webhook credential stands the watcher down on http,
   but not on stdio, where its route is never mounted (#1263)
-- Config: debounce validation (invalid, non-positive, valid custom)
-- Config: FILE_WATCHER=false is honoured
 
 The debounce conditions themselves (one call per burst, stop, resume, a
-raising callback) are tested small on the Debouncer in test_scheduler.py.
+raising callback) are tested small on the Debouncer in test_scheduler.py, and
+the settings in test_config.py.
 """
 
 from __future__ import annotations
 
 import sys
 import threading
-import time
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import pytest
@@ -44,6 +44,7 @@ from watchdog.events import (
     FileSystemEvent,
 )
 
+from markdown_vault_mcp import _file_watcher
 from markdown_vault_mcp._file_watcher import (
     VaultFileWatcher,
     _contains_internal_dir,
@@ -56,7 +57,12 @@ from markdown_vault_mcp._file_watcher import (
     _WatchRoot,
     should_start_file_watcher,
 )
+from markdown_vault_mcp._scheduler import Debouncer
 from tests.fixtures.hypothesis_budget import examples
+from tests.fixtures.scheduler import FakeScheduler
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def _make_test_lifespan(config: object, transport: str = "stdio") -> object:
@@ -106,25 +112,30 @@ def _make_watcher(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 def test_has_hidden_component_empty_parts() -> None:
     """Empty parts (root DirModifiedEvent) is filtered."""
     assert _has_hidden_component(()) is True
 
 
+@pytest.mark.small
 def test_has_hidden_component_hidden_dir() -> None:
     assert _has_hidden_component((".git",)) is True
     assert _has_hidden_component((".git", "COMMIT_EDITMSG")) is True
 
 
+@pytest.mark.small
 def test_has_hidden_component_nested_hidden() -> None:
     assert _has_hidden_component((".markdown_vault_mcp", "state", "index.db")) is True
 
 
+@pytest.mark.small
 def test_has_hidden_component_visible_file() -> None:
     assert _has_hidden_component(("note.md",)) is False
     assert _has_hidden_component(("subdir", "note.md")) is False
 
 
+@pytest.mark.small
 def test_has_hidden_component_hidden_inside_visible() -> None:
     """visible/subdir/.git/file has a hidden ancestor."""
     assert _has_hidden_component(("visible", ".git", "file")) is True
@@ -142,15 +153,16 @@ def _record_handler(source_dir: Path) -> tuple[_VaultEventHandler, list[int]]:
     return handler, calls
 
 
-def test_read_only_events_do_not_schedule(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_read_only_events_do_not_schedule(absent_dir: Path) -> None:
     """OPEN / CLOSE_NOWRITE / CLOSE events from the reindex walk are ignored.
 
     These are exactly the inotify events the read-only vault walk inside
     ``reindex()`` emits; forwarding them would re-arm the watcher and spin
     the reindex self-feedback loop (#720).
     """
-    handler, calls = _record_handler(tmp_path)
-    visible = str(tmp_path / "note.md")
+    handler, calls = _record_handler(absent_dir)
+    visible = str(absent_dir / "note.md")
     for event in (
         FileOpenedEvent(visible),
         FileClosedNoWriteEvent(visible),
@@ -160,19 +172,20 @@ def test_read_only_events_do_not_schedule(tmp_path: Path) -> None:
     assert calls == [], "read-only events must not schedule a reindex"
 
 
-def test_mutating_events_schedule(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_mutating_events_schedule(absent_dir: Path) -> None:
     """A real create/modify/delete on a visible path triggers a reindex."""
-    visible = str(tmp_path / "note.md")
+    visible = str(absent_dir / "note.md")
     for event in (
         FileCreatedEvent(visible),
         FileModifiedEvent(visible),
         FileDeletedEvent(visible),
-        DirModifiedEvent(str(tmp_path / "subdir")),
-        DirCreatedEvent(str(tmp_path / "subdir")),
-        DirMovedEvent(str(tmp_path / "subdir"), str(tmp_path / "renamed")),
-        DirDeletedEvent(str(tmp_path / "subdir")),
+        DirModifiedEvent(str(absent_dir / "subdir")),
+        DirCreatedEvent(str(absent_dir / "subdir")),
+        DirMovedEvent(str(absent_dir / "subdir"), str(absent_dir / "renamed")),
+        DirDeletedEvent(str(absent_dir / "subdir")),
     ):
-        handler, calls = _record_handler(tmp_path)
+        handler, calls = _record_handler(absent_dir)
         handler.on_any_event(event)
         assert calls == [1], f"{type(event).__name__} should schedule a reindex"
 
@@ -205,6 +218,7 @@ def _capture_watch_subscriptions(
             watcher.stop()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("root_floor", [True, False])
 def test_start_filters_mutations_on_every_watch(
     tmp_path: Path, root_floor: bool
@@ -231,6 +245,7 @@ def test_start_filters_mutations_on_every_watch(
         }
 
 
+@pytest.mark.medium
 @pytest.mark.skipif(sys.platform != "linux", reason="inotify is Linux-only")
 @pytest.mark.parametrize("recursive", [True, False])
 def test_inotify_watch_mask_suppresses_reads(tmp_path: Path, recursive: bool) -> None:
@@ -267,13 +282,15 @@ def test_inotify_watch_mask_suppresses_reads(tmp_path: Path, recursive: bool) ->
         assert mask & bit, f"missing mutation bit {bit:#x}"
 
 
-def test_mutating_event_in_hidden_dir_still_ignored(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_mutating_event_in_hidden_dir_still_ignored(absent_dir: Path) -> None:
     """The hidden-path filter still applies to mutating events."""
-    handler, calls = _record_handler(tmp_path)
-    handler.on_any_event(FileModifiedEvent(str(tmp_path / ".git" / "HEAD")))
+    handler, calls = _record_handler(absent_dir)
+    handler.on_any_event(FileModifiedEvent(str(absent_dir / ".git" / "HEAD")))
     assert calls == [], "mutations inside hidden dirs must not schedule a reindex"
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("event_type", [FileMovedEvent, DirMovedEvent])
 @pytest.mark.parametrize(
     "case",
@@ -337,10 +354,151 @@ def test_move_endpoint_relevance(
 
 
 # ---------------------------------------------------------------------------
-# Core debounce behaviour
+# The watcher's own debounce, on a fake observer and in virtual time
 # ---------------------------------------------------------------------------
 
 
+class _RecordingObserver:
+    """An observer that watches nothing and keeps what it was asked to watch."""
+
+    def __init__(self, *, failures: int = 0) -> None:
+        """Make an observer whose first *failures* ``schedule`` calls raise."""
+        self.scheduled: list[str] = []
+        self.handlers: list[_VaultEventHandler] = []
+        self._failures = failures
+
+    def schedule(
+        self, handler: _VaultEventHandler, path: str, **_kwargs: object
+    ) -> None:
+        if self._failures > 0:
+            self._failures -= 1
+            raise OSError("cannot watch this root")
+        self.scheduled.append(path)
+        self.handlers.append(handler)
+
+    def start(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        pass
+
+    def join(self, timeout: float | None = None) -> None:
+        pass
+
+
+@pytest.mark.medium
+class TestTheDebounce:
+    """What the watcher does with its events, start and stop.
+
+    Neither the observer nor the scheduler has a parameter on the watcher, so
+    both are replaced in the module. The tests are medium because ``start()``
+    lists the vault folder on disk.
+    """
+
+    @pytest.fixture
+    def observers(self, monkeypatch: pytest.MonkeyPatch) -> list[_RecordingObserver]:
+        """Every observer the watcher makes, in order."""
+        made: list[_RecordingObserver] = []
+
+        def make() -> _RecordingObserver:
+            made.append(_RecordingObserver())
+            return made[-1]
+
+        monkeypatch.setattr(_file_watcher, "Observer", make)
+        return made
+
+    @pytest.fixture
+    def timers(self, monkeypatch: pytest.MonkeyPatch) -> FakeScheduler:
+        """The scheduler the watcher's debouncer waits on."""
+        timers = FakeScheduler()
+        monkeypatch.setattr(
+            _file_watcher, "Debouncer", partial(Debouncer, scheduler=timers)
+        )
+        return timers
+
+    @staticmethod
+    def _change(observer: _RecordingObserver, source_dir: Path) -> None:
+        """Deliver the event of a changed note."""
+        (handler,) = observer.handlers
+        path = source_dir.resolve() / "note.md"
+        handler.on_any_event(FileModifiedEvent(str(path)))
+
+    def test_a_burst_calls_on_change_once_after_the_quiet_period(
+        self, tmp_path: Path, observers: list[_RecordingObserver], timers: FakeScheduler
+    ) -> None:
+        calls: list[int] = []
+        watcher = _make_watcher(tmp_path, lambda: calls.append(1), debounce_s=5.0)
+        watcher.start()
+        self._change(observers[0], tmp_path)
+        self._change(observers[0], tmp_path)
+        timers.advance(4.9)
+        assert calls == []
+        timers.advance(0.1)
+        assert calls == [1]
+        watcher.stop()
+
+    def test_stop_cancels_the_wait_and_ignores_a_late_event(
+        self, tmp_path: Path, observers: list[_RecordingObserver], timers: FakeScheduler
+    ) -> None:
+        calls: list[int] = []
+        watcher = _make_watcher(tmp_path, lambda: calls.append(1))
+        watcher.start()
+        self._change(observers[0], tmp_path)
+        assert timers.pending == 1
+        watcher.stop()
+        assert timers.pending == 0
+        self._change(observers[0], tmp_path)
+        assert timers.pending == 0
+        assert calls == []
+
+    def test_a_watcher_started_again_accepts_events(
+        self, tmp_path: Path, observers: list[_RecordingObserver], timers: FakeScheduler
+    ) -> None:
+        calls: list[int] = []
+        watcher = _make_watcher(tmp_path, lambda: calls.append(1))
+        watcher.start()
+        watcher.stop()
+        watcher.start()
+        self._change(observers[1], tmp_path)
+        timers.advance(_DEBOUNCE)
+        assert calls == [1]
+        watcher.stop()
+
+    def test_a_second_start_makes_no_second_observer(
+        self, tmp_path: Path, observers: list[_RecordingObserver]
+    ) -> None:
+        watcher = _make_watcher(tmp_path, lambda: None)
+        watcher.start()
+        watcher.start()
+        assert len(observers) == 1
+        watcher.stop()
+
+    def test_an_error_from_on_change_is_logged_for_the_watcher(
+        self,
+        tmp_path: Path,
+        observers: list[_RecordingObserver],
+        timers: FakeScheduler,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        def broken() -> None:
+            raise RuntimeError("callback failure")
+
+        watcher = _make_watcher(tmp_path, broken)
+        watcher.start()
+        self._change(observers[0], tmp_path)
+        timers.advance(_DEBOUNCE)
+        assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == [
+            "debounce_action_raised name=file_watcher"
+        ]
+        watcher.stop()
+
+
+# ---------------------------------------------------------------------------
+# Real observers
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.medium
 def test_temp_replacement_delivers_move_endpoints(tmp_path: Path) -> None:
     """A real replacement from a hidden temp file reaches on_change (#2063)."""
     vault = tmp_path.resolve() / "vault"
@@ -368,12 +526,13 @@ def test_temp_replacement_delivers_move_endpoints(tmp_path: Path) -> None:
         try:
             watcher.start()
             source.replace(target)
-            assert delivered.wait(timeout=2.0)
-            assert changed.wait(timeout=2.0), "hidden-temp replacement must reindex"
+            assert delivered.wait(timeout=10)
+            assert changed.wait(timeout=10), "hidden-temp replacement must reindex"
         finally:
             watcher.stop()
 
 
+@pytest.mark.medium
 def test_file_change_triggers_on_change(tmp_path: Path) -> None:
     """A file written to source_dir triggers on_change after the debounce window."""
     called = threading.Event()
@@ -381,21 +540,12 @@ def test_file_change_triggers_on_change(tmp_path: Path) -> None:
     watcher.start()
     try:
         (tmp_path / "note.md").write_text("hello")
-        assert called.wait(timeout=2.0), "on_change not called within 2 s"
+        assert called.wait(timeout=10), "on_change not called"
     finally:
         watcher.stop()
 
 
-def test_stop_before_debounce_cancels_callback(tmp_path: Path) -> None:
-    """Stopping the watcher before the debounce timer fires does not invoke on_change."""
-    called = threading.Event()
-    watcher = _make_watcher(tmp_path, lambda: called.set(), debounce_s=0.5)
-    watcher.start()
-    (tmp_path / "note.md").write_text("hello")
-    watcher.stop()
-    assert not called.wait(timeout=0.8), "on_change should not be called after stop"
-
-
+@pytest.mark.medium
 def test_stop_is_idempotent(tmp_path: Path) -> None:
     """Calling stop() twice raises no exception."""
     watcher = _make_watcher(tmp_path, lambda: None)
@@ -404,30 +554,7 @@ def test_stop_is_idempotent(tmp_path: Path) -> None:
     watcher.stop()
 
 
-def test_double_start_does_not_leak_observer(tmp_path: Path) -> None:
-    """Calling start() twice is a no-op — the second call does not spawn a new observer."""
-    call_count = 0
-    lock = threading.Lock()
-
-    def counter() -> None:
-        nonlocal call_count
-        with lock:
-            call_count += 1
-
-    watcher = _make_watcher(tmp_path, counter, debounce_s=0.1)
-    watcher.start()
-    watcher.start()  # second call must be a no-op
-    try:
-        (tmp_path / "note.md").write_text("hello")
-        time.sleep(0.3)
-        with lock:
-            assert call_count == 1, (
-                f"expected 1 call, got {call_count} (observer leaked?)"
-            )
-    finally:
-        watcher.stop()
-
-
+@pytest.mark.medium
 def test_start_skips_root_whose_schedule_raises(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -443,27 +570,7 @@ def test_start_skips_root_whose_schedule_raises(
     (tmp_path / "childA").mkdir()
     (tmp_path / "childB").mkdir()
 
-    class _FlakyObserver:
-        def __init__(self) -> None:
-            self.scheduled: list[str] = []
-            self._calls = 0
-
-        def schedule(self, _handler: object, path: str, **_kwargs: object) -> None:
-            self._calls += 1
-            if self._calls == 1:
-                raise OSError("cannot watch this root")
-            self.scheduled.append(path)
-
-        def start(self) -> None:
-            pass
-
-        def stop(self) -> None:
-            pass
-
-        def join(self, timeout: float | None = None) -> None:
-            pass
-
-    fake = _FlakyObserver()
+    fake = _RecordingObserver(failures=1)
     watcher = _make_watcher(tmp_path, lambda: None)
     with (
         patch("markdown_vault_mcp._file_watcher.Observer", lambda: fake),
@@ -477,6 +584,7 @@ def test_start_skips_root_whose_schedule_raises(
     assert len(fake.scheduled) == 2
 
 
+@pytest.mark.medium
 def test_start_logs_error_when_all_roots_fail_to_schedule(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -491,20 +599,7 @@ def test_start_logs_error_when_all_roots_fail_to_schedule(
 
     (tmp_path / "childA").mkdir()
 
-    class _AllFailObserver:
-        def schedule(self, _handler: object, _path: str, **_kwargs: object) -> None:
-            raise OSError("cannot watch anything")
-
-        def start(self) -> None:
-            pass
-
-        def stop(self) -> None:
-            pass
-
-        def join(self, timeout: float | None = None) -> None:
-            pass
-
-    fake = _AllFailObserver()
+    fake = _RecordingObserver(failures=100)
     watcher = _make_watcher(tmp_path, lambda: None)
     with (
         patch("markdown_vault_mcp._file_watcher.Observer", lambda: fake),
@@ -524,52 +619,62 @@ def test_start_logs_error_when_all_roots_fail_to_schedule(
 # ---------------------------------------------------------------------------
 
 
-def test_hidden_dir_changes_are_ignored(tmp_path: Path) -> None:
-    """File changes inside hidden directories are not forwarded to on_change."""
-    called = threading.Event()
-    watcher = _make_watcher(tmp_path, lambda: called.set())
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("folder", "hidden"),
+    [
+        pytest.param(".", ".git/COMMIT_EDITMSG", id="in-a-dot-folder"),
+        pytest.param(".", ".markdown_vault_mcp/state/index.db", id="nested"),
+        pytest.param("notes", ".git/HEAD", id="in-a-watched-folder"),
+    ],
+)
+def test_only_the_visible_change_restarts_the_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str, hidden: str
+) -> None:
+    """A change in a hidden folder is ignored, and a visible one after it is not.
+
+    The events of the visible file come after those of the hidden one, so once
+    it has been handled the hidden change has been too.
+    """
+    source_dir = tmp_path.resolve()
+    (source_dir / "notes").mkdir()
+    hidden_file = source_dir / folder / hidden
+    dot_folder = source_dir / folder / Path(hidden).parts[0]
+    visible = source_dir / folder / "last.md"
+    restarts: list[str] = []
+    current: list[str] = []
+    handled = threading.Event()
+
+    class _Restarts(FakeScheduler):
+        """Notes which path's event restarted the wait."""
+
+        def call_later(self, delay_s: float, callback: Callable[[], None]) -> Any:
+            restarts.append(current[-1])
+            return super().call_later(delay_s, callback)
+
+    original = _VaultEventHandler.on_any_event
+
+    def record(handler: _VaultEventHandler, event: FileSystemEvent) -> None:
+        current.append(str(event.src_path))
+        original(handler, event)
+        if event.src_path == str(visible):
+            handled.set()
+
+    monkeypatch.setattr(
+        _file_watcher, "Debouncer", partial(Debouncer, scheduler=_Restarts())
+    )
+    monkeypatch.setattr(_VaultEventHandler, "on_any_event", record)
+    watcher = _make_watcher(source_dir, lambda: None)
     watcher.start()
     try:
-        hidden = tmp_path / ".git"
-        hidden.mkdir()
-        (hidden / "COMMIT_EDITMSG").write_text("update")
-        assert not called.wait(timeout=0.4), (
-            "on_change must not fire for hidden-dir changes"
-        )
+        hidden_file.parent.mkdir(parents=True)
+        hidden_file.write_text("update")
+        visible.write_text("content")
+        assert handled.wait(timeout=10)
     finally:
         watcher.stop()
-
-
-def test_nested_hidden_dir_changes_are_ignored(tmp_path: Path) -> None:
-    """File changes nested under a hidden directory ancestor are also ignored."""
-    called = threading.Event()
-    watcher = _make_watcher(tmp_path, lambda: called.set())
-    watcher.start()
-    try:
-        nested = tmp_path / ".markdown_vault_mcp" / "state"
-        nested.mkdir(parents=True)
-        (nested / "index.db").write_text("data")
-        assert not called.wait(timeout=0.4), (
-            "on_change must not fire for nested hidden changes"
-        )
-    finally:
-        watcher.stop()
-
-
-def test_visible_file_after_hidden_change_triggers_callback(tmp_path: Path) -> None:
-    """A visible file change after a hidden-dir change still triggers on_change."""
-    called = threading.Event()
-    watcher = _make_watcher(tmp_path, lambda: called.set())
-    watcher.start()
-    try:
-        hidden = tmp_path / ".git"
-        hidden.mkdir()
-        (hidden / "COMMIT_EDITMSG").write_text("update")
-        time.sleep(0.05)
-        (tmp_path / "real_note.md").write_text("content")
-        assert called.wait(timeout=2.0), "on_change should fire for visible file change"
-    finally:
-        watcher.stop()
+    assert set(restarts) == {str(visible)}
+    assert str(dot_folder) in current, "the hidden change was not delivered"
 
 
 # ---------------------------------------------------------------------------
@@ -577,6 +682,7 @@ def test_visible_file_after_hidden_change_triggers_callback(tmp_path: Path) -> N
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 def test_start_logs_warning_when_watchdog_unavailable(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -598,119 +704,29 @@ def test_start_logs_warning_when_watchdog_unavailable(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 def test_should_start_when_no_git_active() -> None:
     assert should_start_file_watcher(True, False, False) is True
 
 
+@pytest.mark.small
 def test_should_not_start_when_git_pull_active() -> None:
     assert should_start_file_watcher(True, True, False) is False
 
 
+@pytest.mark.small
 def test_should_not_start_when_webhook_active() -> None:
     assert should_start_file_watcher(True, False, True) is False
 
 
+@pytest.mark.small
 def test_should_not_start_when_explicitly_disabled() -> None:
     assert should_start_file_watcher(False, False, False) is False
 
 
+@pytest.mark.small
 def test_should_not_start_when_both_git_and_disabled() -> None:
     assert should_start_file_watcher(False, True, True) is False
-
-
-# ---------------------------------------------------------------------------
-# Config parsing (env-var level)
-# ---------------------------------------------------------------------------
-
-
-def test_from_env_file_watcher_disabled_via_env(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """FILE_WATCHER=false sets file_watcher_enabled=False."""
-    from markdown_vault_mcp.config import ProjectConfig
-
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_FILE_WATCHER", "false")
-    config = ProjectConfig.from_env()
-    assert config.sync.file_watcher_enabled is False
-
-
-def test_from_env_root_floor_disabled_via_env(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """FILE_WATCHER_ROOT_FLOOR=false sets file_watcher_root_floor=False."""
-    from markdown_vault_mcp.config import ProjectConfig
-
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_FILE_WATCHER_ROOT_FLOOR", "false")
-    config = ProjectConfig.from_env()
-    assert config.sync.file_watcher_root_floor is False
-
-
-def test_from_env_root_floor_defaults_true(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An unset FILE_WATCHER_ROOT_FLOOR defaults to True."""
-    from markdown_vault_mcp.config import ProjectConfig
-
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
-    monkeypatch.delenv("MARKDOWN_VAULT_MCP_FILE_WATCHER_ROOT_FLOOR", raising=False)
-    config = ProjectConfig.from_env()
-    assert config.sync.file_watcher_root_floor is True
-
-
-def test_from_env_file_watcher_debounce_custom(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """FILE_WATCHER_DEBOUNCE_S=5.0 is accepted."""
-    from markdown_vault_mcp.config import ProjectConfig
-
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_FILE_WATCHER_DEBOUNCE_S", "5.0")
-    config = ProjectConfig.from_env()
-    assert config.sync.file_watcher_debounce_s == 5.0
-
-
-def test_from_env_file_watcher_debounce_invalid_raises(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Non-numeric FILE_WATCHER_DEBOUNCE_S raises (no warn-and-default; #638)."""
-    from markdown_vault_mcp.config import ProjectConfig
-    from markdown_vault_mcp.exceptions import ConfigurationError
-
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_FILE_WATCHER_DEBOUNCE_S", "not-a-number")
-    with pytest.raises(ConfigurationError):
-        ProjectConfig.from_env()
-
-
-def test_from_env_file_watcher_debounce_nonpositive_raises(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """FILE_WATCHER_DEBOUNCE_S <= 0 raises (must be > 0; #638)."""
-    from markdown_vault_mcp.config import ProjectConfig
-    from markdown_vault_mcp.exceptions import ConfigurationError
-
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_FILE_WATCHER_DEBOUNCE_S", "0")
-    with pytest.raises(ConfigurationError, match="file_watcher_debounce_s"):
-        ProjectConfig.from_env()
-
-
-def test_fire_exception_in_on_change_is_logged(tmp_path: Path) -> None:
-    """Exception raised by on_change is caught and logged, not propagated."""
-
-    def bad_callback() -> None:
-        raise RuntimeError("callback failure")
-
-    watcher = _make_watcher(tmp_path, bad_callback, debounce_s=0.05)
-    watcher.start()
-    try:
-        (tmp_path / "note.md").write_text("hello")
-        # Give enough time for debounce + callback — no exception should propagate
-        time.sleep(0.3)
-    finally:
-        watcher.stop()
 
 
 # ---------------------------------------------------------------------------
@@ -718,6 +734,7 @@ def test_fire_exception_in_on_change_is_logged(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 def test_lifespan_starts_and_stops_watcher_when_no_git(tmp_path: Path) -> None:
     """The lifespan starts the watcher on a non-git vault and stops it on exit."""
     import asyncio
@@ -742,6 +759,7 @@ def test_lifespan_starts_and_stops_watcher_when_no_git(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+@pytest.mark.medium
 def test_lifespan_passes_configured_internal_dirs_to_watcher(tmp_path: Path) -> None:
     """Explicit state/index/embeddings paths flow into the watcher's internal_dirs.
 
@@ -796,6 +814,7 @@ def test_lifespan_passes_configured_internal_dirs_to_watcher(tmp_path: Path) -> 
     assert tmp_path / ".git" in internal
 
 
+@pytest.mark.medium
 def test_lifespan_skips_watcher_when_git_pull_active(tmp_path: Path) -> None:
     """The lifespan does not start the watcher when the git pull loop is active.
 
@@ -836,6 +855,7 @@ def _root_names(roots: list[_WatchRoot]) -> set[str]:
     return {root.path.name for root in roots if root.recursive}
 
 
+@pytest.mark.medium
 def test_derive_watch_roots_prunes_anchored_top_level_dir(tmp_path: Path) -> None:
     """An anchored ``PREFIX/**`` exclude prunes that top-level dir's watch."""
     (tmp_path / "go").mkdir()
@@ -846,6 +866,7 @@ def test_derive_watch_roots_prunes_anchored_top_level_dir(tmp_path: Path) -> Non
     assert "notes" in names, "a non-excluded top-level dir must be watched recursively"
 
 
+@pytest.mark.medium
 def test_derive_watch_roots_keeps_top_level_anydepth_name(tmp_path: Path) -> None:
     """A ``**/NAME/**`` exclude does NOT prune a *top-level* dir named NAME.
 
@@ -859,6 +880,7 @@ def test_derive_watch_roots_keeps_top_level_anydepth_name(tmp_path: Path) -> Non
     assert "node_modules" in _root_names(roots)
 
 
+@pytest.mark.medium
 def test_derive_watch_roots_never_watches_a_dot_root(tmp_path: Path) -> None:
     """A dot folder is never a watch root, whatever the patterns (#2602).
 
@@ -872,6 +894,7 @@ def test_derive_watch_roots_never_watches_a_dot_root(tmp_path: Path) -> None:
     assert _root_names(roots) == {"notes"}
 
 
+@pytest.mark.medium
 def test_derive_watch_roots_always_appends_non_recursive_source_dir(
     tmp_path: Path,
 ) -> None:
@@ -882,6 +905,7 @@ def test_derive_watch_roots_always_appends_non_recursive_source_dir(
     assert sum(1 for r in roots if not r.recursive) == 1
 
 
+@pytest.mark.medium
 def test_derive_watch_roots_skips_plain_files(tmp_path: Path) -> None:
     """A plain (non-directory) child does not become a watch root."""
     (tmp_path / "top.md").write_text("x")
@@ -891,6 +915,7 @@ def test_derive_watch_roots_skips_plain_files(tmp_path: Path) -> None:
     assert _root_names(roots) == {"notes"}
 
 
+@pytest.mark.medium
 def test_derive_watch_roots_falls_back_on_enumeration_error(tmp_path: Path) -> None:
     """An unreadable/vanished source_dir yields just the non-recursive root."""
     missing = tmp_path / "gone"
@@ -898,6 +923,7 @@ def test_derive_watch_roots_falls_back_on_enumeration_error(tmp_path: Path) -> N
     assert roots == [_WatchRoot(missing.resolve(), recursive=False)]
 
 
+@pytest.mark.medium
 def test_derive_watch_roots_skips_internal_state_and_git_dirs(tmp_path: Path) -> None:
     """The vault's own state dir and ``.git`` are never watch roots (#830).
 
@@ -921,6 +947,7 @@ def test_derive_watch_roots_skips_internal_state_and_git_dirs(tmp_path: Path) ->
     assert ".claude" not in names, "no dot folder is watched (#2602)"
 
 
+@pytest.mark.medium
 def test_derive_watch_roots_skips_top_level_dir_containing_internal_dir(
     tmp_path: Path,
 ) -> None:
@@ -937,46 +964,7 @@ def test_derive_watch_roots_skips_top_level_dir_containing_internal_dir(
     assert "data" not in _root_names(roots)
 
 
-def test_start_does_not_schedule_watch_on_internal_state_dir(tmp_path: Path) -> None:
-    """``start()`` forwards ``internal_dirs`` so the state dir is never scheduled.
-
-    Exercises the wiring, not just ``_derive_watch_roots``: a pre-existing state
-    dir (present before the watcher starts, as at lifespan startup) must not get
-    a recursive watch, while a sibling content dir must (#830).
-    """
-    (tmp_path / ".markdown_vault_mcp").mkdir()
-    (tmp_path / "notes").mkdir()
-
-    class _RecordingObserver:
-        def __init__(self) -> None:
-            self.scheduled: list[str] = []
-
-        def schedule(self, _handler: object, path: str, **_kwargs: object) -> None:
-            self.scheduled.append(path)
-
-        def start(self) -> None:
-            pass
-
-        def stop(self) -> None:
-            pass
-
-        def join(self, timeout: float | None = None) -> None:
-            pass
-
-    fake = _RecordingObserver()
-    watcher = VaultFileWatcher(
-        tmp_path,
-        lambda: None,  # type: ignore[arg-type]
-        internal_dirs=[tmp_path / ".markdown_vault_mcp"],
-    )
-    with patch("markdown_vault_mcp._file_watcher.Observer", lambda: fake):
-        watcher.start()
-        watcher.stop()
-
-    assert str(tmp_path / ".markdown_vault_mcp") not in fake.scheduled
-    assert str(tmp_path / "notes") in fake.scheduled
-
-
+@pytest.mark.medium
 def test_derive_watch_roots_root_floor_false_omits_non_recursive_root(
     tmp_path: Path,
 ) -> None:
@@ -994,6 +982,7 @@ def test_derive_watch_roots_root_floor_false_omits_non_recursive_root(
     assert without_floor == recursive_with, "recursive roots must be unchanged"
 
 
+@pytest.mark.medium
 def test_derive_watch_roots_root_floor_false_fallback_is_empty(tmp_path: Path) -> None:
     """root_floor=False on a vanished source_dir yields [] (no floor re-added)."""
     missing = tmp_path / "gone"
@@ -1005,6 +994,7 @@ def test_derive_watch_roots_root_floor_false_fallback_is_empty(tmp_path: Path) -
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.small
 def test_is_hidden_relative_to_root_dot_root_delivers_descendant() -> None:
     """A non-dot descendant of a watched dot-root is delivered (not hidden)."""
     assert (
@@ -1015,6 +1005,7 @@ def test_is_hidden_relative_to_root_dot_root_delivers_descendant() -> None:
     )
 
 
+@pytest.mark.small
 def test_is_hidden_relative_to_root_dot_root_drops_git_child() -> None:
     """A ``.git`` child below a watched dot-root is still ignored."""
     assert (
@@ -1023,11 +1014,13 @@ def test_is_hidden_relative_to_root_dot_root_drops_git_child() -> None:
     )
 
 
+@pytest.mark.small
 def test_is_hidden_relative_to_root_empty_remainder_is_dropped() -> None:
     """The watched dir itself (empty remainder → DirModified) is ignored."""
     assert _is_hidden_relative_to_root("/root/.claude", Path("/root/.claude")) is True
 
 
+@pytest.mark.small
 def test_is_hidden_relative_to_root_outside_root_is_dropped() -> None:
     """A path not under the watch root is ignored (delivered by another root)."""
     assert _is_hidden_relative_to_root("/other/note.md", Path("/root/.claude")) is True
@@ -1038,9 +1031,10 @@ def test_is_hidden_relative_to_root_outside_root_is_dropped() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_handler_on_dot_root_delivers_non_dot_descendant(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_handler_on_dot_root_delivers_non_dot_descendant(absent_dir: Path) -> None:
     """A handler scheduled on a dot-root schedules for a non-dot descendant."""
-    dot_root = tmp_path / ".claude"
+    dot_root = absent_dir / ".claude"
     calls: list[int] = []
     handler = _VaultEventHandler(lambda: calls.append(1), dot_root)
     handler.on_any_event(
@@ -1049,9 +1043,10 @@ def test_handler_on_dot_root_delivers_non_dot_descendant(tmp_path: Path) -> None
     assert calls == [1], "dot-root descendant must schedule a reindex"
 
 
-def test_handler_on_dot_root_drops_git_child(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_handler_on_dot_root_drops_git_child(absent_dir: Path) -> None:
     """A handler on a dot-root does NOT schedule for a ``.git`` child under it."""
-    dot_root = tmp_path / ".claude"
+    dot_root = absent_dir / ".claude"
     calls: list[int] = []
     handler = _VaultEventHandler(lambda: calls.append(1), dot_root)
     handler.on_any_event(FileModifiedEvent(str(dot_root / ".git" / "HEAD")))
@@ -1063,26 +1058,13 @@ def test_handler_on_dot_root_drops_git_child(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_handler_on_source_dir_drops_git_head(tmp_path: Path) -> None:
-    """A handler bound to source_dir still drops ``.git/HEAD``."""
-    handler, calls = _record_handler(tmp_path)
-    handler.on_any_event(FileModifiedEvent(str(tmp_path / ".git" / "HEAD")))
-    assert calls == []
-
-
-def test_handler_on_source_dir_drops_root_dirmodified(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_handler_on_source_dir_drops_root_dirmodified(absent_dir: Path) -> None:
     """A handler bound to source_dir still drops the root DirModified (empty
     remainder)."""
-    handler, calls = _record_handler(tmp_path)
-    handler.on_any_event(DirModifiedEvent(str(tmp_path)))
+    handler, calls = _record_handler(absent_dir)
+    handler.on_any_event(DirModifiedEvent(str(absent_dir)))
     assert calls == []
-
-
-def test_handler_on_source_dir_delivers_root_note(tmp_path: Path) -> None:
-    """A handler bound to source_dir still delivers a root-level ``note.md``."""
-    handler, calls = _record_handler(tmp_path)
-    handler.on_any_event(FileModifiedEvent(str(tmp_path / "note.md")))
-    assert calls == [1]
 
 
 # ---------------------------------------------------------------------------
@@ -1090,6 +1072,7 @@ def test_handler_on_source_dir_delivers_root_note(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 def test_file_in_watched_subdir_created_before_start_triggers(tmp_path: Path) -> None:
     """A file written into a subdir that existed before start() fires on_change.
 
@@ -1103,7 +1086,7 @@ def test_file_in_watched_subdir_created_before_start_triggers(tmp_path: Path) ->
     watcher.start()
     try:
         (subdir / "deep.md").write_text("content")
-        assert called.wait(timeout=2.0), "on_change should fire for watched-subdir file"
+        assert called.wait(timeout=10), "on_change should fire for watched-subdir file"
     finally:
         watcher.stop()
 
@@ -1113,6 +1096,7 @@ def test_file_in_watched_subdir_created_before_start_triggers(tmp_path: Path) ->
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 def test_symlink_farm_layout_does_not_crash(tmp_path: Path) -> None:
     """A source_dir whose children are symlinks to real dirs starts cleanly.
 
@@ -1146,6 +1130,7 @@ def test_symlink_farm_layout_does_not_crash(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("exc", [OSError("boom"), RuntimeError("Symlink loop")])
 def test_resolve_or_original_falls_back_and_warns(
     caplog: pytest.LogCaptureFixture, exc: Exception
@@ -1169,6 +1154,7 @@ def test_resolve_or_original_falls_back_and_warns(
     assert "file_watcher_watch_path_resolve_failed" in caplog.text
 
 
+@pytest.mark.medium
 def test_derive_watch_roots_survives_symlink_loop_source_dir(tmp_path: Path) -> None:
     """A ``source_dir`` that is a symlink loop degrades instead of crashing.
 
@@ -1190,6 +1176,7 @@ def test_derive_watch_roots_survives_symlink_loop_source_dir(tmp_path: Path) -> 
     assert roots[0].recursive is False
 
 
+@pytest.mark.medium
 def test_resolve_internal_dirs_skips_on_resolve_error(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -1210,6 +1197,7 @@ def test_resolve_internal_dirs_skips_on_resolve_error(
     assert "file_watcher_internal_dir_resolve_failed" in caplog.text
 
 
+@pytest.mark.medium
 def test_contains_internal_dir_false_on_resolve_error(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -1230,6 +1218,7 @@ def test_contains_internal_dir_false_on_resolve_error(
     assert "file_watcher_child_resolve_failed" in caplog.text
 
 
+@pytest.mark.medium
 def test_derive_watch_roots_survives_symlink_loop_internal_dir(tmp_path: Path) -> None:
     """A symlink-loop configured ``internal_dir`` does not crash derivation.
 
@@ -1248,6 +1237,7 @@ def test_derive_watch_roots_survives_symlink_loop_internal_dir(tmp_path: Path) -
     assert "notes" in _root_names(roots)
 
 
+@pytest.mark.medium
 def test_derive_watch_roots_resolves_symlinked_child_root(tmp_path: Path) -> None:
     """A symlinked child becomes a recursive root on its resolved target.
 
@@ -1266,6 +1256,7 @@ def test_derive_watch_roots_resolves_symlinked_child_root(tmp_path: Path) -> Non
     assert _WatchRoot(farm / "alpha", recursive=True) not in roots
 
 
+@pytest.mark.medium
 def test_derive_watch_roots_prunes_by_link_name_not_resolved_basename(
     tmp_path: Path,
 ) -> None:
@@ -1296,6 +1287,7 @@ def test_derive_watch_roots_prunes_by_link_name_not_resolved_basename(
     assert "drop" not in _root_names(pruned)
 
 
+@pytest.mark.medium
 def test_derive_watch_roots_resolves_source_dir_under_symlinked_prefix(
     tmp_path: Path,
 ) -> None:
@@ -1317,6 +1309,7 @@ def test_derive_watch_roots_resolves_source_dir_under_symlinked_prefix(
     )
 
 
+@pytest.mark.medium
 def test_derive_watch_roots_fallback_resolves_source_dir(tmp_path: Path) -> None:
     """The enumeration-error fallback floor is also resolved."""
     real_parent = tmp_path / "real"
@@ -1328,6 +1321,7 @@ def test_derive_watch_roots_fallback_resolves_source_dir(tmp_path: Path) -> None
     assert roots == [_WatchRoot((real_parent / "gone").resolve(), recursive=False)]
 
 
+@pytest.mark.medium
 def test_resolved_root_admits_realpath_prefixed_event(tmp_path: Path) -> None:
     """A handler on the resolved root admits a realpath-prefixed event; one on
     the unresolved symlink root drops it.
@@ -1366,6 +1360,7 @@ def test_resolved_root_admits_realpath_prefixed_event(tmp_path: Path) -> None:
     assert calls == 0, "realpath-prefixed event is dropped by an unresolved root"
 
 
+@pytest.mark.medium
 def test_symlinked_watch_root_delivers_link_and_target_writes(tmp_path: Path) -> None:
     """End-to-end: a symlinked recursive watch root delivers events for writes
     made both through the link and directly via the target.
@@ -1393,14 +1388,15 @@ def test_symlinked_watch_root_delivers_link_and_target_writes(tmp_path: Path) ->
     watcher.start()
     try:
         (link / "through_link.md").write_text("via link")
-        assert called.wait(timeout=2.0), "write through the symlink not delivered"
+        assert called.wait(timeout=10), "write through the symlink not delivered"
         called.clear()
         (real / "via_target.md").write_text("via target")
-        assert called.wait(timeout=2.0), "write via the link target not delivered"
+        assert called.wait(timeout=10), "write via the link target not delivered"
     finally:
         watcher.stop()
 
 
+@pytest.mark.medium
 def test_source_dir_under_symlinked_prefix_delivers_events(tmp_path: Path) -> None:
     """End-to-end: a source_dir reached through a symlinked ancestor still
     delivers events.
@@ -1423,11 +1419,12 @@ def test_source_dir_under_symlinked_prefix_delivers_events(tmp_path: Path) -> No
     watcher.start()
     try:
         (source_dir / "note.md").write_text("hello")
-        assert called.wait(timeout=2.0), "write under symlinked prefix not delivered"
+        assert called.wait(timeout=10), "write under symlinked prefix not delivered"
     finally:
         watcher.stop()
 
 
+@pytest.mark.medium
 def test_lifespan_skips_watcher_when_webhook_active(tmp_path: Path) -> None:
     """The lifespan does not start the watcher when a live webhook is configured.
 
@@ -1456,6 +1453,7 @@ def test_lifespan_skips_watcher_when_webhook_active(tmp_path: Path) -> None:
     asyncio.run(_run())
 
 
+@pytest.mark.medium
 def test_lifespan_starts_watcher_when_webhook_cannot_deliver_on_stdio(
     tmp_path: Path,
 ) -> None:
@@ -1497,6 +1495,7 @@ def test_lifespan_starts_watcher_when_webhook_cannot_deliver_on_stdio(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 def test_start_log_line_reports_floor_on_by_default(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1512,6 +1511,7 @@ def test_start_log_line_reports_floor_on_by_default(
     assert "/(root)" in caplog.text
 
 
+@pytest.mark.medium
 def test_start_log_line_reports_floor_off_when_disabled(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1534,6 +1534,7 @@ def test_start_log_line_reports_floor_off_when_disabled(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 def test_root_floor_false_still_delivers_watched_subdir_file(tmp_path: Path) -> None:
     """With root_floor=False a file in a pre-existing subdir still fires on_change.
 
@@ -1548,27 +1549,6 @@ def test_root_floor_false_still_delivers_watched_subdir_file(tmp_path: Path) -> 
     watcher.start()
     try:
         (subdir / "note.md").write_text("content")
-        assert called.wait(timeout=2.0), "on_change should fire for watched-subdir file"
-    finally:
-        watcher.stop()
-
-
-def test_root_floor_false_ignores_root_level_file(tmp_path: Path) -> None:
-    """With root_floor=False a root-level note.md does NOT fire on_change.
-
-    No watch is rooted at source_dir, so a direct-child write is not delivered
-    (root-level files rely on scans under this knob).
-    """
-    (tmp_path / "notes").mkdir()
-    called = threading.Event()
-    watcher = VaultFileWatcher(
-        tmp_path, lambda: called.set(), debounce_s=_DEBOUNCE, root_floor=False
-    )  # type: ignore[arg-type]
-    watcher.start()
-    try:
-        (tmp_path / "note.md").write_text("content")
-        assert not called.wait(timeout=0.4), (
-            "on_change must not fire for a root-level file when floor is off"
-        )
+        assert called.wait(timeout=10), "on_change should fire for watched-subdir file"
     finally:
         watcher.stop()

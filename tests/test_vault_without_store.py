@@ -7,9 +7,6 @@ test here runs with process launching refused: neither vault asks git.
 
 from __future__ import annotations
 
-import hashlib
-import hmac
-import json
 import logging
 import subprocess
 import threading
@@ -35,13 +32,13 @@ from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy, PullResult
 from markdown_vault_mcp.git._engines import NO_VERSION_CONTROL
 from markdown_vault_mcp.vault import Vault
+from tests.fixtures.webhooks import GITHUB_SECRET, PUSH_BODY, github_headers
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
 _PREFIX = "MARKDOWN_VAULT_MCP_"
-_SECRET = "not-a-real-secret"
 _NO_HISTORY = (
     "Reading a note at a revision needs a vault that keeps a history; "
     "this vault keeps no history."
@@ -118,19 +115,13 @@ def _answer(vault: Vault, ask: Callable[[Vault], object]) -> tuple[str, str]:
 
 def _webhook(vault: Vault) -> tuple[int, Any]:
     """Deliver a signed push to the webhook handler serving *vault*."""
-    handler = make_webhook_handler(github_provider(_SECRET))
+    handler = make_webhook_handler(github_provider(GITHUB_SECRET))
     app = Starlette(routes=[Route("/hook", handler, methods=["POST"])])
-    body = json.dumps({"ref": "refs/heads/main", "commits": []}).encode()
-    digest = hmac.new(_SECRET.encode(), body, hashlib.sha256).hexdigest()
     with patch("markdown_vault_mcp._webhooks.get_vault_singleton", return_value=vault):
         response = TestClient(app, raise_server_exceptions=False).post(
             "/hook",
-            content=body,
-            headers={
-                "X-Hub-Signature-256": f"sha256={digest}",
-                "X-GitHub-Event": "push",
-                "Content-Type": "application/json",
-            },
+            content=PUSH_BODY,
+            headers=github_headers(),
         )
     return response.status_code, response.json()
 
@@ -198,6 +189,7 @@ _QUESTIONS: dict[str, Callable[[Vault], object]] = {
 }
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("question", sorted(_QUESTIONS))
 def test_it_answers_as_a_served_vault_with_version_control_off(
     library: Vault, served: Vault, question: str
@@ -206,6 +198,7 @@ def test_it_answers_as_a_served_vault_with_version_control_off(
     assert _answer(library, ask) == _answer(served, ask)
 
 
+@pytest.mark.medium
 class TestWhatChangedForALibraryCaller:
     """The answers a vault built without a store gives since #2504."""
 
@@ -295,6 +288,7 @@ class TestWhatChangedForALibraryCaller:
         assert (result.created, result.previous_revision) == (False, None)
 
 
+@pytest.mark.medium
 class TestTheStoreTheVaultBuilt:
     """It is the vault's own: quiet, threadless, and closed with the vault."""
 

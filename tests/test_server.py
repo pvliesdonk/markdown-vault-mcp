@@ -556,195 +556,34 @@ def test_okf_grants_inert_silent_otherwise(
     )
 
 
-class TestGitHubWebhookWiring:
-    """Cover the GitHub webhook's route gate and its inert-deployment warning."""
+@pytest.mark.medium
+@pytest.mark.usefixtures("_mcp_env")
+class TestWebhookWiring:
+    """The server mounts the webhook routes its settings and transport allow.
 
-    @pytest.mark.usefixtures("_mcp_env")
-    def test_webhook_route_registered_when_secret_and_http(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_GITHUB_WEBHOOK_SECRET", "s3cret")
-        server = make_server(transport="http")
-        assert "/github-webhook" in _route_paths(server)
+    Which credential mounts which route, and what is said about one that does
+    little, is in ``test_webhooks.py``.
+    """
 
-    @pytest.mark.usefixtures("_mcp_env")
-    def test_webhook_route_absent_on_stdio(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # A secret is set, but stdio has no HTTP server to receive POSTs.
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_GITHUB_WEBHOOK_SECRET", "s3cret")
-        server = make_server(transport="stdio")
-        assert "/github-webhook" not in _route_paths(server)
-
-    @pytest.mark.usefixtures("_mcp_env")
-    def test_stdio_secret_warns_that_the_credential_is_inert(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """A credential that mounts no route on this transport is announced (#1263).
-
-        Since #1263 the file watcher keeps running here rather than standing
-        down for a webhook that cannot deliver, so change detection is intact —
-        but the credential itself still does nothing, and saying so once at
-        startup beats leaving the operator to infer it from an endpoint that
-        never answers.
-        """
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_GITHUB_WEBHOOK_SECRET", "s3cret")
-        monkeypatch.delenv("MARKDOWN_VAULT_MCP_GIT_REPO_URL", raising=False)
-        monkeypatch.delenv("MARKDOWN_VAULT_MCP_GIT_TOKEN", raising=False)
-
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp._webhooks"):
-            server = make_server(transport="stdio")
-
-        assert "/github-webhook" not in _route_paths(server)
-        assert "webhook_transport_inert" in caplog.text
-        # The no-remote warning is about a mounted route whose deliveries have
-        # nothing to pull; under stdio there is no route to deliver to, so only
-        # the transport warning fires.
-        assert "webhook_inert" not in caplog.text
-
-    @pytest.mark.usefixtures("_mcp_env")
-    def test_no_transport_warning_without_a_secret_on_stdio(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """stdio without credentials is the ordinary case, not a misconfiguration."""
-        monkeypatch.delenv("MARKDOWN_VAULT_MCP_GITHUB_WEBHOOK_SECRET", raising=False)
-
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp._webhooks"):
-            make_server(transport="stdio")
-
-        assert "webhook_transport_inert" not in caplog.text
-
-    @pytest.mark.usefixtures("_mcp_env")
-    def test_webhook_route_absent_without_secret(self) -> None:
-        server = make_server(transport="http")
-        assert "/github-webhook" not in _route_paths(server)
-
-    @pytest.mark.usefixtures("_mcp_env")
-    def test_webhook_without_a_remote_warns_at_startup(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """A secret with no managed remote is announced, not silently inert.
-
-        The route still mounts and answers 200, but every delivery is a
-        no-op — there is nothing to pull (#1128). An operator should learn
-        that at startup rather than from per-delivery logs.
-        """
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_GITHUB_WEBHOOK_SECRET", "s3cret")
-        monkeypatch.delenv("MARKDOWN_VAULT_MCP_GIT_REPO_URL", raising=False)
-        monkeypatch.delenv("MARKDOWN_VAULT_MCP_GIT_TOKEN", raising=False)
-
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp._webhooks"):
-            server = make_server(transport="http")
-
-        assert "/github-webhook" in _route_paths(server)
-        assert "webhook_inert" in caplog.text
-
-    @pytest.mark.usefixtures("_mcp_env")
-    def test_webhook_with_a_managed_remote_does_not_warn(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """The inert warning is scoped to deployments with no remote."""
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_GITHUB_WEBHOOK_SECRET", "s3cret")
-        monkeypatch.setenv(
-            "MARKDOWN_VAULT_MCP_GIT_REPO_URL",
-            "https://github.com/example/vault.git",
-        )
-
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp._webhooks"):
-            make_server(transport="http")
-
-        assert "webhook_inert" not in caplog.text
-
-
-#: A realistic GitLab signing token: `whsec_` plus the base64 key GitLab
-#: generates. A placeholder string is refused at provider construction, which
-#: is the point of the guard — so these tests carry a decodable one.
-GITLAB_SIGNING_TOKEN = "whsec_paWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaU="
-
-
-class TestGitLabWebhookWiring:
-    """Cover the GitLab webhook's two credentials and their route gate (#1178)."""
-
-    @pytest.mark.usefixtures("_mcp_env")
     @pytest.mark.parametrize(
-        "var",
-        ["GITLAB_WEBHOOK_SIGNING_TOKEN", "GITLAB_WEBHOOK_SECRET_TOKEN"],
+        ("transport", "mounted"),
+        [("http", {"/github-webhook", "/gitlab-webhook"}), ("stdio", set())],
     )
-    def test_gitlab_route_registered_for_either_credential(
-        self, monkeypatch: pytest.MonkeyPatch, var: str
+    def test_both_hosts_mount_side_by_side_over_http_only(
+        self, monkeypatch: pytest.MonkeyPatch, transport: str, mounted: set[str]
     ) -> None:
-        """Either GitLab credential is enough to mount the route (#1178)."""
-        value = GITLAB_SIGNING_TOKEN if var.endswith("SIGNING_TOKEN") else "s3cret"
-        monkeypatch.setenv(f"MARKDOWN_VAULT_MCP_{var}", value)
-        server = make_server(transport="http")
-        assert "/gitlab-webhook" in _route_paths(server)
-        assert "/github-webhook" not in _route_paths(server)
-
-    @pytest.mark.usefixtures("_mcp_env")
-    def test_gitlab_route_absent_on_stdio(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_GITLAB_WEBHOOK_SIGNING_TOKEN", "s3cret")
-        server = make_server(transport="stdio")
-        assert "/gitlab-webhook" not in _route_paths(server)
-
-    @pytest.mark.usefixtures("_mcp_env")
-    def test_gitlab_route_absent_without_credentials(self) -> None:
-        server = make_server(transport="http")
-        assert "/gitlab-webhook" not in _route_paths(server)
-
-    @pytest.mark.usefixtures("_mcp_env")
-    def test_both_hosts_mount_side_by_side(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A vault mirrored to both hosts gets both routes, not one."""
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_GITHUB_WEBHOOK_SECRET", "gh")
         monkeypatch.setenv(
-            "MARKDOWN_VAULT_MCP_GITLAB_WEBHOOK_SIGNING_TOKEN", GITLAB_SIGNING_TOKEN
+            "MARKDOWN_VAULT_MCP_GITLAB_WEBHOOK_SIGNING_TOKEN",
+            "whsec_paWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaU=",
         )
-        paths = _route_paths(make_server(transport="http"))
-        assert {"/github-webhook", "/gitlab-webhook"} <= paths
+        paths = _route_paths(make_server(transport=transport))
+        assert {path for path in paths if path.endswith("-webhook")} == mounted
 
-    @pytest.mark.usefixtures("_mcp_env")
-    def test_plain_secret_token_alone_warns_at_startup(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """Choosing the weaker GitLab credential is announced, not silent."""
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_GITLAB_WEBHOOK_SECRET_TOKEN", "plain")
-        monkeypatch.setenv(
-            "MARKDOWN_VAULT_MCP_GIT_REPO_URL",
-            "https://gitlab.com/example/vault.git",
-        )
-
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp._webhooks"):
-            make_server(transport="http")
-
-        assert "gitlab_webhook_secret_token_only" in caplog.text
-
-    @pytest.mark.usefixtures("_mcp_env")
-    def test_signing_token_present_does_not_warn(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """The warning is about the weak form being alone, not about being set."""
-        monkeypatch.setenv(
-            "MARKDOWN_VAULT_MCP_GITLAB_WEBHOOK_SIGNING_TOKEN", GITLAB_SIGNING_TOKEN
-        )
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_GITLAB_WEBHOOK_SECRET_TOKEN", "plain")
-        monkeypatch.setenv(
-            "MARKDOWN_VAULT_MCP_GIT_REPO_URL",
-            "https://gitlab.com/example/vault.git",
-        )
-
-        with caplog.at_level(logging.WARNING, logger="markdown_vault_mcp._webhooks"):
-            make_server(transport="http")
-
-        assert "gitlab_webhook_secret_token_only" not in caplog.text
-
-    @pytest.mark.usefixtures("_mcp_env")
-    def test_undecodable_signing_token_fails_startup(
+    def test_a_signing_token_that_holds_no_key_fails_startup(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A token that cannot be a key is an error now, not a 401 per delivery."""
+        """An error at once, not a 401 for every delivery."""
         monkeypatch.setenv(
             "MARKDOWN_VAULT_MCP_GITLAB_WEBHOOK_SIGNING_TOKEN", "whsec_not base64!!"
         )
@@ -1166,39 +1005,33 @@ class TestReindexTool:
             assert isinstance(data[key], int)
         assert "job_id" not in data
 
+    @pytest.mark.medium
     @pytest.mark.usefixtures("_mcp_env")
     async def test_reindex_slow_run_promotes_to_job(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A reindex outliving the soft deadline promotes to a pollable job."""
         import asyncio
-        import threading
         from concurrent.futures import Future
 
         from markdown_vault_mcp.facets.index import IndexFacet
         from markdown_vault_mcp.types import ReindexResult
 
         monkeypatch.setenv("MARKDOWN_VAULT_MCP_JOBS_SOFT_DEADLINE_S", "0.15")
-
-        def slow_reindex_async(_self: IndexFacet) -> Future[ReindexResult]:
-            fut: Future[ReindexResult] = Future()
-            threading.Timer(
-                0.5,
-                lambda: fut.set_result(
-                    ReindexResult(added=1, modified=0, deleted=0, unchanged=0)
-                ),
-            ).start()
-            return fut
-
-        monkeypatch.setattr(IndexFacet, "reindex_async", slow_reindex_async)
+        running: Future[ReindexResult] = Future()
+        monkeypatch.setattr(IndexFacet, "reindex_async", lambda _self: running)
         server = make_server()
         # Legacy mode cannot negotiate FastMCP 4's native task extension, so
         # this call exercises the jobs fallback.
-        async with Client(server, mode="legacy") as client:
+        # A call that is not promoted waits for the job, which ends only below.
+        async with asyncio.timeout(10), Client(server, mode="legacy") as client:
             res = await client.call_tool("reindex", {})
             assert res.data["status"] == "working"
             assert res.data["poll_with"] == "get_job_result"
             job_id = res.data["job_id"]
+            running.set_result(
+                ReindexResult(added=1, modified=0, deleted=0, unchanged=0)
+            )
             out: dict[str, Any] = {}
             for _ in range(40):
                 out = (

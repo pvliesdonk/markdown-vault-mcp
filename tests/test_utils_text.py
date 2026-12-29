@@ -163,6 +163,10 @@ class TestFindClosestMatch:
         assert "expected_snippet" in result
         assert "found_snippet" in result
 
+    def test_the_first_of_equally_close_lines_is_named(self) -> None:
+        result = find_closest_match("hello wrld", "hello world\nhello world")
+        assert result["closest_match_line"] == 1
+
     def test_threshold_below_0_6(self) -> None:
         """Completely different strings return empty dict."""
         result = find_closest_match("abcdef", "xyzxyz\n123456")

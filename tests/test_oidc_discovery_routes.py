@@ -19,10 +19,12 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
+import pytest
 from fastmcp import FastMCP
 from fastmcp.server.auth.oauth_proxy import OAuthProxy
 from fastmcp.server.auth.providers.jwt import JWTVerifier
 from httpx import ASGITransport, AsyncClient
+from key_value.aio.stores.memory import MemoryStore
 
 if TYPE_CHECKING:
     from starlette.applications import Starlette
@@ -43,7 +45,9 @@ def _proxy() -> OAuthProxy:
         upstream_client_secret=PLACEHOLDER_CLIENT_KEY,
         token_verifier=JWTVerifier(jwks_uri=f"{IDP}/jwks", issuer=IDP),
         base_url="https://mcp.example.com/myservice",
-        jwt_signing_key="x" * 32,
+        # Bytes are used as they are; a string goes through a slow key derivation.
+        jwt_signing_key=b"x" * 32,
+        client_storage=MemoryStore(),
     )
 
 
@@ -56,6 +60,7 @@ def _status(app: Starlette, url: str) -> int:
     return asyncio.run(_probe())
 
 
+@pytest.mark.small
 def test_proxy_mode_serves_authorization_server_metadata_at_the_host_root() -> None:
     app = FastMCP("discovery-probe", auth=_proxy()).http_app(path="/mcp")
 
@@ -66,6 +71,7 @@ def test_proxy_mode_serves_authorization_server_metadata_at_the_host_root() -> N
     )
 
 
+@pytest.mark.small
 def test_fastmcp_still_builds_the_unmounted_path_aware_override() -> None:
     routes = [route.path for route in _proxy().get_well_known_routes("/mcp")]
 

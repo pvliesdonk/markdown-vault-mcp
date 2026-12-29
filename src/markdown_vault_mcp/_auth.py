@@ -263,7 +263,7 @@ def _coerce_token_subject(path: Path, token: str, subject: object) -> str:
 
 
 def _load_bearer_tokens(path: Path) -> dict[str, str]:
-    """Parse a bearer-token TOML file into a {token: subject} dict.
+    """Read a bearer-token TOML file into a {token: subject} dict.
 
     The path is normalised with :meth:`Path.expanduser` first.  This is
     the single expansion site for both env-loaded configs (``from_env``
@@ -272,8 +272,8 @@ def _load_bearer_tokens(path: Path) -> dict[str, str]:
     literal).  Both call sites converge on the same expanded path here.
 
     Raises:
-        ConfigurationError: file missing, unparseable, schema-invalid, or
-            containing empty/non-string values.
+        ConfigurationError: file missing or unreadable, or its text refused
+            by :func:`parse_bearer_tokens`.
     """
     path = path.expanduser()
     try:
@@ -289,11 +289,29 @@ def _load_bearer_tokens(path: Path) -> dict[str, str]:
             f"bearer tokens file not found or not a regular file: {path}"
         )
     try:
-        raw = path.read_text(encoding="utf-8").strip()
+        text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise ConfigurationError(
             f"bearer tokens file at {path} could not be read: {exc}"
         ) from exc
+    return parse_bearer_tokens(text, path)
+
+
+def parse_bearer_tokens(text: str, path: Path) -> dict[str, str]:
+    """Parse the text of a bearer-token TOML file into a {token: subject} dict.
+
+    Args:
+        text: The file's content.
+        path: The file it came from, named in every error.
+
+    Returns:
+        The subject of each token.
+
+    Raises:
+        ConfigurationError: the text is empty, unparseable, schema-invalid, or
+            holds empty/non-string values.
+    """
+    raw = text.strip()
     if not raw:
         raise ConfigurationError(f"bearer tokens file is empty: {path}")
     try:

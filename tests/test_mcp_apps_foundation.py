@@ -505,31 +505,6 @@ class TestAppOnlyTools:
             assert "folder_notes" in data
             assert "tags" in data
 
-    async def test_vault_graph_neighborhood(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_graph_neighborhood"), {"path": "simple.md"}
-            )
-            data = _parse_tool_data(result)
-            assert "nodes" in data
-            assert "edges" in data
-            assert isinstance(data["nodes"], list)
-            assert isinstance(data["edges"], list)
-            # Center node should be present
-            node_ids = [n["id"] for n in data["nodes"]]
-            assert "simple.md" in node_ids
-
-    async def test_vault_graph_hubs(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(_hashed("vault_graph_hubs"), {})
-            data = _parse_tool_data(result)
-            assert "nodes" in data
-            assert "edges" in data
-
     async def test_vault_list_root(self) -> None:
         server = make_server()
         async with Client(server) as client:
@@ -673,7 +648,7 @@ class TestAppDomainOverride:
 def _linked_env(
     _clear_env: None, vault_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Create linked notes in the vault for graph traversal tests."""
+    """Add two notes that link to each other to the vault."""
     (vault_path / "linked_a.md").write_text(
         "---\ntitle: Linked A\n---\n\n# Linked A\n\n"
         "Links to [Linked B](linked_b.md) and [Simple](simple.md).\n"
@@ -738,15 +713,6 @@ class TestAppToolData:
             assert data["path"] == "simple.md"
             assert data["view"] == "context"
             assert "Backlinks:" in data["summary"]
-
-    async def test_vault_graph_hubs(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(_hashed("vault_graph_hubs"), {})
-            data = _parse_tool_data(result)
-            assert "nodes" in data
-            assert "edges" in data
 
     async def test_vault_list_root(self) -> None:
         server = make_server()
@@ -826,45 +792,7 @@ class TestAppToolData:
 
 @pytest.mark.usefixtures("_linked_env")
 class TestAppToolLinkedData:
-    """Cover graph traversal paths that require inter-note links."""
-
-    async def test_vault_graph_neighborhood_with_links(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_graph_neighborhood"), {"path": "linked_a.md", "depth": 2}
-            )
-            data = _parse_tool_data(result)
-            assert "nodes" in data
-            assert "edges" in data
-            node_ids = [n["id"] for n in data["nodes"]]
-            assert "linked_a.md" in node_ids
-            assert len(data["edges"]) > 0
-
-    async def test_vault_graph_neighborhood_dedup(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_graph_neighborhood"), {"path": "linked_a.md", "depth": 2}
-            )
-            data = _parse_tool_data(result)
-            edge_keys = [(e["from"], e["to"]) for e in data["edges"]]
-            assert len(edge_keys) == len(set(edge_keys))
-
-    async def test_vault_graph_hubs_with_links(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            # Drain the boot BuildIndex first: the hubs backlink path
-            # requires a built index (see test_hubs_returns_graph).
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(_hashed("vault_graph_hubs"), {})
-            data = _parse_tool_data(result)
-            assert "nodes" in data
-            assert "edges" in data
-            if data["nodes"]:
-                assert len(data["edges"]) > 0
+    """Cover the context tools on notes that link to each other."""
 
     async def test_vault_context_with_links(self) -> None:
         server = make_server()

@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
+import pytest
 from fastmcp import Client
 
 from tests.fixtures.git import _run_git
@@ -23,10 +24,12 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    import pytest
     from fastmcp import FastMCP
 
     from tests.fixtures.git import GitRepoPair
+
+
+pytestmark = pytest.mark.medium  # Each test starts a whole server.
 
 
 @contextmanager

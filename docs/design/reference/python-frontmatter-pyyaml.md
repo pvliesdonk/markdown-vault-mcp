@@ -36,18 +36,18 @@ and formatting; it does not cover alternate frontmatter handlers.
   and `YAMLHandler.export` to `yaml.dump`. The YAML handler supplies safe
   dumping, block style and Unicode defaults, but no sorting override
   (`frontmatter/__init__.py`, `default_handlers.py`). [source: frontmatter]
-  [pins: tests/test_managers_document.py::TestWrite::test_write_with_frontmatter]
+  [pins: tests/test_managers_document_write.py::TestWrite::test_frontmatter_keeps_its_order_and_its_values]
 - PyYAML's `dump_all` defaults to `sort_keys=True`. Its mapping representer
   starts with `mapping.items()` and sorts only when this flag is true;
   nested mappings and mappings inside sequences use the same representer
   setting (`lib/yaml/__init__.py`, `representer.py`). Both `SafeDumper` and
   `CSafeDumper` pass that flag to the representer (`dumper.py`, `cyaml.py`).
   [source: pyyaml]
-  [pins: tests/test_managers_document.py::TestWrite::test_write_with_frontmatter]
+  [pins: tests/test_managers_document_write.py::TestWrite::test_frontmatter_keeps_its_order_and_its_values]
 - The YAML constructor inserts mapping entries in node order
   (`lib/yaml/constructor.py`, `BaseConstructor.construct_mapping`), so a
   parsed ordinary mapping exposes the serialized field order. [source: pyyaml]
-  [pins: tests/test_managers_document.py::TestWrite::test_write_with_frontmatter]
+  [pins: tests/test_managers_document_write.py::TestWrite::test_frontmatter_keeps_its_order_and_its_values]
 - Formatting is reconstructed: the YAML handler dumps metadata afresh and
   `BaseHandler.format` strips the assembled document. Mapping-order
   preservation does not promise comments, quoting, whitespace or exact-byte
@@ -59,7 +59,7 @@ The [frontmatter contract](../design.md#frontmatter-handling) disables sorting
 at every frontmatter serializer: the document writer, the two OKF transforms
 and the two git conflict-file writes. The OKF transforms
 retain surviving field positions while changing their owned trust fields.
-[pins: tests/test_okf_write.py::TestApplyOkfWriteStamp::test_preserves_sources_and_other_fields, tests/test_okf_write.py::TestAppendOkfVerification::test_preserves_body_and_other_fields, tests/test_git.py::TestGitSyncOnce::test_sync_once_conflict_preserves_existing_frontmatter]
+[pins: tests/test_okf_write_stamp.py::TestApplyOkfWriteStamp::test_preserves_sources_and_other_fields, tests/test_okf_write_stamp.py::TestAppendOkfVerification::test_preserves_body_and_other_fields, tests/test_git_conflict_policy.py::test_a_note_is_marked_as_the_earlier_resolver_marked_it]
 
 The source distributions' SHA-256 values match `uv.lock`: python-frontmatter
 `acc73e477a568dc2a25c9e130c6c68ae8daa8c204c8f7e813db47d6a7280dcf2`;

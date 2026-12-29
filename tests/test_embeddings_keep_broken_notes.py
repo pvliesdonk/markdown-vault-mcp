@@ -10,7 +10,7 @@ import pytest
 from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.scanner import HeadingChunker
 from markdown_vault_mcp.vault import Vault
-from tests.conftest import MockEmbeddingProvider
+from tests.fixtures.embedding_provider import CountingProvider
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -23,18 +23,6 @@ BROKEN = {
     "parse_error": ALPHA.replace("title: Alpha", "title: [unclosed"),
     "missing_frontmatter": ALPHA.replace("title: Alpha", "kind: note"),
 }
-
-
-class _Counting(MockEmbeddingProvider):
-    """``mock/mock-dim-32``, counting embedded texts."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.texts: list[str] = []
-
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        self.texts.extend(texts)
-        return super().embed(texts)
 
 
 def _vault(tmp_path: Path, provider: Any, **settings: Any) -> Vault:
@@ -82,11 +70,12 @@ def _settle(vault: Vault) -> None:
     vault.index.build_embeddings()
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("category", sorted(BROKEN))
 def test_a_broken_note_keeps_its_vectors(
     tmp_path: Path, root: Path, category: str
 ) -> None:
-    provider = _Counting()
+    provider = CountingProvider()
     vault = _built(tmp_path, provider)
     try:
         provider.texts.clear()
@@ -101,8 +90,9 @@ def test_a_broken_note_keeps_its_vectors(
         vault.close()
 
 
+@pytest.mark.medium
 def test_a_fixed_note_reuses_its_unchanged_chunks(tmp_path: Path, root: Path) -> None:
-    provider = _Counting()
+    provider = CountingProvider()
     vault = _built(tmp_path, provider)
     try:
         before = _tokens(vault)["alpha.md"]
@@ -120,10 +110,11 @@ def test_a_fixed_note_reuses_its_unchanged_chunks(tmp_path: Path, root: Path) ->
         vault.close()
 
 
+@pytest.mark.medium
 def test_a_broken_note_deleted_offline_loses_its_vectors(
     tmp_path: Path, root: Path
 ) -> None:
-    vault = _built(tmp_path, _Counting())
+    vault = _built(tmp_path, CountingProvider())
     try:
         (root / "alpha.md").write_text(BROKEN["parse_error"])
         _settle(vault)
@@ -131,7 +122,7 @@ def test_a_broken_note_deleted_offline_loses_its_vectors(
     finally:
         vault.close()
     (root / "alpha.md").unlink()
-    again = _vault(tmp_path, _Counting())
+    again = _vault(tmp_path, CountingProvider())
     try:
         again.index.build_index()
         _settle(again)
@@ -140,14 +131,15 @@ def test_a_broken_note_deleted_offline_loses_its_vectors(
         again.close()
 
 
+@pytest.mark.medium
 def test_an_excluded_broken_note_loses_its_vectors(tmp_path: Path, root: Path) -> None:
-    vault = _built(tmp_path, _Counting())
+    vault = _built(tmp_path, CountingProvider())
     try:
         (root / "alpha.md").write_text(BROKEN["parse_error"])
         _settle(vault)
     finally:
         vault.close()
-    again = _vault(tmp_path, _Counting(), exclude_patterns=["alpha.md"])
+    again = _vault(tmp_path, CountingProvider(), exclude_patterns=["alpha.md"])
     try:
         again.index.build_index()
         _settle(again)
@@ -156,10 +148,11 @@ def test_an_excluded_broken_note_loses_its_vectors(tmp_path: Path, root: Path) -
         again.close()
 
 
+@pytest.mark.medium
 def test_a_tombstone_is_kept_quietly(
     tmp_path: Path, root: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    vault = _built(tmp_path, _Counting())
+    vault = _built(tmp_path, CountingProvider())
     try:
         (root / "alpha.md").write_text(BROKEN["parse_error"])
         caplog.clear()
@@ -174,8 +167,9 @@ def test_a_tombstone_is_kept_quietly(
     assert all(r.msg.endswith("reason=tombstoned") for r in kept)
 
 
+@pytest.mark.medium
 def test_a_full_rebuild_drops_a_broken_note(tmp_path: Path, root: Path) -> None:
-    vault = _built(tmp_path, _Counting())
+    vault = _built(tmp_path, CountingProvider())
     try:
         (root / "alpha.md").write_text(BROKEN["parse_error"])
         _settle(vault)
@@ -185,10 +179,11 @@ def test_a_full_rebuild_drops_a_broken_note(tmp_path: Path, root: Path) -> None:
         vault.close()
 
 
+@pytest.mark.medium
 def test_a_broken_note_deleted_while_running_loses_its_vectors(
     tmp_path: Path, root: Path
 ) -> None:
-    vault = _built(tmp_path, _Counting())
+    vault = _built(tmp_path, CountingProvider())
     try:
         (root / "alpha.md").write_text(BROKEN["parse_error"])
         _settle(vault)
@@ -199,10 +194,11 @@ def test_a_broken_note_deleted_while_running_loses_its_vectors(
         vault.close()
 
 
+@pytest.mark.medium
 def test_a_broken_note_renamed_while_running_loses_its_old_vectors(
     tmp_path: Path, root: Path
 ) -> None:
-    vault = _built(tmp_path, _Counting())
+    vault = _built(tmp_path, CountingProvider())
     try:
         (root / "alpha.md").write_text(BROKEN["parse_error"])
         _settle(vault)
@@ -213,8 +209,9 @@ def test_a_broken_note_renamed_while_running_loses_its_old_vectors(
         vault.close()
 
 
+@pytest.mark.medium
 def test_a_note_that_is_not_utf8_keeps_its_vectors(tmp_path: Path, root: Path) -> None:
-    vault = _built(tmp_path, _Counting())
+    vault = _built(tmp_path, CountingProvider())
     try:
         (root / "alpha.md").write_bytes(ALPHA.encode() + b"\xff\xfe broken")
         _settle(vault)

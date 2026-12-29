@@ -95,6 +95,7 @@ async def test_the_server_searches_postgres_across_a_restart(
     assert not password or str(password) not in shown
 
 
+@pytest.mark.medium
 async def test_a_search_while_postgres_is_unreachable_is_an_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -119,6 +120,7 @@ async def test_a_search_while_postgres_is_unreachable_is_an_error(
     assert "connect" in reasons
 
 
+@pytest.mark.medium
 def test_the_docker_image_installs_the_postgres_extra() -> None:
     import tomllib
     from pathlib import Path

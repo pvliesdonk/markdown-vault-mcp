@@ -45,7 +45,6 @@ from markdown_vault_mcp.exceptions import (
     DocumentExistsError,
     DocumentNotFoundError,
     DocumentUnreadableError,
-    EditConflictError,
     FolderMoveInterruptedError,
     InvalidRequestError,
     NoteTooLargeError,
@@ -54,7 +53,11 @@ from markdown_vault_mcp.exceptions import (
 )
 from markdown_vault_mcp.hashing import compute_etag
 from markdown_vault_mcp.managers._rewrite_ledger import LinkRewriteLedger
-from markdown_vault_mcp.managers._write_kernel import atomic_write, check_if_match
+from markdown_vault_mcp.managers._write_kernel import (
+    atomic_write,
+    check_if_match,
+    check_target_free,
+)
 from markdown_vault_mcp.managers._write_notifier import (
     OnWriteCallback,
     WriteNotifier,
@@ -103,20 +106,12 @@ from markdown_vault_mcp.utils.links import (
     rewrite_link_destinations as _rewrite_link_destinations,
 )
 from markdown_vault_mcp.utils.text import (
-    build_position_map as _build_position_map,
-)
-from markdown_vault_mcp.utils.text import (
     decode_utf8 as _decode_utf8,
-)
-from markdown_vault_mcp.utils.text import (
-    find_closest_match as _find_closest_match,
-)
-from markdown_vault_mcp.utils.text import (
-    normalize_text as _normalize_text,
 )
 from markdown_vault_mcp.utils.text import (
     read_text_utf8 as _read_text_utf8,
 )
+from markdown_vault_mcp.utils.text_edit import check_edit_target, edit_text
 
 if TYPE_CHECKING:
     import threading
@@ -129,11 +124,6 @@ if TYPE_CHECKING:
     from markdown_vault_mcp.scanner import ChunkStrategy
 
 logger = logging.getLogger(__name__)
-
-# The next step for an old_text that matches more than once (#1639).
-_DISAMBIGUATE = (
-    "Include more surrounding text in old_text, or pass line_start and line_end."
-)
 
 #: Set as :attr:`~markdown_vault_mcp.types.RenameResult.hint` when
 #: ``update_links=True`` is passed for an attachment.  The link graph is
@@ -1400,27 +1390,7 @@ class DocumentManager:
                 numbers are out of range.
         """
         self._check_writable()
-
-        # --- Parameter validation ---
-        if old_text is not None and not old_text:
-            raise InvalidRequestError("old_text must not be empty")
-        has_lines = line_start is not None or line_end is not None
-        if old_text is None and not has_lines:
-            raise InvalidRequestError(
-                "Must provide old_text, line_start/line_end, or both"
-            )
-        if (line_start is None) != (line_end is None):
-            raise InvalidRequestError(
-                "Must provide both line_start and line_end, not just one"
-            )
-        if line_start is not None and line_end is not None:
-            if line_start < 1:
-                raise InvalidRequestError("line_start must be >= 1 (lines are 1-based)")
-            if line_start > line_end:
-                raise InvalidRequestError(
-                    f"line_start ({line_start}) must be <= line_end ({line_end})"
-                )
-
+        lines = check_edit_target(old_text, line_start, line_end)
         with self._file_write_lock:
             abs_path = self._validate_path(path)
             self._refuse_submodule(abs_path, "path", path)
@@ -1431,22 +1401,9 @@ class DocumentManager:
 
             file_content = _read_text_utf8(abs_path)
 
-            if has_lines:
-                assert line_start is not None and line_end is not None
-                new_content, match_type = self._edit_with_lines(
-                    file_content,
-                    old_text,
-                    new_text,
-                    line_start,
-                    line_end,
-                    path,
-                )
-            else:
-                assert old_text is not None
-                new_content, match_type = self._edit_with_text(
-                    file_content, old_text, new_text, path
-                )
-
+            new_content, match_type = edit_text(
+                file_content, old_text, new_text, lines=lines, path=path
+            )
             missing = self._finalize_content_write(
                 abs_path, path, new_content, "edit", stored=file_content
             )
@@ -1489,115 +1446,6 @@ class DocumentManager:
             check_if_match(abs_path, path, if_match)
             stored = _read_text_utf8(abs_path)
             self._finalize_content_write(abs_path, path, content, "edit", stored=stored)
-
-    def _edit_with_lines(
-        self,
-        file_content: str,
-        old_text: str | None,
-        new_text: str,
-        line_start: int,
-        line_end: int,
-        path: str,
-    ) -> tuple[str, str]:
-        """Handle line-range and scoped-match edit modes.
-
-        Returns:
-            Tuple of (new_file_content, match_type).
-        """
-        lines = file_content.split("\n")
-        total_lines = len(lines) - 1 if lines and lines[-1] == "" else len(lines)
-        if line_end > total_lines:
-            raise InvalidRequestError(
-                f"line_end ({line_end}) out of range (file has {total_lines} lines)"
-            )
-
-        start_idx = line_start - 1
-        end_idx = line_end
-
-        if old_text is not None:
-            scope = "\n".join(lines[start_idx:end_idx])
-            context_desc = f"lines {line_start}-{line_end} of {path}"
-            new_scope, match_type = self._match_and_replace(
-                scope, old_text, new_text, path, context_desc=context_desc
-            )
-            lines[start_idx:end_idx] = new_scope.split("\n")
-        else:
-            match_type = "exact"
-            # Empty new_text removes the range rather than blanking it (#1607).
-            replacement_lines = new_text.rstrip("\n").split("\n") if new_text else []
-            lines[start_idx:end_idx] = replacement_lines
-
-        return "\n".join(lines), match_type
-
-    def _edit_with_text(
-        self,
-        file_content: str,
-        old_text: str,
-        new_text: str,
-        path: str,
-    ) -> tuple[str, str]:
-        """Handle exact-match edit mode (with normalized fallback).
-
-        Returns:
-            Tuple of (new_file_content, match_type).
-        """
-        return self._match_and_replace(file_content, old_text, new_text, path)
-
-    def _match_and_replace(
-        self,
-        content: str,
-        old_text: str,
-        new_text: str,
-        path: str,
-        context_desc: str | None = None,
-    ) -> tuple[str, str]:
-        """Try exact match, then normalized match, then raise with diagnostics.
-
-        Args:
-            content: The text to search within (full file or line-range scope).
-            old_text: Text to find and replace.
-            new_text: Replacement text.
-            path: Vault-relative file path, used in error messages.
-            context_desc: Optional human-readable context for error messages.
-
-        Returns:
-            Tuple of (new_content, match_type).
-        """
-        location = context_desc or path
-        count = content.count(old_text)
-
-        if count == 1:
-            return content.replace(old_text, new_text, 1), "exact"
-
-        if count > 1:
-            raise EditConflictError(
-                f"old_text appears {count} times in {location}; "
-                f"must appear exactly once. {_DISAMBIGUATE}"
-            )
-
-        # count == 0: try normalized matching.
-        normalized_content = _normalize_text(content)
-        normalized_old = _normalize_text(old_text)
-        norm_count = normalized_content.count(normalized_old)
-
-        if norm_count == 1:
-            pos_map = _build_position_map(content, normalized_content)
-            norm_start = normalized_content.index(normalized_old)
-            norm_end = norm_start + len(normalized_old)
-            orig_start = pos_map[norm_start]
-            orig_end = pos_map[norm_end]
-            new_content = content[:orig_start] + new_text + content[orig_end:]
-            return new_content, "normalized"
-
-        if norm_count > 1:
-            raise EditConflictError(
-                f"old_text appears {norm_count} times in {location} after "
-                f"normalization; must appear exactly once. {_DISAMBIGUATE}"
-            )
-
-        # norm_count == 0: raise with diagnostics.
-        diag = _find_closest_match(old_text, content)
-        raise EditConflictError(f"old_text not found in {location}", **diag)
 
     def delete(self, path: str, if_match: str | None = None) -> DeleteResult:
         """Delete a document or attachment.
@@ -1724,11 +1572,7 @@ class DocumentManager:
 
                 if not is_regular_file(old_abs):
                     raise DocumentNotFoundError.note(old_path)
-                if is_regular_file(new_abs):
-                    raise DocumentExistsError(
-                        f"Target already exists: {new_path!r}. Pass a new_path "
-                        "that is free; list_documents shows what exists."
-                    )
+                check_target_free(new_abs, new_path, listing="list_documents")
                 crossed = self._check_rename_etag(
                     old_abs, old_path, if_match, tolerate=tolerate_link_rewrites
                 )

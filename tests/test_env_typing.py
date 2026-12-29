@@ -10,15 +10,14 @@ flag that may be ``True`` (a runtime ``TypeError``) is rejected statically.
 
 from __future__ import annotations
 
-import textwrap
 from typing import TYPE_CHECKING
 
 import pytest
 
+from tests.fixtures.mypy_probe import type_check
+
 if TYPE_CHECKING:
     from pathlib import Path
-
-mypy_api = pytest.importorskip("mypy.api")
 
 _ACCEPTED = """
 from markdown_vault_mcp._env import env, env_float, env_int
@@ -59,31 +58,23 @@ def check(flag: bool) -> None:
 """
 
 
-def _mypy(tmp_path: Path, source: str) -> tuple[str, int]:
-    probe = tmp_path / "probe.py"
-    probe.write_text(textwrap.dedent(source), encoding="utf-8")
-    stdout, _stderr, status = mypy_api.run(
-        ["--strict", "--no-error-summary", "--hide-error-context", str(probe)]
-    )
-    return stdout, status
-
-
+@pytest.mark.medium
 def test_required_overloads_narrow_as_documented(tmp_path: Path) -> None:
-    stdout, _status = _mypy(tmp_path, _ACCEPTED)
-    errors = [line for line in stdout.splitlines() if ": error:" in line]
+    lines = type_check(tmp_path, {"probe": _ACCEPTED})["probe"]
+    errors = [line for line in lines if ": error:" in line]
     assert not errors, "\n".join(errors)
     revealed = [
         # mypy versions differ on printing ``builtins.``; compare the names.
         line.split('Revealed type is "', 1)[1].rstrip('"').replace("builtins.", "")
-        for line in stdout.splitlines()
+        for line in lines
         if "Revealed type is" in line
     ]
     assert revealed == _EXPECTED_TYPES
 
 
+@pytest.mark.medium
 def test_a_default_with_a_possibly_true_required_is_rejected(tmp_path: Path) -> None:
-    stdout, status = _mypy(tmp_path, _REJECTED)
-    errors = [line for line in stdout.splitlines() if ": error:" in line]
-    assert status != 0
-    assert len(errors) == 3, stdout
-    assert all("No overload variant" in line for line in errors), stdout
+    lines = type_check(tmp_path, {"probe": _REJECTED})["probe"]
+    errors = [line for line in lines if ": error:" in line]
+    assert len(errors) == 3, lines
+    assert all("No overload variant" in line for line in errors), lines

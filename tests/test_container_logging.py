@@ -51,6 +51,7 @@ def unit_directives() -> list[str]:
     return _uncommented(UNIT_PATH.read_text(encoding="utf-8"))
 
 
+@pytest.mark.medium
 def test_image_pins_no_log_format(dockerfile_instructions: list[str]) -> None:
     """A container is never a terminal, so auto mode already means JSON there."""
     for line in dockerfile_instructions:
@@ -64,6 +65,7 @@ def test_image_pins_no_log_format(dockerfile_instructions: list[str]) -> None:
         )
 
 
+@pytest.mark.medium
 def test_systemd_unit_pins_no_log_format(unit_directives: list[str]) -> None:
     """journald is not a terminal either, so the unit sets nothing."""
     for line in unit_directives:
@@ -76,6 +78,7 @@ def test_systemd_unit_pins_no_log_format(unit_directives: list[str]) -> None:
         )
 
 
+@pytest.mark.medium
 def test_systemd_unit_reads_the_operator_env_file(unit_directives: list[str]) -> None:
     """``EnvironmentFile=`` is the override path the package tells operators to use.
 

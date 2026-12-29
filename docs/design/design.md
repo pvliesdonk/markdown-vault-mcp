@@ -1550,7 +1550,7 @@ operator learns why the note was left out.
 | `SubmodulePathError` | `write()`, `append()`, `edit()`, `delete()`, `rename()`, `move_folder()`, `write_attachment()`, `okf_convert_links()`, `okf_generate_index()`, `okf_seed_log()` | The path lies in a git submodule or plain nested repository, or the folder holds one, so git would never commit the change (#1564, #1949). A subclass of `InvalidRequestError` |
 | `ReadOnlyError` | `write()`, `edit()`, `delete()`, `rename()`; `build_embeddings(force=True)` | `read_only=True`; for a forced rebuild, a vault built with `owns_index_files=False`, which never creates or replaces the embedding store's files (#1778) |
 | `EditConflictError` | `edit()` | `old_text` not found or appears more than once. Includes optional diagnostic fields: `closest_match_line`, `first_diff_char`, `expected_snippet`, `found_snippet` |
-| `DocumentExistsError` | `rename()` | `new_path` already exists |
+| `DocumentExistsError` | `rename()` | Something is already at `new_path`: a file, or a folder (#3098) |
 | `ConcurrentModificationError` | `write()`, `edit()`, `delete()`, `rename()`, `write_attachment()` | `if_match` provided and current file hash does not match (for a tolerant `rename()`, nor do recorded link rewrites lead from it; #1492) |
 | `EmbeddingsNotConfiguredError` | `build_embeddings()`, `search()` (semantic/hybrid mode) | No `embedding_provider` configured. A subclass of `InvalidRequestError`, so still a `ValueError` |
 | `EmbeddingsRebuildFailedError` | `search()` (semantic/hybrid mode), `build_embeddings()` | A changed model or dimension needed a rebuild and it published nothing, so the old vectors cannot answer; the next call retries (#1946). A subclass of `RuntimeError` |
@@ -2020,13 +2020,14 @@ BEGIN/COMMIT pair; no nested `with conn:` exists in the current code, so
 Python 3.12's implicit-transaction wrapper is never re-entered.
 
 Acceptance evidence: `tests/test_thread_safety.py` exercises per-thread
-identity, pragma application, pragmas-before-schema ordering, single
-schema run, close-closes-all, idempotent close, post-close rejection,
-close/open race safety, strong-ref retention across thread+gc, shared-cache
-`:memory:`, concurrent file writers via `_file_write_lock` (#559) routed
-through the single-owner IndexWriter, and the PR #518 failure pattern
-(background `build_index(force=True)` interleaved with main-thread
-`read/search/write/edit`).
+identity, pragma application, single schema run, closing the connection of
+a thread that has ended, post-close rejection, shared-cache `:memory:`,
+concurrent file writers via `_file_write_lock` (#559) routed through the
+single-owner IndexWriter, and the PR #518 failure pattern (background
+`build_index(force=True)` interleaved with main-thread
+`read/search/write/edit`). `tests/test_sqlite_connection_registry.py`
+exercises pragmas-before-schema ordering, idempotent close, a close that
+overtakes an open, and the cleanup after an interrupted or failed open.
 
 #### Optimistic Concurrency (`if_match`)
 
@@ -4488,21 +4489,27 @@ operations to them. No manager holds a back-reference to Vault.
 
 Each manager receives its dependencies as constructor arguments. This enables
 isolated unit testing and clear dependency boundaries. Pure utility functions
-live in ``utils/text.py`` (normalization, position mapping, fuzzy matching) and
+live in ``utils/text.py`` (normalization, position mapping, fuzzy matching),
+``utils/text_edit.py`` (what an edit replaces and when it is refused) and
 ``utils/links.py`` (link target computation and replacement).
 
 #### The file layer
 
 `_vault_files.py` names the file operations the vault's units make: read,
-stat, atomic write, make folders, remove, move and list (#2859). `DiskFiles`
-implements them on the real filesystem, delegating the atomic write to the
-write kernel below. A unit takes a `VaultFiles` through a seam that defaults
-to `DISK_FILES`, so a small test hands it the in-memory double in
-`tests/fixtures/vault_files.py` instead; both pass one contract suite. The
-scanner's note read (`parse_note`, and `parse_note_categorized` through it) is
-the first such seam. A refused check is an error and never "absent" (#1625),
-which keeps the storage north star's rule that an unreadable store is
-unavailable, never empty. The layer is the file store's own encoding, below
+content hash, stat, atomic write, make folders, remove, move and list
+(#2859). `DiskFiles` implements them on the real filesystem, delegating the
+atomic write to the write kernel below. It hashes in chunks, so checking an
+etag never loads a large attachment, and it copies a file whose move crosses
+into another filesystem, such as a folder mounted into the vault.
+
+A unit takes a `VaultFiles` through a seam that defaults to `DISK_FILES`, so a
+small test hands it the in-memory double in `tests/fixtures/vault_files.py`
+instead; both pass one contract suite. The scanner's note read (`parse_note`,
+and `parse_note_categorized` through it) is the first such seam; the
+attachment store (`ArtifactStore`) makes every read and write through the
+layer (#2865). A refused check is an error and never "absent" (#1625), which
+keeps the storage north star's rule that an unreadable store is unavailable,
+never empty. The layer is the file store's own encoding, below
 the store model: a database store would not implement it (storage north star,
 "Content stores"). The directory walk and path admission stay on `pathlib`,
 because their symlink and real-location rules are filesystem behaviour.
@@ -4720,7 +4727,8 @@ entries, triggers `on_write`. Raises `DocumentNotFoundError` if not found.
 FTS/embedding entries with new ones under the new path; updates
 embedding metadata in-place. Triggers `on_write` with the new path. Raises
 `DocumentNotFoundError` if `old_path` does not exist. Raises
-`DocumentExistsError` if `new_path` already exists.
+`DocumentExistsError` if anything is at `new_path`, a folder included (#3098);
+nothing moves then.
 
 When `update_links=True` and `old_path` is a `.md` document, every document
 that links to `old_path` is also updated so its links point to `new_path`.
@@ -8127,7 +8135,8 @@ call do not claim to have observed the startup tree.
 
 **Deferred push mechanics**: the timer and pending-flag state live in a
 composed `PushScheduler` collaborator (`git/push_scheduler.py`, #893). It
-holds a `threading.Timer` that resets on each write; after `push_delay_s`
+holds an idle timer that resets on each write, run by the `Scheduler` it is
+given (`THREAD_SCHEDULER`, a daemon thread, by default); after `push_delay_s`
 seconds of idle, all accumulated local commits are pushed in a single
 `git push`. The strategy's public `flush()` delegates to
 `PushScheduler.flush()` (cancel timer + synchronous push); `close()` marks
@@ -9625,11 +9634,18 @@ it starts a subprocess, creates or connects an `AF_INET` or `AF_INET6` socket,
 starts a `threading.Thread` or calls `time.sleep`. Unix-domain sockets stay
 allowed, because asyncio's event loop opens a socket pair. It also fails the
 test when it opens a file, lists a folder or changes the tree (#2859). Reading
-code, the interpreter's files and installed packages stays allowed.
+code, the interpreter's files and installed packages stays allowed, and so
+does `importlib.metadata`'s lookup of a package's version (#3032).
 Session-scoped fixtures, shared infrastructure built once, set up without
 that check. `os.stat` and SQLite's own file access are not guarded. A test without a
 size marker is not checked until its subsystem is migrated under
 [#2797](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2797).
+
+A test of any size that leaves a `threading.Timer` running gets an error at its
+teardown from the plugin `tests/fixtures/timer_guard.py`, which names the
+timer's callback and cancels it (#2752). Left alone, the timer fires during a
+later test on the same worker and writes into the log that test captures
+(#2969). Other threads a test leaves behind are not reported.
 
 `tests/migrated_subsystems.toml` lists the migrated subsystems, each by the
 source files it owns and its test files, as path patterns; a source file
@@ -9690,16 +9706,20 @@ marked `small` or `medium` fails collection (#2796).
   waits or retries on time takes one through a parameter that defaults to
   `SYSTEM_CLOCK`. In a small test it gets `tests/fixtures/clock.py`'s
   `FakeClock`, whose `sleep` returns at once and records the wait, and the
-  test asserts on the waits instead of on elapsed time. The SQLite lock retry
-  in `_fts_connection.py` is the first such unit. Asyncio deadlines are not
-  covered: they run on the real event loop (#2889).
+  test asserts on the waits instead of on elapsed time. These units take one:
+  the SQLite lock retry in `_fts_connection.py`; `ChangeTracker`, between two
+  reads of a file; `IndexManager`, for the interval between checkpoints;
+  `IndexWriteCoordinator`, for the read and drain budgets; and
+  `GitWriteStrategy`, as `GitWriteSettings.clock`, before it looks at the
+  working tree again. A wait on a future or an event stays a real one. Asyncio
+  deadlines are not covered: they run on the real event loop (#2889).
 - Work run after a delay goes through `_scheduler.py`'s `Scheduler`, whose
   `call_later` returns a cancellable handle; `THREAD_SCHEDULER` starts a
   daemon `threading.Timer` (#2890). `Debouncer` builds a debounce on it, and
-  the file watcher owns one. In a small test, `tests/fixtures/scheduler.py`'s
-  `FakeScheduler` runs the due callbacks on the test's own thread when the
-  test advances its `FakeClock`, so a debounce or expiry is tested without a
-  thread or a wait.
+  the file watcher owns one; the git `PushScheduler` takes a `Scheduler`
+  directly. In a small test, `tests/fixtures/scheduler.py`'s `FakeScheduler`
+  runs the due callbacks on the test's own thread when the test advances its
+  `FakeClock`, so a debounce or expiry is tested without a thread or a wait.
 - A stub or an interaction assertion is used only where no fake fits, or
   where the interaction itself is the behaviour under test.
 - An asyncio deadline, timeout or sleep runs on a real event loop, and its

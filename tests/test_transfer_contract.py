@@ -28,6 +28,7 @@ _SUGAR = [
 ]
 
 
+@pytest.mark.small
 class TestTransferSinkErrorBase:
     def test_stores_status_code(self) -> None:
         assert TransferSinkError(418).status_code == 418
@@ -45,6 +46,7 @@ class TestTransferSinkErrorBase:
         assert str(TransferSinkError(503, "backend down")) == "backend down"
 
 
+@pytest.mark.small
 class TestSugarSubclasses:
     @pytest.mark.parametrize(("cls", "status"), _SUGAR)
     def test_maps_to_its_status(
@@ -64,6 +66,7 @@ class TestSugarSubclasses:
         assert str(cls("nope")) == "nope"
 
 
+@pytest.mark.small
 class TestRoundTrip:
     """Exceptions must survive copy/pickle — a signal may cross a process or
     task-queue boundary, and the base stores status_code outside self.args."""

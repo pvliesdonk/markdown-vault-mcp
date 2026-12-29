@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 import pytest
+from fastmcp import Client
 
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.server import make_server
@@ -39,9 +41,25 @@ def discovery_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return source
 
 
+async def _wait_for_index(url: str) -> None:
+    """Return once the server at *url* says its index is built.
+
+    Until then it answers searches from what is indexed so far (#3120).
+    """
+    async with asyncio.timeout(10), Client(url) as client:
+        while True:
+            status = (await client.call_tool("get_index_status", {})).data
+            if status["status"] != "building":
+                break
+            await asyncio.sleep(0.01)
+    assert status["status"] == "queryable", status
+
+
 @contextmanager
 def reader_backend(remote: bool) -> Iterator[list[str]]:
     """Select the CLI's local adapter or a real native reader MCP server.
+
+    The server has built its index when this yields.
 
     Args:
         remote: Whether to start the loopback server.
@@ -56,7 +74,9 @@ def reader_backend(remote: bool) -> Iterator[list[str]]:
         config = ProjectConfig.from_env()
         server = make_server(transport="http", config=config, configure_logging=False)
         with serve_http(server.http_app()) as origin:
-            yield ["--server", origin + "/mcp"]
+            url = origin + "/mcp"
+            asyncio.run(_wait_for_index(url))
+            yield ["--server", url]
 
 
 @pytest.fixture
