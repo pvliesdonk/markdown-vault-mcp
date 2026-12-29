@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 import typer
@@ -13,6 +13,12 @@ from typer.testing import CliRunner
 
 from markdown_vault_mcp._cli_reader import register_read_commands
 from markdown_vault_mcp.cli import app
+from markdown_vault_mcp.exceptions import StoreBusyError
+
+if TYPE_CHECKING:
+    from tests.fixtures.cli_vault import BuiltVault
+
+pytestmark = pytest.mark.small
 
 # Commands that change the index, the stored vectors or the vault.
 _WRITES = {"admin", "index", "reindex", "embeddings", "serve"}
@@ -82,39 +88,41 @@ def test_read_module_imports_no_write_command_at_load() -> None:
 
 def test_help_lists_admin_and_hides_the_old_names() -> None:
     """The help shows the admin group; the shipped names are hidden aliases."""
+    result = CliRunner().invoke(app, ["--help"])
+    assert result.exit_code == 0
     visible = {
         name
         for name, command in get_command(app).commands.items()  # type: ignore[attr-defined]
         if not command.hidden
     }
-    assert "admin" in visible
+    assert {"serve", "search", "read", "admin"} <= visible
     assert not visible & {"index", "reindex", "embeddings"}
+
+
+def test_a_bare_invocation_shows_the_help_and_fails() -> None:
+    result = CliRunner().invoke(app, [])
+    assert result.exit_code == 2
+    shown = CliRunner().invoke(app, ["--help"])
+    assert result.output.strip() == shown.output.strip()
 
 
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        (["index", "--help"], "admin index"),
-        (["reindex", "--help"], "admin reindex"),
-        (["embeddings", "import", "--help"], "admin embeddings import"),
+        ("index", "admin index"),
+        ("reindex", "admin reindex"),
+        ("embeddings import --from numpy", "admin embeddings import"),
     ],
 )
-def test_old_names_keep_working(old: list[str], new: str) -> None:
-    """A shipped name still resolves to the same command under admin."""
-    runner = CliRunner()
-    assert runner.invoke(app, old).exit_code == 0
-    assert runner.invoke(app, [*new.split(), "--help"]).exit_code == 0
-
-
-def test_old_name_runs_the_command_and_names_the_new_form(tmp_path: Path) -> None:
-    """Running an alias does the work and points at the admin command on stderr."""
-    vault = tmp_path / "vault"
-    vault.mkdir()
-    (vault / "a.md").write_text("# A\n\nneedle\n", encoding="utf-8")
-    result = CliRunner().invoke(
-        app,
-        ["index", "--source-dir", str(vault), "--index-path", str(tmp_path / "i.db")],
+def test_an_old_name_runs_the_command_and_names_the_new_form(
+    built_vault: BuiltVault, old: str, new: str
+) -> None:
+    """A refusal ends the command early, and tells which command it was."""
+    built_vault.build.side_effect = StoreBusyError(
+        "busy", backend="sqlite", location="i.db"
     )
-    assert result.exit_code == 0, result.output
-    assert "Indexed 1 documents" in result.stdout
-    assert "markdown-vault-mcp admin index" in result.stderr
+    result = CliRunner().invoke(app, old.split())
+    assert result.exit_code == 1
+    note, refusal = result.stderr.splitlines()
+    assert note == f"Note: this command is now 'markdown-vault-mcp {new}'."
+    assert refusal.endswith(f"then run {new} again.")
