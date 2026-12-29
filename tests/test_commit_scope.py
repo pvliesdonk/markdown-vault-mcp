@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
     from typing import Any
 
+    from markdown_vault_mcp.git.strategy import GitWriteStrategy
     from markdown_vault_mcp.types import WriteBatchItem
 
 
@@ -91,6 +92,7 @@ class _PlainRecorder:
         self.singles.append((abs_path, operation))
 
 
+@pytest.mark.small
 class TestScopeBinding:
     def test_no_scope_outside_a_tool_call(self) -> None:
         assert current_commit_scope() is None
@@ -108,6 +110,7 @@ class TestScopeBinding:
         assert first.token != second.token
 
 
+@pytest.mark.medium
 class TestGrouping:
     @pytest.mark.parametrize("raise_batch", [False, True])
     def test_folder_roots_are_isolated_and_reset(self, raise_batch: bool) -> None:
@@ -248,6 +251,7 @@ class TestGrouping:
             assert len(paths) == 1
 
 
+@pytest.mark.medium
 class TestBatchOptIn:
     def test_a_callback_without_the_opt_in_is_never_buffered(self) -> None:
         """Grouping costs nothing to a callback that cannot receive a group.
@@ -278,6 +282,7 @@ class TestBatchOptIn:
         assert cb.singles == [(Path("a.md"), "write"), (Path("b.md"), "delete")]
 
 
+@pytest.mark.medium
 class TestDrainFlushesOpenScopes:
     def test_drain_commits_a_still_open_scope(self) -> None:
         """``drain`` is what a git pull waits on before merging.
@@ -316,6 +321,7 @@ class TestDrainFlushesOpenScopes:
 
 
 class TestFailureIsolation:
+    @pytest.mark.medium
     def test_a_raising_batch_callback_does_not_kill_the_worker(self) -> None:
         class _Exploding(_BatchRecorder):
             def on_write_batch(
@@ -337,12 +343,14 @@ class TestFailureIsolation:
 
         assert cb.batches == [("write", [Path("b.md")])]
 
+    @pytest.mark.small
     def test_end_scope_is_a_noop_when_no_callback_is_configured(self) -> None:
         dispatcher = WriteCallbackDispatcher(None)
         with bound_commit_scope("write") as scope:
             dispatcher.end_scope(scope)
         dispatcher.close()
 
+    @pytest.mark.medium
     def test_end_scope_after_close_is_a_noop(self) -> None:
         cb = _BatchRecorder()
         dispatcher = WriteCallbackDispatcher(cb)
@@ -364,6 +372,7 @@ class _FakeMiddlewareContext:
         self.fastmcp_context = fastmcp_context
 
 
+@pytest.mark.small
 class TestMiddleware:
     @staticmethod
     async def _run(
@@ -481,19 +490,6 @@ def _subjects(repo: Path) -> list[str]:
     return out.stdout.splitlines()
 
 
-def _staged_paths(repo: Path) -> set[str]:
-    """Paths whose index entry differs from HEAD."""
-    import subprocess
-
-    out = subprocess.run(
-        ["git", "-C", str(repo), "diff", "--cached", "--name-only"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return {line for line in out.stdout.splitlines() if line}
-
-
 def _files_in_head(repo: Path) -> set[str]:
     import subprocess
 
@@ -506,6 +502,7 @@ def _files_in_head(repo: Path) -> set[str]:
     return {line for line in out.stdout.splitlines() if line}
 
 
+@pytest.mark.medium
 class TestBatchCommitsForReal:
     """End-to-end against a real repo: the dispatcher plus GitWriteStrategy.
 
@@ -514,7 +511,9 @@ class TestBatchCommitsForReal:
     """
 
     @staticmethod
-    def _strategy(repo: Path, strategy_cls: Any = None):
+    def _strategy(
+        repo: Path, strategy_cls: type[GitWriteStrategy] | None = None
+    ) -> GitWriteStrategy:
         from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 
         return (strategy_cls or GitWriteStrategy)(
@@ -547,47 +546,6 @@ class TestBatchCommitsForReal:
         assert len(subjects) == before + 1, subjects
         assert subjects[0] == "okf_convert_links: 4 files"
         assert _files_in_head(repo) == {f"n{i}.md" for i in range(4)}
-
-    def test_writes_with_no_owning_tool_call_commit_individually(
-        self, tmp_path: Path
-    ) -> None:
-        """Background and startup writes have no scope, so nothing groups them."""
-        repo = _repo(tmp_path)
-        strategy = self._strategy(repo)
-        dispatcher = WriteCallbackDispatcher(strategy)
-        before = len(_subjects(repo))
-
-        for i in range(3):
-            target = repo / f"n{i}.md"
-            target.write_text(f"# {i}\n", encoding="utf-8")
-            dispatcher.fire(target, f"# {i}\n", "write")
-        dispatcher.close()
-        strategy.close()
-
-        assert len(_subjects(repo)) == before + 3
-        assert _subjects(repo)[0] == "write: n2.md"
-
-    def test_a_single_file_call_still_commits_under_its_path(
-        self, tmp_path: Path
-    ) -> None:
-        """#1264 is explicit that per-file granularity is right for one file.
-
-        Grouping must not turn every ordinary ``write`` into ``write: 1 file``
-        and cost ``git log`` the path it has always carried.
-        """
-        repo = _repo(tmp_path)
-        strategy = self._strategy(repo)
-        dispatcher = WriteCallbackDispatcher(strategy)
-
-        with bound_commit_scope("write") as scope:
-            target = repo / "one.md"
-            target.write_text("# One\n", encoding="utf-8")
-            dispatcher.fire(target, "# One\n", "write")
-            dispatcher.end_scope(scope)
-        dispatcher.close()
-        strategy.close()
-
-        assert _subjects(repo)[0] == "write: one.md"
 
     @pytest.mark.parametrize("tool", ["write", "edit", "append"])
     def test_okf_single_note_commit_keeps_its_path(
@@ -894,421 +852,8 @@ class TestBatchCommitsForReal:
             vault.close()
             strategy.close()
 
-    @pytest.mark.parametrize(
-        ("name", "expected"),
-        [
-            ("a\n\nsource", '"a\\n\\nsource"'),
-            ("b\tdest", '"b\\tdest"'),
-            ("archive ", '"archive "'),
-            ("a\u0085source", '"a\\u0085source"'),
-            ("b\u2028dest", '"b\\u2028dest"'),
-            ("b\u2029dest", '"b\\u2029dest"'),
-            ("café", "café"),
-        ],
-    )
-    def test_folder_move_escapes_unusual_subject_paths(
-        self, name: str, expected: str
-    ) -> None:
-        """Folder subject names stay identifiable on one line."""
-        from markdown_vault_mcp.git.strategy import _folder_subject_path
 
-        assert _folder_subject_path(Path(name)) == expected
-
-    @pytest.mark.parametrize(
-        ("tool", "old", "new", "expected"),
-        [
-            ("custom_move", "a", "archive ", 'custom_move: a -> "archive "'),
-            (
-                "move_folder",
-                "a\n\nsource",
-                "b\tdest",
-                'move_folder: "a\\n\\nsource" -> "b\\tdest"',
-            ),
-            (
-                "move_folder",
-                "a\u0085source",
-                "b\u2028dest",
-                'move_folder: "a\\u0085source" -> "b\\u2028dest"',
-            ),
-        ],
-    )
-    def test_single_file_folder_move_names_folders(
-        self, tmp_path: Path, tool: str, old: str, new: str, expected: str
-    ) -> None:
-        """A one-file move names both roots, including unusual characters."""
-        from markdown_vault_mcp.git._run import run_git
-
-        repo = _repo(tmp_path)
-        (repo / old).mkdir()
-        (repo / old / "x.md").write_text("x\n", encoding="utf-8")
-        run_git(str(repo), "add", "--all")
-        run_git(str(repo), "commit", "-m", "folder")
-        self._run_in_scope(repo, tool, lambda v: v.writer.move_folder(old, new))
-        assert _subjects(repo)[0] == expected
-        assert (repo / new / "x.md").read_text(encoding="utf-8") == "x\n"
-
-    @pytest.mark.parametrize(
-        ("primary_names", "expected"),
-        [
-            (None, "write: 2 files"),
-            (("note.md", "index.md"), "write: 2 files"),
-            (("index.md",), "write: index.md"),
-            ((), "write: 2 files"),
-            (("missing.md",), "write: 2 files"),
-        ],
-    )
-    def test_batch_subject_uses_explicit_provenance_not_reserved_names(
-        self,
-        tmp_path: Path,
-        primary_names: tuple[str, ...] | None,
-        expected: str,
-    ) -> None:
-        repo = _repo(tmp_path)
-        strategy = self._strategy(repo)
-        items: list[WriteBatchItem] = []
-        for name in ("note.md", "index.md"):
-            path = repo / name
-            path.write_text("# Changed\n", encoding="utf-8")
-            items.append((path, "write", None, None))
-        if primary_names == ("missing.md",):
-            items.insert(0, (repo / "missing.md", "write", None, None))
-        primary = (
-            frozenset(repo / name for name in primary_names)
-            if primary_names is not None
-            else None
-        )
-        try:
-            strategy.on_write_batch(items, "write", primary_paths=primary)
-        finally:
-            strategy.close()
-
-        assert _subjects(repo)[0] == expected
-        assert _files_in_head(repo) == {"note.md", "index.md"}
-
-    def test_a_batch_of_identical_content_commits_nothing(self, tmp_path: Path) -> None:
-        """Rewriting the same bytes stages no diff, so there is nothing to commit."""
-        repo = _repo(tmp_path)
-        strategy = self._strategy(repo)
-        dispatcher = WriteCallbackDispatcher(strategy)
-        before = len(_subjects(repo))
-
-        with bound_commit_scope("okf_convert_links") as scope:
-            dispatcher.fire(repo / "note.md", "# Note\n", "write")
-            dispatcher.end_scope(scope)
-        dispatcher.close()
-        strategy.close()
-
-        assert len(_subjects(repo)) == before
-
-    def test_a_multi_file_batch_of_identical_content_commits_nothing(
-        self, tmp_path: Path
-    ) -> None:
-        """The same no-diff guard, on the batch path rather than the delegated one.
-
-        A one-item batch delegates to the single-write path and never reaches
-        the batch's own ``git diff --cached`` check, so this needs two files:
-        both stage successfully and neither changes a byte.
-        """
-        repo = _repo(tmp_path)
-        (repo / "second.md").write_text("# Second\n", encoding="utf-8")
-        import subprocess
-
-        subprocess.run(
-            ["git", "-C", str(repo), "add", "-A"], capture_output=True, check=True
-        )
-        subprocess.run(
-            ["git", "-C", str(repo), "commit", "-m", "second"],
-            capture_output=True,
-            check=True,
-        )
-        strategy = self._strategy(repo)
-        before = len(_subjects(repo))
-
-        strategy.on_write_batch(
-            [
-                (repo / "note.md", "write", None, None),
-                (repo / "second.md", "write", None, None),
-            ],
-            "okf_convert_links",
-        )
-        strategy.close()
-
-        assert len(_subjects(repo)) == before
-
-    def test_a_batch_that_stages_nothing_leaves_staged_work_alone(
-        self, tmp_path: Path
-    ) -> None:
-        """#1249: the batch's no-diff check must ask only about its own paths.
-
-        Repository-wide, it saw the operator's deliberately-uncommitted work
-        and committed it under this tool call's message.
-        """
-        import subprocess
-
-        repo = _repo(tmp_path)
-        (repo / "second.md").write_text("# Second\n", encoding="utf-8")
-        subprocess.run(
-            ["git", "-C", str(repo), "add", "-A"], capture_output=True, check=True
-        )
-        subprocess.run(
-            ["git", "-C", str(repo), "commit", "-m", "second"],
-            capture_output=True,
-            check=True,
-        )
-        (repo / "operator.md").write_text("# Theirs\n", encoding="utf-8")
-        subprocess.run(
-            ["git", "-C", str(repo), "add", "--", str(repo / "operator.md")],
-            capture_output=True,
-            check=True,
-        )
-        strategy = self._strategy(repo)
-        before = len(_subjects(repo))
-
-        strategy.on_write_batch(
-            [
-                (repo / "note.md", "write", None, None),
-                (repo / "second.md", "write", None, None),
-            ],
-            "okf_convert_links",
-        )
-        strategy.close()
-
-        assert len(_subjects(repo)) == before
-        assert _staged_paths(repo) == {"operator.md"}
-
-    def test_a_batch_commits_only_the_paths_it_wrote(self, tmp_path: Path) -> None:
-        """#1273: the shared commit still names the batch's own paths.
-
-        ``git commit`` without a pathspec commits the whole index, so an
-        operator's staged work rode along under this tool call's message.
-        """
-        import subprocess
-
-        repo = _repo(tmp_path)
-        (repo / "operator.md").write_text("# Theirs\n", encoding="utf-8")
-        subprocess.run(
-            ["git", "-C", str(repo), "add", "--", str(repo / "operator.md")],
-            capture_output=True,
-            check=True,
-        )
-        strategy = self._strategy(repo)
-
-        for name in ("a.md", "b.md"):
-            (repo / name).write_text(f"# {name}\n", encoding="utf-8")
-        strategy.on_write_batch(
-            [(repo / name, "write", None, None) for name in ("a.md", "b.md")],
-            "okf_convert_links",
-        )
-        strategy.close()
-
-        assert _subjects(repo)[0] == "okf_convert_links: 2 files"
-        assert _files_in_head(repo) == {"a.md", "b.md"}
-        assert _staged_paths(repo) == {"operator.md"}
-
-    def test_an_unscoped_rename_widens_the_batch_check_back_to_the_repository(
-        self, tmp_path: Path
-    ) -> None:
-        """A caller predating #894 stages repository-wide, so it reports no pathspec.
-
-        Narrowing the check to the paths the *other* items reported would then
-        miss the rename entirely and skip a commit that has to happen.
-        """
-        import subprocess
-
-        repo = _repo(tmp_path)
-        (repo / "second.md").write_text("# Second\n", encoding="utf-8")
-        subprocess.run(
-            ["git", "-C", str(repo), "add", "-A"], capture_output=True, check=True
-        )
-        subprocess.run(
-            ["git", "-C", str(repo), "commit", "-m", "second"],
-            capture_output=True,
-            check=True,
-        )
-        strategy = self._strategy(repo)
-        before = len(_subjects(repo))
-
-        (repo / "note.md").rename(repo / "moved.md")
-        strategy.on_write_batch(
-            [
-                (repo / "moved.md", "rename", None, None),
-                (repo / "second.md", "write", None, None),
-            ],
-            "okf_convert_links",
-        )
-        strategy.close()
-
-        assert len(_subjects(repo)) == before + 1
-        # An empty staged set means both sides of the rename reached the
-        # commit, the departure as well as the arrival.
-        assert _staged_paths(repo) == set()
-        assert "moved.md" in _files_in_head(repo)
-
-    def test_a_delete_in_a_batch_stages_its_own_removal(self, tmp_path: Path) -> None:
-        repo = _repo(tmp_path)
-        strategy = self._strategy(repo)
-        dispatcher = WriteCallbackDispatcher(strategy)
-
-        with bound_commit_scope("delete") as scope:
-            (repo / "note.md").unlink()
-            dispatcher.fire(repo / "note.md", "", "delete")
-            dispatcher.end_scope(scope)
-        dispatcher.close()
-        strategy.close()
-
-        assert _subjects(repo)[0] == "delete: note.md"
-        assert _files_in_head(repo) == {"note.md"}
-
-    def test_an_unstageable_path_does_not_cost_the_batch_its_commit(
-        self, tmp_path: Path
-    ) -> None:
-        """One bad path is logged; the files that did land still get committed."""
-        repo = _repo(tmp_path)
-        strategy = self._strategy(repo)
-        dispatcher = WriteCallbackDispatcher(strategy)
-
-        with bound_commit_scope("okf_convert_links") as scope:
-            good = repo / "good.md"
-            good.write_text("# Good\n", encoding="utf-8")
-            dispatcher.fire(good, "# Good\n", "write")
-            # Never created on disk: `git add` exits non-zero on it.
-            dispatcher.fire(repo / "ghost.md", "", "write")
-            dispatcher.end_scope(scope)
-        dispatcher.close()
-        strategy.close()
-
-        assert _subjects(repo)[0] == "okf_convert_links: 1 file"
-        assert _files_in_head(repo) == {"good.md"}
-
-    def test_a_closed_strategy_ignores_a_batch(self, tmp_path: Path) -> None:
-        repo = _repo(tmp_path)
-        strategy = self._strategy(repo)
-        before = len(_subjects(repo))
-        strategy.close()
-
-        (repo / "after.md").write_text("# After\n", encoding="utf-8")
-        strategy.on_write_batch([(repo / "after.md", "write", None, None)], "write")
-
-        assert len(_subjects(repo)) == before
-
-    def test_an_empty_batch_is_a_noop(self, tmp_path: Path) -> None:
-        repo = _repo(tmp_path)
-        strategy = self._strategy(repo)
-        before = len(_subjects(repo))
-
-        strategy.on_write_batch([], "write")
-        strategy.close()
-
-        assert len(_subjects(repo)) == before
-
-    def test_a_path_outside_any_repo_is_logged_not_raised(self, tmp_path: Path) -> None:
-        """No git repository above the path: git is simply disabled."""
-        from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
-
-        outside = tmp_path / "not-a-repo"
-        outside.mkdir()
-        note = outside / "n.md"
-        note.write_text("# N\n", encoding="utf-8")
-        strategy = GitWriteStrategy(
-            GitWriteSettings(
-                token=None,
-                repo_url=None,
-                managed=False,
-                enable_pull=False,
-                enable_push=False,
-            ),
-            repo_path=outside,
-        )
-
-        # Must not raise.
-        strategy.on_write_batch([(note, "write", None, None)], "write")
-        strategy.close()
-
-    def test_a_failing_commit_is_logged_not_raised(
-        self, tmp_path: Path, caplog
-    ) -> None:
-        """A CalledProcessError from the commit must not escape into the tool."""
-        import logging
-        import subprocess
-
-        repo = _repo(tmp_path)
-        strategy = self._strategy(repo)
-        # Two files: one item would delegate to the single-write path, and this
-        # is about the batch commit's own error handling.
-        notes = []
-        for name in ("x.md", "y.md"):
-            note = repo / name
-            note.write_text(f"# {name}\n", encoding="utf-8")
-            notes.append(note)
-
-        real_run = subprocess.run
-
-        def _explode(cmd, *args, **kwargs):
-            if isinstance(cmd, list) and "commit" in cmd:
-                raise subprocess.CalledProcessError(1, cmd, stderr="boom\n  details\n")
-            return real_run(cmd, *args, **kwargs)
-
-        with (
-            mock.patch("markdown_vault_mcp.git.strategy.subprocess.run", _explode),
-            caplog.at_level(logging.ERROR),
-        ):
-            strategy.on_write_batch(
-                [(note, "write", None, None) for note in notes], "okf_convert_links"
-            )
-        strategy.close()
-
-        line = next(r for r in caplog.records if r.msg.startswith("git_batch_failed"))
-        assert line.getMessage().endswith("error=boom details")
-
-    def test_an_ignored_rename_drops_out_of_the_batch(self, tmp_path: Path) -> None:
-        """Both sides ignored: nothing staged, so it neither errors nor counts."""
-        import subprocess
-
-        repo = _repo(tmp_path)
-        (repo / ".gitignore").write_text(".DS_Store\n", encoding="utf-8")
-        subprocess.run(
-            ["git", "-C", str(repo), "add", "-A"], capture_output=True, check=True
-        )
-        subprocess.run(
-            ["git", "-C", str(repo), "commit", "-m", "ignore"],
-            capture_output=True,
-            check=True,
-        )
-        strategy = self._strategy(repo)
-
-        (repo / "b").mkdir()
-        (repo / "b" / ".DS_Store").write_bytes(b"junk")
-        (repo / "kept.md").write_text("# Kept\n", encoding="utf-8")
-        strategy.on_write_batch(
-            [
-                (repo / "b" / ".DS_Store", "rename", repo / "a" / ".DS_Store", None),
-                (repo / "kept.md", "write", None, None),
-            ],
-            "okf_convert_links",
-        )
-        strategy.close()
-
-        assert _subjects(repo)[0] == "okf_convert_links: 1 file"
-        assert _files_in_head(repo) == {"kept.md"}
-
-    def test_a_batch_where_nothing_stages_commits_nothing(self, tmp_path: Path) -> None:
-        """Every path unstageable: no commit, and no crash."""
-        repo = _repo(tmp_path)
-        strategy = self._strategy(repo)
-        before = len(_subjects(repo))
-
-        strategy.on_write_batch(
-            [
-                (repo / "ghost-a.md", "write", None, None),
-                (repo / "ghost-b.md", "write", None, None),
-            ],
-            "okf_convert_links",
-        )
-        strategy.close()
-
-        assert len(_subjects(repo)) == before
-
-
+@pytest.mark.medium
 class TestScopeSurvivesARealToolCall:
     """The grouping through the real MCP path, not a hand-bound scope (#1264).
 

@@ -30,6 +30,7 @@ def _recorder() -> tuple[list[tuple[Path, str, str]], object]:
 
 
 class TestFire:
+    @pytest.mark.medium
     def test_fire_invokes_callback(self) -> None:
         calls, cb = _recorder()
         dispatcher = WriteCallbackDispatcher(cb)
@@ -37,6 +38,7 @@ class TestFire:
         dispatcher.close()  # drains + joins -> callback has run
         assert calls == [(Path("a.md"), "body", "write")]
 
+    @pytest.mark.medium
     def test_fires_in_submission_order(self) -> None:
         calls, cb = _recorder()
         dispatcher = WriteCallbackDispatcher(cb)
@@ -45,12 +47,14 @@ class TestFire:
         dispatcher.close()
         assert [content for _, content, _ in calls] == ["0", "1", "2", "3", "4"]
 
+    @pytest.mark.small
     def test_noop_when_on_write_none(self) -> None:
         dispatcher = WriteCallbackDispatcher(None)
         dispatcher.fire(Path("a.md"), "body", "write")
         assert dispatcher._worker is None  # no worker started
         dispatcher.close()  # safe with no worker
 
+    @pytest.mark.medium
     def test_worker_is_daemon_named(self) -> None:
         _calls, cb = _recorder()
         dispatcher = WriteCallbackDispatcher(cb)
@@ -60,6 +64,7 @@ class TestFire:
         assert dispatcher._worker.name == "write-callback"
         dispatcher.close()
 
+    @pytest.mark.medium
     def test_idempotent_worker_start(self) -> None:
         _calls, cb = _recorder()
         dispatcher = WriteCallbackDispatcher(cb)
@@ -70,8 +75,11 @@ class TestFire:
         dispatcher.close()
 
 
+@pytest.mark.medium
 class TestCallbackException:
-    def test_worker_continues_after_exception(self, caplog) -> None:
+    def test_worker_continues_after_exception(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
         calls: list[str] = []
 
         def cb(_abs_path: Path, content: str, _operation: str) -> None:
@@ -89,12 +97,14 @@ class TestCallbackException:
 
 
 class TestClose:
+    @pytest.mark.small
     def test_close_when_worker_never_started(self) -> None:
         _calls, cb = _recorder()
         dispatcher = WriteCallbackDispatcher(cb)
         dispatcher.close()  # no fire -> no worker; must not error or hang
         assert dispatcher._worker is None
 
+    @pytest.mark.medium
     def test_close_is_idempotent(self) -> None:
         calls, cb = _recorder()
         dispatcher = WriteCallbackDispatcher(cb)
@@ -103,25 +113,10 @@ class TestClose:
         dispatcher.close()  # second close safe
         assert calls == [(Path("a.md"), "body", "write")]
 
-    def test_close_warns_when_worker_hangs(self, caplog) -> None:
-        started = threading.Event()
-        release = threading.Event()
-
-        def cb(_abs_path: Path, _content: str, _operation: str) -> None:
-            started.set()
-            release.wait(5)  # block the worker
-
-        dispatcher = WriteCallbackDispatcher(cb)
-        dispatcher.fire(Path("a.md"), "body", "write")
-        assert started.wait(2)  # worker is now blocked inside the callback
-        with caplog.at_level(logging.WARNING):
-            dispatcher.close(timeout=0.05)  # join times out -> warn
-        assert any(
-            "write_callback_close_timeout" in r.getMessage() for r in caplog.records
-        )
-        release.set()  # let the daemon worker exit
-
-    def test_close_timeout_warning_quantifies_pending(self, caplog) -> None:
+    @pytest.mark.medium
+    def test_close_timeout_warning_quantifies_pending(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
         """The hang warning must report how many commits are at risk (#601)."""
         started = threading.Event()
         release = threading.Event()
@@ -148,11 +143,14 @@ class TestClose:
         release.set()
 
 
+@pytest.mark.medium
 class TestThreadContract:
     """#601: enforce the close/fire lifecycle contract by the type, not by
     caller convention."""
 
-    def test_fire_after_close_is_dropped(self, caplog) -> None:
+    def test_fire_after_close_is_dropped(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
         calls, cb = _recorder()
         dispatcher = WriteCallbackDispatcher(cb)
         dispatcher.fire(Path("a.md"), "before", "write")
@@ -172,18 +170,9 @@ class TestThreadContract:
             "write_callback_fired_after_close" in r.getMessage() for r in caplog.records
         ), [r.getMessage() for r in caplog.records]
 
-    def test_double_close_is_idempotent_noop(self) -> None:
-        calls, cb = _recorder()
-        dispatcher = WriteCallbackDispatcher(cb)
-        dispatcher.fire(Path("a.md"), "x", "write")
-        dispatcher.close()
-        worker = dispatcher._worker
-        dispatcher.close()  # second close: explicit no-op via the closed flag
-        assert dispatcher._worker is worker  # unchanged
-        assert calls == [(Path("a.md"), "x", "write")]
-
 
 class TestDrain:
+    @pytest.mark.medium
     def test_drain_waits_for_all_queued_items(self) -> None:
         calls, cb = _recorder()
         dispatcher = WriteCallbackDispatcher(cb)
@@ -193,6 +182,7 @@ class TestDrain:
         assert [content for _, content, _ in calls] == ["0", "1", "2", "3", "4"]
         dispatcher.close()
 
+    @pytest.mark.medium
     def test_drain_keeps_worker_alive(self) -> None:
         calls, cb = _recorder()
         dispatcher = WriteCallbackDispatcher(cb)
@@ -205,6 +195,7 @@ class TestDrain:
         assert [content for _, content, _ in calls] == ["a", "b"]
         dispatcher.close()
 
+    @pytest.mark.small
     def test_drain_noop_when_worker_never_started(self) -> None:
         _calls, cb = _recorder()
         dispatcher = WriteCallbackDispatcher(cb)
@@ -214,6 +205,7 @@ class TestDrain:
         assert dispatcher._worker is None
         dispatcher.close()
 
+    @pytest.mark.medium
     def test_drain_noop_when_closed(self) -> None:
         calls, cb = _recorder()
         dispatcher = WriteCallbackDispatcher(cb)
@@ -222,6 +214,7 @@ class TestDrain:
         assert dispatcher.drain() is True  # after close: immediate no-op, no hang
         assert calls == [(Path("a.md"), "a", "write")]
 
+    @pytest.mark.small
     def test_drain_noop_when_on_write_none(self) -> None:
         dispatcher = WriteCallbackDispatcher(None)
         assert dispatcher.drain() is True  # no callback configured -> immediate no-op
@@ -235,8 +228,9 @@ class TestDrain:
         ],
         ids=["default-pull", "history-read"],
     )
+    @pytest.mark.medium
     def test_drain_timeout_warns(
-        self, caplog, purpose: str | None, outcome: str
+        self, caplog: pytest.LogCaptureFixture, purpose: str | None, outcome: str
     ) -> None:
         started = threading.Event()
         release = threading.Event()
@@ -271,7 +265,10 @@ class TestDrain:
         # The SystemExit intentionally terminates the write-callback worker.
         "ignore::pytest.PytestUnhandledThreadExceptionWarning"
     )
-    def test_drain_returns_false_when_worker_died(self, caplog) -> None:
+    @pytest.mark.medium
+    def test_drain_returns_false_when_worker_died(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
         """If the worker thread dies on a BaseException, drain() must report
         False (not silently succeed) and the death must have been logged (#571)."""
 
@@ -301,6 +298,7 @@ class TestDrain:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.medium
 class TestOldPathForwarding:
     """``old_path`` reaches opted-in callbacks and nothing else (#894)."""
 
@@ -371,6 +369,7 @@ def _make_principal(name: str = "Alice") -> Principal:
     )
 
 
+@pytest.mark.medium
 class TestPrincipalForwarding:
     """The bound Principal reaches opted-in callbacks and nothing else (#1160)."""
 

@@ -10,7 +10,7 @@ import pytest
 from markdown_vault_mcp import write_callback as write_callback_module
 from markdown_vault_mcp._commit_scope import bound_commit_scope
 from markdown_vault_mcp.git._cli_engine import GitCliEngine
-from markdown_vault_mcp.git._engine import Accepted, PendingChange, Signatory
+from markdown_vault_mcp.git._engine import Accepted, PendingChange
 from markdown_vault_mcp.git._engines import GitCommandLine
 from markdown_vault_mcp.git.strategy import (
     GitWriteSettings,
@@ -23,6 +23,12 @@ from markdown_vault_mcp.git.strategy import (
 from markdown_vault_mcp.managers._write_notifier import WriteNotifier
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
+from tests.fixtures.recording import (
+    ROOT,
+    FakeRecorder,
+    recording_settings,
+    recording_store,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -124,6 +130,7 @@ def _drain(vault: Vault) -> None:
     assert vault._write_callback.drain(timeout=10) is True
 
 
+@pytest.mark.medium
 class TestBytesEqualTheFile:
     """What an opted-in callback receives is what the write left on disk."""
 
@@ -243,6 +250,7 @@ class TestBytesEqualTheFile:
         assert b"kept/far/away/self" in stored
 
 
+@pytest.mark.medium
 def test_a_log_repair_carries_the_retained_and_the_repaired_bytes(
     tmp_path: Path,
 ) -> None:
@@ -253,9 +261,8 @@ def test_a_log_repair_carries_the_retained_and_the_repaired_bytes(
     callback = _Asking()
     vault = _vault(tmp_path, callback)
     try:
-        manager = vault.writer._doc_mgr
-        preview = manager.okf_preview_log_repair("log.md")
-        manager.okf_apply_log_repair("log.md", etag=preview.etag)
+        preview = vault.writer.okf_preview_log_repair("log.md")
+        vault.writer.okf_apply_log_repair("log.md", etag=preview.etag)
         _drain(vault)
     finally:
         vault.close()
@@ -269,6 +276,7 @@ def test_a_log_repair_carries_the_retained_and_the_repaired_bytes(
 class TestCallbacksThatDidNotAsk:
     """A callback without the opt-in is called as it always was."""
 
+    @pytest.mark.medium
     def test_a_three_argument_callback_sees_text_only(
         self, tmp_path: Path, source: Path
     ) -> None:
@@ -294,6 +302,7 @@ class TestCallbacksThatDidNotAsk:
         ]
         assert vault._write_callback._held_bytes == 0
 
+    @pytest.mark.small
     def test_the_notifier_keeps_the_three_argument_call(self) -> None:
         calls: list[tuple[Any, ...]] = []
         notifier = WriteNotifier(lambda *args: calls.append(args))
@@ -304,6 +313,7 @@ class TestCallbacksThatDidNotAsk:
             (Path("b.md"), "b", "rename"),
         ]
 
+    @pytest.mark.medium
     def test_a_batch_callback_without_the_opt_in_gets_two_arguments(self) -> None:
         callback = _Batching()
         callback.accepts_written_bytes = False  # type: ignore[misc]
@@ -315,6 +325,7 @@ class TestCallbacksThatDidNotAsk:
         assert callback.batches == [(["a.md"], {})]
 
 
+@pytest.mark.medium
 class TestDispatcher:
     """The dispatcher keeps the bytes beside the items, up to its limit."""
 
@@ -358,42 +369,12 @@ class TestDispatcher:
         ]
 
 
-class _FakeEngine:
-    """A recording engine that keeps the changes it is handed."""
-
-    def __init__(self, root: Path = Path("/vault")) -> None:
-        self.root = root
-        self.changes: list[PendingChange] = []
-
-    def keeps_history(self) -> bool:
-        return True
-
-    def accept(self, change: PendingChange) -> Accepted | None:
-        self.changes.append(change)
-        return Accepted((change.path.name,))
-
-    def differs(self, accepted: Sequence[Accepted]) -> bool:
-        return bool(accepted)
-
-    def has_unrecorded_changes(self, timeout: float) -> bool:
-        del timeout
-        return False
-
-    def record(
-        self,
-        accepted: Sequence[Accepted],
-        message: str,
-        committer: Signatory,
-        author: Signatory | None = None,
-    ) -> None:
-        del accepted, message, committer, author
-
-
 class TestStrategyHandsBytesToThePort:
     """The policy puts a write's bytes on the change it hands the engine."""
 
+    @pytest.mark.small
     def test_a_single_write_carries_its_bytes(self) -> None:
-        engine = _FakeEngine()
+        engine = FakeRecorder()
         note = Path("/vault/a.md")
         _record_write(engine, (note, "write", None), _IDENTITY, b"a\n")
         _record_write(engine, (note, "edit", None), _IDENTITY)
@@ -402,8 +383,9 @@ class TestStrategyHandsBytesToThePort:
             PendingChange("put", note),
         ]
 
+    @pytest.mark.small
     def test_a_batch_carries_each_items_bytes(self) -> None:
-        engine = _FakeEngine()
+        engine = FakeRecorder()
         root = Path("/vault")
         items: list[WriteBatchItem | _WrittenItem] = [
             _WrittenItem(root / "a.md", "write", None, None, b"a"),
@@ -421,41 +403,30 @@ class TestStrategyHandsBytesToThePort:
             PendingChange("put", root / "e.md"),
         ]
 
+    @pytest.mark.small
     def test_a_one_item_batch_carries_its_bytes(self) -> None:
-        engine = _FakeEngine()
+        engine = FakeRecorder()
         note = Path("/vault/a.md")
         _record_batch(
             engine, [_WrittenItem(note, "write", None, None, b"a")], "t", _IDENTITY
         )
         assert engine.changes == [PendingChange("put", note, content=b"a")]
 
-    def test_the_strategy_passes_both_entry_points_bytes_to_the_engine(
-        self, git_repo: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        engine = _FakeEngine(git_repo)
-        monkeypatch.setattr(
-            GitCommandLine, "engine", lambda _self, _root, _env=None: engine
+    @pytest.mark.small
+    def test_the_store_passes_both_entry_points_bytes_to_the_engine(self) -> None:
+        engine = FakeRecorder()
+        store = recording_store(engine)
+        one, two = ROOT / "one.md", ROOT / "two.png"
+        assert store.accepts_written_bytes is True
+        store(one, "one", "write", written_bytes=b"one")
+        store.on_write_batch(
+            [(one, "edit", None, None), (two, "write", None, None)],
+            "tool",
+            written_bytes=(b"1", _PNG),
         )
-        strategy = GitWriteStrategy(
-            GitWriteSettings(enable_pull=False, enable_push=False, git_lfs=False),
-            repo_path=git_repo,
-        )
-        one, two = git_repo / "one.md", git_repo / "two.png"
-        try:
-            assert strategy.accepts_written_bytes is True
-            strategy(one, "one", "write", written_bytes=b"one")
-            strategy.on_write_batch(
-                [(one, "edit", None, None), (two, "write", None, None)],
-                "tool",
-                written_bytes=(b"1", _PNG),
-            )
-            strategy.on_write_batch([(one, "edit", None, None)], "tool")
-            with pytest.raises(ValueError, match="shorter"):
-                strategy.on_write_batch(
-                    [(one, "edit", None, None)], "tool", written_bytes=()
-                )
-        finally:
-            strategy.close()
+        store.on_write_batch([(one, "edit", None, None)], "tool")
+        with pytest.raises(ValueError, match="shorter"):
+            store.on_write_batch([(one, "edit", None, None)], "tool", written_bytes=())
         assert engine.changes == [
             PendingChange("put", one, content=b"one"),
             PendingChange("put", one, content=b"1"),
@@ -463,33 +434,31 @@ class TestStrategyHandsBytesToThePort:
             PendingChange("put", one),
         ]
 
-    def test_a_subclass_overriding_an_entry_point_is_not_opted_in(
-        self, git_repo: Path
-    ) -> None:
+    @pytest.mark.medium
+    def test_a_subclass_overriding_an_entry_point_is_not_opted_in(self) -> None:
+        # Medium: the dispatcher runs its worker thread.
         class Older(GitWriteStrategy):
             def on_write_batch(  # type: ignore[override]
-                self, items: Sequence[WriteBatchItem], tool_name: str
+                self,
+                items: Sequence[WriteBatchItem],
+                tool_name: str,
+                *,
+                primary_paths: frozenset[Path] | None = None,
             ) -> None:
-                super().on_write_batch(items, tool_name)
+                super().on_write_batch(items, tool_name, primary_paths=primary_paths)
 
-        strategy = Older(
-            GitWriteSettings(enable_pull=False, enable_push=False, git_lfs=False),
-            repo_path=git_repo,
-        )
-        try:
-            assert strategy.accepts_written_bytes is False
-            dispatcher = WriteCallbackDispatcher(strategy)
-            with bound_commit_scope("write") as scope:
-                (git_repo / "a.md").write_text("a\n", encoding="utf-8")
-                dispatcher.fire(git_repo / "a.md", "a\n", "write", written_bytes=b"a\n")
-            dispatcher.end_scope(scope)
-            dispatcher.close()
-            assert dispatcher._held_bytes == 0
-        finally:
-            strategy.close()
-        assert (git_repo / ".git").is_dir()
+        engine = FakeRecorder()
+        store = Older(recording_settings(engine))
+        assert store.accepts_written_bytes is False
+        dispatcher = WriteCallbackDispatcher(store)
+        with bound_commit_scope("write") as scope:
+            dispatcher.fire(ROOT / "a.md", "a\n", "write", written_bytes=b"a\n")
+        dispatcher.end_scope(scope)
+        dispatcher.close()
+        assert engine.changes == [PendingChange("put", ROOT / "a.md")]
 
 
+@pytest.mark.medium
 def test_the_vault_hands_the_strategy_the_bytes_on_disk(
     git_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

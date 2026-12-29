@@ -23,6 +23,8 @@ from tests.fixtures.git import _git_commit, _git_head, _run_git
 if TYPE_CHECKING:
     from pathlib import Path
 
+pytestmark = pytest.mark.medium
+
 _SERVER = Signatory("Server", "server@example.com")
 
 
