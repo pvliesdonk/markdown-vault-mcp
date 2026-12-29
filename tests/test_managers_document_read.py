@@ -11,9 +11,13 @@ import hashlib
 import logging
 import os
 import threading
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from markdown_vault_mcp.exceptions import (
     DocumentNotFoundError,
@@ -25,12 +29,12 @@ from markdown_vault_mcp.managers.document import DocumentManager
 from markdown_vault_mcp.scanner import WholeDocumentChunker
 from markdown_vault_mcp.types import FileEtag, NoteContent, SubtreeToc, TocEntry
 from tests.fixtures.document_manager import document_manager
+from tests.fixtures.hypothesis_budget import examples
 from tests.fixtures.link_index import link_index
 from tests.fixtures.paths import ABSENT_DIR
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
 
     from markdown_vault_mcp.types import Chunk
 
@@ -92,6 +96,15 @@ class TestWholeNote:
         assert note is not None
         assert note.content == "# Title\n\nbody\n"
         assert note.etag == hashlib.sha256(raw).hexdigest()
+
+    @given(st.text())
+    @settings(max_examples=examples(20), deadline=None)
+    def test_only_the_line_ends_of_the_text_change(self, body: str) -> None:
+        text = "# Title\n\n" + body
+        with TemporaryDirectory() as directory:
+            note = document_manager(Path(directory), {"a.md": text}).read("a.md")
+        assert note is not None
+        assert note.content == text.replace("\r\n", "\n").replace("\r", "\n")
 
     @pytest.mark.parametrize(
         "path", ["gone.md", "a.md/below.md", "folder.md", "../out.md", "link.md"]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import unicodedata
 from typing import Any, Literal
 from unittest.mock import patch
 
@@ -12,7 +13,7 @@ import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from markdown_vault_mcp._cli_output import render_reply
+from markdown_vault_mcp._cli_output import render_reply, terminal_text
 from markdown_vault_mcp._cli_remote import RemoteReply
 from markdown_vault_mcp._read_payloads import ReadPayloadError
 from tests.fixtures.hypothesis_budget import examples
@@ -97,6 +98,15 @@ def test_agent_record_roundtrip(value: str) -> None:
     assert json.loads(record) == expected
     assert len(record.splitlines()) == 1
     assert "\x1b" not in record
+
+
+@pytest.mark.medium  # Hypothesis runs a hundred examples.
+@given(st.text())
+@settings(deadline=None)
+def test_no_text_can_control_the_terminal(value: str) -> None:
+    escaped = terminal_text(value)
+    assert not any(unicodedata.category(char).startswith("C") for char in escaped)
+    assert len(escaped.splitlines()) <= 1
 
 
 @pytest.mark.small
@@ -194,6 +204,116 @@ class TestJsonAndText:
         render_reply("stats", RemoteReply(data), "text")
         output = capsys.readouterr().out
         assert output == '{"notes": 3, "root": "文\\x7f\\u2028"}\n'
+
+
+_ATTACHMENT = {
+    "path": "a\x1b.png",
+    "mime_type": "image/png",
+    "size_bytes": 14,
+    "content_base64": "eA==",
+}
+_SUMMARY = {key: value for key, value in _ATTACHMENT.items() if key != "content_base64"}
+
+
+@pytest.mark.small
+class TestRead:
+    """What ``read`` prints: a note's text, or what an attachment is."""
+
+    def test_text_is_the_note_line_by_line(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        # Only a line feed ends a line; every other control is written out.
+        note = {"path": "a.md", "content": "# Æ\n\x1b[31mred\r\n\u2028end\n"}
+        render_reply("read", RemoteReply(note), "text")
+        output = capsys.readouterr()
+        assert output.out == "# Æ\n\\x1b[31mred\\r\n\\u2028end\n\n"
+        assert output.err == ""
+
+    @pytest.mark.parametrize(
+        ("mime_type", "shown"),
+        [("image/\x07png", r"image/\x07png"), (None, "unknown type")],
+    )
+    def test_text_of_an_attachment_says_what_it_is(
+        self, capsys: pytest.CaptureFixture[str], mime_type: str | None, shown: str
+    ) -> None:
+        data = {**_ATTACHMENT, "mime_type": mime_type}
+        render_reply("read", RemoteReply(data), "text")
+        assert capsys.readouterr().out == (
+            f"a\\x1b.png: 14 bytes ({shown}); use --json for base64.\n"
+        )
+
+    def test_only_json_holds_the_bytes_of_an_attachment(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        render_reply("read", RemoteReply(_ATTACHMENT), "json")
+        assert json.loads(capsys.readouterr().out) == _ATTACHMENT
+        render_reply("read", RemoteReply(_ATTACHMENT), "agent")
+        header, record = capsys.readouterr().out.splitlines()
+        assert header.startswith("OK read count=1 ")
+        assert json.loads(record) == {**_SUMMARY, "content_omitted": True}
+
+    def test_an_agent_gets_the_whole_note(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        note = {"path": "a.md", "content": "# A\n"}
+        render_reply("read", RemoteReply(note), "agent")
+        _header, record = capsys.readouterr().out.splitlines()
+        assert json.loads(record) == note
+
+    @pytest.mark.parametrize("output", ["text", "json", "agent"])
+    @pytest.mark.parametrize(
+        "data",
+        [
+            [],
+            {"content": "# A"},
+            {"path": None, "content": "# A"},
+            {"path": "a.md"},
+            {"path": "a.md", "content": None},
+            {**_ATTACHMENT, "content_base64": None},
+            _SUMMARY,
+            {"path": "a.png", "content_base64": "eA==", "mime_type": None},
+            {**_ATTACHMENT, "mime_type": 1},
+        ],
+        ids=[
+            "no-object",
+            "no-path",
+            "null-path",
+            "no-content",
+            "null-content",
+            "null-bytes",
+            "no-bytes",
+            "no-size",
+            "type-not-text",
+        ],
+    )
+    def test_what_is_no_note_or_attachment_is_refused(
+        self,
+        capsys: pytest.CaptureFixture[str],
+        output: Literal["text", "json", "agent"],
+        data: Any,
+    ) -> None:
+        with pytest.raises(ReadPayloadError, match="invalid read payload") as error:
+            render_reply("read", RemoteReply(data), output)
+        assert error.value.code == 1
+        assert capsys.readouterr().out == ""
+
+
+@pytest.mark.medium  # Hypothesis runs a hundred examples.
+@given(
+    st.one_of(
+        st.none(),
+        st.booleans(),
+        st.floats(),
+        st.text(),
+        st.lists(st.none()),
+        st.integers(max_value=-1),
+    )
+)
+@settings(deadline=None)
+def test_a_size_that_is_no_count_is_refused(size: object) -> None:
+    data = {**_ATTACHMENT, "size_bytes": size}
+    with pytest.raises(ReadPayloadError, match="invalid read payload"):
+        render_reply("read", RemoteReply(data), "text")
 
 
 @pytest.mark.small
