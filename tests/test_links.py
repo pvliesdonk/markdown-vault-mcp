@@ -904,6 +904,8 @@ class TestLinkRowsInTheIndex:
             assert len(idx.get_backlinks("notes/other.md", limit=-1)) == 2
             assert idx.get_outlinks("index.md", limit=0) == []
             assert len(idx.get_outlinks("index.md", limit=-1)) == 2
+            assert idx.get_most_linked(limit=0) == []
+            assert len(idx.get_most_linked(limit=-1)) == 3
 
     def test_no_link_is_broken_when_every_target_exists(self) -> None:
         with closing(link_index(LINKED)) as idx:
