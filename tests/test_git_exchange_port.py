@@ -771,6 +771,7 @@ class TestCliIntegration:
 
         _diverge(local, other, change)
         integration = _integrate(local)
+        before = _git_head(local)
         engine = GitCliEngine(local)
         by_path = {conflict.path: conflict for conflict in integration.conflicts}
         ours = by_path["data.bin"].here
@@ -793,6 +794,7 @@ class TestCliIntegration:
         assert (held("note.md"), held("note.ours.md")) == ("theirs", "kept\n")
         assert (held("data.bin"), held("data.ours.bin")) == ("\x00theirs", "\x00ours")
         assert "gone.md" not in _run_git(local, "ls-tree", "--name-only", merged)
+        assert _git_head(local) == before
         assert _run_git(local, "status", "--porcelain") == ""
         assert not list((local / ".git").glob("record-index-*"))
 
@@ -1316,6 +1318,26 @@ class TestDivergedPullPolicy:
         assert "kind=pull reason=conflict_resolution_failed " in unsynced.getMessage()
         assert unsynced.getMessage().endswith(f"cause={detail}")
 
+    def test_a_merge_that_cannot_be_recorded_moves_nothing(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Every sibling was decided by then, and the caller is told of none (#462)."""
+        ours, theirs = Stored("ours", "100644"), Stored("theirs", "100644")
+        engine = FakeExchange(_LINE, here="x", there="d")
+        engine.conflicts = (Conflict("a.png", "contents", None, ours, theirs),)
+        engine.recording_failure = EngineCommandError(
+            ("record",), 128, "fatal: the store refused the revision\n"
+        )
+
+        with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
+            result = exchanging_store(engine).force_pull()
+
+        assert result == PullResult.head_unchanged_failure("x", "not_combined")
+        assert why_not_integrated(caplog) == "fatal: the store refused the revision"
+        assert engine.calls == ["receive", "integrate x d", "record_integration x+d"]
+        assert engine.here == "x"
+        assert "git_conflict_resolved" not in caplog.text
+
     def test_an_advance_that_would_overwrite_a_change_moves_nothing(self) -> None:
         engine = FakeExchange(_LINE, here="x", there="d")
         engine.unrecorded_change = True
@@ -1334,7 +1356,7 @@ class TestDivergedPullPolicy:
         store = exchanging_store(engine)
 
         with caplog.at_level("DEBUG", logger="markdown_vault_mcp.git"):
-            store.sync_once(engine.root, timer_driven=True)
+            assert store.sync_once(engine.root, timer_driven=True) is False
 
         # The tick's own line stays quiet; the outage it opens is announced
         # once, by the health tracker.

@@ -1635,9 +1635,7 @@ class TestGitSyncOnce:
     ) -> None:
         """sync_once returns False when the merge revision cannot be recorded.
 
-        Mirrors test_force_pull_conflict_commit_failure_surfaces_resolution_failed
-        on the force_pull side (#462).  Nothing has moved by then, so HEAD
-        stays where it was.
+        Nothing has moved by then, so HEAD stays where it was (#462).
         """
         import subprocess as _real_subprocess
 

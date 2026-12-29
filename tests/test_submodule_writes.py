@@ -26,7 +26,11 @@ from markdown_vault_mcp.exceptions import SubmodulePathError
 from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.submodules import SubmoduleGuard
 from markdown_vault_mcp.vault import Vault
-from tests.fixtures.git import make_nested_repository, make_superproject
+from tests.fixtures.git import (
+    make_nested_repository,
+    make_superproject,
+    served_bytes,
+)
 from tests.fixtures.hypothesis_budget import examples
 
 if TYPE_CHECKING:
@@ -609,14 +613,6 @@ def vault_of(tmp_path: Path) -> Iterator[Callable[[Path], Vault]]:
             strategy.close()
 
 
-def _snapshot(source: Path) -> dict[str, bytes]:
-    return {
-        p.relative_to(source).as_posix(): p.read_bytes()
-        for p in sorted(source.rglob("*"))
-        if p.is_file() and ".git" not in p.relative_to(source).parts
-    }
-
-
 @pytest.fixture(params=["plain", "redirected", "unsupported", "foreign-owned"])
 def configured_nested_source(
     request: pytest.FixtureRequest, tmp_path: Path
@@ -681,7 +677,7 @@ def test_a_plain_repository_write_is_refused_before_any_side_effect(
         == b""
     )
     vault = vault_of(source)
-    before = _snapshot(source)
+    before = served_bytes(source)
     head = (source / ".git" / "refs" / "heads" / "main").read_bytes()
     index = (source / ".git" / "index").read_bytes()
     indexed = vault._fts.get_note(path)
@@ -696,7 +692,7 @@ def test_a_plain_repository_write_is_refused_before_any_side_effect(
     monkeypatch.setattr(vault._doc_mgr._notifier, "fire", record)
     with pytest.raises(SubmodulePathError, match="nested repository"):
         vault.writer.write(path, "# Lost write\n")
-    assert _snapshot(source) == before
+    assert served_bytes(source) == before
     assert (source / ".git" / "refs" / "heads" / "main").read_bytes() == head
     assert (source / ".git" / "index").read_bytes() == index
     assert vault._fts.get_note(path) == indexed
@@ -751,7 +747,7 @@ def test_candidate_inspection_fault_prevents_mutation(
     assert guard is not None
     guard.submodule_of(source / "top.md")  # warm owning root/index before injection
     if vault is not None:
-        before = _snapshot(source)
+        before = served_bytes(source)
         git_state = [
             (source / ".git" / name).read_bytes()
             for name in ("index", "refs/heads/main")
@@ -784,7 +780,7 @@ def test_candidate_inspection_fault_prevents_mutation(
             guard.submodule_of(target)
     if vault is None:
         return
-    assert _snapshot(source) == before
+    assert served_bytes(source) == before
     assert [
         (source / ".git" / name).read_bytes() for name in ("index", "refs/heads/main")
     ] == git_state
@@ -840,13 +836,13 @@ def test_every_write_tool_refuses_and_writes_nothing(
     (source / "folder").mkdir()
     (source / "folder" / "x.md").write_text("# X\n")
     vault = vault_of(source)
-    before = _snapshot(source)
+    before = served_bytes(source)
     call, argument = REFUSED[case]
     with pytest.raises(
         SubmodulePathError, match=rf"^{argument} .*submodule or nested repository 'sub'"
     ):
         call(vault)
-    assert _snapshot(source) == before
+    assert served_bytes(source) == before
     assert not (source / "sub" / "deeper").exists()
 
 
@@ -869,10 +865,10 @@ def test_moving_a_folder_that_holds_a_submodule_is_refused(
     source = make_superproject(tmp_path, sub="deep/sub")
     (source / "deep" / "mine.md").write_text("# Mine\n")
     vault = vault_of(source)
-    before = _snapshot(source)
+    before = served_bytes(source)
     with pytest.raises(SubmodulePathError, match=r"^old_dir 'deep' holds"):
         vault.writer.move_folder("deep", "moved")
-    assert _snapshot(source) == before
+    assert served_bytes(source) == before
 
 
 def test_a_folder_may_move_beside_a_submodule(
@@ -919,13 +915,13 @@ def test_a_folder_move_that_lands_a_file_in_a_submodule_is_refused(
     (source / "a" / "sub").mkdir(parents=True)
     (source / "a" / "sub" / "x.md").write_text("# X\n")
     vault = vault_of(source)
-    before = _snapshot(source)
+    before = served_bytes(source)
     with pytest.raises(
         SubmodulePathError,
         match=r"^new_dir 'b' would move a file to 'b/sub/x.md', inside .*'b/sub'",
     ):
         vault.writer.move_folder("a", "b")
-    assert _snapshot(source) == before
+    assert served_bytes(source) == before
 
 
 def test_a_vault_without_a_git_strategy_writes_as_before(
@@ -1117,10 +1113,10 @@ def test_an_okf_folder_inside_the_submodule_is_refused(
 ) -> None:
     source = make_superproject(tmp_path)
     vault = vault_of(source)
-    before = _snapshot(source)
+    before = served_bytes(source)
     with pytest.raises(SubmodulePathError, match=r"^folder 'sub' is inside"):
         call(vault)
-    assert _snapshot(source) == before
+    assert served_bytes(source) == before
 
 
 def test_links_hint_logs_failed_protection_check(

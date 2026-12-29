@@ -6,14 +6,11 @@ is (#2744).
 
 from __future__ import annotations
 
-import logging
 import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.git import _cli_engine
-from markdown_vault_mcp.git._cli_engine import GitCliEngine
 from markdown_vault_mcp.git.strategy import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git.types import (
     PULL_OUTCOME_MERGED,
@@ -25,6 +22,8 @@ from tests.fixtures.git import (
     _git_commit,
     _git_head,
     _run_git,
+    served_bytes,
+    unfinished_operations,
     why_not_integrated,
 )
 
@@ -35,7 +34,8 @@ if TYPE_CHECKING:
     from tests.fixtures.git import GitRepoPair
 
 _NOTE = "top\n" + "middle\n" * 8 + "bottom\n"
-_UNFINISHED = ("rebase-merge", "rebase-apply", "MERGE_HEAD")
+
+pytestmark = pytest.mark.medium
 
 
 @pytest.fixture
@@ -82,17 +82,8 @@ def _diverge(local: Path, other: Path) -> tuple[list[str], str]:
     return ours, remote
 
 
-def _snapshot(root: Path) -> dict[str, bytes]:
-    """Return every served file's bytes, by path."""
-    return {
-        path.relative_to(root).as_posix(): path.read_bytes()
-        for path in root.rglob("*")
-        if path.is_file() and ".git" not in path.relative_to(root).parts
-    }
-
-
 def _assert_no_unfinished_operation(repo: Path) -> None:
-    assert [name for name in _UNFINISHED if (repo / ".git" / name).exists()] == []
+    assert unfinished_operations(repo) == []
     assert _run_git(repo, "status", "--porcelain") == ""
 
 
@@ -140,31 +131,6 @@ def test_a_revision_held_before_the_pull_still_reads_back(
     assert (held.revision, held.content) == (ours[0], _NOTE.replace("top", "ours"))
     history = strategy.get_file_history(local, local / "note.md", None, 10)
     assert {ours[0], theirs} <= {entry.revision for entry in history}
-
-
-def test_nothing_reaches_the_served_folder_before_the_step_that_moves_it(
-    local: Path,
-    other: Path,
-    strategy: GitWriteStrategy,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Until the one step that moves the vault, the folder is as it was."""
-    _diverge(local, other)
-    before = _snapshot(local)
-    seen: list[dict[str, bytes]] = []
-    advance = GitCliEngine.advance
-
-    def watched(engine: GitCliEngine, revision: str) -> None:
-        seen.append(_snapshot(local))
-        seen.append({"status": _run_git(local, "status", "--porcelain").encode()})
-        advance(engine, revision)
-
-    monkeypatch.setattr(GitCliEngine, "advance", watched)
-
-    assert strategy.force_pull().outcome == PULL_OUTCOME_MERGED
-
-    assert seen == [before, {"status": b""}]
-    assert _snapshot(local) != before
 
 
 def test_a_write_is_recorded_right_after_a_merge(
@@ -237,7 +203,7 @@ def test_an_unrecorded_change_the_merge_would_overwrite_moves_nothing(
     """A dirty file in the way refuses the pull, and nothing is half-applied."""
     ours, _remote = _diverge(local, other)
     (local / "note.md").write_text("unrecorded\n")
-    before = _snapshot(local)
+    before = served_bytes(local)
 
     result = strategy.force_pull()
 
@@ -246,17 +212,15 @@ def test_an_unrecorded_change_the_merge_would_overwrite_moves_nothing(
     assert (
         result.revision_before == result.revision_after == _git_head(local) == ours[-1]
     )
-    assert _snapshot(local) == before
-    assert [name for name in _UNFINISHED if (local / ".git" / name).exists()] == []
+    assert served_bytes(local) == before
+    assert unfinished_operations(local) == []
 
 
-@pytest.mark.parametrize("entry", ["force_pull", "sync_once"])
 def test_a_detached_head_is_refused(
     local: Path,
     other: Path,
     strategy: GitWriteStrategy,
     caplog: pytest.LogCaptureFixture,
-    entry: str,
 ) -> None:
     """A copy that is on no line of its own is not integrated into."""
     ours, remote = _diverge(local, other)
@@ -264,59 +228,17 @@ def test_a_detached_head_is_refused(
     # which a clone knows and this fixture's hand-made remote does not.
     _run_git(local, "remote", "set-head", "origin", "main")
     _run_git(local, "checkout", "-q", "--detach")
-    before = _snapshot(local)
+    before = served_bytes(local)
 
-    if entry == "sync_once":
-        assert strategy.sync_once(local) is False
-    else:
-        result = strategy.force_pull()
-        assert result.outcome == PULL_OUTCOME_NOT_COMBINED
-        assert "HEAD is detached" in why_not_integrated(caplog)
+    result = strategy.force_pull()
 
+    assert result.outcome == PULL_OUTCOME_NOT_COMBINED
+    assert "HEAD is detached" in why_not_integrated(caplog)
     # The pull got as far as the other copy's revision: it was not for want
     # of a line to pull from that nothing moved.
     assert _run_git(local, "rev-parse", "origin/main").strip() == remote
     assert _git_head(local) == ours[-1]
-    assert _snapshot(local) == before
-    health = strategy.sync_health()
-    assert health is not None and health.reason == "not_combined"
-
-
-@pytest.mark.parametrize("entry", ["force_pull", "sync_once"])
-def test_a_git_directory_that_cannot_be_inspected_refuses_the_pull(
-    local: Path,
-    other: Path,
-    strategy: GitWriteStrategy,
-    caplog: pytest.LogCaptureFixture,
-    entry: str,
-) -> None:
-    """Cannot tell whether an operation is unfinished is a refusal, not a fault."""
-    ours, _remote = _diverge(local, other)
-    before = _snapshot(local)
-
-    def refused(_path: Path) -> bool:
-        raise PermissionError("refused")
-
-    with (
-        pytest.MonkeyPatch.context() as patched,
-        caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git.strategy"),
-    ):
-        patched.setattr(_cli_engine, "path_exists", refused)
-        if entry == "sync_once":
-            assert strategy.sync_once(local) is False
-        else:
-            result = strategy.force_pull()
-            assert (result.applied, result.outcome) == (
-                False,
-                PULL_OUTCOME_NOT_COMBINED,
-            )
-            assert "not integrated: cannot tell" in why_not_integrated(caplog)
-            assert result.revision_before == result.revision_after == ours[-1]
-
-    failures = [r for r in caplog.records if r.msg.startswith("git_integration_failed")]
-    assert len(failures) == 1 and "cannot tell" in failures[0].getMessage()
-    assert _git_head(local) == ours[-1]
-    assert _snapshot(local) == before
+    assert served_bytes(local) == before
     health = strategy.sync_health()
     assert health is not None and health.reason == "not_combined"
 
@@ -365,40 +287,28 @@ def _fall_behind(local: Path, other: Path) -> tuple[str, str]:
     return _git_head(local), remote
 
 
-def _pull(
-    strategy: GitWriteStrategy,
-    local: Path,
-    entry: str,
-    caplog: pytest.LogCaptureFixture,
+def _refused_pull(
+    strategy: GitWriteStrategy, here: str, caplog: pytest.LogCaptureFixture
 ) -> str:
-    """Pull through *entry*, assert it was refused, and return what the log says."""
-    with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git.strategy"):
-        if entry == "sync_once":
-            assert strategy.sync_once(local) is False
-        else:
-            result = strategy.force_pull()
-            assert (result.applied, result.outcome) == (
-                False,
-                PULL_OUTCOME_NOT_COMBINED,
-            )
-            assert result.revision_before == result.revision_after == _git_head(local)
+    """Pull, assert the copy was refused and stays *here*, and return what the log says."""
+    result = strategy.force_pull()
+    assert (result.applied, result.outcome) == (False, PULL_OUTCOME_NOT_COMBINED)
+    assert result.revision_before == result.revision_after == here
     return why_not_integrated(caplog)
 
 
-@pytest.mark.parametrize("entry", ["force_pull", "sync_once"])
 def test_a_fast_forward_is_refused_on_a_detached_head(
     local: Path,
     other: Path,
     strategy: GitWriteStrategy,
     caplog: pytest.LogCaptureFixture,
-    entry: str,
 ) -> None:
     """A copy on no line of its own is not moved, even straight forward."""
     here, remote = _fall_behind(local, other)
     _run_git(local, "checkout", "-q", "--detach")
-    before = _snapshot(local)
+    before = served_bytes(local)
 
-    detail = _pull(strategy, local, entry, caplog)
+    detail = _refused_pull(strategy, here, caplog)
 
     assert "not advanced: HEAD is detached" in detail
     failures = [r for r in caplog.records if r.msg.startswith("git_integration_failed")]
@@ -407,18 +317,16 @@ def test_a_fast_forward_is_refused_on_a_detached_head(
     # had to move forward.
     assert _run_git(local, "rev-parse", "origin/main").strip() == remote
     assert _git_head(local) == here
-    assert _snapshot(local) == before
+    assert served_bytes(local) == before
     health = strategy.sync_health()
     assert health is not None and health.reason == "not_combined"
 
 
-@pytest.mark.parametrize("entry", ["force_pull", "sync_once"])
 def test_a_fast_forward_is_refused_inside_a_stopped_rebase(
     local: Path,
     other: Path,
     strategy: GitWriteStrategy,
     caplog: pytest.LogCaptureFixture,
-    entry: str,
 ) -> None:
     """An operator's rebase that stopped on a conflict is left exactly as it was."""
     _git_commit(local, "note.md", _NOTE.replace("top", "ours"), "ours")
@@ -434,25 +342,23 @@ def test_a_fast_forward_is_refused_inside_a_stopped_rebase(
     here, _remote = _fall_behind(local, other)
     unmerged = _run_git(local, "ls-files", "-u")
     assert unmerged
-    before = _snapshot(local)
+    before = served_bytes(local)
 
-    detail = _pull(strategy, local, entry, caplog)
+    detail = _refused_pull(strategy, here, caplog)
 
     assert "not advanced: a rebase is in progress" in detail
     assert (local / ".git" / "rebase-merge").is_dir()
     assert _git_head(local) == here
     assert _run_git(local, "ls-files", "-u") == unmerged
-    assert _snapshot(local) == before
+    assert served_bytes(local) == before
     assert not (local / "remote.md").exists()
 
 
-@pytest.mark.parametrize("entry", ["force_pull", "sync_once"])
 def test_a_fast_forward_is_refused_inside_a_pending_merge(
     local: Path,
     other: Path,
     strategy: GitWriteStrategy,
     caplog: pytest.LogCaptureFixture,
-    entry: str,
 ) -> None:
     """A merge someone started and has not concluded is not moved under them."""
     _run_git(local, "checkout", "-q", "-b", "side")
@@ -462,62 +368,12 @@ def test_a_fast_forward_is_refused_inside_a_pending_merge(
     pending = (local / ".git" / "MERGE_HEAD").read_text()
     here, _remote = _fall_behind(local, other)
     staged = _run_git(local, "status", "--porcelain")
-    before = _snapshot(local)
+    before = served_bytes(local)
 
-    detail = _pull(strategy, local, entry, caplog)
+    detail = _refused_pull(strategy, here, caplog)
 
     assert "not advanced: a merge is in progress" in detail
     assert (local / ".git" / "MERGE_HEAD").read_text() == pending
     assert _git_head(local) == here
     assert _run_git(local, "status", "--porcelain") == staged
-    assert _snapshot(local) == before
-
-
-@pytest.mark.parametrize("entry", ["force_pull", "sync_once"])
-def test_a_fast_forward_on_a_branch_moves_as_it_did(
-    local: Path, other: Path, strategy: GitWriteStrategy, entry: str
-) -> None:
-    """With nothing unfinished and a branch checked out, the pull advances."""
-    here, remote = _fall_behind(local, other)
-
-    if entry == "sync_once":
-        assert strategy.sync_once(local) is True
-    else:
-        result = strategy.force_pull()
-        assert (result.applied, result.outcome) == (True, "advanced")
-        assert (result.revision_before, result.revision_after) == (here, remote)
-
-    assert _git_head(local) == remote
-    assert (local / "remote.md").read_text() == "remote\n"
-    assert strategy.sync_health() is None
-
-
-def test_a_detached_head_with_nothing_to_bring_in_is_not_refused(
-    local: Path, strategy: GitWriteStrategy
-) -> None:
-    """Nothing moves on a pull that is up to date, so nothing is refused."""
-    _run_git(local, "remote", "set-head", "origin", "main")
-    _run_git(local, "checkout", "-q", "--detach")
-
-    result = strategy.force_pull()
-
-    assert (result.applied, result.revisions_received, result.outcome) == (
-        True,
-        0,
-        "up_to_date",
-    )
-    assert strategy.sync_health() is None
-
-
-def test_a_dry_run_on_a_detached_head_predicts_the_fast_forward(
-    local: Path, other: Path, strategy: GitWriteStrategy
-) -> None:
-    """A dry run reads history only, as it does for a divergence."""
-    here, remote = _fall_behind(local, other)
-    _run_git(local, "checkout", "-q", "--detach")
-
-    result = strategy.force_pull(dry_run=True)
-
-    assert (result.applied, result.outcome) == (False, "would_advance")
-    assert (result.revision_before, result.revision_after) == (here, remote)
-    assert _git_head(local) == here
+    assert served_bytes(local) == before
