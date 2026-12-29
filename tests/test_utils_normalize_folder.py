@@ -6,6 +6,8 @@ import pytest
 
 from markdown_vault_mcp.utils import normalize_folder
 
+pytestmark = pytest.mark.small
+
 
 def test_none_means_no_restriction() -> None:
     """``None`` is passed through untouched — no folder restriction at all."""
@@ -40,7 +42,6 @@ def test_folds_slashes_to_the_stored_spelling(value: str, expected: str) -> None
     assert normalize_folder(value) == expected
 
 
-def test_is_idempotent() -> None:
-    """Normalizing an already-normalized value changes nothing."""
-    for value in (None, "", "X", "X/Y"):
-        assert normalize_folder(normalize_folder(value)) == normalize_folder(value)
+@pytest.mark.parametrize("value", [None, "", "X", "X/Y"])
+def test_a_folded_value_is_unchanged(value: str | None) -> None:
+    assert normalize_folder(value) == value

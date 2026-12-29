@@ -318,8 +318,21 @@ class TestListTags:
         assert search_mgr.list_tags("tags") == ["a", "b", "c"]
 
     def test_an_unindexed_field_is_refused(self, search_mgr: SearchManager) -> None:
-        with pytest.raises(InvalidRequestError, match="Pass one of the indexed"):
+        with pytest.raises(InvalidRequestError, match="fields as field: 'tags'"):
             search_mgr.list_tags("nonexistent")
+
+    def test_without_an_indexed_field_the_refusal_says_so(self) -> None:
+        with pytest.raises(InvalidRequestError, match="indexes no frontmatter"):
+            search_manager({}).list_tags()
+
+
+@pytest.mark.small
+def test_get_metadata_describes_an_indexed_note(search_mgr: SearchManager) -> None:
+    alpha = search_mgr.get_metadata("alpha.md")
+    assert alpha is not None
+    assert (alpha.path, alpha.title, alpha.folder) == ("alpha.md", "Alpha", "")
+    assert alpha.frontmatter == {"title": "Alpha", "tags": ["a", "b"]}
+    assert search_mgr.get_metadata("missing.md") is None
 
 
 @pytest.mark.small
@@ -340,6 +353,16 @@ def test_get_recent_returns_the_last_changed_notes_first(absent_dir: Path) -> No
 def test_get_similar_is_refused_without_embeddings(search_mgr: SearchManager) -> None:
     with pytest.raises(EmbeddingsNotConfiguredError, match="get_backlinks"):
         search_mgr.get_similar("alpha.md")
+
+
+@pytest.mark.small
+@pytest.mark.parametrize("limit", [0, 1])
+def test_get_context_lists_at_most_the_asked_similar_notes(
+    embedded_mgr: SearchManager, limit: int
+) -> None:
+    assert len(embedded_mgr.get_context("alpha.md").similar) > 1
+    context = embedded_mgr.get_context("alpha.md", similar_limit=limit)
+    assert len(context.similar) == limit
 
 
 @pytest.mark.small

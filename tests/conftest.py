@@ -182,8 +182,7 @@ def mock_provider() -> MockEmbeddingProvider:
 def populated_vault(tmp_path: Path):
     """A small Vault with one doc that has 'foo' in multiple sections.
 
-    Used by test_search_grouping and other tests that exercise the
-    field-collapsed shape with multi-chunk documents.
+    Used by the CLI tests that need built embeddings.
     """
     from markdown_vault_mcp.vault import Vault
 
@@ -207,26 +206,6 @@ def populated_vault(tmp_path: Path):
     try:
         col.index.build_index()
         col.index.build_embeddings()
-        yield col
-    finally:
-        col.close()
-
-
-@pytest.fixture(scope="module")
-def _shared_vault_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Module-scoped copy of the markdown fixtures for read-only sharing (#618)."""
-    fixtures_dir = Path(__file__).parent / "fixtures"
-    return _copy_md_fixtures(fixtures_dir, tmp_path_factory.mktemp("shared_vault"))
-
-
-@pytest.fixture(scope="module")
-def built(_shared_vault_path: Path):
-    """A built Vault over the shared read-only vault fixture (module-scoped, #618)."""
-    from markdown_vault_mcp.vault import Vault
-
-    col = Vault(source_dir=_shared_vault_path)
-    try:
-        col.index.build_index()
         yield col
     finally:
         col.close()
