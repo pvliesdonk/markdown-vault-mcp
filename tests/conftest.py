@@ -22,7 +22,7 @@ from tests.fixtures.cli_graph import graph_source  # noqa: F401
 from tests.fixtures.cli_http import cli_client_profile  # noqa: F401
 from tests.fixtures.cli_paths import path_source  # noqa: F401
 from tests.fixtures.cli_queries import query_index, query_notes  # noqa: F401
-from tests.fixtures.cli_vault import built_vault  # noqa: F401
+from tests.fixtures.cli_vault import built_vault, one_note_folder  # noqa: F401
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.git import (  # noqa: F401
     empty_repo_pair,

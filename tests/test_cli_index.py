@@ -16,7 +16,6 @@ from markdown_vault_mcp.exceptions import (
     StoreBusyError,
     StoreUnavailableError,
 )
-from markdown_vault_mcp.git.bootstrap import RepoBootstrap
 from markdown_vault_mcp.types import IndexStats, ReindexResult
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 
@@ -179,20 +178,10 @@ class TestAFault:
         assert [name for name, _, _ in order.method_calls] == ["vault", "instances"]
 
 
-@pytest.fixture
-def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The vault that the environment names, with one note."""
-    root = tmp_path / "vault"
-    root.mkdir()
-    (root / "a.md").write_text("# Hello\n\nworld of notes\n")
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(root))
-    return root
-
-
 @pytest.mark.medium  # The index is built from files, most of the time into one.
 class TestOnDisk:
     @_BOTH
-    @pytest.mark.usefixtures("folder")
+    @pytest.mark.usefixtures("one_note_folder")
     def test_an_index_is_built_where_there_was_none(
         self, tmp_path: Path, command: str
     ) -> None:
@@ -208,7 +197,7 @@ class TestOnDisk:
         )
         assert index.is_file()
 
-    @pytest.mark.usefixtures("folder")
+    @pytest.mark.usefixtures("one_note_folder")
     def test_the_vectors_go_where_they_are_kept(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -225,7 +214,7 @@ class TestOnDisk:
         assert result.stdout.endswith("Embedded 1 chunks\n")
         assert vectors.with_suffix(".sqlite3").is_file()
 
-    @pytest.mark.usefixtures("folder")
+    @pytest.mark.usefixtures("one_note_folder")
     def test_an_index_path_below_a_file_is_refused(self, tmp_path: Path) -> None:
         (tmp_path / "file").write_text("not a folder")
         path = str(tmp_path / "file" / "index.db")
@@ -234,17 +223,17 @@ class TestOnDisk:
         assert result.stderr.splitlines()[-1].startswith("ERROR: ")
         assert isinstance(result.exception, SystemExit)
 
-    @pytest.mark.usefixtures("folder")
     def test_a_managed_repository_is_prepared_first(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, one_note_folder: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """The folder holds a note, so there is no place to clone into."""
         monkeypatch.setenv(
             "MARKDOWN_VAULT_MCP_GIT_REPO_URL", "https://example.com/vault.git"
         )
-        refusal = RuntimeError("cannot clone")
-        with patch.object(
-            RepoBootstrap, "ensure_managed_repo", autospec=True, side_effect=refusal
-        ):
-            result = CliRunner().invoke(app, ["admin", "index"])
-        assert result.exception is refusal
+        result = CliRunner().invoke(app, ["admin", "index"])
+        assert result.exit_code == 1
+        assert str(result.exception) == (
+            "Managed mode requires SOURCE_DIR to be empty or a git repository: "
+            f"{one_note_folder}"
+        )
         assert result.stdout == ""

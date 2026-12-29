@@ -1,4 +1,4 @@
-"""A vault that a command is given instead of the one it would build."""
+"""The vault of a command: a stub in its place, or a folder to build it from."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from markdown_vault_mcp.vault import Vault
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
 
 class BuiltVault(NamedTuple):
@@ -47,3 +48,13 @@ def built_vault() -> Iterator[BuiltVault]:
     with patch.object(cli, "_build_vault", autospec=True) as build:
         build.return_value = cli._BuiltVault(vault, instances)
         yield BuiltVault(build, vault, instances)
+
+
+@pytest.fixture
+def one_note_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The vault that the environment names, with one note."""
+    root = tmp_path / "vault"
+    root.mkdir()
+    (root / "a.md").write_text("# Hello\n\nworld of notes\n")
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(root))
+    return root

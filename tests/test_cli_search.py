@@ -19,6 +19,7 @@ from markdown_vault_mcp.exceptions import StoreCorruptError, StoreIncompatibleEr
 from markdown_vault_mcp.facets.index import IndexFacet
 from markdown_vault_mcp.types import SearchResult
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
+from tests.fixtures.vector_store_files import stored_vector_files
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -180,16 +181,6 @@ class TestTheVault:
 
 
 @pytest.fixture
-def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The vault that the environment names, with one note."""
-    root = tmp_path / "vault"
-    root.mkdir()
-    (root / "a.md").write_text("# Hello\n\nworld of notes\n")
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(root))
-    return root
-
-
-@pytest.fixture
 def get_model(monkeypatch: pytest.MonkeyPatch) -> Iterator[Mock]:
     """Resolve the configured embedding provider to one that runs in-process."""
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_PROVIDER", "fastembed")
@@ -202,7 +193,7 @@ def get_model(monkeypatch: pytest.MonkeyPatch) -> Iterator[Mock]:
 
 @pytest.fixture
 def index_file(
-    folder: Path,  # noqa: ARG001 - the index is built from it
+    one_note_folder: Path,  # noqa: ARG001 - the index is built from it
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Path:
@@ -237,10 +228,10 @@ def _dump(path: Path) -> list[str]:
 
 @pytest.mark.medium  # The vault, its index and its vectors are files.
 class TestOnDisk:
-    """A search finds the note, and leaves every file as it was."""
+    """A search leaves every file as it was, also when it is refused."""
 
     @pytest.mark.parametrize("mode", ["keyword", "semantic"])
-    @pytest.mark.usefixtures("folder", "get_model")
+    @pytest.mark.usefixtures("one_note_folder", "get_model")
     def test_a_search_in_memory_writes_nothing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
     ) -> None:
@@ -248,7 +239,7 @@ class TestOnDisk:
         assert _found("--mode", mode) == ["a.md"]
         assert _files(tmp_path) == ["vault", "vault/a.md"]
 
-    @pytest.mark.usefixtures("folder")
+    @pytest.mark.usefixtures("one_note_folder")
     def test_a_configured_place_for_vectors_is_only_read(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, get_model: Mock
     ) -> None:
@@ -274,12 +265,54 @@ class TestOnDisk:
             server.close()
         assert _dump(index_file) == before
 
+    @pytest.mark.parametrize("fault", ["another-dimension", "damaged"])
+    @pytest.mark.usefixtures("one_note_folder")
+    def test_vectors_that_cannot_be_used_are_left_as_they_are(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        get_model: Mock,
+        fault: str,
+    ) -> None:
+        """The vault of a server would rebuild them (#1734)."""
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEX_PATH", str(tmp_path / "index.db"))
+        monkeypatch.setenv(
+            "MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", str(tmp_path / "vectors")
+        )
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDING_STORE", "numpy")
+        get_model.return_value = MockEmbeddingProvider(32, model="fixed")
+        built = CliRunner().invoke(app, ["admin", "index"])
+        assert built.exit_code == 0, built.output
+        if fault == "damaged":
+            next(tmp_path.glob("vectors*.npy")).write_bytes(b"")
+        else:
+            get_model.return_value = MockEmbeddingProvider(16, model="fixed")
+        before = stored_vector_files(tmp_path)
+        assert before
+        result = CliRunner().invoke(app, ["search", "world", "--mode", "semantic"])
+        assert result.exit_code == 1
+        said = result.stderr.splitlines()[-1]
+        assert said.startswith("ERROR: cannot search by meaning: ")
+        assert stored_vector_files(tmp_path) == before
+
+    def test_a_managed_checkout_is_read_without_its_repository(
+        self, index_file: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The folder is no checkout, which preparing it would refuse (#1999)."""
+        monkeypatch.setenv(
+            "MARKDOWN_VAULT_MCP_GIT_REPO_URL", "https://example.com/vault.git"
+        )
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_GIT_TOKEN", "synthetic-token")
+        before = _dump(index_file)
+        assert _found() == ["a.md"]
+        assert _dump(index_file) == before
+
     def test_an_old_state_file_is_not_taken_over(
-        self, index_file: Path, folder: Path
+        self, index_file: Path, one_note_folder: Path
     ) -> None:
         """The server seeds its state from the old place at its next start (#1693)."""
         state = Path(f"{index_file}.state.json")
-        old = folder / ".markdown_vault_mcp" / "state.json"
+        old = one_note_folder / ".markdown_vault_mcp" / "state.json"
         old.parent.mkdir()
         state.replace(old)
         assert _found() == ["a.md"]
@@ -298,7 +331,7 @@ class TestOnDisk:
 # The fixture marks this one large: the vectors are in a PostgreSQL server.
 @pytest.mark.parametrize("stored", [True, False], ids=["populated", "empty"])
 def test_vectors_in_postgres_are_only_read(
-    folder: Path,
+    one_note_folder: Path,
     monkeypatch: pytest.MonkeyPatch,
     get_model: Mock,
     postgres_schema: PostgresSchema,
@@ -314,6 +347,6 @@ def test_vectors_in_postgres_are_only_read(
         result = CliRunner().invoke(app, ["admin", "index"])
         assert result.exit_code == 0, result.output
         assert result.stdout.endswith("Embedded 1 chunks\n")
-    (folder / "b.md").write_text("# Later\n\nanother world\n")
+    (one_note_folder / "b.md").write_text("# Later\n\nanother world\n")
     assert _found("--mode", "semantic") == (["a.md"] if stored else [])
     assert get_model.called
