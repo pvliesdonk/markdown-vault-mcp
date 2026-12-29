@@ -9634,6 +9634,12 @@ that check. `os.stat` and SQLite's own file access are not guarded. A test witho
 size marker is not checked until its subsystem is migrated under
 [#2797](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2797).
 
+A test of any size that leaves a `threading.Timer` running gets an error at its
+teardown from the plugin `tests/fixtures/timer_guard.py`, which names the
+timer's callback and cancels it (#2752). Left alone, the timer fires during a
+later test on the same worker and writes into the log that test captures
+(#2969). Other threads a test leaves behind are not reported.
+
 `tests/migrated_subsystems.toml` lists the migrated subsystems, each by the
 source files it owns and its test files, as path patterns; a source file
 belongs to one subsystem (#2858). A migration batch adds its subsystem to the

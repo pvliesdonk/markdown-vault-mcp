@@ -137,6 +137,9 @@ the missing seam in the PR body.
   write files under `tmp_path` in medium tests only. Never change module-level
   globals, the working directory or logging configuration without restoring
   them in the fixture's teardown.
+- Stop what the test starts: close a store or a `Vault` in the fixture's
+  teardown. A test that leaves a `threading.Timer` running gets an error at
+  teardown.
 - Write every test to pass in any order and on parallel workers
   (`uv run pytest -n logical`). Runs shuffle test order: reproduce an
   order-dependent failure with `--randomly-seed=<n>`, the seed printed in the
