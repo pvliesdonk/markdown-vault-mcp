@@ -8,7 +8,7 @@ import logging
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING
-from unittest.mock import patch
+from unittest.mock import create_autospec, patch
 
 import pytest
 
@@ -24,6 +24,7 @@ from markdown_vault_mcp.exceptions import (
     InvalidRequestError,
     ReadOnlyError,
 )
+from markdown_vault_mcp.git import GitWriteStrategy
 from markdown_vault_mcp.hashing import compute_file_hash
 from markdown_vault_mcp.types import (
     AttachmentContent,
@@ -1921,6 +1922,24 @@ class TestConcurrentWrites:
         col.close()
         # The strategy was injected, so the vault must not close it (#1765).
         assert git_strategy.closed is False
+
+    @pytest.mark.medium
+    def test_a_forced_pull_is_the_stores_own_with_the_vaults_writes_held(
+        self, vault_path: Path
+    ) -> None:
+        """The store holds the writes around its merge, so the vault does not (#571)."""
+        store = create_autospec(GitWriteStrategy, instance=True)
+        vault = Vault(source_dir=vault_path, git_strategy=store)
+        try:
+            # The recorder has no public name; only its own drain will do here.
+            store.set_write_quiescer.assert_called_once_with(
+                pause_writes=vault.pause_writes,
+                drain_writes=vault._write_callback.drain,
+            )
+            assert vault.force_pull() is store.force_pull.return_value
+            store.force_pull.assert_called_once_with()
+        finally:
+            vault.close()
 
     def test_close_leaves_an_injected_on_write_to_its_owner(
         self, vault_path: Path
