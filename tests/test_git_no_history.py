@@ -76,11 +76,11 @@ def looked(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
 
 
 @pytest.fixture
-def strategy(tmp_path: Path, looked: list[Path]) -> Iterator[GitWriteStrategy]:
+def strategy(absent_dir: Path, looked: list[Path]) -> Iterator[GitWriteStrategy]:
     """Return a syncing strategy with a token, over a folder in no repository."""
     del looked
     made = GitWriteStrategy(
-        GitWriteSettings(token="t0k", push_delay_s=0), repo_path=tmp_path
+        GitWriteSettings(token="t0k", push_delay_s=0), repo_path=absent_dir
     )
     yield made
     made.close()
@@ -89,12 +89,14 @@ def strategy(tmp_path: Path, looked: list[Path]) -> Iterator[GitWriteStrategy]:
 class TestTheEngine:
     """It records nothing, has no history, and says so."""
 
+    @pytest.mark.small
     def test_it_says_it_keeps_no_history(self) -> None:
         engine: Engine = NO_HISTORY
         assert isinstance(engine, NoHistory)
         assert engine.keeps_history() is False
         assert GitCliEngine(Path("/vault")).keeps_history() is True
 
+    @pytest.mark.small
     def test_reading_finds_no_revision(self) -> None:
         engine, window = NO_HISTORY, Window(5)
         assert engine.has_history() is False
@@ -123,6 +125,7 @@ class TestTheEngine:
         ]
         assert listings == [()] * len(listings)
 
+    @pytest.mark.small
     def test_recording_takes_nothing_on(self) -> None:
         engine = NO_HISTORY
         change = PendingChange("put", Path("/vault/a.md"), content=b"a")
@@ -130,6 +133,7 @@ class TestTheEngine:
         assert engine.differs([]) is False
         assert engine.has_unrecorded_changes(10.0) is False
 
+    @pytest.mark.small
     def test_exchange_has_nothing_to_receive_or_publish(self) -> None:
         engine = NO_HISTORY
         assert engine.counterpart() is None
@@ -141,6 +145,7 @@ class TestTheEngine:
         engine.receive()
         engine.publish()
 
+    @pytest.mark.medium
     def test_nesting_knows_no_nested_history(self, tmp_path: Path) -> None:
         (tmp_path / ".git").mkdir()
         assert NO_HISTORY.nested_histories() == ()
@@ -199,48 +204,55 @@ class TestTheEngine:
 class TestTheBuilderDecides:
     """A root gets the git command line; "none found" gets the no-history engine."""
 
+    @pytest.mark.small
     def test_a_root_gets_the_git_engine_and_none_gets_no_history(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
         env = {"GIT_TERMINAL_PROMPT": "0"}
-        with_root = GIT_COMMAND_LINE.engine(tmp_path, env)
+        with_root = GIT_COMMAND_LINE.engine(absent_dir, env)
         assert isinstance(with_root, GitCliEngine)
         assert with_root.keeps_history()
         assert GIT_COMMAND_LINE.engine(None) is NO_HISTORY
         assert GIT_COMMAND_LINE.engine(None, env) is NO_HISTORY
 
+    @pytest.mark.small
     def test_the_strategy_hands_it_what_was_found(
-        self, strategy: GitWriteStrategy, tmp_path: Path
+        self, strategy: GitWriteStrategy, absent_dir: Path
     ) -> None:
-        assert strategy._history(tmp_path) is NO_HISTORY
-        strategy._git_root = tmp_path
-        found = strategy._history(tmp_path)
+        assert strategy._history(absent_dir) is NO_HISTORY
+        strategy._git_root = absent_dir
+        found = strategy._history(absent_dir)
         assert isinstance(found, GitCliEngine)
-        assert found.root == tmp_path
+        assert found.root == absent_dir
 
+    @pytest.mark.small
     def test_the_root_is_looked_for_once_from_the_first_written_file(
-        self, tmp_path: Path, looked: list[Path]
+        self, absent_dir: Path, looked: list[Path]
     ) -> None:
         strategy = GitWriteStrategy(GitWriteSettings(token="t0k", push_delay_s=0))
-        first = tmp_path / "deep" / "a.md"
+        first = absent_dir / "deep" / "a.md"
         try:
             strategy(first, "", "write")
-            strategy(tmp_path / "b.md", "", "write")
-            strategy.on_write_batch([(tmp_path / "c.md", "write", None, None)], "write")
-            assert strategy.sync_once(tmp_path) is False
-            strategy.validate_startup(tmp_path)
-            assert strategy.get_file_history(tmp_path, None, None, 5) == []
+            strategy(absent_dir / "b.md", "", "write")
+            strategy.on_write_batch(
+                [(absent_dir / "c.md", "write", None, None)], "write"
+            )
+            assert strategy.sync_once(absent_dir) is False
+            strategy.validate_startup(absent_dir)
+            assert strategy.get_file_history(absent_dir, None, None, 5) == []
         finally:
             strategy.close()
         assert looked == [first]
         assert strategy._git_root is None
 
+    @pytest.mark.small
     def test_a_store_given_its_folder_looks_from_it_at_once(
-        self, strategy: GitWriteStrategy, tmp_path: Path, looked: list[Path]
+        self, strategy: GitWriteStrategy, absent_dir: Path, looked: list[Path]
     ) -> None:
-        strategy(tmp_path / "deep" / "a.md", "", "write")
-        assert looked == [tmp_path]
+        strategy(absent_dir / "deep" / "a.md", "", "write")
+        assert looked == [absent_dir]
 
+    @pytest.mark.medium
     def test_managed_mode_still_requires_a_repository(
         self, tmp_path: Path, looked: list[Path]
     ) -> None:
@@ -260,19 +272,20 @@ class TestTheBuilderDecides:
         assert looked == [tmp_path]
 
 
+@pytest.mark.small
 class TestTheHistoryPolicy:
     """What ``query`` answers a vault without history, as it always did."""
 
-    def test_a_history_listing_is_empty(self, tmp_path: Path) -> None:
+    def test_a_history_listing_is_empty(self, absent_dir: Path) -> None:
         for path, is_dir in (
             (None, False),
-            (tmp_path / "a.md", False),
-            (tmp_path, True),
+            (absent_dir / "a.md", False),
+            (absent_dir, True),
         ):
             assert (
                 query.get_file_history(
                     None,
-                    tmp_path,
+                    absent_dir,
                     path,
                     "1 week ago",
                     5,
@@ -283,8 +296,10 @@ class TestTheHistoryPolicy:
                 == []
             )
 
-    def test_a_diff_is_empty_and_its_base_is_not_checked(self, tmp_path: Path) -> None:
-        note = tmp_path / "a.md"
+    def test_a_diff_is_empty_and_its_base_is_not_checked(
+        self, absent_dir: Path
+    ) -> None:
+        note = absent_dir / "a.md"
         asks: dict[str, Any] = {"token": None, "username": "u"}
         assert query.get_file_diff(None, note, "nope", False, **asks) == ""
         assert query.get_file_diff(None, note, "nope", True, **asks) == []
@@ -294,42 +309,43 @@ class TestTheHistoryPolicy:
         assert query.require_diff_base(None, "nope", **asks) is None  # type: ignore[func-returns-value]
 
     def test_a_revision_read_is_refused_before_the_revision_is_looked_at(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
-        outside = tmp_path.parent / "elsewhere.md"
-        for path, ref in ((tmp_path / "a.md", "abcd1234"), (outside, "not a sha!")):
+        outside = absent_dir.parent / "elsewhere.md"
+        for path, ref in ((absent_dir / "a.md", "abcd1234"), (outside, "not a sha!")):
             with pytest.raises(InvalidRequestError) as raised:
                 query.get_file_at_ref(
                     None,
-                    RevisionQuery(tmp_path, path, ref, 100),
+                    RevisionQuery(absent_dir, path, ref, 100),
                     token=None,
                     username="u",
                 )
             assert str(raised.value) == _NOT_GIT_BACKED
         with pytest.raises(InvalidRequestError) as raised:
             query.absent_at_ref(
-                None, tmp_path, "gone.md", "zz!", token="t", username="u"
+                None, absent_dir, "gone.md", "zz!", token="t", username="u"
             )
         assert str(raised.value) == _NOT_GIT_BACKED
 
-    def test_no_revision_holds_what_a_write_replaces(self, tmp_path: Path) -> None:
-        outside = tmp_path.parent / "elsewhere.md"
-        for path in (tmp_path / "a.md", outside):
+    def test_no_revision_holds_what_a_write_replaces(self, absent_dir: Path) -> None:
+        outside = absent_dir.parent / "elsewhere.md"
+        for path in (absent_dir / "a.md", outside):
             assert (
                 query.committed_revision(None, path, token=None, username="u") is None
             )
 
 
+@pytest.mark.small
 class TestTheStorePolicy:
     """What the strategy answers a vault without history, as it always did."""
 
     def test_a_write_says_so_at_debug_and_records_nothing(
         self,
         strategy: GitWriteStrategy,
-        tmp_path: Path,
+        absent_dir: Path,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        note = tmp_path / "a.md"
+        note = absent_dir / "a.md"
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
             strategy(note, "", "write", written_bytes=b"a")
             strategy.on_write_batch([(note, "write", None, None)], "write")
@@ -348,14 +364,14 @@ class TestTheStorePolicy:
     def test_startup_and_sync_do_nothing_and_log_nothing(
         self,
         strategy: GitWriteStrategy,
-        tmp_path: Path,
+        absent_dir: Path,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp.git"):
-            strategy.validate_startup(tmp_path)
-            assert strategy.sync_once(tmp_path) is False
-            assert strategy.sync_once(tmp_path, timer_driven=True) is False
-            strategy.start(repo_path=tmp_path, pull_interval_s=5)
+            strategy.validate_startup(absent_dir)
+            assert strategy.sync_once(absent_dir) is False
+            assert strategy.sync_once(absent_dir, timer_driven=True) is False
+            strategy.start(repo_path=absent_dir, pull_interval_s=5)
         assert caplog.records == []
         assert strategy._pull_thread is None
         assert strategy._worktree_wanted is False
@@ -364,25 +380,27 @@ class TestTheStorePolicy:
         assert strategy.sync_health() is None
 
     def test_its_history_reads_answer_as_the_policy_does(
-        self, strategy: GitWriteStrategy, tmp_path: Path
+        self, strategy: GitWriteStrategy, absent_dir: Path
     ) -> None:
-        note = tmp_path / "a.md"
-        assert strategy.get_file_history(tmp_path, note, None, 5) == []
-        assert strategy.get_file_diff(tmp_path, note, "abcd1234", False) == ""
-        assert strategy.get_file_diff(tmp_path, note, "abcd1234", True) == []
-        strategy.require_diff_base(tmp_path, "abcd1234")
-        assert strategy.committed_revision(tmp_path, note) is None
+        note = absent_dir / "a.md"
+        assert strategy.get_file_history(absent_dir, note, None, 5) == []
+        assert strategy.get_file_diff(absent_dir, note, "abcd1234", False) == ""
+        assert strategy.get_file_diff(absent_dir, note, "abcd1234", True) == []
+        strategy.require_diff_base(absent_dir, "abcd1234")
+        assert strategy.committed_revision(absent_dir, note) is None
         with pytest.raises(InvalidRequestError) as read:
-            strategy.get_file_at_ref(RevisionQuery(tmp_path, note, "abcd1234", 100))
+            strategy.get_file_at_ref(RevisionQuery(absent_dir, note, "abcd1234", 100))
         with pytest.raises(InvalidRequestError) as absent:
-            strategy.absent_at_ref(tmp_path, "gone.md", "abcd1234")
+            strategy.absent_at_ref(absent_dir, "gone.md", "abcd1234")
         assert str(read.value) == str(absent.value) == _NOT_GIT_BACKED
 
     def test_a_disabled_pull_answers_before_any_engine(
-        self, tmp_path: Path, looked: list[Path]
+        self, absent_dir: Path, looked: list[Path]
     ) -> None:
         del looked
-        made = GitWriteStrategy(GitWriteSettings(enable_pull=False), repo_path=tmp_path)
+        made = GitWriteStrategy(
+            GitWriteSettings(enable_pull=False), repo_path=absent_dir
+        )
         try:
             pulled = made.force_pull()
         finally:
@@ -398,22 +416,24 @@ class TestTheStorePolicy:
 class TestTheForcedSyncAndTheHeadRead:
     """What a vault without history answers where it once ran git and failed."""
 
+    @pytest.mark.small
     def test_the_head_read_says_there_is_no_revision(
         self,
         strategy: GitWriteStrategy,
-        tmp_path: Path,
+        absent_dir: Path,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         with (
             caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"),
             pytest.raises(NoHistoryError) as head,
         ):
-            strategy.current_revision(tmp_path)
+            strategy.current_revision(absent_dir)
         assert (
             str(head.value) == "This vault keeps no history, so it is at no revision."
         )
         assert caplog.records == []
 
+    @pytest.mark.medium
     def test_the_vault_has_no_head_and_logs_nothing(
         self,
         strategy: GitWriteStrategy,
@@ -429,6 +449,7 @@ class TestTheForcedSyncAndTheHeadRead:
         finally:
             vault.close()
 
+    @pytest.mark.medium
     def test_a_head_that_cannot_be_read_is_still_logged(
         self,
         strategy: GitWriteStrategy,
@@ -450,6 +471,7 @@ class TestTheForcedSyncAndTheHeadRead:
         finally:
             vault.close()
 
+    @pytest.mark.small
     @pytest.mark.parametrize("dry_run", [False, True])
     def test_a_forced_pull_has_nothing_to_sync_with(
         self,
@@ -469,6 +491,7 @@ class TestTheForcedSyncAndTheHeadRead:
         assert caplog.records == []
         assert strategy.sync_health() is None
 
+    @pytest.mark.small
     @pytest.mark.parametrize("dry_run", [False, True])
     def test_a_forced_push_has_nothing_to_publish(
         self,
@@ -490,6 +513,7 @@ class TestTheForcedSyncAndTheHeadRead:
         assert strategy.sync_health() is None
         assert strategy._worktree_checked is False
 
+    @pytest.mark.small
     def test_a_forced_sync_still_needs_the_folder_it_was_built_with(
         self, looked: list[Path]
     ) -> None:
@@ -503,13 +527,14 @@ class TestTheForcedSyncAndTheHeadRead:
         assert looked == []
 
 
+@pytest.mark.small
 class TestThePushSchedulerAndStoredContent:
     """A push, a flush and the content kept apart ask the engine, not the root."""
 
     def test_nothing_is_pushed_and_nothing_is_said(
         self,
         strategy: GitWriteStrategy,
-        tmp_path: Path,
+        absent_dir: Path,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         pushed: list[Path] = []
@@ -517,7 +542,7 @@ class TestThePushSchedulerAndStoredContent:
         scheduler._push = pushed.append
         scheduler._has_unpushed = lambda root: bool(pushed.append(root)) or True
         strategy._git_lfs = True
-        strategy.validate_startup(tmp_path)
+        strategy.validate_startup(absent_dir)
         with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
             scheduler.schedule_push()
             scheduler.do_push()
@@ -531,23 +556,24 @@ class TestThePushSchedulerAndStoredContent:
         assert strategy.sync_health() is None
 
     def test_a_found_root_is_what_the_push_is_given(
-        self, strategy: GitWriteStrategy, tmp_path: Path
+        self, strategy: GitWriteStrategy, absent_dir: Path
     ) -> None:
         pushed: list[Path] = []
         scheduler = strategy._push_scheduler
         scheduler._push = pushed.append
         scheduler._has_unpushed = lambda _root: True
-        strategy._git_root = tmp_path
+        strategy._git_root = absent_dir
         scheduler.push_if_unpushed()
         scheduler.schedule_push()
         strategy.flush()
-        assert pushed == [tmp_path, tmp_path]
+        assert pushed == [absent_dir, absent_dir]
         assert strategy._push_pending is False
 
 
 class TestTheNestingGuard:
     """The guard's default asks the builder, and no history means nothing nested."""
 
+    @pytest.mark.medium
     def test_it_guards_nothing_and_says_so_once(
         self,
         tmp_path: Path,
@@ -569,19 +595,21 @@ class TestTheNestingGuard:
             )
         ]
 
+    @pytest.mark.small
     def test_the_default_returns_what_the_builder_built_for_a_root(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, absent_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(engines_module, "_find_git_root", lambda path: path)
-        found = history_through(GIT_COMMAND_LINE)(tmp_path)
+        found = history_through(GIT_COMMAND_LINE)(absent_dir)
         assert isinstance(found, GitCliEngine)
-        assert found.root == tmp_path.resolve()
+        assert found.root == absent_dir.resolve()
         monkeypatch.setattr(engines_module, "_find_git_root", lambda _path: None)
-        assert history_through(GIT_COMMAND_LINE)(tmp_path) is None
+        assert history_through(GIT_COMMAND_LINE)(absent_dir) is None
 
 
+@pytest.mark.small
 def test_a_query_on_a_vault_in_no_repository_writes_no_credentials(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    absent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """History, diff and breadcrumb queries create no credentials helper there."""
     from markdown_vault_mcp.git import query
@@ -590,10 +618,10 @@ def test_a_query_on_a_vault_in_no_repository_writes_no_credentials(
         raise AssertionError("credentials were built for a vault with no history")
 
     monkeypatch.setattr(query, "git_env", refuse)
-    note = tmp_path / "note.md"
+    note = absent_dir / "note.md"
     assert (
         query.get_file_history(
-            None, tmp_path, note, None, 5, token="secret", username="u"
+            None, absent_dir, note, None, 5, token="secret", username="u"
         )
         == []
     )

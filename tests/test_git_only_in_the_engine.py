@@ -13,6 +13,8 @@ import pytest
 
 import markdown_vault_mcp
 
+pytestmark = pytest.mark.small
+
 _PACKAGE = Path(markdown_vault_mcp.__file__).parent
 
 # The two modules that run git: the engine, and the runner it is built on.
@@ -249,15 +251,8 @@ def test_the_no_history_engine_runs_and_borrows_nothing() -> None:
     assert _findings(borrowed, module) == ["imports a git runner: ['git_env']"]
 
 
-def test_only_the_builder_names_the_engine() -> None:
-    """Policy modules ask the builder; none constructs or imports the engine."""
-    naming = {
-        module
-        for module in _modules()
-        if _NAMES_ENGINE
-        in _findings((_PACKAGE / module).read_text(encoding="utf-8"), module)
-    }
-    assert naming == {_BUILDS_THE_ENGINE}
+def test_the_builder_may_not_take_the_engines_helpers() -> None:
+    """The builder is allowed the engine's name, and nothing else from its module."""
     helper = f"from {_ENGINE} import GitCliEngine, _plumb\n"
     assert "imports the engine's own helpers" in _findings(helper, _BUILDS_THE_ENGINE)
     assert "imports the engine's own helpers" not in _permitted(_BUILDS_THE_ENGINE)

@@ -136,18 +136,20 @@ def _strategy(root: Path, builder: _FakeBuilder, **settings: Any) -> GitWriteStr
 class TestTheDefaultBuilder:
     """The git command line is what every vault gets today."""
 
+    @pytest.mark.small
     def test_it_builds_the_git_command_line_for_a_root_and_an_environment(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
         env = {"GIT_TERMINAL_PROMPT": "0"}
-        engine = GIT_COMMAND_LINE.engine(tmp_path, env)
+        engine = GIT_COMMAND_LINE.engine(absent_dir, env)
         assert isinstance(GIT_COMMAND_LINE, GitCommandLine)
         assert isinstance(engine, GitCliEngine)
-        assert (engine.root, engine._env) == (tmp_path, env)
-        bare = GIT_COMMAND_LINE.engine(tmp_path)
+        assert (engine.root, engine._env) == (absent_dir, env)
+        bare = GIT_COMMAND_LINE.engine(absent_dir)
         assert isinstance(bare, GitCliEngine)
         assert bare._env is None
 
+    @pytest.mark.medium
     def test_it_answers_before_there_is_a_root(
         self, git_repo_pair: GitRepoPair, tmp_path: Path
     ) -> None:
@@ -156,17 +158,19 @@ class TestTheDefaultBuilder:
         assert GIT_COMMAND_LINE.origin_address(target) == str(git_repo_pair.remote_path)
         assert GIT_COMMAND_LINE.runtime_version().startswith("git version ")
 
-    def test_every_module_starts_from_it(self, tmp_path: Path) -> None:
+    @pytest.mark.small
+    def test_every_module_starts_from_it(self, absent_dir: Path) -> None:
         strategy = GitWriteStrategy(GitWriteSettings(git_lfs=False))
         try:
             assert strategy._engines is GIT_COMMAND_LINE
             assert strategy._bootstrap.engines is GIT_COMMAND_LINE
             assert strategy._push_scheduler._engines is GIT_COMMAND_LINE
             for seam in (strategy._recording, strategy._exchange, strategy._reading):
-                assert isinstance(seam(tmp_path), GitCliEngine)
+                assert isinstance(seam(absent_dir), GitCliEngine)
         finally:
             strategy.close()
 
+    @pytest.mark.small
     def test_the_fake_is_a_builder(self) -> None:
         builder: EngineBuilder = _FakeBuilder()
         engine: Engine = builder.engine(Path("/vault"))
@@ -177,17 +181,19 @@ class TestTheDefaultBuilder:
 class TestEveryModuleAsksTheBuilder:
     """With no process allowed, an injected builder's engines answer everything."""
 
+    @pytest.mark.small
     def test_the_strategy_hands_one_builder_to_its_collaborators(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
         builder = _FakeBuilder()
-        strategy = _strategy(tmp_path, builder, git_lfs=False)
+        strategy = _strategy(absent_dir, builder, git_lfs=False)
         try:
             assert strategy._bootstrap.engines is builder
             assert strategy._push_scheduler._engines is builder
         finally:
             strategy.close()
 
+    @pytest.mark.medium
     def test_a_write_records_and_publishes_through_it(self, tmp_path: Path) -> None:
         builder = _FakeBuilder(origin="https://example.invalid/vault.git")
         strategy = _strategy(tmp_path, builder, token="t", push_delay_s=0)
@@ -215,27 +221,29 @@ class TestEveryModuleAsksTheBuilder:
         assert all(engine.root == tmp_path for engine in builder.engines)
         assert strategy.sync_health() is None
 
+    @pytest.mark.small
     def test_startup_validates_and_checks_the_working_tree_through_it(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
         builder = _FakeBuilder(origin="https://example.invalid/vault.git")
-        strategy = _strategy(tmp_path, builder, token="t", git_lfs=False)
+        strategy = _strategy(absent_dir, builder, token="t", git_lfs=False)
         try:
-            strategy.validate_startup(tmp_path)
+            strategy.validate_startup(absent_dir)
         finally:
             strategy.close()
         assert builder.asked == [
-            f"origin_address {tmp_path.name}",
+            f"origin_address {absent_dir.name}",
             "runtime_version",
             "has_unrecorded_changes",
         ]
 
-    def test_a_pull_and_a_push_exchange_through_it(self, tmp_path: Path) -> None:
+    @pytest.mark.small
+    def test_a_pull_and_a_push_exchange_through_it(self, absent_dir: Path) -> None:
         builder = _FakeBuilder()
-        strategy = _strategy(tmp_path, builder, git_lfs=False)
+        strategy = _strategy(absent_dir, builder, git_lfs=False)
         try:
             pulled = strategy.force_pull()
-            assert strategy.sync_once(tmp_path) is False
+            assert strategy.sync_once(absent_dir) is False
             pushed = strategy.force_push()
         finally:
             strategy.close()
@@ -246,21 +254,23 @@ class TestEveryModuleAsksTheBuilder:
         )
         assert builder.engines
 
-    def test_history_reads_go_through_it(self, tmp_path: Path) -> None:
+    @pytest.mark.small
+    def test_history_reads_go_through_it(self, absent_dir: Path) -> None:
         builder = _FakeBuilder()
-        strategy = _strategy(tmp_path, builder, git_lfs=False)
-        note = tmp_path / "a.md"
+        strategy = _strategy(absent_dir, builder, git_lfs=False)
+        note = absent_dir / "a.md"
         try:
-            assert strategy.get_file_history(tmp_path, note, None, 5) == []
+            assert strategy.get_file_history(absent_dir, note, None, 5) == []
             assert (
-                strategy.get_file_diff(tmp_path, note, None, False, "2026-01-01") == ""
+                strategy.get_file_diff(absent_dir, note, None, False, "2026-01-01")
+                == ""
             )
-            strategy.require_diff_base(tmp_path, "abc")
-            assert strategy.committed_revision(tmp_path, note) is None
+            strategy.require_diff_base(absent_dir, "abc")
+            assert strategy.committed_revision(absent_dir, note) is None
             builder.answers["has_history"] = True
-            refusal = strategy.absent_at_ref(tmp_path, "gone.md", "abc")
+            refusal = strategy.absent_at_ref(absent_dir, "gone.md", "abc")
             with pytest.raises(InvalidRequestError, match="not present"):
-                strategy.get_file_at_ref(RevisionQuery(tmp_path, note, "abc", 10))
+                strategy.get_file_at_ref(RevisionQuery(absent_dir, note, "abc", 10))
         finally:
             strategy.close()
         assert "not present" in str(refusal)
@@ -280,24 +290,26 @@ class TestEveryModuleAsksTheBuilder:
             "entry_at",
         ]
 
+    @pytest.mark.small
     def test_the_query_policy_takes_the_builder_it_is_handed(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
         builder = _FakeBuilder()
         assert (
-            query.resolve_path_at_ref(tmp_path, "a", "b.md", None, engines=builder)
+            query.resolve_path_at_ref(absent_dir, "a", "b.md", None, engines=builder)
             is None
         )
         assert builder.asked == ["changes_between"]
 
+    @pytest.mark.small
     def test_the_scheduler_probes_and_publishes_through_the_bootstraps(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
         builder = _FakeBuilder()
         lock = threading.Lock()
         bootstrap = RepoBootstrap(lock=lock, token=None, username="u", repo_url=None)
         bootstrap.engines = builder
-        bootstrap.git_root = tmp_path
+        bootstrap.git_root = absent_dir
         scheduler = PushScheduler(
             lock=lock,
             bootstrap=bootstrap,
@@ -310,6 +322,7 @@ class TestEveryModuleAsksTheBuilder:
         scheduler.do_push()
         assert builder.asked == ["counterpart", "has_unpublished", "publish", "publish"]
 
+    @pytest.mark.medium
     def test_bootstrap_clones_and_reads_the_address_through_it(
         self, tmp_path: Path
     ) -> None:
@@ -328,17 +341,19 @@ class TestEveryModuleAsksTheBuilder:
         assert builder.asked == ["origin_address managed"]
         assert bootstrap.git_root == target
 
-    def test_the_guard_asks_the_engine_it_builds(self, tmp_path: Path) -> None:
+    @pytest.mark.small
+    def test_the_guard_asks_the_engine_it_builds(self, absent_dir: Path) -> None:
         builder = _FakeBuilder()
-        guard = SubmoduleGuard(tmp_path, history_of=history_through(builder))
-        assert guard.submodule_of(tmp_path / "sub" / "x.md") == ("sub", True)
-        assert guard.submodule_of(tmp_path / "top.md", holding=False) is None
-        assert [engine.root for engine in builder.engines] == [tmp_path.resolve()]
+        guard = SubmoduleGuard(absent_dir, history_of=history_through(builder))
+        assert guard.submodule_of(absent_dir / "sub" / "x.md") == ("sub", True)
+        assert guard.submodule_of(absent_dir / "top.md", holding=False) is None
+        assert [engine.root for engine in builder.engines] == [absent_dir.resolve()]
         assert builder.asked[:2] == ["nesting_record", "nested_histories"]
         assert "is_history_root" in builder.asked
 
+    @pytest.mark.small
     def test_a_folder_in_no_repository_is_the_builders_to_answer(
-        self, tmp_path: Path
+        self, absent_dir: Path
     ) -> None:
         roots: list[Path | None] = []
 
@@ -355,18 +370,19 @@ class TestEveryModuleAsksTheBuilder:
                 return NO_HISTORY
 
         builder = _Builder()
-        guard = SubmoduleGuard(tmp_path, history_of=history_through(builder))
-        assert guard.submodule_of(tmp_path / "x.md") is None
-        assert guard.submodule_of(tmp_path / "y.md") is None
+        guard = SubmoduleGuard(absent_dir, history_of=history_through(builder))
+        assert guard.submodule_of(absent_dir / "x.md") is None
+        assert guard.submodule_of(absent_dir / "y.md") is None
         assert roots == [None]
         assert builder.asked == []
 
 
+@pytest.mark.small
 def test_a_direct_single_write_defaults_to_the_package_builder(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    absent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``_stage_and_commit`` without an engine asks the default builder."""
     builder = _FakeBuilder()
     monkeypatch.setattr(strategy_module, "GIT_COMMAND_LINE", builder)
-    strategy_module._stage_and_commit(tmp_path, tmp_path / "a.md", "write")
+    strategy_module._stage_and_commit(absent_dir, absent_dir / "a.md", "write")
     assert builder.asked == ["accept", "differs", "record"]

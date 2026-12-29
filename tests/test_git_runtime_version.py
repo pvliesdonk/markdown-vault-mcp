@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from tests.fixtures.git import GitRepoPair
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize("managed", [False, True])
 def test_startup_reports_actual_git_version_once(
     git_repo_pair: GitRepoPair,
@@ -48,7 +49,8 @@ def test_startup_reports_actual_git_version_once(
     assert records[0].args == (expected,)
 
 
-def test_plain_directory_does_not_probe_version(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_plain_directory_does_not_probe_version(absent_dir: Path) -> None:
     """No-git startup remains free of a version diagnostic."""
     bootstrap = RepoBootstrap(
         lock=threading.Lock(), token=None, username="git", repo_url=None
@@ -57,10 +59,11 @@ def test_plain_directory_does_not_probe_version(tmp_path: Path) -> None:
         patch.object(bootstrap, "ensure_git_root", return_value=None),
         patch("markdown_vault_mcp.git._cli_engine.subprocess.run") as run,
     ):
-        bootstrap.validate_startup(tmp_path)
+        bootstrap.validate_startup(absent_dir)
     run.assert_not_called()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "outcome",
     [
@@ -73,7 +76,7 @@ def test_plain_directory_does_not_probe_version(tmp_path: Path) -> None:
     ],
 )
 def test_version_probe_is_bounded_and_diagnostic_only(
-    tmp_path: Path,
+    absent_dir: Path,
     caplog: pytest.LogCaptureFixture,
     outcome: subprocess.CompletedProcess[str] | Exception,
 ) -> None:
@@ -82,7 +85,7 @@ def test_version_probe_is_bounded_and_diagnostic_only(
         lock=threading.Lock(), token=None, username="git", repo_url=None
     )
     with (
-        patch.object(bootstrap, "ensure_git_root", return_value=tmp_path),
+        patch.object(bootstrap, "ensure_git_root", return_value=absent_dir),
         patch("markdown_vault_mcp.git._cli_engine.subprocess.run") as run,
         caplog.at_level(logging.DEBUG),
     ):
@@ -90,8 +93,8 @@ def test_version_probe_is_bounded_and_diagnostic_only(
             run.side_effect = outcome
         else:
             run.return_value = outcome
-        bootstrap.validate_startup(tmp_path)
-        bootstrap.validate_startup(tmp_path)
+        bootstrap.validate_startup(absent_dir)
+        bootstrap.validate_startup(absent_dir)
     run.assert_called_once_with(
         ["git", "--version"], capture_output=True, text=True, check=True, timeout=5
     )

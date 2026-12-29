@@ -20,11 +20,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-@pytest.fixture(autouse=True)
-def isolate_git(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
-
-
 def make_scheduler(
     root: Path,
     *,
@@ -48,24 +43,26 @@ def make_scheduler(
     return scheduler, health
 
 
-def test_injected_push_and_flush(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_injected_push_and_flush(absent_dir: Path) -> None:
     calls: list[Path] = []
-    scheduler, health = make_scheduler(tmp_path, push=calls.append)
+    scheduler, health = make_scheduler(absent_dir, push=calls.append)
     health.push_failed(PUSH_OUTCOME_FAILED)
     scheduler.schedule_push()
     scheduler.do_push()
-    assert calls == [tmp_path]
+    assert calls == [absent_dir]
     assert health.snapshot() is None
     scheduler.flush()
-    assert calls == [tmp_path]
+    assert calls == [absent_dir]
     scheduler.schedule_push()
     scheduler.flush()
-    assert calls == [tmp_path, tmp_path]
+    assert calls == [absent_dir, absent_dir]
 
 
-def test_failed_injected_push_remains_pending(tmp_path: Path) -> None:
+@pytest.mark.small
+def test_failed_injected_push_remains_pending(absent_dir: Path) -> None:
     push = Mock(side_effect=RuntimeError("failure"))
-    scheduler, health = make_scheduler(tmp_path, push=push)
+    scheduler, health = make_scheduler(absent_dir, push=push)
     scheduler.schedule_push()
     with pytest.raises(PushBackendError, match="failure"):
         scheduler.do_push()
@@ -77,24 +74,26 @@ def test_failed_injected_push_remains_pending(tmp_path: Path) -> None:
     assert health.snapshot() is None
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("unpushed", [False, True])
 def test_injected_startup_probe_avoids_git(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unpushed: bool
+    absent_dir: Path, monkeypatch: pytest.MonkeyPatch, unpushed: bool
 ) -> None:
     monkeypatch.setattr(
         subprocess, "run", Mock(side_effect=AssertionError("git called"))
     )
     calls: list[Path] = []
     scheduler, _ = make_scheduler(
-        tmp_path, push=calls.append, has_unpushed=lambda _: unpushed
+        absent_dir, push=calls.append, has_unpushed=lambda _: unpushed
     )
     scheduler.push_if_unpushed()
-    assert calls == ([tmp_path] if unpushed else [])
+    assert calls == ([absent_dir] if unpushed else [])
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("case", ["missing", "no_ref", "failed", "empty", "ahead"])
 def test_default_probe(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+    absent_dir: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     from markdown_vault_mcp.git import _cli_engine, push_scheduler
 
@@ -119,12 +118,13 @@ def test_default_probe(
                 )
             ),
         )
-    assert push_scheduler._has_unpushed_commits(tmp_path) is (case == "ahead")
+    assert push_scheduler._has_unpushed_commits(absent_dir) is (case == "ahead")
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("site", ["probe", "push"])
 def test_startup_failure_does_not_schedule_push(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, site: str
+    absent_dir: Path, caplog: pytest.LogCaptureFixture, site: str
 ) -> None:
     secret = "fixture-secret"
 
@@ -133,7 +133,7 @@ def test_startup_failure_does_not_schedule_push(
 
     push = Mock(side_effect=fail if site == "push" else None)
     scheduler, health = make_scheduler(
-        tmp_path,
+        absent_dir,
         token=secret,
         push=push,
         has_unpushed=fail if site == "probe" else lambda _: True,
@@ -155,15 +155,16 @@ def test_startup_failure_does_not_schedule_push(
     assert health.snapshot() is None
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("unhealthy", [False, True])
 def test_probe_failure_preserves_existing_pending_work(
-    tmp_path: Path, unhealthy: bool
+    absent_dir: Path, unhealthy: bool
 ) -> None:
     def fail(_path: Path) -> None:
         raise ConnectionError("offline")
 
     push = Mock()
-    scheduler, health = make_scheduler(tmp_path, push=push, has_unpushed=fail)
+    scheduler, health = make_scheduler(absent_dir, push=push, has_unpushed=fail)
     scheduler.schedule_push()
     if unhealthy:
         health.push_failed(PUSH_OUTCOME_FAILED)
@@ -171,9 +172,10 @@ def test_probe_failure_preserves_existing_pending_work(
     scheduler.push_if_unpushed()
     assert health.snapshot() == before
     scheduler.flush()
-    push.assert_called_once_with(tmp_path)
+    push.assert_called_once_with(absent_dir)
 
 
+@pytest.mark.medium
 def test_startup_failure_preserves_scoped_write(
     git_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -182,6 +184,7 @@ def test_startup_failure_preserves_scoped_write(
     from markdown_vault_mcp._commit_scope import bound_commit_scope
     from markdown_vault_mcp.write_callback import WriteCallbackDispatcher
 
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(git_repo.parent))
     push = Mock(side_effect=ConnectionError("offline"))
     monkeypatch.setattr(
         "markdown_vault_mcp.git.strategy.PushScheduler",
@@ -215,10 +218,11 @@ def test_startup_failure_preserves_scoped_write(
         strategy.close()
 
 
+@pytest.mark.small
 def test_default_cli_startup_failure_does_not_set_pending(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    absent_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    scheduler, _ = make_scheduler(tmp_path, has_unpushed=lambda _: True)
+    scheduler, _ = make_scheduler(absent_dir, has_unpushed=lambda _: True)
     monkeypatch.setattr(
         "markdown_vault_mcp.git.push_scheduler._push",
         Mock(side_effect=subprocess.CalledProcessError(1, "git", stderr="rejected")),
@@ -230,11 +234,12 @@ def test_default_cli_startup_failure_does_not_set_pending(
     push.assert_not_called()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("site", ["probe", "push"])
 def test_default_startup_oserror_propagates(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, site: str
+    absent_dir: Path, monkeypatch: pytest.MonkeyPatch, site: str
 ) -> None:
-    scheduler, _ = make_scheduler(tmp_path)
+    scheduler, _ = make_scheduler(absent_dir)
     monkeypatch.setattr(
         "markdown_vault_mcp.git.push_scheduler._has_unpushed_commits",
         Mock(side_effect=OSError("probe"))
@@ -250,9 +255,10 @@ def test_default_startup_oserror_propagates(
         scheduler.push_if_unpushed()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("failure", ["connection", "process"])
 def test_injected_exception_has_no_original_context(
-    tmp_path: Path, failure: str
+    absent_dir: Path, failure: str
 ) -> None:
     secret = "fixture-secret"
 
@@ -263,7 +269,7 @@ def test_injected_exception_has_no_original_context(
             )
         raise ConnectionError(secret)
 
-    scheduler, _ = make_scheduler(tmp_path, token=secret, push=fail)
+    scheduler, _ = make_scheduler(absent_dir, token=secret, push=fail)
     scheduler.schedule_push()
     with pytest.raises(PushBackendError) as caught:
         scheduler.do_push()
@@ -273,6 +279,7 @@ def test_injected_exception_has_no_original_context(
     assert "***" in str(caught.value)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "site,stderr,reason",
     [
@@ -286,7 +293,7 @@ def test_injected_exception_has_no_original_context(
     + [(site, "connection", "failed") for site in ("deferred", "retry", "flush")],
 )
 def test_backend_process_rejection_preserves_sanitized_diagnostics(
-    tmp_path: Path,
+    absent_dir: Path,
     caplog: pytest.LogCaptureFixture,
     site: str,
     stderr: str,
@@ -307,7 +314,7 @@ def test_backend_process_rejection_preserves_sanitized_diagnostics(
         )
 
     scheduler, health = make_scheduler(
-        tmp_path,
+        absent_dir,
         token=secret,
         push=fail,
         has_unpushed=fail if site == "startup_probe" else lambda _: True,
@@ -335,8 +342,9 @@ def test_backend_process_rejection_preserves_sanitized_diagnostics(
     assert "Traceback" not in caplog.text
 
 
+@pytest.mark.small
 def test_sanitized_backend_exception_inside_exception_handler(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    absent_dir: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     import traceback
 
@@ -346,11 +354,11 @@ def test_sanitized_backend_exception_inside_exception_handler(
         raise ConnectionError(f"backend failed {secret}")
 
     scheduler, _ = make_scheduler(
-        tmp_path, token=secret, push=fail, has_unpushed=lambda _: True
+        absent_dir, token=secret, push=fail, has_unpushed=lambda _: True
     )
     scheduler.schedule_push()
     startup, health = make_scheduler(
-        tmp_path, token=secret, push=fail, has_unpushed=lambda _: True
+        absent_dir, token=secret, push=fail, has_unpushed=lambda _: True
     )
     try:
         raise ValueError(secret)

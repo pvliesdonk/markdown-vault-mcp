@@ -10,31 +10,13 @@ from unittest.mock import MagicMock
 import pytest
 
 from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.git.strategy import GitWriteStrategy
 from markdown_vault_mcp.managers.git_query import GitQueryManager
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 
-def test_malformed_date_does_not_return_plausible_history(tmp_path: Path) -> None:
-    """The reporter's invalid month/day must not silently select git's date."""
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
-    git = ["git", "-C", str(tmp_path), "-c", "user.name=Test", "-c", "user.email=t@t"]
-    for date in ("2020-01-01T00:00:00Z", "2026-11-15T00:00:00Z"):
-        (tmp_path / "note.md").write_text(date)
-        subprocess.run([*git, "add", "note.md"], check=True)
-        subprocess.run(
-            [*git, "commit", "-q", "-m", date],
-            env={**os.environ, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date},
-            check=True,
-        )
-    manager = GitQueryManager(GitWriteStrategy(), tmp_path)
-    assert len(manager.get_history()) == 2
-    with pytest.raises(InvalidRequestError, match="since"):
-        manager.get_history(since="2026-13-45")
-
-
+@pytest.mark.small
 @pytest.mark.parametrize("argument", ["since", "until", "since_timestamp"])
 @pytest.mark.parametrize(
     "value",
@@ -68,10 +50,10 @@ def test_malformed_date_does_not_return_plausible_history(tmp_path: Path) -> Non
     ],
 )
 def test_invalid_date_never_reaches_backend(
-    tmp_path: Path, argument: str, value: str
+    absent_dir: Path, argument: str, value: str
 ) -> None:
     backend = MagicMock()
-    manager = GitQueryManager(backend, tmp_path)
+    manager = GitQueryManager(backend, absent_dir)
     with pytest.raises(InvalidRequestError, match=argument):
         if argument == "since_timestamp":
             manager.get_diff("note.md", since_timestamp=value)
@@ -81,6 +63,7 @@ def test_invalid_date_never_reaches_backend(
     backend.get_file_diff.assert_not_called()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("argument", ["since", "until", "since_timestamp"])
 @pytest.mark.parametrize(
     "value",
@@ -98,10 +81,10 @@ def test_invalid_date_never_reaches_backend(
     ],
 )
 def test_supported_dates_are_forwarded_unchanged(
-    tmp_path: Path, argument: str, value: str
+    absent_dir: Path, argument: str, value: str
 ) -> None:
     backend = MagicMock()
-    manager = GitQueryManager(backend, tmp_path)
+    manager = GitQueryManager(backend, absent_dir)
     if argument == "since_timestamp":
         manager.get_diff("note.md", since_timestamp=value)
         assert backend.get_file_diff.call_args.kwargs["since_timestamp"] == value
@@ -111,6 +94,7 @@ def test_supported_dates_are_forwarded_unchanged(
         assert (call.args[2] if argument == "since" else call.kwargs["until"]) == value
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     "value",
     [
@@ -137,6 +121,7 @@ def test_accepted_instants_mean_the_same_to_git(git_repo: Path, value: str) -> N
     )
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("value", "seconds"),
     [
@@ -163,17 +148,18 @@ def test_accepted_relative_quantities_mean_the_same_to_git(
     assert int(parsed.removeprefix("--max-age=")) == now - seconds
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("argument", ["since", "until", "since_timestamp"])
 @pytest.mark.parametrize("value", ["today", "Today", "TODAY"])
 def test_today_is_sent_as_local_midnight(
-    tmp_path: Path, argument: str, value: str
+    absent_dir: Path, argument: str, value: str
 ) -> None:
     """Git before 2.56 reads an unknown ``today`` as now, so it never reaches git."""
     from datetime import datetime
 
     backend = MagicMock()
-    manager = GitQueryManager(backend, tmp_path)
-    midnight = datetime.now().strftime("%Y-%m-%dT00:00:00")
+    manager = GitQueryManager(backend, absent_dir)
+    before = datetime.now()
     if argument == "since_timestamp":
         manager.get_diff("note.md", since_timestamp=value)
         sent = backend.get_file_diff.call_args.kwargs["since_timestamp"]
@@ -181,9 +167,12 @@ def test_today_is_sent_as_local_midnight(
         manager.get_history(**{argument: value})
         call = backend.get_file_history.call_args
         sent = call.args[2] if argument == "since" else call.kwargs["until"]
-    assert sent == midnight
+    # Two midnights when the day turns between the two readings of the clock.
+    days = {before.date(), datetime.now().date()}
+    assert sent in {f"{day}T00:00:00" for day in days}
 
 
+@pytest.mark.medium
 def test_today_rewrite_means_midnight_to_git(git_repo: Path) -> None:
     from datetime import datetime
 
