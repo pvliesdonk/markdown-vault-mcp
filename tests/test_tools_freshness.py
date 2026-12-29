@@ -9,11 +9,15 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from typing import TYPE_CHECKING, Any, NamedTuple
 from unittest.mock import Mock
 
 import pytest
+from fastmcp import Client
 
+from markdown_vault_mcp.domain import get_vault_singleton
+from markdown_vault_mcp.managers.index import IndexManager
 from markdown_vault_mcp.query_types import (
     NoteAggregate,
     NoteCount,
@@ -21,9 +25,12 @@ from markdown_vault_mcp.query_types import (
     PathSearchResult,
 )
 from markdown_vault_mcp.types import NoteContext, VaultStats
-from tests.conftest import _meta_stale
+from tests.conftest import _meta_stale, wait_for_mcp_writer_drain
+from tests.server_factory import make_server
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from tests.fixtures.stub_tools import StubTools
 
 
@@ -86,7 +93,11 @@ def _asked(vault: Mock, tool: str) -> Mock:
 @pytest.mark.small
 async def test_every_tool_that_can_wait_is_tested_here(stub_tools: StubTools) -> None:
     tools = await stub_tools.server.list_tools()
-    waiting = {t.name for t in tools if "wait_for_pending_writes" in str(t.parameters)}
+    waiting = {
+        tool.name
+        for tool in tools
+        if "wait_for_pending_writes" in tool.parameters["properties"]
+    }
     assert waiting == set(_TOOLS)
 
 
@@ -159,7 +170,7 @@ async def test_a_write_during_the_read_makes_the_answer_old(
 async def test_pending_writes_are_told_beside_the_same_answer(
     stub_tools: StubTools, tool: str
 ) -> None:
-    """The answer is a list or a mapping, a list, and a mapping."""
+    """The note changes, the answer does not, whatever shape the tool gives it."""
     _asked(stub_tools.vault, tool)
     needed = _TOOLS[tool].needed
     fresh = await stub_tools.call(tool, **needed)
@@ -180,3 +191,33 @@ async def test_an_exact_query_repeats_the_note_in_its_answer(
     assert _meta_stale(result) is True
     assert result.structured_content == told
     assert json.loads(result.content[0].text) == told
+
+
+@pytest.mark.medium  # The writer thread of a vault of files is what is observed.
+async def test_a_busy_writer_is_told_until_it_is_done(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "a.md").write_text("# A\n")
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
+    release = threading.Event()
+    reindex = IndexManager.reindex
+
+    def held(manager: IndexManager, *args: Any, **kwargs: Any) -> Any:
+        assert release.wait(timeout=10)
+        return reindex(manager, *args, **kwargs)
+
+    async with Client(make_server()) as client:
+        await wait_for_mcp_writer_drain(client)
+        monkeypatch.setattr(IndexManager, "reindex", held)
+        pending = get_vault_singleton().index.reindex_async()
+        try:
+            busy = await client.call_tool("list_documents", {})
+        finally:
+            release.set()
+        done = await client.call_tool(
+            "list_documents", {"wait_for_pending_writes": True}
+        )
+    assert pending.result(timeout=10).unchanged == 1
+    assert (_meta_stale(busy), _meta_stale(done)) == (True, False)
+    assert busy.structured_content == done.structured_content
+    assert [note["path"] for note in done.structured_content["result"]] == ["a.md"]
