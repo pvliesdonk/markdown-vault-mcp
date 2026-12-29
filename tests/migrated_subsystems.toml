@@ -307,3 +307,62 @@ tests = [
     "tests/test_write_remote_health.py",
     "tests/test_write_written_bytes.py",
 ]
+
+# Left out of the source list, because their tests are mostly medium:
+# - vault.py wires the units together and starts the index writer's thread;
+# - managers/document.py and managers/text_replace.py read and write the notes
+#   themselves, until #3090 hands them the file layer;
+# - managers/_write_kernel.py, _vault_files.py and utils/fs.py are the disk;
+# - conventions.py reads the convention files from the disk;
+# - _file_watcher.py runs on the threads of its observer and its timer;
+# - managers/summarize.py asks for the parts of a long summary in threads;
+# - domain.py builds the vault in a thread.
+# tests/test_graph.py and tests/test_summarize.py join the test list with
+# #2868, which sizes the server tests in them.
+[[subsystem]]
+name = "vault"
+issue = 2865
+source = [
+    "src/markdown_vault_mcp/_clock.py",
+    "src/markdown_vault_mcp/_required_fields.py",
+    "src/markdown_vault_mcp/_scheduler.py",
+    "src/markdown_vault_mcp/facets/*.py",
+    "src/markdown_vault_mcp/managers/_replace_worker.py",
+    "src/markdown_vault_mcp/managers/_rewrite_ledger.py",
+    "src/markdown_vault_mcp/managers/_write_notifier.py",
+    "src/markdown_vault_mcp/managers/artifacts.py",
+    "src/markdown_vault_mcp/managers/citations.py",
+    "src/markdown_vault_mcp/managers/link.py",
+    "src/markdown_vault_mcp/managers/link_report.py",
+    "src/markdown_vault_mcp/summarizer.py",
+    "src/markdown_vault_mcp/types.py",
+    "src/markdown_vault_mcp/utils/__init__.py",
+    "src/markdown_vault_mcp/utils/serialization.py",
+    "src/markdown_vault_mcp/utils/text_edit.py",
+]
+tests = [
+    "tests/test_clock.py",
+    "tests/test_conventions.py",
+    "tests/test_custom_title_threading.py",
+    "tests/test_facet_*.py",
+    "tests/test_file_watcher.py",
+    "tests/test_managers_artifacts.py",
+    "tests/test_managers_document*.py",
+    "tests/test_managers_link.py",
+    "tests/test_managers_rewrite_ledger.py",
+    "tests/test_managers_summarize.py",
+    "tests/test_required_fields_writes.py",
+    "tests/test_scheduler.py",
+    "tests/test_service_startup.py",
+    "tests/test_text_replace.py",
+    "tests/test_types.py",
+    "tests/test_utils_fs.py",
+    "tests/test_utils_normalize_folder.py",
+    "tests/test_utils_resolve_inside.py",
+    "tests/test_utils_serialization.py",
+    "tests/test_utils_text_edit.py",
+    "tests/test_vault.py",
+    "tests/test_vault_files.py",
+    "tests/test_write_kernel.py",
+    "tests/test_write_link_report.py",
+]
