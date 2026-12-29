@@ -182,3 +182,10 @@ async def test_a_setting_takes_away_its_own_tools_only(
 ) -> None:
     server = make_server(transport="http", config=replace(everything, **setting))
     assert set(await _tools(server)) == (READS | CHANGES | DESTROYS) - hidden
+
+
+async def test_over_stdio_there_are_no_links(everything: ProjectConfig) -> None:
+    """Nothing would serve them, though a base URL is set."""
+    server = make_server(transport="stdio", config=everything)
+    links = {"create_download_link", "create_upload_link"}
+    assert set(await _tools(server)) == (READS | CHANGES | DESTROYS) - links
