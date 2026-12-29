@@ -22,6 +22,7 @@ from tests.fixtures.cli_graph import graph_source  # noqa: F401
 from tests.fixtures.cli_http import cli_client_profile  # noqa: F401
 from tests.fixtures.cli_paths import path_source  # noqa: F401
 from tests.fixtures.cli_queries import query_index, query_notes  # noqa: F401
+from tests.fixtures.cli_vault import built_vault, one_note_folder  # noqa: F401
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.git import (  # noqa: F401
     empty_repo_pair,
@@ -114,8 +115,8 @@ def config_contract_env() -> dict[str, str]:
     ``env(..., required=True)``, with a value a test can build with.
     ``tests/test_config_contract.py`` fails, naming the variable, while one
     is missing.  Every template-owned test that builds from the environment
-    applies these; ``test_smoke.py`` and ``test_cli.py`` are this project's
-    own, so wire them yourself where they need it.
+    applies these; ``test_smoke.py`` and the ``test_cli_*.py`` files are this
+    project's own, so wire them yourself where they need it.
 
     Empty: ``from_env`` reads no variable with ``required=True``; an absent
     vault directory is a startup condition (``source_dir_problem``), not a
