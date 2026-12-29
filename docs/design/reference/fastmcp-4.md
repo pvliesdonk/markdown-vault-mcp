@@ -119,11 +119,11 @@ does not attempt to catalogue the rest of FastMCP's API.
   matching and percent-decoding but before the handler runs, rejecting
   standalone `..` path components, absolute paths, and null bytes by default.
   [source: resources] [source: resource-security]
-  [pins: tests/test_server.py::TestResources::test_toc_resource_folder_traversal_raises]
+  [pins: tests/test_resources.py::test_a_path_out_of_the_vault_never_reaches_it]
 - Dots inside an ordinary segment are not traversal, and separators in a
   percent-encoded relative value remain usable when the decoded value has no
   forbidden component. [source: resource-security]
-  [pins: tests/test_server.py::TestResources::test_toc_resource_encoded_nested_note]
+  [pins: tests/test_resources.py::test_a_resource_holds_what_the_vault_answers]
 - Screening is not containment validation: handlers that map a value to the
   filesystem must still resolve it under their allowed root. [source: resources]
 

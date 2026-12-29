@@ -14,10 +14,8 @@ from unittest.mock import patch
 
 import pytest
 from fastmcp import Client, FastMCP
-from mcp.shared.exceptions import MCPError
 
 from markdown_vault_mcp.exceptions import ConfigurationError
-from tests.conftest import wait_for_mcp_writer_drain
 from tests.server_factory import make_server
 
 
@@ -75,16 +73,6 @@ def _mcp_env_writable(
     """
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault_path))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "false")
-
-
-@pytest.fixture
-def _mcp_env_with_fields(
-    _clear_env: None, vault_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Set env vars with indexed frontmatter fields."""
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault_path))
-    monkeypatch.delenv("MARKDOWN_VAULT_MCP_READ_ONLY", raising=False)
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEXED_FIELDS", "cluster,tags")
 
 
 @pytest.fixture
@@ -826,137 +814,6 @@ _OIDC_REQUIRED = {
 }
 
 
-@pytest.mark.medium  # The server builds a vault of files, with its writer thread.
-class TestRecentResource:
-    """The recent://vault resource."""
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_recent_resource(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.read_resource("recent://vault")
-        data = json.loads(result[0].text)
-        assert isinstance(data, list)
-        assert len(data) <= 20
-        if data:
-            assert "modified_at_iso" in data[0]
-
-
-# ---------------------------------------------------------------------------
-# Resources
-# ---------------------------------------------------------------------------
-
-
-class TestResources:
-    """Verify MCP resources return valid JSON with expected shapes."""
-
-    @pytest.mark.usefixtures("_mcp_env_with_fields")
-    async def test_config_resource(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.read_resource("config://vault")
-        data = json.loads(result[0].text)
-        assert "source_dir" in data
-        assert isinstance(data["read_only"], bool)
-        assert isinstance(data["indexed_fields"], list)
-        assert isinstance(data["required_fields"], list)
-        assert isinstance(data["exclude_patterns"], list)
-        assert isinstance(data["templates_folder"], str)
-        assert isinstance(data["semantic_search_available"], bool)
-        assert isinstance(data["attachment_extensions"], list)
-
-    @pytest.mark.usefixtures("_mcp_env_with_fields")
-    async def test_stats_resource(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            resource_result = await client.read_resource("stats://vault")
-            tool_result = await client.call_tool("stats", {})
-        resource_data = json.loads(resource_result[0].text)
-        tool_data = tool_result.data
-        assert resource_data["document_count"] == tool_data["document_count"]
-        assert resource_data["chunk_count"] == tool_data["chunk_count"]
-
-    @pytest.mark.usefixtures("_mcp_env_with_fields")
-    async def test_tags_resource_grouped(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.read_resource("tags://vault")
-        data = json.loads(result[0].text)
-        # With indexed fields "cluster,tags", both keys should be present.
-        assert isinstance(data, dict)
-        assert "cluster" in data
-        assert "tags" in data
-
-    @pytest.mark.usefixtures("_mcp_env_with_fields")
-    async def test_tags_resource_by_field(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.read_resource("tags://vault/cluster")
-        data = json.loads(result[0].text)
-        assert isinstance(data, list)
-        # full_frontmatter.md has cluster: fiction
-        assert "fiction" in data
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_folders_resource(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.read_resource("folders://vault")
-        data = json.loads(result[0].text)
-        assert isinstance(data, list)
-        assert "" in data  # root folder
-        assert "subfolder" in data
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_toc_resource(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.read_resource("toc://vault/simple.md")
-        data = json.loads(result[0].text)
-        assert isinstance(data, list)
-        assert len(data) >= 1
-        # First entry is always the synthetic H1 for the document title.
-        assert data[0]["level"] == 1
-        assert "heading" in data[0]
-        assert data[0]["heading"] == "Simple Document"
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_toc_resource_missing_path(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            with pytest.raises(MCPError, match="Document not found"):
-                await client.read_resource("toc://vault/does_not_exist.md")
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_toc_resource_folder_traversal_raises(self) -> None:
-        async with Client(make_server()) as client:
-            with pytest.raises(MCPError):
-                await client.read_resource("toc://vault/..%2Fetc")
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_toc_resource_encoded_nested_note(self) -> None:
-        """FastMCP screening permits a percent-encoded relative path."""
-        async with Client(make_server()) as client:
-            result = await client.read_resource("toc://vault/subfolder%2Fdeep%2Fdoc.md")
-        data = json.loads(result[0].text)
-        assert isinstance(data, list)
-        assert data[0]["heading"] == "Deeply Nested"
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_toc_resource_folder_returns_nested(self) -> None:
-        async with Client(make_server()) as client:
-            result = await client.read_resource("toc://vault/subfolder")
-            data = json.loads(result[0].text)
-            assert isinstance(data, dict)
-            assert "notes" in data and data["path"] == "subfolder"
-            assert isinstance(data["notes"], list)
-
-
 # ---------------------------------------------------------------------------
 # Prompts
 # ---------------------------------------------------------------------------
@@ -1168,8 +1025,8 @@ class TestPromptVisibility:
 # ---------------------------------------------------------------------------
 
 
-class TestPromptAndResourceIcons:
-    """Verify prompts and resources expose icon metadata."""
+class TestPromptIcons:
+    """Verify prompts expose icon metadata."""
 
     @pytest.mark.usefixtures("_mcp_env_writable")
     async def test_prompts_have_icons(self) -> None:
@@ -1181,31 +1038,6 @@ class TestPromptAndResourceIcons:
             assert prompt.icons is not None
             assert len(prompt.icons) > 0
             assert prompt.icons[0].mime_type == "image/svg+xml"
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_resources_have_icons(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            resources = await client.list_resources()
-
-        for resource in resources:
-            # The MCP Apps shell resource (ui://<module>/app.html) is registered
-            # bare by the template-conformant _server_apps skeleton
-            # (@mcp.resource(_APP_URI, app=app_resource_config) — no icons= and no
-            # description=, both frozen out by the skeleton), so it carries neither
-            # an icon nor a description by design — exempt it (#905). A future
-            # template seam could reinstate them (cf. the DOMAIN-APP-RESOURCE seam
-            # added for AppConfig in template#248).
-            if str(resource.uri) == "ui://markdown_vault_mcp/app.html":
-                continue
-            # Skill files (skill://, #1552) come from FastMCP's
-            # SkillsDirectoryProvider, which offers no icon seam; hosts list
-            # them through skills/list by name and description instead.
-            if str(resource.uri).startswith("skill://"):
-                continue
-            assert resource.icons is not None
-            assert len(resource.icons) > 0
-            assert resource.icons[0].mime_type == "image/svg+xml"
 
 
 # ---------------------------------------------------------------------------
@@ -1679,100 +1511,6 @@ class TestMiddlewareStack:
         mws = [m for m in server.middleware if isinstance(m, RequestLoggingMiddleware)]
         assert len(mws) == 1
         assert mws[0].include_traceback is True
-
-
-class TestResourceStaleSignal:
-    """MCP resources surface index freshness in the response ``_meta`` field
-    while keeping their contents a bare JSON document (#645)."""
-
-    @pytest.mark.usefixtures("_mcp_env_with_fields")
-    @pytest.mark.parametrize(
-        "uri",
-        [
-            "config://vault",
-            "stats://vault",
-            "tags://vault",
-            "tags://vault/tags",
-            "folders://vault",
-            "recent://vault",
-            "toc://vault/simple.md",
-        ],
-    )
-    async def test_resource_meta_index_stale_false_when_drained(self, uri: str) -> None:
-        """On a drained index every resource reports index_stale=False in _meta
-        and still returns parseable JSON contents."""
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.read_resource_mcp(uri)
-        assert result.meta is not None
-        assert result.meta.get("index_stale") is False
-        # Contents stay a bare JSON document — no envelope — and the declared
-        # application/json MIME type survives the ResourceResult wrapping.
-        assert result.contents[0].mime_type == "application/json"
-        json.loads(result.contents[0].text)
-
-    @pytest.mark.parametrize(
-        ("uri", "says"),
-        [
-            ("similar://vault/simple.md", "needs embeddings"),
-            ("tags://vault/author", "not indexed"),
-            ("toc://vault/missing.md", "missing.md"),
-        ],
-    )
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_resource_request_errors_log_at_info(
-        self, uri: str, says: str, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """A URI the reader must change is refused without an ERROR (#1599)."""
-        server = make_server()
-        with caplog.at_level(logging.INFO):
-            async with Client(server) as client:
-                await wait_for_mcp_writer_drain(client)
-                with pytest.raises(MCPError, match=says):
-                    await client.read_resource_mcp(uri)
-        assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_resource_meta_index_stale_true_when_writer_dirty(self) -> None:
-        """A non-idle writer flips index_stale True in the resource _meta."""
-        from markdown_vault_mcp.domain import get_vault_singleton
-
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            col = get_vault_singleton()
-            col._coordinator.writer.mark_dirty(["sentinel.md"])
-            try:
-                result = await client.read_resource_mcp("stats://vault")
-            finally:
-                col._coordinator.writer.drain_dirty_paths()
-        assert result.meta is not None
-        assert result.meta.get("index_stale") is True
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_resource_index_stale_true_when_generation_advances(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A write that completes inside the read window (write_generation
-        advances while the writer is idle at entry and exit) flips index_stale
-        True via the generation-counter observation point — the resource case."""
-        import itertools
-
-        from markdown_vault_mcp.domain import get_vault_singleton
-
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            col = get_vault_singleton()
-            # Writer stays drained (is_drained True); advancing the generation
-            # counter on every read makes gen_before != the post-read snapshot,
-            # isolating the middle observation point.
-            counter = itertools.count()
-            monkeypatch.setattr(col.index, "write_generation", lambda: next(counter))
-            result = await client.read_resource_mcp("stats://vault")
-        assert result.meta is not None
-        assert result.meta.get("index_stale") is True
 
 
 # ---------------------------------------------------------------------------
