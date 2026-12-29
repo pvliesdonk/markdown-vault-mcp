@@ -259,6 +259,10 @@ async def test_the_resources_of_a_vault_on_disk(
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEXED_FIELDS", "tags")
     async with Client(make_server()) as client:
         await wait_for_mcp_writer_drain(client)
+        # The app's page and the skill files are registered without an icon.
+        bare = ("ui://markdown_vault_mcp/app.html", "skill://")
+        no_icon = [str(r.uri) for r in await client.list_resources() if not r.icons]
+        assert [uri for uri in no_icon if not uri.startswith(bare)] == []
 
         async def read(uri: str) -> Any:
             return _body(await client.read_resource_mcp(uri))
