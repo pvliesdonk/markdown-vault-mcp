@@ -9,15 +9,16 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import queue
 import socket
 import threading
-import time
 
 import httpx
 import pytest
 
 from markdown_vault_mcp._serve import _build_uvicorn_config, _run_server, run_http
 from markdown_vault_mcp.config_sections.server import ServerConfig
+from tests.fixtures.uvicorn_server import AnnouncedServer
 
 
 @pytest.fixture
@@ -66,27 +67,22 @@ def _free_port() -> int:
 
 @contextlib.contextmanager
 def _running_server():
-    """Run a real ``uvicorn.Server`` for ``_app`` on a free port, in a thread.
+    """Run a real uvicorn server for ``_app`` on a free port, in a thread.
 
     Used by the e2e test below that only needs a running server, not the
     ``run_http`` composition itself: starts the server on a background
-    thread, polls ``server.started`` against a 10s deadline before
+    thread, waits up to 10s for it to have started before
     yielding ``(server, port)``, and guarantees shutdown — ``should_exit``
     then a 10s-timeout ``thread.join`` — in a ``finally``, so a test body
     expresses only what it asserts, not the start/stop mechanics.
     """
-    import uvicorn
-
     port = _free_port()
     built = _build_uvicorn_config(_app, host="127.0.0.1", port=port, shutdown_grace_s=1)
-    server = uvicorn.Server(built)
+    server = AnnouncedServer(built)
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     try:
-        deadline = time.monotonic() + 10
-        while not server.started and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert server.started, "server did not start within 10s"
+        assert server.wait_until_started(), "server did not start within 10s"
         yield server, port
     finally:
         server.should_exit = True
@@ -104,18 +100,17 @@ def _running_server_via_run_http(monkeypatch):
     ``_run_server`` tests) had no e2e coverage. This drives ``run_http`` on
     a background thread instead, capturing the ``uvicorn.Server`` instance
     it builds internally — by patching the class it calls, not a copy of
-    it — so the test body can still poll ``.started`` and drive shutdown
+    it — so the test body can still wait for the start and drive shutdown
     via ``.should_exit`` the same way ``_running_server`` does.
     """
     import uvicorn
 
     port = _free_port()
-    captured: dict[str, uvicorn.Server] = {}
-    real_server_cls = uvicorn.Server
+    created: queue.Queue[AnnouncedServer] = queue.Queue()
 
     def _capturing(config):
-        server = real_server_cls(config)
-        captured["server"] = server
+        server = AnnouncedServer(config)
+        created.put(server)
         return server
 
     monkeypatch.setattr(uvicorn, "Server", _capturing)
@@ -128,21 +123,12 @@ def _running_server_via_run_http(monkeypatch):
         daemon=True,
     )
     thread.start()
+    server = created.get(timeout=10)
     try:
-        deadline = time.monotonic() + 10
-        server = None
-        while time.monotonic() < deadline:
-            server = captured.get("server")
-            if server is not None and server.started:
-                break
-            time.sleep(0.05)
-        assert server is not None, "server did not start within 10s"
-        assert server.started, "server did not start within 10s"
+        assert server.wait_until_started(), "server did not start within 10s"
         yield server, port
     finally:
-        server = captured.get("server")
-        if server is not None:
-            server.should_exit = True
+        server.should_exit = True
         thread.join(timeout=10)
 
 
@@ -204,14 +190,16 @@ def test_end_to_end_access_log_policy(configured_logging_capture, monkeypatch):
     rather than a copy of its composition, so this exercises the same code
     path a caller actually uses — including ``_run_server``'s epilogue.
     """
-    with _running_server_via_run_http(monkeypatch) as (_server, port):
-        with httpx.Client(base_url=f"http://127.0.0.1:{port}") as client:
-            client.get("/health")
-            client.post("/mcp")
-            client.get("/nope")
-            client.get("/transfer/tok_SECRET123")
-        time.sleep(0.3)
+    with (
+        _running_server_via_run_http(monkeypatch) as (_server, port),
+        httpx.Client(base_url=f"http://127.0.0.1:{port}") as client,
+    ):
+        client.get("/health")
+        client.post("/mcp")
+        client.get("/nope")
+        client.get("/transfer/tok_SECRET123")
 
+    # The server has ended by now, so every line it logs is there.
     access = [m for m in configured_logging_capture if ' - "' in m]
     assert not any("/health" in m for m in access)
     assert not any("/mcp" in m for m in access)

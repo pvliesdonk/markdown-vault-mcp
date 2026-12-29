@@ -320,22 +320,10 @@ def wait_for_writer_drain(col: object, timeout: float = 5.0) -> None:
     Raises:
         AssertionError: If the writer did not drain within *timeout*.
     """
-    import time
-
-    deadline = time.monotonic() + timeout
-    status: dict[str, object] = {}
-    while time.monotonic() < deadline:
-        status = col._coordinator.writer.get_status()  # type: ignore[attr-defined]
-        if (
-            status["queue_depth"] == 0
-            and status["in_flight"] is None
-            and status["dirty_paths"] == 0
-            and status["dirty_embeddings"] == 0
-        ):
-            return
-        time.sleep(0.01)
-    msg = f"Writer did not drain in {timeout}s: {status}"
-    raise AssertionError(msg)
+    index = col.index  # type: ignore[attr-defined]
+    if not index.wait_for_drain(timeout):
+        msg = f"Writer did not drain in {timeout}s: {index.get_index_status()}"
+        raise AssertionError(msg)
 
 
 async def wait_for_mcp_writer_drain(client: object, timeout: float = 5.0) -> None:

@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-import time
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -137,6 +137,7 @@ def _config(tmp_path: Path, backend: str = "numpy") -> dict[str, Any]:
     }  # fmt: skip
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("owner", "name"),
     [
@@ -151,17 +152,26 @@ def test_the_build_reports_a_peak_freed_before_it_ends(
 ) -> None:
     real = getattr(owner, name)
     spiked: list[int] = []
+    sample, sampled = probes.PeakSampler.sample, threading.Event()
+
+    def announced(sampler: probes.PeakSampler) -> None:
+        sample(sampler)
+        sampled.set()
 
     def spike(*args: Any, **kwargs: Any) -> Any:
         if not spiked:
             block = bytearray(64 << 20)
             block[::4096] = b"x" * len(block[::4096])
             spiked.append(len(block))
-            time.sleep(0.2)  # twenty of the sampler's intervals
+            # The first may have been read before the block was there.
+            for _ in range(2):
+                sampled.clear()
+                assert sampled.wait(10), "nothing samples during the build"
             del block
         return real(*args, **kwargs)
 
     monkeypatch.setattr(owner, name, spike)
+    monkeypatch.setattr(probes.PeakSampler, "sample", announced)
     config = _config(tmp_path)
     with probes.PeakSampler() as before:
         pass

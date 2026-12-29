@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import time
 import uuid
@@ -252,6 +253,7 @@ def test_an_idle_session_timeout_does_not_drop_the_lease(
     conninfo = _conninfo(postgres_schema, options="-c idle_session_timeout=300")
     lease = Lease.acquire(conninfo, schema=postgres_schema.name)
     try:
+        # The timeout runs on the server's clock, so only real time can end it.
         time.sleep(1.0)
         assert not _free(postgres_schema)
     finally:
@@ -378,8 +380,12 @@ def test_concurrent_ensures_after_a_loss_both_recover(
     real_locked = leases._locked_connection
     both_in = threading.Barrier(2, timeout=5)
 
+    raced = threading.Barrier(2)
+
     def slow_locked(*args: object, **kwargs: object) -> object:
-        time.sleep(0.3)  # widen the window in which the second ensure() could race
+        # Leave the second ensure() time to reconnect as well, which it must not.
+        with contextlib.suppress(threading.BrokenBarrierError):
+            raced.wait(timeout=0.3)
         return real_locked(*args, **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(leases, "_locked_connection", slow_locked)

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import socket
 import threading
-import time
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -12,6 +11,7 @@ import pytest
 import uvicorn
 
 from tests.fixtures.logging import preserve_logging_topology
+from tests.fixtures.uvicorn_server import AnnouncedServer
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -31,7 +31,7 @@ def serve_http(app: Any) -> Iterator[str]:
     with preserve_logging_topology(), socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-        server = uvicorn.Server(
+        server = AnnouncedServer(
             # log_config=None, as run_http pins: uvicorn's default dictConfig
             # would leave uvicorn.access non-propagating for later tests.
             uvicorn.Config(app, log_config=None, log_level="critical", lifespan="on")
@@ -40,12 +40,9 @@ def serve_http(app: Any) -> Iterator[str]:
             target=server.run, kwargs={"sockets": [sock]}, daemon=True
         )
         thread.start()
-        deadline = time.monotonic() + 10
         try:
-            while not server.started:
-                if not thread.is_alive() or time.monotonic() > deadline:
-                    raise RuntimeError("Synthetic MCP server failed to start")
-                time.sleep(0.01)
+            if not server.wait_until_started():
+                raise RuntimeError("Synthetic MCP server failed to start")
             yield f"http://127.0.0.1:{port}"
         finally:
             server.should_exit = True
