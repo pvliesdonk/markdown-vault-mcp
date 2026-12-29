@@ -50,6 +50,7 @@ pytest_plugins = [
     "tests.fixtures.paths",
     "tests.fixtures.quarantine",
     "tests.fixtures.size_guard",
+    "tests.fixtures.stub_tools",
     "tests.fixtures.timer_guard",
 ]
 

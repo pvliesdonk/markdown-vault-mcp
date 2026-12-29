@@ -653,6 +653,12 @@ integration branch" (owner, 27 December 2026, quoted on [#2797][2797]). The
 batches after the pilot therefore go to `integration/test-practice`, and that
 branch reaches `main` in one pull request. The pilot went to `main` directly.
 
+`stated` — "Then we will start 2868 on a new branch off main. After we merged
+the work so far" (owner, 29 December 2026, in session). The branch reached
+`main` in [#3057][3057] with every batch up to the CLI. The MCP batch
+([#2868][2868]), the tests of the repository's own tooling ([#3118][3118]) and
+the mutation trial ([#2784][2784]) go to `integration/test-practice-2`.
+
 `derived` — Mutation testing ([#2784][2784]) waits for the pilot, because
 its trial needs a subsystem with small tests.
 
@@ -2094,6 +2100,12 @@ straight to `main`.
 `derived` — The order of the batches does not change. The parsing pilot stays
 the measure for the size of one pull request.
 
+### 29 December 2026 — the rest of the test migration gets a second branch
+
+`stated` — The owner had the finished batches merged and the rest started on a
+new branch from `main` (quoted in § Tests that are small and at the right
+level). The first branch therefore reached `main` before the epic was done.
+
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
 [1198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1198
@@ -2414,3 +2426,5 @@ the measure for the size of one pull request.
 [2946]: https://github.com/pvliesdonk/markdown-vault-mcp/pull/2946
 [2948]: https://github.com/pvliesdonk/markdown-vault-mcp/pull/2948
 [2958]: https://github.com/pvliesdonk/markdown-vault-mcp/pull/2958
+[3057]: https://github.com/pvliesdonk/markdown-vault-mcp/pull/3057
+[3118]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3118
