@@ -1204,6 +1204,46 @@ class TestPushPolicy:
         assert (result.hint or "").startswith("The remote did not accept the push")
         assert "host away" not in (result.hint or "")
 
+    def test_what_the_other_copy_said_reaches_the_log_and_not_the_result(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """An operator reads the words, on one line; a caller never does (#2502)."""
+        engine = FakeExchange(_LINE, here="d", there="b")
+        engine.publish_failure = EngineCommandError(
+            ("publish",), 1, "remote: policy says no\nTo /srv/vault\n"
+        )
+
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+            result = exchanging_store(engine).force_push()
+
+        failed, unsynced = (record.getMessage() for record in caplog.records)
+        words = "remote: policy says no To /srv/vault"
+        assert failed == f"git_push_failed strategy=force_push error={words}"
+        assert unsynced.startswith("git_remote_unsynced kind=push reason=push_failed ")
+        assert unsynced.endswith(f"cause={words}")
+        assert "policy" not in repr(result)
+
+    def test_a_copy_that_has_more_is_explained_to_the_operator(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The cause says what will bring the revisions in, not what git said."""
+        engine = FakeExchange(_LINE, here="x", there="d")
+
+        with caplog.at_level(logging.ERROR, logger="markdown_vault_mcp.git"):
+            exchanging_store(engine).force_push()
+
+        (line,) = [record.getMessage() for record in caplog.records]
+        assert line == (
+            "git_remote_unsynced kind=push reason=non_fast_forward "
+            "detail=writes_not_reaching_remote "
+            "cause=The remote has commits this clone has not received, so it "
+            "rejected the push. The periodic pull merges them in and then "
+            "retries a push that a write left pending, and so does a webhook "
+            "delivery; with neither, they arrive when a client calls the "
+            "sync_now tool, and with pulling disabled only by a merge made "
+            "in this clone by hand."
+        )
+
     def test_nothing_to_publish_contacts_nobody(self) -> None:
         engine = FakeExchange(_LINE, here="c", there="c")
 
