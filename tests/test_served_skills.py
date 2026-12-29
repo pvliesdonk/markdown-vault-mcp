@@ -1,4 +1,4 @@
-"""Skills served over MCP (SEP-2640): what ``make_server`` advertises and serves."""
+"""Skills served over MCP (SEP-2640): what the server advertises and serves."""
 
 from __future__ import annotations
 
@@ -17,7 +17,8 @@ from markdown_vault_mcp._skills import (
     register_skills,
     skill_file_uris,
 )
-from markdown_vault_mcp.server import make_server
+from markdown_vault_mcp.config import ProjectConfig
+from tests.server_factory import make_server
 
 _WORKFLOW_URI = "skill://vault-workflow/SKILL.md"
 _OKF_URI = "skill://okf-spec/SKILL.md"
@@ -34,26 +35,12 @@ _MAX_FILE_BYTES = 100_000
 _MAX_SKILL_BYTES = 400_000
 
 
-def _server(vault: Path, monkeypatch: pytest.MonkeyPatch, okf_mode: str) -> FastMCP:
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault))
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_OKF_MODE", okf_mode)
-    return make_server()
-
-
 @pytest.fixture
-def server(
-    _clear_env: None, vault_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> FastMCP:
-    """A server over the fixture vault with OKF on auto, the default."""
-    return _server(vault_path, monkeypatch, "auto")
-
-
-@pytest.fixture
-def okf_off_server(
-    _clear_env: None, vault_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> FastMCP:
-    """A server over the fixture vault with OKF turned off."""
-    return _server(vault_path, monkeypatch, "off")
+def server() -> FastMCP:
+    """A server that offers the skills and nothing else."""
+    mcp = FastMCP("skills")
+    register_skills(mcp)
+    return mcp
 
 
 def _skills_client(server: FastMCP) -> Client:
@@ -67,6 +54,7 @@ def _git_blob_id(data: bytes) -> str:
     ).hexdigest()
 
 
+@pytest.mark.small
 async def test_skills_list_names_the_bundled_skills(server: FastMCP) -> None:
     async with _skills_client(server) as client:
         skills = await client.list_skills()
@@ -77,6 +65,7 @@ async def test_skills_list_names_the_bundled_skills(server: FastMCP) -> None:
     assert all(s.frontmatter.description for s in skills)
 
 
+@pytest.mark.small
 async def test_skill_file_reads_back_byte_for_byte(server: FastMCP) -> None:
     async with _skills_client(server) as client:
         skill = await client.read_skill(_WORKFLOW_URI)
@@ -85,6 +74,7 @@ async def test_skill_file_reads_back_byte_for_byte(server: FastMCP) -> None:
     assert skill.files["SKILL.md"] == on_disk
 
 
+@pytest.mark.small
 async def test_okf_skill_serves_the_spec_beside_its_licence(server: FastMCP) -> None:
     async with _skills_client(server) as client:
         skill = await client.read_skill(_OKF_URI)
@@ -92,29 +82,31 @@ async def test_okf_skill_serves_the_spec_beside_its_licence(server: FastMCP) -> 
     assert skill.files["SPEC.md"] == (_OKF_DIR / "SPEC.md").read_bytes()
 
 
-async def test_okf_off_hides_the_okf_skill(okf_off_server: FastMCP) -> None:
-    async with _skills_client(okf_off_server) as client:
+@pytest.mark.small
+async def test_a_skill_goes_with_the_feature_it_belongs_to(server: FastMCP) -> None:
+    disable_skills(server, {"okf"})
+    async with _skills_client(server) as client:
         skills = await client.list_skills()
-        uris = {str(r.uri) for r in await client.list_resources()}
-        with pytest.raises(MCPError):
-            await client.read_resource("skill://okf-spec/SPEC.md")
         with pytest.raises(MCPError):
             await client.get_skill(_OKF_URI)
     assert [s.uri for s in skills] == [_WORKFLOW_URI]
-    assert not uris & skill_file_uris("okf-spec")
-    assert _WORKFLOW_URI in uris
 
 
-async def test_okf_off_hides_the_okf_skill_from_plain_clients(
-    okf_off_server: FastMCP,
-) -> None:
-    async with Client(okf_off_server) as client:
-        uris = {str(r.uri) for r in await client.list_resources()}
-        with pytest.raises(MCPError):
-            await client.read_resource("skill://okf-spec/_manifest")
-    assert not any(uri.startswith("skill://okf-spec/") for uri in uris)
+@pytest.mark.small
+async def test_a_hidden_skill_leaves_no_file_behind(server: FastMCP) -> None:
+    """A client without the skills extension sees the files as resources."""
+    async with Client(server) as client:
+        before = {str(r.uri) for r in await client.list_resources()}
+        disable_skills(server, {"okf"})
+        after = {str(r.uri) for r in await client.list_resources()}
+        for uri in skill_file_uris("okf-spec"):
+            with pytest.raises(MCPError):
+                await client.read_resource(uri)
+    assert _OKF_URI in before
+    assert after == {uri for uri in before if not uri.startswith("skill://okf-spec/")}
 
 
+@pytest.mark.small
 def test_skill_file_uris_cover_every_file_and_the_manifest() -> None:
     assert skill_file_uris("okf-spec") == {
         f"skill://okf-spec/{name}"
@@ -122,15 +114,32 @@ def test_skill_file_uris_cover_every_file_and_the_manifest() -> None:
     }
 
 
-async def test_disable_skills_leaves_skills_of_other_features_alone() -> None:
-    mcp = FastMCP("probe")
-    register_skills(mcp)
-    disable_skills(mcp, {"summarize"})
-    async with _skills_client(mcp) as client:
+@pytest.mark.small
+async def test_disable_skills_leaves_skills_of_other_features_alone(
+    server: FastMCP,
+) -> None:
+    disable_skills(server, {"summarize"})
+    async with _skills_client(server) as client:
         skills = await client.list_skills()
     assert sorted(s.uri for s in skills) == [_OKF_URI, _WORKFLOW_URI]
 
 
+@pytest.mark.medium
+@pytest.mark.usefixtures("restore_logging_topology")
+@pytest.mark.parametrize(
+    ("okf_mode", "offered"),
+    [("auto", [_OKF_URI, _WORKFLOW_URI]), ("off", [_WORKFLOW_URI])],
+)
+async def test_the_server_offers_the_okf_skill_unless_okf_is_off(
+    vault_path: Path, okf_mode: str, offered: list[str]
+) -> None:
+    server = make_server(config=ProjectConfig(source_dir=vault_path, okf_mode=okf_mode))
+    async with _skills_client(server) as client:
+        skills = await client.list_skills()
+    assert sorted(s.uri for s in skills) == offered
+
+
+@pytest.mark.small
 def test_plugin_only_skills_stay_out_of_the_package() -> None:
     """vault-setup repairs a server that is down; vault-summarize needs the
     plugin's vault-mapper agent. Neither can be served by the server."""
@@ -138,6 +147,7 @@ def test_plugin_only_skills_stay_out_of_the_package() -> None:
     assert served == ["okf-spec", "vault-workflow"]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "folder", sorted(p.parent for p in SKILLS_ROOT.glob("*/SKILL.md"))
 )
@@ -147,6 +157,7 @@ def test_served_skill_fits_claudes_scan_limits(folder: Path) -> None:
     assert sum(sizes) <= _MAX_SKILL_BYTES
 
 
+@pytest.mark.small
 def test_bundled_okf_spec_is_the_pinned_upstream_revision() -> None:
     """SPEC.md is OKF 0.3 exactly as upstream ships it at the pinned commit.
 
@@ -159,16 +170,18 @@ def test_bundled_okf_spec_is_the_pinned_upstream_revision() -> None:
     assert spec.startswith(b"# Open Knowledge Format (OKF)\n\n**Version 0.3**\n")
 
 
+@pytest.mark.small
 def test_okf_provenance_names_the_version_commit_and_licence() -> None:
     provenance = (_OKF_DIR / "PROVENANCE.md").read_text(encoding="utf-8")
     assert "Version 0.3" in provenance
-    assert _OKF_COMMIT in provenance
+    assert set(re.findall(r"[0-9a-f]{40}", provenance)) == {_OKF_COMMIT}
     assert "Apache License, Version 2.0" in provenance
     licence = (_OKF_DIR / "LICENSE.md").read_text(encoding="utf-8")
     assert "Apache License" in licence
     assert "Version 2.0, January 2004" in licence
 
 
+@pytest.mark.medium  # Reads a page of the documentation.
 def test_okf_provenance_matches_the_v03_reference() -> None:
     """The commit served is the one the v0.3 reference page records."""
     reference = (
