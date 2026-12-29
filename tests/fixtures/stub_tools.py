@@ -40,7 +40,7 @@ class _InlineExecutor(ThreadPoolExecutor):
         future: Future[Any] = Future()
         try:
             future.set_result(fn(*args, **kwargs))
-        except Exception as exc:
+        except BaseException as exc:
             future.set_exception(exc)
         return future
 
