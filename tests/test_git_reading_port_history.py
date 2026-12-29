@@ -99,6 +99,39 @@ class TestGitCliEngineListing:
         assert listed(to_date="2026-01-15T00:00:00+01:00") == [first]
         # A bound that is exactly a revision's date includes it; "" is no bound.
         assert listed(from_date="2026-01-20T12:00:00+01:00", to_date="") == [second]
+        assert listed(from_date="", to_date="2026-01-10T12:00:00+01:00") == [first]
+        between = ("2026-01-15T00:00:00+01:00", "2026-01-17T00:00:00+01:00")
+        assert listed(from_date=between[0], to_date=between[1]) == []
+
+    def test_revisions_under_names_only_what_changed_inside(
+        self, git_repo: Path
+    ) -> None:
+        (git_repo / "dir").mkdir()
+        (git_repo / "dir" / "a.md").write_text("a")
+        (git_repo / "beside.md").write_text("b")
+        _run_git(git_repo, "add", "-A")
+        _run_git(git_repo, "commit", "-qm", "both")
+        (found,) = GitCliEngine(git_repo).revisions_under("dir", Window(10))
+        assert found.paths == ("dir/a.md",)
+
+    def test_revisions_under_names_what_was_removed_too(self, git_repo: Path) -> None:
+        _git_commit(git_repo, "café.md", "one\n", "add")
+        _run_git(git_repo, "rm", "-q", "café.md")
+        _git_commit(git_repo, "résumé.md", "quite another text\n", "replace")
+        (found,) = GitCliEngine(git_repo).revisions_under(str(git_repo), Window(1))
+        assert found.paths == ("café.md", "résumé.md")
+
+    def test_revisions_under_keeps_names_git_would_quote(self, git_repo: Path) -> None:
+        """NUL framing and raw capture keep CR and CRLF distinct from LF (#1290)."""
+        (git_repo / "dir").mkdir()
+        markers = ('quo"te', "ta\tb", "new\nline", "\r", "\r\n", "\n", "\t", "é")
+        names = [f"dir/{marker}note.md" for marker in markers]
+        for name in names:
+            (git_repo / name).write_text("x\n")
+        _run_git(git_repo, "add", "--", *names)
+        _run_git(git_repo, "commit", "-qm", "add")
+        (found,) = GitCliEngine(git_repo).revisions_under("dir", Window(10))
+        assert sorted(found.paths) == sorted(names)
 
     def test_revisions_following_crosses_a_rename(self, git_repo: Path) -> None:
         added, renamed, edited = _renamed_note(git_repo)

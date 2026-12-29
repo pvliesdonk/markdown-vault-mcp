@@ -47,8 +47,9 @@ class TestGitCliEngine:
     def test_resolve_revision_is_none_for_no_commit(self, git_repo: Path) -> None:
         engine = GitCliEngine(git_repo)
         assert engine.resolve_revision("deadbeef") is None
-        blob = _run_git(git_repo, "rev-parse", "HEAD:README.md").strip()
-        assert engine.resolve_revision(blob) is None
+        for other_object in ("HEAD:README.md", "HEAD^{tree}"):
+            found = _run_git(git_repo, "rev-parse", other_object).strip()
+            assert engine.resolve_revision(found) is None
 
     @pytest.mark.medium
     def test_resolve_revision_raises_outside_a_repository(self, tmp_path: Path) -> None:
