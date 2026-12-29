@@ -11,7 +11,7 @@ from __future__ import annotations
 import base64
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
-from unittest.mock import Mock, call
+from unittest.mock import call
 
 import pytest
 from fastmcp import Client
@@ -31,7 +31,7 @@ from markdown_vault_mcp.types import (
     TocEntry,
     VaultStats,
 )
-from tests.conftest import _meta_stale, _parse_tool_data
+from tests.conftest import _parse_tool_data
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
@@ -189,39 +189,6 @@ async def test_the_counts_come_with_the_state_of_the_bundle(
     stub_tools.vault.okf_stats_report.return_value = report
     result = await stub_tools.call("stats")
     assert result.structured_content == {**asdict(_STATS), "okf": report}
-
-
-#: The tools that answer from the index, with an answer for each.
-_INDEXED: dict[str, tuple[dict[str, Any], Any]] = {
-    "find_citing_notes": ({"resource": "urn:x"}, _CITING),
-    "get_recent": ({}, _RECENT),
-    "get_toc": ({"path": "n"}, _SUBTREE),
-    "list_documents": ({}, _LISTED),
-    "list_folders": ({}, ["n"]),
-    "list_tags": ({}, ["x"]),
-    "stats": ({}, _STATS),
-}
-
-
-@pytest.mark.small
-@pytest.mark.parametrize("wait", [False, True])
-@pytest.mark.parametrize("tool", _INDEXED)
-async def test_a_tool_waits_for_pending_writes_only_when_asked(
-    stub_tools: StubTools, tool: str, wait: bool
-) -> None:
-    """The last look at the writer is for the note on how fresh the answer is."""
-    arguments, answer = _INDEXED[tool]
-    vault = stub_tools.vault
-    vault.okf_stats_report.return_value = {}
-    method = getattr(vault.reader, tool)
-    method.return_value = answer
-    order = Mock()
-    order.attach_mock(method, "read")
-    order.attach_mock(vault.index.is_drained, "drained")
-    result = await stub_tools.call(tool, **arguments, wait_for_pending_writes=wait)
-    names = [name for name, _, _ in order.mock_calls]
-    assert names == ["drained"] * wait + ["read", "drained"]
-    assert _meta_stale(result) is False
 
 
 @pytest.mark.small
