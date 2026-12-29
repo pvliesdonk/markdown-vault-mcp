@@ -30,11 +30,12 @@ INFRASTRUCTURE = {
 
 
 @pytest.mark.medium  # Builds a whole server.
+@pytest.mark.parametrize("transport", ["stdio", "http"])
 async def test_no_tool_lets_an_exception_out_unclassified(
-    everything: ProjectConfig,
+    everything: ProjectConfig, transport: str
 ) -> None:
     """The provider lists a tool that is hidden, or for an app alone, as well."""
-    server = make_server(transport="http", config=everything)
+    server = make_server(transport=transport, config=everything)
     functions = {
         # A tool of another kind has no function to wrap.
         tool.name: tool.fn if isinstance(tool, FunctionTool) else None
@@ -45,4 +46,6 @@ async def test_no_tool_lets_an_exception_out_unclassified(
     unmapped = {
         name for name, fn in functions.items() if not (fn and maps_library_outcomes(fn))
     }
-    assert unmapped == INFRASTRUCTURE, "put @library_outcomes under @tool_boundary"
+    # Over stdio there are no links.
+    expected = INFRASTRUCTURE & functions.keys()
+    assert unmapped == expected, "put @library_outcomes under @tool_boundary"
