@@ -20,7 +20,10 @@ from markdown_vault_mcp._server_apps import (
     _hashed,
     _rewrite_spa_app_tool_calls,
 )
-from markdown_vault_mcp._vault_apps import _compute_claude_app_domain
+from markdown_vault_mcp._vault_apps import (
+    _compute_claude_app_domain,
+    vault_app_resource_config,
+)
 from tests.conftest import wait_for_mcp_writer_drain
 from tests.server_factory import make_server
 
@@ -92,6 +95,17 @@ class TestComputeClaudeAppDomain:
         result2 = _compute_claude_app_domain()
 
         assert result1 == result2
+
+
+@pytest.mark.small
+def test_a_domain_that_is_set_goes_before_the_computed_one(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_BASE_URL", "https://vault.example.com")
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_APP_DOMAIN", " example.com ")
+    with caplog.at_level("INFO", logger="markdown_vault_mcp._vault_apps"):
+        assert vault_app_resource_config().domain == "example.com"
+    assert caplog.messages == ["apps_domain_resolved domain=example.com"]
 
 
 # ---------------------------------------------------------------------------
