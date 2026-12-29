@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import TYPE_CHECKING
 
 import pytest
 from fastmcp import Client, FastMCP
+from fastmcp.server.transforms import Transform
 
 from markdown_vault_mcp import _instructions_builder
 from markdown_vault_mcp._instructions_builder import (
@@ -21,6 +23,11 @@ from markdown_vault_mcp._instructions_builder import (
 from markdown_vault_mcp._tool_visibility import apply_tool_visibility
 from markdown_vault_mcp.config_sections.server import ServerConfig
 from markdown_vault_mcp.exceptions import ConfigurationError
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from fastmcp.tools import Tool
 
 pytestmark = pytest.mark.small
 
@@ -149,8 +156,9 @@ def test_each_server_has_a_builder_of_its_own() -> None:
 
 def test_a_text_goes_with_its_tools(caplog: pytest.LogCaptureFixture) -> None:
     """The log tells a tool that is hidden from one that is not there."""
-    mcp = _server("alpha", "beta", "tagged")
-    mcp.disable(names={"tagged"}, components={"tool"})
+    mcp = _server("alpha", "beta")
+    mcp.tool(name="tagged", tags={"internal"})(lambda: "x")
+    mcp.disable(tags={"internal"}, components={"tool"})
     for tools in ({"alpha"}, {"alpha", "beta"}, {"ghost", "beta"}, {"tagged"}):
         instructions_for(mcp).add(
             f"uses {sorted(tools)}",
@@ -170,14 +178,34 @@ def test_a_text_goes_with_its_tools(caplog: pytest.LogCaptureFixture) -> None:
     ]
 
 
+class _Listing(Transform):
+    """A step in the listing of the tools that fails until told otherwise."""
+
+    fails = True
+
+    async def list_tools(self, tools: Sequence[Tool]) -> Sequence[Tool]:
+        if self.fails:
+            raise RuntimeError("no listing")
+        return tools
+
+
+@pytest.mark.parametrize("failure", ["settings", "listing"])
 def test_a_failure_leaves_the_builder_as_it_was(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, failure: str
 ) -> None:
+    """Whether the settings conflict or the tools cannot be listed."""
     monkeypatch.setenv("MY_APP_INSTANCE_DESCRIPTION", "routing")
     monkeypatch.setenv("MY_APP_INSTRUCTIONS_EXTRA", "policy")
     mcp = _server()
-    with pytest.raises(ConfigurationError):
-        _finalize(mcp, ServerConfig(tools_allow=("a",), tools_deny=("b",)))
+    if failure == "settings":
+        with pytest.raises(ConfigurationError):
+            _finalize(mcp, ServerConfig(tools_allow=("a",), tools_deny=("b",)))
+    else:
+        listing = _Listing()
+        mcp.add_transform(listing)
+        with pytest.raises(RuntimeError, match="no listing"):
+            _finalize(mcp)
+        listing.fails = False
     instructions_for(mcp).add("later", role=InstructionRole.WORKFLOWS)
     assert _finalize(mcp) == "t: Ident.\n\nrouting\n\npolicy\n\nlater"
 

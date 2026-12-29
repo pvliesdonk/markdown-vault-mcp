@@ -137,8 +137,10 @@ def test_the_guidance_follows_the_settings(
     ],
 )
 def test_a_text_is_left_out_without_a_tool_it_needs(text: str, tool: str) -> None:
+    everything = _guidance(EVERYTHING)
+    assert text in everything
     left = _guidance(EVERYTHING, without=tool)
-    assert left == [other for other in _guidance(EVERYTHING) if other != text]
+    assert left == [other for other in everything if other != text]
 
 
 @pytest.mark.small
