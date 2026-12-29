@@ -752,12 +752,22 @@ class TestCitationLookup:
 
 # A vault starts its writer thread, so this cannot be small.
 @pytest.mark.medium
-def test_a_vault_looks_up_citations_over_what_it_serves(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("index", "found"),
+    [
+        ('---\nokf_version: "0.3"\n---\n', ["drafts/wip.md", "kept.md"]),
+        ("# No bundle\n", ["drafts/wip.md", "kept.md", "log.md"]),
+    ],
+)
+def test_a_vault_looks_up_citations_over_what_it_serves(
+    tmp_path: Path, index: str, found: list[str]
+) -> None:
     for path in ("kept.md", "drafts/wip.md", "_templates/daily.md", "log.md"):
         (tmp_path / path).parent.mkdir(exist_ok=True)
         (tmp_path / path).write_text(_CITING, encoding="utf-8")
+    (tmp_path / "index.md").write_text(index, encoding="utf-8")
     settings = VaultSettings(
-        exclude_patterns=["drafts/**"], templates_folder="_templates", okf_mode="on"
+        exclude_patterns=["drafts/**"], templates_folder="_templates", okf_mode="auto"
     )
     vault = Vault(source_dir=tmp_path, settings=settings)
     try:
@@ -765,5 +775,5 @@ def test_a_vault_looks_up_citations_over_what_it_serves(tmp_path: Path) -> None:
         result = vault.reader.find_citing_notes("urn:s")
     finally:
         vault.close()
-    assert _paths(result["citing"]) == ["drafts/wip.md", "kept.md"]
+    assert _paths(result["citing"]) == found
     assert result["complete"] is True
