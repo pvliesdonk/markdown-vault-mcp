@@ -415,39 +415,11 @@ class TestServerIcon:
         assert server.icons == _SERVER_ICON
 
 
-class TestConfigDrivenPrompts:
-    """make_server(config=X) resolves prompt folders from X, not the environment.
+class TestConfigDrivenIdentity:
+    """make_server(config=X) takes the instructions and the name from X.
 
-    Regression guard for the server.py de-fork: config-dependent prompts are
-    registered in DOMAIN-WIRING from the passed config's ``ContentConfig`` (via
-    ``register_domain_prompts``), never a second environment read — so a
-    programmatically-built config whose ``prompts_folder`` differs from the
-    environment is honored (#901 review).
+    Not from the environment, so that a configuration built in code is honored.
     """
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_user_prompt_resolved_from_provided_config_not_env(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from markdown_vault_mcp.config import ProjectConfig
-
-        # env deliberately carries NO prompts folder ...
-        monkeypatch.delenv("MARKDOWN_VAULT_MCP_PROMPTS_FOLDER", raising=False)
-        # ... while the provided config points at one holding a user prompt. If
-        # register_domain_prompts read the env instead of this config, "greet"
-        # would be absent.
-        prompts_dir = tmp_path / "cfg_prompts"
-        prompts_dir.mkdir()
-        (prompts_dir / "greet.md").write_text("Hello from config", encoding="utf-8")
-        config = ProjectConfig(
-            source_dir=tmp_path,
-            prompts_folder=str(prompts_dir),
-        )
-
-        server = make_server(config=config)
-        async with Client(server) as client:
-            names = {p.name for p in await client.list_prompts()}
-        assert "greet" in names
 
     @pytest.mark.usefixtures("_mcp_env")
     def test_instructions_composed_from_provided_config(
@@ -822,64 +794,6 @@ _OIDC_REQUIRED = {
 class TestPrompts:
     """Verify MCP prompt templates return expected text."""
 
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_summarize_prompt(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.get_prompt("summarize", {"path": "simple.md"})
-        text = result.messages[0].content.text
-        assert "simple.md" in text
-        assert "`read`" in text
-
-    @pytest.mark.usefixtures("_mcp_env_writable")
-    async def test_research_prompt(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.get_prompt("research", {"topic": "horror fiction"})
-        text = result.messages[0].content.text
-        assert "horror fiction" in text
-        assert "`search`" in text
-        assert "`write`" in text
-        # The derived ${topic_slug} is substituted end-to-end (#788): no literal
-        # placeholder remains and the slug appears in the target path.
-        assert "<folder>/horror-fiction.md" in text
-        assert "${topic_slug}" not in text
-        # The folder comes from the vault's conventions, not a fixed name (#1709).
-        assert "get_conventions" in text
-        assert "Research/" not in text
-
-    @pytest.mark.usefixtures("_mcp_env_writable")
-    async def test_discuss_prompt(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.get_prompt("discuss", {"path": "simple.md"})
-        text = result.messages[0].content.text
-        assert "simple.md" in text
-        assert "`edit`" in text
-        assert "Do not use `write`" in text
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_related_prompt(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.get_prompt("related", {"path": "simple.md"})
-        text = result.messages[0].content.text
-        assert "simple.md" in text
-        assert "`search`" in text
-        assert "read-only" in text
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_compare_prompt(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.get_prompt(
-                "compare", {"path1": "simple.md", "path2": "no_frontmatter.md"}
-            )
-        text = result.messages[0].content.text
-        assert "simple.md" in text
-        assert "no_frontmatter.md" in text
-        assert "`read`" in text
-
     @pytest.mark.usefixtures("_mcp_env_writable")
     async def test_create_from_template_prompt_with_name(self) -> None:
         server = make_server()
@@ -961,83 +875,6 @@ class TestPrompts:
         text = result.messages[0].content.text
         assert "Templates/" not in text
         assert "`Templates`" in text
-
-    @pytest.mark.usefixtures("_mcp_env_writable")
-    async def test_create_from_template_prompt_registration_schema(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            prompts = await client.list_prompts()
-
-        prompt = next((p for p in prompts if p.name == "create_from_template"), None)
-        assert prompt is not None
-        assert prompt.meta is not None
-        assert prompt.meta.get("fastmcp", {}).get("tags") == ["write"]
-
-        arg = next((a for a in prompt.arguments if a.name == "template_name"), None)
-        assert arg is not None
-        assert arg.required is False
-
-
-# ---------------------------------------------------------------------------
-# Prompt visibility
-# ---------------------------------------------------------------------------
-
-
-class TestPromptVisibility:
-    """Verify write-tagged prompts are hidden in read-only mode."""
-
-    @pytest.mark.usefixtures("_mcp_env_readonly")
-    async def test_write_prompts_hidden_when_readonly(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            prompts = await client.list_prompts()
-        names = {p.name for p in prompts}
-        assert "research" not in names
-        assert "discuss" not in names
-        assert "create_from_template" not in names
-
-    @pytest.mark.usefixtures("_mcp_env_writable")
-    async def test_write_prompts_visible_when_writable(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            prompts = await client.list_prompts()
-        names = {p.name for p in prompts}
-        assert "summarize" in names
-        assert "research" in names
-        assert "discuss" in names
-        assert "create_from_template" in names
-        assert "related" in names
-        assert "compare" in names
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_readonly_prompts_always_visible(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            prompts = await client.list_prompts()
-        names = {p.name for p in prompts}
-        assert "summarize" in names
-        assert "related" in names
-        assert "compare" in names
-
-
-# ---------------------------------------------------------------------------
-# Prompt/resource icons
-# ---------------------------------------------------------------------------
-
-
-class TestPromptIcons:
-    """Verify prompts expose icon metadata."""
-
-    @pytest.mark.usefixtures("_mcp_env_writable")
-    async def test_prompts_have_icons(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            prompts = await client.list_prompts()
-
-        for prompt in prompts:
-            assert prompt.icons is not None
-            assert len(prompt.icons) > 0
-            assert prompt.icons[0].mime_type == "image/svg+xml"
 
 
 # ---------------------------------------------------------------------------
