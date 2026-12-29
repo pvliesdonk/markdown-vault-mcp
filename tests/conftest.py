@@ -52,6 +52,7 @@ pytest_plugins = [
     "tests.fixtures.size_guard",
     "tests.fixtures.stub_tools",
     "tests.fixtures.timer_guard",
+    "tests.fixtures.whole_server",
 ]
 
 

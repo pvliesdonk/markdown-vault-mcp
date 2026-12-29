@@ -11,15 +11,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections.server import ServerConfig
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from fastmcp import FastMCP
     from mcp.types import ToolAnnotations
+
+    from markdown_vault_mcp.config import ProjectConfig
 
 pytestmark = pytest.mark.medium
 
@@ -86,20 +85,6 @@ DESTROYS = {
     "okf_generate_index",
     "replace_text",
 }
-
-
-@pytest.fixture
-def everything(vault_path: Path) -> ProjectConfig:
-    """The settings with which the server offers every tool it has."""
-    return ProjectConfig(
-        server=ServerConfig(base_url="https://vault.example", kv_store_url="memory://"),
-        source_dir=vault_path,
-        read_only=False,
-        git_repo_url="https://git.example/vault.git",
-        git_token="t",
-        okf_mode="on",
-        summarize_openai_api_key="sk-test",
-    )
 
 
 async def _tools(server: FastMCP) -> dict[str, ToolAnnotations | None]:
