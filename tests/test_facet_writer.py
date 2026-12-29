@@ -1,16 +1,21 @@
 """Unit tests for WriterFacet (facade-decomposition PR3a, issue #604).
 
-Exercises the writer facet through a real Vault (real on-disk effects),
-mirroring the flat-method assertions in test_vault.py.
+Most tests exercise the facet through a real Vault (real on-disk effects),
+mirroring the flat-method assertions in test_vault.py. The breadcrumb tests
+hand the facet its collaborators instead.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from unittest.mock import create_autospec
 
 import pytest
 
+from markdown_vault_mcp.exceptions import ReadOnlyError
 from markdown_vault_mcp.facets.writer import WriterFacet
+from markdown_vault_mcp.managers.document import DocumentManager
+from markdown_vault_mcp.types import WriteResult
 from markdown_vault_mcp.vault import Vault, VaultSettings
 
 if TYPE_CHECKING:
@@ -81,3 +86,31 @@ class TestWriterFacetBehaviour:
         result = writable.writer.write_attachment("facet.bin", b"\x00\x01\x02")
         assert result.path == "facet.bin"
         assert (vault_path / "facet.bin").read_bytes() == b"\x00\x01\x02"
+
+
+@pytest.mark.small
+class TestTheBreadcrumbOfAnOverwrite:
+    """How the facet uses the resolver it is handed (#1137)."""
+
+    @pytest.mark.parametrize(("created", "named"), [(False, "abcd"), (True, None)])
+    def test_only_an_overwrite_names_what_it_replaced(
+        self, created: bool, named: str | None
+    ) -> None:
+        documents = create_autospec(DocumentManager, instance=True)
+        documents.write.return_value = WriteResult(path="note.md", created=created)
+        facet = WriterFacet(documents, previous_revision=lambda _path: "abcd")
+        assert facet.write("note.md", "now").previous_revision == named
+
+    def test_a_read_only_vault_refuses_before_it_looks_one_up(self) -> None:
+        documents = create_autospec(DocumentManager, instance=True)
+        documents.ensure_writable.side_effect = ReadOnlyError("read-only")
+        looked_up: list[str] = []
+
+        def resolver(path: str) -> str | None:
+            looked_up.append(path)
+            return None
+
+        facet = WriterFacet(documents, previous_revision=resolver)
+        with pytest.raises(ReadOnlyError):
+            facet.write("note.md", "now")
+        assert looked_up == []

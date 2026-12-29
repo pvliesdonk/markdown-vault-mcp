@@ -45,6 +45,7 @@ def _reader(calls: list[str]) -> ReaderFacet:
     )
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("read", "query"),
     [
@@ -63,6 +64,7 @@ def test_a_history_read_settles_before_it_queries(
     assert query in calls
 
 
+@pytest.mark.medium
 def test_a_vault_history_read_waits_for_a_pending_recording(tmp_path: Path) -> None:
     # Medium: a Vault runs its writer and callback threads.
     entered, release = threading.Event(), threading.Event()

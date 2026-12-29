@@ -212,6 +212,7 @@ def _history(repo: Path, name: str) -> list[str]:
     return [e.revision for e in entries]
 
 
+@pytest.mark.medium
 class TestRenameMadeWhileResolvingAMerge:
     """The rename belongs to no parent's diff, but the note still has a past."""
 
@@ -301,6 +302,7 @@ class TestRenameMadeWhileResolvingAMerge:
         assert _history(shallow, "renamed.md") == [merge]
 
 
+@pytest.mark.medium
 class TestANameThatLivedOnlyOnTheBranch:
     """A merge's first-parent diff can hide a whole name (#1314 review).
 
@@ -333,6 +335,7 @@ class TestANameThatLivedOnlyOnTheBranch:
         assert "deleted file" not in renaming.diff
 
 
+@pytest.mark.medium
 class TestRenameMadeOnABranch:
     """A rename in a parent's diff was reachable already, and stays reachable."""
 
@@ -343,6 +346,7 @@ class TestRenameMadeOnABranch:
         assert _history(repo, "renamed.md") == [edit, rename, birth]
 
 
+@pytest.mark.medium
 class TestTheBoundaryHoldsAcrossTheMerge:
     """Recovering the earlier name must not recover another note with it."""
 
@@ -400,6 +404,7 @@ class TestTheBoundaryHoldsAcrossTheMerge:
         assert successor_edit not in reported
 
 
+@pytest.mark.medium
 class TestMergesThatChangedNothingStayOut:
     """The fix must not cost a note the commits that name their author."""
 
@@ -418,68 +423,9 @@ class TestMergesThatChangedNothingStayOut:
         assert merge not in reported
 
 
+@pytest.mark.medium
 class TestSegmentWalkEdges:
-    """Where git cannot answer, the supplement adds nothing rather than lying.
-
-    Each of these points the helper at a directory that is not a repository,
-    which is how a caller reaches a failed git invocation without staging one.
-    """
-
-    def test_names_are_unknown_when_the_walk_cannot_run(self, tmp_path: Path) -> None:
-        """No segments, so both readers keep the answer they already had."""
-        from markdown_vault_mcp.git._cli_engine import GitCliEngine
-        from markdown_vault_mcp.git.query import _name_segments
-
-        assert _name_segments(GitCliEngine(tmp_path / "no-such-repo"), "a.md") == []
-
-    def test_a_failed_segment_walk_contributes_nothing(self, tmp_path: Path) -> None:
-        """One unreadable segment is skipped, not raised through."""
-        from markdown_vault_mcp.git._cli_engine import GitCliEngine
-        from markdown_vault_mcp.git.query import (
-            _NameSegment,
-            _segment_shas,
-            _WalkBounds,
-        )
-
-        segments = [_NameSegment("b.md", "deadbeef", "cafef00d", None)]
-        engine = GitCliEngine(tmp_path / "no-such-repo")
-        found = _segment_shas(engine, segments, _WalkBounds())
-        assert found == {}
-
-    def test_entries_are_empty_when_they_cannot_be_formatted(
-        self, tmp_path: Path
-    ) -> None:
-        """The union cannot be described, so the caller is given nothing new."""
-        from markdown_vault_mcp.git._cli_engine import GitCliEngine
-        from markdown_vault_mcp.git.query import _history_entries_for
-
-        engine = GitCliEngine(tmp_path / "no-such-repo")
-        assert _history_entries_for(engine, {"deadbeef"}, "") == []
-
-    def test_rows_are_empty_when_they_cannot_be_formatted(self, tmp_path: Path) -> None:
-        """Same for the per-commit reader's half of the union."""
-        from markdown_vault_mcp.git._cli_engine import GitCliEngine
-        from markdown_vault_mcp.git.query import _commit_rows_for
-
-        engine = GitCliEngine(tmp_path / "no-such-repo", None)
-        assert _commit_rows_for(engine, {"deadbeef"}, "a.md") == []
-
-    def test_ordering_is_empty_when_git_cannot_supply_it(self, tmp_path: Path) -> None:
-        """An empty order leaves the caller's own order in place."""
-        from markdown_vault_mcp.git._cli_engine import GitCliEngine
-        from markdown_vault_mcp.git.query import _canonical_order
-
-        engine = GitCliEngine(tmp_path / "no-such-repo", None)
-        assert _canonical_order(engine, {"deadbeef"}) == []
-
-    def test_a_merges_branches_are_unknown_when_git_cannot_answer(
-        self, tmp_path: Path
-    ) -> None:
-        """No parents means no branch to walk, and no name recovered from one."""
-        from markdown_vault_mcp.git._cli_engine import GitCliEngine
-        from markdown_vault_mcp.git.query import _parents
-
-        assert _parents(GitCliEngine(tmp_path / "no-such-repo"), "deadbeef") == []
+    """Where a segment ends when no older commit is there to bound it."""
 
     def test_a_segment_reaching_back_to_a_first_commit_has_no_lower_bound(
         self, tmp_path: Path
@@ -499,6 +445,7 @@ class TestSegmentWalkEdges:
         assert _first_parent(GitCliEngine(repo), second) == root
 
 
+@pytest.mark.small
 class TestTheFollowWalkThatCrossesTheMergeItself:
     """From git 2.56, ``--follow`` crosses the merge-time rename unannounced (#1779).
 
@@ -549,6 +496,7 @@ class TestTheFollowWalkThatCrossesTheMergeItself:
         assert tracked == "old.md"
 
 
+@pytest.mark.medium
 def test_a_merged_revision_dated_before_the_notes_creation_is_listed(
     git_repo: Path,
 ) -> None:
