@@ -15,6 +15,7 @@ import pytest
 from markdown_vault_mcp import tracker as tracker_module
 from markdown_vault_mcp.tracker import ChangeTracker
 from markdown_vault_mcp.types import Chunk, ParsedNote
+from tests.fixtures.clock import FakeClock
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -86,9 +87,15 @@ def state_path(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def tracker(state_path: Path) -> ChangeTracker:
+def clock() -> FakeClock:
+    """The clock :func:`tracker` waits on between reads."""
+    return FakeClock()
+
+
+@pytest.fixture
+def tracker(state_path: Path, clock: FakeClock) -> ChangeTracker:
     """A tracker that keeps its state in a file."""
-    return ChangeTracker(state_path)
+    return ChangeTracker(state_path, clock=clock)
 
 
 def _state(state_path: Path) -> dict[str, Any]:
@@ -492,8 +499,6 @@ def _failing_hash(
 ) -> list[Path]:
     """Make the tracker's file hash fail with errno *code*.
 
-    The waits between retries are set to zero: the tracker takes no clock.
-
     Args:
         monkeypatch: The test's patcher.
         code: The ``errno`` value the read fails with.
@@ -512,7 +517,6 @@ def _failing_hash(
         return real(path)
 
     monkeypatch.setattr(tracker_module, "compute_file_hash", failing)
-    monkeypatch.setattr(tracker_module, "_HASH_RETRY_SLEEPS_S", (0.0, 0.0, 0.0))
     return reads
 
 
@@ -550,7 +554,11 @@ class TestUnreadableFiles:
         assert _logged(caplog, logging.WARNING, "path_outside_source_dir")
 
     def test_a_read_that_runs_out_of_descriptors_once_is_retried(
-        self, vault: Path, tracker: ChangeTracker, monkeypatch: pytest.MonkeyPatch
+        self,
+        vault: Path,
+        tracker: ChangeTracker,
+        clock: FakeClock,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Dropping the file would hide it until some later scan (#558)."""
         _write_md(vault, "new.md")
@@ -558,11 +566,13 @@ class TestUnreadableFiles:
 
         assert tracker.detect_changes(vault).added == ["new.md"]
         assert len(reads) == 2
+        assert clock.sleeps == [0.05]
 
     def test_a_read_that_keeps_running_out_is_left_out_at_error(
         self,
         vault: Path,
         tracker: ChangeTracker,
+        clock: FakeClock,
         caplog: pytest.LogCaptureFixture,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -574,6 +584,7 @@ class TestUnreadableFiles:
 
         assert changes.added == []
         assert len(reads) == 4
+        assert clock.sleeps == [0.05, 0.1, 0.2]
         assert _logged(caplog, logging.ERROR, "stuck.md")
 
     def test_an_indexed_file_that_cannot_be_read_is_kept(

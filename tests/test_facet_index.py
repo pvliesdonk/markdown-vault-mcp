@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from typing import TYPE_CHECKING
+from unittest.mock import create_autospec
 
 import pytest
 
 from markdown_vault_mcp.facets.index import IndexFacet
+from markdown_vault_mcp.indexing import IndexWriteCoordinator
+from markdown_vault_mcp.managers.index import IndexManager
 from markdown_vault_mcp.vault import Vault
 
 if TYPE_CHECKING:
@@ -47,6 +50,20 @@ class TestIndexFacetBehaviour:
 
     def test_embeddings_status_returns_dict(self, built: Vault) -> None:
         assert isinstance(built.index.embeddings_status(), dict)
+
+
+@pytest.mark.small
+@pytest.mark.parametrize("drained", [True, False])
+def test_waiting_for_the_writer_passes_on_the_budget_and_the_answer(
+    drained: bool,
+) -> None:
+    coordinator = create_autospec(IndexWriteCoordinator, instance=True)
+    coordinator.wait_for_drain.return_value = drained
+    facet = IndexFacet(
+        coordinator=coordinator, index_mgr=create_autospec(IndexManager, instance=True)
+    )
+    assert facet.wait_for_drain(timeout=3) is drained
+    coordinator.wait_for_drain.assert_called_once_with(3)
 
 
 class TestIndexFacetEncapsulation:

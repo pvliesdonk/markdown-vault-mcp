@@ -7,10 +7,10 @@ import json
 import logging
 import os
 import tempfile
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from markdown_vault_mcp._clock import SYSTEM_CLOCK
 from markdown_vault_mcp.hashing import compute_file_hash
 from markdown_vault_mcp.types import ChangeSet, ParsedNote
 from markdown_vault_mcp.utils import is_path_excluded
@@ -23,6 +23,8 @@ from markdown_vault_mcp.utils.fs import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+
+    from markdown_vault_mcp._clock import Clock
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +62,7 @@ class ChangeTracker:
         tracker.update_state(notes, skipped=newly_skipped)
     """
 
-    def __init__(self, state_path: Path | None) -> None:
+    def __init__(self, state_path: Path | None, *, clock: Clock = SYSTEM_CLOCK) -> None:
         """Initialise the tracker.
 
         Args:
@@ -68,7 +70,9 @@ class ChangeTracker:
                 yet; the parent directory is created on first write. ``None``
                 keeps the state in memory for this tracker's lifetime, which
                 is what an in-memory index needs (#1693).
+            clock: The clock the waits between hash retries run on.
         """
+        self._clock = clock
         self._state_path = state_path
         # The saved state when there is no file to hold it.
         self._memory_state: (
@@ -762,7 +766,7 @@ class ChangeTracker:
                     exc.errno,
                     sleep_s,
                 )
-                time.sleep(sleep_s)
+                self._clock.sleep(sleep_s)
                 attempt += 1
 
     def _compute_hash(self, path: Path) -> str:
