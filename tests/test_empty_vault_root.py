@@ -325,7 +325,7 @@ def test_no_note_is_written_into_an_empty_vault_folder(
     vault = _vault(tmp_path)
     try:
         vault.index.build_index()
-        with pytest.raises(VaultUnavailableError, match="writes are refused"):
+        with pytest.raises(VaultUnavailableError, match=r"refused.*tell the user"):
             vault.writer.write("journal.md", "# Journal\n")
         with pytest.raises(VaultUnavailableError):
             vault.writer.write_attachment("pic.png", b"\x89PNG")
