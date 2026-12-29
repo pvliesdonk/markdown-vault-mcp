@@ -100,6 +100,65 @@ def test_agent_record_roundtrip(value: str) -> None:
 
 
 @pytest.mark.small
+class TestPathReceipts:
+    """What the header of a path search says about the search itself."""
+
+    @pytest.mark.parametrize("truncated", [False, True])
+    def test_the_header_carries_coverage_and_truncation(
+        self, capsys: pytest.CaptureFixture[str], truncated: bool
+    ) -> None:
+        # The count is of records, and the whole object is one record.
+        data = {
+            "items": [{"path": "a.md"}, {"path": "b.md"}],
+            "coverage": "文 truncated=no\n\x1b[31m\ud800",
+            "truncated": truncated,
+            "total": 99,
+        }
+        render_reply("query path", RemoteReply(data), "agent")
+        output = capsys.readouterr().out
+        header, record = output.splitlines()
+        assert header == (
+            "OK query path count=1 requested_mode=unknown actual_mode=unknown"
+            " index_stale=unknown"
+            r' coverage="文 truncated=no\n\u001b[31m\ud800"'
+            f" truncated={str(truncated).lower()}"
+        )
+        assert json.loads(record) == data
+
+    @pytest.mark.parametrize(
+        ("command", "receipts"),
+        [
+            ("query path", {}),
+            ("query path", {"coverage": None, "truncated": None}),
+            ("query path", {"coverage": ["complete"], "truncated": 0}),
+            ("query path", {"coverage": 1, "truncated": "false"}),
+            ("query note", {"coverage": "complete", "truncated": False}),
+        ],
+        ids=["absent", "null", "list-and-int", "int-and-text", "another-command"],
+    )
+    def test_the_header_leaves_out_what_is_no_receipt(
+        self,
+        capsys: pytest.CaptureFixture[str],
+        command: str,
+        receipts: dict[str, Any],
+    ) -> None:
+        data = {"items": [], "index_stale": False, **receipts}
+        render_reply(command, RemoteReply(data), "agent")
+        header, record = capsys.readouterr().out.splitlines()
+        # The object's own "index_stale" is not the reply's metadata.
+        assert header.endswith(" index_stale=unknown")
+        assert json.loads(record) == data
+
+    def test_a_list_carries_no_receipts(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        render_reply("query path", RemoteReply(["a.md"]), "agent")
+        header, record = capsys.readouterr().out.splitlines()
+        assert header.endswith(" index_stale=unknown")
+        assert record == '"a.md"'
+
+
+@pytest.mark.small
 class TestJsonAndText:
     """The forms for a script and for a person."""
 

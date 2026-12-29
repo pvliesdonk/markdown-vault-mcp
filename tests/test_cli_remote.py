@@ -143,8 +143,8 @@ class TestARefusal:
     @pytest.mark.parametrize(
         ("tool", "message"),
         [
-            ("search", "does not support the requested options"),
-            ("search_paths", "does not support this read tool"),
+            ("search", "the requested options; upgrade the server"),
+            ("search_paths", "this read tool; upgrade the server"),
         ],
     )
     def test_what_the_server_does_not_offer_is_never_called(
