@@ -263,7 +263,11 @@ class TestPreview:
     def test_a_note_with_a_cut_diff_says_so(
         self, replacer: TextReplacer, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(tr, "PREVIEW_DIFF_CHARS", 82)
+        shorter, longer = (
+            note.diff or "" for note in replacer.preview(_req(pattern="foo")).notes
+        )
+        assert len(shorter) < len(longer)
+        monkeypatch.setattr(tr, "PREVIEW_DIFF_CHARS", len(shorter))
         preview = replacer.preview(_req(pattern="foo"))
         assert [(n.path, n.diff_truncated) for n in preview.notes] == [
             ("a/deep/two.md", False),
@@ -790,13 +794,14 @@ class TestApply:
 
 @pytest.mark.medium  # the vault's writer thread
 def test_a_vault_without_okf_replaces_in_a_reserved_file(root: Path) -> None:
-    document_manager(root, {**_NOTES, "index.md": "# Root\n\nfoo listing\n"})
+    root.mkdir()
+    (root / "index.md").write_text("# Root\n\nfoo listing\n", encoding="utf-8")
     vault = Vault(source_dir=root, settings=VaultSettings(read_only=False))
     try:
         preview = vault.writer.preview_replace(_req(pattern="foo"))
     finally:
         vault.close()
-    assert "index.md" in [n.path for n in preview.notes]
+    assert [n.path for n in preview.notes] == ["index.md"]
     assert preview.refused == []
 
 
