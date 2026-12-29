@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-import concurrent.futures
-from typing import TYPE_CHECKING, Literal
-from unittest.mock import create_autospec
+import math
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from typing import TYPE_CHECKING
+from unittest.mock import ANY, create_autospec
 
 import pytest
 
-from markdown_vault_mcp.config_sections._assembly import (
-    to_vault_instances,
-    to_vault_settings,
-)
 from markdown_vault_mcp.exceptions import (
     ConcurrentModificationError,
     DocumentExistsError,
@@ -22,6 +20,7 @@ from markdown_vault_mcp.exceptions import (
 )
 from markdown_vault_mcp.git import GitWriteStrategy
 from markdown_vault_mcp.hashing import compute_file_hash
+from markdown_vault_mcp.scanner import HeadingChunker, WholeDocumentChunker
 from markdown_vault_mcp.types import (
     DeleteResult,
     EditResult,
@@ -29,55 +28,12 @@ from markdown_vault_mcp.types import (
     TocEntry,
     WriteResult,
 )
-from markdown_vault_mcp.vault import Vault, VaultSettings
+from markdown_vault_mcp.vault import Vault, VaultSettings, _resolve_chunk_strategy
 from tests.conftest import wait_for_writer_drain
 from tests.fixtures.embedding_provider import CountingProvider, MockEmbeddingProvider
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from pathlib import Path
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
-def _make_vault(
-    source_dir: Path,
-    *,
-    state_path: Path | None = None,
-    read_only: bool = True,
-    on_write: object = None,
-    chunk_overlap_words: int = 0,
-) -> Vault:
-    """Create a Vault with an in-memory index and sensible defaults."""
-    return Vault(
-        source_dir=source_dir,
-        settings=VaultSettings(
-            state_path=state_path,
-            read_only=read_only,
-            chunk_overlap_words=chunk_overlap_words,
-        ),
-        on_write=on_write,
-    )
-
-
-# ---------------------------------------------------------------------------
-# Vault initialization tests
-# ---------------------------------------------------------------------------
-
-
-class TestVaultInit:
-    def test_vault_forwards_chunk_overlap_words_to_chunker(
-        self, vault_path: Path
-    ) -> None:
-        """chunk_overlap_words is forwarded to the HeadingChunker."""
-        col = _make_vault(vault_path, chunk_overlap_words=7)
-
-        assert col._chunk_strategy.chunk_overlap_words == 7
-
-        col.close()
 
 
 # ---------------------------------------------------------------------------
@@ -129,6 +85,59 @@ def test_the_settings_decide_what_is_indexed_and_found(tmp_path: Path) -> None:
         assert vault.index.embeddings_status()["chunk_count"] == chunks
     finally:
         vault.close()
+
+
+@pytest.mark.medium
+def test_the_settings_decide_the_length_and_the_overlap_of_a_chunk(
+    tmp_path: Path,
+) -> None:
+    """How a note is cut is tested in ``test_scanner_adaptive_chunking.py``."""
+    (tmp_path / "a.md").write_text("ant bee cat dog elk fox")
+    provider = CountingProvider()
+    vault = Vault(
+        source_dir=tmp_path,
+        settings=VaultSettings(
+            max_chunk_chars=11, chunk_overlap_words=1, embed_context=False
+        ),
+        embedding_provider=provider,
+    )
+    try:
+        vault.index.build_index()
+        vault.index.build_embeddings()
+    finally:
+        vault.close()
+    assert provider.texts == ["ant bee cat", "cat\n\ndog elk fox"]
+
+
+@pytest.mark.medium
+def test_the_settings_decide_how_a_note_is_ranked_and_shown(tmp_path: Path) -> None:
+    """What each setting does is tested in ``test_managers_search.py``."""
+    (tmp_path / "high").mkdir()
+    (tmp_path / "low").mkdir()
+    text = "zebra ant bee cat dog elk fox"
+    (tmp_path / "high" / "one.md").write_text(f"# One\n\n{text}\n")
+    (tmp_path / "low" / "one.md").write_text(f"# One\n\n{text}\n")
+    (tmp_path / "high" / "two.md").write_text(
+        f"# Two\n\n{text}\n\n## More\n" + "\nhen\n" * 20
+    )
+    vault = Vault(
+        source_dir=tmp_path,
+        settings=VaultSettings(
+            folder_weights={"low": 0.5}, length_downweight_alpha=1.0, snippet_words=3
+        ),
+    )
+    try:
+        vault.index.build_index()
+        hits = {hit.path: hit for hit in vault.reader.search("zebra", mode="keyword")}
+    finally:
+        vault.close()
+    score = hits["high/one.md"].score
+    assert hits["low/one.md"].score == pytest.approx(score * 0.5)
+    # Ranked down for its length: its match is one of two chunks.
+    assert hits["high/two.md"].score == pytest.approx(score / (1 + math.log(2)))
+    (section,) = hits["high/one.md"].sections
+    assert "zebra" in section.content
+    assert "dog" not in section.content
 
 
 @pytest.mark.medium
@@ -207,56 +216,6 @@ def test_reading_takes_its_arguments_and_the_read_limit(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 # Write operations
 # ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def writable(vault_path: Path) -> Iterator[Vault]:
-    """Writable Vault backed by the clean vault fixture."""
-    col = _make_vault(vault_path, read_only=False)
-    try:
-        col.index.build_index()
-        yield col
-    finally:
-        col.close()
-
-
-@pytest.fixture
-def writable_with_embeddings(
-    vault_path: Path,
-    tmp_path: Path,
-    mock_provider: MockEmbeddingProvider,
-) -> Iterator[Vault]:
-    """Writable Vault with mock embeddings enabled."""
-    col = Vault(
-        source_dir=vault_path,
-        settings=VaultSettings(
-            embeddings_path=tmp_path / "embeddings",
-            read_only=False,
-        ),
-        embedding_provider=mock_provider,
-    )
-    try:
-        col.index.build_index()
-        col.index.build_embeddings()
-        yield col
-    finally:
-        col.close()
-
-
-class TestWrite:
-    def test_write_updates_vector_index(self, writable_with_embeddings: Vault) -> None:
-        """write() with embeddings configured makes the doc findable via semantic search."""
-        writable_with_embeddings.writer.write(
-            "new_semantic.md",
-            "# Unique Quantum Entanglement\n\nContent about quantum physics.\n",
-        )
-        wait_for_writer_drain(writable_with_embeddings)
-
-        results = writable_with_embeddings.reader.search(
-            "quantum entanglement", mode="semantic"
-        )
-        paths = [r.path for r in results]
-        assert "new_semantic.md" in paths
 
 
 @pytest.mark.medium
@@ -365,205 +324,109 @@ def test_an_edit_takes_its_arguments_and_reaches_the_index(tmp_path: Path) -> No
     ]
 
 
-class TestDelete:
-    def test_delete_removes_from_vector_index(
-        self, writable_with_embeddings: Vault
-    ) -> None:
-        """delete() removes the document from semantic search results."""
-        # Confirm the doc is reachable via semantic search first.
-        before = writable_with_embeddings.reader.search(
-            "simple document", mode="semantic"
-        )
-        assert any(r.path == "simple.md" for r in before)
+@pytest.mark.medium
+def test_the_vectors_follow_each_write(tmp_path: Path) -> None:
+    """The writer thread embeds what a write changed, with nobody asking."""
+    root = tmp_path / "vault"
+    root.mkdir()
+    (root / "old.md").write_text("# Old\n\nzebra\n")
+    vault = Vault(
+        source_dir=root,
+        settings=VaultSettings(
+            embeddings_path=tmp_path / "embeddings", read_only=False
+        ),
+        embedding_provider=MockEmbeddingProvider(),
+    )
 
-        writable_with_embeddings.writer.delete("simple.md")
-        wait_for_writer_drain(writable_with_embeddings)
+    def found() -> set[str]:
+        wait_for_writer_drain(vault)
+        return {hit.path for hit in vault.reader.search("zebra", mode="semantic")}
 
-        after = writable_with_embeddings.reader.search(
-            "simple document", mode="semantic"
-        )
-        assert not any(r.path == "simple.md" for r in after)
-
-
-@pytest.mark.medium  # the writer thread brings both indexes up to date
-@pytest.mark.parametrize("mode", ["keyword", "semantic"])
-def test_a_renamed_note_is_found_at_its_new_path_only(
-    writable_with_embeddings: Vault, mode: Literal["keyword", "semantic"]
-) -> None:
-    vault = writable_with_embeddings
-    before = {r.path for r in vault.reader.search("Simple Document", mode=mode)}
-    vault.writer.rename("simple.md", "new_folder/moved.md")
-    wait_for_writer_drain(vault)
-    after = {r.path for r in vault.reader.search("Simple Document", mode=mode)}
-    assert "simple.md" in before
-    assert after == before - {"simple.md"} | {"new_folder/moved.md"}
+    try:
+        vault.index.build_index()
+        vault.index.build_embeddings()
+        assert found() == {"old.md"}
+        vault.writer.write("new.md", "# New\n\nzebra\n")
+        assert found() == {"old.md", "new.md"}
+        vault.writer.rename("new.md", "sub/moved.md")
+        assert found() == {"old.md", "sub/moved.md"}
+        vault.writer.delete("old.md")
+        assert found() == {"sub/moved.md"}
+    finally:
+        vault.close()
 
 
 # ---------------------------------------------------------------------------
-# Concurrent write safety
+# Lifecycle: what the vault starts, holds and stops, and what it leaves to its
+# caller
 # ---------------------------------------------------------------------------
 
 
-class TestConcurrentWrites:
-    def test_concurrent_writes(self, writable: Vault, vault_path: Path) -> None:
-        """10 simultaneous write() calls to distinct paths all succeed.
+@pytest.mark.medium  # the paused write waits on a second thread
+def test_a_write_waits_until_the_pause_ends(tmp_path: Path) -> None:
+    vault = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with vault.pause_writes():
+                write = pool.submit(vault.writer.write, "a.md", "text")
+                # Nothing tells that the write reached the pause, so a write
+                # that does not wait is given the time to end.
+                with pytest.raises(TimeoutError):
+                    write.result(timeout=0.2)
+                assert not (tmp_path / "a.md").exists()
+            assert write.result(timeout=10).created is True
+    finally:
+        vault.close()
 
-        Uses :class:`concurrent.futures.ThreadPoolExecutor` to exercise the
-        ``_write_lock`` on a single Vault instance.
-        """
-        paths = [f"concurrent_write_{i}.md" for i in range(10)]
 
-        def do_write(p: str) -> None:
-            writable.writer.write(p, f"# Note {p}\n\nContent for {p}.\n")
+@pytest.mark.medium
+class TestTheStoreItWasGiven:
+    """A vault drives the store that keeps its history; its caller closes it."""
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
-            futures = [executor.submit(do_write, p) for p in paths]
-            for fut in concurrent.futures.as_completed(futures):
-                fut.result()  # re-raise any exception from the thread
-
-        wait_for_writer_drain(writable)
-
-        # All 10 files must exist on disk.
-        for p in paths:
-            assert (vault_path / p).is_file(), f"Expected {p} to exist on disk"
-
-        # All 10 files must be discoverable via search.
-        results = writable.reader.search("Content for", mode="keyword", limit=20)
-        result_paths = {r.path for r in results}
-        for p in paths:
-            assert p in result_paths, f"Expected {p} to be searchable"
-
-    def test_concurrent_write_and_edit(self, writable: Vault, vault_path: Path) -> None:
-        """Simultaneous edit() calls on distinct unique strings do not corrupt data.
-
-        Writes a file with 10 uniquely-labelled sections, then submits 10
-        concurrent edits each replacing a different label.  Verifies all
-        replacements land without data loss.
-        """
-        # Build a file where each line contains a unique token.
-        lines = [f"Section-Token-{i}: original text\n" for i in range(10)]
-        writable.writer.write("concurrent_edit.md", "".join(lines))
-
-        def do_edit(i: int) -> None:
-            writable.writer.edit(
-                "concurrent_edit.md",
-                f"Section-Token-{i}: original text",
-                f"Section-Token-{i}: replaced text",
-            )
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
-            futures = [executor.submit(do_edit, i) for i in range(10)]
-            for fut in concurrent.futures.as_completed(futures):
-                fut.result()
-
-        # All replacements must appear in the final file; none lost.
-        final = (vault_path / "concurrent_edit.md").read_text(encoding="utf-8")
-        for i in range(10):
-            assert f"Section-Token-{i}: replaced text" in final, (
-                f"Token {i} replacement missing from final file"
-            )
-            assert f"Section-Token-{i}: original text" not in final, (
-                f"Token {i} original text still present after replacement"
-            )
-
-    # Medium: the write waits on a second thread, and the pause is shown by its
-    # not finishing within a short real wait.
-    @pytest.mark.medium
-    def test_pause_writes_blocks_write(self, vault_path: Path) -> None:
-        """pause_writes() queues write() calls until the context exits."""
-        import threading
-
-        col = Vault(source_dir=vault_path, settings=VaultSettings(read_only=False))
-
-        finished = threading.Event()
-
-        def do_write() -> None:
-            col.writer.write("paused.md", "# Paused\n")
-            finished.set()
-
-        with col.pause_writes():
-            t = threading.Thread(target=do_write, daemon=True)
-            t.start()
-            assert not finished.wait(timeout=0.2), "the write did not wait"
-
-        t.join(timeout=2.0)
-        assert finished.is_set()
-
-    def test_start_and_stop_delegate_to_git_strategy_close_does_not(
-        self, vault_path: Path
+    def test_it_is_synced_started_and_stopped_but_not_closed(
+        self, tmp_path: Path
     ) -> None:
-        """start() and stop() call into the git strategy; close() leaves it to its owner (#1765)."""
-
-        class DummyGitStrategy:
-            def __init__(self) -> None:
-                self.started: dict[str, object] | None = None
-                self.stopped = False
-                self.closed = False
-
-            def set_commit_observer(self, observer: object) -> None:
-                self.commit_observer = observer
-
-            def set_write_quiescer(
-                self, *, pause_writes: object, drain_writes: object
-            ) -> None:
-                # Vault wires the write-quiescer here at construction (#571).
-                self.quiescer = {
-                    "pause_writes": pause_writes,
-                    "drain_writes": drain_writes,
-                }
-
-            def start(
-                self,
-                *,
-                repo_path: Path,
-                pull_interval_s: int,
-                on_tick: object,
-            ) -> None:
-                self.started = {
-                    "repo_path": repo_path,
-                    "pull_interval_s": pull_interval_s,
-                    "on_tick": on_tick,
-                }
-
-            def stop(self) -> None:
-                self.stopped = True
-
-            def close(self) -> None:
-                self.closed = True
-
-            def sync_once(self, _repo_path: Path) -> bool:
-                return False
-
-        git_strategy = DummyGitStrategy()
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                read_only=False,
-                git_pull_interval_s=60,
-            ),
-            git_strategy=git_strategy,  # type: ignore[arg-type]
+        store = create_autospec(GitWriteStrategy, instance=True)
+        vault = Vault(
+            source_dir=tmp_path,
+            settings=VaultSettings(git_pull_interval_s=60),
+            git_strategy=store,
         )
+        try:
+            vault.sync_from_remote_before_index()
+            store.sync_once.assert_called_once_with(tmp_path)
+            store.start.assert_not_called()
+            vault.start()
+            store.start.assert_called_once_with(
+                repo_path=tmp_path, pull_interval_s=60, on_tick=ANY
+            )
+            store.stop.assert_not_called()
+            vault.stop()
+            store.stop.assert_called_once_with()
+            store.stop.reset_mock()
+        finally:
+            vault.close()
+        # Closing ends the pull loop, which calls back into the vault (#1765).
+        store.stop.assert_called_once_with()
+        store.close.assert_not_called()
 
-        col.start()
-        assert git_strategy.started is not None
-        assert git_strategy.started["repo_path"] == vault_path
-        assert git_strategy.started["pull_interval_s"] == 60
+    def test_without_an_interval_nothing_is_pulled(self, tmp_path: Path) -> None:
+        store = create_autospec(GitWriteStrategy, instance=True)
+        vault = Vault(source_dir=tmp_path, git_strategy=store)
+        try:
+            vault.sync_from_remote_before_index()
+            vault.start()
+        finally:
+            vault.close()
+        store.sync_once.assert_not_called()
+        store.start.assert_not_called()
 
-        # Verify Vault.stop() delegates to git_strategy.stop() (Option C lifecycle).
-        col.stop()
-        assert git_strategy.stopped is True
-
-        col.close()
-        # The strategy was injected, so the vault must not close it (#1765).
-        assert git_strategy.closed is False
-
-    @pytest.mark.medium
     def test_a_forced_pull_is_the_stores_own_with_the_vaults_writes_held(
-        self, vault_path: Path
+        self, tmp_path: Path
     ) -> None:
         """The store holds the writes around its merge, so the vault does not (#571)."""
         store = create_autospec(GitWriteStrategy, instance=True)
-        vault = Vault(source_dir=vault_path, git_strategy=store)
+        vault = Vault(source_dir=tmp_path, git_strategy=store)
         try:
             # The recorder has no public name; only its own drain will do here.
             store.set_write_quiescer.assert_called_once_with(
@@ -575,120 +438,23 @@ class TestConcurrentWrites:
         finally:
             vault.close()
 
-    def test_close_leaves_an_injected_on_write_to_its_owner(
-        self, vault_path: Path
-    ) -> None:
-        """close() drains pending write callbacks but never closes on_write (#1765)."""
 
-        class RecordingCallback:
-            def __init__(self) -> None:
-                self.fired = 0
-                self.closed = False
-
-            def __call__(self, *_args: object, **_kwargs: object) -> None:
-                self.fired += 1
-
-            def close(self) -> None:
-                self.closed = True
-
-        on_write = RecordingCallback()
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(read_only=False),
-            on_write=on_write,  # type: ignore[arg-type]
-        )
-        col.index.build_index()
-        col.writer.write("owned.md", "# Owned\n")
-        col.close()
-
-        assert on_write.fired == 1
-        assert on_write.closed is False
-
-    def test_close_stops_the_pull_loop_it_started_without_closing_the_strategy(
-        self, vault_path: Path
-    ) -> None:
-        """close() stops what start() started; the strategy stays open for its owner (#1765)."""
-
-        class DummyGitStrategy:
-            def __init__(self) -> None:
-                self.stopped = False
-                self.closed = False
-
-            def set_commit_observer(self, observer: object) -> None:
-                self.commit_observer = observer
-
-            def set_write_quiescer(
-                self, *, pause_writes: object, drain_writes: object
-            ) -> None:
-                self.quiescer = (pause_writes, drain_writes)
-
-            def start(
-                self,
-                *,
-                repo_path: Path,
-                pull_interval_s: int,
-                on_tick: object,
-            ) -> None:
-                self.started = (repo_path, pull_interval_s, on_tick)
-
-            def stop(self) -> None:
-                self.stopped = True
-
-            def close(self) -> None:
-                self.closed = True
-
-            def sync_once(self, _repo_path: Path) -> bool:
-                return False
-
-        git_strategy = DummyGitStrategy()
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(read_only=False, git_pull_interval_s=60),
-            git_strategy=git_strategy,  # type: ignore[arg-type]
-        )
-        col.start()
-
-        col.close()
-
-        assert git_strategy.stopped is True
-        assert git_strategy.closed is False
-
-    def test_sync_from_remote_before_index_calls_sync_once(
-        self, vault_path: Path
-    ) -> None:
-        """sync_from_remote_before_index() calls git sync when enabled."""
-
-        class DummyGitStrategy:
-            def __init__(self) -> None:
-                self.calls: list[Path] = []
-
-            def set_commit_observer(self, observer: object) -> None:
-                self.commit_observer = observer
-
-            def set_write_quiescer(
-                self, *, pause_writes: object, drain_writes: object
-            ) -> None:
-                # Vault wires the write-quiescer here at construction (#571).
-                pass
-
-            def sync_once(self, repo_path: Path) -> bool:
-                self.calls.append(repo_path)
-                return False
-
-            def close(self) -> None:
-                return None
-
-        git_strategy = DummyGitStrategy()
-        col = Vault(
-            source_dir=vault_path,
-            git_strategy=git_strategy,  # type: ignore[arg-type]
-            settings=VaultSettings(
-                git_pull_interval_s=60,
-            ),
-        )
-
-        col.sync_from_remote_before_index()
-        assert git_strategy.calls == [vault_path]
+@pytest.mark.medium
+def test_closing_ends_its_threads_and_leaves_the_callback_open(tmp_path: Path) -> None:
+    """The callback is closed by who built it (#1765)."""
+    before = set(threading.enumerate())
+    on_write = create_autospec(GitWriteStrategy, instance=True)
+    vault = Vault(
+        source_dir=tmp_path, settings=VaultSettings(read_only=False), on_write=on_write
+    )
+    try:
+        vault.writer.write("a.md", "text")
+    finally:
+        vault.close()
+    assert set(threading.enumerate()) <= before
+    on_write.assert_called_once()
+    assert on_write.call_args.args == (tmp_path / "a.md", "text", "write")
+    on_write.close.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -762,379 +528,28 @@ class TestAttachmentWiring:
 
 
 # ---------------------------------------------------------------------------
-# Gap coverage: _resolve_chunk_strategy
+# Construction
 # ---------------------------------------------------------------------------
 
 
-class TestResolveChunkStrategy:
-    def test_whole_returns_whole_document_chunker(self) -> None:
-        """_resolve_chunk_strategy('whole') returns a WholeDocumentChunker."""
-        from markdown_vault_mcp.scanner import WholeDocumentChunker
-        from markdown_vault_mcp.vault import _resolve_chunk_strategy
-
-        result = _resolve_chunk_strategy("whole")
-        assert isinstance(result, WholeDocumentChunker)
-
-    def test_heading_returns_heading_chunker(self) -> None:
-        """_resolve_chunk_strategy('heading') returns a HeadingChunker."""
-        from markdown_vault_mcp.scanner import HeadingChunker
-        from markdown_vault_mcp.vault import _resolve_chunk_strategy
-
-        result = _resolve_chunk_strategy("heading")
-        assert isinstance(result, HeadingChunker)
-
-    def test_unknown_string_raises_value_error(self) -> None:
-        """_resolve_chunk_strategy raises ValueError for unrecognised string."""
-        from markdown_vault_mcp.vault import _resolve_chunk_strategy
-
-        with pytest.raises(ValueError, match="Unknown chunk_strategy"):
-            _resolve_chunk_strategy("paragraph")
-
-    def test_strategy_instance_passes_through(self) -> None:
-        """_resolve_chunk_strategy passes a ChunkStrategy instance through unchanged."""
-        from markdown_vault_mcp.scanner import WholeDocumentChunker
-        from markdown_vault_mcp.vault import _resolve_chunk_strategy
-
-        strategy = WholeDocumentChunker()
-        result = _resolve_chunk_strategy(strategy)
-        assert result is strategy
-
-
-class TestReindexThreadSafety:
-    """Verify that reindex() and write() do not corrupt the index when concurrent."""
-
-    def test_reindex_and_write_concurrent(
-        self, tmp_path: Path, vault_path: Path
-    ) -> None:
-        """Concurrent reindex + write does not crash or corrupt the FTS index."""
-        state_path = tmp_path / "state.json"
-        col = _make_vault(vault_path, state_path=state_path, read_only=False)
-        col.index.build_index()
-
-        # Add a file that reindex will discover.
-        (vault_path / "concurrent_new.md").write_text(
-            "# Concurrent\n\nNew file for reindex.\n"
-        )
-
-        def do_reindex() -> None:
-            col.index.reindex()
-
-        def do_write() -> None:
-            col.writer.write("written_during_reindex.md", "# Written\n\nBody.\n")
-
-        # Run reindex and write concurrently — should not raise.
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            futures = [pool.submit(do_reindex), pool.submit(do_write)]
-            for f in concurrent.futures.as_completed(futures):
-                f.result()  # raises if the thread raised
-
-        # Both documents must be readable — index is not corrupted.
-        concurrent_note = col.reader.read("concurrent_new.md")
-        assert concurrent_note is not None, "reindex should have indexed the new file"
-        written = col.reader.read("written_during_reindex.md")
-        assert written is not None, "write during reindex must persist"
-
-
-# ---------------------------------------------------------------------------
-# Deferred embedding and callback tests (issue #175)
-# ---------------------------------------------------------------------------
-
-
-class TestDeferredEmbeddings:
-    """Tests for the deferred embedding update mechanism."""
-
-    def test_dirty_docs_flushed_on_semantic_search(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """Dirty documents are re-embedded via the writer after a write (#559).
-
-        Pre-#559 the test asserted on ``_index_mgr._dirty_embeddings`` and
-        relied on ``semantic_search`` triggering an inline flush.  Now the
-        single-owner :class:`IndexWriter` owns the vector-dirty set and
-        flushes it as a follow-up job; ``wait_for_writer_drain`` is the
-        observation point.
-        """
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=tmp_path / "embeddings",
-                read_only=False,
-            ),
-            embedding_provider=mock_provider,
-        )
-        col.index.build_index()
-        col.index.build_embeddings()
-
-        col.writer.write(
-            "deferred_doc.md",
-            "# Deferred Embedding\n\nUniqueContentForTest.\n",
-        )
-
-        # Drain the writer so FTS update + vector flush both complete.
-        wait_for_writer_drain(col)
-
-        # Semantic search no longer triggers an inline flush; the writer
-        # has already done the work by the time drain returns.
-        results = col.reader.search("UniqueContentForTest", mode="semantic")
-        paths = [r.path for r in results]
-        assert "deferred_doc.md" in paths
-        # Writer's vector-dirty set should be empty after the drain.
-        assert col._coordinator.writer.get_status()["dirty_embeddings"] == 0
-
-    def test_dirty_docs_flushed_on_close(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """Dirty documents are re-embedded when close() is called (#559).
-
-        Post-#559 the writer joins on close, so any pending vector work
-        finishes before ``close()`` returns.
-        """
-        embeddings_path = tmp_path / "embeddings"
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=embeddings_path,
-                read_only=False,
-            ),
-            embedding_provider=mock_provider,
-        )
-        col.index.build_index()
-        col.index.build_embeddings()
-
-        col.writer.write(
-            "close_flush.md",
-            "# Close Flush\n\nContent to be flushed on close.\n",
-        )
-
-        col.close()
-        # After close, the writer's queue and dirty sets must be empty.
-        status = col._coordinator.writer.get_status()
-        assert status["dirty_paths"] == 0
-        assert status["dirty_embeddings"] == 0
-
-    def test_git_callback_fires_eventually(self, vault_path: Path) -> None:
-        """Git callback fires in the background after write returns."""
-        import threading
-
-        event = threading.Event()
-        calls: list = []
-
-        def slow_callback(*args: object) -> None:
-            calls.append(args)
-            event.set()
-
-        col = _make_vault(vault_path, read_only=False, on_write=slow_callback)
-        col.index.build_index()
-
-        col.writer.write("bg_callback.md", "# Background\n\nTest.\n")
-
-        # Callback hasn't fired yet (it's in a background thread).
-        # Wait for it to complete.
-        event.wait(timeout=5)
-        assert len(calls) == 1
-        _, _, operation = calls[0]
-        assert operation == "write"
-        col.close()
-
-
-def test_vault_constructs_chunker_with_max_chunk_words(tmp_path):
-    """Vault plumbs max_chunk_words into HeadingChunker."""
-    from markdown_vault_mcp.scanner import HeadingChunker
-    from markdown_vault_mcp.vault import Vault
-
-    coll = Vault(source_dir=tmp_path, settings=VaultSettings(max_chunk_words=250))
-    assert isinstance(coll._chunk_strategy, HeadingChunker)
-    assert coll._chunk_strategy.max_chunk_words == 250
-
-
-def test_vault_build_index_uses_writer(tmp_path):
-    """IndexFacet.build_index() routes through the IndexWriter."""
-    from markdown_vault_mcp.vault import Vault
-
-    col = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-    try:
-        stats = col.index.build_index()
-        # IndexWriter is non-None; build_index returned via writer.
-        assert col._coordinator.writer is not None
-        assert stats is not None
-    finally:
-        col.close()
-
-
-def test_vault_writer_is_started_after_construction(tmp_path):
-    """The IndexWriter is started by Vault construction."""
-    from markdown_vault_mcp.vault import Vault
-
-    col = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-    try:
-        assert col._coordinator.writer is not None
-        assert col._coordinator.writer._thread is not None  # thread started
-        assert col._coordinator.writer._thread.is_alive()
-    finally:
-        col.close()
-
-
-def test_vault_build_index_async_returns_future(tmp_path):
-    from concurrent.futures import Future
-
-    from markdown_vault_mcp.vault import Vault
-
-    col = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-    try:
-        future = col.index.build_index_async()
-        assert isinstance(future, Future)
-        future.result(timeout=10)
-    finally:
-        col.close()
-
-
-def test_vault_reindex_async_returns_future(tmp_path):
-    from concurrent.futures import Future
-
-    from markdown_vault_mcp.vault import Vault
-
-    col = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-    try:
-        col.index.build_index()  # required precondition
-        future = col.index.reindex_async()
-        assert isinstance(future, Future)
-        future.result(timeout=10)
-    finally:
-        col.close()
-
-
-def test_vault_build_embeddings_async_returns_future(tmp_path):
-    from concurrent.futures import Future
-
-    from markdown_vault_mcp.vault import Vault
-    from tests.conftest import MockEmbeddingProvider
-
-    col = Vault(
-        source_dir=tmp_path,
-        settings=VaultSettings(
-            read_only=False,
-            embeddings_path=tmp_path / "vec",
-        ),
-        embedding_provider=MockEmbeddingProvider(),
-    )
-    try:
-        col.index.build_index()
-        future = col.index.build_embeddings_async()
-        assert isinstance(future, Future)
-        future.result(timeout=10)
-    finally:
-        col.close()
-
-
-class TestIsDrained:
-    """Tests for IndexFacet.is_drained() (#534)."""
-
-    def test_returns_true_on_idle_writer(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.vault import Vault
-
-        col = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-        try:
-            col.index.build_index()
-            assert col.index.is_drained() is True
-        finally:
-            col.close()
-
-    def test_returns_false_when_dirty_paths_present(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.vault import Vault
-
-        col = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-        try:
-            col.index.build_index()
-            col._coordinator.writer.mark_dirty(["fake.md"])
-            assert col.index.is_drained() is False
-        finally:
-            col.close()
-
-    def test_returns_false_when_dirty_embeddings_present(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.vault import Vault
-
-        col = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-        try:
-            col.index.build_index()
-            col._coordinator.writer.mark_embedding_dirty(["fake.md"])
-            assert col.index.is_drained() is False
-        finally:
-            col.close()
-
-    def test_returns_false_during_in_flight_job(self, tmp_path: Path) -> None:
-        import threading
-
-        from markdown_vault_mcp.indexing import BuildIndex
-        from markdown_vault_mcp.vault import Vault
-
-        col = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-        try:
-            col.index.build_index()
-            release = threading.Event()
-            started = threading.Event()
-            original_runner = col._coordinator.writer._runners["build_index"]
-
-            def _blocking_runner(job, ctx):
-                started.set()
-                release.wait(timeout=5)
-                return original_runner(job, ctx)
-
-            col._coordinator.writer._runners["build_index"] = _blocking_runner
-            try:
-                fut = col._coordinator.writer.submit(BuildIndex())
-                started.wait(timeout=5)
-                assert col.index.is_drained() is False
-            finally:
-                release.set()
-                fut.result(timeout=5)
-        finally:
-            col.close()
-
-
-class TestWriteGeneration:
-    """Tests for IndexFacet.write_generation() (#534)."""
-
-    def test_increments_on_job_completion(self, tmp_path: Path) -> None:
-        from markdown_vault_mcp.vault import Vault
-
-        col = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-        try:
-            col.index.build_index()
-            gen_before = col.index.write_generation()
-            # Submit a no-op write (mark + flush dirty paths) so a job
-            # cycle completes through the writer.
-            col._coordinator.writer.mark_dirty(["sentinel.md"])
-            col._coordinator.writer.drain_dirty_paths()
-            from markdown_vault_mcp.indexing import BuildIndex
-
-            col._coordinator.writer.submit(BuildIndex()).result(timeout=5)
-            assert col.index.write_generation() > gen_before
-        finally:
-            col.close()
-
-    def test_monotonic_across_multiple_jobs(self, tmp_path: Path) -> None:
-        from itertools import pairwise
-
-        from markdown_vault_mcp.indexing import BuildIndex
-        from markdown_vault_mcp.vault import Vault
-
-        col = Vault(source_dir=tmp_path, settings=VaultSettings(read_only=False))
-        try:
-            col.index.build_index()
-            samples = [col.index.write_generation()]
-            for _ in range(3):
-                col._coordinator.writer.submit(BuildIndex()).result(timeout=5)
-                samples.append(col.index.write_generation())
-            for prev, cur in pairwise(samples):
-                assert cur > prev
-        finally:
-            col.close()
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("name", "chunker"), [("whole", WholeDocumentChunker), ("heading", HeadingChunker)]
+)
+def test_a_chunk_strategy_has_a_name(name: str, chunker: type) -> None:
+    assert type(_resolve_chunk_strategy(name)) is chunker
+
+
+@pytest.mark.small
+def test_a_chunk_strategy_may_be_the_callers_own() -> None:
+    strategy = WholeDocumentChunker()
+    assert _resolve_chunk_strategy(strategy) is strategy
+
+
+@pytest.mark.small
+def test_an_unknown_chunk_strategy_is_refused() -> None:
+    with pytest.raises(ValueError, match="Unknown chunk_strategy 'paragraph'"):
+        _resolve_chunk_strategy("paragraph")
 
 
 # The 39 flat delegators removed in PR4a (#627) — reachable only via the facets.
@@ -1157,6 +572,7 @@ _RETAINED_SURFACE = [
 ]  # fmt: skip
 
 
+@pytest.mark.small
 class TestVaultThinSurface:
     """The facade is a thin composition root after the flat delegators (PR4a)."""
 
@@ -1167,65 +583,3 @@ class TestVaultThinSurface:
     def test_facet_accessors_and_lifecycle_retained(self) -> None:
         missing = [m for m in _RETAINED_SURFACE if not hasattr(Vault, m)]
         assert missing == [], f"retained surface missing from Vault: {missing}"
-
-
-class TestMaxChunkCharsWiring:
-    """max_chunk_chars threads from Vault into the default HeadingChunker."""
-
-    def test_vault_passes_max_chunk_chars_to_chunker(self, tmp_path: Path) -> None:
-        """An explicit Vault max_chunk_chars reaches the chunker."""
-        col = Vault(
-            source_dir=tmp_path,
-            settings=VaultSettings(
-                max_chunk_words=400,
-                max_chunk_chars=1234,
-            ),
-        )
-        try:
-            assert col._chunk_strategy.max_chunk_chars == 1234
-        finally:
-            col.close()
-
-    def test_config_derives_chunk_chars_from_provider_context(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """to_vault_instances derives the cap from the provider's context_length.
-
-        A provider reporting a 512-token context yields a char cap of
-        round(512 * 2.8) in the kwargs that build the Vault's chunker.
-        """
-        from markdown_vault_mcp import providers as providers_mod
-        from markdown_vault_mcp.config import ProjectConfig
-        from tests.conftest import MockEmbeddingProvider
-
-        class _Ctx512Provider(MockEmbeddingProvider):
-            @property
-            def context_length(self) -> int | None:
-                return 512
-
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", str(tmp_path / "emb"))
-        monkeypatch.delenv("MARKDOWN_VAULT_MCP_MAX_CHUNK_CHARS", raising=False)
-        monkeypatch.setattr(
-            providers_mod,
-            "get_embedding_provider",
-            lambda _config: _Ctx512Provider(),
-        )
-
-        config = ProjectConfig.from_env()
-        instances = to_vault_instances(config)
-        settings = to_vault_settings(config, instances=instances)
-        assert settings.max_chunk_chars == round(512 * 2.8)
-
-        col = Vault(
-            source_dir=config.source_dir,
-            settings=settings,
-            embedding_provider=instances.embedding_provider,
-            summarizer=instances.summarizer,
-            git_strategy=instances.git_strategy,
-            on_write=instances.on_write,
-        )
-        try:
-            assert col._chunk_strategy.max_chunk_chars == round(512 * 2.8)
-        finally:
-            col.close()

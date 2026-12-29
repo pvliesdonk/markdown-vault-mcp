@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from typing import TYPE_CHECKING
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -161,6 +162,27 @@ def test_each_change_is_reported_while_the_lock_is_held(
         )
     )
     assert was_free == [False]
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("change", "left"),
+    [
+        (lambda mgr: mgr.edit("alpha.md", "walnut", "hazel"), "oak hazel"),
+        (lambda mgr: mgr.append("alpha.md", "hazel"), "oak walnut\nhazel"),
+    ],
+    ids=["edit", "append"],
+)
+def test_a_change_keeps_what_was_written_while_it_waited(
+    doc_vault: Path, change: Callable[[DocumentManager], object], left: str
+) -> None:
+    note = doc_vault / "alpha.md"
+    note.write_text("walnut")
+    lock = MagicMock()
+    # Another writer holds the lock first, and has written when it lets go.
+    lock.__enter__.side_effect = lambda: note.write_text("oak walnut")
+    change(document_manager(doc_vault, {}, read_only=False, write_lock=lock))
+    assert note.read_text() == left
 
 
 # ---------------------------------------------------------------------------

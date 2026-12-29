@@ -418,6 +418,29 @@ class TestRefreshBeforeAMutation:
         assert clock.monotonic.call_count == len(readings)
 
 
+@pytest.mark.parametrize(
+    ("work", "drained"),
+    [
+        ({}, True),
+        ({"queue_depth": 1}, False),
+        ({"in_flight": "build_index"}, False),
+        ({"dirty_paths": 1}, False),
+        ({"dirty_embeddings": 1}, False),
+    ],
+    ids=["none", "queued", "running", "unread notes", "unembedded notes"],
+)
+def test_any_work_that_is_left_keeps_the_writer_from_being_drained(
+    coord: IndexWriteCoordinator,
+    monkeypatch: pytest.MonkeyPatch,
+    work: dict[str, Any],
+    drained: bool,
+) -> None:
+    status = {**coord.writer.get_status(), **work, "write_generation": 7}
+    monkeypatch.setattr(coord.writer, "get_status", lambda: status)
+    assert coord.is_drained() is drained
+    assert coord.write_generation() == 7
+
+
 class _DrainsAtThirdSleep(FakeClock):
     """The writer's last work ends during the third wait."""
 

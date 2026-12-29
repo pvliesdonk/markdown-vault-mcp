@@ -5,7 +5,6 @@ from __future__ import annotations
 import sqlite3
 from contextlib import closing
 from typing import TYPE_CHECKING, Any
-from unittest.mock import patch
 
 import pytest
 
@@ -789,7 +788,6 @@ class TestRawTargetInFTS:
     @pytest.mark.medium
     def test_schema_migration_adds_column_to_existing_db(self, tmp_path: Path) -> None:
         """Opening an existing DB without raw_target column applies migration."""
-        import sqlite3
 
         db_file = tmp_path / "test.db"
         # Create DB with old schema (no raw_target column).
@@ -1129,70 +1127,6 @@ class TestParsedNoteDefault:
             LinkInfo(target_path="x.md", link_text="X", link_type="markdown")
         )
         assert n2.links == []
-
-
-# ---------------------------------------------------------------------------
-# ReaderFacet.get_context
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.medium
-class TestVaultGetContext:
-    """Tests for ReaderFacet.get_context(), including graceful degradation."""
-
-    @pytest.fixture
-    def context_vault(self, tmp_path: Path) -> Path:
-        """Vault with interlinked notes and a root-level peer."""
-        vault = tmp_path / "vault"
-        vault.mkdir()
-        (vault / "index.md").write_text(
-            "# Index\n\nSee [Topic](notes/topic.md).\n",
-            encoding="utf-8",
-        )
-        (vault / "home.md").write_text(
-            "# Home\n\nAnother root note.\n",
-            encoding="utf-8",
-        )
-        (vault / "notes").mkdir()
-        (vault / "notes" / "topic.md").write_text(
-            "# Topic\n\nBack to [Index](../index.md).\n",
-            encoding="utf-8",
-        )
-        (vault / "notes" / "peer.md").write_text(
-            "# Peer\n\nA sibling note.\n",
-            encoding="utf-8",
-        )
-        return vault
-
-    def test_get_context_basic_fields(self, context_vault: Path) -> None:
-        """get_context populates path, title, folder, frontmatter, modified_at."""
-        col = Vault(source_dir=context_vault)
-        col.index.build_index()
-        result = col.reader.get_context("index.md")
-        assert result.path == "index.md"
-        assert result.title == "Index"
-        assert result.folder == ""
-        assert isinstance(result.frontmatter, dict)
-        assert isinstance(result.modified_at, float)
-        assert result.modified_at > 0
-
-    def test_get_context_backlinks_outlinks_empty_without_links_table(
-        self, context_vault: Path
-    ) -> None:
-        """backlinks and outlinks are empty when the links table methods raise."""
-        col = Vault(source_dir=context_vault)
-        col.index.build_index()
-
-        # Simulate missing links table by making FTS methods raise OperationalError.
-        err = sqlite3.OperationalError("no such table: links")
-        with (
-            patch.object(col._fts, "get_backlinks", side_effect=err),
-            patch.object(col._fts, "get_outlinks", side_effect=err),
-        ):
-            result = col.reader.get_context("index.md")
-
-        assert result.backlinks == []
-        assert result.outlinks == []
 
 
 # ---------------------------------------------------------------------------

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import sqlite3
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock, create_autospec
 
@@ -431,6 +432,11 @@ class TestGetContext:
         assert [link.target_path for link in ctx.outlinks] == ["beta.md"]
         assert ctx.folder_notes == ["beta.md"]
 
+    def test_tells_when_the_note_was_changed(self) -> None:
+        index = FTSIndex(":memory:")
+        index.build_from_notes([parse_note_content(b"# N\n", "n.md", 3.0)])
+        assert search_manager({}, fts=index).get_context("n.md").modified_at == 3.0
+
     def test_the_link_limit_applies_to_both_directions(
         self, search_mgr: SearchManager
     ) -> None:
@@ -442,6 +448,36 @@ class TestGetContext:
         assert [link.source_path for link in ctx.backlinks] == ["beta.md"]
         assert [(link.target_path, link.exists) for link in ctx.outlinks] == [
             ("beta.md", True)
+        ]
+
+    @pytest.mark.parametrize(
+        "options", [{}, {"link_manager": None}], ids=["link manager", "index"]
+    )
+    @pytest.mark.parametrize("direction", ["backlinks", "outlinks"])
+    def test_links_that_cannot_be_read_are_warned_about_not_raised(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        options: dict[str, Any],
+        direction: str,
+    ) -> None:
+        index = link_index(NOTES)
+        manager = search_manager(NOTES, fts=index, **options)
+        monkeypatch.setattr(
+            index,
+            f"get_{direction}",
+            Mock(side_effect=sqlite3.OperationalError("no such table: links")),
+        )
+        ctx = manager.get_context("alpha.md")
+        links = {"backlinks": ctx.backlinks, "outlinks": ctx.outlinks}
+        assert links.pop(direction) == []
+        assert [len(others) for others in links.values()] == [1]
+        assert [(r.levelname, r.message) for r in caplog.records] == [
+            (
+                "WARNING",
+                f"get_context_{direction}_failed path=alpha.md "
+                "error=no such table: links",
+            )
         ]
 
     def test_without_embeddings_there_is_nothing_similar_and_no_warning(
