@@ -200,7 +200,7 @@ def ship(monkeypatch: pytest.MonkeyPatch) -> Callable[[dict[str, bytes]], None]:
 # Files that make no prompt, each with what the log calls it for a shipped prompt
 # and for one of the prompts folder.
 _BROKEN = {
-    "no frontmatter that parses": (
+    "frontmatter that does not parse": (
         b"---\n: invalid: yaml: [\n---\nx",
         ("WARNING", "builtin_prompt_parse_failed"),
         ("WARNING", "user_prompt_parse_failed"),
@@ -407,9 +407,11 @@ async def test_a_file_can_replace_a_shipped_prompt_that_failed(tmp_path: Path) -
 
 
 @pytest.mark.medium  # Builds a server on a vault of files, with its writer thread.
-@pytest.mark.parametrize("read_only", [True, False])
+@pytest.mark.parametrize(
+    ("read_only", "summarize_key"), [(True, "k"), (False, "k"), (False, None)]
+)
 async def test_a_read_only_server_hides_the_prompts_that_write(
-    tmp_path: Path, read_only: bool
+    tmp_path: Path, read_only: bool, summarize_key: str | None
 ) -> None:
     """The settings are those of the configuration given; the environment has none."""
     (tmp_path / "looks.md").write_text("look")
@@ -418,13 +420,13 @@ async def test_a_read_only_server_hides_the_prompts_that_write(
         source_dir=tmp_path,
         prompts_folder=str(tmp_path),
         read_only=read_only,
-        summarize_openai_api_key="k" if read_only else None,
+        summarize_openai_api_key=summarize_key,
     )
     server = make_server(config=config)
     shown = {*_READING, "looks"} if read_only else {*_SHIPPED, "looks", "writes"}
     assert set(await _listed(server)) == shown
     text = await _text(server, "summarize-subtree", paths="x")
-    assert ("the `summarize` tool" in text) is read_only
+    assert ("the `summarize` tool" in text) is (summarize_key is not None)
 
 
 # ---------------------------------------------------------------------------
