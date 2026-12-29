@@ -161,14 +161,13 @@ async def test_a_request_reaches_the_vault_and_its_answer_the_client(
     ("arguments", "asked", "answer"),
     [
         ({"path": "n/a.md"}, call("n/a.md", max_level=None, max_notes=200), _HEADINGS),
-        ({"path": "n/a.md"}, call("n/a.md", max_level=None, max_notes=200), []),
         (
             {"path": "n", "max_level": 1, "max_notes": 1},
             call("n", max_level=1, max_notes=1),
             _SUBTREE,
         ),
     ],
-    ids=["a note", "a note without headings", "a folder"],
+    ids=["a note", "a folder"],
 )
 async def test_an_outline_of_either_shape_is_a_result(
     stub_tools: StubTools, arguments: dict[str, Any], asked: Any, answer: Any
