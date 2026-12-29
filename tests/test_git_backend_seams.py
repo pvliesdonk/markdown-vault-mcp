@@ -14,6 +14,7 @@ from markdown_vault_mcp.git.bootstrap import RepoBootstrap
 from markdown_vault_mcp.git.health import SyncHealthTracker
 from markdown_vault_mcp.git.push_scheduler import PushBackendError, PushScheduler
 from markdown_vault_mcp.git.types import PUSH_OUTCOME_FAILED
+from tests.fixtures.scheduler import FakeScheduler
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -83,7 +84,7 @@ def test_a_retry_with_nothing_pending_does_not_push(absent_dir: Path) -> None:
     assert calls == []
 
 
-@pytest.mark.medium  # The idle timer is a thread, and there is no seam for it.
+@pytest.mark.medium  # The scheduler a store gets by default runs on a thread.
 def test_a_push_runs_by_itself_after_the_delay(absent_dir: Path) -> None:
     pushed = threading.Event()
     scheduler, _ = make_scheduler(
@@ -93,23 +94,75 @@ def test_a_push_runs_by_itself_after_the_delay(absent_dir: Path) -> None:
     assert pushed.wait(timeout=10)
 
 
-@pytest.mark.medium  # As above.
-def test_writes_in_a_row_share_one_push(absent_dir: Path) -> None:
-    """Each write restarts the wait, and a flush ends it (#430)."""
-    calls: list[Path] = []
-    before = set(threading.enumerate())
-    scheduler, _ = make_scheduler(absent_dir, push=calls.append, push_delay_s=3600)
-    for _ in range(3):
+@pytest.mark.small
+class TestTheIdleTimer:
+    """When a push that waits runs, on the fake scheduler."""
+
+    @staticmethod
+    def _scheduler(
+        root: Path, push: Callable[[Path], None], *, push_delay_s: float = 30.0
+    ) -> tuple[PushScheduler, FakeScheduler]:
+        timers = FakeScheduler()
+        scheduler, _ = make_scheduler(
+            root, push=push, push_delay_s=push_delay_s, scheduler=timers
+        )
+        return scheduler, timers
+
+    def test_a_push_waits_for_the_whole_delay(self, absent_dir: Path) -> None:
+        calls: list[Path] = []
+        scheduler, timers = self._scheduler(absent_dir, calls.append)
         scheduler.schedule_push()
-    assert calls == []
+        timers.advance(29.9)
+        assert calls == []
+        timers.advance(0.1)
+        assert calls == [absent_dir]
 
-    scheduler.flush()
+    def test_writes_in_a_row_share_one_push(self, absent_dir: Path) -> None:
+        """Each write restarts the wait (#430)."""
+        calls: list[Path] = []
+        scheduler, timers = self._scheduler(absent_dir, calls.append)
+        for _ in range(3):
+            scheduler.schedule_push()
+            timers.advance(20.0)
+        assert calls == []
+        timers.advance(10.0)
+        assert calls == [absent_dir]
+        timers.advance(3600.0)
+        assert calls == [absent_dir]
 
-    assert calls == [absent_dir]
-    # A timer that is still waiting would push once more.
-    for timer in set(threading.enumerate()) - before:
-        timer.join(timeout=10)
-        assert not timer.is_alive()
+    def test_a_flush_ends_the_wait(self, absent_dir: Path) -> None:
+        """No timer is left to act for a store that closed."""
+        calls: list[Path] = []
+        scheduler, timers = self._scheduler(absent_dir, calls.append)
+        scheduler.schedule_push()
+        scheduler.flush()
+        assert calls == [absent_dir]
+        assert timers.pending == 0
+
+    def test_a_delay_of_zero_leaves_the_push_to_a_flush(self, absent_dir: Path) -> None:
+        calls: list[Path] = []
+        scheduler, timers = self._scheduler(absent_dir, calls.append, push_delay_s=0)
+        scheduler.schedule_push()
+        assert timers.pending == 0
+        scheduler.flush()
+        assert calls == [absent_dir]
+
+    def test_a_rejected_push_is_logged_and_the_next_write_waits_again(
+        self, absent_dir: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        push = Mock(side_effect=ConnectionError("offline"))
+        scheduler, timers = self._scheduler(absent_dir, push)
+        scheduler.schedule_push()
+        timers.advance(30.0)
+        assert [
+            r.getMessage() for r in caplog.records if r.name.endswith("push_scheduler")
+        ] == ["git_push_failed error=ConnectionError: offline"]
+        push.side_effect = None
+        timers.advance(3600.0)
+        assert push.call_count == 1
+        scheduler.schedule_push()
+        timers.advance(30.0)
+        assert push.call_count == 2
 
 
 @pytest.mark.small

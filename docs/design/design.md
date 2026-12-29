@@ -8128,7 +8128,8 @@ call do not claim to have observed the startup tree.
 
 **Deferred push mechanics**: the timer and pending-flag state live in a
 composed `PushScheduler` collaborator (`git/push_scheduler.py`, #893). It
-holds a `threading.Timer` that resets on each write; after `push_delay_s`
+holds an idle timer that resets on each write, run by the `Scheduler` it is
+given (`THREAD_SCHEDULER`, a daemon thread, by default); after `push_delay_s`
 seconds of idle, all accumulated local commits are pushed in a single
 `git push`. The strategy's public `flush()` delegates to
 `PushScheduler.flush()` (cancel timer + synchronous push); `close()` marks
@@ -9698,10 +9699,10 @@ marked `small` or `medium` fails collection (#2796).
 - Work run after a delay goes through `_scheduler.py`'s `Scheduler`, whose
   `call_later` returns a cancellable handle; `THREAD_SCHEDULER` starts a
   daemon `threading.Timer` (#2890). `Debouncer` builds a debounce on it, and
-  the file watcher owns one. In a small test, `tests/fixtures/scheduler.py`'s
-  `FakeScheduler` runs the due callbacks on the test's own thread when the
-  test advances its `FakeClock`, so a debounce or expiry is tested without a
-  thread or a wait.
+  the file watcher owns one; the git `PushScheduler` takes a `Scheduler`
+  directly. In a small test, `tests/fixtures/scheduler.py`'s `FakeScheduler`
+  runs the due callbacks on the test's own thread when the test advances its
+  `FakeClock`, so a debounce or expiry is tested without a thread or a wait.
 - A stub or an interaction assertion is used only where no fake fits, or
   where the interaction itself is the behaviour under test.
 - An asyncio deadline, timeout or sleep runs on a real event loop, and its

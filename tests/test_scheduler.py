@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from typing import TYPE_CHECKING
 
 import pytest
@@ -12,7 +13,6 @@ from tests.fixtures.scheduler import FakeScheduler
 from tests.fixtures.scheduler_contract import SchedulerContract, SchedulerUnderTest
 
 if TYPE_CHECKING:
-    import threading
     from collections.abc import Callable
 
 # Headroom for a real timer thread to be scheduled once its delay is due.
@@ -26,6 +26,12 @@ class TestThreadScheduler(SchedulerContract):
         return SchedulerUnderTest(
             THREAD_SCHEDULER, lambda event, due: event.wait(due + _SLACK_S)
         )
+
+    def test_a_waiting_callback_does_not_keep_the_process_alive(self) -> None:
+        handle = THREAD_SCHEDULER.call_later(3600.0, lambda: None)
+        assert isinstance(handle, threading.Timer)
+        assert handle.daemon
+        handle.cancel()
 
 
 @pytest.mark.small
