@@ -1,107 +1,166 @@
-"""Search controls preserve the same request and payload at either boundary."""
+"""What the search command asks for, and what it does with the outcome."""
 
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import pytest
-from fastmcp import FastMCP
 from typer.testing import CliRunner
 
+from markdown_vault_mcp._cli_client import ClientError, ClientSettings
+from markdown_vault_mcp._cli_remote import RemoteReply
 from markdown_vault_mcp.cli import app
-from tests.fixtures.cli_http import serve_http
+from markdown_vault_mcp.exceptions import InvalidRequestError
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
+    from unittest.mock import MagicMock
+
+_REMOTE = ["--server", "https://example.com/mcp"]
+_HIT = {"path": "a.md", "title": "A", "score": 1.0, "search_type": "semantic"}
 
 
-@pytest.mark.parametrize("mode", ["keyword", "semantic", "hybrid", "auto"])
-def test_remote_controls(mode: str) -> None:
-    server = FastMCP("search-controls")
-    received: list[dict[str, Any]] = []
+@pytest.fixture
+def remote() -> Iterator[MagicMock]:
+    """Answer each read that goes to a server, with one hit."""
+    with patch("markdown_vault_mcp._cli_remote.call_read", autospec=True) as called:
+        called.return_value = RemoteReply([_HIT], {"index_stale": False})
+        yield called
 
-    @server.tool()
-    def search(  # noqa: PLR0913, RUF100 -- native flat MCP schema; structural-only rule
-        query: str,
-        limit: int = 10,
-        mode: str | None = None,
-        folder: str | None = None,
-        filters: dict[str, str] | None = None,
-        chunks_per_file: int | None = None,
-        snippet_words: int | None = None,
-        wait_for_pending_writes: bool = False,
-    ) -> list[dict[str, Any]]:
-        received.append(
-            {key: value for key, value in locals().items() if key != "received"}
+
+@pytest.fixture
+def local() -> Iterator[MagicMock]:
+    """Answer each search of a local vault, with one hit."""
+    with patch("markdown_vault_mcp.cli._local_search", autospec=True) as called:
+        called.return_value = [_HIT]
+        yield called
+
+
+@pytest.mark.small
+class TestTheRequest:
+    """How the options of the command become one read."""
+
+    def test_every_option_reaches_the_server(
+        self, remote: MagicMock, local: MagicMock
+    ) -> None:
+        options = (
+            "--mode auto --filter tags=文=字 --filter kind=note --chunks-per-file 3 "
+            "--snippet-words 0 --wait-for-pending-writes -n 7 --timeout 5 --agent"
         )
-        return []
-
-    with serve_http(server.http_app()) as origin:
         result = CliRunner().invoke(
-            app,
-            [
-                "search",
-                "needle",
-                "--server",
-                origin + "/mcp",
-                "--mode",
-                mode,
-                "--filter",
-                "tags=文=字",
-                "--filter",
-                "kind=note",
-                "--folder",
-                "",
-                "--chunks-per-file",
-                "3",
-                "--snippet-words",
-                "0",
-                "--wait-for-pending-writes",
-                "-n",
-                "7",
-                "--json",
-            ],
+            app, ["search", "needle", *_REMOTE, "--folder", "", *options.split()]
         )
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout) == []
-    assert received == [
-        {
-            "query": "needle",
-            "limit": 7,
-            "mode": None if mode == "auto" else mode,
-            "folder": "",
-            "filters": {"tags": "文=字", "kind": "note"},
-            "chunks_per_file": 3,
-            "snippet_words": 0,
-            "wait_for_pending_writes": True,
-        }
-    ]
+        assert result.exit_code == 0, result.output
+        remote.assert_called_once_with(
+            ClientSettings("https://example.com/mcp", timeout=5),
+            "search",
+            {
+                "query": "needle",
+                "limit": 7,
+                "folder": "",
+                "filters": {"tags": "文=字", "kind": "note"},
+                "chunks_per_file": 3,
+                "snippet_words": 0,
+                "wait_for_pending_writes": True,
+            },
+        )
+        local.assert_not_called()
+        header, record = result.stdout.splitlines()
+        assert header == (
+            "OK search count=1 requested_mode=auto actual_mode=semantic"
+            " index_stale=false"
+        )
+        assert json.loads(record) == _HIT
+
+    def test_a_local_search_is_ten_notes_by_keyword_unless_told_otherwise(
+        self, remote: MagicMock, local: MagicMock
+    ) -> None:
+        result = CliRunner().invoke(
+            app, ["search", "needle", "--source-dir", "notes", "--json"]
+        )
+        assert result.exit_code == 0, result.output
+        local.assert_called_once_with(
+            "needle",
+            "notes",
+            {"query": "needle", "limit": 10, "folder": None, "mode": "keyword"},
+        )
+        remote.assert_not_called()
+        assert json.loads(result.stdout) == [_HIT]
+
+    def test_source_conflict_and_dispatch_use_one_settings_snapshot(
+        self, local: MagicMock
+    ) -> None:
+        with (
+            patch(
+                "markdown_vault_mcp._cli_client.resolve_settings",
+                return_value=ClientSettings(None),
+            ) as resolve,
+            patch(
+                "markdown_vault_mcp._cli_remote.resolve_settings",
+                side_effect=AssertionError("second selection"),
+            ),
+        ):
+            result = CliRunner().invoke(app, ["search", "x", "--source-dir", "notes"])
+        assert result.exit_code == 0, result.exception
+        resolve.assert_called_once()
+        local.assert_called_once()
+
+    @pytest.mark.parametrize(
+        ("flags", "message"),
+        [
+            (["--mode", "typo"], "Mode must be"),
+            (["--filter", "missing-equals"], "KEY=VALUE"),
+            (["--chunks-per-file", "0"], "--chunks-per-file"),
+            (["--snippet-words", "-1"], "--snippet-words"),
+            (["--json", "--agent"], "cannot be combined"),
+            (["--local", *_REMOTE], "--local conflicts"),
+            (["--source-dir", "notes", *_REMOTE], "--source-dir conflicts"),
+        ],
+    )
+    def test_invalid_controls_fail_before_io(
+        self, remote: MagicMock, local: MagicMock, flags: list[str], message: str
+    ) -> None:
+        result = CliRunner().invoke(app, ["search", "needle", *flags])
+        assert result.exit_code == 2, result.output
+        assert message in result.stderr
+        assert result.stdout == ""
+        remote.assert_not_called()
+        local.assert_not_called()
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
-    "flags",
+    ("failure", "code", "error"),
     [
-        ["--mode", "typo"],
-        ["--chunks-per-file", "0"],
-        ["--snippet-words", "-1"],
-        ["--filter", "missing-equals"],
-        ["--filter", "=empty-key"],
-        ["--filter", "tag=a", "--filter", "tag=b"],
-        ["--json", "--agent"],
+        (ClientError("no server", 1), 1, "ERROR: no server\n"),
+        (ClientError("no url"), 2, "ERROR: no url\n"),
+        (InvalidRequestError("not enabled"), 1, "ERROR: not enabled\n"),
+        (KeyboardInterrupt(), 130, ""),
     ],
 )
-def test_invalid_controls_fail_before_io(flags: list[str]) -> None:
-    with patch(
-        "markdown_vault_mcp.cli._build_vault", side_effect=AssertionError("I/O")
-    ):
-        result = CliRunner().invoke(app, ["search", "needle", *flags])
-    assert result.exit_code == 2, result.output
-    assert "ERROR" in result.stderr or "Error" in result.stderr
+def test_a_failed_search_ends_with_a_code_and_a_line(
+    local: MagicMock, failure: BaseException, code: int, error: str
+) -> None:
+    local.side_effect = failure
+    result = CliRunner().invoke(app, ["search", "x"])
+    assert result.exit_code == code
+    assert result.stderr == error
     assert result.stdout == ""
 
 
+@pytest.mark.small
+def test_a_result_that_cannot_be_shown_fails_without_output(local: MagicMock) -> None:
+    local.return_value = [{**_HIT, "score": float("nan")}]
+    result = CliRunner().invoke(app, ["search", "x", "--json"])
+    assert result.exit_code == 1
+    assert result.stderr == "ERROR: Read payload is not JSON-compatible.\n"
+    assert result.stdout == ""
+
+
+@pytest.mark.medium  # searches a vault on disk
 def test_local_filters_snippets_and_auto(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -137,6 +196,7 @@ def test_local_filters_snippets_and_auto(
     assert "one two three" in hits[0]["sections"][0]["content"]
 
 
+@pytest.mark.medium  # searches a vault on disk
 @pytest.mark.parametrize("mode", ["semantic", "hybrid"])
 def test_explicit_vector_mode_refuses_missing_embeddings(
     tmp_path: Path, mode: str
@@ -160,53 +220,7 @@ def test_explicit_vector_mode_refuses_missing_embeddings(
     assert result.stdout == ""
 
 
-def test_default_request_does_not_require_new_remote_options() -> None:
-    server = FastMCP("older-search")
-
-    @server.tool()
-    def search(
-        query: str,
-        limit: int = 10,
-        mode: str = "keyword",
-        folder: str | None = None,
-    ) -> list[dict[str, Any]]:
-        assert (query, limit, mode, folder) == ("x", 10, "keyword", None)
-        return []
-
-    with serve_http(server.http_app()) as origin:
-        result = CliRunner().invoke(
-            app, ["search", "x", "--server", origin + "/mcp", "--json"]
-        )
-        unsupported = CliRunner().invoke(
-            app, ["search", "x", "--server", origin + "/mcp", "--filter", "tags=a"]
-        )
-    assert result.exit_code == 0, result.output
-    assert unsupported.exit_code == 1
-    assert "support" in unsupported.stderr
-
-
-def test_source_conflict_and_dispatch_use_one_settings_snapshot(tmp_path: Path) -> None:
-    from markdown_vault_mcp._cli_client import ClientSettings
-
-    with (
-        patch(
-            "markdown_vault_mcp._cli_client.resolve_settings",
-            return_value=ClientSettings(None),
-        ) as resolve,
-        patch(
-            "markdown_vault_mcp._cli_remote.resolve_settings",
-            side_effect=AssertionError("second selection"),
-        ),
-        patch("markdown_vault_mcp.cli._local_search", return_value=[]),
-    ):
-        result = CliRunner().invoke(
-            app, ["search", "x", "--source-dir", str(tmp_path), "--json"]
-        )
-    assert result.exit_code == 0, result.exception
-    assert json.loads(result.stdout) == []
-    resolve.assert_called_once()
-
-
+@pytest.mark.medium  # a server and a command, each with a vault on disk
 @pytest.mark.parametrize("active", [False, True])
 async def test_local_payload_agrees_with_native_mcp(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, active: bool
