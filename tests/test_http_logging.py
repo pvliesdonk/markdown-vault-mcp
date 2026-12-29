@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import pytest
@@ -14,6 +14,9 @@ from markdown_vault_mcp import cli
 from markdown_vault_mcp._http_logging import quiet_http_loggers
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.server import make_server
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 pytestmark = pytest.mark.usefixtures("restore_logging_topology")
 
@@ -79,8 +82,10 @@ def test_a_verbose_command_shows_them() -> None:
 
 
 @pytest.mark.medium  # builds a whole server, which takes longer than a small test may
-def test_a_server_quiets_them_for_a_caller_that_set_up_its_own_logging() -> None:
+def test_a_server_quiets_them_for_a_caller_that_set_up_its_own_logging(
+    absent_dir: Path,
+) -> None:
     logging.getLogger().setLevel(logging.INFO)
     _show_request_lines(True)
-    make_server(config=ProjectConfig(), configure_logging=False)
+    make_server(config=ProjectConfig(source_dir=absent_dir), configure_logging=False)
     assert _request_lines_shown() == [False, False]

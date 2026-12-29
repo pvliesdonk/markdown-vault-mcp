@@ -133,5 +133,6 @@ def test_a_configuration_error_is_one_line_and_starts_nothing(
 
 def test_a_debugger_can_attach_before_the_server_is_built(started: _Started) -> None:
     started.make_server.side_effect = ConfigurationError("refused")
-    CliRunner().invoke(cli.app, ["serve"])
+    result = CliRunner().invoke(cli.app, ["serve"])
+    assert result.exit_code == 1
     started.start_debugger.assert_called_once_with("MARKDOWN_VAULT_MCP")
