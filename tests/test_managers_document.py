@@ -78,8 +78,10 @@ class TestRename:
         with pytest.raises(DocumentNotFoundError):
             doc_mgr.rename("missing.md", "other.md")
 
+    @pytest.mark.medium  # looks for the target on disk
     def test_rename_target_exists_raises(self, doc_mgr: DocumentManager) -> None:
-        with pytest.raises(DocumentExistsError):
+        way_out = r"'beta\.md'\. .*new_path.*; list_documents shows"
+        with pytest.raises(DocumentExistsError, match=way_out):
             doc_mgr.rename("alpha.md", "beta.md")
 
     @pytest.mark.medium  # moves files on disk
