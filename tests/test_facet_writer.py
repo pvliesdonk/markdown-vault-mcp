@@ -114,3 +114,14 @@ class TestTheBreadcrumbOfAnOverwrite:
         with pytest.raises(ReadOnlyError):
             facet.write("note.md", "now")
         assert looked_up == []
+
+
+@pytest.mark.small
+def test_a_rename_hands_on_every_choice() -> None:
+    documents = create_autospec(DocumentManager, instance=True)
+    WriterFacet(documents, previous_revision=lambda _path: None).rename(
+        "a.md", "b.md", if_match="etag", update_links=True, tolerate_link_rewrites=True
+    )
+    documents.rename.assert_called_once_with(
+        "a.md", "b.md", if_match="etag", update_links=True, tolerate_link_rewrites=True
+    )

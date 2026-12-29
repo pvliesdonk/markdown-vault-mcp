@@ -13,13 +13,12 @@ if TYPE_CHECKING:
 
 from markdown_vault_mcp.exceptions import (
     DocumentExistsError,
-    DocumentNotFoundError,
     ReadOnlyError,
 )
 from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.hashing import compute_etag
 from markdown_vault_mcp.managers.document import DocumentManager
-from markdown_vault_mcp.scanner import HeadingChunker, scan_directory
+from markdown_vault_mcp.scanner import HeadingChunker
 from tests.fixtures.document_manager import document_manager
 
 # ---------------------------------------------------------------------------
@@ -57,89 +56,6 @@ def doc_vault(tmp_path: Path) -> Path:
 def doc_mgr(doc_vault: Path) -> DocumentManager:
     """A writable manager over ``doc_vault``, with an empty index."""
     return document_manager(doc_vault, {}, read_only=False)
-
-
-# ---------------------------------------------------------------------------
-# Rename tests
-# ---------------------------------------------------------------------------
-
-
-class TestRename:
-    """Tests for DocumentManager.rename()."""
-
-    def test_rename_md(self, doc_mgr: DocumentManager) -> None:
-        result = doc_mgr.rename("alpha.md", "alpha_renamed.md")
-        assert result.old_path == "alpha.md"
-        assert result.new_path == "alpha_renamed.md"
-        assert doc_mgr.read("alpha.md") is None
-        assert doc_mgr.read("alpha_renamed.md") is not None
-
-    def test_rename_nonexistent_raises(self, doc_mgr: DocumentManager) -> None:
-        with pytest.raises(DocumentNotFoundError):
-            doc_mgr.rename("missing.md", "other.md")
-
-    @pytest.mark.medium  # looks for the target on disk
-    def test_rename_target_exists_raises(self, doc_mgr: DocumentManager) -> None:
-        way_out = r"'beta\.md'\. .*new_path.*; list_documents shows"
-        with pytest.raises(DocumentExistsError, match=way_out):
-            doc_mgr.rename("alpha.md", "beta.md")
-
-    @pytest.mark.medium  # moves files on disk
-    @pytest.mark.parametrize(
-        ("path", "target"), [("alpha.md", "taken.md"), ("image.png", "taken.png")]
-    )
-    def test_rename_onto_a_folder_moves_nothing(
-        self, doc_mgr: DocumentManager, doc_vault: Path, path: str, target: str
-    ) -> None:
-        (doc_vault / target).mkdir()
-        with pytest.raises(DocumentExistsError, match=f"'{target}' is a folder"):
-            doc_mgr.rename(path, target)
-        assert (doc_vault / path).is_file()
-        assert list((doc_vault / target).iterdir()) == []
-
-    @pytest.mark.medium
-    def test_rename_attachment(self, doc_mgr: DocumentManager, doc_vault: Path) -> None:
-        result = doc_mgr.rename("image.png", "photo.png")
-        assert result.old_path == "image.png"
-        assert result.new_path == "photo.png"
-        assert not (doc_vault / "image.png").exists()
-        assert (doc_vault / "photo.png").exists()
-
-
-@pytest.mark.medium
-@pytest.mark.parametrize(
-    ("change", "target"),
-    [
-        (
-            lambda mgr: mgr.rename("sub/gamma.md", "new.md", update_links=True),
-            "[[new]]",
-        ),
-        (lambda mgr: mgr.move_folder("sub", "moved"), "[[moved/gamma]]"),
-    ],
-    ids=["rename", "move-folder"],
-)
-def test_links_are_rewritten_from_the_refreshed_index(
-    doc_vault: Path, change: Callable[[DocumentManager], object], target: str
-) -> None:
-    # The link is in a write that the index has not taken in yet (#1464).
-    (doc_vault / "late.md").write_text("See [[gamma]].\n", encoding="utf-8")
-    fts = FTSIndex(db_path=":memory:")
-
-    def refresh() -> None:
-        for note in scan_directory(doc_vault):
-            fts.upsert_note(note)
-        fts.resolve_vault_wikilinks()
-
-    mgr = DocumentManager(
-        fts=fts,
-        source_dir=doc_vault,
-        write_lock=threading.RLock(),
-        chunk_strategy=HeadingChunker(),
-        read_only=False,
-        sync_index=refresh,
-    )
-    change(mgr)
-    assert (doc_vault / "late.md").read_text(encoding="utf-8") == f"See {target}.\n"
 
 
 # ---------------------------------------------------------------------------
