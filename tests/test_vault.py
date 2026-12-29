@@ -100,7 +100,7 @@ def test_the_settings_decide_what_is_indexed_and_found(tmp_path: Path) -> None:
             embeddings_path=tmp_path / "embeddings",
             indexed_frontmatter_fields=["cluster"],
             exclude_patterns=["drafts/**"],
-            max_chunk_words=1,
+            max_chunk_words=5,
             chunks_per_file=1,
         ),
         embedding_provider=MockEmbeddingProvider(),
@@ -108,6 +108,7 @@ def test_the_settings_decide_what_is_indexed_and_found(tmp_path: Path) -> None:
     try:
         assert vault.index.build_index().documents_indexed == 2
         chunks = vault.index.build_embeddings()
+        assert chunks == 4  # one for each part of the tagged note, one for the other
         reader = vault.reader
         for mode in ("keyword", "semantic", "hybrid"):
             found = reader.search("zebra", mode=mode)
@@ -161,7 +162,8 @@ def test_a_restarted_vault_goes_on_from_its_files(tmp_path: Path) -> None:
         assert (result.added, result.modified, result.deleted) == (1, 0, 1)
         assert result.unchanged == 1
         assert second.index.build_embeddings() == 1
-        assert provider.requests == [provider.texts[-1:]]
+        ((embedded,),) = provider.requests
+        assert "# New" in embedded
         for mode in ("keyword", "semantic"):
             found = second.reader.search("zebra", mode=mode)
             assert {hit.path for hit in found} == {"kept.md", "new.md"}, mode
