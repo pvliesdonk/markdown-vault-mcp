@@ -1,20 +1,25 @@
-"""Real loopback MCP transport fixture; no external vault or credentials."""
+"""MCP servers for CLI reads, over real loopback HTTP or in memory."""
 
 from __future__ import annotations
 
 import socket
+import sys
 import threading
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
 
 import pytest
 import uvicorn
+from fastmcp.client.transports import FastMCPTransport
 
 from tests.fixtures.logging import preserve_logging_topology
 from tests.fixtures.uvicorn_server import AnnouncedServer
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from fastmcp import FastMCP
 
 
 @contextmanager
@@ -50,13 +55,29 @@ def serve_http(app: Any) -> Iterator[str]:
             assert not thread.is_alive(), "Synthetic MCP server did not shut down"
 
 
+@contextmanager
+def answer_in_memory(server: FastMCP) -> Iterator[None]:
+    """Let *server* answer every remote CLI read, whatever URL it names.
+
+    The read's own MCP client talks to it without a socket. The CLI builds its
+    HTTP transport itself, so this replaces the class it builds.
+
+    Args:
+        server: Server to answer. Its tools must be ``async``: FastMCP runs any
+            other tool on a thread, which a small test may not start.
+    """
+
+    def connect(_url: str, **_options: Any) -> FastMCPTransport:
+        return FastMCPTransport(server)
+
+    with patch("fastmcp.client.transports.StreamableHttpTransport", connect):
+        yield
+
+
 @pytest.fixture(autouse=True)
-def cli_client_profile(
-    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
-) -> None:
+def cli_client_profile(monkeypatch: pytest.MonkeyPatch) -> None:
     """Prevent test commands from discovering a developer's hosted profile."""
     for name in ("SERVER_URL", "CLIENT_CONFIG", "CLIENT_TOKEN"):
         monkeypatch.delenv(f"MARKDOWN_VAULT_MCP_{name}", raising=False)
-    monkeypatch.setenv(
-        "XDG_CONFIG_HOME", str(tmp_path_factory.getbasetemp() / "client-config")
-    )
+    # No such folder. It lies where the size guard lets a small test look.
+    monkeypatch.setenv("XDG_CONFIG_HOME", f"{sys.prefix}/no-client-profile")
