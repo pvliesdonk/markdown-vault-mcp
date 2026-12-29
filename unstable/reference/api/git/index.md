@@ -200,11 +200,11 @@ The older startup warning about missing `git config user.email` is removed. The 
 
 ## API Reference
 
-## `GitWriteSettings(*, token=None, username='x-access-token', repo_url=None, managed=False, enable_pull=True, enable_push=True, push_delay_s=30.0, commit_name=None, commit_email=None, git_lfs=True, engines=GIT_COMMAND_LINE)`
+## `GitWriteSettings(*, token=None, username='x-access-token', repo_url=None, managed=False, enable_pull=True, enable_push=True, push_delay_s=30.0, commit_name=None, commit_email=None, git_lfs=True, engines=GIT_COMMAND_LINE, clock=SYSTEM_CLOCK)`
 
 The configuration a :class:`GitWriteStrategy` is built from.
 
-It is the only way to configure the strategy: the constructor takes one instance and the repository path (#1569). Every field has a default, so `GitWriteSettings()` is the strategy's default configuration. The instance is frozen and its `repr` omits `token` and `engines`.
+It is the only way to configure the strategy: the constructor takes one instance and the repository path (#1569). Every field has a default, so `GitWriteSettings()` is the strategy's default configuration. The instance is frozen and its `repr` omits `token`, `engines` and `clock`.
 
 Attributes:
 
@@ -221,6 +221,7 @@ Attributes:
 | `commit_email` | \`str           | None\`                                                                                                                                                                                                                                                            |
 | `git_lfs`      | `bool`          | Run git lfs pull during lazy initialisation, so LFS pointers are resolved before the first write is committed. Requires git-lfs on PATH; a failure is logged at ERROR and never propagated.                                                                       |
 | `engines`      | `EngineBuilder` | What builds the vault's engine, in place before the store asks its first question about the repository (#2516). The default runs the git command line; :func:~markdown_vault_mcp.git.\_engines.engine_builder maps the operator's version-control setting to one. |
+| `clock`        | `Clock`         | The clock the wait before another look at the working tree is measured on.                                                                                                                                                                                        |
 
 ## `GitWriteStrategy(settings=None, *, repo_path=None)`
 
@@ -234,7 +235,7 @@ On each callback invocation:
 
 Writes fired by one MCP tool call are grouped by the dispatcher (#1264) and arrive at :meth:`on_write_batch`, which hands over every path the same scoped way and records them once as `"<tool>: N files"`. A call touching a single file ordinarily names that file instead; folder moves name their roots even for one file. A write with no owning tool call takes the per-write path above.
 
-Push is deferred to a background `threading.Timer` that resets on each write. When the timer fires (no writes for `push_delay_s`), all accumulated local commits are pushed in a single `git push`.
+Push is deferred to an idle timer on a background thread that resets on each write. When the timer fires (no writes for `push_delay_s`), all accumulated local commits are pushed in a single `git push`.
 
 On startup, any unpushed local commits (from a previous crash) are pushed immediately.
 

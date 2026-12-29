@@ -4139,7 +4139,7 @@
 
 
 <h2 id="markdown_vault_mcp.git.GitWriteSettings" class="doc doc-heading">
-              <code class="highlight language-python"><span class="n">GitWriteSettings</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">token</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">username</span><span class="o">=</span><span class="s1">'x-access-token'</span><span class="p">,</span> <span class="n">repo_url</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">managed</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">enable_pull</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">enable_push</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">push_delay_s</span><span class="o">=</span><span class="mf">30.0</span><span class="p">,</span> <span class="n">commit_name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">commit_email</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">git_lfs</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">engines</span><span class="o">=</span><span class="n">GIT_COMMAND_LINE</span><span class="p">)</span></code>
+              <code class="highlight language-python"><span class="n">GitWriteSettings</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">token</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">username</span><span class="o">=</span><span class="s1">'x-access-token'</span><span class="p">,</span> <span class="n">repo_url</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">managed</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">enable_pull</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">enable_push</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">push_delay_s</span><span class="o">=</span><span class="mf">30.0</span><span class="p">,</span> <span class="n">commit_name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">commit_email</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">git_lfs</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">engines</span><span class="o">=</span><span class="n">GIT_COMMAND_LINE</span><span class="p">,</span> <span class="n">clock</span><span class="o">=</span><span class="n">SYSTEM_CLOCK</span><span class="p">)</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
@@ -4156,7 +4156,8 @@
 <p>It is the only way to configure the strategy: the constructor takes one
 instance and the repository path (#1569).  Every field has a default, so
 <code>GitWriteSettings()</code> is the strategy's default configuration.  The
-instance is frozen and its <code>repr</code> omits <code>token</code> and <code>engines</code>.</p>
+instance is frozen and its <code>repr</code> omits <code>token</code>, <code>engines</code> and
+<code>clock</code>.</p>
 
 
 <p><span class="doc-section-title">Attributes:</span></p>
@@ -4302,6 +4303,18 @@ operator's version-control setting to one.</p>
               </div>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td><code><span title="markdown_vault_mcp.git.GitWriteSettings.clock">clock</span></code></td>
+            <td>
+                  <code><span title="markdown_vault_mcp._clock.Clock">Clock</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The clock the wait before another look at the working tree is
+measured on.</p>
+              </div>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -4361,7 +4374,7 @@ same scoped way and records them once as <code>"&lt;tool&gt;: N files"</code>. A
 touching a single file ordinarily names that file instead; folder moves
 name their roots even for one file. A write
 with no owning tool call takes the per-write path above.</p>
-<p>Push is deferred to a background <code>threading.Timer</code> that resets on
+<p>Push is deferred to an idle timer on a background thread that resets on
 each write.  When the timer fires (no writes for <code>push_delay_s</code>),
 all accumulated local commits are pushed in a single <code>git push</code>.</p>
 <p>On startup, any unpushed local commits (from a previous crash) are
@@ -4384,7 +4397,7 @@ pushed immediately.</p>
                 <code>settings</code>
             </td>
             <td>
-                  <code><a class="autorefs autorefs-internal" title="GitWriteSettings(*, token=None, username='x-access-token', repo_url=None, managed=False, enable_pull=True, enable_push=True, push_delay_s=30.0, commit_name=None, commit_email=None, git_lfs=True, engines=GIT_COMMAND_LINE)
+                  <code><a class="autorefs autorefs-internal" title="GitWriteSettings(*, token=None, username='x-access-token', repo_url=None, managed=False, enable_pull=True, enable_push=True, push_delay_s=30.0, commit_name=None, commit_email=None, git_lfs=True, engines=GIT_COMMAND_LINE, clock=SYSTEM_CLOCK)
 
   
       dataclass
