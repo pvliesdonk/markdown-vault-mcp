@@ -276,13 +276,13 @@ async def test_a_download_reaches_the_disk_but_not_a_submodule(
         for path, told in {
             "sub/new.md": "inside the submodule or nested repository 'sub'",
             "sub/new.png": "inside the submodule or nested repository 'sub'",
-            "../escape.md": "escape",
-            "../escape.png": "escape",
+            "../a.md": "has a '..' segment",
+            "../a.png": "has a '..' segment",
             "new.exe": "not in the attachment allowlist",
         }.items():
             refused = await fetch(path)
-            assert refused.is_error
-            assert told in refused.content[0].text
+            assert refused.is_error, path
+            assert told in refused.content[0].text, path
         download.assert_not_called()
 
         for path in ("subway/new.png", "subway/new.md"):
