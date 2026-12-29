@@ -45,8 +45,7 @@ class TestRegistryLockstep:
 
         Builds the full surface via the ``register_*`` functions plus the
         transfer routes — bypassing ``make_server``'s tag-based disable
-        passes, mirroring ``test_every_registered_tool_has_title`` — so
-        conditionally-visible tools (``sync_now``, ``create_upload_link``)
+        passes — so conditionally-visible tools (``sync_now``, ``create_upload_link``)
         are asserted too, and reads the unfiltered registry via
         ``_list_tools()``.
         """
