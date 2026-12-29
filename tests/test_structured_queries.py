@@ -332,13 +332,25 @@ def test_failure_preserves_outer_transaction_and_backend_errors(
 
 
 @pytest.mark.small
-def test_a_stored_row_that_cannot_be_decoded_is_no_refusal(index: FTSIndex) -> None:
+@pytest.mark.parametrize(
+    ("stored", "fault"),
+    [
+        ("{", json.JSONDecodeError),
+        # Valid JSON, with more digits than Python turns into an integer.
+        ('{"number": ' + "1" * 5000 + "}", ValueError),
+    ],
+    ids=["no JSON", "a number that is too long"],
+)
+def test_a_stored_row_that_cannot_be_decoded_is_no_refusal(
+    index: FTSIndex, stored: str, fault: type[Exception]
+) -> None:
     """The caller's request was fine, so this is not an InvalidRequestError."""
     add_note(index, "a.md")
-    index._conn().execute("UPDATE documents SET frontmatter_json = '{'")
+    index._conn().execute("UPDATE documents SET frontmatter_json = ?", (stored,))
     query = NoteQuery()
-    with pytest.raises(json.JSONDecodeError):
+    with pytest.raises(ValueError) as raised:
         index.query_documents(query)
+    assert type(raised.value) is fault
 
 
 @pytest.mark.small
