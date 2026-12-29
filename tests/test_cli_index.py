@@ -18,6 +18,7 @@ from markdown_vault_mcp.exceptions import (
 )
 from markdown_vault_mcp.types import IndexStats, ReindexResult
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
+from tests.fixtures.keyword_index_holder import Holder
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -178,6 +179,15 @@ class TestAFault:
         assert [name for name, _, _ in order.method_calls] == ["vault", "instances"]
 
 
+def _files(root: Path) -> dict[str, bytes]:
+    """Every file below *root*, but for SQLite's scratch that any reader rewrites."""
+    return {
+        str(path.relative_to(root)): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file() and not path.name.endswith("-shm")
+    }
+
+
 @pytest.mark.medium  # The index is built from files, most of the time into one.
 class TestOnDisk:
     @_BOTH
@@ -196,6 +206,34 @@ class TestOnDisk:
             }[command]
         )
         assert index.is_file()
+
+    @pytest.mark.parametrize(
+        "command",
+        ["index", "index --force", "reindex", "embeddings import --from numpy"],
+    )
+    def test_an_index_that_a_server_owns_is_not_touched(
+        self,
+        one_note_folder: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        command: str,
+    ) -> None:
+        """The refusal comes before the first write, whatever is written (#1890)."""
+        index = tmp_path / "index.db"
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEX_PATH", str(index))
+        built = CliRunner().invoke(app, ["admin", "index"])
+        assert built.exit_code == 0, built.output
+        (one_note_folder / "a.md").write_text("# Hello\n\nedited\n")
+        server = Holder(index)
+        try:
+            before = _files(tmp_path)
+            result = CliRunner().invoke(app, ["admin", *command.split()])
+            after = _files(tmp_path)
+        finally:
+            server.stop()
+        assert result.exit_code == 1
+        assert "is being written by another process" in result.stderr
+        assert after == before
 
     @pytest.mark.usefixtures("one_note_folder")
     def test_the_vectors_go_where_they_are_kept(
