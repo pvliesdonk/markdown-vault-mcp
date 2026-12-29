@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import pytest
+from rich.text import Text
 from typer.testing import CliRunner
 
 from markdown_vault_mcp._cli_client import ClientError, ClientSettings
@@ -125,7 +126,8 @@ class TestTheRequest:
     ) -> None:
         result = CliRunner().invoke(app, ["search", "needle", *flags])
         assert result.exit_code == 2, result.output
-        assert message in result.stderr
+        # On GitHub Actions the usage error is coloured, also inside an option name.
+        assert message in Text.from_ansi(result.stderr).plain
         assert result.stdout == ""
         remote.assert_not_called()
         local.assert_not_called()
