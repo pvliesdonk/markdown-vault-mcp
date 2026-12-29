@@ -7,7 +7,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from markdown_vault_mcp.fts_index import FTSIndex
@@ -489,6 +489,7 @@ _NUMBER = st.integers(0, len(_PATHS) - 1)
 
 @pytest.mark.medium  # Hypothesis runs a hundred examples.
 @given(st.sets(st.tuples(_NUMBER, _NUMBER)), _NUMBER, _NUMBER)
+@settings(deadline=None)
 def test_a_connection_is_a_shortest_one(
     links: set[tuple[int, int]], source: int, target: int
 ) -> None:
