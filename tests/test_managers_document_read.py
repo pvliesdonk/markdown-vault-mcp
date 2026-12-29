@@ -24,6 +24,7 @@ from markdown_vault_mcp.exceptions import (
 from markdown_vault_mcp.managers.document import DocumentManager
 from markdown_vault_mcp.scanner import WholeDocumentChunker
 from markdown_vault_mcp.types import FileEtag, NoteContent, SubtreeToc, TocEntry
+from tests.fixtures.document_manager import document_manager
 from tests.fixtures.link_index import link_index
 from tests.fixtures.paths import ABSENT_DIR
 
@@ -64,24 +65,10 @@ def _indexed(notes: Mapping[str, str], root: Path = ABSENT_DIR) -> DocumentManag
     )
 
 
-def _on_disk(
-    root: Path, notes: Mapping[str, str | bytes], **options: Any
-) -> DocumentManager:
-    """A manager over *notes* as files, with an empty index."""
-    for path, text in notes.items():
-        (root / path).parent.mkdir(parents=True, exist_ok=True)
-        raw = text.encode() if isinstance(text, str) else text
-        (root / path).write_bytes(raw)
-    options.setdefault("chunk_strategy", WholeDocumentChunker())
-    return DocumentManager(
-        fts=link_index({}), source_dir=root, write_lock=threading.RLock(), **options
-    )
-
-
 @pytest.mark.medium
 class TestWholeNote:
     def test_the_text_comes_with_its_metadata(self, tmp_path: Path) -> None:
-        manager = _on_disk(tmp_path, {"sub/topic.md": NOTE})
+        manager = document_manager(tmp_path, {"sub/topic.md": NOTE})
         assert manager.read("sub/topic.md") == NoteContent(
             path="sub/topic.md",
             title="Topic",
@@ -93,7 +80,7 @@ class TestWholeNote:
         )
 
     def test_a_note_at_the_root_has_an_empty_folder(self, tmp_path: Path) -> None:
-        note = _on_disk(tmp_path, {"a.md": "text"}).read("a.md")
+        note = document_manager(tmp_path, {"a.md": "text"}).read("a.md")
         assert note is not None
         assert note.folder == ""
 
@@ -101,7 +88,7 @@ class TestWholeNote:
         self, tmp_path: Path
     ) -> None:
         raw = b"\xef\xbb\xbf# Title\r\n\r\nbody\r\n"
-        note = _on_disk(tmp_path, {"a.md": raw}).read("a.md")
+        note = document_manager(tmp_path, {"a.md": raw}).read("a.md")
         assert note is not None
         assert note.content == "# Title\n\nbody\n"
         assert note.etag == hashlib.sha256(raw).hexdigest()
@@ -112,7 +99,7 @@ class TestWholeNote:
     def test_no_note_there_is_none(self, tmp_path: Path, path: str) -> None:
         """Nothing, below a file, a folder, and outside the vault in two ways."""
         root = tmp_path / "vault"
-        manager = _on_disk(root, {"a.md": "text"})
+        manager = document_manager(root, {"a.md": "text"})
         (root / "folder.md").mkdir()
         (tmp_path / "out.md").write_text("secret")
         (root / "link.md").symlink_to(tmp_path / "out.md")
@@ -126,7 +113,9 @@ class TestWholeNote:
                 (tmp_path / "a.md").unlink()
                 return super().chunk(content, metadata)
 
-        manager = _on_disk(tmp_path, {"a.md": "text"}, chunk_strategy=RemovingChunker())
+        manager = document_manager(
+            tmp_path, {"a.md": "text"}, chunk_strategy=RemovingChunker()
+        )
         assert manager.read("a.md") is None
 
     @pytest.mark.parametrize(
@@ -142,14 +131,14 @@ class TestWholeNote:
         self, tmp_path: Path, raw: bytes
     ) -> None:
         with pytest.raises(DocumentUnreadableError, match=r"a\.md"):
-            _on_disk(tmp_path, {"a.md": raw}).read("a.md")
+            document_manager(tmp_path, {"a.md": raw}).read("a.md")
 
     @needs_permissions
     @pytest.mark.parametrize("locked", ["sub", "sub/a.md"])
     def test_a_refused_note_is_unreadable_not_missing(
         self, tmp_path: Path, locked: str
     ) -> None:
-        manager = _on_disk(tmp_path, {"sub/a.md": "text"})
+        manager = document_manager(tmp_path, {"sub/a.md": "text"})
         (tmp_path / locked).chmod(0)
         try:
             with pytest.raises(DocumentUnreadableError, match=r"a\.md"):
@@ -162,7 +151,9 @@ class TestWholeNote:
 class TestReadLimit:
     @pytest.mark.parametrize("limit", [4, 0], ids=["exactly the size", "no limit"])
     def test_a_note_within_the_limit_is_read(self, tmp_path: Path, limit: int) -> None:
-        manager = _on_disk(tmp_path, {"a.md": "text"}, max_note_read_bytes=limit)
+        manager = document_manager(
+            tmp_path, {"a.md": "text"}, max_note_read_bytes=limit
+        )
         note = manager.read("a.md")
         assert note is not None
         assert note.content == "text"
@@ -171,7 +162,7 @@ class TestReadLimit:
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         """The setting is the operator's: it is logged, not told (#1639)."""
-        manager = _on_disk(tmp_path, {"a.md": "texts"}, max_note_read_bytes=4)
+        manager = document_manager(tmp_path, {"a.md": "texts"}, max_note_read_bytes=4)
         with (
             caplog.at_level(logging.INFO),
             pytest.raises(NoteTooLargeError, match=r"section=") as raised,
@@ -181,7 +172,7 @@ class TestReadLimit:
         assert "setting=MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES" in caplog.text
 
     def test_the_limit_is_for_notes_only(self, tmp_path: Path) -> None:
-        manager = _on_disk(tmp_path, {"a.txt": "texts"}, max_note_read_bytes=4)
+        manager = document_manager(tmp_path, {"a.txt": "texts"}, max_note_read_bytes=4)
         other = manager.read("a.txt")
         assert other is not None
         assert other.content == "texts"
@@ -308,7 +299,7 @@ class TestReadEtag:
     def test_it_is_the_hash_of_the_raw_bytes_at_any_size(
         self, tmp_path: Path, path: str, raw: bytes
     ) -> None:
-        manager = _on_disk(tmp_path, {path: raw}, max_note_read_bytes=1)
+        manager = document_manager(tmp_path, {path: raw}, max_note_read_bytes=1)
         assert manager.read_etag(path) == FileEtag(
             path=path,
             size_bytes=len(raw),
@@ -332,7 +323,7 @@ class TestReadEtag:
         self, tmp_path: Path, path: str, message: str
     ) -> None:
         root = tmp_path / "vault"
-        manager = _on_disk(root, {"a.md": "text"})
+        manager = document_manager(root, {"a.md": "text"})
         (root / "folder.md").mkdir()
         (root / "folder.pdf").mkdir()
         (tmp_path / "out.md").write_text("secret")
@@ -348,17 +339,17 @@ class TestReadEtag:
         self, tmp_path: Path, path: str, message: str
     ) -> None:
         with pytest.raises(InvalidRequestError, match=message):
-            _on_disk(tmp_path, {"a.exe": "x"}).read_etag(path)
+            document_manager(tmp_path, {"a.exe": "x"}).read_etag(path)
 
     @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes")
     def test_a_pipe_is_not_found_instead_of_waited_on(self, tmp_path: Path) -> None:
         os.mkfifo(tmp_path / "pipe.md")
         with pytest.raises(DocumentNotFoundError):
-            _on_disk(tmp_path, {}).read_etag("pipe.md")
+            document_manager(tmp_path, {}).read_etag("pipe.md")
 
     @needs_permissions
     def test_a_refused_file_is_unreadable(self, tmp_path: Path) -> None:
-        manager = _on_disk(tmp_path, {"a.md": "text"})
+        manager = document_manager(tmp_path, {"a.md": "text"})
         (tmp_path / "a.md").chmod(0)
         with pytest.raises(DocumentUnreadableError, match=r"a\.md"):
             manager.read_etag("a.md")

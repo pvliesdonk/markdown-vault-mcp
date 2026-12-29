@@ -36,18 +36,18 @@ and formatting; it does not cover alternate frontmatter handlers.
   and `YAMLHandler.export` to `yaml.dump`. The YAML handler supplies safe
   dumping, block style and Unicode defaults, but no sorting override
   (`frontmatter/__init__.py`, `default_handlers.py`). [source: frontmatter]
-  [pins: tests/test_managers_document.py::TestWrite::test_write_with_frontmatter]
+  [pins: tests/test_managers_document_write.py::TestWrite::test_frontmatter_keeps_its_order_and_its_values]
 - PyYAML's `dump_all` defaults to `sort_keys=True`. Its mapping representer
   starts with `mapping.items()` and sorts only when this flag is true;
   nested mappings and mappings inside sequences use the same representer
   setting (`lib/yaml/__init__.py`, `representer.py`). Both `SafeDumper` and
   `CSafeDumper` pass that flag to the representer (`dumper.py`, `cyaml.py`).
   [source: pyyaml]
-  [pins: tests/test_managers_document.py::TestWrite::test_write_with_frontmatter]
+  [pins: tests/test_managers_document_write.py::TestWrite::test_frontmatter_keeps_its_order_and_its_values]
 - The YAML constructor inserts mapping entries in node order
   (`lib/yaml/constructor.py`, `BaseConstructor.construct_mapping`), so a
   parsed ordinary mapping exposes the serialized field order. [source: pyyaml]
-  [pins: tests/test_managers_document.py::TestWrite::test_write_with_frontmatter]
+  [pins: tests/test_managers_document_write.py::TestWrite::test_frontmatter_keeps_its_order_and_its_values]
 - Formatting is reconstructed: the YAML handler dumps metadata afresh and
   `BaseHandler.format` strips the assembled document. Mapping-order
   preservation does not promise comments, quoting, whitespace or exact-byte
