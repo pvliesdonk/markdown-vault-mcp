@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING, Any
+from unittest.mock import Mock
 
 import pytest
 from fastmcp import Client
@@ -21,289 +22,224 @@ from markdown_vault_mcp.okf import OkfState
 from markdown_vault_mcp.types import EditResult, WriteResult
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_mcp_writer_drain
+from tests.fixtures.document_manager import document_manager
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable
     from pathlib import Path
 
+    from markdown_vault_mcp.managers.document import DocumentManager
 
-def _open(root: Path, **settings: Any) -> Vault:
-    settings.setdefault("required_frontmatter", ["title"])
-    vault = Vault(source_dir=root, settings=VaultSettings(read_only=False, **settings))
-    vault.index.build_index()
-    return vault
-
-
-@pytest.fixture
-def vault(tmp_path: Path) -> Iterator[Vault]:
-    root = tmp_path / "vault"
-    root.mkdir()
-    (root / "titled.md").write_text("---\ntitle: Titled\n---\nBody.\n")
-    (root / "untitled.md").write_text("Body without a title.\n")
-    v = _open(root)
-    yield v
-    v.close()
+TITLED = "---\ntitle: T\n---\nBody.\n"
+BROKEN = "---\ntitle: [unclosed\n---\nBody.\n"
+DECLARED = "---\nokf_version: '0.3'\n---\n"
 
 
-def _root(vault: Vault) -> Path:
-    return vault.source_dir
+def _no_state() -> OkfState:
+    raise AssertionError("the state was probed for a path that is not reserved")
 
 
-class TestCreate:
-    def test_write_without_title_lands_and_reports_it(self, vault: Vault) -> None:
-        result = vault.writer.write("new/folder/note.md", "Body.\n")
-        assert result.created is True
-        assert result.missing_required_fields == ["title"]
-        assert (_root(vault) / "new" / "folder" / "note.md").read_text() == "Body.\n"
-
-    def test_write_with_title_reports_nothing(self, vault: Vault) -> None:
-        result = vault.writer.write("note.md", "Body.\n", frontmatter={"title": "T"})
-        assert result.created is True
-        assert result.missing_required_fields is None
-
-    def test_a_null_value_counts_as_present(self, vault: Vault) -> None:
-        result = vault.writer.write("note.md", "Body.\n", frontmatter={"title": None})
-        assert result.missing_required_fields is None
-
-    def test_text_carrying_its_own_block_reports_nothing(self, vault: Vault) -> None:
-        result = vault.writer.write("note.md", "---\ntitle: T\n---\nBody.\n")
-        assert result.missing_required_fields is None
-
-    def test_append_create_if_missing_lands_and_reports_it(self, vault: Vault) -> None:
-        result = vault.writer.append(
-            "inbox/new.md", "See [[x]].\n", create_if_missing=True
-        )
-        assert result.created is True
-        assert result.missing_required_fields == ["title"]
-        assert (_root(vault) / "inbox" / "new.md").read_text() == "See [[x]].\n"
-
-    def test_append_create_whose_text_carries_the_block_reports_nothing(
-        self, vault: Vault
-    ) -> None:
-        result = vault.writer.append(
-            "new.md", "---\ntitle: New\n---\nBody.\n", create_if_missing=True
-        )
-        assert result.created is True
-        assert result.missing_required_fields is None
-
-    def test_unparseable_block_reports_nothing(self, vault: Vault) -> None:
-        # A block that does not parse is a different admission failure.
-        result = vault.writer.write("broken.md", "---\ntitle: [unclosed\n---\nB\n")
-        assert result.created is True
-        assert result.missing_required_fields is None
-
-    def test_report_is_logged_at_info_with_the_setting(
-        self, vault: Vault, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        with caplog.at_level(logging.DEBUG, logger="markdown_vault_mcp"):
-            vault.writer.write("note.md", "Body.\n")
-        records = [
-            r
-            for r in caplog.records
-            if str(r.msg).startswith("write_missing_required_fields")
-        ]
-        assert len(records) == 1
-        assert records[0].levelno == logging.INFO
-        assert "MARKDOWN_VAULT_MCP_REQUIRED_FIELDS" in records[0].getMessage()
+def _check(
+    path: str,
+    written: str,
+    stored: str | None = None,
+    *,
+    required: tuple[str, ...] = ("title",),
+    okf_state: Callable[[], OkfState] = _no_state,
+) -> tuple[str, ...]:
+    guard = RequiredFieldsGuard(
+        required=required,
+        is_excluded=lambda name: name.startswith("skip/"),
+        okf_state=okf_state,
+    )
+    return guard.check(path, written, stored=stored)
 
 
-class TestChange:
-    def test_overwrite_dropping_title_lands_and_reports_it(self, vault: Vault) -> None:
-        result = vault.writer.write("titled.md", "No title now.\n")
-        assert result.missing_required_fields == ["title"]
-        assert (_root(vault) / "titled.md").read_text() == "No title now.\n"
-
-    def test_edit_removing_title_lands_and_reports_it(self, vault: Vault) -> None:
-        result = vault.writer.edit("titled.md", old_text="title: Titled\n", new_text="")
-        assert result.missing_required_fields == ["title"]
-        assert "title: Titled" not in (_root(vault) / "titled.md").read_text()
-
-    def test_edit_keeping_title_reports_nothing(self, vault: Vault) -> None:
-        result = vault.writer.edit("titled.md", old_text="Body.", new_text="New.")
-        assert result.missing_required_fields is None
-
-    def test_append_to_an_untitled_note_reports_nothing(self, vault: Vault) -> None:
-        result = vault.writer.append("untitled.md", "More.\n")
-        assert result.created is False
-        assert result.missing_required_fields is None
-
-    def test_edit_of_an_untitled_note_reports_nothing(self, vault: Vault) -> None:
-        result = vault.writer.edit("untitled.md", old_text="Body", new_text="Text")
-        assert result.missing_required_fields is None
-
-    def test_overwrite_of_an_untitled_note_reports_nothing(self, vault: Vault) -> None:
-        result = vault.writer.write("untitled.md", "Still no title.\n")
-        assert result.created is False
-        assert result.missing_required_fields is None
-
-    def test_repair_by_adding_the_field_reports_nothing(self, vault: Vault) -> None:
-        result = vault.writer.write(
-            "untitled.md", "Body.\n", frontmatter={"title": "Fixed"}
-        )
-        assert result.missing_required_fields is None
-
-    def test_unparseable_stored_block_counts_as_no_fields(self, tmp_path: Path) -> None:
-        (tmp_path / "bad.md").write_text("---\ntitle: [unclosed\n---\nBody.\n")
-        v = _open(tmp_path)
-        try:
-            result = v.writer.write("bad.md", "Rewritten without a block.\n")
-            assert result.missing_required_fields is None
-        finally:
-            v.close()
-
-    def test_a_stored_file_that_is_not_utf8_counts_as_no_fields(
-        self, tmp_path: Path
-    ) -> None:
-        (tmp_path / "latin1.md").write_bytes(b"---\ntitle: caf\xe9\n---\nBody.\n")
-        v = _open(tmp_path)
-        try:
-            result = v.writer.write("latin1.md", "Rewritten.\n")
-            assert result.created is False
-            assert result.missing_required_fields is None
-        finally:
-            v.close()
-
-    def test_removal_is_judged_per_field(self, tmp_path: Path) -> None:
-        # The note already lacks title, but it has tags: dropping tags is
-        # still a removal, and only tags is reported.
-        (tmp_path / "n.md").write_text("---\ntags: [a]\n---\nBody.\n")
-        v = _open(tmp_path, required_frontmatter=["title", "tags"])
-        try:
-            dropped = v.writer.edit("n.md", old_text="tags: [a]\n", new_text="")
-            assert dropped.missing_required_fields == ["tags"]
-        finally:
-            v.close()
-
-
-class TestScope:
-    def test_no_required_fields_reports_nothing(self, tmp_path: Path) -> None:
-        v = _open(tmp_path, required_frontmatter=None)
-        try:
-            result = v.writer.write("note.md", "Body.\n")
-            assert result.created is True
-            assert result.missing_required_fields is None
-        finally:
-            v.close()
-
-    def test_an_excluded_path_is_never_admitted_so_never_reported(
-        self, tmp_path: Path
-    ) -> None:
-        v = _open(tmp_path, exclude_patterns=["_templates/**"])
-        try:
-            result = v.writer.write("_templates/t.md", "Body.\n")
-            assert result.missing_required_fields is None
-        finally:
-            v.close()
-
-    def test_okf_stamp_is_part_of_the_stored_content(self, tmp_path: Path) -> None:
-        v = _open(
-            tmp_path,
-            required_frontmatter=["generated"],
-            okf_mode="on",
-            okf_write=True,
-        )
-        try:
-            # A concept is stamped, so it lands with `generated`.
-            concept = v.writer.write("c.md", "Body.\n", frontmatter={"type": "Concept"})
-            assert concept.missing_required_fields is None
-            # A non-concept is written as given, without one.
-            plain = v.writer.write("plain.md", "Body.\n")
-            assert plain.missing_required_fields == ["generated"]
-        finally:
-            v.close()
-
-
-class TestReservedFiles:
-    @pytest.mark.parametrize("path", ["guides/index.md", "guides/log.md", "log.md"])
-    def test_active_bundle_takes_body_only_reserved_files(
-        self, tmp_path: Path, path: str
-    ) -> None:
-        v = _open(tmp_path, okf_mode="on")
-        try:
-            result = v.writer.write(path, "# Guides\n")
-            assert result.created is True
-            assert result.missing_required_fields is None
-        finally:
-            v.close()
-
-    def test_a_declared_bundle_under_auto_is_active(self, tmp_path: Path) -> None:
-        (tmp_path / "index.md").write_text(
-            "---\nokf_version: '0.3'\ntitle: Root\n---\n# Root\n"
-        )
-        v = _open(tmp_path, okf_mode="auto")
-        try:
-            result = v.writer.write("a/index.md", "# A\n")
-            assert result.missing_required_fields is None
-        finally:
-            v.close()
-
-    def test_a_root_index_declaring_okf_is_the_bundle_root(
-        self, tmp_path: Path
-    ) -> None:
-        # The role is read from the written content (OKF north star).
-        v = _open(tmp_path, okf_mode="auto")
-        try:
-            result = v.writer.write("index.md", "---\nokf_version: '0.3'\n---\n")
-            assert result.missing_required_fields is None
-        finally:
-            v.close()
-
-    def test_a_numeric_declaration_counts(self, tmp_path: Path) -> None:
-        v = _open(tmp_path, okf_mode="auto")
-        try:
-            result = v.writer.write(
-                "index.md", "# R\n", frontmatter={"okf_version": 0.3}
-            )
-            assert result.missing_required_fields is None
-        finally:
-            v.close()
+@pytest.mark.small
+class TestWhatIsMissing:
+    @pytest.mark.parametrize(
+        ("written", "missing"),
+        [
+            ("Body.\n", ("title",)),
+            (TITLED, ()),
+            ("---\ntitle:\n---\nBody.\n", ()),
+            # A block that does not parse is a different admission failure.
+            (BROKEN, ()),
+        ],
+        ids=["absent", "present", "null", "unparseable"],
+    )
+    def test_a_new_note(self, written: str, missing: tuple[str, ...]) -> None:
+        assert _check("a.md", written) == missing
 
     @pytest.mark.parametrize(
-        ("mode", "path", "text"),
+        ("stored", "written", "missing"),
         [
-            pytest.param(
-                "auto", "index.md", "---\nokf_version: ' '\n---\n", id="blank"
-            ),
-            pytest.param("auto", "index.md", "# Root\n", id="undeclared-root"),
-            pytest.param("off", "index.md", "---\nokf_version: '0.3'\n---\n", id="off"),
-            pytest.param(
-                "auto", "sub/index.md", "---\nokf_version: '0.3'\n---\n", id="sub"
-            ),
-            pytest.param("auto", "guides/index.md", "# Guides\n", id="no-okf"),
+            (TITLED, "Body.\n", ("title",)),
+            (TITLED, "---\ntitle: U\n---\n", ()),
+            ("Body.\n", "More.\n", ()),
+            ("Body.\n", TITLED, ()),
+            (BROKEN, "Body.\n", ()),
+            ("", "Body.\n", ()),
+        ],
+        ids=[
+            "removed",
+            "kept",
+            "lacked before",
+            "added",
+            "unparseable before",
+            "empty before",
         ],
     )
-    def test_a_reserved_name_outside_a_bundle_is_a_note(
-        self, tmp_path: Path, mode: str, path: str, text: str
+    def test_a_changed_note(
+        self, stored: str, written: str, missing: tuple[str, ...]
     ) -> None:
-        v = _open(tmp_path, okf_mode=mode)
-        try:
-            assert v.writer.write(path, text).missing_required_fields == ["title"]
-        finally:
-            v.close()
+        assert _check("a.md", written, stored) == missing
 
-    def test_a_grant_alone_does_not_make_reserved_files_navigation(
-        self, tmp_path: Path
-    ) -> None:
-        v = _open(tmp_path, okf_mode="auto", okf_write=True)
-        try:
-            result = v.writer.write("guides/log.md", "# Log\n")
-            assert result.missing_required_fields == ["title"]
-        finally:
-            v.close()
+    def test_each_field_is_judged_by_itself_in_the_configured_order(self) -> None:
+        required = ("title", "tags", "kind")
+        stored = "---\nkind: x\ntags: [a]\n---\nBody.\n"
+        assert _check("a.md", "Body.\n", stored, required=required) == ("tags", "kind")
+        assert _check("a.md", "Body.\n", required=required) == required
 
-    def test_a_dot_path_index_md_is_not_a_bundle_member(self) -> None:
-        # On the guard itself: the client boundary refuses dot paths first.
-        guard = RequiredFieldsGuard(
-            required=("title",),
-            is_excluded=lambda _: False,
-            okf_state=lambda: OkfState(mode="on", declared_version=None, active=True),
+    def test_the_log_names_the_setting(self, caplog: pytest.LogCaptureFixture) -> None:
+        with caplog.at_level(logging.INFO, logger="markdown_vault_mcp"):
+            _check("a.md", "Body.\n")
+        [record] = caplog.records
+        assert record.levelno == logging.INFO
+        assert record.getMessage() == (
+            "write_missing_required_fields path=a.md change=create missing=title "
+            "setting=MARKDOWN_VAULT_MCP_REQUIRED_FIELDS"
         )
-        assert guard.check("guides/index.md", "# Guides\n", stored=None) == ()
-        assert guard.check(".hidden/index.md", "# Hidden\n", stored=None) == ("title",)
+
+
+@pytest.mark.small
+class TestExemptPaths:
+    def test_an_excluded_path_is_never_admitted_so_never_reported(self) -> None:
+        assert _check("skip/a.md", "Body.\n") == ()
+
+    @pytest.mark.parametrize(
+        ("path", "missing"),
+        [
+            ("index.md", ()),
+            ("log.md", ()),
+            ("guides/index.md", ()),
+            ("guides/log.md", ()),
+            (".hidden/index.md", ("title",)),
+        ],
+    )
+    def test_reserved_files_of_an_active_bundle(
+        self, path: str, missing: tuple[str, ...]
+    ) -> None:
+        """A dot folder is not part of the bundle."""
+        state = OkfState(mode="on", declared_version=None, active=True)
+        assert _check(path, "# Guides\n", okf_state=lambda: state) == missing
+
+    @pytest.mark.parametrize(
+        ("mode", "path", "written", "missing"),
+        [
+            ("auto", "index.md", DECLARED, ()),
+            ("auto", "index.md", "---\nokf_version: 0.3\n---\n", ()),
+            ("auto", "index.md", "---\nokf_version: ' '\n---\n", ("title",)),
+            ("auto", "index.md", "# Root\n", ("title",)),
+            ("auto", "sub/index.md", DECLARED, ("title",)),
+            ("auto", "log.md", DECLARED, ("title",)),
+            ("off", "index.md", DECLARED, ("title",)),
+        ],
+        ids=["text", "number", "blank", "undeclared", "sub", "log", "off"],
+    )
+    def test_a_write_that_declares_the_bundle_is_its_root(
+        self, mode: str, path: str, written: str, missing: tuple[str, ...]
+    ) -> None:
+        """The role is read from the written content (OKF north star).
+
+        An operator's grant is no bundle: ``server_actions_active`` is ignored.
+        """
+        state = OkfState(
+            mode=mode, declared_version=None, active=False, server_actions_active=True
+        )
+        assert _check(path, written, okf_state=lambda: state) == missing
+
+
+@pytest.mark.medium
+class TestDocumentManager:
+    """What the manager asks the guard, and what it does with the answer."""
+
+    @pytest.mark.parametrize(
+        ("change", "written", "stored"),
+        [
+            (lambda mgr: mgr.write("new.md", "x"), "x", None),
+            (lambda mgr: mgr.write("a.md", "x"), "x", "old\n"),
+            (lambda mgr: mgr.write("latin1.md", "x"), "x", ""),
+            (
+                lambda mgr: mgr.append("new.md", "x", create_if_missing=True),
+                "x",
+                None,
+            ),
+            (lambda mgr: mgr.append("a.md", "x"), "old\nx", "old\n"),
+            (lambda mgr: mgr.edit("a.md", "old", "x"), "x\n", "old\n"),
+        ],
+        ids=["write new", "write", "not UTF-8", "append new", "append", "edit"],
+    )
+    def test_the_guard_sees_the_text_before_and_after(
+        self,
+        tmp_path: Path,
+        change: Callable[[DocumentManager], WriteResult | EditResult],
+        written: str,
+        stored: str | None,
+    ) -> None:
+        guard = Mock(spec=RequiredFieldsGuard)
+        guard.check.return_value = ("title", "tags")
+        manager = document_manager(
+            tmp_path,
+            {"a.md": "old\n", "latin1.md": b"caf\xe9"},
+            read_only=False,
+            required_fields=guard,
+        )
+        result = change(manager)
+        assert result.missing_required_fields == ["title", "tags"]
+        guard.check.assert_called_once_with(result.path, written, stored=stored)
+        assert (tmp_path / result.path).read_text() == written
+
+    def test_the_okf_stamp_is_part_of_the_checked_text(self, tmp_path: Path) -> None:
+        guard = Mock(spec=RequiredFieldsGuard)
+        guard.check.return_value = ()
+        manager = document_manager(
+            tmp_path,
+            {},
+            read_only=False,
+            required_fields=guard,
+            okf_write_enrich=lambda text, *_args, **_kwargs: f"stamped {text}",
+        )
+        assert manager.write("a.md", "x").missing_required_fields is None
+        guard.check.assert_called_once_with("a.md", "stamped x", stored=None)
+
+
+@pytest.mark.medium
+def test_the_vaults_settings_decide_what_is_reported(tmp_path: Path) -> None:
+    def missing(path: str, **settings: Any) -> list[str] | None:
+        vault = Vault(
+            source_dir=tmp_path, settings=VaultSettings(read_only=False, **settings)
+        )
+        try:
+            vault.index.build_index()
+            return vault.writer.write(path, "# A\n").missing_required_fields
+        finally:
+            vault.close()
+
+    required = ["title", "tags"]
+    assert missing("none.md") is None
+    assert missing("a.md", required_frontmatter=required) == required
+    skipped = missing(
+        "skip/a.md", required_frontmatter=required, exclude_patterns=["skip/**"]
+    )
+    assert skipped is None
+    assert missing("log.md", required_frontmatter=required, okf_mode="auto") == required
+    assert missing("b/log.md", required_frontmatter=required, okf_mode="on") is None
 
 
 class TestTools:
+    @pytest.mark.medium
     async def test_each_write_tool_reports_the_fields(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -333,6 +269,7 @@ class TestTools:
             assert results[name]["missing_required_fields"] == ["title"], name
         assert "missing_required_fields" not in kept
 
+    @pytest.mark.small
     def test_the_key_is_absent_when_nothing_is_missing(self) -> None:
         assert "missing_required_fields" not in _write_payload(
             WriteResult(path="n.md", created=True)

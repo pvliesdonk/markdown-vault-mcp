@@ -32,6 +32,5 @@ def document_manager(
         raw = text.encode() if isinstance(text, str) else text
         (root / path).write_bytes(raw)
     options.setdefault("chunk_strategy", WholeDocumentChunker())
-    return DocumentManager(
-        fts=link_index({}), source_dir=root, write_lock=threading.RLock(), **options
-    )
+    options.setdefault("write_lock", threading.RLock())
+    return DocumentManager(fts=link_index({}), source_dir=root, **options)
