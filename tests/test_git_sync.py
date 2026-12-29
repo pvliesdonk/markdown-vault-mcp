@@ -18,7 +18,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from markdown_vault_mcp import domain
-from tests.fixtures.git import _run_git
+from tests.fixtures.git import _run_git, _seed_remote_commit
 from tests.server_factory import make_server
 
 
@@ -87,28 +87,6 @@ def _git_managed_env(
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_GIT_PULL_INTERVAL_S", "0")
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_GIT_PUSH_DELAY_S", "0")
     return git_repo_pair.local_path
-
-
-def _seed_remote_commit(
-    pair: GitRepoPair, *, clone_name: str, file_name: str, body: str
-) -> None:
-    """Push one new commit to the bare remote from a sibling clone.
-
-    Mirrors the helper in ``test_git_force_methods.py`` so this module is
-    self-contained — both modules use the same bare-remote fixture but
-    test different layers (strategy unit tests vs. MCP tool integration).
-    """
-    sibling = pair.remote_path.parent / clone_name
-    sibling.mkdir()
-    _run_git(sibling, "init", "--initial-branch=main")
-    _run_git(sibling, "config", "user.email", "other@example.com")
-    _run_git(sibling, "config", "user.name", "Other")
-    _run_git(sibling, "remote", "add", "origin", str(pair.remote_path))
-    _run_git(sibling, "pull", "origin", "main")
-    (sibling / file_name).write_text(body)
-    _run_git(sibling, "add", file_name)
-    _run_git(sibling, "commit", "-m", f"remote commit: {file_name}")
-    _run_git(sibling, "push", "origin", "main")
 
 
 def _parse_tool_data(result: Any) -> Any:

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git._engine import Accepted, EngineError
+from tests.fixtures.one_engine import OneEngine
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
@@ -60,6 +61,7 @@ class FakeRecorder:
         self._empty = empty
         self._differs = differs
         self._failure = failure
+        self.leftovers: bool | Exception = False
         self.changes: list[PendingChange] = []
         self.revisions: list[Revision] = []
 
@@ -68,9 +70,11 @@ class FakeRecorder:
         return True
 
     def has_unrecorded_changes(self, timeout: float) -> bool:
-        """Return ``False``: nothing changes outside what it is handed."""
+        """Answer :attr:`leftovers`, or fail with it."""
         del timeout
-        return False
+        if isinstance(self.leftovers, Exception):
+            raise self.leftovers
+        return self.leftovers
 
     def accept(self, change: PendingChange) -> Accepted | None:
         """Take *change* on, unless told to refuse it or to find it empty."""
@@ -100,26 +104,6 @@ class FakeRecorder:
         self.revisions.append(Revision(names, message, committer, author))
 
 
-class _OneEngine:
-    """An ``EngineBuilder`` whose every engine is the one it was given."""
-
-    no_history_reason = "fake"
-
-    def __init__(self, recorder: FakeRecorder) -> None:
-        self._recorder = recorder
-
-    def history_root(self, directory: Path) -> Path:
-        del directory
-        return self._recorder.root
-
-    def engine(self, root: Path | None, env: object = None) -> FakeRecorder:
-        del root, env
-        return self._recorder
-
-    def origin_address(self, root: Path) -> None:
-        del root
-
-
 def recording_settings(recorder: FakeRecorder, **settings: Any) -> GitWriteSettings:
     """Return settings of a store that records in *recorder* and exchanges nothing.
 
@@ -128,7 +112,7 @@ def recording_settings(recorder: FakeRecorder, **settings: Any) -> GitWriteSetti
         **settings: Fields of :class:`GitWriteSettings` to set.
     """
     return GitWriteSettings(
-        engines=cast("EngineBuilder", _OneEngine(recorder)),
+        engines=cast("EngineBuilder", OneEngine(recorder)),
         enable_pull=False,
         enable_push=False,
         **settings,

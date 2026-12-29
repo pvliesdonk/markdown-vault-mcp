@@ -68,6 +68,7 @@ _ATTACHING_NOT_DRIVEN = (
 _EXEMPT = ("sync_now", "create_upload_link")
 
 
+@pytest.mark.medium
 class TestUnsyncedCloneIsReported:
     """A write onto a clone that cannot reach its remote says so."""
 
@@ -181,6 +182,7 @@ class TestUnsyncedCloneIsReported:
         assert payload["remote"]["state"] == REMOTE_STATE_UNSYNCED
 
 
+@pytest.mark.small
 class TestAttachIsSafeOnAnyStore:
     """The helper answers for stores that cannot report health at all."""
 
@@ -203,6 +205,7 @@ def _after_a_pull(outcome: str) -> dict[str, Any]:
     return attach_remote_health(cast("Vault", SimpleNamespace(_git_strategy=store)), {})
 
 
+@pytest.mark.small
 class TestAPullOutcomeIsTheHealthWord:
     """A write result names the pull outcome; the log keeps the operator's word."""
 
@@ -246,6 +249,7 @@ def _after_a_push(outcome: str) -> dict[str, Any]:
     return attach_remote_health(cast("Vault", SimpleNamespace(_git_strategy=store)), {})
 
 
+@pytest.mark.small
 class TestAPushOutcomeIsTheHealthWord:
     """A write result names the push outcome; the log keeps the operator's word."""
 
@@ -289,6 +293,7 @@ class TestAPushOutcomeIsTheHealthWord:
         assert _after_a_push(outcome) == {}
 
 
+@pytest.mark.small
 class TestEveryWriteToolIsClassified:
     """A new write tool cannot quietly skip the signal (#1287)."""
 

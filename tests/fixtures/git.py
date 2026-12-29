@@ -111,6 +111,27 @@ def _git_commit(repo: Path, name: str, content: str | bytes, message: str) -> st
     return _git_head(repo)
 
 
+def _seed_remote_commit(
+    pair: GitRepoPair, *, clone_name: str, file_name: str, body: str
+) -> None:
+    """Push one new commit to the bare remote from a sibling clone.
+
+    This simulates an out-of-band update to the upstream that the local
+    clone in *pair* has not yet seen.
+    """
+    sibling = pair.remote_path.parent / clone_name
+    sibling.mkdir()
+    _run_git(sibling, "init", "--initial-branch=main")
+    _run_git(sibling, "config", "user.email", "other@example.com")
+    _run_git(sibling, "config", "user.name", "Other")
+    _run_git(sibling, "remote", "add", "origin", str(pair.remote_path))
+    _run_git(sibling, "pull", "origin", "main")
+    (sibling / file_name).write_text(body)
+    _run_git(sibling, "add", file_name)
+    _run_git(sibling, "commit", "-m", f"remote commit: {file_name}")
+    _run_git(sibling, "push", "origin", "main")
+
+
 @pytest.fixture
 def git_repo(tmp_path: Path, isolated_git: None) -> Path:  # noqa: ARG001
     """Create a minimal git repository for testing."""

@@ -1,10 +1,15 @@
-"""An in-memory exchange engine, for running the sync policy with no git behind it."""
+"""An in-memory exchange engine, for running the sync policy with no git behind it.
+
+It passes the contract in ``tests/fixtures/exchange_contract.py``.
+"""
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
+from markdown_vault_mcp.git import GitWriteSettings, GitWriteStrategy
 from markdown_vault_mcp.git._engine import (
     Conflict,
     EngineCommandError,
@@ -12,11 +17,16 @@ from markdown_vault_mcp.git._engine import (
     EngineRefusal,
     Integration,
 )
+from markdown_vault_mcp.git.bootstrap import RepoBootstrap
+from markdown_vault_mcp.git.push_scheduler import PushScheduler
+from tests.fixtures.one_engine import OneEngine
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from markdown_vault_mcp.git._engine import Signatory, Standing
+    from markdown_vault_mcp.git._engines import EngineBuilder
+    from markdown_vault_mcp.git.health import SyncHealthTracker
 
 COUNTERPART = "the-other-copy"
 
@@ -26,23 +36,32 @@ class FakeExchange:
 
     Args:
         parents: Each revision's parents.
-        here: The revision the vault is at.
-        there: The revision the other copy is at, or ``None`` for no line to
-            exchange with.
+        here: The revision the vault is at, or ``None`` for none yet.
+        there: The revision the other copy is at, or ``None`` for none yet.
+        linked: Whether there is a line to exchange with at all.
     """
 
     def __init__(
-        self, parents: dict[str, tuple[str, ...]], here: str, there: str | None
+        self,
+        parents: dict[str, tuple[str, ...]],
+        here: str | None,
+        there: str | None,
+        *,
+        linked: bool = True,
     ) -> None:
-        self._parents = parents
+        self._parents = dict(parents)
+        self.linked = linked
         self.here = here
         self.there = there
         self.reachable = True
         self.comparable = True
-        self.countable = True
+        self.count_failure: EngineError | None = None
+        self.publish_failure: Exception | None = None
         self.conflicts: tuple[Conflict, ...] = ()
         self.integration_failure: EngineError | None = None
         self.unrecorded_change = False
+        self.leftovers: bool | Exception = False
+        self.inspections = 0
         self.unfinished_operation = False
         self.recorded: list[tuple[str, Signatory]] = []
         self.objects: dict[str, bytes] = {}
@@ -55,7 +74,28 @@ class FakeExchange:
         """A directory nothing is read from."""
         return Path("nowhere")
 
-    def _history(self, revision: str) -> set[str]:
+    def keeps_history(self) -> bool:
+        """Return ``True``: it has revisions to exchange."""
+        return True
+
+    def has_unrecorded_changes(self, timeout: float) -> bool:
+        """Answer :attr:`leftovers`, or fail with it.
+
+        :attr:`unrecorded_change` is another matter: it stands in the way of
+        an advance.
+        """
+        del timeout
+        self.inspections += 1
+        if isinstance(self.leftovers, Exception):
+            raise self.leftovers
+        return self.leftovers
+
+    def _history(self, revision: str | None) -> set[str]:
+        """Return *revision* and all it descends from; nothing for no revision."""
+        if revision is None:
+            return set()
+        if revision not in self._parents:
+            raise EngineCommandError(("history",), 128, f"no revision {revision}")
         seen: set[str] = set()
         pending = [revision]
         while pending:
@@ -65,8 +105,15 @@ class FakeExchange:
                 pending.extend(self._parents[current])
         return seen
 
-    def current_revision(self) -> str:
+    def current_revision(self) -> str | None:
         """Return where the vault is."""
+        return self.here
+
+    def record_here(self) -> str:
+        """Record a revision on top of where the vault is, and return it."""
+        base = self.here
+        self.here = "first" if base is None else f"{base}'"
+        self._parents[self.here] = () if base is None else (base,)
         return self.here
 
     def receive(self) -> None:
@@ -77,7 +124,7 @@ class FakeExchange:
 
     def counterpart(self) -> str | None:
         """Return the one name this engine has for the other copy's line."""
-        return None if self.there is None else COUNTERPART
+        return COUNTERPART if self.linked else None
 
     def received_revision(self, counterpart: str) -> str | None:
         """Return where the other copy is."""
@@ -87,13 +134,13 @@ class FakeExchange:
     def descends(self, revision: str, ancestor: str) -> bool:
         """Answer from the parent map, or fail when told it cannot tell."""
         if not self.comparable:
-            raise EngineCommandError(("descends",), 128, "cannot tell")
+            raise EngineCommandError(("descends",), 128, "cannot tell\n  why\n")
         return ancestor in self._history(revision)
 
-    def revisions_beyond(self, revision: str, base: str) -> int:
-        """Count what *revision* has that *base* lacks, or fail when told to."""
-        if not self.countable:
-            raise EngineCommandError(("count",), 128, "cannot count")
+    def revisions_beyond(self, revision: str, base: str | None) -> int:
+        """Count what *revision* has that *base* lacks, or fail as told."""
+        if self.count_failure is not None:
+            raise self.count_failure
         return len(self._history(revision) - self._history(base))
 
     def integrate(self, revision: str, other: str) -> Integration:
@@ -131,7 +178,7 @@ class FakeExchange:
     def advance(self, revision: str) -> None:
         """Move the vault to *revision* when it descends from where it is."""
         self.calls.append(f"advance {revision}")
-        if self.here not in self._history(revision):
+        if self.here is not None and self.here not in self._history(revision):
             raise EngineRefusal("not a descendant")
         if self.unfinished_operation:
             raise EngineRefusal("not advanced: a rebase is in progress")
@@ -146,12 +193,80 @@ class FakeExchange:
 
     def has_unpublished(self, counterpart: str) -> bool:
         """Return whether the vault is ahead of the other copy."""
-        assert counterpart == COUNTERPART and self.there is not None
-        return self.revisions_beyond(self.here, self.there) > 0
+        assert counterpart == COUNTERPART
+        return (
+            self.here is not None and self.revisions_beyond(self.here, self.there) > 0
+        )
 
     def publish(self) -> None:
-        """Move the other copy to where the vault is, unless it has more."""
+        """Move the other copy to where the vault is.
+
+        It fails when the other copy has more or is out of reach.
+        """
         self.calls.append("publish")
+        if self.publish_failure is not None:
+            raise self.publish_failure
+        if not self.reachable:
+            raise EngineCommandError(("publish",), 128, "the other copy is away")
         if self.there is not None and self.there not in self._history(self.here):
-            raise EngineRefusal("rejected: non-fast-forward")
+            raise EngineCommandError(("publish",), 1, "rejected (non-fast-forward)")
         self.there = self.here
+
+
+def exchanging_settings(engine: FakeExchange, **settings: Any) -> GitWriteSettings:
+    """Return settings of a store that pulls and pushes through *engine*.
+
+    Args:
+        engine: The engine the store uses.
+        **settings: Fields of :class:`GitWriteSettings` to set; pulling and
+            pushing are on, and large-file content is off.
+    """
+    return GitWriteSettings(
+        **{
+            "engines": cast("EngineBuilder", OneEngine(engine)),
+            "enable_pull": True,
+            "enable_push": True,
+            "git_lfs": False,
+            **settings,
+        }
+    )
+
+
+def exchanging_store(engine: FakeExchange, **settings: Any) -> GitWriteStrategy:
+    """Return a started store over *engine*; see :func:`exchanging_settings`."""
+    return GitWriteStrategy(
+        exchanging_settings(engine, **settings), repo_path=engine.root
+    )
+
+
+def scheduler_over(
+    engine: FakeExchange,
+    health: SyncHealthTracker,
+    *,
+    lock: threading.Lock | None = None,
+    token: str | None = None,
+) -> PushScheduler:
+    """Return a push scheduler that publishes through *engine*, with no timer.
+
+    Args:
+        engine: The engine it publishes through.
+        health: Where it reports each outcome.
+        lock: The lock it shares with the store; its own when left out.
+        token: A credential to keep out of the log.
+    """
+    lock = lock or threading.Lock()
+    bootstrap = RepoBootstrap(
+        lock=lock,
+        token=token,
+        username="user",
+        repo_url=None,
+        engines=cast("EngineBuilder", OneEngine(engine)),
+    )
+    bootstrap.ensure_git_root(engine.root)
+    return PushScheduler(
+        lock=lock,
+        bootstrap=bootstrap,
+        health=health,
+        enable_push=True,
+        push_delay_s=0,
+    )
