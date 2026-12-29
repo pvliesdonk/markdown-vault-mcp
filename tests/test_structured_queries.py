@@ -2,19 +2,25 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.fts_index import FTSIndex
 from markdown_vault_mcp.query_types import NoteGrouping, NoteQuery
+from tests.fixtures.hypothesis_budget import examples
 from tests.fixtures.structured_queries import add_note
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from markdown_vault_mcp.query_types import QueryScope
 
 
 @pytest.fixture
@@ -105,6 +111,9 @@ def test_literal_path_modes_and_order(index: FTSIndex) -> None:
     for mode, pattern in [("prefix", "strasse[*]"), ("substring", "ASSE[*]%")]:
         page = index.query_documents(NoteQuery(pattern=pattern, pattern_mode=mode))
         assert page.total == 2
+    # A glob, which a caller writes, does tell the cases apart.
+    globbed = index.query_documents(NoteQuery(pattern="[AZa].md", order="path"))
+    assert [item["path"] for item in globbed.items] == ["Z.md", "a.md"]
 
 
 @pytest.mark.small
@@ -127,6 +136,20 @@ def test_group_population_and_missing(index: FTSIndex) -> None:
     assert limited.total == 3
     assert limited.missing == 1
     assert limited.truncated
+
+
+@pytest.mark.small
+def test_a_group_is_a_folder_or_a_value_of_the_named_field(index: FTSIndex) -> None:
+    add_note(index, "a.md", frontmatter={"tags": ["wrong"], "kind": "wanted"})
+    add_note(index, "notes/deep/b.md", frontmatter={"kind": "wanted"})
+    kinds = index.aggregate_documents(NoteQuery(), NoteGrouping(by="tag", field="kind"))
+    assert kinds.buckets == [{"key": "wanted", "count": 2}]
+    assert kinds.missing == 0
+    folders = index.aggregate_documents(NoteQuery(), NoteGrouping(by="folder"))
+    assert folders.buckets == [
+        {"key": "", "count": 1},
+        {"key": "notes/deep", "count": 1},
+    ]
 
 
 @pytest.mark.small
@@ -393,6 +416,76 @@ def test_invalid_grouping_axis() -> None:
     """Invalid grouping axis."""
     with pytest.raises(ValueError, match="by must"):
         NoteGrouping(by="bad")
+
+
+_RECORDS = st.lists(
+    st.tuples(
+        st.booleans(),
+        st.booleans(),
+        st.sampled_from(["", "nested/", "nested/deep/"]),
+        st.none() | st.text(),
+    ),
+    max_size=7,
+)
+
+
+@pytest.mark.medium  # Hypothesis
+@settings(max_examples=examples(100), deadline=None)
+@given(
+    records=_RECORDS,
+    scope=st.sampled_from(["all", "body", "metadata"]),
+    by_first_tag=st.booleans(),
+    size=st.integers(min_value=1, max_value=8),
+)
+@example(
+    records=[(False, True, "nested/", "Straße=值"), (False, True, "", "")],
+    scope="body",
+    by_first_tag=True,
+    size=1,
+)
+def test_pages_count_and_groups_agree_on_the_notes(
+    records: list[tuple[bool, bool, str, str | None]],
+    scope: QueryScope,
+    by_first_tag: bool,
+    size: int,
+) -> None:
+    """Each record is a note: in its title, in its body, its folder, its tag."""
+    wanted = records[0][3] if records and by_first_tag else None
+    expected: dict[str, str] = {}
+    index = FTSIndex(":memory:", indexed_frontmatter_fields=["tags"])
+    try:
+        for number, (in_title, in_body, folder, tag) in enumerate(records):
+            path = f"{folder}{number}.md"
+            add_note(
+                index,
+                path,
+                title="needle" if in_title else "Other",
+                bodies=["needle twice", "needle"] if in_body else ["Unrelated"],
+                frontmatter={} if tag is None else {"tags": [tag]},
+            )
+            found = {"all": in_title or in_body, "body": in_body, "metadata": in_title}
+            if found[scope] and wanted in (None, tag):
+                expected[path] = folder.rstrip("/")
+        filters = {} if wanted is None else {"tags": wanted}
+        spec = NoteQuery(query="needle", scope=scope, filters=filters, limit=size)
+        pages = [
+            index.query_documents(replace(spec, offset=offset))
+            for offset in range(0, len(expected) + 1, size)
+        ]
+        count = index.count_documents_matching(spec)
+        groups = index.aggregate_documents(spec, NoteGrouping(by="folder"))
+    finally:
+        index.close()
+    paths = [item["path"] for page in pages for item in page.items]
+    assert sorted(paths) == sorted(expected)
+    assert {page.total for page in pages} == {len(expected)}
+    assert [page.truncated for page in pages] == [
+        (number + 1) * size < len(expected) for number in range(len(pages))
+    ]
+    assert count.total == groups.total == len(expected)
+    assert {bucket["key"]: bucket["count"] for bucket in groups.buckets} == Counter(
+        expected.values()
+    )
 
 
 # Over the cap on purpose, so filling the index takes most of the time.
