@@ -61,17 +61,23 @@ async def test_a_path_gets_its_conventions_and_no_walk(stub_tools: StubTools) ->
 
 
 @pytest.mark.small
+@pytest.mark.parametrize(
+    ("entries", "folders"),
+    [([_ROOT], ["", "n"]), ([], [])],
+    ids=["some", "none"],
+)
 async def test_without_a_path_every_folder_with_conventions_is_named(
-    stub_tools: StubTools,
+    stub_tools: StubTools, entries: list[ConventionEntry], folders: list[str]
 ) -> None:
+    """Both lists are there, and empty, when there are no conventions."""
     conventions = stub_tools.vault.conventions
-    conventions.for_path.return_value = [_ROOT]
-    conventions.list_folders.return_value = ["", "n"]
+    conventions.for_path.return_value = entries
+    conventions.list_folders.return_value = folders
     result = await stub_tools.call("get_conventions")
     assert result.structured_content == {
         "path": "",
-        "conventions": [asdict(_ROOT)],
-        "convention_folders": ["", "n"],
+        "conventions": [asdict(entry) for entry in entries],
+        "convention_folders": folders,
     }
     assert conventions.for_path.call_args == call("")
 
