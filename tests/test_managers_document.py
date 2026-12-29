@@ -358,8 +358,9 @@ class TestEdit:
         with pytest.raises(DocumentNotFoundError):
             doc_mgr.edit("missing.md", old_text="x", new_text="y")
 
+    @pytest.mark.medium
     def test_edit_not_found_raises_conflict(self, doc_mgr: DocumentManager) -> None:
-        with pytest.raises(EditConflictError, match="not found"):
+        with pytest.raises(EditConflictError, match=r"not found in alpha\.md$"):
             doc_mgr.edit("alpha.md", old_text="NOPE NOPE NOPE", new_text="x")
 
     def test_edit_read_only_raises(self, ro_doc_mgr: DocumentManager) -> None:
