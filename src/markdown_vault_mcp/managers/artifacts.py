@@ -41,7 +41,11 @@ from markdown_vault_mcp.exceptions import (
     ReadOnlyError,
 )
 from markdown_vault_mcp.hashing import compute_etag
-from markdown_vault_mcp.managers._write_kernel import atomic_write, check_if_match
+from markdown_vault_mcp.managers._write_kernel import (
+    atomic_write,
+    check_if_match,
+    check_target_free,
+)
 from markdown_vault_mcp.source_probe import require_vault_root
 from markdown_vault_mcp.types import AttachmentContent, WriteResult
 from markdown_vault_mcp.utils import (
@@ -434,12 +438,11 @@ class ArtifactStore:
             self._refuse_submodule(new_abs, "new_path", new_path)
             if not is_regular_file(old_abs):
                 raise DocumentNotFoundError.attachment(old_path)
-            if is_regular_file(new_abs):
-                raise DocumentExistsError(
-                    f"Target already exists: {new_path!r}. Pass a new_path that "
-                    "is free; list_documents(include_attachments=True) shows "
-                    "what exists."
-                )
+            check_target_free(
+                new_abs,
+                new_path,
+                listing="list_documents(include_attachments=True)",
+            )
             check_if_match(old_abs, old_path, if_match)
             new_abs.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(old_abs), str(new_abs))

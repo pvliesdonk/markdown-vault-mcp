@@ -662,6 +662,19 @@ class TestRename:
         with pytest.raises(DocumentExistsError):
             doc_mgr.rename("alpha.md", "beta.md")
 
+    @pytest.mark.medium  # moves files on disk
+    @pytest.mark.parametrize(
+        ("path", "target"), [("alpha.md", "taken.md"), ("image.png", "taken.png")]
+    )
+    def test_rename_onto_a_folder_moves_nothing(
+        self, doc_mgr: DocumentManager, doc_vault: Path, path: str, target: str
+    ) -> None:
+        (doc_vault / target).mkdir()
+        with pytest.raises(DocumentExistsError, match=f"'{target}' is a folder"):
+            doc_mgr.rename(path, target)
+        assert (doc_vault / path).is_file()
+        assert list((doc_vault / target).iterdir()) == []
+
     def test_rename_read_only_raises(self, ro_doc_mgr: DocumentManager) -> None:
         with pytest.raises(ReadOnlyError):
             ro_doc_mgr.rename("alpha.md", "other.md")

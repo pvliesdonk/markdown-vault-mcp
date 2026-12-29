@@ -1550,7 +1550,7 @@ operator learns why the note was left out.
 | `SubmodulePathError` | `write()`, `append()`, `edit()`, `delete()`, `rename()`, `move_folder()`, `write_attachment()`, `okf_convert_links()`, `okf_generate_index()`, `okf_seed_log()` | The path lies in a git submodule or plain nested repository, or the folder holds one, so git would never commit the change (#1564, #1949). A subclass of `InvalidRequestError` |
 | `ReadOnlyError` | `write()`, `edit()`, `delete()`, `rename()`; `build_embeddings(force=True)` | `read_only=True`; for a forced rebuild, a vault built with `owns_index_files=False`, which never creates or replaces the embedding store's files (#1778) |
 | `EditConflictError` | `edit()` | `old_text` not found or appears more than once. Includes optional diagnostic fields: `closest_match_line`, `first_diff_char`, `expected_snippet`, `found_snippet` |
-| `DocumentExistsError` | `rename()` | `new_path` already exists |
+| `DocumentExistsError` | `rename()` | Something is already at `new_path`: a file, or a folder (#3098) |
 | `ConcurrentModificationError` | `write()`, `edit()`, `delete()`, `rename()`, `write_attachment()` | `if_match` provided and current file hash does not match (for a tolerant `rename()`, nor do recorded link rewrites lead from it; #1492) |
 | `EmbeddingsNotConfiguredError` | `build_embeddings()`, `search()` (semantic/hybrid mode) | No `embedding_provider` configured. A subclass of `InvalidRequestError`, so still a `ValueError` |
 | `EmbeddingsRebuildFailedError` | `search()` (semantic/hybrid mode), `build_embeddings()` | A changed model or dimension needed a rebuild and it published nothing, so the old vectors cannot answer; the next call retries (#1946). A subclass of `RuntimeError` |
@@ -4721,7 +4721,8 @@ entries, triggers `on_write`. Raises `DocumentNotFoundError` if not found.
 FTS/embedding entries with new ones under the new path; updates
 embedding metadata in-place. Triggers `on_write` with the new path. Raises
 `DocumentNotFoundError` if `old_path` does not exist. Raises
-`DocumentExistsError` if `new_path` already exists.
+`DocumentExistsError` if anything is at `new_path`, a folder included (#3098);
+nothing moves then.
 
 When `update_links=True` and `old_path` is a `.md` document, every document
 that links to `old_path` is also updated so its links point to `new_path`.
