@@ -12,6 +12,7 @@ from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.config_sections._assembly import VaultInstances
 from markdown_vault_mcp.facets.index import IndexFacet
 from markdown_vault_mcp.facets.reader import ReaderFacet
+from markdown_vault_mcp.facets.writer import WriterFacet
 from markdown_vault_mcp.types import IndexStats, ReindexResult
 from markdown_vault_mcp.vault import Vault
 
@@ -45,6 +46,7 @@ def built_vault() -> Iterator[BuiltVault]:
     vault.index.embeddings_status.return_value = status
     vault.reader = Mock(spec=ReaderFacet)
     vault.reader.search.return_value = []
+    vault.writer = Mock(spec=WriterFacet)
     vault.okf.state.return_value.active = False
     instances = Mock(spec=VaultInstances)
     settings = VaultSettings()

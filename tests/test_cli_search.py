@@ -19,6 +19,7 @@ from markdown_vault_mcp.exceptions import StoreCorruptError, StoreIncompatibleEr
 from markdown_vault_mcp.facets.index import IndexFacet
 from markdown_vault_mcp.types import SearchResult
 from tests.fixtures.embedding_provider import MockEmbeddingProvider
+from tests.fixtures.keyword_index_holder import Holder
 from tests.fixtures.vector_store_files import stored_vector_files
 
 if TYPE_CHECKING:
@@ -264,6 +265,16 @@ class TestOnDisk:
         finally:
             server.close()
         assert _dump(index_file) == before
+
+    def test_a_search_runs_beside_the_server_that_owns_the_index(
+        self, index_file: Path
+    ) -> None:
+        """The commands that write are refused there (#1890)."""
+        server = Holder(index_file)
+        try:
+            assert _found() == ["a.md"]
+        finally:
+            server.stop()
 
     @pytest.mark.parametrize("fault", ["another-dimension", "damaged"])
     @pytest.mark.usefixtures("one_note_folder")

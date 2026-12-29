@@ -49,8 +49,7 @@ tests = [
 
 # Left out of the source list, because their tests cannot be small:
 # - _jobs.py: its deadlines run on the real event loop (#2889);
-# - _transfer_sink.py: it hands the vault's work to a thread;
-# - _http_logging.py: only the CLI tests cover it, and those are #2869's.
+# - _transfer_sink.py: it hands the vault's work to a thread.
 [[subsystem]]
 name = "settings-and-runtime"
 issue = 2866
@@ -365,4 +364,30 @@ tests = [
     "tests/test_vault_files.py",
     "tests/test_write_kernel.py",
     "tests/test_write_link_report.py",
+]
+
+# Left out of the source list, because most of what they do is disk or a
+# thread, and their tests are medium for it:
+# - _cli_client.py reads the profile file that names a server;
+# - _cli_read.py builds the local vault that a reader command asks.
+# _serve.py and _http_path.py belong to settings-and-runtime.
+[[subsystem]]
+name = "cli"
+issue = 2869
+source = [
+    "src/markdown_vault_mcp/_cli_admin.py",
+    "src/markdown_vault_mcp/_cli_discovery.py",
+    "src/markdown_vault_mcp/_cli_graph.py",
+    "src/markdown_vault_mcp/_cli_options.py",
+    "src/markdown_vault_mcp/_cli_output.py",
+    "src/markdown_vault_mcp/_cli_paths.py",
+    "src/markdown_vault_mcp/_cli_query.py",
+    "src/markdown_vault_mcp/_cli_reader.py",
+    "src/markdown_vault_mcp/_cli_remote.py",
+    "src/markdown_vault_mcp/_http_logging.py",
+    "src/markdown_vault_mcp/cli.py",
+]
+tests = [
+    "tests/test_cli_*.py",
+    "tests/test_http_logging.py",
 ]
