@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import concurrent.futures
-import json
-import logging
 from typing import TYPE_CHECKING, Literal
-from unittest.mock import create_autospec, patch
+from unittest.mock import create_autospec
 
 import pytest
 
@@ -27,22 +25,17 @@ from markdown_vault_mcp.hashing import compute_file_hash
 from markdown_vault_mcp.types import (
     DeleteResult,
     EditResult,
-    ListedNote,
-    NoteInfo,
     SubtreeToc,
     TocEntry,
-    VaultStats,
     WriteResult,
 )
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
-from tests.fixtures.vectors import metadata_by_path
+from tests.fixtures.embedding_provider import CountingProvider, MockEmbeddingProvider
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
-
-    from .conftest import MockEmbeddingProvider
 
 
 # ---------------------------------------------------------------------------
@@ -53,376 +46,21 @@ if TYPE_CHECKING:
 def _make_vault(
     source_dir: Path,
     *,
-    index_path: Path | None = None,
-    embeddings_path: Path | None = None,
-    embedding_provider: MockEmbeddingProvider | None = None,
-    indexed_frontmatter_fields: list[str] | None = None,
     state_path: Path | None = None,
     read_only: bool = True,
     on_write: object = None,
-    exclude_patterns: list[str] | None = None,
     chunk_overlap_words: int = 0,
 ) -> Vault:
-    """Create a Vault for testing with sensible defaults.
-
-    Uses an in-memory SQLite index unless *index_path* is given.
-
-    Args:
-        source_dir: Root directory of the markdown vault.
-        index_path: Optional path to a persistent SQLite file.
-        embeddings_path: Base path for vector sidecar files.
-        embedding_provider: Provider for semantic search.
-        indexed_frontmatter_fields: Fields to index in document_tags.
-        state_path: Path for the change-tracker state file.
-        read_only: When True, write operations raise ReadOnlyError.
-        on_write: Optional callback for write operations.
-        exclude_patterns: Glob patterns to exclude from indexing.
-        chunk_overlap_words: Overlap words for heading chunker.
-
-    Returns:
-        A configured :class:`Vault` instance.
-    """
+    """Create a Vault with an in-memory index and sensible defaults."""
     return Vault(
         source_dir=source_dir,
         settings=VaultSettings(
-            index_path=index_path,
-            embeddings_path=embeddings_path,
-            indexed_frontmatter_fields=indexed_frontmatter_fields,
             state_path=state_path,
             read_only=read_only,
-            exclude_patterns=exclude_patterns,
             chunk_overlap_words=chunk_overlap_words,
         ),
-        embedding_provider=embedding_provider,
         on_write=on_write,
     )
-
-
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def vault(vault_path: Path) -> Iterator[Vault]:
-    """Built Vault backed by the clean vault fixture."""
-    col = _make_vault(vault_path)
-    try:
-        col.index.build_index()
-        yield col
-    finally:
-        col.close()
-
-
-# ---------------------------------------------------------------------------
-# Build / indexing tests
-# ---------------------------------------------------------------------------
-
-
-class TestBuildIndex:
-    def test_build_index_from_fixtures(self, vault_path: Path) -> None:
-        """build_index() indexes all parseable documents and their chunks."""
-        col = _make_vault(vault_path)
-        stats = col.index.build_index()
-
-        # 9 valid .md files (excludes invalid_utf8.md; malformed_yaml.md skipped).
-        assert stats.documents_indexed == 9
-        # All fixtures are short (<= 30 lines) → 1 chunk each.
-        assert stats.chunks_indexed == 9
-        assert stats.skipped >= 0
-
-    def test_build_index_force_rebuild(self, vault_path: Path) -> None:
-        """build_index(force=True) rebuilds without crashing."""
-        col = _make_vault(vault_path)
-        col.index.build_index()
-        stats = col.index.build_index(force=True)
-
-        assert stats.documents_indexed == 9
-        assert stats.chunks_indexed == 9
-
-    def test_build_index_idempotent_without_force(self, vault_path: Path) -> None:
-        """Calling build_index() twice (no force) does not double-index."""
-        col = _make_vault(vault_path)
-        col.index.build_index()
-        # Second call is a no-op; documents_indexed reflects existing count.
-        stats2 = col.index.build_index()
-        assert stats2.documents_indexed == 9
-
-    def test_reindex_detects_new_file(self, tmp_path: Path, vault_path: Path) -> None:
-        """reindex() detects and indexes a file added after build_index()."""
-        state_path = tmp_path / "state.json"
-        col = _make_vault(vault_path, state_path=state_path)
-        col.index.build_index()
-
-        # Add a new file to the vault.
-        new_file = vault_path / "added_note.md"
-        new_file.write_text("# Added Note\n\nThis was added after initial index.\n")
-
-        result = col.index.reindex()
-
-        assert result.added >= 1
-
-    def test_build_index_continues_on_upsert_error(self, vault_path: Path) -> None:
-        """build_index() skips documents that fail to index and continues."""
-        col = _make_vault(vault_path)
-        call_count = 0
-        original_upsert = col._fts.upsert_note
-
-        def upsert_that_fails_once(note):
-            nonlocal call_count
-            call_count += 1
-            if call_count == 1:
-                raise TypeError("simulated serialization error")
-            return original_upsert(note)
-
-        with patch.object(col._fts, "upsert_note", side_effect=upsert_that_fails_once):
-            stats = col.index.build_index()
-
-        # One document errored, remaining 8 indexed successfully.
-        assert stats.documents_indexed == 8
-        assert stats.chunks_indexed == 8
-
-    def test_reindex_continues_on_upsert_error(
-        self, tmp_path: Path, vault_path: Path
-    ) -> None:
-        """reindex() skips documents that fail to upsert and continues."""
-        state_path = tmp_path / "state.json"
-        col = _make_vault(vault_path, state_path=state_path)
-        col.index.build_index()
-
-        # Add two new files.
-        (vault_path / "new_a.md").write_text("# A\n\nContent A.\n")
-        (vault_path / "new_b.md").write_text("# B\n\nContent B.\n")
-
-        call_count = 0
-        original_upsert = col._fts.upsert_note
-
-        def upsert_that_fails_once(note):
-            nonlocal call_count
-            call_count += 1
-            if call_count == 1:
-                raise TypeError("simulated serialization error")
-            return original_upsert(note)
-
-        with patch.object(col._fts, "upsert_note", side_effect=upsert_that_fails_once):
-            result = col.index.reindex()
-
-        # One of the two added files failed, the other succeeded.
-        assert result.added == 1
-
-    def test_reindex_respects_exclude_patterns(
-        self, tmp_path: Path, vault_path: Path
-    ) -> None:
-        """reindex() must not index files matching exclude_patterns."""
-        state_path = tmp_path / "state.json"
-        col = _make_vault(
-            vault_path,
-            state_path=state_path,
-            exclude_patterns=["scratch/**"],
-        )
-        col.index.build_index()
-
-        # Add a file inside an excluded directory after the initial index.
-        excluded_dir = vault_path / "scratch" / "agents"
-        excluded_dir.mkdir(parents=True, exist_ok=True)
-        (excluded_dir / "knowledge-gaps.md").write_text(
-            "---\ntitle: knowledge-gaps\n---\n\n# Knowledge Gaps\n"
-        )
-
-        result = col.index.reindex()
-
-        # The excluded file should NOT be indexed.
-        paths = [row["path"] for row in col._fts.list_notes()]
-        assert "scratch/agents/knowledge-gaps.md" not in paths
-        # The file should not count as added.
-        assert result.added == 0
-
-        # Second reindex: excluded file is still absent (tracker reports it as
-        # "added" again since it's never saved to state, but the filter skips it).
-        result2 = col.index.reindex()
-        paths2 = [row["path"] for row in col._fts.list_notes()]
-        assert "scratch/agents/knowledge-gaps.md" not in paths2
-        assert result2.added == 0
-
-    def test_reindex_purges_stale_excluded_docs(
-        self, tmp_path: Path, vault_path: Path
-    ) -> None:
-        """reindex() removes pre-existing excluded docs from a persistent index."""
-        state_path = tmp_path / "state.json"
-        index_path = tmp_path / "index.db"
-
-        # Phase 1: build index WITHOUT exclude_patterns (simulates old behaviour).
-        excluded_dir = vault_path / "scratch"
-        excluded_dir.mkdir(parents=True, exist_ok=True)
-        (excluded_dir / "test.md").write_text("# Excluded\nSome content.\n")
-
-        col1 = _make_vault(vault_path, state_path=state_path, index_path=index_path)
-        col1.index.build_index()
-
-        # The file is in the index because no exclude_patterns were set.
-        paths1 = [row["path"] for row in col1._fts.list_notes()]
-        assert "scratch/test.md" in paths1
-
-        # Phase 2: create a new Vault WITH exclude_patterns and reindex.
-        col2 = _make_vault(
-            vault_path,
-            state_path=state_path,
-            index_path=index_path,
-            exclude_patterns=["scratch/**"],
-        )
-        # col2 shares the persistent DB; build_index() short-circuits on
-        # populated FTS state alone (issue #525), so this is fast.
-        col2.index.build_index()
-        col2.index.reindex()
-
-        # The stale excluded doc should be purged.
-        paths2 = [row["path"] for row in col2._fts.list_notes()]
-        assert "scratch/test.md" not in paths2
-
-    def test_reindex_purges_stale_excluded_docs_with_embeddings(
-        self,
-        tmp_path: Path,
-        vault_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """reindex() purges stale excluded docs from both FTS and vector index."""
-        state_path = tmp_path / "state.json"
-        index_path = tmp_path / "index.db"
-        embeddings_path = tmp_path / "embeddings"
-
-        # Phase 1: build + embed WITHOUT exclude_patterns.
-        excluded_dir = vault_path / "scratch"
-        excluded_dir.mkdir(parents=True, exist_ok=True)
-        (excluded_dir / "test.md").write_text("# Excluded\nSome content.\n")
-
-        col1 = _make_vault(
-            vault_path,
-            state_path=state_path,
-            index_path=index_path,
-            embeddings_path=embeddings_path,
-            embedding_provider=mock_provider,
-        )
-        col1.index.build_index()
-        col1.index.build_embeddings()
-        assert col1._vectors is not None
-        vec_paths1 = [
-            m["path"]
-            for m in [
-                m for rows in metadata_by_path(col1._vectors).values() for m in rows
-            ]
-        ]
-        assert "scratch/test.md" in vec_paths1
-
-        # Phase 2: reindex WITH exclude_patterns — stale doc purged from both.
-        col2 = _make_vault(
-            vault_path,
-            state_path=state_path,
-            index_path=index_path,
-            embeddings_path=embeddings_path,
-            embedding_provider=mock_provider,
-            exclude_patterns=["scratch/**"],
-        )
-        col2.index.build_index()
-        col2.index.reindex()
-
-        paths2 = [row["path"] for row in col2._fts.list_notes()]
-        assert "scratch/test.md" not in paths2
-        # Vectors should also be purged (loaded via _load_vectors before purge).
-        assert col2._vectors is not None
-        vec_paths2 = [
-            m["path"]
-            for m in [
-                m for rows in metadata_by_path(col2._vectors).values() for m in rows
-            ]
-        ]
-        assert "scratch/test.md" not in vec_paths2
-
-    def test_build_index_purges_stale_excluded_docs(
-        self, tmp_path: Path, vault_path: Path
-    ) -> None:
-        """build_index() removes pre-existing excluded docs from a persistent index."""
-        index_path = tmp_path / "index.db"
-
-        # Phase 1: build index WITHOUT exclude_patterns.
-        excluded_dir = vault_path / "scratch"
-        excluded_dir.mkdir(parents=True, exist_ok=True)
-        (excluded_dir / "test.md").write_text("# Excluded\nSome content.\n")
-
-        col1 = _make_vault(vault_path, index_path=index_path)
-        col1.index.build_index()
-        paths1 = [row["path"] for row in col1._fts.list_notes()]
-        assert "scratch/test.md" in paths1
-
-        # Phase 2: new Vault WITH exclude_patterns. Per issue #525 the
-        # short-circuit fires on populated FTS state alone, so a plain
-        # build_index() would no-op — config changes (exclude_patterns,
-        # required_frontmatter) need an explicit force=True rebuild.
-        col2 = _make_vault(
-            vault_path,
-            index_path=index_path,
-            exclude_patterns=["scratch/**"],
-        )
-        col2.index.build_index(force=True)
-        paths2 = [row["path"] for row in col2._fts.list_notes()]
-        assert "scratch/test.md" not in paths2
-
-    def test_build_index_purges_stale_excluded_docs_with_embeddings(
-        self,
-        tmp_path: Path,
-        vault_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """build_index() purges stale excluded docs from vector sidecar too."""
-        index_path = tmp_path / "index.db"
-        embeddings_path = tmp_path / "embeddings"
-
-        # Phase 1: build + embed WITHOUT exclude_patterns.
-        excluded_dir = vault_path / "scratch"
-        excluded_dir.mkdir(parents=True, exist_ok=True)
-        (excluded_dir / "test.md").write_text("# Excluded\nSome content.\n")
-
-        col1 = _make_vault(
-            vault_path,
-            index_path=index_path,
-            embeddings_path=embeddings_path,
-            embedding_provider=mock_provider,
-        )
-        col1.index.build_index()
-        col1.index.build_embeddings()
-        assert col1._vectors is not None
-        vec_paths1 = [
-            m["path"]
-            for m in [
-                m for rows in metadata_by_path(col1._vectors).values() for m in rows
-            ]
-        ]
-        assert "scratch/test.md" in vec_paths1
-
-        # Phase 2: force=True rebuild applies the new exclude_patterns to
-        # both FTS and embeddings — see the sibling test for the rationale
-        # (issue #525). Vectors need their own force=True because the
-        # short-circuit in build_embeddings is independent.
-        col2 = _make_vault(
-            vault_path,
-            index_path=index_path,
-            embeddings_path=embeddings_path,
-            embedding_provider=mock_provider,
-            exclude_patterns=["scratch/**"],
-        )
-        col2.index.build_index(force=True)
-        col2.index.build_embeddings(force=True)
-
-        paths2 = [row["path"] for row in col2._fts.list_notes()]
-        assert "scratch/test.md" not in paths2
-        # Vectors loaded and purged, then saved back to disk.
-        assert col2._vectors is not None
-        vec_paths2 = [
-            m["path"]
-            for m in [
-                m for rows in metadata_by_path(col2._vectors).values() for m in rows
-            ]
-        ]
-        assert "scratch/test.md" not in vec_paths2
 
 
 # ---------------------------------------------------------------------------
@@ -443,158 +81,92 @@ class TestVaultInit:
 
 
 # ---------------------------------------------------------------------------
-# Lazy initialisation
+# Indexing and searching: what the vault passes on; tested in
+# test_managers_index.py and test_managers_search.py
 # ---------------------------------------------------------------------------
 
 
-class TestLazyInitialisation:
-    def test_search_without_build_index_returns_empty(self, vault_path: Path) -> None:
-        """search() on an unbuilt index returns [] without crashing (bucket 2)."""
-        col = _make_vault(vault_path)
+@pytest.mark.medium
+def test_the_settings_decide_what_is_indexed_and_found(tmp_path: Path) -> None:
+    root = tmp_path / "vault"
+    (root / "drafts").mkdir(parents=True)
+    sections = "".join(f"## Part {n}\n\nzebra {n}\n\n" for n in range(3))
+    (root / "tagged.md").write_text(f"---\ncluster: fiction\n---\n{sections}")
+    (root / "plain.md").write_text("# Plain\n\nzebra\n")
+    (root / "drafts/wip.md").write_text("# Wip\n\nzebra\n")
+    vault = Vault(
+        source_dir=root,
+        settings=VaultSettings(
+            embeddings_path=tmp_path / "embeddings",
+            indexed_frontmatter_fields=["cluster"],
+            exclude_patterns=["drafts/**"],
+            max_chunk_words=1,
+            chunks_per_file=1,
+        ),
+        embedding_provider=MockEmbeddingProvider(),
+    )
+    try:
+        assert vault.index.build_index().documents_indexed == 2
+        chunks = vault.index.build_embeddings()
+        reader = vault.reader
+        for mode in ("keyword", "semantic", "hybrid"):
+            found = reader.search("zebra", mode=mode)
+            assert {hit.path for hit in found} == {"plain.md", "tagged.md"}, mode
+            (tagged,) = reader.search(
+                "zebra", mode=mode, filters={"cluster": "fiction"}
+            )
+            assert tagged.path == "tagged.md", mode
+            assert len(tagged.sections) == 1, mode  # of three that match
+        assert reader.list_tags("cluster") == ["fiction"]
+        assert [note.path for note in reader.list_documents()] == [
+            "plain.md",
+            "tagged.md",
+        ]
+        stats = reader.stats()
+        assert (stats.document_count, stats.chunk_count) == (2, chunks)
+        assert stats.semantic_search_available is True
+        assert vault.index.embeddings_status()["chunk_count"] == chunks
+    finally:
+        vault.close()
 
-        results = col.reader.search("simple")
 
-        assert results == []
+@pytest.mark.medium
+def test_a_restarted_vault_goes_on_from_its_files(tmp_path: Path) -> None:
+    root = tmp_path / "vault"
+    root.mkdir()
+    (root / "kept.md").write_text("# Kept\n\nzebra\n")
+    (root / "gone.md").write_text("# Gone\n\nzebra\n")
+    settings = VaultSettings(
+        index_path=tmp_path / "index.db",
+        embeddings_path=tmp_path / "embeddings",
+        state_path=tmp_path / "state.json",
+    )
+    provider = CountingProvider()
+    first = Vault(source_dir=root, settings=settings, embedding_provider=provider)
+    try:
+        first.index.build_index()
+        assert first.index.build_embeddings() == 2
+    finally:
+        first.close()
 
-    def test_list_without_build_index_lists_the_store(self, vault_path: Path) -> None:
-        """list() on an unbuilt index lists the store, nothing indexed (#1442)."""
-        col = _make_vault(vault_path)
-
-        notes = col.reader.list_documents()
-
-        assert notes
-        assert {n.state for n in notes if isinstance(n, ListedNote)} <= {
-            "not_indexed",
-            "malformed",
-            "unreadable",
-        }
-
-
-# ---------------------------------------------------------------------------
-# Search tests
-# ---------------------------------------------------------------------------
-
-
-class TestSearch:
-    def test_search_keyword_returns_results(self, vault: Vault) -> None:
-        """Keyword search for a term present in fixtures returns results."""
-        results = vault.reader.search("simple", mode="keyword")
-
-        assert len(results) > 0
-        assert all(hasattr(r, "path") for r in results)
-        assert all(hasattr(r, "score") for r in results)
-
-    def test_search_keyword_term_in_content(self, vault: Vault) -> None:
-        """Keyword results reference documents that contain the query term."""
-        results = vault.reader.search("unicode", mode="keyword")
-
-        paths = [r.path for r in results]
-        assert any("unicode" in p.lower() for p in paths)
-
-    def test_search_semantic_no_embeddings_raises(self, vault_path: Path) -> None:
-        """Semantic search without a provider configured raises ValueError."""
-        col = _make_vault(vault_path)
-        col.index.build_index()
-
-        with pytest.raises(ValueError, match="not enabled"):
-            col.reader.search("any query", mode="semantic")
-
-    def test_search_hybrid_with_mock_embeddings(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """Hybrid search returns results when both FTS and vector indexes are built."""
-        embeddings_path = tmp_path / "embeddings"
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=embeddings_path,
-            ),
-            embedding_provider=mock_provider,
-        )
-        col.index.build_index()
-        col.index.build_embeddings()
-
-        results = col.reader.search("document content", mode="hybrid")
-
-        assert isinstance(results, list)
-        # At least some results should come back (9 docs indexed).
-        assert len(results) > 0
-
-    def test_rrf_neither_dominates(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """Hybrid search combines FTS and semantic results via RRF.
-
-        Regression: verifies results contain items from both retrieval paths
-        rather than one source completely overshadowing the other.
-        """
-        embeddings_path = tmp_path / "embeddings"
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=embeddings_path,
-            ),
-            embedding_provider=mock_provider,
-        )
-        col.index.build_index()
-        col.index.build_embeddings()
-
-        # Use a broad query that FTS can handle and semantic can also rank.
-        results = col.reader.search("note document", mode="hybrid", limit=9)
-
-        # With 9 documents indexed we expect a meaningful set of results.
-        assert len(results) >= 1
-        # RRF scores must be positive.
-        assert all(r.score > 0 for r in results)
-
-    def test_search_hybrid_no_embeddings_raises(self, vault_path: Path) -> None:
-        """Hybrid search without a provider configured raises ValueError."""
-        col = _make_vault(vault_path)
-        col.index.build_index()
-
-        with pytest.raises(ValueError, match="not enabled"):
-            col.reader.search("query", mode="hybrid")
-
-    def test_document_identity_different_folders(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        """Same filename in different folders produces distinct search results.
-
-        Regression: document identity is the full relative path, not just
-        the filename. Two files named ``note.md`` in different folders must
-        be indexed and retrieved as separate documents.
-        """
-        vault = tmp_path / "dual_vault"
-        (vault / "alpha").mkdir(parents=True)
-        (vault / "beta").mkdir(parents=True)
-        (vault / "alpha" / "note.md").write_text(
-            "# Alpha Note\n\nContent from the alpha folder.\n"
-        )
-        (vault / "beta" / "note.md").write_text(
-            "# Beta Note\n\nContent from the beta folder.\n"
-        )
-
-        col = _make_vault(vault)
-        col.index.build_index()
-
-        notes = col.reader.list_documents()
-        paths = [n.path for n in notes]
-        assert "alpha/note.md" in paths
-        assert "beta/note.md" in paths
-        assert len(paths) == 2
-
-        # Keyword search should find both as separate results.
-        results = col.reader.search("note", mode="keyword", limit=10)
-        result_paths = [r.path for r in results]
-        assert "alpha/note.md" in result_paths
-        assert "beta/note.md" in result_paths
+    provider.requests.clear()
+    (root / "gone.md").unlink()
+    (root / "new.md").write_text("# New\n\nzebra\n")
+    second = Vault(source_dir=root, settings=settings, embedding_provider=provider)
+    try:
+        # Nothing is read again until the reindex compares the files.
+        built = second.index.build_index()
+        assert (built.documents_indexed, built.chunks_indexed) == (2, 0)
+        result = second.index.reindex()
+        assert (result.added, result.modified, result.deleted) == (1, 0, 1)
+        assert result.unchanged == 1
+        assert second.index.build_embeddings() == 1
+        assert provider.requests == [provider.texts[-1:]]
+        for mode in ("keyword", "semantic"):
+            found = second.reader.search("zebra", mode=mode)
+            assert {hit.path for hit in found} == {"kept.md", "new.md"}, mode
+    finally:
+        second.close()
 
 
 # ---------------------------------------------------------------------------
@@ -628,123 +200,6 @@ def test_reading_takes_its_arguments_and_the_read_limit(tmp_path: Path) -> None:
         assert outline.truncated is True
     finally:
         vault.close()
-
-
-# ---------------------------------------------------------------------------
-# List tests
-# ---------------------------------------------------------------------------
-
-
-class TestList:
-    def test_list_all(self, vault: Vault) -> None:
-        """list() returns every note the store serves, indexed or not."""
-        notes = vault.reader.list_documents()
-
-        assert all(isinstance(n, NoteInfo) for n in notes)
-        states = {n.path: n.state for n in notes if isinstance(n, ListedNote)}
-        assert len(states) == 10
-        assert [p for p, state in states.items() if state != "searchable"] == [
-            "malformed_yaml.md"
-        ]
-
-    def test_list_with_folder(self, vault: Vault) -> None:
-        """list(folder=...) returns only documents in that folder."""
-        notes = vault.reader.list_documents(folder="subfolder")
-
-        assert len(notes) >= 1
-        assert all("subfolder" in n.folder for n in notes)
-
-    def test_list_with_pattern(self, vault: Vault) -> None:
-        """list(pattern=...) returns only documents matching the glob.
-
-        ``fnmatch`` treats ``*`` as matching path separators, so
-        ``subfolder/*.md`` also matches ``subfolder/deep/doc.md``.
-        """
-        notes = vault.reader.list_documents(pattern="subfolder/*.md")
-
-        paths = [n.path for n in notes]
-        assert "subfolder/nested.md" in paths
-        # fnmatch '*' matches across directory separators.
-        assert "subfolder/deep/doc.md" in paths
-        # Root-level documents must not be included.
-        assert all(n.path.startswith("subfolder/") for n in notes)
-
-    def test_list_subfolder_deep_pattern(self, vault: Vault) -> None:
-        """list() with a deep glob pattern returns deeply nested documents."""
-        notes = vault.reader.list_documents(pattern="subfolder/**/*.md")
-
-        paths = [n.path for n in notes]
-        assert "subfolder/deep/doc.md" in paths
-
-
-# ---------------------------------------------------------------------------
-# Metadata / stats
-# ---------------------------------------------------------------------------
-
-
-class TestStats:
-    def test_stats_returns_vault_stats(self, vault: Vault) -> None:
-        """stats() returns a VaultStats with correct counts."""
-        s = vault.reader.stats()
-
-        assert isinstance(s, VaultStats)
-        assert s.document_count == 9
-        assert s.chunk_count == 9
-        # Folders: "" (root), "subfolder", "subfolder/deep"
-        assert s.folder_count == 3
-        assert s.semantic_search_available is False
-
-    def test_stats_semantic_available_when_configured(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """stats() reports semantic_search_available=True when provider is set."""
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=tmp_path / "embeddings",
-            ),
-            embedding_provider=mock_provider,
-        )
-        col.index.build_index()
-
-        s = col.reader.stats()
-        assert s.semantic_search_available is True
-
-    def test_list_folders(self, vault: Vault) -> None:
-        """list_folders() returns the distinct folder values across the index."""
-        folders = vault.reader.list_folders()
-
-        assert isinstance(folders, list)
-        assert "" in folders  # root documents
-        assert "subfolder" in folders
-        assert "subfolder/deep" in folders
-
-    def test_list_tags(self, vault_path: Path) -> None:
-        """list_tags() returns distinct values for indexed frontmatter fields."""
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                indexed_frontmatter_fields=["cluster", "topics"],
-            ),
-        )
-        col.index.build_index()
-
-        clusters = col.reader.list_tags("cluster")
-        # full_frontmatter.md has cluster: fiction
-        assert "fiction" in clusters
-
-        topics = col.reader.list_tags("topics")
-        # full_frontmatter.md has topics: [horror, gothic]
-        assert "horror" in topics
-        assert "gothic" in topics
-
-    def test_list_tags_unindexed_field_refuses(self, vault: Vault) -> None:
-        """list_tags() on a field not in indexed_frontmatter_fields refuses."""
-        with pytest.raises(InvalidRequestError, match="not indexed"):
-            vault.reader.list_tags("cluster")
 
 
 # ---------------------------------------------------------------------------
@@ -1305,752 +760,6 @@ class TestAttachmentWiring:
 
 
 # ---------------------------------------------------------------------------
-# Semantic search
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def semantic_vault(
-    vault_path: Path,
-    tmp_path: Path,
-    mock_provider: MockEmbeddingProvider,
-) -> Iterator[Vault]:
-    """Vault with FTS index and vector embeddings fully built."""
-    col = Vault(
-        source_dir=vault_path,
-        settings=VaultSettings(
-            embeddings_path=tmp_path / "embeddings",
-        ),
-        embedding_provider=mock_provider,
-    )
-    try:
-        col.index.build_index()
-        col.index.build_embeddings()
-        yield col
-    finally:
-        col.close()
-
-
-class TestSemanticSearch:
-    def test_semantic_search_returns_semantic_type(self, semantic_vault: Vault) -> None:
-        """search(mode='semantic') returns results with search_type='semantic'."""
-        results = semantic_vault.reader.search("document content", mode="semantic")
-
-        assert len(results) > 0
-        assert all(r.search_type == "semantic" for r in results)
-
-    def test_semantic_search_result_fields(self, semantic_vault: Vault) -> None:
-        """Semantic search results carry path, title, score, and frontmatter fields."""
-        results = semantic_vault.reader.search("document content", mode="semantic")
-
-        assert len(results) > 0
-        for r in results:
-            assert r.path
-            # Cosine similarity ranges from -1 to 1; just verify it is a float.
-            assert isinstance(r.score, float)
-            assert isinstance(r.frontmatter, dict)
-
-    def test_semantic_search_limit_respected(self, semantic_vault: Vault) -> None:
-        """search(mode='semantic', limit=N) never returns more than N results."""
-        results = semantic_vault.reader.search("content", mode="semantic", limit=2)
-
-        assert len(results) <= 2
-
-    def test_semantic_search_folder_filter(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """search(mode='semantic', folder='subfolder') returns only subfolder docs."""
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=tmp_path / "embeddings",
-            ),
-            embedding_provider=mock_provider,
-        )
-        col.index.build_index()
-        col.index.build_embeddings()
-
-        results = col.reader.search(
-            "document content", mode="semantic", folder="subfolder"
-        )
-
-        # All results must be in the requested folder or a sub-folder of it.
-        assert len(results) > 0, "Expected at least one result in subfolder"
-        for r in results:
-            assert r.folder == "subfolder" or r.folder.startswith("subfolder/")
-
-    def test_semantic_search_tag_filter(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """search(mode='semantic', filters={...}) filters by frontmatter value."""
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=tmp_path / "embeddings",
-                indexed_frontmatter_fields=["cluster"],
-            ),
-            embedding_provider=mock_provider,
-        )
-        col.index.build_index()
-        col.index.build_embeddings()
-
-        # full_frontmatter.md has cluster=fiction; all results must match.
-        results = col.reader.search(
-            "document", mode="semantic", filters={"cluster": "fiction"}, limit=10
-        )
-
-        assert len(results) > 0, "Expected at least one result with cluster=fiction"
-        for r in results:
-            assert r.frontmatter.get("cluster") == "fiction"
-
-    def test_semantic_search_no_provider_raises(self, vault_path: Path) -> None:
-        """search(mode='semantic') raises ValueError when provider is not configured."""
-        col = _make_vault(vault_path)
-        col.index.build_index()
-
-        with pytest.raises(ValueError, match="not enabled"):
-            col.reader.search("query", mode="semantic")
-
-    def test_load_vectors_creates_empty_when_no_npy(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """_load_vectors() opens an empty store when no files exist."""
-        embeddings_path = tmp_path / "embeddings"
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=embeddings_path,
-            ),
-            embedding_provider=mock_provider,
-        )
-        col.index.build_index()
-
-        # Confirm no .npy file exists before loading.
-        assert not (tmp_path / "embeddings.npy").exists()
-
-        vectors = col._search_mgr._load_vectors()
-
-        assert vectors is not None
-        assert vectors.count == 0
-
-    def test_load_vectors_loads_from_disk(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """_load_vectors() loads persisted embeddings when .npy file exists."""
-        embeddings_path = tmp_path / "embeddings"
-
-        # Build and persist the vector index.
-        col1 = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=embeddings_path,
-            ),
-            embedding_provider=mock_provider,
-        )
-        col1.index.build_index()
-        chunk_count = col1.index.build_embeddings()
-        assert chunk_count > 0
-
-        # Create a fresh vault pointing at the same paths — vectors not yet loaded.
-        col2 = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=embeddings_path,
-            ),
-            embedding_provider=mock_provider,
-        )
-        col2.index.build_index()
-        assert col2._vectors is None  # not yet loaded
-
-        vectors = col2._search_mgr._load_vectors()
-
-        assert vectors.count == chunk_count
-
-    def test_load_vectors_provider_mismatch_rebuilds(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """_load_vectors() rebuilds when persisted provider/model metadata differs."""
-        embeddings_path = tmp_path / "embeddings"
-
-        col1 = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=embeddings_path,
-                embedding_store="numpy",
-            ),
-            embedding_provider=mock_provider,
-        )
-        col1.index.build_index()
-        expected_count = col1.index.build_embeddings()
-        assert expected_count > 0
-
-        class AlternateProvider(type(mock_provider)):
-            @property
-            def provider_name(self) -> str:
-                return "alternate-mock"
-
-            @property
-            def model_name(self) -> str:
-                return "alternate-model-v1"
-
-        col2 = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=embeddings_path,
-                embedding_store="numpy",
-            ),
-            embedding_provider=AlternateProvider(),
-        )
-        col2.index.build_index()
-
-        vectors = col2._search_mgr._load_vectors()
-        assert vectors.count == expected_count
-
-        with (tmp_path / "embeddings.v2.json").open(encoding="utf-8") as fh:
-            payload = json.load(fh)
-        assert payload["index_metadata"]["provider"] == "alternate-mock"
-        assert payload["index_metadata"]["model"] == "alternate-model-v1"
-
-    def test_require_vectors_raises_when_unconfigured(self, vault_path: Path) -> None:
-        """_require_vectors() raises ValueError when provider/path are absent."""
-        col = _make_vault(vault_path)
-
-        with pytest.raises(ValueError, match="not enabled"):
-            col._search_mgr._require_vectors()
-
-
-# ---------------------------------------------------------------------------
-# Hybrid search
-# ---------------------------------------------------------------------------
-
-
-class TestHybridSearch:
-    def test_hybrid_search_returns_results(self, semantic_vault: Vault) -> None:
-        """search(mode='hybrid') returns at least one result."""
-        results = semantic_vault.reader.search("document content", mode="hybrid")
-
-        assert len(results) > 0
-
-    def test_hybrid_search_search_type_varies(self, semantic_vault: Vault) -> None:
-        """Hybrid results can carry 'keyword', 'semantic', or 'hybrid' search_type."""
-        results = semantic_vault.reader.search(
-            "document content", mode="hybrid", limit=9
-        )
-
-        types = {r.search_type for r in results}
-        # With 9 docs and a broad query, at least one type should appear.
-        assert types.issubset({"keyword", "semantic", "hybrid"})
-        assert len(types) >= 1
-
-    def test_hybrid_search_folder_filter(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """search(mode='hybrid', folder='subfolder') confines results to that folder."""
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=tmp_path / "embeddings",
-            ),
-            embedding_provider=mock_provider,
-        )
-        col.index.build_index()
-        col.index.build_embeddings()
-
-        results = col.reader.search(
-            "nested document", mode="hybrid", folder="subfolder"
-        )
-
-        assert len(results) > 0, "Expected at least one result in subfolder"
-        for r in results:
-            assert r.folder == "subfolder" or r.folder.startswith("subfolder/")
-
-    def test_hybrid_search_tag_filter(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """search(mode='hybrid', filters={...}) filters semantic candidates by tag."""
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=tmp_path / "embeddings",
-                indexed_frontmatter_fields=["cluster"],
-            ),
-            embedding_provider=mock_provider,
-        )
-        col.index.build_index()
-        col.index.build_embeddings()
-
-        results = col.reader.search(
-            "document", mode="hybrid", filters={"cluster": "fiction"}, limit=10
-        )
-
-        # All results (keyword and semantic) must have the correct tag.
-        # MockEmbeddingProvider uses hash-based vectors so semantic results
-        # may not include the cluster=fiction doc; keyword results are reliable.
-        assert len(results) > 0, "Expected at least one result with cluster=fiction"
-        for r in results:
-            assert r.frontmatter.get("cluster") == "fiction"
-
-    def test_hybrid_rrf_boost_for_dual_match(
-        self,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """A doc appearing in both keyword and semantic results has a higher RRF score.
-
-        Strategy: build a vault with two documents.  Make one uniquely relevant
-        to keyword search (exact term match).  Both appear in semantic search.
-        The keyword-only match and the dual-match document's RRF scores are compared.
-        """
-        vault = tmp_path / "rrf_vault"
-        vault.mkdir()
-        # doc_a appears in both FTS (exact match) and semantic results.
-        (vault / "doc_a.md").write_text(
-            "# Zymurgy Note\n\nZymurgy is the study of fermentation.\n"
-        )
-        # doc_b appears only in semantic (no keyword match for 'zymurgy').
-        (vault / "doc_b.md").write_text(
-            "# Brewing Science\n\nBeer and fermentation science overview.\n"
-        )
-        embeddings_path = tmp_path / "rrf_emb"
-        col = Vault(
-            source_dir=vault,
-            settings=VaultSettings(
-                embeddings_path=embeddings_path,
-            ),
-            embedding_provider=mock_provider,
-        )
-        col.index.build_index()
-        col.index.build_embeddings()
-
-        results = col.reader.search("zymurgy", mode="hybrid", limit=10)
-
-        by_path = {r.path: r for r in results}
-        # doc_a matched FTS (rank ~1) and semantic — should appear with a score.
-        assert "doc_a.md" in by_path
-        doc_a_score = by_path["doc_a.md"].score
-        # If doc_b also appears, doc_a (dual match) must outscore doc_b (single match).
-        if "doc_b.md" in by_path:
-            assert doc_a_score >= by_path["doc_b.md"].score
-
-    def test_hybrid_search_no_embeddings_raises(self, vault_path: Path) -> None:
-        """search(mode='hybrid') raises ValueError without a configured provider."""
-        col = _make_vault(vault_path)
-        col.index.build_index()
-
-        with pytest.raises(ValueError, match="not enabled"):
-            col.reader.search("query", mode="hybrid")
-
-
-# ---------------------------------------------------------------------------
-# embeddings_status()
-# ---------------------------------------------------------------------------
-
-
-class TestEmbeddingsStatus:
-    def test_status_unavailable_when_no_provider(self, vault_path: Path) -> None:
-        """embeddings_status() returns available=False when no provider is set."""
-        col = _make_vault(vault_path)
-        col.index.build_index()
-
-        status = col.index.embeddings_status()
-
-        assert status["available"] is False
-        assert status["provider"] is None
-        assert status["chunk_count"] == 0
-        assert status["path"] is None
-
-    def test_status_available_with_provider_before_build(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """embeddings_status() returns available=True with chunk_count=0 before build."""
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=tmp_path / "embeddings",
-            ),
-            embedding_provider=mock_provider,
-        )
-        col.index.build_index()
-
-        status = col.index.embeddings_status()
-
-        assert status["available"] is True
-        assert status["chunk_count"] == 0
-        assert "MockEmbeddingProvider" in status["provider"]
-
-    def test_status_chunk_count_after_build(self, semantic_vault: Vault) -> None:
-        """embeddings_status() returns correct chunk_count after build_embeddings()."""
-        status = semantic_vault.index.embeddings_status()
-
-        assert status["available"] is True
-        # 9 documents, each one chunk, minus the zero-byte ``empty.md``
-        # fixture: a note with no body is keyword-indexed but never
-        # embedded, because an empty provider input is a hard 400 (#1087).
-        assert status["chunk_count"] == 8
-
-    def test_status_reads_json_when_vectors_not_loaded(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """embeddings_status() reads chunk_count from JSON metadata without loading matrix.
-
-        Builds embeddings with col1, then creates fresh col2 pointing at the same
-        path.  col2 has never called _load_vectors(), so _vectors is None.
-        embeddings_status() must still return the correct count from the .json sidecar.
-        """
-        embeddings_path = tmp_path / "embeddings"
-
-        col1 = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=embeddings_path,
-            ),
-            embedding_provider=mock_provider,
-        )
-        col1.index.build_index()
-        chunk_count = col1.index.build_embeddings()
-        assert chunk_count > 0
-
-        col2 = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=embeddings_path,
-            ),
-            embedding_provider=mock_provider,
-        )
-        col2.index.build_index()
-        # Confirm vectors have NOT been loaded in-memory.
-        assert col2._vectors is None
-
-        status = col2.index.embeddings_status()
-
-        assert status["available"] is True
-        assert status["chunk_count"] == chunk_count
-
-
-# ---------------------------------------------------------------------------
-# build_embeddings() skip / force paths
-# ---------------------------------------------------------------------------
-
-
-class TestBuildEmbeddings:
-    def test_build_embeddings_noop_when_already_converged(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """build_embeddings(force=False) converges, not rebuilds, when chunks exist.
-
-        The first call embeds 8 chunks and saves to disk (9 documents less
-        the body-less ``empty.md``, which is never embedded — #1087).  The
-        second call (no force) diffs the vector index against the FTS chunk
-        set (#665), finds no drift, embeds nothing, and reports zero newly
-        embedded chunks.
-        """
-        embeddings_path = tmp_path / "embeddings"
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=embeddings_path,
-            ),
-            embedding_provider=mock_provider,
-        )
-        col.index.build_index()
-        count1 = col.index.build_embeddings()
-        assert count1 == 8
-
-        # Track embed calls to prove no re-embedding happens.
-        original_embed = mock_provider.embed
-        embed_calls: list = []
-
-        def tracking_embed(texts):
-            embed_calls.append(texts)
-            return original_embed(texts)
-
-        mock_provider.embed = tracking_embed  # type: ignore[method-assign]
-
-        count2 = col.index.build_embeddings(force=False)
-
-        # No new embedding calls; nothing newly embedded; index unchanged.
-        assert embed_calls == []
-        assert count2 == 0
-        assert col.index.embeddings_status()["chunk_count"] == count1
-
-    def test_build_embeddings_force_rebuilds(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """build_embeddings(force=True) re-embeds even when index exists."""
-        embeddings_path = tmp_path / "embeddings"
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=embeddings_path,
-            ),
-            embedding_provider=mock_provider,
-        )
-        col.index.build_index()
-        col.index.build_embeddings()
-
-        original_embed = mock_provider.embed
-        embed_calls: list = []
-
-        def tracking_embed(texts):
-            embed_calls.append(texts)
-            return original_embed(texts)
-
-        mock_provider.embed = tracking_embed  # type: ignore[method-assign]
-
-        count = col.index.build_embeddings(force=True)
-
-        # Re-embedding must have occurred.
-        assert len(embed_calls) > 0
-        # 8, not 9: the body-less ``empty.md`` fixture is never embedded (#1087).
-        assert count == 8
-
-    def test_build_embeddings_uses_bounded_batches(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """build_embeddings() calls the provider in batches, not one giant call."""
-        from markdown_vault_mcp.managers.index import _EMBEDDING_BATCH_SIZE
-
-        embeddings_path = tmp_path / "embeddings"
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=embeddings_path,
-            ),
-            embedding_provider=mock_provider,
-        )
-        col.index.build_index()
-
-        original_embed = mock_provider.embed
-        batch_sizes: list[int] = []
-
-        def tracking_embed(texts: list[str]) -> list[list[float]]:
-            batch_sizes.append(len(texts))
-            return original_embed(texts)
-
-        mock_provider.embed = tracking_embed  # type: ignore[method-assign]
-
-        count = col.index.build_embeddings(force=True)
-        # 8, not 9: the body-less ``empty.md`` fixture is never embedded (#1087).
-        assert count == 8
-
-        # embed() must have been called, and every batch at most _EMBEDDING_BATCH_SIZE.
-        assert len(batch_sizes) > 0, "embed() should have been called"
-        for size in batch_sizes:
-            assert size <= _EMBEDDING_BATCH_SIZE
-
-    def test_build_embeddings_multi_batch_corpus(
-        self,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> None:
-        """build_embeddings() handles a corpus spanning multiple batches."""
-        from markdown_vault_mcp.managers.index import _EMBEDDING_BATCH_SIZE
-
-        # Create a vault with enough chunks to span multiple batches.
-        vault = tmp_path / "vault"
-        vault.mkdir()
-        for i in range(_EMBEDDING_BATCH_SIZE + 10):
-            (vault / f"note_{i:03d}.md").write_text(
-                f"---\ntitle: Note {i}\n---\n\nContent of note {i}.\n"
-            )
-
-        embeddings_path = tmp_path / "embeddings"
-        col = Vault(
-            source_dir=vault,
-            settings=VaultSettings(
-                embeddings_path=embeddings_path,
-                embedding_store="numpy",
-            ),
-            embedding_provider=mock_provider,
-        )
-        col.index.build_index()
-
-        original_embed = mock_provider.embed
-        batch_sizes: list[int] = []
-
-        def tracking_embed(texts: list[str]) -> list[list[float]]:
-            batch_sizes.append(len(texts))
-            return original_embed(texts)
-
-        mock_provider.embed = tracking_embed  # type: ignore[method-assign]
-
-        count = col.index.build_embeddings(force=True)
-
-        # All chunks embedded despite spanning multiple batches.
-        assert count > _EMBEDDING_BATCH_SIZE
-        # Multiple embed() calls must have been made.
-        assert len(batch_sizes) > 1, "expected multiple embed() calls for large corpus"
-        for size in batch_sizes:
-            assert size <= _EMBEDDING_BATCH_SIZE
-        # The store was saved at the end: its commit file and one matrix.
-        assert (tmp_path / "embeddings.v2.json").exists()
-        assert list(tmp_path.glob("embeddings.v2.m*.npy"))
-
-
-# ---------------------------------------------------------------------------
-# build_index() second-call no-op
-# ---------------------------------------------------------------------------
-
-
-class TestBuildIndexNoOp:
-    def test_second_build_index_is_noop(self, vault_path: Path) -> None:
-        """build_index() a second time (no force) returns existing stats without re-scanning.
-
-        The IndexStats returned on the second call must reflect the existing
-        document count (9) while chunks_indexed=0 (no new scanning performed).
-        """
-        col = _make_vault(vault_path)
-        col.index.build_index()
-
-        # Intercept scan_directory to confirm it is NOT called again.
-        import markdown_vault_mcp.managers.index as idx_mod
-
-        original_scan = idx_mod.scan_directory
-        scan_calls: list = []
-
-        def tracking_scan(*args, **kwargs):
-            scan_calls.append(args)
-            return original_scan(*args, **kwargs)
-
-        with patch.object(idx_mod, "scan_directory", side_effect=tracking_scan):
-            stats2 = col.index.build_index()
-
-        # scan_directory must not have been invoked on the second call.
-        assert scan_calls == []
-        # Returned stats reflect the existing index content.
-        assert stats2.documents_indexed == 9
-        assert stats2.chunks_indexed == 0
-
-
-# ---------------------------------------------------------------------------
-# reindex() with vectors active
-# ---------------------------------------------------------------------------
-
-
-class TestReindexWithVectors:
-    @pytest.fixture
-    def writable_semantic(
-        self,
-        vault_path: Path,
-        tmp_path: Path,
-        mock_provider: MockEmbeddingProvider,
-    ) -> Iterator[Vault]:
-        """Writable vault with vectors loaded in memory."""
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(
-                embeddings_path=tmp_path / "embeddings",
-                state_path=tmp_path / "state.json",
-                read_only=False,
-            ),
-            embedding_provider=mock_provider,
-        )
-        try:
-            col.index.build_index()
-            col.index.build_embeddings()
-            # Trigger vector load so _vectors is not None.
-            col._search_mgr._load_vectors()
-            yield col
-        finally:
-            col.close()
-
-    def test_reindex_adds_vector_entries_for_new_files(
-        self,
-        writable_semantic: Vault,
-        vault_path: Path,
-    ) -> None:
-        """reindex() embeds newly added files when the vector index is loaded."""
-        before_count = writable_semantic._vectors.count  # type: ignore[union-attr]
-
-        (vault_path / "brand_new.md").write_text(
-            "# Brand New Note\n\nFresh content for reindex test.\n"
-        )
-        writable_semantic.index.reindex()
-
-        after_count = writable_semantic._vectors.count  # type: ignore[union-attr]
-        assert after_count == before_count + 1
-
-        # The new file must be findable via semantic search.
-        results = writable_semantic.reader.search("fresh content", mode="semantic")
-        paths = [r.path for r in results]
-        assert "brand_new.md" in paths
-
-    def test_reindex_removes_vector_entries_for_deleted_files(
-        self,
-        writable_semantic: Vault,
-        vault_path: Path,
-    ) -> None:
-        """reindex() removes deleted files from the vector index."""
-        before_count = writable_semantic._vectors.count  # type: ignore[union-attr]
-
-        (vault_path / "simple.md").unlink()
-        writable_semantic.index.reindex()
-
-        after_count = writable_semantic._vectors.count  # type: ignore[union-attr]
-        assert after_count == before_count - 1
-
-        # Deleted file must not appear in semantic search results.
-        results = writable_semantic.reader.search("simple document", mode="semantic")
-        paths = [r.path for r in results]
-        assert "simple.md" not in paths
-
-    def test_reindex_updates_vector_entries_for_modified_files(
-        self,
-        writable_semantic: Vault,
-        vault_path: Path,
-    ) -> None:
-        """reindex() re-embeds modified files so updated content is searchable."""
-        # simple.md contains "Simple Document"; replace with unique token.
-        (vault_path / "simple.md").write_text(
-            "# QuantumXyloscopeModified\n\nUnique modified content.\n"
-        )
-        writable_semantic.index.reindex()
-
-        # Updated content must be findable by the new unique term.
-        results = writable_semantic.reader.search(
-            "QuantumXyloscopeModified", mode="semantic"
-        )
-        paths = [r.path for r in results]
-        assert "simple.md" in paths
-
-
-# ---------------------------------------------------------------------------
 # Gap coverage: _resolve_chunk_strategy
 # ---------------------------------------------------------------------------
 
@@ -2087,84 +796,6 @@ class TestResolveChunkStrategy:
         strategy = WholeDocumentChunker()
         result = _resolve_chunk_strategy(strategy)
         assert result is strategy
-
-
-# ---------------------------------------------------------------------------
-# Gap coverage: _fts_row_to_note_info malformed JSON
-# ---------------------------------------------------------------------------
-
-
-class TestFtsRowToNoteInfoMalformedJson:
-    def test_invalid_frontmatter_json_returns_empty_dict(self) -> None:
-        """_fts_row_to_note_info with invalid JSON returns NoteInfo with empty frontmatter."""
-        from markdown_vault_mcp.utils.fts import (
-            fts_row_to_note_info as _fts_row_to_note_info,
-        )
-
-        row = {
-            "path": "x.md",
-            "title": "X",
-            "folder": "",
-            "frontmatter_json": "not-valid-json{{{",
-            "modified_at": 0.0,
-        }
-        result = _fts_row_to_note_info(row)
-
-        assert isinstance(result, NoteInfo)
-        assert result.frontmatter == {}
-        assert result.path == "x.md"
-
-    def test_none_frontmatter_json_returns_empty_dict(self) -> None:
-        """_fts_row_to_note_info with frontmatter_json=None returns empty frontmatter."""
-        from markdown_vault_mcp.utils.fts import (
-            fts_row_to_note_info as _fts_row_to_note_info,
-        )
-
-        row = {
-            "path": "y.md",
-            "title": "Y",
-            "folder": "sub",
-            "frontmatter_json": None,
-            "modified_at": 1234567890.0,
-        }
-        result = _fts_row_to_note_info(row)
-
-        assert result.frontmatter == {}
-
-    def test_empty_string_frontmatter_json_returns_empty_dict(self) -> None:
-        """_fts_row_to_note_info with frontmatter_json='' returns empty frontmatter."""
-        from markdown_vault_mcp.utils.fts import (
-            fts_row_to_note_info as _fts_row_to_note_info,
-        )
-
-        row = {
-            "path": "z.md",
-            "title": "Z",
-            "folder": "",
-            "frontmatter_json": "",
-            "modified_at": 0.0,
-        }
-        result = _fts_row_to_note_info(row)
-
-        assert result.frontmatter == {}
-
-
-# ---------------------------------------------------------------------------
-# Gap coverage: search() on document with no frontmatter
-# ---------------------------------------------------------------------------
-
-
-class TestSearchNoFrontmatter:
-    def test_search_no_frontmatter_document_has_empty_frontmatter(
-        self, vault: Vault
-    ) -> None:
-        """search() on a document with no frontmatter returns result.frontmatter == {}."""
-        # no_frontmatter.md has no YAML header at all.
-        results = vault.reader.search("plain markdown", mode="keyword")
-        no_fm_results = [r for r in results if r.path == "no_frontmatter.md"]
-
-        assert len(no_fm_results) >= 1
-        assert no_fm_results[0].frontmatter == {}
 
 
 class TestReindexThreadSafety:
@@ -2310,42 +941,6 @@ class TestDeferredEmbeddings:
         col.close()
 
 
-# ---------------------------------------------------------------------------
-# Logging audit — previously-silent error paths now emit log messages (#182)
-# ---------------------------------------------------------------------------
-
-
-class TestLoggingAuditSilentPaths:
-    """Verify that previously-silent except blocks now log at WARNING."""
-
-    def test_get_frontmatter_invalid_json_logs_warning(
-        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """Vault._get_frontmatter logs WARNING for invalid JSON."""
-        vault = tmp_path / "vault"
-        vault.mkdir()
-        (vault / "note.md").write_text("# Note\n", encoding="utf-8")
-        col = Vault(source_dir=vault)
-        col.index.build_index()
-
-        bad_row = {
-            "path": "note.md",
-            "title": "Note",
-            "folder": "",
-            "frontmatter_json": "{broken-json",
-            "modified_at": 0.0,
-        }
-        with (
-            caplog.at_level(
-                logging.WARNING, logger="markdown_vault_mcp.managers.search"
-            ),
-            patch.object(col._search_mgr._fts, "get_note", return_value=bad_row),
-        ):
-            result = col._search_mgr._get_frontmatter("note.md")
-        assert result == {}
-        assert any("frontmatter_json_invalid" in rec.message for rec in caplog.records)
-
-
 def test_vault_constructs_chunker_with_max_chunk_words(tmp_path):
     """Vault plumbs max_chunk_words into HeadingChunker."""
     from markdown_vault_mcp.scanner import HeadingChunker
@@ -2354,27 +949,6 @@ def test_vault_constructs_chunker_with_max_chunk_words(tmp_path):
     coll = Vault(source_dir=tmp_path, settings=VaultSettings(max_chunk_words=250))
     assert isinstance(coll._chunk_strategy, HeadingChunker)
     assert coll._chunk_strategy.max_chunk_words == 250
-
-
-def test_vault_search_honours_default_chunks_per_file(tmp_path):
-    """A Vault-level search uses chunks_per_file=2 by default."""
-    from markdown_vault_mcp.vault import Vault
-
-    (tmp_path / "long.md").write_text(
-        "# Top\n## A\nworld a\n## B\nworld b\n## C\nworld c\n",
-        encoding="utf-8",
-    )
-    (tmp_path / "short.md").write_text("# Short\nworld\n", encoding="utf-8")
-    coll = Vault(source_dir=tmp_path)
-    coll.index.build_index()
-    results = coll.reader.search("world", mode="keyword", limit=10)
-    # Each file appears at most once in the grouped output; the file score's
-    # underlying section count is capped at the default chunks_per_file=2.
-    paths = [r.path for r in results]
-    assert len(set(paths)) == len(paths)
-    long_groups = [r for r in results if r.path == "long.md"]
-    if long_groups:
-        assert len(long_groups[0].sections) <= 2
 
 
 def test_vault_build_index_uses_writer(tmp_path):
@@ -2651,47 +1225,5 @@ class TestMaxChunkCharsWiring:
         )
         try:
             assert col._chunk_strategy.max_chunk_chars == round(512 * 2.8)
-        finally:
-            col.close()
-
-
-class TestContentCharsSurfaces:
-    """content_chars reaches both enumeration surfaces end to end (#1039)."""
-
-    def test_list_documents_and_get_toc_agree(self, tmp_path: Path) -> None:
-        body = "# Note\n\n" + ("filler sentence. " * 40)
-        (tmp_path / "Projects").mkdir()
-        (tmp_path / "Projects" / "big.md").write_text(body, encoding="utf-8")
-        (tmp_path / "Projects" / "stub.md").write_text("# Stub\n", encoding="utf-8")
-
-        col = _make_vault(tmp_path)
-        try:
-            col.index.build_index()
-
-            listed = {n.path: n.content_chars for n in col.reader.list_documents()}
-            toc = col.reader.get_toc("Projects")
-            from_toc = {n.path: n.content_chars for n in toc.notes}
-
-            assert listed["Projects/big.md"] > listed["Projects/stub.md"] > 0
-            # Both surfaces read the same stored column, so they must agree.
-            assert from_toc == listed
-        finally:
-            col.close()
-
-    def test_survives_a_rewrite(self, tmp_path: Path) -> None:
-        """A note that grows reports its new size after the write reindexes it."""
-        path = tmp_path / "n.md"
-        path.write_text("# N\n\nshort\n", encoding="utf-8")
-        col = _make_vault(tmp_path, read_only=False)
-        try:
-            col.index.build_index()
-            before = col.reader.list_documents()[0].content_chars
-
-            col.writer.write("n.md", "# N\n\n" + ("much longer body. " * 30))
-            # The index writer is a background thread; read after it drains.
-            wait_for_writer_drain(col)
-            after = col.reader.list_documents()[0].content_chars
-
-            assert after > before
         finally:
             col.close()

@@ -109,6 +109,11 @@ def test_stats_reports_a_vault_snapshot(search_mgr: SearchManager) -> None:
 
 
 @pytest.mark.small
+def test_stats_says_when_there_are_embeddings_to_search() -> None:
+    assert search_manager({}).stats().semantic_search_available is True
+
+
+@pytest.mark.small
 def test_stats_names_the_default_attachment_extensions() -> None:
     assert {"png", "pdf"} <= set(search_manager({}).stats().attachment_extensions)
 
@@ -211,6 +216,12 @@ class TestList:
     @pytest.mark.small
     def test_a_pattern_selects_by_path(self, search_mgr: SearchManager) -> None:
         assert _paths(search_mgr.list(pattern="alpha*")) == ["alpha.md"]
+
+    @pytest.mark.small
+    def test_a_star_in_a_pattern_crosses_folders(
+        self, search_mgr: SearchManager
+    ) -> None:
+        assert _paths(search_mgr.list(pattern="n*a.md")) == sorted(FOLDER_NOTES)
 
     @pytest.mark.small
     def test_an_excluded_path_is_not_listed(self) -> None:
@@ -336,6 +347,28 @@ def test_get_metadata_describes_an_indexed_note(search_mgr: SearchManager) -> No
 
 
 @pytest.mark.small
+@pytest.mark.parametrize(
+    ("stored", "warnings"), [("{broken", 1), ("", 0)], ids=["damaged", "empty"]
+)
+def test_frontmatter_the_index_cannot_give_is_empty(
+    caplog: pytest.LogCaptureFixture, stored: str, warnings: int
+) -> None:
+    index = Mock(spec=FTSIndex)
+    index.get_note.return_value = {
+        "path": "a.md",
+        "title": "A",
+        "folder": "",
+        "frontmatter_json": stored,
+        "modified_at": 0.0,
+    }
+    metadata = search_manager({}, fts=index).get_metadata("a.md")
+    assert metadata is not None
+    assert metadata.frontmatter == {}
+    logged = [r for r in caplog.records if r.msg.startswith("frontmatter_json_invalid")]
+    assert [r.levelno for r in logged] == [logging.WARNING] * warnings
+
+
+@pytest.mark.small
 def test_get_recent_returns_the_last_changed_notes_first(absent_dir: Path) -> None:
     changed = {"old.md": 1.0, "notes/new.md": 3.0, "mid.md": 2.0}
     index = FTSIndex(":memory:")
@@ -436,7 +469,7 @@ class TestGetContext:
 @pytest.mark.small
 @pytest.mark.parametrize(
     ("raw", "frontmatter"),
-    [('{"tags": ["x"]}', {"tags": ["x"]}), ("not-json{{{", {}), (None, {})],
+    [('{"tags": ["x"]}', {"tags": ["x"]}), ("not-json{{{", {}), ("", {}), (None, {})],
 )
 def test_a_row_becomes_a_note_info(
     raw: str | None, frontmatter: dict[str, Any]
@@ -447,6 +480,7 @@ def test_a_row_becomes_a_note_info(
         "folder": "",
         "frontmatter_json": raw,
         "modified_at": 1234567890.0,
+        "content_chars": 42,
     }
     note = fts_row_to_note_info(row)
     assert isinstance(note, NoteInfo)
@@ -456,6 +490,7 @@ def test_a_row_becomes_a_note_info(
         1234567890.0,
     )
     assert note.frontmatter == frontmatter
+    assert note.content_chars == 42
 
 
 @pytest.mark.small
@@ -511,6 +546,42 @@ class TestGetSimilarFilters:
             )
 
         assert (similar("c"), similar("b")) == (["notes/gamma.md"], [])
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    "options",
+    [{}, {"chunks_per_file": VaultSettings().chunks_per_file}],
+    ids=["manager", "settings"],
+)
+def test_a_note_shows_two_sections_unless_told_otherwise(
+    options: dict[str, int],
+) -> None:
+    sections = "\n".join(f"## Part {n}\n\n" + "zebra\n" * 20 for n in range(3))
+    (note,) = search_manager({"a.md": sections}, **options).search(
+        "zebra", mode="keyword"
+    )
+    assert len(note.sections) == 2
+
+
+@pytest.mark.small
+@pytest.mark.parametrize("mode", ["keyword", "semantic", "hybrid"])
+def test_notes_of_the_same_name_in_two_folders_are_two_results(mode: Any) -> None:
+    notes = {"a/note.md": "# Note\n\nzebra\n", "b/note.md": "# Note\n\nzebra\n"}
+    manager = search_manager(notes, vectors=embedded_notes(notes))
+    assert sorted(_paths(manager.search("zebra", mode=mode))) == list(notes)
+
+
+@pytest.mark.small
+@pytest.mark.parametrize("mode", ["keyword", "semantic", "hybrid"])
+def test_a_search_returns_only_notes_that_match_the_filter(
+    embedded_mgr: SearchManager, mode: Any
+) -> None:
+    """Two notes match the words, and every note is a candidate by meaning."""
+    unfiltered = {"alpha.md", "beta.md"} if mode == "keyword" else set(NOTES)
+    assert set(_paths(embedded_mgr.search("world", mode=mode))) == unfiltered
+    found = embedded_mgr.search("world", mode=mode, filters={"tags": "a"})
+    assert _paths(found) == ["alpha.md"]
 
 
 @pytest.mark.small
@@ -655,6 +726,19 @@ class TestHybridLabels:
             "notes/gamma.md": "semantic",
             "notes/delta.md": "semantic",
         }
+
+    def test_a_note_both_channels_find_outranks_the_best_of_either(self) -> None:
+        manager = search_manager(
+            {
+                "words.md": "zebra zebra zebra\n",
+                "both.md": "zebra among many other words of no interest\n",
+                "meaning.md": "stripes\n",
+            },
+            vectors=ranked_vectors([("meaning.md", 0.9), ("both.md", 0.8)]),
+        )
+        assert _paths(manager.search("zebra", mode="keyword"))[0] == "words.md"
+        assert _paths(manager.search("zebra", mode="semantic"))[0] == "meaning.md"
+        assert _paths(manager.search("zebra", mode="hybrid"))[0] == "both.md"
 
     def test_the_label_covers_every_section_not_the_first(self) -> None:
         """One section found by keyword and another by vector make a hybrid note."""
