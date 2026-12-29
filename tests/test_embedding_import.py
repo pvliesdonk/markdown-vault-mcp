@@ -213,6 +213,20 @@ class TestAnImport:
         report = place.import_into(place.settings("sqlite"), ImportSource("numpy"))
         assert (report.reused, report.embedded, report.published) == (0, 0, False)
 
+    def test_a_full_disk_leaves_the_store_as_it_was(self, place: _Place) -> None:
+        """The vectors are staged in a temporary file before any is stored."""
+        place.build(place.settings("numpy"))
+        place.build(place.settings("sqlite"))
+        before = place.files("*embeddings.sqlite3")
+        full = OSError("disk full")
+        with (
+            patch("tempfile.TemporaryFile", autospec=True, side_effect=full),
+            pytest.raises(OSError, match="disk full") as failure,
+        ):
+            place.import_into(place.settings("sqlite"), ImportSource("numpy"))
+        assert failure.value is full
+        assert place.files("*embeddings.sqlite3") == before
+
 
 @_MEDIUM
 class TestADryRun:
