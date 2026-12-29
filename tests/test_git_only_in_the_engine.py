@@ -158,6 +158,17 @@ def _permitted(module: str) -> set[str]:
     return permitted
 
 
+def _imported_packages(source: str) -> set[str]:
+    """Return the top-level packages *source* imports, wherever it does."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            names |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            names.add(node.module or "")
+    return {name.split(".")[0] for name in names}
+
+
 def _modules() -> list[str]:
     return sorted(p.relative_to(_PACKAGE).as_posix() for p in _PACKAGE.rglob("*.py"))
 
@@ -171,6 +182,23 @@ def test_a_module_runs_git_only_if_it_is_the_engine_or_the_runner(module: str) -
         # The engine imports the runner's git functions; that is the point.
         findings = [f for f in findings if not f.startswith("imports a git runner")]
     assert set(findings) <= _permitted(module), (module, findings)
+
+
+@pytest.mark.parametrize("module", [m for m in _modules() if m.startswith("git/")])
+def test_no_git_module_imports_the_server_framework(module: str) -> None:
+    """Who a write is for is settled at the tool's edge, not read here (#1160).
+
+    A request's identity read from the thread that records is not there (#1218).
+    """
+    source = (_PACKAGE / module).read_text(encoding="utf-8")
+    assert "fastmcp" not in _imported_packages(source), module
+
+
+def test_the_scan_sees_each_way_of_importing_a_package() -> None:
+    source = (
+        "import a.b\nfrom c.d import e\nfrom . import f\ndef g():\n    import h as i\n"
+    )
+    assert _imported_packages(source) == {"a", "c", "h"}
 
 
 def test_every_allowance_names_a_module_that_still_needs_it() -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
 import pytest
@@ -26,7 +26,7 @@ def make_scheduler(
     push: Callable[[Path], None] | None = None,
     has_unpushed: Callable[[Path], bool] | None = None,
     token: str | None = None,
-    push_delay_s: float = 0,
+    **settings: Any,
 ) -> tuple[PushScheduler, SyncHealthTracker]:
     lock = threading.Lock()
     bootstrap = RepoBootstrap(lock=lock, token=token, username="user", repo_url=None)
@@ -36,10 +36,9 @@ def make_scheduler(
         lock=lock,
         bootstrap=bootstrap,
         health=health,
-        enable_push=True,
-        push_delay_s=push_delay_s,
         push=push,
         has_unpushed=has_unpushed,
+        **{"enable_push": True, "push_delay_s": 0, **settings},
     )
     return scheduler, health
 
@@ -58,6 +57,22 @@ def test_injected_push_and_flush(absent_dir: Path) -> None:
     scheduler.schedule_push()
     scheduler.flush()
     assert calls == [absent_dir, absent_dir]
+
+
+@pytest.mark.small
+def test_a_store_that_does_not_publish_pushes_at_no_moment(absent_dir: Path) -> None:
+    calls: list[Path] = []
+    scheduler, _ = make_scheduler(
+        absent_dir,
+        push=calls.append,
+        has_unpushed=lambda _root: True,
+        enable_push=False,
+    )
+    scheduler.push_if_unpushed()
+    scheduler.schedule_push()
+    scheduler.do_push()
+    scheduler.flush()
+    assert calls == []
 
 
 @pytest.mark.medium  # The idle timer is a thread, and there is no seam for it.

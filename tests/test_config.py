@@ -948,6 +948,64 @@ class TestGitLfsConfig:
 
 
 @pytest.mark.small
+def test_push_delay_and_username_passed_to_strategy(absent_dir: Path) -> None:
+    """to_vault_instances() passes git_push_delay_s and git_username on."""
+    from markdown_vault_mcp.git import GitWriteStrategy
+
+    config = ProjectConfig(
+        version_control="none",
+        source_dir=absent_dir,
+        git_push_delay_s=60.0,
+        git_username="oauth2",
+    )
+    strategy = to_vault_instances(config).git_strategy
+    assert isinstance(strategy, GitWriteStrategy)
+    assert strategy._push_delay_s == 60.0
+    assert strategy._username == "oauth2"
+
+
+@pytest.mark.medium  # Assembly looks for the checkout to record in.
+@pytest.mark.parametrize(
+    ("token", "synchronises", "interval"), [("ghp_test", True, 600), (None, False, 0)]
+)
+def test_an_existing_checkout_is_synchronised_only_with_a_token(
+    tmp_path: Path, token: str | None, synchronises: bool, interval: int
+) -> None:
+    """Without a repository URL, a vault is recorded in the checkout it is in."""
+    from markdown_vault_mcp.git import GitWriteStrategy
+
+    config = ProjectConfig(source_dir=tmp_path, git_token=token)
+    instances = to_vault_instances(config)
+    try:
+        store = instances.on_write
+        assert isinstance(store, GitWriteStrategy)
+        assert store.is_managed is False
+        assert (store._enable_pull, store._enable_push) == (synchronises,) * 2
+        assert instances.git_pull_interval_s == interval
+    finally:
+        instances.close()
+
+
+@pytest.mark.small
+def test_assembly_tells_the_identity_layer_which_claims_to_read(
+    absent_dir: Path,
+) -> None:
+    """The claims (#1231) and the service subjects (#1480) are not the store's."""
+    from markdown_vault_mcp import _identity
+
+    config = ProjectConfig(
+        version_control="none",
+        source_dir=absent_dir,
+        git_commit_name_claim="name",
+        git_commit_email_claim="email",
+        service_subjects=["4f7e-sa"],
+    )
+    to_vault_instances(config)
+    assert (_identity._name_claim, _identity._email_claim) == ("name", "email")
+    assert _identity._service_subjects == frozenset({"4f7e-sa"})
+
+
+@pytest.mark.small
 class TestGitConfigFromEnv:
     """Env parsing for the git section via ProjectConfig.from_env().git."""
 
@@ -958,10 +1016,25 @@ class TestGitConfigFromEnv:
             "GIT_REPO_URL",
             "GIT_PULL_INTERVAL_S",
             "GIT_PUSH_DELAY_S",
+            "GIT_COMMIT_NAME_CLAIM",
+            "GIT_COMMIT_EMAIL_CLAIM",
         ):
             monkeypatch.delenv(f"MARKDOWN_VAULT_MCP_{k}", raising=False)
         g = ProjectConfig.from_env().git
         assert g == GitConfig()
+
+    def test_push_delay_and_claims_are_read(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        for name, value in (
+            ("GIT_PUSH_DELAY_S", "45"),
+            ("GIT_COMMIT_NAME_CLAIM", "name"),
+            ("GIT_COMMIT_EMAIL_CLAIM", "email"),
+        ):
+            monkeypatch.setenv(f"MARKDOWN_VAULT_MCP_{name}", value)
+        assert ProjectConfig.from_env().git == GitConfig(
+            push_delay_s=45.0, commit_name_claim="name", commit_email_claim="email"
+        )
 
     def test_pull_interval_negative_raises(self, monkeypatch):
         """A negative GIT_PULL_INTERVAL_S raises (no longer clamps to 0; #638)."""
