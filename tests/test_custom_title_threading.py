@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
 
@@ -11,6 +13,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+@pytest.mark.medium  # the vault's writer thread indexes the renamed note
 def test_vault_rename_refreshes_custom_title(tmp_path: Path) -> None:
     (tmp_path / "original.md").write_text(
         "---\nname: Custom Title\ntitle: Other Title\n---\n# Heading Title\n\nbody\n",

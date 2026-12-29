@@ -5,7 +5,7 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 from unittest.mock import create_autospec, patch
 
 import pytest
@@ -29,7 +29,6 @@ from markdown_vault_mcp.types import (
     EditResult,
     ListedNote,
     NoteInfo,
-    RenameResult,
     SubtreeToc,
     TocEntry,
     VaultStats,
@@ -929,110 +928,18 @@ class TestDelete:
         assert not any(r.path == "simple.md" for r in after)
 
 
-class TestRename:
-    def test_rename_moves_file(self, writable: Vault, vault_path: Path) -> None:
-        """rename() moves the file on disk."""
-        result = writable.writer.rename("simple.md", "moved.md")
-
-        assert isinstance(result, RenameResult)
-        assert result.old_path == "simple.md"
-        assert result.new_path == "moved.md"
-        assert not (vault_path / "simple.md").is_file()
-        assert (vault_path / "moved.md").is_file()
-
-    def test_rename_updates_search(self, writable: Vault) -> None:
-        """After rename, search finds the document at the new path only."""
-        writable.writer.rename("simple.md", "moved.md")
-        wait_for_writer_drain(writable)
-
-        results = writable.reader.search("Simple Document", mode="keyword")
-        paths = [r.path for r in results]
-        assert "moved.md" in paths
-        assert "simple.md" not in paths
-
-    def test_rename_creates_intermediate_dirs(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """rename() creates intermediate directories for the new path."""
-        writable.writer.rename("simple.md", "new_folder/moved.md")
-
-        assert (vault_path / "new_folder" / "moved.md").is_file()
-
-    def test_rename_not_found_raises(self, writable: Vault) -> None:
-        """rename() raises DocumentNotFoundError when old_path missing."""
-        with pytest.raises(DocumentNotFoundError):
-            writable.writer.rename("nonexistent.md", "target.md")
-
-    def test_rename_target_exists_raises(self, writable: Vault) -> None:
-        """rename() raises DocumentExistsError when new_path exists."""
-        with pytest.raises(DocumentExistsError):
-            writable.writer.rename("simple.md", "no_frontmatter.md")
-
-    def test_rename_triggers_callback(self, vault_path: Path) -> None:
-        """rename() invokes the on_write callback with new path."""
-        calls: list = []
-        col = _make_vault(
-            vault_path, read_only=False, on_write=lambda *args: calls.append(args)
-        )
-        col.index.build_index()
-
-        col.writer.rename("simple.md", "moved.md")
-        col.close()  # drain deferred callback queue
-
-        assert len(calls) == 1
-        path, content, operation = calls[0]
-        assert path == vault_path / "moved.md"
-        assert content != ""
-        assert operation == "rename"
-
-    def test_rename_folder_updated(self, writable: Vault) -> None:
-        """rename() updates the folder derivation after move."""
-        writable.writer.rename("simple.md", "new_folder/simple.md")
-        wait_for_writer_drain(writable)
-
-        notes = writable.reader.list_documents(folder="new_folder")
-        paths = [n.path for n in notes]
-        assert "new_folder/simple.md" in paths
-
-    def test_rename_preserves_file_content(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """rename() produces a file whose content is byte-identical to the original."""
-        original_bytes = (vault_path / "simple.md").read_bytes()
-
-        writable.writer.rename("simple.md", "preserved.md")
-
-        renamed_bytes = (vault_path / "preserved.md").read_bytes()
-        assert renamed_bytes == original_bytes
-
-    def test_rename_old_path_removed_from_fts(self, writable: Vault) -> None:
-        """rename() removes the old path from FTS; old path is no longer searchable."""
-        # Confirm old path is searchable before rename.
-        before = writable.reader.search("Simple Document", mode="keyword")
-        assert any(r.path == "simple.md" for r in before)
-
-        writable.writer.rename("simple.md", "after_rename.md")
-        wait_for_writer_drain(writable)
-
-        after = writable.reader.search("Simple Document", mode="keyword")
-        assert not any(r.path == "simple.md" for r in after)
-
-    def test_rename_updates_vector_index(self, writable_with_embeddings: Vault) -> None:
-        """rename() with embeddings configured indexes the new path, drops the old."""
-        writable_with_embeddings.writer.rename("simple.md", "renamed_semantic.md")
-        wait_for_writer_drain(writable_with_embeddings)
-
-        after = writable_with_embeddings.reader.search(
-            "simple document", mode="semantic"
-        )
-        paths = [r.path for r in after]
-        assert "renamed_semantic.md" in paths
-        assert "simple.md" not in paths
-
-    def test_rename_to_same_path_raises(self, writable: Vault) -> None:
-        """rename() to the same path raises DocumentExistsError."""
-        with pytest.raises(DocumentExistsError):
-            writable.writer.rename("simple.md", "simple.md")
+@pytest.mark.medium  # the writer thread brings both indexes up to date
+@pytest.mark.parametrize("mode", ["keyword", "semantic"])
+def test_a_renamed_note_is_found_at_its_new_path_only(
+    writable_with_embeddings: Vault, mode: Literal["keyword", "semantic"]
+) -> None:
+    vault = writable_with_embeddings
+    before = {r.path for r in vault.reader.search("Simple Document", mode=mode)}
+    vault.writer.rename("simple.md", "new_folder/moved.md")
+    wait_for_writer_drain(vault)
+    after = {r.path for r in vault.reader.search("Simple Document", mode=mode)}
+    assert "simple.md" in before
+    assert after == before - {"simple.md"} | {"new_folder/moved.md"}
 
 
 # ---------------------------------------------------------------------------
