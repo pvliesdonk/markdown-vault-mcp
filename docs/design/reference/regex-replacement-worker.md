@@ -69,7 +69,7 @@ relies on. The design came from the contributed #2187.
   script's directory nor the user's site-packages directory". So the worker
   script can import only the standard library and installed packages, and
   nothing beside it. [source: py-cmdline] (`-I`, `<script>`)
-  [pins: tests/test_text_replace.py::TestPreview::test_regex_with_groups]
+  [pins: tests/test_text_replace.py::TestPreview::test_the_regex_process_ignores_the_servers_python_settings]
 - `-P` was added in 3.11 and `-I` in 3.4, so both exist on every supported
   interpreter. [source: py-cmdline]
 - `Match.expand` returns "the string obtained by doing backslash
