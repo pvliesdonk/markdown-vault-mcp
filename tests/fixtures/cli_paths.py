@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
 import pytest
@@ -25,5 +26,6 @@ def path_source(discovery_source: Path, monkeypatch: pytest.MonkeyPatch) -> Path
             f"---\ntitle: {path.stem}\ntags: [{tag}]\ncategory: {category}\n---\n# Note\n",
             encoding="utf-8",
         )
+        os.utime(path, (1700000000, 1700000000))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEXED_FIELDS", "tags,category")
     return discovery_source
