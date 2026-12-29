@@ -6,12 +6,13 @@ session starts the service with it, is in ``test_server.py``.
 
 from __future__ import annotations
 
+import traceback
 from typing import TYPE_CHECKING, Any
-from unittest.mock import Mock
 
 import pytest
-from fastmcp import Client, Context, FastMCP
+from fastmcp import Client, FastMCP
 from fastmcp.dependencies import Depends
+from fastmcp.exceptions import ToolError
 from fastmcp.server.lifespan import lifespan
 
 from markdown_vault_mcp._server_deps import (
@@ -64,6 +65,14 @@ def test_a_server_without_a_configuration_is_an_error() -> None:
         config_for(FastMCP("unbound"))
 
 
-def test_without_a_session_there_is_no_service() -> None:
-    with pytest.raises(RuntimeError, match="lifespan has not run"):
-        get_service(Mock(spec=Context, lifespan_context={}))
+async def test_without_a_session_there_is_no_service() -> None:
+    mcp = FastMCP("t")
+
+    @mcp.tool
+    async def take(service: Service = Depends(get_service)) -> None:  # noqa: B008
+        pytest.fail(f"it ran with {service}")
+
+    with pytest.raises(ToolError) as refused:
+        await mcp.call_tool("take", {})
+    reasons = "".join(traceback.format_exception(refused.value))
+    assert "Service not initialised — server lifespan has not run" in reasons

@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.small
 
 LOGGER = "markdown_vault_mcp._server_info"
-FAULT = RuntimeError("GET https://user:hunter2@up.example/api?token=abc failed")
+FAULT = "GET https://user:hunter2@up.example/api?token=abc failed"
 
 
 def _server(**options: Any) -> FastMCP:
@@ -59,7 +59,7 @@ async def test_it_names_the_server_its_version_and_the_protocol() -> None:
     ("mode", "version"), [("legacy", "2025-11-25"), ("2026-07-28", "2026-07-28")]
 )
 async def test_the_protocol_is_that_of_the_connection_it_is_asked_over(
-    mode: Any, version: str
+    mode: str, version: str
 ) -> None:
     """#419"""
     client_info = mt.Implementation(name="probe client", version="9.9")
@@ -103,10 +103,10 @@ class TestTheServiceBehindTheServer:
         """The answer and the log leave out the credentials in a URL (#371)."""
 
         def ask() -> str:
-            raise FAULT
+            raise RuntimeError(FAULT)
 
         async def ask_later() -> str:
-            raise FAULT
+            raise RuntimeError(FAULT)
 
         mcp = _server(upstream_version=ask_later if asynchronous else ask)
         with caplog.at_level(logging.WARNING, logger=LOGGER):
