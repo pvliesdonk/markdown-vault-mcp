@@ -336,7 +336,8 @@ def test_a_list_of_every_tool_changes_nothing_on_the_smallest_server(
     [(_, message)] = _logged(caplog)
     assert " names=git_sync, serach renamed=git_sync->sync_now " in message
     # The list did name tools that are hidden, and tools that are not there.
-    assert "write" in registered_tool_names(server) - offered
+    hidden = {"write", "browse_vault", "okf_validate", "okf_verify", "summarize"}
+    assert hidden <= registered_tool_names(server) - offered
     assert _documented() - registered_tool_names(server) == {
         "create_download_link",
         "create_upload_link",
