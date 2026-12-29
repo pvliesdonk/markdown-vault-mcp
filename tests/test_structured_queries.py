@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -328,6 +329,16 @@ def test_failure_preserves_outer_transaction_and_backend_errors(
     assert conn.in_transaction
     conn.rollback()
     assert index.count_documents_matching(NoteQuery(query="target")).total == 1
+
+
+@pytest.mark.small
+def test_a_stored_row_that_cannot_be_decoded_is_no_refusal(index: FTSIndex) -> None:
+    """The caller's request was fine, so this is not an InvalidRequestError."""
+    add_note(index, "a.md")
+    index._conn().execute("UPDATE documents SET frontmatter_json = '{'")
+    query = NoteQuery()
+    with pytest.raises(json.JSONDecodeError):
+        index.query_documents(query)
 
 
 @pytest.mark.small

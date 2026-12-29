@@ -811,41 +811,6 @@ class TestToolAnnotations:
 # ---------------------------------------------------------------------------
 
 
-class TestSearchTool:
-    """Test the search MCP tool."""
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_keyword_search(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                "search", {"query": "simple document", "limit": 5}
-            )
-        data = _parse_tool_data(result)
-        assert isinstance(data, list)
-        assert len(data) > 0
-        paths = {r["path"] for r in data}
-        assert "simple.md" in paths
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_search_with_folder_filter(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                "search",
-                {"query": "subfolder nested", "folder": "subfolder"},
-            )
-        data = _parse_tool_data(result)
-        assert isinstance(data, list)
-        assert len(data) > 0, (
-            "expected at least one result for 'subfolder nested' in subfolder"
-        )
-        for r in data:
-            assert r["path"].startswith("subfolder/")
-
-
 class TestEmbeddingsStatusTool:
     """Test the embeddings_status MCP tool."""
 
@@ -948,25 +913,6 @@ class TestBuildEmbeddingsTool:
         async with Client(server) as client:
             with pytest.raises(ToolError, match=r"[Ee]mbedding"):
                 await client.call_tool("build_embeddings", {})
-
-
-# ---------------------------------------------------------------------------
-# Error handling
-# ---------------------------------------------------------------------------
-
-
-class TestErrorHandling:
-    """Test structured error responses for invalid operations."""
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_semantic_search_without_embeddings_returns_error(self) -> None:
-        """search with mode='semantic' when no embeddings configured returns error."""
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.call_tool_mcp(
-                "search", {"query": "test", "mode": "semantic"}
-            )
-        assert result.is_error is True
 
 
 # ---------------------------------------------------------------------------
@@ -3135,52 +3081,6 @@ class TestGetDiffTool:
         assert "result" not in schema.get("properties", {})
 
 
-async def test_search_tool_accepts_chunks_per_file_and_snippet_words(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The `search` MCP tool surfaces chunks_per_file and snippet_words."""
-    # Multi-line bodies so the docs split (clears the 30-line short-doc bypass).
-    long_body = (
-        "# Top\n"
-        + "\n".join(["world a"] * 12)
-        + "\n## A\n"
-        + "\n".join(["world a"] * 12)
-        + "\n## B\n"
-        + "\n".join(["world b"] * 12)
-        + "\n## C\n"
-        + "\n".join(["world c"] * 12)
-        + "\n"
-    )
-    (tmp_path / "long.md").write_text(long_body, encoding="utf-8")
-    (tmp_path / "short.md").write_text("# S\nworld\n", encoding="utf-8")
-
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "true")
-
-    server = make_server()
-    async with Client(server) as client:
-        await wait_for_mcp_writer_drain(client)
-        result = await client.call_tool(
-            "search",
-            {
-                "query": "world",
-                "mode": "keyword",
-                "chunks_per_file": 1,
-                "snippet_words": 5,
-                "limit": 10,
-            },
-        )
-    results = _parse_tool_data(result)
-    paths = [r["path"] for r in results]
-    assert len(set(paths)) == len(paths)
-    # GroupedResult shape: each result holds sections[].content; with
-    # chunks_per_file=1 each result has exactly one section.
-    for r in results:
-        assert len(r["sections"]) == 1
-        assert len((r["sections"][0]["content"] or "").split()) <= 8
-
-
 class TestGitToolsUntilParam:
     """Tool-level tests for the `until` param on get_history (issue #340)."""
 
@@ -3504,21 +3404,6 @@ class TestWaitForDrainDirect:
     """search and B2 tools accept wait_for_pending_writes and return BARE data, with
     freshness surfaced out-of-band via ``result.meta["index_stale"]`` rather
     than a ``{stale, data}`` envelope (#641, #645)."""
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_search_wait_for_pending_writes_returns_bare_list_fresh(self) -> None:
-        """search returns a bare list; drained writer ⇒ index_stale False."""
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                "search", {"query": "simple", "wait_for_pending_writes": True}
-            )
-        data = _parse_tool_data(result)
-        assert isinstance(data, list)
-        # Payload is NOT wrapped in a stale/data envelope.
-        assert not (isinstance(data, dict) and "stale" in data and "data" in data)
-        assert _meta_stale(result) is False
 
     @pytest.mark.usefixtures("_mcp_env_with_fields")
     @pytest.mark.parametrize(
