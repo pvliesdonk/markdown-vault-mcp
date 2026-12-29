@@ -22,9 +22,9 @@ interpreter's files, installed packages, this package's own files and any
 ``.py`` source stays allowed, and so do an open of an existing descriptor and
 the folders ``importlib.metadata`` lists to look up a package's version.
 Session-scoped fixtures set up without the disk check: they are shared
-infrastructure, built once, such as pytest's base temporary directory, which
-this plugin creates up front. A small test that reads what such a fixture
-wrote is still refused. It does not see:
+infrastructure, built once, such as pytest's base temporary directory and the
+system's MIME types, which this plugin creates and loads up front. A small
+test that reads what such a fixture wrote is still refused. It does not see:
 
 - ``os.stat`` and the calls built on it (``Path.exists``, ``Path.resolve``);
 - SQLite opening a database file, which does not go through Python's ``open``;
@@ -43,6 +43,7 @@ from __future__ import annotations
 import builtins
 import functools
 import io
+import mimetypes
 import multiprocessing.process
 import os
 import socket
@@ -375,6 +376,16 @@ def _size_guard_basetemp(tmp_path_factory: pytest.TempPathFactory) -> None:
     session fixture, keeps that one-time write out of a small test's phase.
     """
     tmp_path_factory.getbasetemp()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _size_guard_mime_types() -> None:
+    """Load the system's MIME types before any small test runs.
+
+    ``mimetypes`` reads ``/etc/mime.types`` and its like on first use, once per
+    process, so that read would fail whichever small test asked first.
+    """
+    mimetypes.init()
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)

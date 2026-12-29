@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import builtins
+import mimetypes
 import multiprocessing.process
 import os
 import socket
@@ -241,6 +242,26 @@ def test_it(written):
 
     result.assert_outcomes(failed=1)
     result.stdout.fnmatch_lines(["*small test opened a file (open *note.md*"])
+
+
+@pytest.mark.medium  # writes the inner test file and the MIME table
+def test_a_small_test_may_guess_a_mime_type_first(
+    inner: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one-time load happens before it, whichever test runs first."""
+    table = inner.makefile(".types", known="image/x-known known\n")
+    monkeypatch.setattr(mimetypes, "knownfiles", [str(table)])
+    # What guess_type() loads the table for; this process has loaded one.
+    monkeypatch.setattr(mimetypes, "_db", None)
+    inner.makepyfile("""
+import mimetypes
+import pytest
+
+@pytest.mark.small
+def test_it():
+    assert mimetypes.guess_type("a.known") == ("image/x-known", None)
+""")
+    inner.runpytest(*_GUARD).assert_outcomes(passed=1)
 
 
 @pytest.mark.medium

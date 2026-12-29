@@ -22,13 +22,17 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from markdown_vault_mcp._vault_files import DISK_FILES
 from markdown_vault_mcp.exceptions import (
     ConcurrentModificationError,
     DocumentExistsError,
 )
-from markdown_vault_mcp.hashing import compute_file_hash
-from markdown_vault_mcp.utils.fs import is_directory, is_regular_file, path_exists
+from markdown_vault_mcp.utils.fs import is_regular_file
+
+if TYPE_CHECKING:
+    from markdown_vault_mcp._vault_files import VaultFiles
 
 __all__ = ["atomic_write", "check_if_match", "check_target_free", "new_file_mode"]
 
@@ -158,7 +162,13 @@ def new_file_mode(parent: Path | None = None) -> int:
     return requested & (owner << 6 | group << 3 | other)
 
 
-def check_if_match(abs_path: Path, path: str, if_match: str | None) -> None:
+def check_if_match(
+    abs_path: Path,
+    path: str,
+    if_match: str | None,
+    *,
+    files: VaultFiles = DISK_FILES,
+) -> None:
     """Enforce an optional etag precondition on *abs_path*.
 
     Args:
@@ -166,6 +176,7 @@ def check_if_match(abs_path: Path, path: str, if_match: str | None) -> None:
         path: Vault-relative path, used in the error.
         if_match: Etag from a previous read, or ``None`` to skip the
             check. A file that does not exist counts as a mismatch.
+        files: The file operations the check is made with.
 
     Raises:
         ConcurrentModificationError: If *if_match* is provided and does
@@ -173,40 +184,46 @@ def check_if_match(abs_path: Path, path: str, if_match: str | None) -> None:
     """
     if if_match is None:
         return
-    if not is_regular_file(abs_path):
+    facts = files.facts(abs_path)
+    if facts is None or facts.kind != "file":
         raise ConcurrentModificationError(
             path,
             expected=if_match,
             actual="(file does not exist)",
         )
-    current_hash = compute_file_hash(abs_path)
+    current_hash = files.content_hash(abs_path)
     if current_hash != if_match:
         raise ConcurrentModificationError(path, expected=if_match, actual=current_hash)
 
 
-def check_target_free(abs_path: Path, path: str, *, listing: str) -> None:
+def check_target_free(
+    abs_path: Path, path: str, *, listing: str, files: VaultFiles = DISK_FILES
+) -> None:
     """Refuse a move to *abs_path* when anything is there.
 
     Args:
         abs_path: Absolute path the file would move to.
         path: Vault-relative path, used in the error.
         listing: The call that shows a caller which files exist.
+        files: The file operations the check is made with.
 
     Raises:
         DocumentExistsError: If a file, a folder or anything else is at
             *abs_path*. A folder counts because a move onto it would put
             the file inside it (#3098).
     """
-    if is_directory(abs_path):
+    facts = files.facts(abs_path)
+    if facts is None:
+        return
+    if facts.kind == "folder":
         raise DocumentExistsError(
             f"Target already exists: {path!r} is a folder. Pass a new_path that "
             "is free, such as a path inside that folder."
         )
-    if path_exists(abs_path):
-        raise DocumentExistsError(
-            f"Target already exists: {path!r}. Pass a new_path that is free; "
-            f"{listing} shows what exists."
-        )
+    raise DocumentExistsError(
+        f"Target already exists: {path!r}. Pass a new_path that is free; "
+        f"{listing} shows what exists."
+    )
 
 
 def atomic_write(abs_path: Path, data: str | bytes) -> None:

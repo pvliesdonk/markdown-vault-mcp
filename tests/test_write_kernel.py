@@ -16,6 +16,9 @@ from tests.fixtures.permissions import encode_acl
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+# File modes, ACLs and the process umask: the behaviour is the disk's own.
+pytestmark = pytest.mark.medium
+
 
 @pytest.fixture
 def umask_022(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
