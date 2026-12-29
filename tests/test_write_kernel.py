@@ -7,6 +7,7 @@ import os
 import stat
 from pathlib import Path
 from typing import TYPE_CHECKING
+from unittest.mock import Mock
 
 import pytest
 
@@ -277,7 +278,32 @@ def test_copymode_failure_preserves_existing_file_and_cleans_staging(
     assert list(tmp_path.iterdir()) == [target]
 
 
+def test_a_failed_replace_leaves_the_file_and_no_staging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "existing.md"
+    target.write_text("original")
+
+    def fail(_source: Path, _destination: Path) -> Path:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "replace", fail)
+    with pytest.raises(OSError, match="disk full"):
+        kernel.atomic_write(target, "replacement")
+    assert target.read_text() == "original"
+    assert list(tmp_path.iterdir()) == [target]
+
+
 @pytest.mark.usefixtures("umask_022")
 def test_no_argument_mode_keeps_legacy_behavior() -> None:
     """Callers without a destination still receive the umask-only mode."""
     assert kernel.new_file_mode() == 0o644
+
+
+@pytest.mark.usefixtures("umask_022")
+def test_the_umask_is_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reading it means setting it, which any file made meanwhile would get."""
+    umask = Mock(wraps=os.umask)
+    monkeypatch.setattr(kernel.os, "umask", umask)
+    assert [kernel.new_file_mode(), kernel.new_file_mode()] == [0o644, 0o644]
+    assert umask.call_count == 2  # set and put back

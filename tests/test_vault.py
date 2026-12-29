@@ -5,8 +5,6 @@ from __future__ import annotations
 import concurrent.futures
 import json
 import logging
-import os
-from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import create_autospec, patch
 
@@ -43,6 +41,7 @@ from tests.fixtures.vectors import metadata_by_path
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
     from .conftest import MockEmbeddingProvider
 
@@ -750,33 +749,6 @@ class TestStats:
 
 
 # ---------------------------------------------------------------------------
-# Write / read-only guard
-# ---------------------------------------------------------------------------
-
-
-class TestWriteReadOnly:
-    def test_write_raises_readonly(self, vault: Vault) -> None:
-        """write() raises ReadOnlyError on a default (read-only) vault."""
-        with pytest.raises(ReadOnlyError):
-            vault.writer.write("new_note.md", "# New Note\n\nContent.")
-
-    def test_edit_raises_readonly(self, vault: Vault) -> None:
-        """edit() raises ReadOnlyError on a read-only vault."""
-        with pytest.raises(ReadOnlyError):
-            vault.writer.edit("simple.md", "old text", "new text")
-
-    def test_delete_raises_readonly(self, vault: Vault) -> None:
-        """delete() raises ReadOnlyError on a read-only vault."""
-        with pytest.raises(ReadOnlyError):
-            vault.writer.delete("simple.md")
-
-    def test_rename_raises_readonly(self, vault: Vault) -> None:
-        """rename() raises ReadOnlyError on a read-only vault."""
-        with pytest.raises(ReadOnlyError):
-            vault.writer.rename("simple.md", "renamed.md")
-
-
-# ---------------------------------------------------------------------------
 # Write operations
 # ---------------------------------------------------------------------------
 
@@ -815,128 +787,7 @@ def writable_with_embeddings(
         col.close()
 
 
-class TestWriteProtectExisting:
-    """The Vault-level wiring of the overwrite guard."""
-
-    @pytest.fixture
-    def protected(self, vault_path: Path) -> Iterator[Vault]:
-        col = Vault(
-            source_dir=vault_path,
-            settings=VaultSettings(read_only=False, write_protect_existing=True),
-        )
-        try:
-            col.index.build_index()
-            yield col
-        finally:
-            col.close()
-
-    def test_new_file_is_written(self, protected: Vault, vault_path: Path) -> None:
-        """A path that does not exist yet is unaffected by the guard."""
-        result = protected.writer.write("brand_new.md", "# Brand New\n")
-
-        assert result.created is True
-        assert (vault_path / "brand_new.md").is_file()
-
-    def test_blind_overwrite_raises(self, protected: Vault, vault_path: Path) -> None:
-        """write() without if_match refuses to replace an existing note."""
-        before = (vault_path / "simple.md").read_text(encoding="utf-8")
-
-        with pytest.raises(DocumentExistsError):
-            protected.writer.write("simple.md", "# Replaced\n")
-
-        assert (vault_path / "simple.md").read_text(encoding="utf-8") == before
-
-    def test_overwrite_with_if_match_succeeds(
-        self, protected: Vault, vault_path: Path
-    ) -> None:
-        """A deliberate, etag-guarded replacement stays allowed."""
-        note = protected.reader.read("simple.md")
-        assert note is not None
-
-        result = protected.writer.write("simple.md", "# Replaced\n", if_match=note.etag)
-
-        assert result.created is False
-        assert (vault_path / "simple.md").read_text(encoding="utf-8") == "# Replaced\n"
-
-
 class TestWrite:
-    def test_write_creates_new_file(self, writable: Vault, vault_path: Path) -> None:
-        """write() creates a new file on disk and returns created=True."""
-        result = writable.writer.write("new_note.md", "# New Note\n\nNew content.\n")
-
-        assert isinstance(result, WriteResult)
-        assert result.path == "new_note.md"
-        assert result.created is True
-        assert (vault_path / "new_note.md").is_file()
-        assert "New content" in (vault_path / "new_note.md").read_text()
-
-    def test_write_creates_intermediate_directories(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """write() creates intermediate dirs as needed."""
-        writable.writer.write("deep/nested/note.md", "# Deep\n\nNested.\n")
-
-        assert (vault_path / "deep" / "nested" / "note.md").is_file()
-
-    def test_write_overwrites_existing_file(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """write() overwrites existing file and returns created=False."""
-        result = writable.writer.write("simple.md", "# Replaced\n\nNew body.\n")
-
-        assert result.created is False
-        assert "Replaced" in (vault_path / "simple.md").read_text()
-
-    def test_write_with_frontmatter(self, writable: Vault, vault_path: Path) -> None:
-        """write() serialises frontmatter as YAML header."""
-        writable.writer.write(
-            "with_fm.md",
-            "# Hello\n\nBody text.\n",
-            frontmatter={"title": "Hello", "tags": ["a", "b"]},
-        )
-
-        content = (vault_path / "with_fm.md").read_text()
-        assert "---" in content
-        assert "title: Hello" in content
-
-    def test_write_immediately_searchable(self, writable: Vault) -> None:
-        """Written content is immediately searchable."""
-        writable.writer.write(
-            "searchable.md", "# Unique Xylophone\n\nRare content for testing.\n"
-        )
-        wait_for_writer_drain(writable)
-
-        results = writable.reader.search("xylophone", mode="keyword")
-        paths = [r.path for r in results]
-        assert "searchable.md" in paths
-
-    def test_write_triggers_callback(self, vault_path: Path) -> None:
-        """write() invokes the on_write callback with correct arguments."""
-        calls: list = []
-        col = _make_vault(
-            vault_path, read_only=False, on_write=lambda *args: calls.append(args)
-        )
-        col.index.build_index()
-
-        col.writer.write("cb_test.md", "# Callback\n\nTest.\n")
-        col.close()  # drain deferred callback queue
-
-        assert len(calls) == 1
-        path, content, operation = calls[0]
-        assert path == vault_path / "cb_test.md"
-        assert "Callback" in content
-        assert operation == "write"
-
-    def test_write_path_traversal_rejected(self, writable: Vault) -> None:
-        """write() rejects paths that escape the source directory."""
-        with pytest.raises(ValueError, match="traversal"):
-            writable.writer.write("/etc/passwd.md", "malicious")
-
-    def test_write_non_md_extension_rejected(self, writable: Vault) -> None:
-        """write() rejects paths that do not end with .md."""
-        with pytest.raises(ValueError, match=r"\.md"):
-            writable.writer.write("notes.yaml", "content")
-
     def test_write_updates_vector_index(self, writable_with_embeddings: Vault) -> None:
         """write() with embeddings configured makes the doc findable via semantic search."""
         writable_with_embeddings.writer.write(
@@ -951,44 +802,75 @@ class TestWrite:
         paths = [r.path for r in results]
         assert "new_semantic.md" in paths
 
-    def test_write_frontmatter_roundtrip(self, writable: Vault) -> None:
-        """write() with frontmatter dict round-trips correctly through read()."""
-        frontmatter = {
-            "title": "Roundtrip Note",
-            "tags": ["alpha", "beta"],
-            "meta": {"key": "value"},
-        }
-        writable.writer.write(
-            "roundtrip.md", "# Body\n\nContent.\n", frontmatter=frontmatter
-        )
 
-        result = writable.reader.read("roundtrip.md")
+@pytest.mark.medium
+def test_writes_take_their_arguments_and_reach_the_index(tmp_path: Path) -> None:
+    """What each write does is tested in ``test_managers_document_write.py``."""
+    note, log = tmp_path / "a.md", tmp_path / "log.md"
+    reports: list[tuple[object, ...]] = []
+    vault = Vault(
+        source_dir=tmp_path,
+        settings=VaultSettings(read_only=False),
+        on_write=lambda *write: reports.append(write),
+    )
 
-        assert result is not None
-        assert result.frontmatter["title"] == "Roundtrip Note"
-        assert result.frontmatter["tags"] == ["alpha", "beta"]
-        assert result.frontmatter["meta"] == {"key": "value"}
+    def found(word: str) -> list[str]:
+        wait_for_writer_drain(vault)
+        return [hit.path for hit in vault.reader.search(word, mode="keyword")]
 
-    def test_write_empty_content(self, writable: Vault) -> None:
-        """write() with empty body and frontmatter produces a readable document."""
-        writable.writer.write("empty_body.md", "", frontmatter={"title": "Empty Body"})
+    try:
+        vault.index.build_index()
+        created = vault.writer.write("a.md", "walnut", {"kind": "tree"})
+        assert created == WriteResult(path="a.md", created=True)
+        assert found("walnut") == ["a.md"]
+        with pytest.raises(ConcurrentModificationError):
+            vault.writer.write("a.md", "x", if_match="stale")
+        with pytest.raises(ConcurrentModificationError):
+            vault.writer.append("a.md", "x", "stale")
+        with pytest.raises(ConcurrentModificationError):
+            vault.writer.delete("a.md", "stale")
+        with pytest.raises(DocumentNotFoundError):
+            vault.writer.append("log.md", "hazel")
+        started = vault.writer.append("log.md", "hazel", create_if_missing=True)
+        assert started == WriteResult(path="log.md", created=True)
+        assert found("hazel") == ["log.md"]
+        deleted = vault.writer.delete("a.md", compute_file_hash(note))
+        assert deleted == DeleteResult(path="a.md")
+        assert found("walnut") == []
+    finally:
+        vault.close()  # the reports are made on another thread
+    assert not note.exists()
+    assert reports == [
+        (note, "---\nkind: tree\n---\n\nwalnut", "write"),
+        (log, "hazel", "edit"),
+        (note, "", "delete"),
+    ]
 
-        result = writable.reader.read("empty_body.md")
 
-        assert result is not None
-        assert result.frontmatter["title"] == "Empty Body"
-
-    def test_write_unicode_content(self, writable: Vault) -> None:
-        """write() with Unicode and emoji content produces a searchable document."""
-        writable.writer.write(
-            "unicode_note.md",
-            "# Unicode Test\n\nCafé naïve résumé \U0001f600\n",
-        )
-        wait_for_writer_drain(writable)
-
-        results = writable.reader.search("unicode test", mode="keyword")
-        paths = [r.path for r in results]
-        assert "unicode_note.md" in paths
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("settings", "refusal"),
+    [
+        (VaultSettings(), ReadOnlyError),
+        (
+            VaultSettings(read_only=False, write_protect_existing=True),
+            DocumentExistsError,
+        ),
+    ],
+    ids=["by default", "protected"],
+)
+def test_the_settings_decide_what_may_be_written(
+    tmp_path: Path, settings: VaultSettings, refusal: type[Exception]
+) -> None:
+    (tmp_path / "a.md").write_text("old\n")
+    vault = Vault(source_dir=tmp_path, settings=settings)
+    try:
+        vault.index.build_index()
+        with pytest.raises(refusal):
+            vault.writer.write("a.md", "new\n")
+    finally:
+        vault.close()
+    assert (tmp_path / "a.md").read_text() == "old\n"
 
 
 @pytest.mark.medium
@@ -1028,48 +910,6 @@ def test_an_edit_takes_its_arguments_and_reaches_the_index(tmp_path: Path) -> No
 
 
 class TestDelete:
-    def test_delete_removes_file(self, writable: Vault, vault_path: Path) -> None:
-        """delete() removes the file from disk."""
-        result = writable.writer.delete("simple.md")
-
-        assert isinstance(result, DeleteResult)
-        assert result.path == "simple.md"
-        assert not (vault_path / "simple.md").is_file()
-
-    def test_delete_not_found_raises(self, writable: Vault) -> None:
-        """delete() raises DocumentNotFoundError for missing files."""
-        with pytest.raises(DocumentNotFoundError):
-            writable.writer.delete("nonexistent.md")
-
-    def test_delete_removes_from_search(self, writable: Vault) -> None:
-        """Deleted content no longer appears in search results."""
-        # Verify it's searchable first.
-        results_before = writable.reader.search("Simple Document", mode="keyword")
-        assert any(r.path == "simple.md" for r in results_before)
-
-        writable.writer.delete("simple.md")
-        wait_for_writer_drain(writable)
-
-        results_after = writable.reader.search("Simple Document", mode="keyword")
-        assert not any(r.path == "simple.md" for r in results_after)
-
-    def test_delete_triggers_callback(self, vault_path: Path) -> None:
-        """delete() invokes the on_write callback with empty content."""
-        calls: list = []
-        col = _make_vault(
-            vault_path, read_only=False, on_write=lambda *args: calls.append(args)
-        )
-        col.index.build_index()
-
-        col.writer.delete("simple.md")
-        col.close()  # drain deferred callback queue
-
-        assert len(calls) == 1
-        path, content, operation = calls[0]
-        assert path == vault_path / "simple.md"
-        assert content == ""
-        assert operation == "delete"
-
     def test_delete_removes_from_vector_index(
         self, writable_with_embeddings: Vault
     ) -> None:
@@ -1485,135 +1325,6 @@ class TestConcurrentWrites:
 
         col.sync_from_remote_before_index()
         assert git_strategy.calls == [vault_path]
-
-
-# ---------------------------------------------------------------------------
-# Atomic writes
-# ---------------------------------------------------------------------------
-
-
-class TestAtomicWrites:
-    """write() and edit() must use Path.replace for atomicity."""
-
-    def test_write_uses_path_replace(
-        self, writable: Vault, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """write() calls Path.replace to atomically land the new file."""
-        replace_calls: list[tuple[str, str]] = []
-        original = Path.replace
-
-        def tracking(self: Path, target: Path) -> Path:
-            replace_calls.append((str(self), str(target)))
-            return original(self, target)
-
-        monkeypatch.setattr(Path, "replace", tracking)
-        writable.writer.write("atomic_write.md", "atomic content")
-
-        assert any(dst.endswith("atomic_write.md") for _, dst in replace_calls), (
-            "write() did not use Path.replace — file was not written atomically"
-        )
-
-    def test_edit_uses_path_replace(
-        self, writable: Vault, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """edit() calls Path.replace to atomically land the patched file."""
-        writable.writer.write("atomic_edit.md", "original content")
-        replace_calls: list[tuple[str, str]] = []
-        original = Path.replace
-
-        def tracking(self: Path, target: Path) -> Path:
-            replace_calls.append((str(self), str(target)))
-            return original(self, target)
-
-        monkeypatch.setattr(Path, "replace", tracking)
-        writable.writer.edit(
-            "atomic_edit.md", old_text="original content", new_text="updated content"
-        )
-
-        assert any(dst.endswith("atomic_edit.md") for _, dst in replace_calls), (
-            "edit() did not use Path.replace — file was not written atomically"
-        )
-
-    def test_write_preserves_original_on_failed_write(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """If the write fails, the original file is untouched (no silent truncation)."""
-        writable.writer.write("safe.md", "original content")
-
-        def failing_replace(_self: Path, _target: Path) -> Path:
-            raise OSError("simulated disk full")
-
-        with patch.object(Path, "replace", failing_replace), pytest.raises(OSError):
-            writable.writer.write("safe.md", "replacement content")
-
-        assert "original content" in (vault_path / "safe.md").read_text()
-        # No leftover .tmp files should remain after the failed write.
-        assert list(vault_path.glob("**/*.tmp")) == [], (
-            "Temp file was not cleaned up on failure"
-        )
-
-    def test_write_preserves_file_permissions_on_overwrite(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """Overwriting an existing file must not downgrade its permissions."""
-        writable.writer.write("perms.md", "original content")
-        target = vault_path / "perms.md"
-        target.chmod(0o644)
-
-        writable.writer.write("perms.md", "new content")
-
-        mode = target.stat().st_mode & 0o777
-        assert mode == 0o644, (
-            f"write() changed file permissions from 0o644 to {oct(mode)}"
-        )
-
-    def test_edit_preserves_file_permissions_on_overwrite(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """edit() on an existing file must not downgrade its permissions."""
-        writable.writer.write("perms_edit.md", "original content")
-        target = vault_path / "perms_edit.md"
-        target.chmod(0o644)
-
-        writable.writer.edit(
-            "perms_edit.md", old_text="original content", new_text="edited content"
-        )
-
-        mode = target.stat().st_mode & 0o777
-        assert mode == 0o644, (
-            f"edit() changed file permissions from 0o644 to {oct(mode)}"
-        )
-
-    def test_write_new_file_honours_umask(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """A freshly written document lands at 0o666 & ~umask, not tempfile's 0o600."""
-        from markdown_vault_mcp.managers import _write_kernel as doc
-
-        old = os.umask(0o027)
-        doc._umask = None  # force a re-read of the umask we just set
-        try:
-            writable.writer.write("umask_new.md", "content")
-        finally:
-            os.umask(old)
-            doc._umask = None  # drop the cache so later tests re-read ambient
-        mode = (vault_path / "umask_new.md").stat().st_mode & 0o777
-        assert mode == 0o640, (
-            f"new file mode is {oct(mode)}, expected 0o640 (0o666 & ~0o027)"
-        )
-
-    def test_process_umask_caches_across_calls(self) -> None:
-        """_process_umask caches: repeat calls return the same value."""
-        from markdown_vault_mcp.managers import _write_kernel as doc
-
-        doc._umask = None
-        try:
-            first = doc._process_umask()
-            second = doc._process_umask()
-            assert first == second
-            assert doc._umask == first
-        finally:
-            doc._umask = None  # test isolation: later tests re-read ambient
 
 
 # ---------------------------------------------------------------------------
@@ -2582,187 +2293,6 @@ class TestReindexThreadSafety:
         assert concurrent_note is not None, "reindex should have indexed the new file"
         written = col.reader.read("written_during_reindex.md")
         assert written is not None, "write during reindex must persist"
-
-
-# ---------------------------------------------------------------------------
-# Optimistic concurrency (if_match)
-# ---------------------------------------------------------------------------
-
-
-class TestOptimisticConcurrency:
-    """Tests for the if_match parameter on write operations."""
-
-    # --- write() ---
-
-    def test_write_with_correct_if_match_succeeds(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """write() with a matching if_match etag succeeds."""
-        path = "simple.md"
-        current_etag = compute_file_hash(vault_path / path)
-
-        result = writable.writer.write(
-            path, "# Updated\n\nNew body.\n", if_match=current_etag
-        )
-
-        assert result.created is False
-        assert "Updated" in (vault_path / path).read_text()
-
-    def test_write_with_wrong_if_match_raises(self, writable: Vault) -> None:
-        """write() with a stale etag raises ConcurrentModificationError."""
-        with pytest.raises(ConcurrentModificationError) as exc_info:
-            writable.writer.write("simple.md", "# Body\n", if_match="stale-etag-value")
-
-        assert exc_info.value.path == "simple.md"
-        assert exc_info.value.expected == "stale-etag-value"
-        assert exc_info.value.actual != "stale-etag-value"
-
-    def test_write_with_if_match_on_nonexistent_file_raises(
-        self, writable: Vault
-    ) -> None:
-        """write() with if_match for a nonexistent file raises ConcurrentModificationError."""
-        with pytest.raises(ConcurrentModificationError) as exc_info:
-            writable.writer.write("does_not_exist.md", "# Body\n", if_match="any-etag")
-
-        assert exc_info.value.path == "does_not_exist.md"
-        assert exc_info.value.actual == "(file does not exist)"
-
-    def test_write_without_if_match_works_as_before(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """write() without if_match performs unconditional write (backwards compatible)."""
-        result = writable.writer.write("simple.md", "# New Body\n\nContent.\n")
-
-        assert result.created is False
-        assert "New Body" in (vault_path / "simple.md").read_text()
-
-    # --- edit() ---
-
-    def test_edit_with_correct_if_match_succeeds(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """edit() with a matching if_match etag succeeds."""
-        path = "simple.md"
-        current_etag = compute_file_hash(vault_path / path)
-        file_content = (vault_path / path).read_text()
-        old_text = file_content[:20]
-        new_text = "CHANGED_PREFIX_TEXT_"
-
-        result = writable.writer.edit(path, old_text, new_text, if_match=current_etag)
-
-        assert result.replacements == 1
-
-    def test_edit_with_wrong_if_match_raises(self, writable: Vault) -> None:
-        """edit() with a stale etag raises ConcurrentModificationError."""
-        with pytest.raises(ConcurrentModificationError) as exc_info:
-            writable.writer.edit(
-                "simple.md",
-                "Simple Document",
-                "Updated Document",
-                if_match="stale-etag-value",
-            )
-
-        assert exc_info.value.path == "simple.md"
-        assert exc_info.value.expected == "stale-etag-value"
-
-    # --- delete() ---
-
-    def test_delete_with_correct_if_match_succeeds(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """delete() with a matching if_match etag removes the file."""
-        path = "simple.md"
-        current_etag = compute_file_hash(vault_path / path)
-
-        result = writable.writer.delete(path, if_match=current_etag)
-
-        assert result.path == path
-        assert not (vault_path / path).exists()
-
-    def test_delete_with_wrong_if_match_raises(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """delete() with a stale etag raises ConcurrentModificationError."""
-        with pytest.raises(ConcurrentModificationError) as exc_info:
-            writable.writer.delete("simple.md", if_match="stale-etag-value")
-
-        assert exc_info.value.path == "simple.md"
-        # File must NOT have been deleted.
-        assert (vault_path / "simple.md").exists()
-
-    # --- rename() ---
-
-    def test_rename_with_correct_if_match_succeeds(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """rename() with a matching if_match etag renames the file."""
-        old_path = "simple.md"
-        new_path = "renamed_simple.md"
-        current_etag = compute_file_hash(vault_path / old_path)
-
-        result = writable.writer.rename(old_path, new_path, if_match=current_etag)
-
-        assert result.old_path == old_path
-        assert result.new_path == new_path
-        assert not (vault_path / old_path).exists()
-        assert (vault_path / new_path).exists()
-
-    def test_rename_with_wrong_if_match_raises(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """rename() with a stale etag raises ConcurrentModificationError."""
-        with pytest.raises(ConcurrentModificationError) as exc_info:
-            writable.writer.rename(
-                "simple.md", "renamed.md", if_match="stale-etag-value"
-            )
-
-        assert exc_info.value.path == "simple.md"
-        # File must NOT have been renamed.
-        assert (vault_path / "simple.md").exists()
-        assert not (vault_path / "renamed.md").exists()
-
-    # --- Round-trip test ---
-
-    def test_read_etag_roundtrip_with_write(self, writable: Vault) -> None:
-        """read() etag can be passed directly to write() as if_match and succeeds."""
-        note = writable.reader.read("simple.md")
-        assert note is not None
-        assert note.etag, "etag must be non-empty"
-
-        result = writable.writer.write(
-            "simple.md", "# Round-trip\n\nBody.\n", if_match=note.etag
-        )
-
-        assert result.created is False
-
-    def test_read_etag_roundtrip_with_edit(
-        self, writable: Vault, vault_path: Path
-    ) -> None:
-        """read() etag can be passed to edit() as if_match and succeeds."""
-        note = writable.reader.read("simple.md")
-        assert note is not None
-        assert note.etag
-        file_content = (vault_path / "simple.md").read_text()
-        old_text = file_content[:15]
-
-        result = writable.writer.edit(
-            "simple.md", old_text, "REPLACED_TEXT_X_", if_match=note.etag
-        )
-
-        assert result.replacements == 1
-
-    def test_read_etag_stale_after_write(self, writable: Vault) -> None:
-        """etag from read() is no longer valid after the file is modified."""
-        note = writable.reader.read("simple.md")
-        assert note is not None
-        stale_etag = note.etag
-
-        # Modify the file.
-        writable.writer.write("simple.md", "# Modified\n\nNew content.\n")
-
-        # Now the stale etag should fail.
-        with pytest.raises(ConcurrentModificationError):
-            writable.writer.write("simple.md", "# Another write\n", if_match=stale_etag)
 
 
 # ---------------------------------------------------------------------------
