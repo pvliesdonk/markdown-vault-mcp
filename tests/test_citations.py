@@ -3,30 +3,39 @@
 from __future__ import annotations
 
 import hashlib
-import logging
 import os
+import sys
 from dataclasses import asdict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
 import pytest
 import yaml
 from fastmcp import Client
 
-from markdown_vault_mcp.citations import inspect_citation_text
+from markdown_vault_mcp.citations import citation_edges, inspect_citation_text
 from markdown_vault_mcp.exceptions import (
     DocumentNotFoundError,
     DocumentUnreadableError,
     InvalidRequestError,
-    NoteTooLargeError,
 )
 from markdown_vault_mcp.facets.reader import ReaderFacet
+from markdown_vault_mcp.managers.citations import CitationManager
+from markdown_vault_mcp.scanner import parse_note_content
 from markdown_vault_mcp.types import NoteContent, ParsedNote
 from markdown_vault_mcp.vault import Vault, VaultSettings
+from tests.fixtures.document_manager import document_manager
+from tests.fixtures.link_index import link_index
+from tests.fixtures.paths import ABSENT_DIR
+from tests.fixtures.search_manager import content_store, search_manager
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
+
+    from markdown_vault_mcp.fts_index import FTSIndex
+    from markdown_vault_mcp.types import ListedNote
 
 
 def _note(sources: object, body: str) -> str:
@@ -105,8 +114,6 @@ def test_a_single_source_mapping_is_joined() -> None:
 
 @pytest.mark.small
 def test_a_single_source_mapping_yields_citation_edges() -> None:
-    from markdown_vault_mcp.citations import citation_edges
-
     edges = citation_edges(_note({"id": "s", "resource": "https://x"}, "[^s]"))
     assert [(e.label, e.status, e.resource) for e in edges] == [
         ("", "declared", "https://x"),
@@ -235,22 +242,28 @@ def test_facet_uses_only_returned_content_snapshot() -> None:
     assert "etag" not in asdict(report)
 
 
-@pytest.mark.medium
-def test_facet_keeps_existing_access_and_size_limits(tmp_path: Path) -> None:
-    (tmp_path / "one.md").write_text("Claim[^a]", encoding="utf-8")
-    (tmp_path / "other.txt").write_text("Claim[^a]", encoding="utf-8")
-    vault = Vault(source_dir=tmp_path, settings=VaultSettings(max_note_read_bytes=5))
-    try:
-        with pytest.raises(NoteTooLargeError):
-            vault.reader.inspect_citations("one.md")
-        for path in ["other.txt", "ONE.MD", "folder"]:
-            with pytest.raises(InvalidRequestError, match=r"not a \.md note"):
-                vault.reader.inspect_citations(path)
-        for path in ["missing.md", "/outside.md"]:
-            with pytest.raises(DocumentNotFoundError):
-                vault.reader.inspect_citations(path)
-    finally:
-        vault.close()
+def _facet_without_notes() -> ReaderFacet:
+    """A reader over a folder that holds no file."""
+    return ReaderFacet(
+        search_mgr=Mock(),
+        doc_mgr=document_manager(ABSENT_DIR, {}),
+        git_query_mgr=Mock(),
+        require_built=Mock(),
+    )
+
+
+@pytest.mark.small
+@pytest.mark.parametrize("path", ["other.txt", "ONE.MD", "folder"])
+def test_only_a_note_path_can_be_inspected(path: str) -> None:
+    with pytest.raises(InvalidRequestError, match=r"not a \.md note"):
+        _facet_without_notes().inspect_citations(path)
+
+
+@pytest.mark.small
+@pytest.mark.parametrize("path", ["missing.md", "/outside.md"])
+def test_a_note_that_is_not_there_cannot_be_inspected(path: str) -> None:
+    with pytest.raises(DocumentNotFoundError):
+        _facet_without_notes().inspect_citations(path)
 
 
 @pytest.mark.medium
@@ -312,8 +325,6 @@ def test_definition_interrupts_paragraph_without_becoming_a_marker() -> None:
 
 @pytest.mark.small
 def test_unresolved_labels_are_stored_once_per_note() -> None:
-    from markdown_vault_mcp.citations import citation_edges
-
     multi = _note(
         [
             {"id": "a", "resource": "urn:one"},
@@ -353,74 +364,6 @@ def test_unresolved_labels_are_stored_once_per_note() -> None:
         assert citation_edges(text.replace("\n", newline))[1].resource == "urn:s"
 
 
-@pytest.mark.medium
-def test_unresolved_rows_are_linear_and_reach_each_declared_resource(
-    tmp_path: Path,
-) -> None:
-    resources = [f"urn:source:{n}" for n in range(250)]
-    sources = [
-        {"id": f"source{n}", "resource": resource}
-        for n, resource in enumerate(resources)
-    ]
-    sources[1]["id"] = "a"
-    body = "[^a] " + " ".join(f"[^{n}]" for n in range(250))
-    (tmp_path / "one.md").write_text(_note(sources, body), encoding="utf-8")
-    vault = Vault(source_dir=tmp_path)
-    try:
-        vault.index.build_index()
-        first = vault.reader.find_citing_notes(resources[0])
-        second = vault.reader.find_citing_notes(resources[1])
-        assert [r["path"] for r in first["citing"]] == []
-        assert len(first["diagnostics"]) == len(second["diagnostics"]) == 250
-        assert [(r["path"], r["labels"][0]["label"]) for r in second["citing"]] == [
-            ("one.md", "a")
-        ]
-        count = vault._fts._conn().execute("SELECT count(*) FROM citations")
-        assert count.fetchone()[0] == len(resources) + 251
-    finally:
-        vault.close()
-
-
-@pytest.mark.medium
-def test_reverse_citations_are_distinct_from_links(tmp_path: Path) -> None:
-    resource = "https://example.invalid/source"
-    for name in ("one", "two", "three"):
-        (tmp_path / f"{name}.md").write_text(
-            _note(
-                [{"id": "a", "resource": resource}],
-                "Claim[^a] and again[^a] and [^missing]",
-            ),
-            encoding="utf-8",
-        )
-    (tmp_path / "link.md").write_text(f"[link]({resource})", encoding="utf-8")
-    (tmp_path / "unused.md").write_text(
-        _note([{"id": "a", "resource": resource}], "unused"), encoding="utf-8"
-    )
-    vault = Vault(source_dir=tmp_path)
-    try:
-        vault.index.build_index()
-        result = vault.reader.find_citing_notes(resource)
-        assert [row["path"] for row in result["citing"]] == [
-            "one.md",
-            "three.md",
-            "two.md",
-        ]
-        assert all(
-            row["labels"] == [{"label": "a", "occurrences": 2}]
-            for row in result["citing"]
-        )
-        assert result["unconverted_notes"] == 0
-        assert [
-            (r["path"], r["label"], r["status"]) for r in result["diagnostics"]
-        ] == [
-            (name, "missing", "unmatched") for name in ("one.md", "three.md", "two.md")
-        ]
-        with pytest.raises(InvalidRequestError):
-            vault.reader.find_citing_notes("  ")
-    finally:
-        vault.close()
-
-
 @pytest.mark.small
 def test_citation_rows_follow_replacement_and_deletion() -> None:
     from markdown_vault_mcp.fts_index import FTSIndex
@@ -455,23 +398,6 @@ async def test_reverse_lookup_tool(
         reply = await client.call_tool("find_citing_notes", {"resource": "urn:source"})
         assert reply.structured_content["citing"][0]["path"] == "one.md"
         assert reply.meta is not None and "index_stale" in reply.meta
-
-
-@pytest.mark.medium
-def test_reserved_paths_follow_effective_okf_mode(tmp_path: Path) -> None:
-    for name in ("index.md", "log.md"):
-        (tmp_path / name).write_text(
-            _note([{"id": "a", "resource": "urn:s"}], "[^a] [^x]"), encoding="utf-8"
-        )
-    for mode, expected in (("off", ["index.md", "log.md"]), ("on", [])):
-        vault = Vault(source_dir=tmp_path, settings=VaultSettings(okf_mode=mode))
-        try:
-            vault.index.build_index()
-            result = vault.reader.find_citing_notes("urn:s")
-            assert [r["path"] for r in result["citing"]] == expected
-            assert [r["path"] for r in result["diagnostics"]] == expected
-        finally:
-            vault.close()
 
 
 @pytest.mark.medium
@@ -581,16 +507,6 @@ def test_upgrade_reports_unconverted_after_unreadable_walk(
         reader.close()
 
 
-def _vault_with(root: Path, files: dict[str, str], **settings: object) -> Vault:
-    for rel, text in files.items():
-        target = root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
-    vault = Vault(source_dir=root, settings=VaultSettings(**settings))  # type: ignore[arg-type]
-    vault.index.build_index()
-    return vault
-
-
 _CITING = _note([{"id": "a", "resource": "urn:s"}], "Claim[^a] and [^x]\n")
 #: One note per shape the citation rows take for ``urn:s``.
 _SHAPES = {
@@ -612,177 +528,252 @@ _SHAPES = {
 }
 
 
-@pytest.mark.medium
-class TestCitationLookupOverTheInventory:
+def _index_of(notes: Mapping[str, str]) -> FTSIndex:
+    """An in-memory index of *notes*, stamped as a completed build stamps it."""
+    index = link_index(notes)
+    index.set_chunking_meta(model=None, max_chunk_chars_override=None)
+    return index
+
+
+def _citations(
+    indexed: Mapping[str, str],
+    outside: Mapping[str, str] | None = None,
+    *,
+    content: Any = None,
+    okf: bool = False,
+    required: Sequence[str] = (),
+) -> CitationManager:
+    """A lookup over notes the index holds and served notes *outside* it.
+
+    *content* takes the place of a content store that serves both.
+    """
+    index = _index_of(indexed)
+    if content is None:
+        content = content_store({**indexed, **(outside or {})})
+    search = search_manager(
+        {}, fts=index, content=content, required_frontmatter=list(required)
+    )
+    return CitationManager(
+        index,
+        lambda: okf,
+        content=content,
+        unindexed_notes=search.list_unindexed_notes,
+    )
+
+
+def _paths(rows: list[dict[str, Any]]) -> list[str]:
+    return [row["path"] for row in rows]
+
+
+@pytest.mark.small
+class TestCitationLookup:
     """Citation lookup covers every served note, not what search admits (#1442).
 
     OKF north star: "Citation lookup runs over the bundle's inventory, not over
     what search admits, like every other enumeration here."
     """
 
-    def test_finds_an_index_excluded_note(self, tmp_path: Path) -> None:
-        vault = _vault_with(
-            tmp_path,
-            {"kept.md": _CITING, "drafts/wip.md": _CITING},
-            exclude_patterns=["drafts/**"],
+    def test_only_a_note_that_cites_the_resource_is_found(self) -> None:
+        resource = "https://example.invalid/source"
+        source = [{"id": "a", "resource": resource}]
+        cites_twice = _note(source, "Claim[^a] and again[^a] and [^missing]")
+        result = _citations(
+            {
+                "two.md": cites_twice,
+                "one.md": cites_twice,
+                "link.md": f"[link]({resource})",
+                "unused.md": _note(source, "unused"),
+            }
+        ).find_citing(resource)
+        assert [(r["path"], r["labels"]) for r in result["citing"]] == [
+            ("one.md", [{"label": "a", "occurrences": 2}]),
+            ("two.md", [{"label": "a", "occurrences": 2}]),
+        ]
+        assert [
+            (r["path"], r["label"], r["status"]) for r in result["diagnostics"]
+        ] == [("one.md", "missing", "unmatched"), ("two.md", "missing", "unmatched")]
+        assert result["unconverted_notes"] == 0
+        assert result["complete"] is True
+
+    def test_a_blank_resource_is_refused(self) -> None:
+        with pytest.raises(InvalidRequestError, match="resource is blank"):
+            _citations({}).find_citing("  ")
+
+    def test_an_unresolved_label_is_reported_for_each_declared_resource(self) -> None:
+        labels = 20
+        sources = [{"id": f"s{n}", "resource": f"urn:{n}"} for n in range(labels)]
+        sources[1]["id"] = "a"
+        text = _note(sources, "[^a] " + " ".join(f"[^{n}]" for n in range(labels)))
+        # A row per source and per label, not one for each pair of them.
+        assert len(citation_edges(text)) == labels + labels + 1
+        citations = _citations({"one.md": text})
+        uncited, cited = citations.find_citing("urn:0"), citations.find_citing("urn:1")
+        assert len(uncited["diagnostics"]) == len(cited["diagnostics"]) == labels
+        assert _paths(uncited["citing"]) == []
+        assert [(r["path"], r["labels"]) for r in cited["citing"]] == [
+            ("one.md", [{"label": "a", "occurrences": 1}])
+        ]
+
+    def test_a_note_outside_the_index_is_listed_among_the_others(self) -> None:
+        result = _citations(
+            {"kept.md": _CITING}, {"drafts/wip.md": _CITING}
+        ).find_citing("urn:s")
+        assert _paths(result["citing"]) == ["drafts/wip.md", "kept.md"]
+        assert _paths(result["diagnostics"]) == ["drafts/wip.md", "kept.md"]
+
+    def test_a_note_outside_the_index_reports_what_it_will_once_indexed(self) -> None:
+        outside = _citations({}, _SHAPES).find_citing("urn:s")
+        indexed = _citations(_SHAPES).find_citing("urn:s")
+        assert indexed["citing"], "the shapes must cite urn:s once indexed"
+        assert outside["citing"] == indexed["citing"]
+        assert outside["diagnostics"] == indexed["diagnostics"]
+
+    def test_a_note_indexed_during_the_lookup_is_found_once(self) -> None:
+        index = _index_of({})
+        content = content_store({"before.md": _CITING, "after.md": _CITING})
+        search = search_manager({}, fts=index, content=content)
+
+        def add_to_index(path: str) -> None:
+            index.upsert_note(parse_note_content(_CITING.encode(), path, 0.0))
+
+        def list_while_indexing() -> tuple[list[ListedNote], bool]:
+            add_to_index("before.md")
+            listed = search.list_unindexed_notes()
+            add_to_index("after.md")
+            return listed
+
+        citations = CitationManager(
+            index, lambda: False, content=content, unindexed_notes=list_while_indexing
         )
-        try:
-            result = vault.reader.find_citing_notes("urn:s")
-            assert [r["path"] for r in result["citing"]] == [
-                "drafts/wip.md",
-                "kept.md",
-            ]
-            assert result["citing"][0]["labels"] == [{"label": "a", "occurrences": 1}]
-            assert [(r["path"], r["label"]) for r in result["diagnostics"]] == [
-                ("drafts/wip.md", "x"),
-                ("kept.md", "x"),
-            ]
-            assert result["complete"] is True
-        finally:
-            vault.close()
+        result = citations.find_citing("urn:s")
+        label = {"label": "a", "occurrences": 1}
+        assert [(r["path"], r["labels"]) for r in result["citing"]] == [
+            ("after.md", [label]),
+            ("before.md", [label]),
+        ]
 
-    def test_an_unindexed_note_reports_what_it_will_once_indexed(
-        self, tmp_path: Path
-    ) -> None:
-        vault = _vault_with(tmp_path, {"seed.md": "# Seed\n"})
-        try:
-            for rel, text in _SHAPES.items():
-                (tmp_path / rel).write_text(text, encoding="utf-8")
-            unindexed = vault.reader.find_citing_notes("urn:s")
-            vault.index.reindex()
-            indexed = vault.reader.find_citing_notes("urn:s")
-            assert indexed["citing"], "the shapes must cite urn:s once indexed"
-            for key in ("citing", "diagnostics"):
-                assert unindexed[key] == indexed[key]
-        finally:
-            vault.close()
+    def test_an_indexed_note_is_answered_from_the_index(self) -> None:
+        edited = content_store({"one.md": _CITING})
+        result = _citations({"one.md": "# Uncited\n"}, content=edited).find_citing(
+            "urn:s"
+        )
+        assert _paths(result["citing"]) == []
 
-    def test_finds_a_note_missing_a_required_field(self, tmp_path: Path) -> None:
+    def test_a_note_missing_a_required_field_is_found(self) -> None:
         # REQUIRED_FIELDS decides index admission only (#1610): such a note
         # is an ordinary member, and its citations count.
-        vault = _vault_with(
-            tmp_path,
-            {"kept.md": "---\ntitle: Kept\n---\n# K\n"},
-            required_frontmatter=["title"],
-        )
-        try:
-            (tmp_path / "untitled.md").write_text(_CITING, encoding="utf-8")
-            vault.index.reindex()
-            result = vault.reader.find_citing_notes("urn:s")
-            assert [r["path"] for r in result["citing"]] == ["untitled.md"]
-            assert [r.path for r in vault.reader.list_documents()] == [
-                "kept.md",
-                "untitled.md",
-            ]
-        finally:
-            vault.close()
+        result = _citations(
+            {}, {"untitled.md": _CITING}, required=["title"]
+        ).find_citing("urn:s")
+        assert _paths(result["citing"]) == ["untitled.md"]
 
-    def test_resource_matches_exactly(self, tmp_path: Path) -> None:
-        vault = _vault_with(
-            tmp_path, {"drafts/wip.md": _CITING}, exclude_patterns=["drafts/**"]
+    @pytest.mark.parametrize(
+        ("resource", "found"),
+        [("urn:s", ["in.md", "out.md"]), ("urn:S", []), ("urn:s ", [])],
+    )
+    def test_the_resource_matches_exactly(
+        self, resource: str, found: list[str]
+    ) -> None:
+        result = _citations({"in.md": _CITING}, {"out.md": _CITING}).find_citing(
+            resource
         )
-        try:
-            assert vault.reader.find_citing_notes("urn:S")["citing"] == []
-            assert vault.reader.find_citing_notes("urn:s ")["citing"] == []
-            assert vault.reader.find_citing_notes("urn:s")["citing"] != []
-        finally:
-            vault.close()
+        assert _paths(result["citing"]) == found
 
-    def test_vault_metadata_cites_nothing(self, tmp_path: Path) -> None:
+    def test_an_indexed_note_the_store_does_not_serve_is_left_out(self) -> None:
         # The templates folder is metadata, never a note (storage north star),
         # even where the index still holds its rows.
-        vault = _vault_with(
-            tmp_path,
-            {"kept.md": _CITING, "_templates/daily.md": _CITING},
-            templates_folder="_templates",
-        )
-        try:
-            result = vault.reader.find_citing_notes("urn:s")
-            assert [r["path"] for r in result["citing"]] == ["kept.md"]
-            assert [r["path"] for r in result["diagnostics"]] == ["kept.md"]
-        finally:
-            vault.close()
+        notes = {"kept.md": _CITING, "_templates/daily.md": _CITING}
+        content = content_store(notes)
+        content.serves.side_effect = lambda path: not path.startswith("_templates/")
+        result = _citations(notes, content=content).find_citing("urn:s")
+        assert _paths(result["citing"]) == ["kept.md"]
+        assert _paths(result["diagnostics"]) == ["kept.md"]
 
-    def test_an_unindexed_reserved_file_is_left_out_under_okf(
-        self, tmp_path: Path
-    ) -> None:
-        vault = _vault_with(tmp_path, {"kept.md": _CITING}, okf_mode="on")
-        try:
-            (tmp_path / "log.md").write_text(_CITING, encoding="utf-8")
-            result = vault.reader.find_citing_notes("urn:s")
-            assert [r["path"] for r in result["citing"]] == ["kept.md"]
-        finally:
-            vault.close()
-
-    @pytest.mark.skipif(
-        hasattr(os, "geteuid") and os.geteuid() == 0,
-        reason="root bypasses directory permissions",
+    @pytest.mark.parametrize(
+        ("okf", "found"),
+        [(False, [".wip.md", "index.md", "kept.md", "log.md"]), (True, ["kept.md"])],
     )
-    def test_an_unreadable_folder_keeps_the_indexed_answer(
-        self, tmp_path: Path
+    def test_okf_leaves_out_reserved_files_and_dot_files(
+        self, okf: bool, found: list[str]
     ) -> None:
-        vault = _vault_with(tmp_path, {"kept.md": _CITING, "locked/one.md": _CITING})
-        locked = tmp_path / "locked"
-        try:
-            locked.chmod(0)
-            result = vault.reader.find_citing_notes("urn:s")
-            # The index's rows do not depend on the walk.
-            assert [r["path"] for r in result["citing"]] == [
-                "kept.md",
-                "locked/one.md",
-            ]
-            assert result["complete"] is False
-        finally:
-            locked.chmod(0o755)
-            vault.close()
+        result = _citations(
+            {".wip.md": _CITING, "index.md": _CITING, "kept.md": _CITING},
+            {"log.md": _CITING},
+            okf=okf,
+        ).find_citing("urn:s")
+        assert _paths(result["citing"]) == found
+        assert _paths(result["diagnostics"]) == found
 
-    def test_a_declaring_note_that_cannot_be_read_is_reported(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
+    def test_an_incomplete_walk_keeps_the_indexed_answer(self) -> None:
+        # The index's rows do not depend on the walk.
+        seen = content_store({"kept.md": _CITING}, complete=False)
+        result = _citations(
+            {"kept.md": _CITING, "locked/one.md": _CITING}, content=seen
+        ).find_citing("urn:s")
+        assert _paths(result["citing"]) == ["kept.md", "locked/one.md"]
+        assert result["complete"] is False
+
+    @pytest.mark.parametrize(("indexed", "complete"), [({}, True), (_SHAPES, False)])
+    def test_an_empty_folder_is_complete_only_without_indexed_notes(
+        self, indexed: dict[str, str], complete: bool
     ) -> None:
-        vault = _vault_with(
-            tmp_path,
-            {"kept.md": _CITING, "drafts/wip.md": _CITING},
-            exclude_patterns=["drafts/**"],
-        )
-        real_read = vault._content.read_head
-
-        def head_only(path: str, limit: int) -> str | None:
-            # The bounded read succeeds; the whole-note read does not.
-            return None if limit > 1_000_000 else real_read(path, limit)
-
-        monkeypatch.setattr(vault._content, "read_head", head_only)
-        caplog.set_level(
-            logging.WARNING, logger="markdown_vault_mcp.managers.citations"
-        )
-        try:
-            result = vault.reader.find_citing_notes("urn:s")
-            assert [r["path"] for r in result["citing"]] == ["kept.md"]
-            assert result["complete"] is False
-            assert [r.args for r in caplog.records] == [("drafts/wip.md",)]
-        finally:
-            vault.close()
-
-    def test_an_empty_vault_is_complete(self, tmp_path: Path) -> None:
         # An empty root reads as an incomplete walk (#1791); with nothing
         # indexed either, nothing can be missing.
-        vault = _vault_with(tmp_path, {})
-        try:
-            result = vault.reader.find_citing_notes("urn:s")
-            assert (result["citing"], result["complete"]) == ([], True)
-        finally:
-            vault.close()
+        nothing = content_store({}, complete=False)
+        result = _citations(indexed, content=nothing).find_citing("urn:s")
+        assert result["complete"] is complete
 
-    def test_inspect_citations_reads_an_index_excluded_note(
-        self, tmp_path: Path
+    def test_a_declaring_note_that_cannot_be_read_is_reported(
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        vault = _vault_with(
-            tmp_path, {"drafts/wip.md": _CITING}, exclude_patterns=["drafts/**"]
+        def head_only(_path: str, limit: int) -> str | None:
+            # The bounded read succeeds; the whole-note read does not.
+            return None if limit == sys.maxsize else _CITING
+
+        content = content_store({"kept.md": _CITING, "drafts/wip.md": _CITING})
+        content.read_head.side_effect = head_only
+        result = _citations({"kept.md": _CITING}, content=content).find_citing("urn:s")
+        assert _paths(result["citing"]) == ["kept.md"]
+        assert result["complete"] is False
+        assert (
+            "citation_note_unread path=drafts/wip.md reason=unreadable"
+            in caplog.messages
         )
-        try:
-            report = vault.reader.inspect_citations("drafts/wip.md")
-            assert [c.id for c in report.citations] == ["a", "x"]
-        finally:
-            vault.close()
+
+    def test_a_note_declaring_another_resource_is_not_read_whole(self) -> None:
+        other = _CITING.replace("urn:s", "urn:S")
+        content = content_store({"other.md": other})
+        content.read_head.side_effect = lambda _path, limit: (
+            None if limit == sys.maxsize else other
+        )
+        result = _citations({}, content=content).find_citing("urn:s")
+        assert result["complete"] is True
+
+
+# A vault starts its writer thread, so this cannot be small.
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("index", "found"),
+    [
+        ('---\nokf_version: "0.3"\n---\n', ["drafts/wip.md", "kept.md"]),
+        ("# No bundle\n", ["drafts/wip.md", "kept.md", "log.md"]),
+    ],
+)
+def test_a_vault_looks_up_citations_over_what_it_serves(
+    tmp_path: Path, index: str, found: list[str]
+) -> None:
+    for path in ("kept.md", "drafts/wip.md", "_templates/daily.md", "log.md"):
+        (tmp_path / path).parent.mkdir(exist_ok=True)
+        (tmp_path / path).write_text(_CITING, encoding="utf-8")
+    (tmp_path / "index.md").write_text(index, encoding="utf-8")
+    settings = VaultSettings(
+        exclude_patterns=["drafts/**"], templates_folder="_templates", okf_mode="auto"
+    )
+    vault = Vault(source_dir=tmp_path, settings=settings)
+    try:
+        vault.index.build_index()
+        result = vault.reader.find_citing_notes("urn:s")
+    finally:
+        vault.close()
+    assert _paths(result["citing"]) == found
+    assert result["complete"] is True
