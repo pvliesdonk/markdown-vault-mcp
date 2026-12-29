@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.vault import VaultSettings
 
 if TYPE_CHECKING:
@@ -104,10 +105,18 @@ class TestForPath:
         entries = resolver.for_path("\\3-Resources\\CRA.md")
         assert [e.folder for e in entries] == ["", "3-Resources"]
 
-    def test_traversal_rejected(self, vault_dir: Path) -> None:
-        resolver = ConventionsResolver(vault_dir, "_conventions.md")
-        with pytest.raises(ValueError, match="traversal"):
-            resolver.for_path("../outside/note.md")
+    @pytest.mark.small
+    @pytest.mark.parametrize(
+        ("path", "message"),
+        [("../outside/note.md", "traversal"), ("sub/a\x00.md", "NUL")],
+    )
+    def test_a_path_outside_the_vault_or_with_a_nul_is_refused(
+        self, absent_dir: Path, path: str, message: str
+    ) -> None:
+        """The NUL is in the note's name, which its folder no longer shows."""
+        resolver = ConventionsResolver(absent_dir, "_conventions.md")
+        with pytest.raises(InvalidRequestError, match=message):
+            resolver.for_path(path)
 
     def test_disabled_returns_empty(self, vault_dir: Path) -> None:
         resolver = ConventionsResolver(vault_dir, None)

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.types import GroupedResult
 from tests.fixtures.search_manager import embedded_notes, search_manager
 
@@ -48,7 +49,7 @@ def test_a_notes_chunks_become_the_sections_of_one_result(
 
 @pytest.mark.small
 def test_a_cap_below_one_is_refused(manager: SearchManager) -> None:
-    with pytest.raises(ValueError, match="chunks_per_file"):
+    with pytest.raises(InvalidRequestError, match="chunks_per_file"):
         manager.search("foo", chunks_per_file=0)
 
 

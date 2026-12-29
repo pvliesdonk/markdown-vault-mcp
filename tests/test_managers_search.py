@@ -192,9 +192,10 @@ def test_an_explicit_vector_mode_is_refused_without_embeddings(
     configuration instead of getting an empty list.
     """
     for query in ("alpha", ""):
-        with pytest.raises(ValueError, match="Semantic search is not enabled") as info:
+        with pytest.raises(
+            EmbeddingsNotConfiguredError, match=r"not enabled.*mode='keyword'"
+        ):
             search_mgr.search(query, mode=mode)
-        assert isinstance(info.value, EmbeddingsNotConfiguredError)
 
 
 class TestList:

@@ -13,6 +13,7 @@ import frontmatter
 import pytest
 
 from markdown_vault_mcp import okf
+from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.vault import VaultSettings
 
 if TYPE_CHECKING:
@@ -867,7 +868,7 @@ def test_parse_stale_filter(value: str, expected: bool) -> None:
 def test_parse_stale_filter_rejects_garbage() -> None:
     from markdown_vault_mcp.okf import parse_stale_filter
 
-    with pytest.raises(ValueError, match="stale filter"):
+    with pytest.raises(InvalidRequestError, match="stale filter"):
         parse_stale_filter("banana")
 
 

@@ -244,6 +244,9 @@ class TestWrite:
         assert files.read_bytes(files.root / "a.png") == b"old"
         assert setting not in str(raised.value)
         assert setting in caplog.text
+        assert "if_match" in str(raised.value)
+        for note_tool in ("'edit'", "'append'"):
+            assert note_tool not in str(raised.value)
         assert store.write("a.png", b"new", compute_etag(b"old")).created is False
         assert store.write("b.png", b"first").created is True
 
@@ -321,7 +324,7 @@ class TestMove:
         [
             (
                 "b.png",
-                r"exists: 'b\.png'\..*list_documents\(include_attachments=True\)",
+                r"'b\.png'\. .*new_path.*list_documents\(include_attachments=True\)",
             ),
             ("album.png", r"exists: 'album\.png' is a folder"),
         ],

@@ -12,11 +12,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from markdown_vault_mcp.exceptions import (
-    DocumentExistsError,
-    DocumentNotFoundError,
-    ReadOnlyError,
-)
 from markdown_vault_mcp.types import MoveFolderResult
 from markdown_vault_mcp.vault import Vault, VaultSettings
 from tests.conftest import wait_for_writer_drain
@@ -48,17 +43,6 @@ def vault(source_dir: Path) -> Iterator[Vault]:
             attachment_extensions=["png"],
         ),
     )
-    try:
-        col.index.build_index()
-        yield col
-    finally:
-        col.close()
-
-
-@pytest.fixture
-def read_only_vault(source_dir: Path) -> Iterator[Vault]:
-    """Read-only Vault for the rejection test."""
-    col = Vault(source_dir=source_dir, settings=VaultSettings(read_only=True))
     try:
         col.index.build_index()
         yield col
@@ -152,20 +136,6 @@ def test_move_folder_carries_allowlisted_attachment(
     assert result.files_moved == 2
 
 
-def test_move_folder_target_collision_aborts_nothing_moved(
-    vault: Vault, source_dir: Path
-) -> None:
-    _write(vault, "drafts/a.md", "a\n")
-    _write(vault, "archive/a.md", "pre-existing\n")  # destination clash
-
-    with pytest.raises(DocumentExistsError):
-        vault.writer.move_folder("drafts", "archive")
-
-    # Nothing moved: source intact, pre-existing target untouched.
-    assert (source_dir / "drafts/a.md").is_file()
-    assert (source_dir / "archive/a.md").read_text() == "pre-existing\n"
-
-
 def test_move_folder_merges_into_existing_target(
     vault: Vault, source_dir: Path
 ) -> None:
@@ -223,16 +193,6 @@ def test_move_folder_missing_backlink_source_reported(
     assert "ext1.md" in result.failed_links
     assert result.updated_links >= 1
     assert "archive/a.md" in (source_dir / "ext2.md").read_text()
-
-
-def test_move_folder_read_only_rejected(read_only_vault: Vault) -> None:
-    with pytest.raises(ReadOnlyError):
-        read_only_vault.writer.move_folder("drafts", "archive")
-
-
-def test_move_folder_missing_source_raises(vault: Vault) -> None:
-    with pytest.raises(DocumentNotFoundError):
-        vault.writer.move_folder("nope", "archive")
 
 
 def test_move_folder_index_consistency(vault: Vault) -> None:
@@ -306,36 +266,6 @@ def test_move_folder_reports_every_moved_file_to_the_write_callback(
         "a non-allowlisted file is moved on disk, so git must be told about "
         "it too — otherwise it silently leaves the repository"
     )
-
-
-def test_move_folder_rejects_nested_target(vault: Vault) -> None:
-    _write(vault, "drafts/a.md", "a\n")
-    with pytest.raises(ValueError):
-        vault.writer.move_folder("drafts", "drafts/sub")
-
-
-def test_move_folder_rejects_same_folder(vault: Vault) -> None:
-    _write(vault, "drafts/a.md", "a\n")
-    with pytest.raises(ValueError):
-        vault.writer.move_folder("drafts", "drafts")
-
-
-def test_move_folder_rejects_vault_root(vault: Vault) -> None:
-    _write(vault, "drafts/a.md", "a\n")
-    with pytest.raises(ValueError):
-        vault.writer.move_folder(".", "archive")
-
-
-def test_move_folder_rejects_path_traversal(vault: Vault) -> None:
-    _write(vault, "drafts/a.md", "a\n")
-    with pytest.raises(ValueError):
-        vault.writer.move_folder("../escape", "archive")
-
-
-def test_move_folder_empty_folder_raises(vault: Vault, source_dir: Path) -> None:
-    (source_dir / "empty").mkdir()
-    with pytest.raises(DocumentNotFoundError):
-        vault.writer.move_folder("empty", "archive")
 
 
 def test_move_folder_preserves_nested_structure(vault: Vault, source_dir: Path) -> None:

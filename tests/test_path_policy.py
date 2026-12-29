@@ -82,6 +82,19 @@ def test_policy_admits_the_canonical_spelling() -> None:
 
 
 @pytest.mark.small
+@pytest.mark.parametrize("path", ["sub/a\x00.md", "/sub/a\x00.md"])
+def test_a_nul_byte_is_left_for_the_route_to_refuse(
+    absent_dir: Path, path: str
+) -> None:
+    """Looking it up on disk would raise a plain ``ValueError`` (#1636)."""
+    policy = PathPolicy(absent_dir)
+    assert policy.admit_read(path, missing=DocumentNotFoundError.note) == path
+    assert policy.admit_write(path) == path
+    assert policy.admit_folder_move(path, "to") == (path, "to")
+    assert policy.admit_folder_move("from", path) == ("from", path)
+
+
+@pytest.mark.small
 def test_a_closed_read_gets_the_routes_own_answers() -> None:
     policy = PathPolicy()
     seen: list[str] = []
