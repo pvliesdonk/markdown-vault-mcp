@@ -161,6 +161,33 @@ class TestReindex:
         assert _paths(fts) == {"new.md", "alpha.md", "notes/gamma.md", "notes/delta.md"}
         assert fts.get_note("alpha.md")["title"] == "Alpha renamed"
 
+    def test_a_note_that_fails_to_index_does_not_stop_the_others(
+        self,
+        root: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        mgr, fts, _ = make_index_manager(root, tmp_path)
+        mgr.build_index()
+        for name in ("a_first.md", "b_second.md"):
+            (root / name).write_text("# New\n", encoding="utf-8")
+        real = fts.upsert_note
+
+        def refuse_the_first(note: ParsedNote) -> int:
+            if note.path == "a_first.md":
+                raise TypeError("cannot be stored")
+            return real(note)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(fts, "upsert_note", refuse_the_first)
+            assert mgr.reindex().added == 1
+        assert _paths(fts) == {*NOTES, "b_second.md"}
+        (logged,) = _messages(caplog, "reindex_index_failed")
+        assert logged.args == ("a_first.md",)
+        assert mgr.reindex().added == 1
+        assert _paths(fts) == {*NOTES, "a_first.md", "b_second.md"}
+
 
 @pytest.mark.medium
 @pytest.mark.parametrize("scan", SCANS)
@@ -288,6 +315,19 @@ class TestReindexWithVectors:
             (root / "alpha.md").unlink()
         mgr.reindex()
         assert checkpoint.call_count == saves
+
+    def test_a_deleted_note_leaves_the_open_store(
+        self, root: Path, tmp_path: Path
+    ) -> None:
+        mgr, _, opened = _embedding_manager(root, tmp_path, CountingProvider())
+        mgr.build_index()
+        mgr.build_embeddings()
+        store = opened["vectors"]
+        assert store is not None
+        assert set(metadata_by_path(store)) == set(NOTES)
+        (root / "alpha.md").unlink()
+        assert mgr.reindex().deleted == 1
+        assert set(metadata_by_path(store)) == set(NOTES) - {"alpha.md"}
 
     def test_a_note_that_fails_to_embed_is_still_indexed(
         self, root: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
