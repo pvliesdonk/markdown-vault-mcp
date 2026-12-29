@@ -243,7 +243,9 @@ async def test_a_change_is_made_in_the_name_of_the_caller(
         (
             "write an attachment",
             ConcurrentModificationError("n/p.png", "old", "new"),
-            "'n/p.png' changed since etag 'old' was read",
+            "'n/p.png' changed since etag 'old' was read, so resending this call "
+            "fails again. Call read for the current text and etag, reapply the "
+            "change, and pass the new etag as if_match.",
         ),
         ("append", DocumentNotFoundError("no n/a.md"), "no n/a.md"),
         ("edit", DocumentNotFoundError("no n/a.md"), "no n/a.md"),
@@ -270,10 +272,7 @@ async def test_what_the_vault_refuses_is_told_to_the_client(
     getattr(stub_tools.vault.writer, method).side_effect = refusal
     result = await stub_tools.call(tool, **needed)
     assert result.is_error
-    text = result.content[0].text
-    assert text.startswith(told)
-    # The whole text, but for a stale etag: that one goes on with what to do.
-    assert text == told or isinstance(refusal, ConcurrentModificationError)
+    assert result.content[0].text == told
 
 
 @pytest.mark.small
