@@ -118,9 +118,19 @@ ALPHA_ETAG = compute_etag(b"---\ntitle: Alpha\n---\n# Alpha\n\nHello world.\n")
         lambda mgr: mgr.append("alpha.md", "more"),
         lambda mgr: mgr.rewrite("alpha.md", "new", if_match=ALPHA_ETAG),
         lambda mgr: mgr.rename("alpha.md", "new.md"),
+        lambda mgr: mgr.move_folder("sub", "new"),
         lambda mgr: mgr.delete("alpha.md"),
     ],
-    ids=["write", "write_attachment", "edit", "append", "rewrite", "rename", "delete"],
+    ids=[
+        "write",
+        "write_attachment",
+        "edit",
+        "append",
+        "rewrite",
+        "rename",
+        "move_folder",
+        "delete",
+    ],
 )
 def test_each_change_is_reported_while_the_lock_is_held(
     doc_vault: Path, change: Callable[[DocumentManager], object]

@@ -1,8 +1,7 @@
 """Integration tests for the OKF migration transforms (#963).
 
 Exercised through the ``vault.writer.okf_*`` facet surface with a writable
-Vault, mirroring the ``tests/test_move_folder.py`` pattern
-(writable fixture + ``wait_for_writer_drain``).
+Vault (writable fixture + ``wait_for_writer_drain``).
 The last tests need no vault: they give the transforms doubles.
 """
 
