@@ -461,6 +461,13 @@ class TestTheStore:
         store.on_write_batch(items, "write")
         assert len(engine.changes) == 1
 
+    def test_a_closed_store_records_no_single_write(self) -> None:
+        engine = FakeRecorder()
+        store = recording_store(engine)
+        store.close()
+        store(ROOT / "a.md", "", "write")
+        assert engine.changes == []
+
     def test_a_write_without_a_history_is_skipped(
         self, git_log: pytest.LogCaptureFixture
     ) -> None:

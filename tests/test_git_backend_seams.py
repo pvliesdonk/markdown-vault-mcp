@@ -26,6 +26,7 @@ def make_scheduler(
     push: Callable[[Path], None] | None = None,
     has_unpushed: Callable[[Path], bool] | None = None,
     token: str | None = None,
+    push_delay_s: float = 0,
 ) -> tuple[PushScheduler, SyncHealthTracker]:
     lock = threading.Lock()
     bootstrap = RepoBootstrap(lock=lock, token=token, username="user", repo_url=None)
@@ -36,7 +37,7 @@ def make_scheduler(
         bootstrap=bootstrap,
         health=health,
         enable_push=True,
-        push_delay_s=0,
+        push_delay_s=push_delay_s,
         push=push,
         has_unpushed=has_unpushed,
     )
@@ -57,6 +58,35 @@ def test_injected_push_and_flush(absent_dir: Path) -> None:
     scheduler.schedule_push()
     scheduler.flush()
     assert calls == [absent_dir, absent_dir]
+
+
+@pytest.mark.medium  # The idle timer is a thread, and there is no seam for it.
+def test_a_push_runs_by_itself_after_the_delay(absent_dir: Path) -> None:
+    pushed = threading.Event()
+    scheduler, _ = make_scheduler(
+        absent_dir, push=lambda _root: pushed.set(), push_delay_s=0.01
+    )
+    scheduler.schedule_push()
+    assert pushed.wait(timeout=10)
+
+
+@pytest.mark.medium  # As above.
+def test_writes_in_a_row_share_one_push(absent_dir: Path) -> None:
+    """Each write restarts the wait, and a flush ends it (#430)."""
+    calls: list[Path] = []
+    before = set(threading.enumerate())
+    scheduler, _ = make_scheduler(absent_dir, push=calls.append, push_delay_s=3600)
+    for _ in range(3):
+        scheduler.schedule_push()
+    assert calls == []
+
+    scheduler.flush()
+
+    assert calls == [absent_dir]
+    # A timer that is still waiting would push once more.
+    for timer in set(threading.enumerate()) - before:
+        timer.join(timeout=10)
+        assert not timer.is_alive()
 
 
 @pytest.mark.small

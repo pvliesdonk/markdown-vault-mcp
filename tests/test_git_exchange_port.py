@@ -25,7 +25,11 @@ from markdown_vault_mcp.git._engine import (
 )
 from markdown_vault_mcp.git.health import push_failure_reason
 from markdown_vault_mcp.git.types import PullResult
-from tests.fixtures.exchange import FakeExchange, exchanging_store
+from tests.fixtures.exchange import (
+    FakeExchange,
+    exchanging_store,
+    record_quiescing,
+)
 from tests.fixtures.exchange_contract import ExchangeContract, ExchangeUnderTest
 from tests.fixtures.git import (
     _git_clone,
@@ -39,6 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from markdown_vault_mcp.git import GitWriteStrategy
     from markdown_vault_mcp.git._engine import Integration
     from markdown_vault_mcp.git.types import PullOutcome
     from tests.fixtures.git import GitRepoPair
@@ -1002,6 +1007,96 @@ class TestPullPolicy:
         result = exchanging_store(engine).force_pull()
 
         assert (result.applied, result.outcome) == (False, "no_remote")
+
+
+@pytest.mark.small
+class TestPullHoldsWritesBack:
+    """A pull lets no write land between the last one recorded and the merge (#571)."""
+
+    @pytest.mark.parametrize(
+        "pull",
+        [
+            lambda store, _root: store.force_pull(),
+            lambda store, root: store.sync_once(root),
+        ],
+        ids=["force_pull", "sync_once"],
+    )
+    def test_waiting_writes_are_recorded_before_anything_is_received(
+        self, pull: Callable[[GitWriteStrategy, Path], object]
+    ) -> None:
+        engine = FakeExchange(_LINE, here="a", there="b")
+        store = exchanging_store(engine)
+        record_quiescing(store, engine.calls)
+
+        pull(store, engine.root)
+
+        assert engine.calls == ["pause", "drain", "receive", "advance b", "resume"]
+
+    def test_a_dry_run_holds_no_write_back(self) -> None:
+        engine = FakeExchange(_LINE, here="a", there="b")
+        store = exchanging_store(engine)
+        record_quiescing(store, engine.calls)
+
+        store.force_pull(dry_run=True)
+
+        assert engine.calls == ["receive"]
+
+    def test_writes_that_will_not_drain_do_not_stop_the_pull(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        engine = FakeExchange(_LINE, here="a", there="b")
+        store = exchanging_store(engine)
+        record_quiescing(store, engine.calls, drained=False)
+
+        with caplog.at_level("WARNING", logger="markdown_vault_mcp.git"):
+            result = store.force_pull()
+
+        assert (result.applied, engine.here) == (True, "b")
+        assert caplog.messages == [
+            "git_write_queue_drain_incomplete action=proceed_anyway"
+        ]
+
+
+@pytest.mark.small
+class TestContentKeptApart:
+    """Fetching large-file content never fails the pull that asked for it."""
+
+    def test_a_fetch_is_logged(self, caplog: pytest.LogCaptureFixture) -> None:
+        engine = FakeExchange(_LINE, here="a", there="b")
+        store = exchanging_store(engine, git_lfs=True)
+
+        with caplog.at_level("INFO", logger="markdown_vault_mcp.git"):
+            store.force_pull()
+
+        assert "git_lfs_pull_succeeded" in caplog.messages
+
+    @pytest.mark.parametrize(
+        ("failure", "logged"),
+        [
+            (
+                EngineCommandError(("receive_content",), 2, "error: no\n  object\n"),
+                "git_lfs_pull_failed command=('receive_content',) returncode=2 "
+                "error=error: no object",
+            ),
+            (
+                FileNotFoundError("git"),
+                "git_lfs_pull_failed reason=git_not_found_on_path",
+            ),
+        ],
+        ids=["command-failed", "no-git"],
+    )
+    def test_a_failure_is_logged_and_the_pull_stands(
+        self, caplog: pytest.LogCaptureFixture, failure: Exception, logged: str
+    ) -> None:
+        engine = FakeExchange(_LINE, here="a", there="b")
+        engine.content_failure = failure
+        store = exchanging_store(engine, git_lfs=True)
+
+        with caplog.at_level("ERROR", logger="markdown_vault_mcp.git"):
+            result = store.force_pull()
+
+        assert (result.applied, result.outcome) == (True, "advanced")
+        assert caplog.messages == [logged]
 
 
 @pytest.mark.small
