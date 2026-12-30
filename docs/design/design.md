@@ -9565,6 +9565,15 @@ four steps, each waiting for the one before:
    a [reusable workflow](https://docs.pypi.org/trusted-publishers/troubleshooting/)
    as a trusted publisher.
 
+A release that stops in step 3 or 4 is finished by re-running its failed jobs
+(#3195). The publish jobs fetch each file by the artifact ID that its build job
+reported, not by name, so a file uploaded later under the same name is
+refused; the image and `mcp-publisher` are fetched by name and compared with a
+checksum before their first use. `publish-pypi` leaves `skip-existing` unset, because
+that option goes by the file name alone, while PyPI accepts an identical file
+again and refuses another
+([reference](reference/repeated-publishing.md)).
+
 What the build checks:
 
 | Artifact | Check |

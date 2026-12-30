@@ -2,6 +2,9 @@
 
 ## 2026-12-30
 
+- Added: [Publishing the same release a second time](repeated-publishing.md)
+  for #3195, from the source of PyPI, twine, knope and the MCP Registry and
+  from GitHub's documentation. Observed: knope's repeated `tag-release`.
 - Updated: [CommonMark and GitHub Flavored Markdown](commonmark-gfm.md) for
   #3206, from the markdown-it-py 4.4.0 changelog: the time a crafted tag took
   before 4.4.0, and which whitespace a tag may hold. Both observed on 3.0.0 and
