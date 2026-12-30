@@ -11,7 +11,7 @@ from fastmcp.dependencies import Depends
 from markdown_vault_mcp._tool_boundary import tool_boundary
 from markdown_vault_mcp._tools._outcomes import library_outcomes
 from markdown_vault_mcp.exceptions import InvalidRequestError
-from markdown_vault_mcp.git import PullResult, PushResult, Syncer
+from markdown_vault_mcp.git import PullResult, PushResult
 from markdown_vault_mcp.vault import Vault
 
 from .._icons import _TOOL_ICONS
@@ -24,29 +24,26 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-def _resolve_managed_strategy(vault: Vault) -> Syncer:
-    """Resolve and validate the managed-mode git syncer from a Vault.
-
-    Gates on the :class:`~markdown_vault_mcp.git.Syncer` seam rather than the
-    concrete strategy class (#1229), so the check is about what the store can
-    do, not which class implements it.
-
-    Returns:
-        The Vault's syncer if it is in managed mode.
+def _require_managed(vault: Vault) -> None:
+    """Refuse a vault that is not a managed copy of a remote.
 
     Raises:
-        InvalidRequestError: If the deployment isn't wired with a managed git
-            strategy (no ``MARKDOWN_VAULT_MCP_GIT_REPO_URL`` env var): an
-            opt-in left off, so a change of request, not a fault (#1608).
+        InvalidRequestError: If the deployment has no managed remote (no
+            ``MARKDOWN_VAULT_MCP_GIT_REPO_URL`` env var): an opt-in left off,
+            so a change of request, not a fault (#1608).
     """
-    # The MCP layer is a trusted consumer of Vault internals — adding
-    # a public accessor for this single tool would be scope creep.
-    strategy = vault._git_strategy
-    if not isinstance(strategy, Syncer) or not strategy.is_managed:
+    if not vault.is_managed:
         raise InvalidRequestError(
             "This vault is not synced with a remote, so sync_now has nothing to do."
         )
-    return strategy
+
+
+async def _revision_of(vault: Vault) -> str:
+    """Return the vault's revision, or ``""`` while it has nothing recorded.
+
+    Strict, so a revision that cannot be read is a fault and not an empty vault.
+    """
+    return await asyncio.to_thread(vault.current_revision, strict=True) or ""
 
 
 def _format_pull_dict(result: PullResult, dry_run: bool) -> dict[str, Any]:
@@ -132,21 +129,15 @@ async def _reconcile_after_pull(vault: Vault, pull_dict: dict[str, Any]) -> None
         )
 
 
-async def _run_pull_leg(
-    strategy: Syncer,
-    vault: Vault,
-    *,
-    dry_run: bool,
-) -> dict[str, Any]:
+async def _run_pull_leg(vault: Vault, *, dry_run: bool) -> dict[str, Any]:
     """Run the pull leg of ``sync_now`` and return its response dict.
 
-    Calls :meth:`~markdown_vault_mcp.git.Syncer.force_pull`, projects the result,
+    Calls :meth:`~markdown_vault_mcp.vault.Vault.force_pull`, projects the result,
     and reconciles the index with HEAD (skipped on dry-run).  The
     reconcile's own failure is surfaced on the returned dict, not raised.
 
     Args:
-        strategy: Resolved managed-mode strategy.
-        vault: Vault whose index is reconciled after the pull.
+        vault: The vault to pull into, whose index is then reconciled.
         dry_run: Forwarded to ``force_pull`` and to
             :func:`_format_pull_dict`.
 
@@ -154,16 +145,16 @@ async def _run_pull_leg(
         The pull-leg payload dict (caller assigns to
         ``result["pull"]``).
     """
-    pull_result = await asyncio.to_thread(strategy.force_pull, dry_run=dry_run)
+    pull_result = await asyncio.to_thread(vault.force_pull, dry_run=dry_run)
     pull_dict = _format_pull_dict(pull_result, dry_run)
     if not dry_run:
         await _reconcile_after_pull(vault, pull_dict)
     return pull_dict
 
 
-async def _run_push_leg(strategy: Syncer, *, dry_run: bool) -> dict[str, Any]:
+async def _run_push_leg(vault: Vault, *, dry_run: bool) -> dict[str, Any]:
     """Run the push leg of ``sync_now`` and return its response dict."""
-    push_result = await asyncio.to_thread(strategy.force_push, dry_run=dry_run)
+    push_result = await asyncio.to_thread(vault.force_push, dry_run=dry_run)
     return _format_push_dict(push_result)
 
 
@@ -409,12 +400,11 @@ def register(mcp: FastMCP) -> None:
             InvalidRequestError: If the vault is not synced with a remote, so
                 sync_now has nothing to do.
         """
-        strategy = _resolve_managed_strategy(vault)
-        git_root = strategy.resolve_force_repo()
+        _require_managed(vault)
 
         result: dict[str, Any] = {
             "direction": direction,
-            "revision": await asyncio.to_thread(strategy.current_revision, git_root),
+            "revision": await _revision_of(vault),
             "pull": None,
             "push": None,
         }
@@ -422,7 +412,7 @@ def register(mcp: FastMCP) -> None:
             result["dry_run"] = True
 
         if direction in ("pull", "both"):
-            pull_dict = await _run_pull_leg(strategy, vault, dry_run=dry_run)
+            pull_dict = await _run_pull_leg(vault, dry_run=dry_run)
             result["pull"] = pull_dict
 
             # Short-circuit the push leg when the pull failed in 'both' mode
@@ -435,18 +425,14 @@ def register(mcp: FastMCP) -> None:
             if direction == "both" and not pull_dict["applied"] and not dry_run:
                 # Refresh revision defensively (today's force_pull leaves
                 # HEAD in place on failure, but allowed to move).
-                result["revision"] = await asyncio.to_thread(
-                    strategy.current_revision, git_root
-                )
+                result["revision"] = await _revision_of(vault)
                 return result
 
         if direction in ("push", "both"):
-            result["push"] = await _run_push_leg(strategy, dry_run=dry_run)
+            result["push"] = await _run_push_leg(vault, dry_run=dry_run)
 
         # HEAD may have moved (pull leg advanced it).  Refresh once at the
         # end so the caller sees the post-sync state regardless of which
         # legs ran.
-        result["revision"] = await asyncio.to_thread(
-            strategy.current_revision, git_root
-        )
+        result["revision"] = await _revision_of(vault)
         return result

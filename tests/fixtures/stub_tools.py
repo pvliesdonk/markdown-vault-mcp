@@ -131,7 +131,8 @@ def stub_tools(_tool_server: tuple[FastMCP, SimpleNamespace]) -> StubTools:
     vault.index.write_generation.return_value = 1
     vault.conventions.for_path.return_value = []
     vault.okf.state.return_value.active = False
-    vault._git_strategy = None
+    vault.is_managed = False
+    vault.sync_health.return_value = None
     vault.max_attachment_size_mb = 0
     vault.report_unresolved_links = False
     service.vault = vault

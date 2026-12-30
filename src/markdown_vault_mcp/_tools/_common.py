@@ -8,7 +8,6 @@ from typing import Annotated, Any, TypeVar
 
 from fastmcp.tools import ToolResult
 
-from markdown_vault_mcp.git import SyncHealthReporter
 from markdown_vault_mcp.okf import derive_annotation, is_bundle_member_path
 from markdown_vault_mcp.vault import Vault
 
@@ -98,12 +97,7 @@ def attach_remote_health(vault: Vault, data: dict[str, Any]) -> dict[str, Any]:
     Returns:
         *data*, so callers can return it directly.
     """
-    # The MCP layer is a trusted consumer of Vault internals — the same
-    # access the ``sync_now`` gate makes, for the same reason.
-    strategy = vault._git_strategy
-    if not isinstance(strategy, SyncHealthReporter):
-        return data
-    health = strategy.sync_health()
+    health = vault.sync_health()
     if health is not None:
         data["remote"] = health.as_payload()
     return data
