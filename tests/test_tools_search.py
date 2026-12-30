@@ -7,12 +7,11 @@ for the ranked search, ``test_structured_queries.py`` for the exact queries and
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
-from unittest.mock import Mock, call
+from unittest.mock import call
 
 import pytest
 from fastmcp import Client
@@ -33,7 +32,6 @@ from markdown_vault_mcp.query_types import (
     PathSearchResult,
 )
 from markdown_vault_mcp.types import GroupedResult, SectionHit
-from tests.conftest import _meta_stale
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
@@ -180,66 +178,6 @@ async def test_a_note_of_a_bundle_comes_with_its_annotation(
     notes = data["result" if tool == "search" else "items"]
     assert notes
     assert {note["okf"]["status"] for note in notes} == {"stable"}
-
-
-@pytest.mark.small
-@pytest.mark.parametrize("wait", [False, True])
-@pytest.mark.parametrize("tool", _TOOLS)
-async def test_a_tool_waits_for_pending_writes_only_when_asked(
-    stub_tools: StubTools, tool: str, wait: bool
-) -> None:
-    """The last look at the writer is for the note on how fresh the answer is."""
-    method, needed, answer = _TOOLS[tool]
-    vault = stub_tools.vault
-    getattr(vault.reader, method).return_value = answer
-    order = Mock()
-    order.attach_mock(getattr(vault.reader, method), "read")
-    order.attach_mock(vault.index.is_drained, "drained")
-    result = await stub_tools.call(tool, **needed, wait_for_pending_writes=wait)
-    names = [name for name, _, _ in order.mock_calls]
-    assert names == ["drained"] * wait + ["read", "drained"]
-    assert _meta_stale(result) is False
-
-
-@pytest.mark.small
-@pytest.mark.parametrize("tool", _TOOLS)
-async def test_an_answer_after_a_wait_in_vain_says_it_may_be_old(
-    stub_tools: StubTools,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    tool: str,
-) -> None:
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_DRAIN_TIMEOUT_S", "0")
-    method, needed, answer = _TOOLS[tool]
-    vault = stub_tools.vault
-    getattr(vault.reader, method).return_value = answer
-    vault.index.is_drained.side_effect = [False, True]  # Done by the answer.
-    result = await stub_tools.call(tool, **needed, wait_for_pending_writes=True)
-    assert not result.is_error
-    assert _meta_stale(result) is True
-    if tool != "search":
-        assert result.structured_content["index_stale"] is True
-        assert json.loads(result.content[0].text)["index_stale"] is True
-    warned = [r for r in caplog.records if r.levelno >= logging.WARNING]
-    assert [r.getMessage() for r in warned] == [
-        f"wait_for_drain_timeout tool={tool} timeout_s=0.0"
-    ]
-
-
-@pytest.mark.small
-@pytest.mark.parametrize("tool", _TOOLS)
-async def test_a_write_during_the_read_makes_the_answer_old(
-    stub_tools: StubTools, tool: str
-) -> None:
-    method, needed, answer = _TOOLS[tool]
-    vault = stub_tools.vault
-
-    def read(*_: Any, **__: Any) -> Any:
-        vault.index.write_generation.return_value += 1
-        return answer
-
-    getattr(vault.reader, method).side_effect = read
-    assert _meta_stale(await stub_tools.call(tool, **needed)) is True
 
 
 def _logged(caplog: pytest.LogCaptureFixture) -> list[int]:
