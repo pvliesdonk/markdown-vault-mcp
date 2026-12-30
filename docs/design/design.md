@@ -9475,9 +9475,10 @@ cut from there) or waiting.
 **The set is written down once** (#3186): `distributions.toml` lists each
 distribution's name, project file, dependencies within the set, stamped
 manifests and artifacts, in publish order. `scripts/distributions.py` reads it
-for the stamper, the promotion guard, the port script and the build. knope cannot read it, so
-`versioned_files` repeats the project files and a test compares the two. The
-stamper refuses the release when a project's requirements within the set
+for the stamper, the promotion guard, the port script and the build. knope
+cannot read it, so `versioned_files` repeats the project files and a test
+compares the two. The stamper refuses the release when a project's
+requirements within the set
 differ from the list, or when one is not an exact pin. That check is ours,
 because `uv lock --check` passes a stale pin between members of a workspace
 (`docs/design/reference/python-packaging-boundaries.md`).
