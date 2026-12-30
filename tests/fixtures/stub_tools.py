@@ -22,6 +22,8 @@ from fastmcp import Client, FastMCP
 from markdown_vault_mcp.facets.graph import GraphFacet
 from markdown_vault_mcp.facets.index import IndexFacet
 from markdown_vault_mcp.facets.reader import ReaderFacet
+from markdown_vault_mcp.facets.writer import WriterFacet
+from markdown_vault_mcp.managers.document import DocumentManager
 from markdown_vault_mcp.tools import register_tools
 from markdown_vault_mcp.vault import Vault
 
@@ -84,6 +86,8 @@ def stub_tools(_tool_server: tuple[FastMCP, SimpleNamespace]) -> StubTools:
     vault = Mock(spec=Vault)
     vault.graph = create_autospec(GraphFacet, instance=True)
     vault.reader = create_autospec(ReaderFacet, instance=True)
+    vault.writer = create_autospec(WriterFacet, instance=True)
+    vault._doc_mgr = create_autospec(DocumentManager, instance=True)
     vault.index = create_autospec(IndexFacet, instance=True)
     vault.index.is_queryable.return_value = True
     vault.index.is_drained.return_value = True
