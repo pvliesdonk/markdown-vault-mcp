@@ -232,6 +232,10 @@ records pipeline practice; each page stands on its own sources.
   continue when it fails. [source: gh-syntax]
 - Without `max-parallel`, "GitHub will maximize the number of jobs run in
   parallel depending on runner availability." [source: gh-syntax]
+- GitHub "does not guarantee the order that matrix jobs will run in". The
+  order of the variables decides only the order in which the jobs are
+  created. Nothing is said about `max-parallel: 1`.
+  Read on 2026-12-30. [source: gh-syntax]
 - "A job matrix can generate a maximum of 256 jobs per workflow run", on
   hosted and self-hosted runners alike. [source: gh-limits]
 

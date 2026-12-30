@@ -39,6 +39,7 @@ class Distribution:
     project: Path
     depends_on: tuple[str, ...]
     manifests: tuple[Path, ...]
+    artifacts: tuple[str, ...]
 
 
 def normalized(name: str) -> str:
@@ -64,6 +65,7 @@ def load(path: Path = LIST) -> list[Distribution]:
             project=Path(entry["project"]),
             depends_on=tuple(entry["depends-on"]),
             manifests=tuple(Path(manifest) for manifest in entry["manifests"]),
+            artifacts=tuple(entry["artifacts"]),
         )
         for entry in entries
     ]
