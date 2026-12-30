@@ -30,7 +30,7 @@ Two kinds of consumer are kept apart:
 |---|---|---|
 | `markdown-vault-core`, imported as `markdown_vault_core` | The vault: construction, indexing, search, content, links, OKF, and the storage and version-control engines | Its own few dependencies, with optional ones as extras. Never the server stack |
 | `markdown-vault-mcp`, imported as `markdown_vault_mcp` | The MCP server, the operator's command line, and configuration from the environment | The library, at exactly the same version, and the server stack |
-| The client | The commands that read a hosted vault from another machine | Never the library's engines or the server |
+| The client | The commands that reach a hosted vault from another machine: reading, today | Never the library's engines or the server |
 
 All three live in this repository, carry the same version and are released together, with exact pins between them. One documentation site covers them. How such a set is versioned, published and recovered is the release north star's subject.
 
@@ -68,9 +68,9 @@ The backend protocols exist and can be imported, but implementing one outside th
 
 There are two command lines, for two people:
 - **The operator's** runs the server and maintains a vault on this machine. It ships with the server.
-- **The client's** reads a vault hosted elsewhere. It carries no command that needs a local vault.
+- **The client's** works on a vault hosted elsewhere. It carries no command that needs a local vault.
 
-A command that exists in both means the same thing in both. Neither is defined by the names of MCP tools. Whether the client may also write is not settled here: a proposal to add writes is a question for the account holder.
+A command that exists in both means the same thing in both. Neither is defined by the names of MCP tools. The client reads today. Writing from it is proposed ([#2060](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2060)), and this document neither asks for it nor rules it out. A write from the client would follow the server's rules, never rules of its own.
 
 ## What each surface promises
 

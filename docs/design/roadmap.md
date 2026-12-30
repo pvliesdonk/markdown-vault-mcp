@@ -211,8 +211,8 @@ version drops it, leaving shared protocol definitions ([#2015][2015]).
 a library free of FastMCP, `markdown-vault-mcp` as the server, and a remote
 client, all at one version with exact pins. The
 [library north star](library-north-star.md) holds that destination. It needs
-release support for several distributions ([#3186][3186]), import independence (including [#2016][2016]) and a CLI whose local and remote
-paths are separate. [Refinement #1472][1472] turned that into features under
+release support for several distributions ([#3186][3186]), import independence
+(including [#2016][2016]) and a CLI whose local and remote paths are separate. [Refinement #1472][1472] turned that into features under
 [epic #1471][1471]; GitHub holds them and their dependencies.
 
 `derived` — Order: import independence ([#2018][2018]) comes first because it
