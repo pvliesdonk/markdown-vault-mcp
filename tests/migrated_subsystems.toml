@@ -534,3 +534,13 @@ tests = [
     "tests/test_no_pvl_core_imports.py",
     "tests/test_package_imports.py",
 ]
+
+[[subsystem]]
+name = "postgres-test-harness"
+issue = 3118
+tests = [
+    "tests/test_postgres_cleanup.py",
+    "tests/test_postgres_harness.py",
+    "tests/test_postgres_image_currency.py",
+    "tests/test_postgres_range_workflow.py",
+]
