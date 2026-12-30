@@ -489,3 +489,8 @@ tests = [
     "tests/test_scheduled_failure_workflow.py",
     "tests/test_workflow_concurrency.py",
 ]
+
+[[subsystem]]
+name = "release-workflow"
+issue = 3118
+tests = ["tests/test_release_flow_contract.py"]
