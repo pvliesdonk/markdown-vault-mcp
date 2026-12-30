@@ -101,6 +101,23 @@ def _note_text(
         return None
 
 
+def _loses_its_block(text: str, post: frontmatter.Post) -> bool:
+    """Return whether *post*, parsed from *text*, lacks what its block says.
+
+    A list, plain text or a comment gives no key, and the parser drops it
+    without an error. An opening line with no closing one gives none either.
+    An empty block has nothing to lose.
+    """
+    handler = frontmatter_handler(text)
+    if post.metadata or handler is None:
+        return False
+    try:
+        block, _body = handler.split(text)
+    except ValueError:
+        return True
+    return bool(block.strip())
+
+
 def _marked(text: str, points_at: str, date: str) -> bytes | None:
     """Return the note *text* with the two conflict keys in its frontmatter.
 
@@ -113,9 +130,8 @@ def _marked(text: str, points_at: str, date: str) -> bytes | None:
         date: The pull's time.
 
     Returns:
-        The marked note, or ``None`` when it opens like a frontmatter block
-        that gives no key: a list or plain text, which the parser drops
-        without an error, or a block that never closes.
+        The marked note, or ``None`` when marking it would lose or bury what
+        its frontmatter block says (:func:`_loses_its_block`).
 
     Raises:
         Exception: Whatever parsing the frontmatter or writing it back raises,
@@ -124,7 +140,7 @@ def _marked(text: str, points_at: str, date: str) -> bytes | None:
     crlf = "\r\n" in text and "\n" not in text.replace("\r\n", "")
     text = text.replace("\r\n", "\n").removeprefix("\ufeff")
     post = parse_frontmatter(text)
-    if not post.metadata and frontmatter_handler(text) is not None:
+    if _loses_its_block(text, post):
         return None
     post.metadata[CONFLICT_WITH_KEY] = points_at
     post.metadata[CONFLICT_DATE_KEY] = date
