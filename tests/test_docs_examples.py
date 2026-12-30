@@ -10,51 +10,24 @@ from __future__ import annotations
 
 import json
 import re
-import textwrap
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    import pytest
+import pytest
+from scripts.published_examples import blocks
+
+pytestmark = pytest.mark.medium  # both read a page and call a server's tool
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DOCS = _REPO_ROOT / "docs"
 
-# A backtick fence's info string holds no backtick (CommonMark 4.5), so a line
-# opening with an inline ```code``` span is prose, not a fence.
-_FENCE = re.compile(r"^(?P<indent>[ \t]*)(?P<ticks>`{3,})(?P<lang>\w*)[^`\n]*$")
-_HEADING = re.compile(r"^(?P<hashes>#{1,6}) (?P<title>.+)$")
 
-
-def _blocks(page: Path, lang: str) -> list[tuple[list[str], str]]:
-    """Return ``(heading trail, code)`` for every fenced block in *lang*."""
-    trail: list[tuple[int, str]] = []
-    blocks: list[tuple[list[str], str]] = []
-    lines = page.read_text(encoding="utf-8").splitlines()
-    i = 0
-    while i < len(lines):
-        heading = _HEADING.match(lines[i])
-        if heading:
-            level = len(heading["hashes"])
-            trail = [(lv, t) for lv, t in trail if lv < level]
-            trail.append((level, heading["title"]))
-        fence = _FENCE.match(lines[i])
-        if fence:
-            body: list[str] = []
-            i += 1
-            while lines[i].strip() != fence["ticks"]:
-                body.append(lines[i])
-                i += 1
-            if fence["lang"] == lang:
-                code = textwrap.dedent("\n".join(body))
-                blocks.append(([t for _, t in trail], code))
-        i += 1
-    return blocks
-
-
-def _section_blocks(page: Path, heading: str, lang: str) -> list[str]:
-    """Code blocks in *lang* under the first heading equal to *heading*."""
-    return [code for trail, code in _blocks(page, lang) if heading in trail]
+def _json_examples(page: Path, heading: str) -> list[str]:
+    """The JSON blocks of *page* under *heading*."""
+    return [
+        block.code
+        for block in blocks(page.read_text(encoding="utf-8"))
+        if block.lang == "json" and heading in block.heading_trail
+    ]
 
 
 async def test_read_return_example_lists_the_live_keys(
@@ -85,7 +58,7 @@ async def test_read_return_example_lists_the_live_keys(
 
     page = _DOCS / "reference" / "tools" / "reader.md"
     response = next(
-        block for block in _section_blocks(page, "`read`", "json") if '"etag"' in block
+        block for block in _json_examples(page, "`read`") if '"etag"' in block
     )
     documented = json.loads(response)
     assert set(documented) == set(live), (

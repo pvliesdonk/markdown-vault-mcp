@@ -56,6 +56,7 @@ def _links() -> list[tuple[str, str, str | None]]:
     return sorted(set(found), key=lambda link: (link[0], link[1], link[2] or ""))
 
 
+@pytest.mark.medium
 def test_links_are_found() -> None:
     """Guard the scanner: the Overview links to the README's fit section."""
     assert ("docs/index.md", "README.md", "does-it-fit") in _links()
