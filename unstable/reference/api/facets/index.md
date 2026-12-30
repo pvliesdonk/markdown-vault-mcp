@@ -684,7 +684,7 @@ Raises:
 
 ## WriterFacet
 
-Create, edit, append, delete, rename, and attachment writes, and one text replacement across many notes.
+Create, edit, append, delete, rename, and attachment writes, and one text replacement across many notes. To find out whether a write could land at a path before doing the work that leads up to it, such as a download, call `check_target`. It writes nothing.
 
 ## `WriterFacet(doc_mgr, *, okf_migrate=None, convention_maintainer=None, previous_revision=None, link_reporter=None, path_policy=None)`
 
@@ -704,6 +704,31 @@ Parameters:
 | `previous_revision`     | \`Callable\[[str], str   | None\]                                               | None\`                                                                                                                                                                                                                                                                                                                        |
 | `link_reporter`         | \`UnresolvedLinkReporter | None\`                                               | Answers report_unresolved_links=True on :meth:write, :meth:edit and :meth:append (#1725). None (the default) makes such a call raise :exc:RuntimeError.                                                                                                                                                                       |
 | `path_policy`           | \`PathPolicy             | None\`                                               | Admits every client path argument and returns its canonical spelling (#2605); None builds a default policy.                                                                                                                                                                                                                   |
+
+### `check_target(path, argument='path')`
+
+Check that a note or attachment could be written at *path*.
+
+For a caller that has work to do before it writes, such as a download. It writes nothing, and it does not say whether *path* exists or whether the vault is read-only: the write itself answers those.
+
+Parameters:
+
+| Name       | Type  | Description                                         | Default    |
+| ---------- | ----- | --------------------------------------------------- | ---------- |
+| `path`     | `str` | Vault-relative path of a note or an attachment.     | *required* |
+| `argument` | `str` | The caller's name for path, used in the error text. | `'path'`   |
+
+Returns:
+
+| Type  | Description                         |
+| ----- | ----------------------------------- |
+| `str` | The path in its canonical spelling. |
+
+Raises:
+
+| Type                  | Description                                                                                                                                                                                                                        |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `InvalidRequestError` | If the vault does not serve path, or a write there would be refused: the path leaves the vault, has an extension that is not allowed, lies inside a git submodule or nested repository, or names an index.md the server generates. |
 
 ### `refuse_generated_listing(path, argument='path')`
 

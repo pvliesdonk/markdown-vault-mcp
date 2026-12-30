@@ -2534,6 +2534,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.facets.writer.WriterFacet.check_target" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        check_target
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#markdown_vault_mcp.facets.writer.WriterFacet.refuse_generated_listing" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4044,6 +4055,17 @@
   
     <nav class="md-nav" aria-label="WriterFacet">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#markdown_vault_mcp.facets.writer.WriterFacet.check_target" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        check_target
+      
+    </span>
+  </a>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#markdown_vault_mcp.facets.writer.WriterFacet.refuse_generated_listing" class="md-nav__link">
@@ -8462,7 +8484,9 @@ size cap. Delegates to :meth:<code>DocumentManager.read_attachment_bytes</code>.
 
 <h2 id="writerfacet">WriterFacet<a class="headerlink" href="#writerfacet" title="Permanent link">&para;</a></h2>
 <p>Create, edit, append, delete, rename, and attachment writes, and one text
-replacement across many notes.</p>
+replacement across many notes. To find out whether a write could land at a
+path before doing the work that leads up to it, such as a download, call
+<code>check_target</code>. It writes nothing.</p>
 <!-- vale off -->
 
 
@@ -8645,6 +8669,124 @@ canonical spelling (#2605); <code>None</code> builds a default policy.</p>
 
 
 
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="markdown_vault_mcp.facets.writer.WriterFacet.check_target" class="doc doc-heading">
+            <code class="highlight language-python"><span class="n">check_target</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">argument</span><span class="o">=</span><span class="s1">'path'</span><span class="p">)</span></code>
+
+<a href="#markdown_vault_mcp.facets.writer.WriterFacet.check_target" class="headerlink" title="Permanent link">&para;</a></h3>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Check that a note or attachment could be written at <em>path</em>.</p>
+<p>For a caller that has work to do before it writes, such as a download.
+It writes nothing, and it does not say whether <em>path</em> exists or
+whether the vault is read-only: the write itself answers those.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>path</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Vault-relative path of a note or an attachment.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>argument</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The caller's name for <em>path</em>, used in the error text.</p>
+              </div>
+            </td>
+            <td>
+                  <code>&#39;path&#39;</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The path in its canonical spelling.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code>InvalidRequestError</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the vault does not serve <em>path</em>, or a
+write there would be refused: the path leaves the vault, has an
+extension that is not allowed, lies inside a git submodule or
+nested repository, or names an <code>index.md</code> the server
+generates.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    </div>
+
+</div>
 
 <div class="doc doc-object doc-function">
 
