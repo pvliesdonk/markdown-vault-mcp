@@ -72,6 +72,8 @@ from typing import Any
 
 import pytest
 import yaml
+from scripts.stamp_manifests import StampError
+from scripts.stamp_manifests import main as stamp_main
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 KNOPE_TOML = REPO_ROOT / "knope.toml"
@@ -91,6 +93,7 @@ PLUGIN_JSON = Path(".claude-plugin/plugin/.claude-plugin/plugin.json")
 MCP_JSON = Path(".claude-plugin/plugin/.mcp.json")
 
 
+@pytest.mark.medium
 def test_release_prepare_warns_on_current_package() -> None:
     workflow = yaml.safe_load(PREPARE_WORKFLOW.read_text())
     steps = workflow["jobs"]["prepare"]["steps"]
@@ -106,6 +109,7 @@ def test_release_prepare_warns_on_current_package() -> None:
     assert "Release milestone" in advisory["run"]  # legacy migration signal
 
 
+@pytest.mark.medium
 def test_release_closes_current_package() -> None:
     workflow = yaml.safe_load(RELEASE_WORKFLOW.read_text())
     steps = workflow["jobs"]["release"]["steps"]
@@ -145,6 +149,7 @@ def _stamper_text() -> str:
     return STAMPER.read_text(encoding="utf-8")
 
 
+@pytest.mark.medium
 def test_knope_versioned_files_is_pyproject_only() -> None:
     """knope owns ``pyproject.toml`` and nothing else.
 
@@ -162,6 +167,7 @@ def test_knope_versioned_files_is_pyproject_only() -> None:
     )
 
 
+@pytest.mark.medium
 def test_knope_changelog_config_keeps_todays_section_titles() -> None:
     """``CHANGELOG.md`` stays the changelog; sections keep today's names.
 
@@ -180,6 +186,7 @@ def test_knope_changelog_config_keeps_todays_section_titles() -> None:
     ]
 
 
+@pytest.mark.medium
 def test_prepare_workflow_invokes_the_stamp_script() -> None:
     """The invocation-coupling assert, knope edition.
 
@@ -217,6 +224,7 @@ def test_prepare_workflow_invokes_the_stamp_script() -> None:
     assert prepare_idx < stamp_idx < commit_idx
 
 
+@pytest.mark.medium
 def test_prepare_promotes_notes_before_release_commit() -> None:
     text = KNOPE_TOML.read_text(encoding="utf-8")
     prepare = text[
@@ -229,6 +237,7 @@ def test_prepare_promotes_notes_before_release_commit() -> None:
     )
 
 
+@pytest.mark.medium
 def test_release_prepare_has_no_model_or_notes_bypass() -> None:
     text = PREPARE_WORKFLOW.read_text(encoding="utf-8")
     forbidden = (
@@ -243,10 +252,12 @@ def test_release_prepare_has_no_model_or_notes_bypass() -> None:
     assert not {token for token in forbidden if token in text}
 
 
+@pytest.mark.medium
 def test_hosted_release_notes_workflow_is_absent() -> None:
     assert not (REPO_ROOT / ".github" / "workflows" / "release-notes.yml").exists()
 
 
+@pytest.mark.medium
 def test_release_pr_body_assigns_freshness_to_reviewers() -> None:
     text = KNOPE_TOML.read_text(encoding="utf-8")
     assert "notes-range-end" in text
@@ -255,6 +266,7 @@ def test_release_pr_body_assigns_freshness_to_reviewers() -> None:
     assert "held as a DRAFT" not in text
 
 
+@pytest.mark.medium
 def test_prepare_workflow_runs_the_guard_between_commit_and_push() -> None:
     """The prepare-time half of the two-layer guard (release-vision D10).
 
@@ -282,6 +294,7 @@ def test_prepare_workflow_runs_the_guard_between_commit_and_push() -> None:
     )
 
 
+@pytest.mark.medium
 def test_tag_workflow_runs_the_guard_before_release() -> None:
     """Guard-before-Release ordering is load-bearing (release-vision D10).
 
@@ -305,6 +318,7 @@ def test_tag_workflow_runs_the_guard_before_release() -> None:
     assert GUARD.is_file(), f"{GUARD} is missing"
 
 
+@pytest.mark.medium
 def test_pyproject_carries_no_semantic_release_block() -> None:
     """The PSR config block stays gone — the knope flow's arming condition.
 
@@ -323,6 +337,7 @@ def test_pyproject_carries_no_semantic_release_block() -> None:
     )
 
 
+@pytest.mark.medium
 def test_changelog_carries_the_insertion_flag() -> None:
     """``CHANGELOG.md`` keeps the ``<!-- version list -->`` insertion flag.
 
@@ -341,6 +356,7 @@ def test_changelog_carries_the_insertion_flag() -> None:
     )
 
 
+@pytest.mark.medium
 def test_promotion_guard_allows_only_release_metadata() -> None:
     """The guard's allowed set is release stamps + ``docs/releases/**`` (M6).
 
@@ -363,6 +379,7 @@ def test_promotion_guard_allows_only_release_metadata() -> None:
     )
 
 
+@pytest.mark.medium
 def test_domain_manifest_sentinels_present_once_and_in_scope() -> None:
     """Both seams survive as matched pairs, in the scopes downstreams extend.
 
@@ -385,6 +402,7 @@ def test_domain_manifest_sentinels_present_once_and_in_scope() -> None:
     assert end < text.rindex("_git_stage(stamped)")
 
 
+@pytest.mark.medium
 def test_release_workflows_are_interlocked_on_the_psr_block() -> None:
     """Both GitHub workflows refuse if the PSR block reappears (P1.0/P2).
 
@@ -413,6 +431,7 @@ def test_release_workflows_are_interlocked_on_the_psr_block() -> None:
         )
 
 
+@pytest.mark.medium
 def test_release_workflow_binds_the_prep_head_to_the_base() -> None:
     """A merged prep PR only releases when its head matches its base.
 
@@ -437,6 +456,7 @@ def test_release_workflow_binds_the_prep_head_to_the_base() -> None:
     )
 
 
+@pytest.mark.medium
 def test_prepare_collision_step_covers_tags_and_open_release_prs() -> None:
     """The prepare-time version check refuses tags AND open-PR reservations.
 
@@ -598,6 +618,7 @@ def _tag(sandbox: Path, *tags: str) -> None:
         )
 
 
+@pytest.mark.medium
 def test_reserve_step_refuses_an_exactly_tagged_version(
     reserve_sandbox: Path,
 ) -> None:
@@ -610,6 +631,7 @@ def test_reserve_step_refuses_an_exactly_tagged_version(
     assert "version=" not in output
 
 
+@pytest.mark.medium
 def test_reserve_step_refuses_an_rc_whose_stable_base_is_tagged(
     reserve_sandbox: Path,
 ) -> None:
@@ -634,6 +656,7 @@ def test_reserve_step_refuses_an_rc_whose_stable_base_is_tagged(
     assert "version=" not in output
 
 
+@pytest.mark.medium
 def test_reserve_step_admits_an_rc_whose_stable_base_is_untagged(
     reserve_sandbox: Path,
 ) -> None:
@@ -644,6 +667,7 @@ def test_reserve_step_admits_an_rc_whose_stable_base_is_untagged(
     assert "version=4.1.0-rc.1" in output
 
 
+@pytest.mark.medium
 def test_reserve_step_refuses_an_rc_whose_stable_base_is_reserved(
     reserve_sandbox: Path,
 ) -> None:
@@ -666,6 +690,7 @@ def test_reserve_step_refuses_an_rc_whose_stable_base_is_reserved(
     assert "version=" not in output
 
 
+@pytest.mark.medium
 def test_reserve_step_refuses_a_stable_whose_rc_is_reserved(
     reserve_sandbox: Path,
 ) -> None:
@@ -684,6 +709,7 @@ def test_reserve_step_refuses_a_stable_whose_rc_is_reserved(
     assert "version=" not in output
 
 
+@pytest.mark.medium
 def test_reserve_step_admits_an_rc_of_another_series(
     reserve_sandbox: Path,
 ) -> None:
@@ -698,6 +724,7 @@ def test_reserve_step_admits_an_rc_of_another_series(
     assert "version=4.1.0-rc.0" in output
 
 
+@pytest.mark.medium
 def test_prepare_concurrency_group_is_global() -> None:
     """The prepare job serializes globally — the reservation must be atomic.
 
@@ -732,6 +759,7 @@ def _release_job_block(name: str, next_name: str | None) -> str:
     return text[start:end]
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("job", "next_job", "group"),
     [
@@ -762,6 +790,7 @@ def test_mutable_channels_recheck_ordering_at_publish_time(
     assert "sort -V" in block, f"{job}'s recheck lost the version-ordered comparison"
 
 
+@pytest.mark.medium
 def test_docker_rolling_tags_gate_on_the_recheck_not_the_release_job() -> None:
     """The rolling-tag enables read the publish-time recheck's outputs.
 
@@ -780,6 +809,7 @@ def test_docker_rolling_tags_gate_on_the_recheck_not_the_release_job() -> None:
     )
 
 
+@pytest.mark.medium
 def test_docker_rc_tag_is_ordering_gated_and_disjoint_from_latest() -> None:
     """An rc release repoints the rolling ``rc`` tag, and only that one.
 
@@ -824,6 +854,7 @@ def test_docker_rc_tag_is_ordering_gated_and_disjoint_from_latest() -> None:
         )
 
 
+@pytest.mark.medium
 def test_rc_ordering_compares_base_versions_not_rc_tags() -> None:
     """The rc gate never version-sorts an rc tag against a stable tag.
 
@@ -842,6 +873,7 @@ def test_rc_ordering_compares_base_versions_not_rc_tags() -> None:
     )
 
 
+@pytest.mark.medium
 def test_marketplace_bump_targets_the_only_loadable_manifest_path() -> None:
     """The catalog bump writes ``.claude-plugin/marketplace.json``.
 
@@ -868,6 +900,7 @@ def test_marketplace_bump_targets_the_only_loadable_manifest_path() -> None:
     )
 
 
+@pytest.mark.medium
 def test_marketplace_bump_feeds_the_catalog_readme() -> None:
     """The bump refreshes the entry's prose and regenerates the catalog README.
 
@@ -892,6 +925,7 @@ def test_marketplace_bump_feeds_the_catalog_readme() -> None:
     )
 
 
+@pytest.mark.medium
 def test_publish_workflow_skips_release_pr_merges() -> None:
     """The release owns its own docs deploy (template#421).
 
@@ -924,12 +958,14 @@ def test_publish_workflow_skips_release_pr_merges() -> None:
     )
 
 
+@pytest.mark.medium
 def test_notes_publish_ignores_next_only_changes() -> None:
     text = NOTES_PUBLISH_WORKFLOW.read_text(encoding="utf-8")
     pages = text[text.index("Find changed release pages") :]
     assert "next\\.md" in pages
 
 
+@pytest.mark.medium
 def test_next_notes_are_excluded_from_published_docs() -> None:
     """The staging page reaches neither the site nor llms.txt.
 
@@ -944,6 +980,7 @@ def test_next_notes_are_excluded_from_published_docs() -> None:
     assert "releases/*.md" not in text
 
 
+@pytest.mark.medium
 def test_pending_marker_machinery_is_gone() -> None:
     """No deferred body upgrade, no default-branch overlay at release time.
 
@@ -975,6 +1012,7 @@ def test_pending_marker_machinery_is_gone() -> None:
     )
 
 
+@pytest.mark.medium
 def test_rc_release_body_reads_the_stable_summary_marker() -> None:
     """RC bodies find the stable marker written into the tagged page."""
     release = RELEASE_WORKFLOW.read_text(encoding="utf-8")
@@ -988,6 +1026,7 @@ def test_rc_release_body_reads_the_stable_summary_marker() -> None:
     )
 
 
+@pytest.mark.medium
 def test_rc_release_body_links_the_live_unstable_docs() -> None:
     """An rc's release page links docs that exist when it is published.
 
@@ -1012,6 +1051,7 @@ def test_rc_release_body_links_the_live_unstable_docs() -> None:
 PORT = REPO_ROOT / "scripts" / "port_bookkeeping.sh"
 
 
+@pytest.mark.medium
 def test_port_bookkeeping_carries_the_notes_page() -> None:
     """A branch-cut stable's page reaches the default branch like the changelog.
 
@@ -1045,6 +1085,7 @@ def _allowed_set(script: Path) -> list[str]:
     return re.findall(r'"([^"]+)"', block)
 
 
+@pytest.mark.medium
 def test_port_regenerable_set_matches_the_promotion_guard() -> None:
     """The two scripts' ``ALLOWED`` arrays are one list written twice.
 
@@ -1317,6 +1358,7 @@ def _ported_version(repo: Path, tag: str) -> str:
     return match.group(1)
 
 
+@pytest.mark.medium
 def test_port_merges_the_ancestry_of_the_newest_stable(port_sandbox: Path) -> None:
     """The #588 case: trunk's stamps still read rc, the branch shipped stable.
 
@@ -1344,6 +1386,7 @@ def test_port_merges_the_ancestry_of_the_newest_stable(port_sandbox: Path) -> No
     assert "merge commit" in _pr_body(repo)
 
 
+@pytest.mark.medium
 def test_port_copies_files_for_an_older_backport(port_sandbox: Path) -> None:
     """A backport below trunk's highest stable ports files, never ancestry.
 
@@ -1371,6 +1414,7 @@ def test_port_copies_files_for_an_older_backport(port_sandbox: Path) -> None:
     assert "newer stable" in _pr_body(repo)
 
 
+@pytest.mark.medium
 def test_port_regenerates_conflicts_inside_the_release_bookkeeping(
     port_sandbox: Path,
 ) -> None:
@@ -1409,6 +1453,7 @@ def test_port_regenerates_conflicts_inside_the_release_bookkeeping(
     assert 'version = "4.1.0"' in pyproject and "moved on trunk" in pyproject
 
 
+@pytest.mark.medium
 def test_port_keeps_trunk_edits_to_a_cleanly_merged_page(port_sandbox: Path) -> None:
     """A page git merged without conflict is not overwritten by the released copy.
 
@@ -1426,6 +1471,7 @@ def test_port_keeps_trunk_edits_to_a_cleanly_merged_page(port_sandbox: Path) -> 
     assert "polished" in page and "## v4.1.0" in page, page
 
 
+@pytest.mark.medium
 def test_port_copies_files_for_a_backport_shipped_out_of_order(
     port_sandbox: Path,
 ) -> None:
@@ -1445,6 +1491,7 @@ def test_port_copies_files_for_a_backport_shipped_out_of_order(
     assert _ported(repo, "v4.0.1", "CHANGELOG.md").count("## 4.0.1") == 1
 
 
+@pytest.mark.medium
 def test_port_keeps_trunk_stamps_when_trunk_is_mid_rc_on_a_higher_series(
     port_sandbox: Path,
 ) -> None:
@@ -1478,6 +1525,7 @@ def test_port_keeps_trunk_stamps_when_trunk_is_mid_rc_on_a_higher_series(
     assert changelog.index("## 4.1.0") < changelog.index("## 4.2.0-rc.0")
 
 
+@pytest.mark.medium
 def test_port_fails_loudly_when_the_merge_fails_without_conflicts(
     port_sandbox: Path,
 ) -> None:
@@ -1498,6 +1546,7 @@ def test_port_fails_loudly_when_the_merge_fails_without_conflicts(
     ), "a failed merge must push no port branch"
 
 
+@pytest.mark.medium
 def test_port_keeps_trunk_notes_when_the_release_promoted_the_staging_file(
     port_sandbox: Path,
 ) -> None:
@@ -1534,6 +1583,7 @@ def test_port_keeps_trunk_notes_when_the_release_promoted_the_staging_file(
     )
 
 
+@pytest.mark.medium
 def test_port_copies_files_while_a_higher_stable_is_in_flight(
     port_sandbox: Path,
 ) -> None:
@@ -1560,6 +1610,7 @@ def test_port_copies_files_while_a_higher_stable_is_in_flight(
     assert "in flight" in _pr_body(repo)
 
 
+@pytest.mark.medium
 def test_port_falls_back_on_a_conflict_in_another_release_page(
     port_sandbox: Path,
 ) -> None:
@@ -1589,6 +1640,7 @@ def test_port_falls_back_on_a_conflict_in_another_release_page(
     assert "docs/releases/4.0.md" in _pr_body(repo)
 
 
+@pytest.mark.medium
 def test_port_does_nothing_when_the_release_is_already_reachable(
     port_sandbox: Path,
 ) -> None:
@@ -1606,6 +1658,7 @@ def test_port_does_nothing_when_the_release_is_already_reachable(
     )
 
 
+@pytest.mark.medium
 def test_port_falls_back_to_files_on_a_code_conflict(port_sandbox: Path) -> None:
     """A conflict outside the bookkeeping is never resolved by the job.
 
@@ -1627,6 +1680,7 @@ def test_port_falls_back_to_files_on_a_code_conflict(port_sandbox: Path) -> None
     assert "fix: c" not in body, "a cherry-picked-identical commit is not branch-only"
 
 
+@pytest.mark.medium
 def test_port_merges_ancestry_when_trunk_has_not_moved(port_sandbox: Path) -> None:
     """Trunk exactly at the cut still gets a merge commit, not a fast-forward."""
     _git(port_sandbox, "reset", "-q", "--hard", "v4.1.0-rc.0")
@@ -1674,6 +1728,7 @@ def guard_sandbox(tmp_path: Path) -> Path:
     return tmp_path
 
 
+@pytest.mark.medium
 def test_promotion_guard_admits_a_notes_page_after_the_rc(
     guard_sandbox: Path,
 ) -> None:
@@ -1694,6 +1749,7 @@ def test_promotion_guard_admits_a_notes_page_after_the_rc(
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.medium
 def test_promotion_guard_sees_both_sides_of_a_rename(guard_sandbox: Path) -> None:
     """A file MOVED into an allowed subtree still refuses the promotion.
 
@@ -1773,6 +1829,7 @@ def _lock_text(sandbox: Path) -> str:
     return (sandbox / "uv.lock").read_text(encoding="utf-8")
 
 
+@pytest.mark.medium
 def test_stable_version_stamps_every_published_pin(stamp_sandbox: Path) -> None:
     """A stable version moves every install-channel pin plus the lockfile."""
     before_pyproject = (stamp_sandbox / "pyproject.toml").read_bytes()
@@ -1820,6 +1877,7 @@ def test_stable_version_stamps_every_published_pin(stamp_sandbox: Path) -> None:
     )
 
 
+@pytest.mark.medium
 def test_docker_cache_export_cannot_fail_a_build() -> None:
     """Every gha cache export is best-effort, never a build gate.
 
@@ -1839,6 +1897,7 @@ def test_docker_cache_export_cannot_fail_a_build() -> None:
         )
 
 
+@pytest.mark.medium
 def test_edge_waits_for_a_green_ci_run_on_main() -> None:
     """``edge`` is published only after CI passed on main (#2789).
 
@@ -1870,6 +1929,7 @@ def test_edge_waits_for_a_green_ci_run_on_main() -> None:
     assert unstable["concurrency"]["cancel-in-progress"] is False
 
 
+@pytest.mark.medium
 def test_edge_builds_the_resolved_commit_everywhere() -> None:
     """Every ``edge`` artifact is built from the one resolved commit.
 
@@ -1900,6 +1960,7 @@ def test_edge_builds_the_resolved_commit_everywhere() -> None:
     assert steps["Build and push Docker image"]["with"]["context"] == "."
 
 
+@pytest.mark.medium
 def test_edge_resolver_never_falls_back_to_an_unverified_commit(
     tmp_path: Path,
 ) -> None:
@@ -1969,6 +2030,7 @@ def test_edge_resolver_never_falls_back_to_an_unverified_commit(
     assert newest_red not in result.stdout
 
 
+@pytest.mark.medium
 def test_pypi_publishes_prereleases_too() -> None:
     """publish-pypi runs for rcs, gated on ``released`` alone.
 
@@ -2019,6 +2081,7 @@ def _hatchling_requirement() -> str:
     return str(hatchling[0])
 
 
+@pytest.mark.medium
 def test_build_backend_is_bounded_at_the_minor() -> None:
     """hatchling carries a floor AND a ceiling that binds at the next minor.
 
@@ -2058,6 +2121,7 @@ def test_build_backend_is_bounded_at_the_minor() -> None:
     )
 
 
+@pytest.mark.medium
 def test_mcpb_build_backend_matches_the_root_pin() -> None:
     """``packaging/mcpb/pyproject.toml.in`` pins the same hatchling as the root.
 
@@ -2075,6 +2139,7 @@ def test_mcpb_build_backend_matches_the_root_pin() -> None:
     )
 
 
+@pytest.mark.medium
 def test_pypi_publisher_understands_current_metadata() -> None:
     """The pinned publisher is new enough to accept what the backend emits.
 
@@ -2106,6 +2171,7 @@ def test_pypi_publisher_understands_current_metadata() -> None:
     )
 
 
+@pytest.mark.medium
 def test_plugin_zip_attaches_to_prereleases_too() -> None:
     """build-plugin-zip runs for rcs, gated on ``released`` alone.
 
@@ -2129,6 +2195,7 @@ def test_plugin_zip_attaches_to_prereleases_too() -> None:
     )
 
 
+@pytest.mark.medium
 def test_plugin_zip_is_built_by_the_shared_composite_everywhere() -> None:
     """Every caller packs the zip through .github/actions/build-plugin-zip.
 
@@ -2146,6 +2213,7 @@ def test_plugin_zip_is_built_by_the_shared_composite_everywhere() -> None:
         )
 
 
+@pytest.mark.medium
 def test_plugin_zip_vendors_the_wheel_rather_than_pinning_pypi() -> None:
     """The packed zip launches from ${CLAUDE_PLUGIN_ROOT}, not from an index.
 
@@ -2172,6 +2240,7 @@ def test_plugin_zip_vendors_the_wheel_rather_than_pinning_pypi() -> None:
     assert "VerifyError" in verify and "raise" in verify
 
 
+@pytest.mark.medium
 def test_linux_packages_attach_to_prereleases_too() -> None:
     """publish-linux-packages runs for rcs, gated on ``released`` alone.
 
@@ -2198,6 +2267,7 @@ def test_linux_packages_attach_to_prereleases_too() -> None:
     )
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("version", "canonical"),
     [("9.9.9-rc.1", "9.9.9rc1"), ("9.9.9-rc.12", "9.9.9rc12")],
@@ -2229,8 +2299,11 @@ def test_prerelease_stamps_only_the_lockfile_in_canonical_spelling(
     assert version not in lock, "the SemVer spelling must not reach uv.lock"
     for path, content in before.items():
         assert (stamp_sandbox / path).read_bytes() == content, f"{path} was touched"
+    staged = _git(stamp_sandbox, "diff", "--cached", "--name-only")
+    assert staged == "uv.lock\n", "knope's release commit takes what is staged"
 
 
+@pytest.mark.medium
 def test_stable_restamps_a_legacy_spelled_lock_entry(stamp_sandbox: Path) -> None:
     """A lock entry in either spelling is simply restamped.
 
@@ -2248,6 +2321,7 @@ def test_stable_restamps_a_legacy_spelled_lock_entry(stamp_sandbox: Path) -> Non
     assert 'name = "sandbox-pkg"\nversion = "9.9.9"' in _lock_text(stamp_sandbox)
 
 
+@pytest.mark.medium
 def test_lockfile_without_the_self_entry_refuses_loudly(stamp_sandbox: Path) -> None:
     """A lockfile missing the self-package entry fails the release."""
     (stamp_sandbox / "uv.lock").write_text(
@@ -2259,6 +2333,7 @@ def test_lockfile_without_the_self_entry_refuses_loudly(stamp_sandbox: Path) -> 
     assert "sandbox-pkg" in result.stderr, "the refusal must name the missing entry"
 
 
+@pytest.mark.medium
 def test_missing_manifest_refuses_loudly(stamp_sandbox: Path) -> None:
     """No warn-and-continue: a missing manifest fails the release."""
     (stamp_sandbox / "server.json").unlink()
@@ -2267,28 +2342,31 @@ def test_missing_manifest_refuses_loudly(stamp_sandbox: Path) -> None:
     assert "server.json" in result.stderr
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "version", ["9.9.9.dev1", "v9.9.9", "9.9.9-beta.1", "9.9", "../9.9.9", "9.9.9\n"]
 )
-def test_malformed_version_refuses_before_touching_anything(
-    stamp_sandbox: Path, version: str
+def test_the_stamper_takes_only_the_versions_the_release_flow_emits(
+    version: str,
 ) -> None:
-    """Only the two shapes the release flow emits are stamped (#694).
+    """knope hands it ``X.Y.Z`` or ``X.Y.Z-rc.N``; the rest is refused (#694)."""
+    with pytest.raises(StampError, match=r"neither X\.Y\.Z nor X\.Y\.Z-rc\.N"):
+        stamp_main(["stamp_manifests.py", version])
 
-    knope hands the stamper ``X.Y.Z`` or ``X.Y.Z-rc.N``; anything else is a
-    broken invocation, and it must refuse before any manifest is rewritten
-    rather than write the string into uv.lock and server.json.
-    """
+
+@pytest.mark.medium
+def test_a_refused_version_changes_no_file(stamp_sandbox: Path) -> None:
     files = [stamp_sandbox / "uv.lock", stamp_sandbox / "server.json"]
     before = [f.read_bytes() for f in files]
 
-    result = _run_stamper(stamp_sandbox, version)
+    result = _run_stamper(stamp_sandbox, "9.9.9-beta.1")
 
-    assert result.returncode != 0
-    assert "version" in result.stderr
+    assert result.returncode == 1
+    assert "REFUSING to stamp: version '9.9.9-beta.1'" in result.stderr
     assert [f.read_bytes() for f in files] == before
 
 
+@pytest.mark.medium
 def test_unstampable_oci_pin_refuses_and_names_the_file(stamp_sandbox: Path) -> None:
     """An OCI identifier without a ``:v<tag>`` suffix refuses, atomically."""
     server_path = stamp_sandbox / "server.json"
@@ -2309,11 +2387,14 @@ def test_unstampable_oci_pin_refuses_and_names_the_file(stamp_sandbox: Path) -> 
     assert server_path.read_bytes() == before
 
 
-def test_stamper_without_a_version_argument_refuses(stamp_sandbox: Path) -> None:
+@pytest.mark.small
+@pytest.mark.parametrize("arguments", [[], [""]], ids=["none", "empty"])
+def test_stamper_without_a_version_argument_refuses(
+    capsys: pytest.CaptureFixture[str], arguments: list[str]
+) -> None:
     """The version is knope's ``$version``; running without one is an error."""
-    result = _run_stamper(stamp_sandbox)
-    assert result.returncode != 0
-    assert "usage" in result.stderr
+    assert stamp_main(["stamp_manifests.py", *arguments]) == 1
+    assert "usage: stamp_manifests.py <version>" in capsys.readouterr().err
 
 
 def _git_tags(*extra_args: str) -> list[str] | None:
@@ -2419,6 +2500,7 @@ def _pins_or_skip() -> dict[str, str]:
     return pins
 
 
+@pytest.mark.medium
 def test_committed_pins_agree_with_each_other() -> None:
     """Every committed manifest pins the same version.
 
@@ -2439,6 +2521,7 @@ def test_committed_pins_agree_with_each_other() -> None:
     assert violation is None, violation
 
 
+@pytest.mark.small
 class TestPinRuleLogic:
     """The pin rules on synthetic pin maps.
 
@@ -2524,6 +2607,7 @@ def _knope_anchor_tag() -> str | None:
     return None
 
 
+@pytest.mark.medium
 def test_reachable_stables_anchor_on_the_highest() -> None:
     """The stable knope would anchor on IS the highest stable reachable.
 
@@ -2550,6 +2634,7 @@ def test_reachable_stables_anchor_on_the_highest() -> None:
     )
 
 
+@pytest.mark.medium
 def test_committed_pins_name_the_last_stable_or_the_prepared_version() -> None:
     """Pins equal the last stable release OR the version this diff prepares.
 
@@ -2598,6 +2683,7 @@ def test_committed_pins_name_the_last_stable_or_the_prepared_version() -> None:
     )
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(
     ("workflow", "label"),
     [
@@ -2641,6 +2727,7 @@ def test_every_coverage_patch_poster_posts_under_all_outcomes(
     )
 
 
+@pytest.mark.medium
 def test_release_tags_are_visible_when_the_changelog_records_releases() -> None:
     """Fail loudly on a tag-less checkout of a repo that HAS releases.
 
@@ -2675,6 +2762,7 @@ def test_release_tags_are_visible_when_the_changelog_records_releases() -> None:
 MCP_REGISTRY_DESCRIPTION_MAX = 100
 
 
+@pytest.mark.medium
 def test_server_json_description_fits_the_registry_cap() -> None:
     server = json.loads((REPO_ROOT / "server.json").read_text(encoding="utf-8"))
     description = server["description"]
