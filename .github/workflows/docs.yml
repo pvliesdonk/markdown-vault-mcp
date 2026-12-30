@@ -1,20 +1,22 @@
+# Checks the documentation, and deploys the rolling `unstable` version from
+# main.  A release's own documentation is deployed by release.yml, as the last
+# thing it does: the `release: published` event fires before anything is
+# published, so no deploy may listen for it (#3196).
 name: Documentation
 
 on:
   push:
     branches: [main]
   pull_request:
-    # integration/** builds an epic's child PRs too; only a push to main or a
-    # release deploys (see the deploy job's `if:`).
+    # integration/** builds an epic's child PRs too; only a push to main
+    # deploys (see the deploy job's `if:`).
     branches: [main, "integration/**"]
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Include event_name so push/PR/release runs on the same ref get separate
+# Include event_name so push and PR runs on the same ref get separate
 # concurrency buckets and don't cancel each other.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
@@ -22,19 +24,11 @@ concurrency:
 
 jobs:
   build:
-    # Validation only: strict docs build. Never deploys; publishing happens
-    # in `deploy` on release:published.
+    # Validation only: strict docs build. Never deploys.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-        with:
-          # On release events, build the released tag: the release may have
-          # been cut from a release/X.Y branch, where `main` describes code
-          # that is not in the release.  The tag is safe to build since the
-          # version stamps land inside the merged release PR the tag points
-          # at (knope + scripts/stamp_manifests.py) — tags never move.
-          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
@@ -58,13 +52,10 @@ jobs:
 
   deploy:
     # Publish versioned docs with mike, serving from the gh-pages branch:
-    #   stable release -> version <major.minor>; the `latest` alias (and
-    #                     set-default) move ONLY when the release is at least
-    #                     the current `latest` — a backport patch cut from an
-    #                     old release/X.Y updates its own minor's page and
-    #                     never repoints `latest` at the older series
     #   push to main   -> single rolling `unstable` version: the docs face of
     #                     the edge channel, following merged code continuously
+    #   stable release -> version <major.minor> and the `latest` alias, by
+    #                     release.yml's publish-docs job
     #   rc prerelease  -> no deploy; rcs are rare branch-scoped stabilisation
     #                     builds whose docs ship when the stable ships
     #
@@ -73,16 +64,15 @@ jobs:
     #        uv run mike deploy --push --update-aliases unstable --title "unstable (<ver>)"
     #   2. Repo Settings -> Pages -> Deploy from a branch -> gh-pages / (root).
     #   Order matters: seed (1) before switching source (2) so the site is never empty.
-    if: github.event_name == 'push' || (github.event_name == 'release' && !github.event.release.prerelease)
+    if: github.event_name == 'push'
     needs: build
-    # Separate buckets per trigger: rolling-unstable deploys may cancel each
-    # other (only the newest merge matters) but must never cancel a pending
-    # release deploy, which GitHub's one-pending-per-group rule would allow in
-    # a shared bucket.  Cross-bucket gh-pages pushes are reconciled by the
+    # Unstable deploys may cancel each other: only the newest merge matters.
+    # They must never cancel a release's deploy, so release.yml has a group of
+    # its own; gh-pages pushes that meet are reconciled by the
     # fetch-reset-retry loop in the publish step.
     concurrency:
-      group: ${{ github.workflow }}-deploy-${{ github.event_name }}
-      cancel-in-progress: ${{ github.event_name == 'push' }}
+      group: docs-deploy-unstable
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -94,9 +84,6 @@ jobs:
         with:
           # Full history required: mike reads and pushes the gh-pages branch.
           fetch-depth: 0
-          # Release deploys build the released tag (see the build job's ref
-          # comment); push deploys build the pushed main commit.
-          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
@@ -114,49 +101,17 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-      # No notes overlay here (template#419): the release-notes page travels
-      # inside the release PR, so the tagged tree this deploy builds already
-      # carries its own page — the tag is the source of truth.  A page
-      # edited on the default branch AFTER a release's docs deployed is
-      # refreshed by release-notes-publish.yml's redeploy instead.
-      - name: Publish versioned docs
-        env:
-          TAG: ${{ github.event.release.tag_name }}
-          EVENT: ${{ github.event_name }}
+      - name: Publish the unstable docs
         run: |
-          # NOTE: deploy_docs is called from an `if` condition, where bash
-          # suppresses errexit — every failure path must propagate explicitly
-          # (bare `return` and the `&&` chain below), or a failed deploy would
-          # read as success.
-          deploy_docs() {
-            if [ "$EVENT" = "push" ]; then
-              uv run --no-sync --no-build mike deploy --push unstable --title "unstable (${GITHUB_SHA:0:7})"
-              return
-            fi
-            version="${TAG#v}"
-            minor="$(echo "$version" | cut -d. -f1-2)"
-            # Order-aware `latest`: read which minor currently holds the alias
-            # from mike's manifest on gh-pages. Empty (no gh-pages yet, or no
-            # alias) means first release — claim it.
-            current="$(git cat-file -p origin/gh-pages:versions.json 2>/dev/null \
-              | python3 -c 'import json,sys; vs=json.load(sys.stdin); print(next((v["version"] for v in vs if "latest" in (v.get("aliases") or [])), ""))' \
-              || true)"
-            if [ -z "$current" ] || [ "$(printf '%s\n%s\n' "$current" "$minor" | sort -V | tail -1)" = "$minor" ]; then
-              uv run --no-sync --no-build mike deploy --push --update-aliases --title "$version" "$minor" latest \
-                && uv run --no-sync --no-build mike set-default --push latest
-            else
-              uv run --no-sync --no-build mike deploy --push --title "$version" "$minor"
-            fi
-          }
-          # Deploys from the push and release buckets can race on gh-pages;
-          # on a rejected push, re-sync the local gh-pages ref to the remote
-          # and redo the deploy on the fresh tip.
+          # Other deploys can push gh-pages first; on a rejected push, re-sync
+          # the local gh-pages ref to the remote and redo the deploy on the
+          # fresh tip.
           for attempt in 1 2 3; do
             git fetch origin gh-pages || true
             if git rev-parse -q --verify refs/remotes/origin/gh-pages > /dev/null; then
               git update-ref refs/heads/gh-pages refs/remotes/origin/gh-pages
             fi
-            if deploy_docs; then
+            if uv run --no-sync --no-build mike deploy --push unstable --title "unstable (${GITHUB_SHA:0:7})"; then
               exit 0
             fi
           done

@@ -9560,10 +9560,27 @@ four steps, each waiting for the one before:
    artifacts.
 3. `release` runs the promotion guard, creates the tag and the GitHub
    release, and computes the channel ordering.
-4. The publish jobs upload the files from step 2 and build nothing.
+4. The publish jobs upload the files from step 2 and build nothing, except
+   `publish-docs` (below).
    `publish-pypi` stays in `release.yml` itself, because PyPI does not accept
    a [reusable workflow](https://docs.pypi.org/trusted-publishers/troubleshooting/)
    as a trusted publisher.
+
+**What points at a release moves last** (#3196). `publish-claude-plugin`
+waits for `publish-pypi`, `publish-registry` for PyPI and Docker, and
+`publish-docs` for PyPI, Docker and the GitHub release's files, so a failed
+publish leaves all three at the previous release. No workflow deploys on the
+`release: published` event, which fires in step 3.
+
+`publish-docs` runs `scripts/deploy_docs.sh`, where `mike` builds the site a
+second time: `mike` has no command that publishes a site built earlier. The
+`docs` job of step 2 has by then built the same commit with `--strict`, so a
+broken page is found before the tag. The script moves `latest` unless a newer
+series holds it, and leaves a series alone that already shows a newer patch.
+It compares with what the site shows, not with the tags, because a tag exists
+before its release can be installed. For the same reason
+`release-notes-publish.yml`, which refreshes a notes page edited later,
+rebuilds the release the site shows for that series.
 
 A release that stops in step 3 or 4 is finished by re-running its failed jobs
 (#3195). The publish jobs fetch each file by the artifact ID that its build job
@@ -9583,6 +9600,7 @@ What the build checks:
 | Plugin zip | The `build-plugin-zip` composite vendors the wheel and verifies the packed zip |
 | Linux packages | Name, service unit and the version in the post-install script are read from the package. They are not installed: the script installs a version that is not published yet |
 | Docker image | Built for both platforms into one OCI archive, and each platform's image is started |
+| Documentation | `mkdocs build --strict`; hands over no files |
 
 `publish-docker` copies that archive to the registry with `skopeo` and
 compares the digest of what it pushed with the digest that was built, which

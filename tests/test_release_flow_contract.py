@@ -1016,6 +1016,66 @@ def test_publishing_jobs_build_and_fetch_nothing(name: str) -> None:
     assert not re.search(fetches, script), f"{name} builds or fetches after the tag"
 
 
+# --- What points at a release moves last (#3196) ----------------------------
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("pointer", "installed_from"),
+    [
+        ("publish-claude-plugin", {"publish-pypi"}),
+        ("publish-registry", {"publish-pypi", "publish-docker"}),
+        (
+            "publish-docs",
+            {"publish-pypi", "publish-docker", "publish-github-assets"},
+        ),
+    ],
+)
+def test_a_pointer_waits_for_what_it_names(
+    pointer: str, installed_from: set[str]
+) -> None:
+    """A failed publish skips the job that would point people at it.
+
+    Exactly these jobs: a backport skips the marketplace and the registry,
+    and a job that needs a skipped one is skipped too.  A status function in
+    the condition would run the job after a failure.
+    """
+    job = _jobs(RELEASE_WORKFLOW)[pointer]
+    publishes = {name for name in _needs(job) if name.startswith("publish-")}
+    assert publishes == installed_from
+    assert "needs.release.outputs.is_prerelease == 'false'" in job["if"]
+    assert not re.search(r"always\(|failure\(|cancelled\(", job["if"])
+
+
+@pytest.mark.medium
+def test_every_stable_release_deploys_its_docs_from_the_tag() -> None:
+    """A backport updates its own series, from the code it released."""
+    job = _jobs(RELEASE_WORKFLOW)["publish-docs"]
+    assert "is_latest" not in job["if"]
+    assert job["concurrency"] == {
+        "group": "release-rolling-docs",
+        "cancel-in-progress": False,
+    }
+    (checkout,) = (s for s in job["steps"] if "actions/checkout" in s.get("uses", ""))
+    assert checkout["with"]["ref"] == "${{ needs.release.outputs.tag }}"
+    assert job["steps"][-1]["run"] == 'bash scripts/deploy_docs.sh "$VERSION"'
+
+
+@pytest.mark.medium
+def test_no_workflow_starts_on_the_release_event() -> None:
+    """The event fires when the tag exists, before anything is published."""
+    for workflow in sorted(RELEASE_WORKFLOW.parent.glob("*.yml")):
+        triggers = yaml.safe_load(workflow.read_text(encoding="utf-8"))[True]
+        assert "release" not in triggers, f"{workflow.name} runs before the publishes"
+
+
+@pytest.mark.medium
+def test_the_docs_are_built_before_the_tag() -> None:
+    """A page that breaks the strict build stops the release without a tag."""
+    steps = _jobs(BUILD_WORKFLOW)["docs"]["steps"]
+    assert steps[-1]["run"].endswith("mkdocs build --strict")
+
+
 @pytest.mark.medium
 def test_the_release_job_builds_nothing() -> None:
     """The job that tags installs its own tool before the tag, and no other."""
@@ -1375,9 +1435,8 @@ def test_publish_workflow_skips_release_pr_merges() -> None:
     """The release owns its own docs deploy (template#421).
 
     A release PR's merge changes ``docs/releases/`` and would trigger this
-    workflow's redeploy concurrently with the release — which resolves the
-    series' newest tag BEFORE the new tag exists and could overwrite the
-    fresh deploy with the previous tag's content.  Pushes whose head is a
+    workflow's redeploy before the release can be installed, putting a page
+    about the new version into the previous release's docs.  Pushes whose head is a
     release-PR merge (the pinned squash subject) must be skipped wholesale.
     """
     publish = NOTES_PUBLISH_WORKFLOW.read_text(encoding="utf-8")

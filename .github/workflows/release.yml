@@ -153,11 +153,11 @@ jobs:
     # is deliberately GLOBAL instead — its version reservation must be
     # atomic across bases.)  Cross-branch resources stay safe without a
     # global bucket here: the GitHub-release/PyPI writes are per-version,
-    # docs deploys serialise in docs.yml, the GitHub latest-release pointer
-    # self-orders (see the demote step below), and every mutable rolling
-    # channel — Docker latest/vX/vX.Y, the marketplace entry, the registry
-    # entry — rechecks tag ordering at publish time under its own global
-    # concurrency group (see those jobs).
+    # the GitHub latest-release pointer self-orders (see the demote step
+    # below), and every mutable rolling channel rechecks its ordering at
+    # publish time under its own global concurrency group (see those jobs):
+    # Docker latest/vX/vX.Y, the marketplace entry and the registry entry
+    # against the tags, the docs against what the site shows.
     concurrency:
       group: release-${{ github.event.pull_request.base.ref }}
       cancel-in-progress: false
@@ -194,10 +194,11 @@ jobs:
 
       # RELEASE_TOKEN (release-vision section 4.3): a tag or release created
       # with the workflow's own GITHUB_TOKEN triggers NO downstream
-      # workflows (verified 0-for-10 in the live spike), which would silence
-      # docs.yml's `release: published` deploy.  The PAT
-      # keeps every event consumer firing.  Guard-before-Release ordering
-      # lives in knope.toml's tag-release workflow.
+      # workflows (verified 0-for-10 in the live spike).  No workflow here
+      # listens for one since the docs deploy became a job below (#3196); the
+      # PAT keeps the events firing for a consumer that does.
+      # Guard-before-Release ordering lives in knope.toml's tag-release
+      # workflow.
       - name: Guard, then tag and create the GitHub release
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
@@ -748,7 +749,8 @@ jobs:
   # without a .claude-plugin/plugin directory skip with a warning rather
   # than failing the release.
   publish-claude-plugin:
-    needs: release
+    # The plugin the entry points at installs its package from PyPI.
+    needs: [release, publish-pypi]
     # `is_latest` keeps the single marketplace entry ordered: a backport patch
     # from an old series must not repoint the catalog at older content.  The
     # release-time output can only over-admit (a concurrent stable's tag may
@@ -1003,6 +1005,56 @@ jobs:
       - name: Publish to MCP Registry
         if: steps.recheck.outputs.still_latest == 'true'
         run: ./mcp-publisher publish
+
+  # The documentation names every way to install, so it waits for all three
+  # places that serve one, and a failed publish leaves the site at the
+  # previous release (#3196).  It does not wait for the marketplace or the
+  # registry: a backport skips those, and a skipped job would skip this one.
+  # Every stable release deploys, backports included;
+  # scripts/deploy_docs.sh decides whether `latest` moves.
+  #
+  # mike builds the site again here, after the tag.  The `docs` job in
+  # build-release.yml has built this commit strictly before it.
+  publish-docs:
+    needs: [release, publish-pypi, publish-docker, publish-github-assets]
+    if: needs.release.outputs.released == 'true' && needs.release.outputs.is_prerelease == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: release-rolling-docs
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          # The tag, never main: a release cut from release/X.Y documents
+          # other code.  Its notes page travels inside the release PR, so the
+          # tagged tree carries it.
+          ref: ${{ needs.release.outputs.tag }}
+          # Full history required: mike reads and pushes the gh-pages branch.
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.14"
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --no-default-groups --group docs --frozen  # NOSONAR(githubactions:S8541): installs this project, which --no-build refuses (#694)
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Deploy the documentation
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: bash scripts/deploy_docs.sh "$VERSION"
 
   # Branch-release bookkeeping (release-vision section 4.5): after a STABLE
   # release cut from a branch other than the default one, the default branch

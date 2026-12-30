@@ -402,6 +402,31 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # Hands over no files: mike, which release.yml deploys the documentation
+  # with, builds the site itself.  This build finds a page that fails while
+  # there is no tag yet.
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.14"
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --no-default-groups --group docs --frozen  # NOSONAR(githubactions:S8541): installs this project, which --no-build refuses (#694)
+
+      - name: Build documentation
+        run: uv run --no-sync --no-build mkdocs build --strict
+
   registry-publisher:
     runs-on: ubuntu-latest
     timeout-minutes: 5
