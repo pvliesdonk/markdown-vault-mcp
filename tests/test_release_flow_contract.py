@@ -2432,9 +2432,8 @@ def test_stable_version_stamps_every_published_pin(stamp_sandbox: Path) -> None:
     # guard and the port go by the declared list, so the two must agree.
     declared = release_files(load(stamp_sandbox / "distributions.toml"))
     staged = _git(stamp_sandbox, "diff", "--cached", "--name-only").split()
-    assert {*staged, "pyproject.toml", "CHANGELOG.md"} == {
-        path.as_posix() for path in declared
-    }
+    stamped = {*staged, "pyproject.toml", "CHANGELOG.md"}
+    assert {path.as_posix() for path in declared} == stamped
 
 
 @pytest.mark.medium
