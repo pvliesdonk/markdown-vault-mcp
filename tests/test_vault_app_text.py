@@ -2,10 +2,9 @@
 
 No JavaScript runs here. A test looks for a line that decides something in the
 source file of the part it belongs to, because in the page that is served the
-bundled libraries hold many of the same words. ``test_vault_apps_spa.py`` and
-``test_apps_vendoring.py`` check that the page is made from these sources,
-``test_server_apps.py`` how it is served, and ``test_vault_apps_accessibility.py``
-runs it in a browser.
+bundled libraries hold many of the same words. ``test_vault_apps_spa.py`` checks
+that the sources are assembled, ``test_server_apps.py`` how the page is served,
+and ``test_vault_apps_accessibility.py`` runs it in a browser.
 """
 
 from __future__ import annotations
@@ -117,6 +116,17 @@ def test_the_page_brings_its_libraries_along() -> None:
     assert '<script type="importmap">' in _SPA_SHELL_HTML
     assert 'from "@modelcontextprotocol/ext-apps";' in _SPA_SHELL_HTML
     assert "await import(" not in _SPA_SHELL_HTML
+
+
+def test_the_page_is_the_assembled_source_with_the_libraries_filled_in() -> None:
+    """``vendor_spa.py --check`` compares the source with a hash, not the page."""
+    static = _SOURCES.parent
+    source = (static / "app.src.html").read_text(encoding="utf-8").splitlines()
+    page = iter((static / "app.html").read_text(encoding="utf-8").splitlines())
+    own = [line for line in source if "https://unpkg.com/" not in line]
+    assert len(source) - len(own) == 4
+    # Each search goes on where the one before it stopped, so the order counts.
+    assert [line for line in own if line not in page] == []
 
 
 # --- What each part does ---
