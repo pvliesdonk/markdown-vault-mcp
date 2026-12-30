@@ -218,12 +218,15 @@ release support for several distributions ([#3186][3186]), import independence
 
 `derived` — Order: import independence ([#2018][2018]) comes first because it
 is unblocked, and the #1473 experiment showed it is small. It also proves the
-library can stand alone before anything is renamed. The distribution split
-([#2019][2019]) waits on it, on the library north star ([#2540][2540]) and on
-release support for several distributions ([#3186][3186]), which follows the
-[release north star](release-north-star.md). The declared surface
-([#1436][1436]) and the consumer documentation ([#2021][2021]) follow the split,
-so they describe the library's own import package rather than paths that move.
+library can stand alone before anything is renamed. What breaks nobody
+comes next, on `main`: a server without private access to the vault
+([#3199][3199]), and the release support, from building before the tag
+([#3194][3194]) to several distributions at one version ([#3186][3186]). The
+split ([#2019][2019]), the declared surface ([#1436][1436]), the consumer
+documentation ([#2021][2021]) and the install checks ([#2022][2022]) are then
+built on an integration branch and reach `main` together, so the library is
+never published without its promise and its guide
+(§ Revisions, 30 December 2026).
 The client distribution ([#2000][2000]) follows in a later package
 (§ Revisions, 30 December 2026).
 
@@ -2154,6 +2157,22 @@ unadopted [release-vision.md](release-vision.md).
   tagging, in what a re-run does after a partial upload, and in closing one
   package per release ([#3191][3191]).
 
+### 30 December 2026 — `029` refined
+
+`stated` — The owner agreed to the agent's proposals (30 December 2026,
+recorded on [#1471][1471] and its issues):
+- every supported name is imported from `markdown_vault_core` itself, and
+  submodule paths carry no promise;
+- the major changes import paths only, apart from names that make sense only
+  for the server;
+- the split, the supported list, the documentation and the install checks
+  reach `main` together.
+
+`derived` — Refinement [#2251][2251] is closed, and [#1471][1471] lists the
+order. One preparation step cannot go to `main` first: taking the server's
+configuration out of the library ([#3198][3198]) removes names that can be
+imported today, so it opens the integration branch.
+
 [809]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/809
 [859]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/859
 [1198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/1198
@@ -2481,3 +2500,6 @@ unadopted [release-vision.md](release-vision.md).
 [3182]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3182
 [3186]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3186
 [3191]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3191
+[3194]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3194
+[3198]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3198
+[3199]: https://github.com/pvliesdonk/markdown-vault-mcp/issues/3199

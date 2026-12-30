@@ -335,13 +335,7 @@ class VaultTransferSink:
         else:
             destination = _validate_destination(ref, source_dir, exts)
             try:
-                await asyncio.to_thread(
-                    vault._doc_mgr.refuse_folder_in_submodule, ref, "ref"
-                )
-                # A listing the server generates takes no upload (#1419).
-                await asyncio.to_thread(
-                    vault.writer.refuse_generated_listing, ref, "ref"
-                )
+                await asyncio.to_thread(vault.writer.check_target, ref, "ref")
             except InvalidRequestError as exc:
                 raise _reject(str(exc)) from None
             if self._config.write_protect_existing and is_regular_file(destination):

@@ -259,7 +259,7 @@ async def test_validate_guard_failure_is_a_server_fault(
     def fail(_folder: str, _argument: str) -> None:
         raise OSError("guard unavailable")
 
-    monkeypatch.setattr(vault._doc_mgr, "refuse_folder_in_submodule", fail)
+    monkeypatch.setattr(vault.writer, "check_target", fail)
     with pytest.raises(OSError, match="guard unavailable"):
         await sink.validate("new.md", "upload")
 

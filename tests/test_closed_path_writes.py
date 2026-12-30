@@ -107,14 +107,14 @@ _WRITES: dict[str, Callable[[Vault, str], Any]] = {
     "okf_convert_links": lambda v, f: v.writer.okf_convert_links(folder=f),
     "okf_generate_index": lambda v, f: v.writer.okf_generate_index(folder=f),
     "okf_seed_log": lambda v, f: v.writer.okf_seed_log(folder=f),
-    "fetch note": lambda v, f: v._validate_path(f"{f}/y.md"),
-    "fetch attachment": lambda v, f: v._validate_attachment_path(f"{f}/b.png"),
+    "check_target, note": lambda v, f: v.writer.check_target(f"{f}/y.md"),
+    "check_target, attachment": lambda v, f: v.writer.check_target(f"{f}/b.png"),
     "upload link": lambda v, f: _upload(v, f"{f}/u.md"),
 }
 
 
-# The routes that are not methods of the writer facet.
-_OUTSIDE_THE_FACET = {"fetch note", "fetch attachment", "upload link"}
+# The route that is not a method of the writer facet.
+_OUTSIDE_THE_FACET = {"upload link"}
 # Parameters that carry a client's path.
 _PATH_PARAMETERS = {
     "path",

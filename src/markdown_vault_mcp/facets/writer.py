@@ -128,6 +128,32 @@ class WriterFacet:
             doc_mgr, after_write=self._after_edit, refusal=self._replace_refusal
         )
 
+    def check_target(self, path: str, argument: str = "path") -> str:
+        """Check that a note or attachment could be written at *path*.
+
+        For a caller that has work to do before it writes, such as a download.
+        It writes nothing, and it does not say whether *path* exists or
+        whether the vault is read-only: the write itself answers those.
+
+        Args:
+            path: Vault-relative path of a note or an attachment.
+            argument: The caller's name for *path*, used in the error text.
+
+        Returns:
+            The path in its canonical spelling.
+
+        Raises:
+            InvalidRequestError: If the vault does not serve *path*, or a
+                write there would be refused: the path leaves the vault, has an
+                extension that is not allowed, lies inside a git submodule or
+                nested repository, or names an ``index.md`` the server
+                generates.
+        """
+        path = self._paths.admit_write(path)
+        self._doc_mgr.check_write_target(path, argument)
+        self.refuse_generated_listing(path, argument)
+        return path
+
     def refuse_generated_listing(self, path: str, argument: str = "path") -> None:
         """Refuse a client change to an ``index.md`` the server generates (#1419).
 
