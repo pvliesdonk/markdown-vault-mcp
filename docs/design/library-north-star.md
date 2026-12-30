@@ -5,7 +5,7 @@
   - the first-class library (epic [#1471](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1471)) and its research ([#1473](https://github.com/pvliesdonk/markdown-vault-mcp/issues/1473));
   - custom backends (epic [#2011](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2011));
   - the client's transport ([#2015](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2015));
-  - the [storage](storage-north-star.md) and [version-control](version-control-north-star.md) north stars, and the release north star ([#2547](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2547)), which is not written yet.
+  - the [storage](storage-north-star.md) and [version-control](version-control-north-star.md) north stars, and the [release north star](release-north-star.md).
 
 **The vault is a library. The MCP server, the command line and the client are ways to reach it.** Each has its own public surface, and each surface makes one promise, stated in one place. This applies the direction set for every north star: "we prefer clean, decoupled, abstracted/generalized architecture if possible. That may not be how it is right now, but it is a preferred goal" (account holder, 28 November 2026).
 
@@ -32,7 +32,7 @@ Two kinds of consumer are kept apart:
 | `markdown-vault-mcp`, imported as `markdown_vault_mcp` | The MCP server, the operator's command line, and configuration from the environment | The library, at exactly the same version, and the server stack |
 | The client | The commands that reach a hosted vault from another machine: reading, today | Never the library's engines or the server |
 
-All three live in this repository, carry the same version and are released together, with exact pins between them. One documentation site covers them. How such a set is versioned, published and recovered is the release north star's subject.
+All three live in this repository, carry the same version and are released together, with exact pins between them. One documentation site covers them. How such a set is versioned, published and recovered is the [release north star](release-north-star.md)'s subject.
 
 The library is the part that moves, because the server's name is what operators install. The old `markdown_vault_mcp.*` library imports stop working in the major release that moves it. A migration table says where each supported name went, and there are no shims (account holder, 30 December 2026).
 
@@ -93,5 +93,5 @@ Until the library's declared list exists ([#1436](https://github.com/pvliesdonk/
 
 - **Storage** and **version control** own what their contracts mean. This document owns which of them are public, and for whom.
 - **OKF** owns what a bundle means. OKF behaviour is part of the vault, so it lives in the library, and the server exposes it.
-- **Release** ([#2547](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2547)) owns how the distributions are released together. This document owns which distributions there are and what each depends on.
+- **Release** ([release-north-star.md](release-north-star.md)) owns how the distributions are released together. This document owns which distributions there are and what each depends on.
 - **The content of the MCP tools** stays outside this document. It is governed by the subsystem a tool serves, where that has a north star.

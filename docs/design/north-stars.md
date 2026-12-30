@@ -76,15 +76,31 @@ going and `design.md` says what is built today.
   - what counts as a breaking change on each surface, which `AGENTS.md` states;
   - the library's documentation (`docs/reference/api/`).
 
+### The release system
+
+- **North star:** [release-north-star.md](release-north-star.md), adopted by merging the pull request that proposes it, after spike [#2465](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2465) ([#2547](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2547)).
+- **Under it:**
+  - `design.md`, "Release channels", which describes what is built;
+  - the contributor page [release-process.md](../contribute/release-process.md);
+  - the `releasing` and `writing-release-notes` skills.
+
+  [release-vision.md](release-vision.md) and [release-migration.md](release-migration.md) are historical.
+- **Governs:**
+  - `knope.toml`, and the version fields and pins it or a script stamps;
+  - the workflows `release-prepare.yml`, `release.yml`, `release-notes-publish.yml`, `unstable.yml` and `pre-release-check.yml`;
+  - the scripts they run, such as `stamp_manifests.py`, `promotion_guard.sh`, `promote_release_notes.py`, `port_bookkeeping.sh`, `package_milestones.py` and `edge_commit.sh`;
+  - `packaging/`, and the composite actions that build the desktop bundle and the plugin;
+  - the checks on pull-request titles and bodies, where they feed the version and the changelog;
+  - `CHANGELOG.md` and `docs/releases/`.
+
 ## Not yet governed
 
-These subsystems are to get a north star. Each one's research issue lists the
+This subsystem is to get a north star. Its research issue lists the
 decisions it would have to make, and its writing issue carries the scope the
 account holder chose:
 
 | Subsystem | Research | North star |
 |---|---|---|
-| The release system | [#2465](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2465) | [#2547](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2547) |
 | The documentation system | [#2467](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2467) | [#2557](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2557) |
 
 A subsystem moves into the governed list in the change that adopts its north
