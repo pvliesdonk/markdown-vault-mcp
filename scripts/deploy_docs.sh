@@ -27,7 +27,10 @@ minor="${version%.*}"
 mike() { uv run --no-sync --no-build mike "$@"; }
 
 # True when $1 is the same version as $2 or a newer one.
-not_older() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]; }
+not_older() {
+  local candidate="$1" other="$2"
+  [[ "$(printf '%s\n%s\n' "$candidate" "$other" | sort -V | tail -1)" == "$candidate" ]]
+}
 
 # deploy runs as an `if` condition, where bash suspends errexit: every step
 # that can fail passes its failure on itself.
@@ -39,11 +42,11 @@ deploy() {
   holder="$(jq -r 'map(select(.aliases | index("latest")))[0].version // ""' <<<"$versions")" || return 1
   shown="$(jq -r --arg minor "$minor" 'map(select(.version == $minor))[0].title // ""' <<<"$versions")" || return 1
 
-  if [ -n "$shown" ] && ! not_older "$version" "$shown"; then
+  if [[ -n "$shown" ]] && ! not_older "$version" "$shown"; then
     echo "::notice::the documentation of ${minor} already shows ${shown}; ${version} leaves it alone"
     return 0
   fi
-  if [ -n "$holder" ] && ! not_older "$minor" "$holder"; then
+  if [[ -n "$holder" ]] && ! not_older "$minor" "$holder"; then
     mike deploy --push --title "$version" "$minor"
     return
   fi
