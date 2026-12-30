@@ -139,9 +139,23 @@ def test_an_operator_pattern_matches_in_any_case(path: str) -> None:
         # Each set ends at its own bracket.
         ("[ab]x[cd].md", "AXC.md", True),
         # A first "]" belongs to the set.
-        pytest.param(
-            "[]q]x.md", "QX.md", True, marks=pytest.mark.xfail(reason="#3180")
-        ),
+        ("[]q]x.md", "QX.md", True),
+        ("[]q]x.md", "]x.md", True),
+        ("[]]x.md", "]x.md", True),
+        ("[!]q]x.md", "ax.md", True),
+        ("[!]q]x.md", "]x.md", False),
+        # A "-" at either end of a set is a member, not a range.
+        ("[-q]x.md", "QX.md", True),
+        ("[-q]x.md", "ax.md", False),
+        ("[!-q]x.md", "ax.md", True),
+        # Behind a "-", a "!" does not negate.
+        ("[-!q]x.md", "QX.md", True),
+        ("[q-]x.md", "QX.md", True),
+        ("[q-]x.md", "-x.md", True),
+        # A range from a capital to a small letter.
+        ("[Z-a]x.md", "zx.md", True),
+        # A "[" that nothing closes is an ordinary character.
+        ("[]q.md", "[]Q.MD", True),
         # Without a "[" before it, "]" is an ordinary character.
         ("ab]x.md", "AB]X.md", True),
         # The "!" that negates a set is not a member of it.

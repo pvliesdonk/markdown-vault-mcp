@@ -127,9 +127,10 @@ def any_case_glob(pattern: str) -> str:
     ``Private/x.md`` the real ``private/``. Closing every case also over-closes
     on a case-sensitive file system, which is the safe error. Each letter
     outside a bracket becomes ``[xX]``; a bracket set gains the other case of
-    its content, so ``[a-c]`` becomes ``[a-cA-C]``. A plain ``fnmatch`` of
-    the result, which is how :class:`PathPolicy` matches, then matches in any
-    case.
+    each letter in it, so ``[a-c]`` becomes ``[a-cABC]``. A plain ``fnmatch``
+    of the result, which is how :class:`PathPolicy` matches, then matches in
+    any case. How ``fnmatch`` reads a set:
+    ``docs/design/reference/python-fnmatch-sets.md``.
 
     Args:
         pattern: A glob pattern, as ``fnmatch`` reads it.
@@ -141,18 +142,73 @@ def any_case_glob(pattern: str) -> str:
     i = 0
     while i < len(pattern):
         ch = pattern[i]
-        end = pattern.find("]", i + 2) if ch == "[" else -1
+        end = _set_end(pattern, i) if ch == "[" else -1
         if end != -1:
-            body = pattern[i + 1 : end]
-            neg = body[:1] if body[:1] in "!^" and body else ""
-            body = body[len(neg) :]
-            out.append(f"[{neg}{body}{body.swapcase()}]")
+            out.append(_any_case_set(pattern[i + 1 : end]))
             i = end + 1
             continue
-        low, up = ch.lower(), ch.upper()
-        out.append(f"[{low}{up}]" if low != up and len(low) == len(up) == 1 else ch)
+        if ch == "[":
+            # No "]" closes it, so it is literal; the sets written after it
+            # hold a "]" that would close it.
+            out.append("[[]")
+        else:
+            cases = _letter_cases(ch)
+            out.append(f"[{''.join(cases)}]" if cases else ch)
         i += 1
     return "".join(out)
+
+
+def _set_end(pattern: str, start: int) -> int:
+    """The index of the ``]`` that ends the set opened at *start*, or -1.
+
+    As ``fnmatch`` reads it: a ``]`` right after ``[`` or ``[!`` is a member.
+    """
+    first = start + 2 if pattern.startswith("!", start + 1) else start + 1
+    return pattern.find("]", first + 1)
+
+
+def _any_case_set(content: str) -> str:
+    """The bracket set of *content*, with both cases of every letter in it.
+
+    The added letters go behind the members already there, so a leading ``]``
+    stays first. A literal ``-`` stays first or moves last: between two
+    members it would make a range of them.
+    """
+    negation = "!" if content.startswith("!") else ""
+    members = _set_members(content[len(negation) :])
+    added = [
+        case
+        for member in members
+        for code in range(ord(member[0]), ord(member[-1]) + 1)
+        for case in _letter_cases(chr(code))
+    ]
+    kept = "".join(m for m in (*members, *dict.fromkeys(added)) if m != "-")
+    if members[0] == "-":
+        kept = f"-{kept}"
+    elif "-" in members:
+        kept = f"{kept}-"
+    return f"[{negation}{kept}]"
+
+
+def _set_members(content: str) -> list[str]:
+    """Split a set's content into single characters and ``x-y`` ranges."""
+    members: list[str] = []
+    i = 0
+    while i < len(content):
+        width = 3 if content[i + 1 : i + 2] == "-" and i + 2 < len(content) else 1
+        members.append(content[i : i + width])
+        i += width
+    return members
+
+
+def _letter_cases(char: str) -> tuple[str, ...]:
+    """*char* in lower and upper case; empty when it has one case only.
+
+    A case spelled with several characters (``ß`` as ``SS``) counts as none:
+    a set matches one character.
+    """
+    low, up = char.lower(), char.upper()
+    return (low, up) if low != up and len(low) == len(up) == 1 else ()
 
 
 def real_vault_path(source_dir: Path, path: str) -> str | None:

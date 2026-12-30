@@ -1,5 +1,11 @@
 # Reference research log
 
+## 2026-12-30
+
+- Added: [Bracket sets in Python's fnmatch](python-fnmatch-sets.md) for #3180,
+  from the documentation and `Lib/fnmatch.py` of Python 3.11 and 3.14.
+  Next review: 2027-12-30.
+
 ## 2026-12-27
 
 - Updated: [GitHub repository rulesets, as the protection files use them](github-rulesets.md)
