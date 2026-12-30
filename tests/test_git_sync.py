@@ -305,9 +305,10 @@ class TestTheTool:
         """An empty string would say that nothing is recorded yet."""
         store = create_autospec(Syncer, instance=True)
         store.current_revision.side_effect = CalledProcessError(128, "git")
+        vault = _vault_on(store)
 
         with pytest.raises(ToolError):
-            await _sync(_vault_on(store))
+            await _sync(vault)
 
         store.force_pull.assert_not_called()
 
