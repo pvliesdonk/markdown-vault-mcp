@@ -20,7 +20,7 @@ import frontmatter
 
 from markdown_vault_mcp._yaml12 import YAML12_HANDLER
 from markdown_vault_mcp.git._engine import Standing
-from markdown_vault_mcp.scanner import parse_frontmatter
+from markdown_vault_mcp.scanner import frontmatter_handler, parse_frontmatter
 from markdown_vault_mcp.utils.text import decode_utf8
 
 if TYPE_CHECKING:
@@ -101,45 +101,60 @@ def _note_text(
         return None
 
 
-def _marked(
-    text: str, path: str, points_at: str, date: str, *, sibling: bool = False
-) -> bytes:
+def _marked(text: str, points_at: str, date: str) -> bytes | None:
     """Return the note *text* with the two conflict keys in its frontmatter.
 
-    Unreadable frontmatter is kept as body under a new block.  A note whose
-    every line ends in CRLF keeps CRLF; any other comes out with LF.
+    A note whose every line ends in CRLF keeps CRLF; any other comes out with
+    LF.
 
     Args:
         text: The note.
-        path: Where the result is to stand.
         points_at: The path of the other file of the pair.
         date: The pull's time.
-        sibling: Whether *path* is the sibling, which decides the name of
-            the line that reports unreadable frontmatter.
+
+    Returns:
+        The marked note, or ``None`` when it opens like a frontmatter block
+        that gives no key: a list or plain text, which the parser drops
+        without an error, or a block that never closes.
+
+    Raises:
+        Exception: Whatever parsing the frontmatter or writing it back raises,
+            which is not only ``yaml.YAMLError``.
     """
     crlf = "\r\n" in text and "\n" not in text.replace("\r\n", "")
-    text = text.replace("\r\n", "\n")
-    try:
-        post = parse_frontmatter(text)
-    except Exception:
-        if sibling:
-            logger.warning(
-                "git_conflict_frontmatter_parse_failed path=%s fallback=plain_content",
-                path,
-                exc_info=True,
-            )
-        else:
-            logger.warning(
-                "git_conflict_original_frontmatter_parse_failed "
-                "path=%s fallback=plain_content",
-                path,
-                exc_info=True,
-            )
-        post = frontmatter.Post(text)
+    text = text.replace("\r\n", "\n").removeprefix("\ufeff")
+    post = parse_frontmatter(text)
+    if not post.metadata and frontmatter_handler(text) is not None:
+        return None
     post.metadata[CONFLICT_WITH_KEY] = points_at
     post.metadata[CONFLICT_DATE_KEY] = date
     marked = frontmatter.dumps(post, handler=YAML12_HANDLER, sort_keys=False)
     return (marked.replace("\n", "\r\n") if crlf else marked).encode("utf-8")
+
+
+def _note_standing(
+    path: str, stored: Stored | None, text: str, points_at: str, date: str
+) -> Standing:
+    """Return the note *text* at *path*, with the conflict keys where it can.
+
+    A note whose frontmatter cannot be read or written back stands as
+    *stored*: new keys would push the author's own into the body, or lose
+    them (#2553).
+    """
+    failure: Exception | None = None
+    marked: bytes | None = None
+    try:
+        marked = _marked(text, points_at, date)
+    except Exception as exc:
+        # Any error, not a list of them: another copy's note must never fail
+        # the pull, and a key named ``content`` raises TypeError (#2951).
+        failure = exc
+    if marked is None:
+        logger.warning(
+            "git_conflict_note_left_unmarked path=%s", path, exc_info=failure
+        )
+        return Standing(path, stored)
+    return Standing(path, content=marked)
 
 
 def _undecided(conflict: Conflict) -> bool:
@@ -156,7 +171,8 @@ def _kept_beside(
 ) -> tuple[Standing, Standing]:
     """Return what stands at *conflict*'s path, and this copy's side at *sibling*.
 
-    Two Markdown notes that both read as UTF-8 get the conflict keys; any
+    Two Markdown notes that both read as UTF-8 get the conflict keys, except
+    one whose frontmatter cannot be read, which is its stored object; any
     other pair is the two stored objects, unchanged.
     """
     here, there = conflict.here, conflict.there
@@ -164,14 +180,10 @@ def _kept_beside(
     theirs = _note_text(conflict.path, there, read)
     if ours is None or theirs is None:
         return Standing(conflict.path, there), Standing(sibling, here)
-    kept = Standing(
-        sibling,
-        content=_marked(ours, sibling, conflict.path, date, sibling=True),
-    )
+    kept = _note_standing(sibling, here, ours, conflict.path, date)
     if there is None:
         return Standing(conflict.path), kept
-    marked = _marked(theirs, conflict.path, sibling, date)
-    return Standing(conflict.path, content=marked), kept
+    return _note_standing(conflict.path, there, theirs, sibling, date), kept
 
 
 def resolve_conflicts(
