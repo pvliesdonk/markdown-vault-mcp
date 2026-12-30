@@ -3006,8 +3006,11 @@ explains it.</p>
    (wheel, <code>sdist</code>, SBOM, <code>.deb</code>/<code>.rpm</code>, <code>.mcpb</code> bundle and plugin zip) on
    every release; <code>publish-claude-plugin</code> and <code>publish-registry</code> only for a
    stable release that is the newest one (a release candidate, or a patch
-   to an older series, skips both by design). The documentation site
-   deploys for the new version.</li>
+   to an older series, skips both by design). <code>publish-docs</code> runs last, for
+   every stable release: it waits for PyPI, Docker and the GitHub assets, so
+   the site moves to the new version only once people can install it.
+   <code>publish-claude-plugin</code> waits for PyPI, and <code>publish-registry</code> for PyPI
+   and Docker.</li>
 <li><strong>If the release was cut from a <code>release/X.Y</code> branch</strong>, expect the
    automated pull request that ports the release back to <code>main</code>, and
    merge it with a merge commit. See
@@ -3026,8 +3029,11 @@ explains it.</p>
   choose <strong>Re-run failed jobs</strong>. The jobs upload the same files that were
   built and checked before the tag, so what is already published keeps its
   contents. PyPI ignores an identical file and refuses a different one under
-  the same name. Don't choose <strong>Re-run all jobs</strong>: it would build the files
-  again, so the <code>check</code> job refuses a version that is already tagged.</li>
+  the same name. A job that waits for a failed one is skipped, so the
+  documentation, the marketplace entry or the registry entry stays at the
+  previous release until the re-run succeeds. Don't choose <strong>Re-run all
+  jobs</strong>: it would build the files again, so the <code>check</code> job refuses a
+  version that is already tagged.</li>
 </ul>
 <p>GitHub allows a re-run for 30 days. After that, or when the published contents
 are wrong, release a new version: a published version is never replaced.</p>
@@ -3086,7 +3092,9 @@ newest in the relevant series, so a patch release cut from an old
 <code>rc</code> tag follows the same rule on the pre-release side: it moves only
 while the candidate's version is still ahead of the newest stable. This holds
 even when two releases overlap: each rolling channel checks the tag
-ordering again inside its own publish job. See
+ordering again inside its own publish job. The docs are the exception. A tag
+can exist before its release can be installed, so the docs job looks at the
+version on the site instead. See
 <a href="../../deploy/docker/#image-tags">Image tags</a> for the Docker tag list.</p>
 <h2 id="testing-a-candidates-claude-code-plugin">Testing a candidate's Claude Code plugin<a class="headerlink" href="#testing-a-candidates-claude-code-plugin" title="Permanent link">&para;</a></h2>
 <p>Every release attaches <code>markdown-vault-mcp-plugin-&lt;version&gt;.zip</code>, and every
