@@ -8282,8 +8282,9 @@ Every vault-mutating write tool passes its result through
 `attach_remote_health`, which asks `Vault.sync_health()` and adds a `remote`
 object while the clone is unsynced and adds nothing otherwise — the
 `previous_revision` idiom, where absence says "nothing to report". It reports
-health known at response time, never the fate of that write: the commit runs on the dispatcher thread and
-the push is deferred, so no write result can attest its own replication.
+health known at response time, never the fate of that write: the commit runs
+on the dispatcher thread and the push is deferred, so no write result can
+attest its own replication.
 `sync_now` is exempt (it reports sync directly) and so is
 `create_upload_link` (it returns a URL; its writes land through the upload
 route). `tests/test_write_remote_health.py` partitions
@@ -8815,7 +8816,8 @@ operations (#3199): `Vault.is_managed`, which `sync_now` gates on,
 with nothing recorded and for a revision that cannot be read; `sync_now` passes
 `strict=True`, which lets a failed read through, so it never reports a broken
 repository as an empty one. `tests/test_server_uses_public_vault.py` fails when
-server code reads a private attribute of the vault.
+server code reads a private attribute of the vault. It knows a vault by the
+name of the variable, so one bound to another name escapes it.
 
 For private repos, HTTPS token auth uses:
 
