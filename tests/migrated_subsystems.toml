@@ -505,3 +505,16 @@ tests = [
     "tests/test_packaging_mcpb.py",
     "tests/test_promote_release_notes.py",
 ]
+
+[[subsystem]]
+name = "documentation-checks"
+issue = 3118
+tests = [
+    "tests/test_config_wizard_*.py",
+    "tests/test_docs_examples.py",
+    "tests/test_docs_repo_links.py",
+    "tests/test_module_map.py",
+    "tests/test_published_examples*.py",
+    "tests/test_reference_docs.py",
+    "tests/test_vale_config.py",
+]

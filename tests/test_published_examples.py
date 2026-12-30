@@ -23,17 +23,11 @@ not checked.  The parsing lives in ``scripts/published_examples.py``.
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-
-from markdown_vault_mcp.config import ProjectConfig
-
-_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(_ROOT / "scripts"))
-from published_examples import (  # type: ignore[import-not-found]  # noqa: E402
+from scripts.published_examples import (
     PYTHON_LANGS,
     SHELL_LANGS,
     Block,
@@ -43,6 +37,10 @@ from published_examples import (  # type: ignore[import-not-found]  # noqa: E402
     published_pages,
     unquoted_extras,
 )
+
+from markdown_vault_mcp.config import ProjectConfig
+
+_ROOT = Path(__file__).resolve().parent.parent
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -83,6 +81,7 @@ def _optional_fixture(request: pytest.FixtureRequest, name: str) -> Any:
         return None
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(("where", "block"), _cases("run"))
 def test_run_blocks_run_as_written(
     where: str, block: Block, request: pytest.FixtureRequest
@@ -104,6 +103,7 @@ def test_run_blocks_run_as_written(
         assert namespace[expect], f"{where}: {expect!r} is falsy after the block ran"
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(("where", "block"), _cases("config"))
 def test_config_blocks_configure_what_they_claim(
     where: str,
@@ -129,6 +129,7 @@ def test_config_blocks_configure_what_they_claim(
             )
 
 
+@pytest.mark.medium
 @pytest.mark.parametrize(("where", "block"), _shell_cases())
 def test_shell_blocks_quote_package_extras(where: str, block: Block) -> None:
     found = unquoted_extras(block.code)

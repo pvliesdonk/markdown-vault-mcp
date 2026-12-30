@@ -15,6 +15,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.medium  # both tests read the map
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MAP_PATH = REPO_ROOT / "docs" / "design" / "module-map.md"
 PACKAGE_ROOT = REPO_ROOT / "src" / "markdown_vault_mcp"
