@@ -344,8 +344,9 @@ so a test delivery pulls exactly as a push does.
   described under [`sync_now`](#manual-sync-sync_now-tool) below.
 - A delivery to a server that has no vault returns 503 and pulls nothing. That
   is a server still starting, one whose vault folder does not exist, or one
-  waiting for another process to release the index. The server's log has the
-  reason.
+  waiting for another process to release the index. For the last two, the
+  server logs the reason once, as an error at startup
+  (`vault_directory_missing` or `vault_unavailable`).
 - A delivery to a server with no managed remote returns 200, not 503. No
   remote exists to pull from and a retry cannot change that, so the delivery is
   recorded rather than retried. Each one logs a warning naming the

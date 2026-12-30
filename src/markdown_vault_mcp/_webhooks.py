@@ -566,7 +566,7 @@ def make_webhook_handler(provider: WebhookProvider) -> Callable[[Request], Any]:
       any event that is not a push.
     - Returns 503 when the server has no vault: it has not yet initialised,
       or it started without one (#3076). The host then does not record the
-      delivery as handled. The reason stays in the server's log.
+      delivery as handled. The server logged the reason at startup.
     - Hands push events to :func:`_process_push`, which owns the pull, the
       conditional reindex, and the remaining status mapping.
 

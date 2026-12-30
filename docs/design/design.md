@@ -9136,8 +9136,8 @@ are gone (#2504): `Vault.force_pull` always returns a `PullResult`.
 
 A server that started without a vault (a missing folder, or an index another
 process holds) answers a push with `503 {"error": "vault not initialised"}`, as
-one still starting does. The reason names a folder, so it stays in the log and
-out of the answer (#3076).
+one still starting does. The reason names a folder, so the answer leaves it
+out; the server logs it once, at startup, and not again per delivery (#3076).
 
 ### The index follows HEAD, not pull events (#1532)
 
