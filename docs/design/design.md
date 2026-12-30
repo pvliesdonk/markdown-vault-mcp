@@ -9446,8 +9446,9 @@ preferably the **current package**, the lowest open `NNN content-name`
 milestone, with no open issues, and the **`ships-atomically` label** as the
 fallback when no package is committed yet. `release-prepare.yml`
 carries an **advisory step** on every `main` dispatch that surfaces both
-signals — a current package (or an older version-named milestone) that
-still has open issues, and each open `ships-atomically` epic (with a
+signals — which open packages a stable cut would close and which it leaves
+open (it still warns about an older version-named milestone with open
+issues), and each open `ships-atomically` epic (with a
 count of its still-open native
 sub-issues, so a cross-repo epic whose children live elsewhere stays
 visible) — and it warns without blocking, since the cut may be
@@ -9476,6 +9477,13 @@ for concurrent sibling releases), and the MCP Registry receives the new
 for a release that is the newest in its series, so a backport patch cut
 from an old `release/X.Y` never repoints them backwards; the immutable
 `:vX.Y.Z` always publishes.
+
+A stable cut from `main` also closes every finished package milestone
+(`scripts/package_milestones.py close`), at any ordinal: all its members
+closed by the tag's commit, with at least one completed or merged. The
+title stays and the description records the version. A package with an
+open member stays open and keeps it. The step is advisory: a failure
+warns, leaves the milestone open and never fails the release.
 
 **rc** exercises the pipeline without touching public catalogs: knope
 cuts a `vX.Y.Z-rc.N` tag and marks the GitHub Release as a pre-release,

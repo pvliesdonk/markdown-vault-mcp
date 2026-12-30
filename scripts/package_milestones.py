@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Warn about or finalize a release package using documented GitHub APIs.
+"""Warn about or close release packages using documented GitHub APIs.
 
 GitHub behavior: docs/design/reference/github-planning-objects.md.
-Packages are open milestones named NNN content-name. Listing always
-collects every page before choosing the lowest ordinal. A versioned title
-reserves the selected milestone for that release before membership changes:
-workflow retries and explicit --resume calls resume only that reservation,
-so even a cut originally made without a package cannot consume the next one.
-Failures are advisory, but an unsuccessful removal never closes a package.
+Packages are open milestones named NNN content-name. Packages are an
+intended order, not a promise about which cut ships what, so a stable cut
+closes every package that is done by then, at any ordinal: all members
+closed, at least one completed or merged, none closed after the release
+tag's commit. The title stays; the description records the version. A
+partly shipped package stays open with its members. The tag-time bound
+makes a rerun or a later manual run for the same version idempotent.
+Failures are advisory, and a member listing short of the milestone's own
+counts never closes a package.
 """
 
 from __future__ import annotations
@@ -17,13 +20,23 @@ import json
 import os
 import re
 import subprocess
+import time
+from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 PACKAGE = re.compile(r"^([0-9]{3}) (\S.*)$")
-RELEASED = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+ ")
+# Titles the previous helper stamped at a cut; one still open was never finished.
+STAMPED = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+ ")
 # GitHub's owner/name shape; the value starts every `gh api` path below.
 REPO = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/[A-Za-z0-9._-]+")
+# Seconds before each re-read of a member listing short of the milestone's counts.
+RELISTS = (5, 15, 30)
+# What a refused, failed or malformed API answer raises.
+FAILURES = (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
 
 
 def api(path: str, *, fields: dict[str, Any] | None = None) -> Any:
@@ -59,9 +72,26 @@ def report(message: str, *, warning: bool = False) -> None:
             stream.write(f"- {message.replace(chr(10), ' ').replace(chr(13), ' ')}\n")
 
 
-def current(milestones: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """Select the earliest package; reject ambiguous duplicate ordinals."""
-    candidates = sorted(
+def timestamp(value: str) -> datetime:
+    """Parse a GitHub or git timestamp; fromisoformat reads `Z` only from 3.11."""
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def tag_time(version: str) -> datetime:
+    """Return the commit time of this release's tag, which bounds what it ships."""
+    result = subprocess.run(
+        ["git", "log", "-1", "--format=%cI", f"refs/tags/v{version}"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    return timestamp(result.stdout.strip())
+
+
+def packages(milestones: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return open packages in ordinal order."""
+    return sorted(
         (
             m
             for m in milestones
@@ -69,105 +99,112 @@ def current(milestones: list[dict[str, Any]]) -> dict[str, Any] | None:
         ),
         key=lambda m: m["title"],
     )
-    if not candidates:
-        return None
-    if len(candidates) > 1 and candidates[0]["title"][:3] == candidates[1]["title"][:3]:
-        raise ValueError(
-            "Duplicate current package ordinal; give packages unique ordinals"
-        )
-    return candidates[0]
 
 
-def warn(milestones: list[dict[str, Any]]) -> None:
-    """Surface unfinished finalizations and open work in the current package."""
-    pending = [
-        m for m in milestones if m["state"] == "open" and RELEASED.match(m["title"])
-    ]
-    for milestone in pending:
-        report(
-            f"Package finalization unfinished: {milestone['title']}; "
-            "resume its package bookkeeping before the next cut",
-            warning=True,
-        )
-    package = current(milestones)
-    if package and package["open_issues"]:
-        report(
-            f"Current package {package['title']} — {package['open_issues']} "
-            "open item(s); not yet safe to cut from a quiescent trunk",
-            warning=True,
-        )
+def members(package: dict[str, Any], repo: str) -> list[dict[str, Any]]:
+    """List a package's issues and PRs, refusing a listing short of its counts."""
+    path = f"repos/{repo}/issues?milestone={package['number']}&state=all"
+    counted = package["open_issues"] + package["closed_issues"]
+    # The filtered listing once returned none of a milestone's three open
+    # issues while the milestone still counted them
+    # (fastmcp-server-template#885). Never decide on, or close over, members the
+    # listing missed.
+    for delay in (0, *RELISTS):
+        if delay:
+            time.sleep(delay)
+        items: list[dict[str, Any]] = api(f"{path}&per_page=100")
+        if len(items) >= counted:
+            return items
+    raise ValueError(
+        f"Listed {len(items)} of {counted} items in {package['title']} "
+        f"after {len(RELISTS) + 1} reads; retry the package bookkeeping"
+    )
 
 
-def reserve(
-    milestones: list[dict[str, Any]], repo: str, version: str, *, resume_only: bool
-) -> dict[str, Any] | None:
-    """Bind this cut to one milestone, resuming an earlier attempt if present."""
-    prefix = f"v{version} "
-    matches = [m for m in milestones if m["title"].startswith(prefix)]
-    if len(matches) > 1:
-        raise ValueError(
-            f"Multiple packages recorded for v{version}; reconcile manually"
-        )
-    if matches:
-        package = matches[0]
-        if package["state"] == "closed":
-            report(f"Package for v{version} already closed; no changes")
-            return None
-    else:
-        if resume_only:
+def done_by(package: dict[str, Any], repo: str, cut: datetime | None) -> bool:
+    """Whether every member closed by `cut` (None: now) and one of them shipped."""
+    if package["open_issues"] or not package["closed_issues"]:
+        return False
+    items = members(package, repo)
+    if any(item["state"] != "closed" for item in items):
+        return False
+    # Exact bound on purpose: members close through their own merges, which
+    # precede the release PR's merge commit the tag points at. Slack would
+    # credit work merged just after the tag; a member closed by the release
+    # PR itself (kept out of packages by the releasing skill) waits one cut.
+    if cut and any(timestamp(item["closed_at"]) > cut for item in items):
+        return False
+    return any(
+        item["pull_request"].get("merged_at")
+        if "pull_request" in item
+        else item.get("state_reason") == "completed"
+        for item in items
+    )
+
+
+def each_package(
+    milestones: list[dict[str, Any]], action: Callable[[dict[str, Any]], None]
+) -> None:
+    """Apply `action` to every open package; raise what failed only at the end."""
+    failures = []
+    for package in packages(milestones):
+        try:
+            action(package)
+        except FAILURES as exc:
+            failures.append(f"{package['title']}: {exc}")
+    if failures:
+        raise ValueError("; ".join(failures))
+
+
+def warn(milestones: list[dict[str, Any]], repo: str) -> None:
+    """Say which packages a stable cut now would close and which stay open."""
+    for milestone in milestones:
+        if milestone["state"] == "open" and STAMPED.match(milestone["title"]):
             report(
-                f"No package reserved for v{version}; recovery selects nothing. "
-                "Verify the original cut before starting any new finalization",
+                f"Milestone {milestone['title']} was stamped by an earlier "
+                "release but left open; rename it back to NNN name or close it",
                 warning=True,
             )
-            return None
-        if any(m["state"] == "open" and RELEASED.match(m["title"]) for m in milestones):
-            raise ValueError(
-                "An earlier package finalization is unfinished; retry it first"
+
+    def announce(package: dict[str, Any]) -> None:
+        if done_by(package, repo, None):
+            report(f"Package {package['title']} is done; a stable cut closes it")
+        elif package["open_issues"]:
+            report(
+                f"Package {package['title']}: {package['open_issues']} open "
+                "item(s); a stable cut leaves it open"
             )
-        selected = current(milestones)
-        if selected is None:
-            report("No current package milestone; no changes")
-            return None
-        title = prefix + selected["title"].split(" ", 1)[1]
-        package = api(
-            f"repos/{repo}/milestones/{selected['number']}", fields={"title": title}
-        )
-        if package["title"] != title or package["state"] != "open":
-            raise ValueError("Package reservation was not applied; reconcile manually")
-    return package
+        elif package["closed_issues"]:
+            report(
+                f"Package {package['title']}: every item closed, none completed "
+                "or merged; no cut closes it, so close it by hand"
+            )
+
+    each_package(milestones, announce)
 
 
-def finalize(package: dict[str, Any], repo: str, version: str) -> None:
-    """Return remaining work to backlog, then close the reserved milestone."""
-    endpoint = f"repos/{repo}/milestones/{package['number']}"
-    items_path = (
-        f"repos/{repo}/issues?milestone={package['number']}&state=open&per_page=100"
-    )
-    # Snapshot all pages BEFORE removing members: mutating while paginating
-    # would shift later pages and skip items.
-    for item in api(items_path):
-        updated = api(
-            f"repos/{repo}/issues/{item['number']}", fields={"milestone": None}
-        )
-        # GitHub can silently ignore milestone writes without push access.
-        if "milestone" not in updated or updated["milestone"] is not None:
-            raise ValueError(f"Milestone removal for #{item['number']} was not applied")
-        kind = "PR" if "pull_request" in item else "issue"
-        report(
-            f"v{version}: returned {kind} #{item['number']} to backlog; "
-            "assign a future package deliberately"
-        )
-    # Recheck for concurrent membership changes; never hide visible open work.
-    if api(items_path):
-        raise ValueError("Open items remain in the package; retry before closing it")
-    closed = api(endpoint, fields={"state": "closed"})
-    if closed["state"] != "closed":
-        raise ValueError("Package closure was not applied; resume its bookkeeping")
-    report(f"Closed package {package['title']} (milestone #{package['number']})")
+def close(milestones: list[dict[str, Any]], repo: str, version: str) -> None:
+    """Close every package done by this release's tag, recording the version."""
+    cut = tag_time(version)
+    note = f"Released in v{version}."
+
+    def close_done(package: dict[str, Any]) -> None:
+        if not done_by(package, repo, cut):
+            return
+        description = (package.get("description") or "").rstrip()
+        fields = {
+            "state": "closed",
+            "description": f"{description}\n\n{note}" if description else note,
+        }
+        closed = api(f"repos/{repo}/milestones/{package['number']}", fields=fields)
+        if closed["state"] != "closed":
+            raise ValueError(f"Closing {package['title']} was not applied; retry")
+        report(f"v{version}: closed package {package['title']}")
+
+    each_package(milestones, close_done)
 
 
-def run(mode: str, repo: str, version: str = "", *, resume_only: bool = False) -> None:
+def run(mode: str, repo: str, version: str = "") -> None:
     """Apply the package convention; callers restrict close to stable trunk."""
     if not REPO.fullmatch(repo):
         raise ValueError(f"--repo {repo!r} is not an owner/name repository")
@@ -175,15 +212,9 @@ def run(mode: str, repo: str, version: str = "", *, resume_only: bool = False) -
         raise ValueError("Package closure requires a stable X.Y.Z version")
     milestones = api(f"repos/{repo}/milestones?state=all&per_page=100")
     if mode == "warn":
-        warn(milestones)
-        return
-    # Actions sets this to >1 on every rerun, including rerun-all-jobs.
-    # Before a reservation exists we cannot know whether the prior attempt
-    # saw no package or failed before selecting one. Recovery must not guess.
-    resume_only = resume_only or int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")) > 1
-    package = reserve(milestones, repo, version, resume_only=resume_only)
-    if package is not None:
-        finalize(package, repo, version)
+        warn(milestones, repo)
+    else:
+        close(milestones, repo, version)
 
 
 def main() -> int:
@@ -191,19 +222,10 @@ def main() -> int:
     parser.add_argument("mode", choices=("warn", "close"))
     parser.add_argument("--repo", required=True)
     parser.add_argument("--version", default="")
-    parser.add_argument(
-        "--resume", action="store_true", help="Only resume this version's reservation"
-    )
     args = parser.parse_args()
     try:
-        run(args.mode, args.repo, args.version, resume_only=args.resume)
-    except (
-        OSError,
-        ValueError,
-        KeyError,
-        TypeError,
-        subprocess.SubprocessError,
-    ) as exc:
+        run(args.mode, args.repo, args.version)
+    except FAILURES as exc:
         report(f"Package bookkeeping incomplete: {exc}", warning=True)
     return 0
 

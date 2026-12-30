@@ -135,8 +135,9 @@ jobs:
       # prepare time, where the release decision is actually being drafted.
       # Surfaces both queryable quiescence signals the epic conventions
       # record:
-      #   * the current package — lowest open ordinal milestone, including
-      #     open PRs; legacy version-named milestones stay visible too; and
+      #   * open packages — which a stable cut now would close (all members
+      #     closed) and which it leaves open, PRs included; legacy
+      #     version-named milestones stay visible too; and
       #   * the ships-atomically label — for each open epic it also counts
       #     open native sub-issues, which may live in another repo, so a
       #     cross-repo epic whose children are elsewhere stays visible.
