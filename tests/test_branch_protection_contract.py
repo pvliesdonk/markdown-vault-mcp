@@ -202,7 +202,7 @@ def test_the_merge_method_check_runs_on_pushes_to_main_alone() -> None:
 
 
 @pytest.mark.medium
-def test_no_push_to_main_goes_without_a_ci_run() -> None:
+def test_ci_filters_out_no_push_to_main() -> None:
     # The merge-method job reads the commits of its own push only, so a push
     # whose run is filtered out is never read. That no such run is cancelled
     # is checked in test_workflow_concurrency.py.

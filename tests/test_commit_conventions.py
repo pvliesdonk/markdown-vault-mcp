@@ -110,8 +110,13 @@ def test_another_title_is_refused_with_the_reason(title: str, reason: str) -> No
 
 @pytest.mark.small
 def test_a_type_in_capitals_gets_a_hint() -> None:
-    assert "use 'feat', not 'Feat'" in (check_title("Feat: add a thing") or "")
-    assert "case-sensitive" not in (check_title("Diag: add a thing") or "")
+    known = check_title("Feat: add a thing")
+    unknown = check_title("Diag: add a thing")
+
+    assert known is not None
+    assert "use 'feat', not 'Feat'" in known
+    assert unknown is not None
+    assert "case-sensitive" not in unknown
 
 
 @pytest.mark.small
