@@ -1,13 +1,12 @@
-"""Tests for MCP Apps foundation — SPA shell, domain computation, and tools.
+"""Tests for MCP Apps foundation: the SPA shell, its domain and its tool names.
 
-Covers issue #273: resource registration, tool registration, domain
-computation, and HTML content verification.
+Covers issue #273: resource registration, domain computation, and HTML content
+verification. The tools are tested in ``test_vault_app_tools.py``.
 """
 
 from __future__ import annotations
 
-import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 from fastmcp import Client
@@ -24,20 +23,10 @@ from markdown_vault_mcp._vault_apps import (
     _compute_claude_app_domain,
     vault_app_resource_config,
 )
-from tests.conftest import wait_for_mcp_writer_drain
 from tests.server_factory import make_server
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-
-def _parse_tool_data(result: Any) -> Any:
-    """Extract data from a CallToolResult."""
-    data = result.data
-    if isinstance(data, list) and data and not isinstance(data[0], (dict, str)):
-        raw = result.content[0].text if result.content else "[]"
-        return json.loads(raw)
-    return data
 
 
 # ---------------------------------------------------------------------------
@@ -95,6 +84,15 @@ class TestComputeClaudeAppDomain:
         result2 = _compute_claude_app_domain()
 
         assert result1 == result2
+
+    def test_domain_http_path_no_leading_slash(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_BASE_URL", "https://v.example.com")
+        monkeypatch.setenv("MARKDOWN_VAULT_MCP_HTTP_PATH", "custom")
+        result = _compute_claude_app_domain()
+        assert result is not None
+        assert result.endswith(".claudemcpcontent.com")
 
 
 @pytest.mark.small
@@ -414,215 +412,6 @@ class TestSPAShellResource:
 
 
 # ---------------------------------------------------------------------------
-# browse_vault tool
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.usefixtures("_mcp_env")
-class TestBrowseVaultTool:
-    """Tests for the browse_vault primary tool."""
-
-    async def test_tool_registered(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            tools = await client.list_tools()
-            names = [t.name for t in tools]
-            assert "browse_vault" in names
-
-    async def test_no_args_returns_vault_summary(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool("browse_vault", {})
-            data = _parse_tool_data(result)
-            assert data["view"] == "browse"
-            assert data["path"] is None
-            assert "notes" in data["summary"]
-
-    async def test_with_path_returns_note_info(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool("browse_vault", {"path": "simple.md"})
-            data = _parse_tool_data(result)
-            assert data["path"] == "simple.md"
-            assert data["view"] == "context"
-
-    async def test_with_view_override(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool("browse_vault", {"view": "graph"})
-            data = _parse_tool_data(result)
-            assert data["view"] == "graph"
-
-    async def test_missing_path(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                "browse_vault", {"path": "nonexistent/path.md"}
-            )
-            data = _parse_tool_data(result)
-            assert "not found" in data["summary"].lower()
-
-
-# ---------------------------------------------------------------------------
-# show_context tool
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.usefixtures("_mcp_env")
-class TestShowContextTool:
-    """Tests for the show_context tool."""
-
-    async def test_tool_registered(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            tools = await client.list_tools()
-            names = [t.name for t in tools]
-            assert "show_context" in names
-
-    async def test_returns_context_summary(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool("show_context", {"path": "simple.md"})
-            data = _parse_tool_data(result)
-            assert data["path"] == "simple.md"
-            assert data["view"] == "context"
-            assert "Backlinks:" in data["summary"]
-            assert "Outlinks:" in data["summary"]
-
-
-# ---------------------------------------------------------------------------
-# App-only tools
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.usefixtures("_mcp_env")
-class TestAppOnlyTools:
-    """Tests for app-only tools (visibility=["app"])."""
-
-    async def test_vault_context_returns_note_context(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_context"), {"path": "simple.md"}
-            )
-            data = _parse_tool_data(result)
-            assert data["path"] == "simple.md"
-            assert "backlinks" in data
-            assert "outlinks" in data
-            assert "similar" in data
-            assert "folder_notes" in data
-            assert "tags" in data
-
-    async def test_vault_list_root(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(_hashed("vault_list"), {})
-            data = _parse_tool_data(result)
-            assert "folders" in data
-            assert "notes" in data
-            assert isinstance(data["notes"], list)
-
-    async def test_vault_list_root_notes_are_root_only(self) -> None:
-        """Root listing must not include notes from subfolders."""
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(_hashed("vault_list"), {})
-            data = _parse_tool_data(result)
-            for note in data["notes"]:
-                assert "/" not in note["path"], (
-                    f"Root listing returned nested note: {note['path']}"
-                )
-
-    async def test_vault_list_subfolder_notes_are_direct_children(self) -> None:
-        """Subfolder listing must only include direct children, not deeper nesting."""
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_list"), {"folder": "subfolder"}
-            )
-            data = _parse_tool_data(result)
-            for note in data["notes"]:
-                assert note["path"].startswith("subfolder/"), (
-                    f"Subfolder note has wrong prefix: {note['path']}"
-                )
-                # Must be a direct child: subfolder/foo.md (no further slash)
-                rest = note["path"][len("subfolder/") :]
-                assert "/" not in rest, (
-                    f"Subfolder listing returned deeply nested note: {note['path']}"
-                )
-
-    async def test_vault_list_folders_intermediate_only_paths(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Root listing must surface intermediate folders even when list_folders()
-        only returns leaf paths (e.g. 'ai/llm/note.md' with no file directly
-        in 'ai/').  Regression guard for the split('/')[0] fix."""
-        # Create a vault with a note only at a deeply nested path — no file
-        # directly in 'ai/', so list_folders() returns only 'ai/llm'.
-        ai_llm = tmp_path / "ai" / "llm"
-        ai_llm.mkdir(parents=True)
-        (ai_llm / "note.md").write_text("# Note\n\nContent.\n")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(_hashed("vault_list"), {})
-            data = _parse_tool_data(result)
-            # 'ai' must appear even though list_folders() only returns 'ai/llm'
-            assert "ai" in data["folders"], (
-                f"Intermediate folder 'ai' missing from root listing: {data['folders']}"
-            )
-            assert "ai/llm" not in data["folders"], (
-                f"Leaf path 'ai/llm' must not appear in root listing: {data['folders']}"
-            )
-
-    async def test_vault_read(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_read"), {"path": "simple.md"}
-            )
-            data = _parse_tool_data(result)
-            assert data["path"] == "simple.md"
-            assert "content" in data
-            assert "title" in data
-
-    async def test_vault_read_missing(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_read"), {"path": "does-not-exist.md"}
-            )
-            data = _parse_tool_data(result)
-            assert data is None
-
-    async def test_vault_search(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            # Every sibling in this class waits for the boot index build to
-            # drain; without it this test races the writer thread and
-            # intermittently hits `vtable constructor failed: notes_fts`
-            # querying a half-built in-memory FTS index.
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_search"), {"query": "hello", "mode": "keyword"}
-            )
-            data = _parse_tool_data(result)
-            assert isinstance(data, list)
-
-
-# ---------------------------------------------------------------------------
 # Domain env var override
 # ---------------------------------------------------------------------------
 
@@ -651,187 +440,6 @@ class TestAppDomainOverride:
         # it's internal to the resource config, but the server should not error.
         server = make_server()
         assert server is not None
-
-
-# ---------------------------------------------------------------------------
-# App-only tool data coverage
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def _linked_env(
-    _clear_env: None, vault_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Add two notes that link to each other to the vault."""
-    (vault_path / "linked_a.md").write_text(
-        "---\ntitle: Linked A\n---\n\n# Linked A\n\n"
-        "Links to [Linked B](linked_b.md) and [Simple](simple.md).\n"
-    )
-    (vault_path / "linked_b.md").write_text(
-        "---\ntitle: Linked B\ntags:\n  - test\n---\n\n# Linked B\n\n"
-        "Links back to [Linked A](linked_a.md).\n"
-    )
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault_path))
-    monkeypatch.delenv("MARKDOWN_VAULT_MCP_READ_ONLY", raising=False)
-
-
-@pytest.mark.usefixtures("_mcp_env")
-class TestAppToolData:
-    """Cover app-only tool Python paths for diff-cover."""
-
-    async def test_browse_vault_with_path(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            # The summary's title/frontmatter now come from the index (metadata,
-            # not a size-capped disk read), so wait for the build like the
-            # sibling data-level tests.
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                "browse_vault", {"path": "full_frontmatter.md", "view": "browse"}
-            )
-            data = _parse_tool_data(result)
-            assert data["path"] == "full_frontmatter.md"
-            assert data["view"] == "browse"
-            assert "Frontmatter:" in data["summary"]
-
-    async def test_browse_vault_with_path_oversize(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """The path summary is index-sourced, so a note over MAX_NOTE_READ_BYTES
-        must not crash browse_vault (it did when the summary used read())."""
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES", "10")
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                "browse_vault", {"path": "full_frontmatter.md", "view": "browse"}
-            )
-            data = _parse_tool_data(result)
-        assert data["path"] == "full_frontmatter.md"
-        assert "Note:" in data["summary"]
-
-    async def test_browse_vault_no_path(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool("browse_vault", {})
-            data = _parse_tool_data(result)
-            assert "Vault:" in data["summary"]
-
-    async def test_show_context_tool(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool("show_context", {"path": "simple.md"})
-            data = _parse_tool_data(result)
-            assert data["path"] == "simple.md"
-            assert data["view"] == "context"
-            assert "Backlinks:" in data["summary"]
-
-    async def test_vault_list_root(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(_hashed("vault_list"), {})
-            data = _parse_tool_data(result)
-            assert "folders" in data
-            assert "notes" in data
-            # Root listing must only include root-level notes
-            for note in data["notes"]:
-                assert "/" not in note["path"]
-
-    async def test_vault_read_note(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_read"), {"path": "simple.md"}
-            )
-            data = _parse_tool_data(result)
-            assert data["path"] == "simple.md"
-            assert "content" in data
-
-    async def test_vault_search_keyword(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_search"), {"query": "simple", "mode": "keyword"}
-            )
-            data = _parse_tool_data(result)
-            assert isinstance(data, list)
-
-    async def test_domain_http_path_no_leading_slash(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_BASE_URL", "https://v.example.com")
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_HTTP_PATH", "custom")
-        result = _compute_claude_app_domain()
-        assert result is not None
-        assert result.endswith(".claudemcpcontent.com")
-
-    async def test_vault_context_missing_path(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_context"), {"path": "does-not-exist.md"}
-            )
-            data = _parse_tool_data(result)
-            assert "error" in data
-            assert "not found" in data["error"].lower()
-
-    async def test_show_context_missing_path(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                "show_context", {"path": "does-not-exist.md"}
-            )
-            data = _parse_tool_data(result)
-            assert data["path"] == "does-not-exist.md"
-            assert "not found" in data["summary"].lower()
-
-    async def test_vault_search_semantic_no_embeddings(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.call_tool(
-                _hashed("vault_search"), {"query": "test", "mode": "semantic"}
-            )
-            data = _parse_tool_data(result)
-            assert isinstance(data, list)
-            assert len(data) == 1
-            assert "error" in data[0]
-
-
-@pytest.mark.usefixtures("_linked_env")
-class TestAppToolLinkedData:
-    """Cover the context tools on notes that link to each other."""
-
-    async def test_vault_context_with_links(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_context"), {"path": "linked_a.md"}
-            )
-            data = _parse_tool_data(result)
-            assert data["path"] == "linked_a.md"
-            assert "backlinks" in data
-            assert "outlinks" in data
-            assert len(data["outlinks"]) > 0
-
-    async def test_show_context_with_tags(
-        self, vault_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault_path))
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_INDEXED_FIELDS", "tags")
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool("show_context", {"path": "linked_b.md"})
-            data = _parse_tool_data(result)
-            assert "Tags:" in data["summary"]
 
 
 class TestSPARewriteValidation:

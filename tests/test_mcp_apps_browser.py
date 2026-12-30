@@ -1,30 +1,16 @@
 """Tests for the Vault Browser MCP App view.
 
-Covers issue #276: marked.js + DOMPurify, _vault_list/_vault_read/_vault_search
-tools, and HTML browser view content.
+Covers issue #276: marked.js + DOMPurify, and HTML browser view content. The
+tools it calls are tested in ``test_vault_app_tools.py``.
 """
 
 from __future__ import annotations
 
-import json
 import re
-from typing import Any
 
 import pytest
-from fastmcp import Client
 
-from markdown_vault_mcp._server_apps import _hashed
-from tests.conftest import get_app_html, wait_for_mcp_writer_drain
-from tests.server_factory import make_server
-
-
-def _parse_tool_data(result: Any) -> Any:
-    data = result.data
-    if isinstance(data, list) and data and not isinstance(data[0], (dict, str)):
-        raw = result.content[0].text if result.content else "[]"
-        return json.loads(raw)
-    return data
-
+from tests.conftest import get_app_html
 
 # ---------------------------------------------------------------------------
 # Browser HTML content
@@ -120,96 +106,3 @@ class TestBrowserHTML:
         html = await get_app_html()
         assert "'browser'" in html
         assert "updateContext" in html
-
-
-# ---------------------------------------------------------------------------
-# Browser data tools
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.usefixtures("_mcp_env")
-class TestBrowserDataTools:
-    """Verify browser data tools return expected structures."""
-
-    async def test_vault_list_root(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(_hashed("vault_list"), {})
-            data = _parse_tool_data(result)
-            assert "folders" in data
-            assert "notes" in data
-            assert isinstance(data["folders"], list)
-            assert isinstance(data["notes"], list)
-            # Root should contain at least some notes
-            assert len(data["notes"]) > 0
-
-    async def test_vault_list_subfolder(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_list"), {"folder": "subfolder"}
-            )
-            data = _parse_tool_data(result)
-            assert "folders" in data
-            assert "notes" in data
-
-    async def test_vault_read_note(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.call_tool(
-                _hashed("vault_read"), {"path": "simple.md"}
-            )
-            data = _parse_tool_data(result)
-            assert data["path"] == "simple.md"
-            assert "title" in data
-            assert "content" in data
-            assert "frontmatter" in data
-            assert "modified_at" in data
-            assert len(data["content"]) > 0
-
-    async def test_vault_read_with_frontmatter(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.call_tool(
-                _hashed("vault_read"), {"path": "full_frontmatter.md"}
-            )
-            data = _parse_tool_data(result)
-            assert isinstance(data["frontmatter"], dict)
-            assert len(data["frontmatter"]) > 0
-
-    async def test_vault_search_keyword(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_search"), {"query": "simple", "mode": "keyword"}
-            )
-            data = _parse_tool_data(result)
-            assert isinstance(data, list)
-            assert len(data) > 0, "Expected at least one result for query 'simple'"
-            assert "path" in data[0]
-            assert "title" in data[0]
-            assert "snippet" in data[0]
-            assert "score" in data[0]
-
-    async def test_vault_search_respects_limit(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_search"),
-                {"query": "document", "mode": "keyword", "limit": 2},
-            )
-            data = _parse_tool_data(result)
-            assert len(data) <= 2
-
-    async def test_notes_have_kind_field(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(_hashed("vault_list"), {})
-            data = _parse_tool_data(result)
-            for note in data["notes"]:
-                assert "kind" in note

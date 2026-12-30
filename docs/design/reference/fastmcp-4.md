@@ -150,7 +150,7 @@ does not attempt to catalogue the rest of FastMCP's API.
   the app name and registered tool name; the provider resolves this identity
   without exposing the tool to the model. [source: apps-architecture]
   [source: app-addressing]
-  [pins: tests/test_mcp_apps_browser.py::TestBrowserDataTools::test_vault_list_root]
+  [pins: tests/test_vault_app_tools.py::test_a_folder_lists_what_is_directly_in_it]
 - FastMCP 4 stores that identity under the public
   `meta["fastmcp"]["tool_hash"]` key. An underscore-prefixed key is private
   metadata and is stripped at serialization boundaries, so `_tool_hash` does
@@ -159,7 +159,7 @@ does not attempt to catalogue the rest of FastMCP's API.
 - App-only backend tools still appear in the protocol `tools/list` result with
   `meta.ui.visibility == ["app"]`; the host filters that declaration out of
   the model-visible catalog. [source: apps-architecture]
-  [pins: tests/test_mcp_apps_context.py::TestShowContextTool::test_show_context_visible_to_llm]
+  [pins: tests/test_vault_app_tools.py::test_the_page_is_told_from_the_model]
 
 ### OAuth route mounting
 
