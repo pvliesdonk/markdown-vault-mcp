@@ -104,6 +104,14 @@ class TestFolders:
             manager.move_folder("from", "to")
         assert _files(tmp_path) == notes
 
+    def test_nothing_moves_while_the_index_is_behind(self, tmp_path: Path) -> None:
+        notes = {"from/a.md": "a", "from/b.md": "b"}
+        late = Mock(side_effect=TimeoutError("writes are still queued"))
+        manager = indexed_document_manager(tmp_path, notes, sync_index=late)
+        with pytest.raises(TimeoutError, match="still queued"):
+            manager.move_folder("from", "to")
+        assert _files(tmp_path) == notes
+
 
 @pytest.mark.medium
 class TestTheMove:
