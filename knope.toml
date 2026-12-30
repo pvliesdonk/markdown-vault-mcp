@@ -12,7 +12,8 @@
 #     Computes the version from conventional commits, stamps version-coupled
 #     files, commits, pushes the prep branch, and opens/refreshes the release
 #     PR.  Merging that PR is the release decision.
-#   tag-release — run by release.yml after the release PR merges.  Runs
+#   tag-release — run by release.yml after the release PR merges and
+#     everything it publishes is built and checked (#3194).  Runs
 #     the same-source promotion guard FIRST, then tags and creates the GitHub
 #     release.  Guard-before-Release ordering is load-bearing (release-vision
 #     section 4.4): a guard refusal must leave no tag behind.
@@ -113,8 +114,8 @@ template = "chore: prepare release $version"
 [workflows.steps.body]
 template = """
 Merging this pull request releases **$version** — the merge is the release
-decision.  On merge, the Release workflow tags the merge commit, creates
-the GitHub release, and runs the publish fan-out; for a stable promotion the same-source guard
+decision.  On merge, the Release workflow builds and checks everything,
+tags the merge commit, creates the GitHub release, and publishes; for a stable promotion the same-source guard
 (`scripts/promotion_guard.sh`) runs first, so drifted source refuses with no
 tag created.
 

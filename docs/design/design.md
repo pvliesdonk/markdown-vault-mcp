@@ -9333,8 +9333,9 @@ version from conventional commits since the last reachable release tag,
 write the `CHANGELOG.md` section, stamp the version-coupled files, and
 open (or force-refresh) a release PR from the per-base prep branch
 `knope/prepare/<base>`; merging that PR is the release decision, and
-`release.yml` (`Release`) then tags the merge commit via knope's
-tag-release workflow and runs the publish fan-out. Prepare refuses a
+`release.yml` (`Release`) then builds and checks everything from the merge
+commit, tags it via knope's tag-release workflow and runs the publish
+fan-out. Prepare refuses a
 dispatched commit whose `Property tests` run (Hypothesis with ten times the
 examples, on every push to `main` and `release/**`) has not passed, so each
 release has had dynamic analysis before it (#2843).
@@ -9542,18 +9543,39 @@ stamped explicitly from the resolved commit, carries the exact commit).
 The docs site's rolling `unstable` version still deploys on every push
 to `main` (`docs.yml`), without waiting for CI.
 
-The `build-mcpb` and `publish-mcpb` jobs run in both release modes:
-`build-mcpb` reads `needs.release.outputs.version` (carrying the rc
-suffix on a pre-release) and delegates to the shared
-`.github/actions/build-mcpb` composite action, which threads the version
-through `envsubst '${VERSION}'` into `packaging/mcpb/manifest.json.in`
-and `pyproject.toml.in`, runs `mcpb validate`, packs the bundle, and
-smoke-tests the packed artifact; `publish-mcpb` uploads the resulting
-`.mcpb` to the GitHub Release. The same composite action backs the
-manually dispatched `Pre-release check` workflow, which additionally
-runs `packaging/pre-release-checks.sh` for the plugin-manifest and
-vault-screen assertions — so a smoke test exercises exactly the steps a
-real release runs. No committed manifest bump is needed for the bundle.
+**A release is built before it is tagged** (#3194). `release.yml` runs in
+four steps, each waiting for the one before:
+
+1. `check` refuses a merge that is not a release decision, and a version
+   whose tag already exists.
+2. `build` calls the reusable workflow `build-release.yml`, which builds and
+   checks every artifact from the merge commit's SHA. It has no write
+   permission and no secret, and it also fetches the one tool a publish job
+   needs, `mcp-publisher`. Its files travel to the later jobs as workflow
+   artifacts.
+3. `release` runs the promotion guard, creates the tag and the GitHub
+   release, and computes the channel ordering.
+4. The publish jobs upload the files from step 2 and build nothing.
+   `publish-pypi` stays in `release.yml` itself, because PyPI does not accept
+   a [reusable workflow](https://docs.pypi.org/trusted-publishers/troubleshooting/)
+   as a trusted publisher.
+
+What the build checks:
+
+| Artifact | Check |
+| --- | --- |
+| Wheel and `sdist` | `twine check` with the version the pinned PyPI publisher bundles (`scripts/check_publishable.sh`, which CI runs too); the wheel is installed with the locked dependencies and its command started, in a job that hands over no files |
+| Desktop bundle | The `build-mcpb` composite renders the version into the manifest, validates, packs and inspects the bundle; `packaging/pre-release-checks.sh` asserts the plugin manifests and the vault screen |
+| Plugin zip | The `build-plugin-zip` composite vendors the wheel and verifies the packed zip |
+| Linux packages | Name, service unit and the version in the post-install script are read from the package. They are not installed: the script installs a version that is not published yet |
+| Docker image | Built for both platforms into one OCI archive, and each platform's image is started |
+
+`publish-docker` copies that archive to the registry with `skopeo` and
+compares the digest of what it pushed with the digest that was built, which
+the build has already compared with the archive itself. The
+published image is therefore the checked one, not a second build of the same
+commit. The manually dispatched `Pre-release check` calls the same
+`build-release.yml`, so it rehearses exactly what a release builds.
 
 > The operator-facing companion to this section — when to cut, the cut
 > criterion, and the branch-vs-trunk decision — lives under "Release

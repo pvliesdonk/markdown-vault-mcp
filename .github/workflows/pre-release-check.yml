@@ -1,8 +1,7 @@
-# Pre-release smoke test for the release artifacts (#331): everything the
-# release pipeline builds only becomes testable AFTER the tag is cut and
-# public — this workflow runs the same bundle build (via the shared
-# .github/actions/build-mcpb composite, so it cannot drift from release.yml)
-# against any branch, on demand, before a release exists.
+# Rehearsal of a release (#331): builds and checks everything a release
+# publishes, from any branch, on demand.  It calls the workflow release.yml
+# calls before it creates the tag, so the two cannot drift, and it publishes
+# nothing unless publish_prerelease is set.
 name: Pre-release check
 
 on:
@@ -21,76 +20,42 @@ permissions:
   contents: read
 
 jobs:
-  mcpb-bundle:
+  build:
+    uses: ./.github/workflows/build-release.yml
+    with:
+      version: ${{ inputs.version }}
+      ref: ${{ github.sha }}
+
+  # Both installable artifacts, so a tester can exercise the Claude Desktop
+  # bundle and the Claude Code plugin from one throwaway release.
+  attach:
+    needs: build
+    if: inputs.publish_prerelease
     runs-on: ubuntu-latest
     permissions:
-      # Only exercised by the publish_prerelease path; harmless otherwise.
       contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-
-      - name: Build and smoke-test mcpb bundle
-        id: build
-        uses: ./.github/actions/build-mcpb
-        with:
-          version: ${{ inputs.version }}
-
-      - name: Project-specific artifact checks
-        env:
-          VERSION: ${{ inputs.version }}
-          BUNDLE: ${{ steps.build.outputs.bundle }}
-        run: |
-          # Domain seam: a project that ships more release artifacts (a
-          # Claude Code plugin, extra bundles) asserts them in this script.
-          # The file is project-owned and never rendered by the template,
-          # so template updates leave it untouched; VERSION and BUNDLE are
-          # exported for it. Absence just skips the step.
-          if [ -x packaging/pre-release-checks.sh ]; then
-            ./packaging/pre-release-checks.sh
-          else
-            echo "no packaging/pre-release-checks.sh — skipping project-specific checks"
-          fi
-
-      - name: Build and smoke-test plugin zip
-        id: plugin
-        uses: ./.github/actions/build-plugin-zip
-        with:
-          version: ${{ inputs.version }}
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
           name: mcpb-bundle
-          path: dist/markdown-vault-mcp-*.mcpb
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
-        if: steps.plugin.outputs.present == 'true'
+          path: assets/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
           name: plugin-zip
-          path: dist/markdown-vault-mcp-plugin-*.zip
-          if-no-files-found: error
-
+          path: assets/
       - name: Attach to a deletable pre-release
-        if: inputs.publish_prerelease
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ inputs.version }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
         run: |
           tag="v${VERSION}-rc"
-          gh release view "$tag" --repo "${{ github.repository }}" >/dev/null 2>&1 \
+          gh release view "$tag" --repo "$REPO" >/dev/null 2>&1 \
             || gh release create "$tag" \
                  --prerelease \
                  --title "$tag (pre-release smoke test)" \
                  --notes "Disposable pre-release for manual install testing — safe to delete along with its tag." \
-                 --target "${{ github.sha }}" \
-                 --repo "${{ github.repository }}"
-          # Both installable artifacts, so a tester can exercise the
-          # Claude Desktop bundle and the Claude Code plugin from one
-          # throwaway release.  The plugin glob is separate because the
-          # mcpb glob deliberately does not match it.
-          gh release upload "$tag" dist/markdown-vault-mcp-*.mcpb --clobber \
-            --repo "${{ github.repository }}"
-          if compgen -G 'dist/markdown-vault-mcp-plugin-*.zip' > /dev/null; then
-            gh release upload "$tag" dist/markdown-vault-mcp-plugin-*.zip --clobber \
-              --repo "${{ github.repository }}"
-          fi
+                 --target "$SHA" \
+                 --repo "$REPO"
+          gh release upload "$tag" assets/* --clobber --repo "$REPO"

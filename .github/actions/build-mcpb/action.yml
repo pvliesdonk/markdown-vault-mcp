@@ -2,9 +2,9 @@ name: Build mcpb bundle
 description: >
   Render the packaging/mcpb templates at a given version, validate the
   manifest with the mcpb CLI, pack the bundle into dist/, and smoke-test
-  the packed artifact. Shared by release.yml's build-mcpb job and the
-  pre-release-check workflow so the pre-release path can never drift from
-  what a real release executes (#331).
+  the packed artifact. Shared by build-release.yml (a release and its
+  rehearsal) and unstable.yml, so edge can never drift from what a real
+  release executes (#331).
 
 inputs:
   version:
