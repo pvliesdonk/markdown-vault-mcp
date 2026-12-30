@@ -29,6 +29,7 @@ from markdown_vault_mcp.types import (
     GroupedResult,
     NoteContext,
     NoteInfo,
+    SectionHit,
     VectorRow,
 )
 from markdown_vault_mcp.utils.fts import fts_row_to_note_info
@@ -69,6 +70,15 @@ ROOT_NOTES = {"alpha.md", "beta.md"}
 FOLDER_NOTES = {"notes/gamma.md", "notes/delta.md"}
 
 
+#: One note with two sections of the same heading; "beacon" ranks the first higher.
+SAME_HEADING = {
+    "log.md": "# Log\n## Updates\n"
+    + "Beacon north\n" * 16
+    + "## Updates\nBeacon south\n"
+    + "Routine check\n" * 15
+}
+
+
 @pytest.fixture
 def search_mgr() -> SearchManager:
     """A manager over ``NOTES`` in a vault without embeddings."""
@@ -88,6 +98,12 @@ def embedded_mgr() -> SearchManager:
 
 def _paths(rows: list[Any]) -> list[str]:
     return [row.path for row in rows]
+
+
+def _compass(section: SectionHit) -> str:
+    """Which section of ``SAME_HEADING`` the text of *section* comes from."""
+    (name,) = {name for name in ("north", "south") if name in section.content}
+    return name
 
 
 def _at_cosine(query: list[float], cosine: float) -> list[float]:
@@ -185,6 +201,21 @@ class TestKeywordSearch:
         assert ranking.kwargs["snippet_words"] is None
         assert snippets.kwargs["snippet_words"] > 0
         assert snippets.kwargs["limit"] >= ranking.kwargs["limit"] >= 60
+
+    @pytest.mark.parametrize("snippet_words", [5, 200])
+    def test_two_sections_of_one_heading_each_show_their_own_text(
+        self, snippet_words: int
+    ) -> None:
+        """The first ranks higher, and showed the second's text (#2909)."""
+        manager = search_manager(SAME_HEADING, embedding_provider=None)
+        (whole,) = manager.search("beacon", mode="keyword", snippet_words=0)
+        (short,) = manager.search("beacon", mode="keyword", snippet_words=snippet_words)
+        (one,) = manager.search(
+            "beacon", mode="keyword", snippet_words=snippet_words, chunks_per_file=1
+        )
+        assert [_compass(section) for section in short.sections] == ["north", "south"]
+        assert [_compass(section) for section in one.sections] == ["north"]
+        assert [s.score for s in short.sections] == [s.score for s in whole.sections]
 
 
 @pytest.mark.small
@@ -775,6 +806,14 @@ class TestHybridLabels:
         assert _paths(manager.search("zebra", mode="keyword"))[0] == "words.md"
         assert _paths(manager.search("zebra", mode="semantic"))[0] == "meaning.md"
         assert _paths(manager.search("zebra", mode="hybrid"))[0] == "both.md"
+
+    def test_a_repeated_heading_shows_the_text_of_the_section_that_ranked(
+        self,
+    ) -> None:
+        manager = search_manager(SAME_HEADING, vectors=embedded_notes(SAME_HEADING))
+        (whole,) = manager.search("beacon", mode="hybrid", snippet_words=0)
+        (short,) = manager.search("beacon", mode="hybrid", snippet_words=5)
+        assert _compass(short.sections[0]) == _compass(whole.sections[0]) == "north"
 
     def test_the_label_covers_every_section_not_the_first(self) -> None:
         """One section found by keyword and another by vector make a hybrid note."""

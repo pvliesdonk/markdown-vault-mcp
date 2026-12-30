@@ -136,6 +136,9 @@ _CONTEXT_FOLDER_PEERS_LIMIT = 20
 _RankT = TypeVar("_RankT", bound=_PathScorableRow)
 _CandidateT = TypeVar("_CandidateT")
 
+#: The path and ``section_id`` of the chunk a keyword snippet was cut from.
+_SnippetKey = tuple[str, int]
+
 
 def _rrf_accumulate(
     rows: Sequence[_ChannelRow],
@@ -1112,7 +1115,7 @@ class SearchManager:
         *,
         query: str,
         snippet_words: int,
-        snippet_map: dict[tuple[str, str | None], str] | None = None,
+        snippet_map: Mapping[_SnippetKey, str] | None = None,
         search_type: Literal["keyword", "semantic", "hybrid"]
         | Callable[[Sequence[_ChannelRow]], Literal["keyword", "semantic", "hybrid"]],
     ) -> builtins.list[GroupedResult]:
@@ -1125,12 +1128,11 @@ class SearchManager:
         Args:
             groups: File groups from :func:`group_by_path`; rows must expose
                 ``path`` / ``title`` / ``folder`` / ``heading`` /
-                ``content`` / ``score``.
+                ``content`` / ``score`` / ``section_id``.
             query: The search query (drives snippet recomputation).
             snippet_words: Snippet window width; ``0`` returns raw content.
-            snippet_map: Optional ``{(path, heading): snippet}`` map from
-                :meth:`_fetch_snippet_map`; missing keys fall back to
-                recomputation.
+            snippet_map: Optional snippets from :meth:`_fetch_snippet_map`;
+                missing keys fall back to recomputation.
             search_type: Either a fixed channel label or a callable deriving
                 the label per group (the hybrid channel's union rule).
 
@@ -1141,7 +1143,7 @@ class SearchManager:
         for group in groups:
             sections: builtins.list[SectionHit] = []
             for r in group:
-                key = (r.path, r.heading)
+                key = (r.path, r.section_id)
                 if snippet_map and key in snippet_map:
                     content = snippet_map[key]
                 elif snippet_words > 0:
@@ -1217,13 +1219,9 @@ class SearchManager:
         )
 
         if snippet_words > 0:
-            survivor_keys = {(r.path, r.heading) for g in groups for r in g}
-            snippet_rows = [
-                fr for fr in downweighted if (fr.path, fr.heading) in survivor_keys
-            ]
             snippets_by_key = self._fetch_snippet_map(
                 query,
-                snippet_rows,
+                groups,
                 snippet_words=snippet_words,
                 folder=folder,
                 filters=filters,
@@ -1243,27 +1241,30 @@ class SearchManager:
     def _fetch_snippet_map(
         self,
         query: str,
-        survivors: list[FTSResult],
+        groups: Sequence[Sequence[_ChannelRow]],
         *,
         snippet_words: int,
         folder: str | None,
         filters: dict[str, str] | None,
         candidate_limit: int,
-    ) -> dict[tuple[str, str | None], str]:
-        """Re-query FTS with snippet projection, restricted to survivor paths.
+    ) -> dict[_SnippetKey, str]:
+        """Re-query FTS with snippet projection, for the sections in *groups*.
 
-        Returns a ``{(path, heading): snippet}`` map. Pool is widened to at
-        least the caller's initial ``candidate_limit`` (so the snippet re-query
-        is never narrower than the ranking query) and scoped via the same
-        ``folder`` / ``filters`` so a narrowly-scoped initial search doesn't
-        fall back to a global re-query.
+        Returns a ``{(path, section_id): snippet}`` map: a note can hold two
+        sections of one heading (#2909). A row without a ``section_id``, as
+        every vector row is, gets no snippet here.
+
+        Pool is widened to at least the caller's initial ``candidate_limit``
+        (so the snippet re-query is never narrower than the ranking query) and
+        scoped via the same ``folder`` / ``filters`` so a narrowly-scoped
+        initial search doesn't fall back to a global re-query.
 
         The caller falls back to the survivor's own ``content`` when a key is
         missing from the map (rare FTS rank inversion).
 
         Args:
             query: The search query string.
-            survivors: FTS result rows that survived ranking and capping.
+            groups: The file groups that survived ranking and capping.
             snippet_words: Width of the FTS5 snippet window.
             folder: Folder restriction forwarded from the original search.
             filters: Frontmatter filters forwarded from the original search.
@@ -1271,9 +1272,10 @@ class SearchManager:
                 a floor so the snippet re-query is at least as wide as the
                 ranking query.
         """
-        if not survivors:
+        wanted = {(r.path, r.section_id) for g in groups for r in g if r.section_id}
+        if not wanted:
             return {}
-        candidate_n = max(candidate_limit, len(survivors) * 4, 50)
+        candidate_n = max(candidate_limit, len(wanted) * 4, 50)
         rows = self._fts.search(
             query,
             limit=candidate_n,
@@ -1281,11 +1283,10 @@ class SearchManager:
             filters=filters,
             snippet_words=snippet_words,
         )
-        wanted = {(s.path, s.heading) for s in survivors}
         return {
-            (r.path, r.heading): r.content
+            (r.path, r.section_id): r.content
             for r in rows
-            if (r.path, r.heading) in wanted
+            if (r.path, r.section_id) in wanted
         }
 
     def _semantic_search(
@@ -1441,20 +1442,11 @@ class SearchManager:
             groupable_rows, chunks_per_file=chunks_per_file, file_limit=limit
         )
 
-        keyword_survivors = [
-            r for g in groups for r in g if (r.path, r.heading) in keyword_keys
-        ]
-        snippet_map: dict[tuple[str, str | None], str] = {}
-        if snippet_words > 0 and keyword_survivors:
-            survivor_keys = {(r.path, r.heading) for r in keyword_survivors}
-            survivor_fts_rows = [
-                fts_r
-                for fts_r in fts_results
-                if (fts_r.path, fts_r.heading) in survivor_keys
-            ]
+        snippet_map: dict[_SnippetKey, str] = {}
+        if snippet_words > 0:
             snippet_map = self._fetch_snippet_map(
                 query,
-                survivor_fts_rows,
+                groups,
                 snippet_words=snippet_words,
                 folder=folder,
                 filters=filters,
