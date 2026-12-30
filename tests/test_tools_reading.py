@@ -236,7 +236,9 @@ async def test_a_note_that_is_not_there_is_an_error(stub_tools: StubTools) -> No
     stub_tools.vault.reader.read.return_value = None
     result = await stub_tools.call("read", path="gone.md")
     assert result.is_error
-    assert "gone.md" in result.content[0].text
+    text = result.content[0].text
+    assert "gone.md" in text
+    assert "with search" in text  # What to do next.
 
 
 @pytest.mark.medium  # The server builds a vault of files, with its writer thread.

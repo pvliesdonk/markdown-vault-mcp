@@ -1,12 +1,16 @@
-"""Library signals reach the model as the outcome the design maps them to (#1608)."""
+"""Library signals reach the model as the outcome the design maps them to (#1608).
+
+That every tool applies the mapping is in ``test_tool_outcomes.py``.
+"""
 
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
 
 import pytest
+from fastmcp.exceptions import ToolError
 
+from markdown_vault_mcp._tool_boundary import tool_boundary
 from markdown_vault_mcp._tools._outcomes import (
     library_outcomes,
     maps_library_outcomes,
@@ -31,8 +35,7 @@ from markdown_vault_mcp.exceptions import (
     VaultUnavailableError,
 )
 
-if TYPE_CHECKING:
-    from fastmcp import Client
+pytestmark = pytest.mark.small
 
 
 @pytest.mark.parametrize(
@@ -59,19 +62,32 @@ def test_stale_etag_says_refresh_then_retry() -> None:
     err = outcome_error(ConcurrentModificationError("a.md", "e1", "e2"))
     assert err is not None
     assert err.log_level == logging.INFO
+    assert "'a.md' changed since etag 'e1'" in str(err)
     assert "fails again" in str(err)
     assert "if_match" in str(err)
 
 
-@pytest.mark.parametrize("reason", ["busy", "timeout"])
-def test_transient_index_says_retry_at_warning(reason: Any) -> None:
-    err = outcome_error(IndexUnavailableError("x", reason=reason))
+@pytest.mark.parametrize(
+    ("exc", "said"),
+    [
+        (IndexUnavailableError("x", reason="busy"), "index is busy"),
+        (IndexUnavailableError("x", reason="timeout"), "still building"),
+        # A forced rebuild that kept the store is not a quiet success (#1505).
+        (EmbeddingsNotPublishedError(failed_batches=2), "were kept"),
+        # An outage of the provider is not a fault of the server (#1946).
+        (EmbeddingsRebuildFailedError(), "search by keyword"),
+    ],
+    ids=["busy", "timeout", "not-published", "rebuild-failed"],
+)
+def test_what_heals_itself_says_to_retry_at_warning(exc: Exception, said: str) -> None:
+    err = outcome_error(exc)
     assert err is not None
     assert err.log_level == logging.WARNING
-    assert "request was fine" in str(err)
+    assert said in str(err)
+    assert "the request was fine" in str(err)
+    assert "Retry" in str(err)
 
 
-@pytest.mark.small
 def test_an_unavailable_vault_keeps_its_message_at_warning() -> None:
     err = outcome_error(VaultUnavailableError("The vault folder is empty."))
     assert err is not None
@@ -89,6 +105,7 @@ def test_an_unavailable_vault_keeps_its_message_at_warning() -> None:
         StoreUnavailableError("x", backend="sqlite", location="v"),
         StoreCorruptError("x", backend="sqlite", location="v"),
         StoreIncompatibleError("x", backend="sqlite", location="v"),
+        # Some of the signals above are of these types too.
         ValueError("internal"),
         RuntimeError("bug"),
     ],
@@ -98,145 +115,46 @@ def test_server_failures_are_left_to_the_boundary(exc: Exception) -> None:
     assert outcome_error(exc) is None
 
 
-async def test_unmapped_exception_propagates_unchanged() -> None:
+async def test_an_asynchronous_tool_is_mapped() -> None:
     @library_outcomes
-    async def tool() -> None:
-        raise RuntimeError("bug")
+    async def tool(exc: Exception | None) -> str:
+        if exc:
+            raise exc
+        return "answer"
 
-    with pytest.raises(RuntimeError, match="bug"):
-        await tool()
+    assert await tool(None) == "answer"
+    with pytest.raises(ToolError, match="bad path") as refused:
+        await tool(InvalidRequestError("bad path"))
+    assert refused.value.__suppress_context__
+    fault = RuntimeError("bug")
+    with pytest.raises(RuntimeError) as failed:
+        await tool(fault)
+    assert failed.value is fault
 
 
-def test_sync_tool_is_mapped() -> None:
-    from fastmcp.exceptions import ToolError
-
+def test_a_synchronous_tool_is_mapped() -> None:
     @library_outcomes
-    def tool() -> None:
-        raise InvalidRequestError("bad")
+    def tool(exc: Exception | None) -> str:
+        if exc:
+            raise exc
+        return "answer"
 
-    with pytest.raises(ToolError, match="bad"):
-        tool()
-
-
-async def test_refusal_through_a_tool_logs_no_error(
-    client: Client[Any], caplog: pytest.LogCaptureFixture
-) -> None:
-    with caplog.at_level(logging.DEBUG):
-        result = await client.call_tool_mcp(
-            "read", {"path": "no_frontmatter.md", "section": "No Such Heading"}
-        )
-    assert result.is_error
-    assert "No Such Heading" in result.content[0].text  # type: ignore[union-attr]
-    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert tool(None) == "answer"
+    with pytest.raises(ToolError, match="bad path") as refused:
+        tool(InvalidRequestError("bad path"))
+    assert refused.value.__suppress_context__
+    fault = RuntimeError("bug")
+    with pytest.raises(RuntimeError) as failed:
+        tool(fault)
+    assert failed.value is fault
 
 
-async def test_missing_note_is_a_refusal_with_a_next_step(
-    client: Client[Any], caplog: pytest.LogCaptureFixture
-) -> None:
-    with caplog.at_level(logging.DEBUG):
-        result = await client.call_tool_mcp("read", {"path": "ghost.md"})
-    assert result.is_error
-    text = result.content[0].text  # type: ignore[union-attr]
-    assert "ghost.md" in text
-    assert "search" in text
-    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+def test_the_mapping_counts_only_below_the_boundary() -> None:
+    """Above it, the boundary has turned every signal into a fault already."""
 
+    async def tool() -> None: ...
 
-async def test_stale_if_match_through_a_tool(client: Client[Any]) -> None:
-    result = await client.call_tool_mcp(
-        "write",
-        {"path": "no_frontmatter.md", "content": "# x\n", "if_match": "stale"},
-    )
-    assert result.is_error
-    assert "if_match" in result.content[0].text  # type: ignore[union-attr]
-
-
-async def test_a_fault_reaches_the_model_without_its_detail(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """A git failure's stderr can name server paths; the model never sees it."""
-    from fastmcp.exceptions import ToolError
-
-    from markdown_vault_mcp._tool_boundary import tool_boundary
-
-    @tool_boundary
-    @library_outcomes
-    async def get_diff() -> None:
-        raise ValueError("fatal: not a git repository: /srv/secret/vault")
-
-    with caplog.at_level(logging.ERROR), pytest.raises(ToolError) as exc:
-        await get_diff()
-    assert "/srv/secret" not in str(exc.value)
-    assert "request itself was fine" in str(exc.value)
-    assert any(r.exc_info for r in caplog.records if r.levelno == logging.ERROR)
-
-
-# Server-infrastructure tools, around no library call of this package.
-_INFRA_TOOLS = frozenset(
-    {"get_server_info", "create_download_link", "create_upload_link", "get_job_result"}
-)
-
-
-@pytest.mark.parametrize("transport", ["stdio", "http"])
-def test_every_tool_maps_library_outcomes_inside_its_boundary(
-    transport: str, monkeypatch: pytest.MonkeyPatch, vault_path: Any
-) -> None:
-    """A tool without the mapping would report every refusal as a fault."""
-    import asyncio
-    import os
-
-    from fastmcp.tools import FunctionTool
-
-    from markdown_vault_mcp.server import make_server
-
-    for key in list(os.environ):
-        if key.startswith("MARKDOWN_VAULT_MCP_"):
-            monkeypatch.delenv(key, raising=False)
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault_path))
-    if transport == "http":
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_BASE_URL", "http://127.0.0.1:8000")
-    server = make_server(transport=transport)
-    tools = asyncio.run(server.local_provider.list_tools())
-    missing = sorted(
-        tool.name
-        for tool in tools
-        if tool.name not in _INFRA_TOOLS
-        and not (isinstance(tool, FunctionTool) and maps_library_outcomes(tool.fn))
-    )
-    assert not missing, (
-        "tools without @library_outcomes directly under @tool_boundary "
-        f"(or under register_long_running_tool): {missing}"
-    )
-
-
-def test_mapping_above_the_boundary_does_not_count() -> None:
-    from markdown_vault_mcp._tool_boundary import tool_boundary
-
-    @library_outcomes
-    @tool_boundary
-    async def upside_down() -> None: ...
-
-    @tool_boundary
-    @library_outcomes
-    async def right_way_up() -> None: ...
-
-    assert not maps_library_outcomes(upside_down)
-    assert maps_library_outcomes(right_way_up)
-
-
-def test_an_unpublished_rebuild_says_the_embeddings_were_kept() -> None:
-    """#1505: a forced rebuild that kept the store is not a quiet success."""
-    err = outcome_error(EmbeddingsNotPublishedError(failed_batches=2))
-    assert err is not None
-    assert err.log_level == logging.WARNING
-    assert "kept" in str(err)
-    assert "Retry later" in str(err)
-
-
-def test_a_failed_model_change_rebuild_says_retry_later() -> None:
-    """#1946: a provider outage during a model change is not a server fault."""
-    err = outcome_error(EmbeddingsRebuildFailedError())
-    assert err is not None
-    assert err.log_level == logging.WARNING
-    assert "request was fine" in str(err)
-    assert "Retry later" in str(err)
+    assert maps_library_outcomes(tool_boundary(library_outcomes(tool)))
+    assert not maps_library_outcomes(library_outcomes(tool_boundary(tool)))
+    assert not maps_library_outcomes(library_outcomes(tool))
+    assert not maps_library_outcomes(tool_boundary(tool))
