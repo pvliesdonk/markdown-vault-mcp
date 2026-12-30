@@ -8,10 +8,10 @@ preview reported; no ordinary write uses this.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 import yaml
-from pydantic import BaseModel
 
 from markdown_vault_mcp._yaml12 import load_yaml
 from markdown_vault_mcp.exceptions import (
@@ -31,7 +31,8 @@ _REVIEW = (
 )
 
 
-class LogRepairPreview(BaseModel):
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LogRepairPreview:
     """Read-only candidate evidence for an operator to review."""
 
     path: str
@@ -45,7 +46,8 @@ class LogRepairPreview(BaseModel):
     removal_text: str = ""
 
 
-class LogRepairResult(BaseModel):
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LogRepairResult:
     """Completed splice and the location of its retained complete original."""
 
     path: str
