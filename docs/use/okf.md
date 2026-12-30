@@ -145,8 +145,8 @@ declaring the resource. Results are unbounded. When OKF is active, reserved
 A `complete` of false means the server could not read a folder, or a note
 outside the index whose frontmatter declares the resource, so a citing note may
 be absent.
-On the first writer startup after upgrading from index semantics version 12, the
-index rebuilds. `unconverted_notes` counts indexed notes whose citation rows were
+On the first writer startup after an upgrade that changes how the server derives
+its index rows, the index rebuilds. `unconverted_notes` counts indexed notes whose citation rows were
 not derived with the current rules, such as a note that could not be re-read
 during that rebuild; they are left out of the result. An ordinary reindex skips
 unchanged notes, so if the count stays above zero, call the MCP tool

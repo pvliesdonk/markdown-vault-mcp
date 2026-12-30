@@ -2227,8 +2227,8 @@ cannot read it either. Exact resource matches return notes and label
 counts; unmatched, ambiguous and invalid-resource labels are diagnostics under
 each distinct resource declared by that note. The result is unbounded. Reserved
 files are excluded only while OKF is active. Navigation links do not create edges.
-On the first writer startup after upgrading from index semantics version 12,
-the index rebuilds. A lookup reports `unconverted_notes` for retained indexed
+On the first writer startup after an upgrade that changes
+`INDEX_SEMANTICS_VERSION`, the index rebuilds. A lookup reports `unconverted_notes` for retained indexed
 notes not yet re-read with compatible citation rules; they are omitted until
 re-read. Change detection is hash-based, so an ordinary reindex re-reads only
 changed or previously unreadable notes. If the count stays above zero, call the MCP tool

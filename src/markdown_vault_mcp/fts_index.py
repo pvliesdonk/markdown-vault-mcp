@@ -572,7 +572,8 @@ _META_SCHEMA_VERSION_KEY = "schema_version"
 #: treats a tag that holds whitespace other than a space, tab or line ending
 #: (such as a no-break space) as text, and ends an HTML comment where
 #: CommonMark 0.31.2 does. A footnote marker next to one may gain or lose its
-#: row in ``citations``. Version 13 shipped in v8.0.0.
+#: row in ``citations``. Link rows do not change: ``scanner.py`` finds links
+#: with its own scan, not this parser. Version 13 shipped in v8.0.0.
 INDEX_SEMANTICS_VERSION = 14
 
 
