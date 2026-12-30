@@ -20,12 +20,14 @@ import pytest
 from fastmcp import Client, FastMCP
 
 from markdown_vault_mcp._jobs import build_jobs
+from markdown_vault_mcp._tools import summarize
 from markdown_vault_mcp._tools.index import register_index_jobs
 from markdown_vault_mcp.config_sections import JobsConfig
 from markdown_vault_mcp.config_sections.server import ServerConfig
 from markdown_vault_mcp.facets.graph import GraphFacet
 from markdown_vault_mcp.facets.index import IndexFacet
 from markdown_vault_mcp.facets.reader import ReaderFacet
+from markdown_vault_mcp.facets.summarize import SummarizeFacet
 from markdown_vault_mcp.facets.writer import WriterFacet
 from markdown_vault_mcp.managers.document import DocumentManager
 from markdown_vault_mcp.resources import register_resources
@@ -100,7 +102,9 @@ def _tool_server() -> tuple[FastMCP, SimpleNamespace]:
     register_tools(server)
     register_resources(server)
     memory = ServerConfig(kv_store_url="memory://")
-    register_index_jobs(server, build_jobs(memory, JobsConfig()))
+    jobs = build_jobs(memory, JobsConfig())
+    register_index_jobs(server, jobs)
+    summarize.register(server, jobs)
     return server, service
 
 
@@ -117,6 +121,7 @@ def stub_tools(_tool_server: tuple[FastMCP, SimpleNamespace]) -> StubTools:
     vault = Mock(spec=Vault)
     vault.graph = create_autospec(GraphFacet, instance=True)
     vault.reader = create_autospec(ReaderFacet, instance=True)
+    vault.summarizer = create_autospec(SummarizeFacet, instance=True)
     vault.writer = create_autospec(WriterFacet, instance=True)
     vault._doc_mgr = create_autospec(DocumentManager, instance=True)
     vault.index = create_autospec(IndexFacet, instance=True)

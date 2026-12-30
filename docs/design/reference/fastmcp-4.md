@@ -90,7 +90,7 @@ does not attempt to catalogue the rest of FastMCP's API.
 - FastMCP 4 uses snake_case Python attributes for MCP SDK models while their
   JSON wire aliases remain camelCase; FastMCP's camelCase read bridge warns
   and is scheduled for removal. [source: upgrade]
-  [pins: tests/test_summarize.py::test_summarize_description_carries_live_note_limit]
+  [pins: tests/test_summarize_tool.py::test_summarize_description_carries_live_note_limit]
 - A default `fastmcp.Client` uses `mode="auto"` and negotiates the modern
   MCP 2026-07-28 era when the server supports it; `mode="legacy"` selects a
   handshake-era connection. [source: upgrade]
@@ -141,7 +141,7 @@ does not attempt to catalogue the rest of FastMCP's API.
 - FastMCP 4's `Client.call_tool()` transparently polls a protocol-native task
   to completion, while `mode="legacy"` cannot negotiate tasks and exercises a
   task-capable tool's foreground fallback. [source: upgrade]
-  [pins: tests/test_tools_index.py::test_a_slow_reindex_promotes_to_a_job, tests/test_summarize_tool.py::TestSummarizeDualMode::test_slow_summary_promotes_then_completes]
+  [pins: tests/test_tools_index.py::test_a_slow_reindex_promotes_to_a_job, tests/test_summarize_tool.py::test_slow_summary_promotes_then_completes]
 
 ### MCP Apps backend addressing
 

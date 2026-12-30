@@ -316,8 +316,6 @@ tests = [
 # - _file_watcher.py runs on the threads of its observer and its timer;
 # - managers/summarize.py asks for the parts of a long summary in threads;
 # - domain.py builds the vault in a thread.
-# tests/test_summarize.py joins the test list with #2868, which sizes the server
-# tests in it.
 [[subsystem]]
 name = "vault"
 issue = 2865
@@ -354,6 +352,7 @@ tests = [
     "tests/test_required_fields_writes.py",
     "tests/test_scheduler.py",
     "tests/test_service_startup.py",
+    "tests/test_summarize.py",
     "tests/test_text_replace.py",
     "tests/test_types.py",
     "tests/test_utils_fs.py",
