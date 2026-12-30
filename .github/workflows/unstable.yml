@@ -171,9 +171,9 @@ jobs:
           ref: ${{ needs.resolve.outputs.sha }}
 
       # Render/validate/pack/smoke live in the shared composite action
-      # (.github/actions/build-mcpb) — the same steps release.yml and the
-      # pre-release-check workflow run, so this path cannot drift from what
-      # a real release executes.
+      # (.github/actions/build-mcpb) — the same steps
+      # build-release.yml runs for a release, so this path cannot drift from
+      # what a real release executes.
       - name: Build and smoke-test mcpb bundle
         uses: ./.github/actions/build-mcpb
         with:

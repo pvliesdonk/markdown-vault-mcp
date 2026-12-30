@@ -87,7 +87,7 @@ going and `design.md` says what is built today.
   [release-vision.md](release-vision.md) and [release-migration.md](release-migration.md) are historical.
 - **Governs:**
   - `knope.toml`, and the version fields and pins it or a script stamps;
-  - the workflows `release-prepare.yml`, `release.yml`, `release-notes-publish.yml`, `unstable.yml` and `pre-release-check.yml`;
+  - the workflows `release-prepare.yml`, `release.yml`, `build-release.yml`, `release-notes-publish.yml`, `unstable.yml` and `pre-release-check.yml`;
   - the scripts they run, such as `stamp_manifests.py`, `promotion_guard.sh`, `promote_release_notes.py`, `port_bookkeeping.sh`, `package_milestones.py` and `edge_commit.sh`;
   - `packaging/`, and the composite actions that build the desktop bundle and the plugin;
   - the checks on pull-request titles and bodies, where they feed the version and the changelog;

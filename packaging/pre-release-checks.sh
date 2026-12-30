@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Project-specific pre-release artifact assertions, run by the template's
-# `Pre-release check` workflow after the shared mcpb build/smoke steps
-# (see CLAUDE.md "Pre-release artifact smoke test"). VERSION holds the
+# Project-specific artifact assertions, run by build-release.yml after the
+# shared mcpb build/smoke steps, for a release and for its rehearsal. VERSION holds the
 # rendered version string and BUNDLE the packed .mcpb path (#351).
 #
 # Covers the Claude Code plugin channel, which is domain-owned in this

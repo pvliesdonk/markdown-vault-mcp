@@ -1,0 +1,396 @@
+# Builds and checks everything a release publishes, and publishes nothing.
+#
+# release.yml calls this BEFORE it creates the tag, so a failed build or a
+# failed tool download leaves no tag and no GitHub release behind (#3194; in
+# 5.0.0 a download failed after the tag, #1556).  pre-release-check.yml calls
+# the same workflow as the rehearsal.  Every job hands its files over as
+# workflow artifacts; the publish jobs upload exactly those files and build
+# nothing.
+#
+# Rules (tests/test_release_flow_contract.py holds them):
+#   * No job here may have a write permission or a secret.
+#   * Whatever a publish job needs to download, a tool included, is fetched
+#     here.
+#   * `overwrite: true` on every upload: an artifact name is taken once used,
+#     so without it a re-run of a job that had already uploaded is refused.
+name: Build release
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version rendered into the artifacts (no v prefix).
+        type: string
+        required: true
+      ref:
+        description: Commit to build. A full SHA, never a tag.
+        type: string
+        required: true
+    outputs:
+      image-digest:
+        description: Digest of the built multi-platform image index.
+        value: ${{ jobs.docker.outputs.digest }}
+      publisher-sha256:
+        description: Checksum of the mcp-publisher tarball.
+        value: ${{ jobs.registry-publisher.outputs.sha256 }}
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.14"
+
+      - name: Setup Python
+        run: uv python install 3.12
+
+      - name: Build package
+        run: uv build
+
+      - name: Generate SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+        with:
+          path: .
+          format: cyclonedx-json
+          output-file: sbom.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: sbom
+          path: sbom.cdx.json
+          if-no-files-found: error
+          overwrite: true
+
+  # A job of its own, which uploads nothing: it runs the wheel's third-party
+  # dependencies, and those must not share a machine with files that are
+  # still to be handed over.
+  python-check:
+    needs: python
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: dist
+          path: dist/
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with:
+          version: "0.14"
+
+      - name: Verify the publisher accepts the built package
+        run: bash scripts/check_publishable.sh dist
+
+      # The wheel, not the source tree, with the locked dependencies: only
+      # reviewed code runs here, and a re-run installs the same.
+      # `uv pip check` compares them with what the wheel itself declares.
+      - name: Install the wheel and start its command
+        run: |
+          venv="${RUNNER_TEMP}/wheel-check"
+          uv export --quiet --frozen --no-dev --extra all --no-emit-project \
+            --output-file "${RUNNER_TEMP}/locked.txt"
+          uv venv --python 3.12 "$venv"
+          # --no-config: pyproject.toml's own constraints carry no hash.
+          uv pip install --no-config --python "$venv" --require-hashes \
+            -r "${RUNNER_TEMP}/locked.txt"
+          uv pip install --python "$venv" --no-deps dist/*.whl
+          uv pip check --python "$venv"
+          "$venv/bin/markdown-vault-mcp" --help
+
+  mcpb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      # Render/validate/pack/smoke live in the shared composite action, which
+      # unstable.yml uses too (#331).
+      - name: Build and smoke-test mcpb bundle
+        id: build
+        uses: ./.github/actions/build-mcpb
+        with:
+          version: ${{ inputs.version }}
+
+      # The project's own assertions on the bundle and the plugin manifests.
+      - name: Project-specific artifact checks
+        env:
+          VERSION: ${{ inputs.version }}
+          BUNDLE: ${{ steps.build.outputs.bundle }}
+        run: ./packaging/pre-release-checks.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: mcpb-bundle
+          path: dist/markdown-vault-mcp-*.mcpb
+          if-no-files-found: error
+          overwrite: true
+
+  # The plugin zip is the channel's thick artifact: it vendors the project's
+  # own wheel and launches it from ${CLAUDE_PLUGIN_ROOT}, so unlike the
+  # marketplace entry (a thin PyPI pointer) it installs at a version PyPI has
+  # never seen.  That is what makes an rc's plugin testable:
+  # `claude --plugin-url <asset>` loads it for one session with no marketplace
+  # entry and no install record.
+  plugin-zip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Build and smoke-test plugin zip
+        uses: ./.github/actions/build-plugin-zip
+        with:
+          version: ${{ inputs.version }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: plugin-zip
+          path: dist/markdown-vault-mcp-plugin-*.zip
+          if-no-files-found: error
+          overwrite: true
+
+  linux-packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Create output directory
+        run: mkdir -p dist
+
+      - name: Bake package version into postinstall script
+        env:
+          VERSION: ${{ inputs.version }}
+        run: sed -i "s|\${VERSION:-}|${VERSION}|" packaging/scripts/postinstall.sh
+
+      - name: Build .deb package
+        uses: burningalchemist/action-gh-nfpm@eeac96f42da23d091eec0d0088bf05cac0ceb9f3  # v1
+        with:
+          nfpm_version: "2.41.1"
+          packager: deb
+          config: packaging/nfpm.yaml
+          target: dist/
+        env:
+          VERSION: ${{ inputs.version }}
+          ARCH: amd64
+
+      - name: Build .rpm package
+        uses: burningalchemist/action-gh-nfpm@eeac96f42da23d091eec0d0088bf05cac0ceb9f3  # v1
+        with:
+          nfpm_version: "2.41.1"
+          packager: rpm
+          config: packaging/nfpm.yaml
+          target: dist/
+        env:
+          VERSION: ${{ inputs.version }}
+          ARCH: x86_64
+
+      # Read, never installed: the postinstall script installs this version
+      # from PyPI or the GitHub release, where it does not exist yet.
+      - name: Check the packages' contents
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          unit=/usr/lib/systemd/system/markdown-vault-mcp.service
+          baked="PKG_VERSION=\"${VERSION}\""
+          deb=$(ls dist/*.deb)
+          rpm=$(ls dist/*.rpm)
+          expect() {  # <what was read> <text it must contain> <where>
+            local content="$1" wanted="$2" where="$3"
+            grep -qF -- "$wanted" <<<"$content" \
+              || { echo "::error::${where} does not contain: ${wanted}"; exit 1; }
+          }
+          expect "$(dpkg-deb --field "$deb" Package)" markdown-vault-mcp "$deb"
+          expect "$(dpkg-deb --contents "$deb")" "$unit" "$deb"
+          expect "$(dpkg-deb --info "$deb" postinst)" "$baked" "$deb"
+          expect "$(rpm -qp --queryformat '%{NAME}' "$rpm")" markdown-vault-mcp "$rpm"
+          expect "$(rpm -qp --list "$rpm")" "$unit" "$rpm"
+          expect "$(rpm -qp --scripts "$rpm")" "$baked" "$rpm"
+
+      - name: Create versionless copies for stable download URLs
+        run: |
+          cp dist/markdown-vault-mcp_*.deb dist/markdown-vault-mcp_latest.deb
+          cp dist/markdown-vault-mcp-*.rpm dist/markdown-vault-mcp_latest.rpm
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: linux-packages
+          path: |
+            dist/*.deb
+            dist/*.rpm
+          if-no-files-found: error
+          overwrite: true
+
+  # Builds the image into an OCI archive instead of pushing it.  The publish
+  # job copies that archive, so the image in the registry has the digest that
+  # was built and checked here.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      digest: ${{ steps.archive.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4
+
+      - name: Extract metadata (labels)
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          # For the version label only: publish-docker decides the tags.
+          tags: |
+            type=raw,value=v${{ inputs.version }}
+          # The revision is set explicitly: metadata-action's own value comes
+          # from the event, which is not always the commit built here.
+          labels: |
+            org.opencontainers.image.title=markdown-vault-mcp
+            org.opencontainers.image.description=Generic markdown vault MCP with hybrid search
+            org.opencontainers.image.vendor=pvliesdonk
+            io.modelcontextprotocol.server.name=io.github.pvliesdonk/markdown-vault-mcp
+            org.opencontainers.image.revision=${{ inputs.ref }}
+
+      - name: Build Docker image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7
+        with:
+          # A path context builds the checked-out commit; the default git
+          # context would build the event's.
+          context: .
+          platforms: linux/amd64,linux/arm64
+          outputs: type=oci,dest=${{ runner.temp }}/image.tar
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          # ignore-error: release.yml runs on pull_request closed, whose
+          # Actions cache token has no writable scopes — without it the
+          # cache export hard-fails the whole (otherwise successful) build.
+          cache-to: type=gha,mode=max,ignore-error=true
+
+      # skopeo comes with the runner image.  publish-docker uses it on the
+      # same runner label, so a runner without it fails here, before the tag.
+      #
+      # publish-docker compares what it pushed with the digest this job hands
+      # over.  A digest that is not the archive's would fail every release
+      # after its tag, so it is proven here.
+      - name: Verify the archive has the digest the build reported
+        id: archive
+        env:
+          BUILT_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          sum=$(skopeo inspect --raw "oci-archive:${RUNNER_TEMP}/image.tar" | sha256sum)
+          digest="sha256:${sum%% *}"
+          if [ "$digest" != "$BUILT_DIGEST" ]; then
+            echo "::error::the archive holds ${digest}, but the build reported '${BUILT_DIGEST}'"
+            exit 1
+          fi
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      # amd64 comes last: both take the image's own name, and the SBOM below
+      # reads the one that is left.
+      - name: Start each platform's image
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}:v${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          for arch in arm64 amd64; do
+            skopeo copy --override-os linux --override-arch "$arch" \
+              "oci-archive:${RUNNER_TEMP}/image.tar" \
+              "docker-archive:${RUNNER_TEMP}/${arch}.tar:${IMAGE}"
+            docker load --input "${RUNNER_TEMP}/${arch}.tar"
+            docker run --rm --platform "linux/${arch}" "$IMAGE" \
+              markdown-vault-mcp --help
+          done
+
+      - name: Generate SBOM for Docker image
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+        with:
+          image: ghcr.io/${{ github.repository }}:v${{ inputs.version }}
+          format: cyclonedx-json
+          output-file: sbom-docker.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: docker-image
+          path: ${{ runner.temp }}/image.tar
+          # The layers are compressed already.
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: docker-sbom
+          path: sbom-docker.cdx.json
+          if-no-files-found: error
+          overwrite: true
+
+  registry-publisher:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha256: ${{ steps.fetch.outputs.sha256 }}
+    steps:
+      - name: Fetch mcp-publisher
+        id: fetch
+        env:
+          # v1.7.x is the first that requests the per-deployment OIDC audience
+          # the registry now requires (PR modelcontextprotocol/registry#1229,
+          # merged 2026-04-30 — production registry expects audience
+          # `https://registry.modelcontextprotocol.io`; v1.5.0 still requests
+          # `mcp-registry` and fails token exchange with HTTP 401).
+          MCP_PUBLISHER_VERSION: v1.7.6
+          MCP_PUBLISHER_SHA256: bcc96ca630cae4cf503b4550bd4a17462d42ad4819273bee56f4385bb059ddee
+        run: |
+          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz" -o mcp-publisher.tar.gz
+          echo "${MCP_PUBLISHER_SHA256}  mcp-publisher.tar.gz" | sha256sum -c
+          tar tzf mcp-publisher.tar.gz mcp-publisher
+          echo "sha256=${MCP_PUBLISHER_SHA256}" >> "$GITHUB_OUTPUT"
+
+      # The tarball, not the binary: an artifact loses the executable bit.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: mcp-publisher
+          path: mcp-publisher.tar.gz
+          if-no-files-found: error
+          overwrite: true

@@ -1,7 +1,9 @@
 # Release-PR flow, half two of two (knope; fastmcp-server-template#406).
 # Merge = release: when a release PR (head `knope/prepare/<base>`, opened by
-# release-prepare.yml) merges, run knope's tag-release workflow on the PR's
-# merge commit, then fan out the publishes.  Inside knope.toml the
+# release-prepare.yml) merges, build and check everything from the PR's merge
+# commit (build-release.yml), run knope's tag-release workflow on that commit,
+# then fan out the publishes, which upload the files built before the tag and
+# build nothing (#3194).  Inside knope.toml the
 # same-source promotion guard (scripts/promotion_guard.sh) runs BEFORE the
 # Release step, so a guard refusal fails the release job with no tag created
 # (release-vision section 4.4 — tags are immutable; a refusal must leave
@@ -32,7 +34,8 @@ permissions:
   contents: read
 
 jobs:
-  release:
+  # The cheap refusals, before anything is built.
+  check:
     # Only merged release PRs; the head-ref prefix is the prep-branch
     # namespace release-prepare.yml creates (per base, so concurrent release
     # PRs on main and release/X.Y stay distinguishable here).  Defense in
@@ -50,40 +53,15 @@ jobs:
       (github.event.pull_request.base.ref == github.event.repository.default_branch ||
        startsWith(github.event.pull_request.base.ref, 'release/'))
     runs-on: ubuntu-latest
-    # Per-base buckets: a patch release off release/X.Y must not serialise
-    # behind (or cancel) a release off main.  (release-prepare.yml's bucket
-    # is deliberately GLOBAL instead — its version reservation must be
-    # atomic across bases.)  Cross-branch resources stay safe without a
-    # global bucket here: the GitHub-release/PyPI writes are per-version,
-    # docs deploys serialise in docs.yml, the GitHub latest-release pointer
-    # self-orders (see the demote step below), and every mutable rolling
-    # channel — Docker latest/vX/vX.Y, the marketplace entry, the registry
-    # entry — rechecks tag ordering at publish time under its own global
-    # concurrency group (see those jobs).
-    concurrency:
-      group: release-${{ github.event.pull_request.base.ref }}
-      cancel-in-progress: false
-    timeout-minutes: 30
-
-    permissions:
-      contents: write
-      id-token: write
-
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      is_prerelease: ${{ steps.version.outputs.is_prerelease }}
     steps:
-      - name: Checkout the release PR's merge commit (full depth, with tags)
+      - name: Checkout the release PR's merge commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
-          # The MERGE COMMIT, not the base branch head: a commit landing on
-          # the base between merge and checkout must neither get tagged as
-          # the release nor spuriously trip the promotion guard.  The merge
-          # commit is exactly what "merging the release PR is the release"
-          # promises to tag.
           ref: ${{ github.event.pull_request.merge_commit_sha }}
-          # Full history + tags: the promotion guard diffs HEAD against the
-          # highest reachable rc tag of the target version, and the ordering
-          # step below compares the new tag against every stable.
-          fetch-depth: 0
-          fetch-tags: true
 
       # Swap-completeness guard (migration P1.0/P2): during the additive
       # phase this interlock kept the knope flow inert while
@@ -127,6 +105,83 @@ jobs:
           fi
           echo "prep head matches its base: ${HEAD_REF} <- ${BASE_REF}"
 
+      # Everything downstream derives from the merged, reviewed diff: the
+      # version is what knope stamped into pyproject.toml (the tag is
+      # v<version>), and prerelease-ness is the `-rc.` marker in it.
+      #
+      # An existing tag means this release was already cut.  "Re-run all
+      # jobs" would build its files a second time and publish those beside
+      # the first ones; "Re-run failed jobs" keeps the files that were
+      # checked before the tag.  A listing that fails refuses too: nothing is
+      # tagged yet, so stopping costs nothing.
+      - name: Read the version and refuse one that is already tagged
+        id: version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)"
+          if [ -z "$version" ]; then
+            echo "::error::could not read a version from the merged pyproject.toml"
+            exit 1
+          fi
+          existing="$(git ls-remote --tags --refs origin "refs/tags/v${version}")"
+          if [ -n "$existing" ]; then
+            echo "::error::v${version} is already tagged. To finish a release that is partly out, use 'Re-run failed jobs' on its workflow run: it publishes the files that were built and checked before the tag."
+            exit 1
+          fi
+          case "$version" in
+            *-rc.*) is_prerelease=true ;;
+            *) is_prerelease=false ;;
+          esac
+          {
+            echo "version=${version}"
+            echo "is_prerelease=${is_prerelease}"
+          } >> "$GITHUB_OUTPUT"
+
+  # Whatever can fail without publishing anything fails here, while there is
+  # no tag yet.  The commit is named by its SHA: the tag does not exist.
+  build:
+    needs: check
+    uses: ./.github/workflows/build-release.yml
+    with:
+      version: ${{ needs.check.outputs.version }}
+      ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+  release:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    # Per-base buckets: a patch release off release/X.Y must not serialise
+    # behind (or cancel) a release off main.  (release-prepare.yml's bucket
+    # is deliberately GLOBAL instead — its version reservation must be
+    # atomic across bases.)  Cross-branch resources stay safe without a
+    # global bucket here: the GitHub-release/PyPI writes are per-version,
+    # docs deploys serialise in docs.yml, the GitHub latest-release pointer
+    # self-orders (see the demote step below), and every mutable rolling
+    # channel — Docker latest/vX/vX.Y, the marketplace entry, the registry
+    # entry — rechecks tag ordering at publish time under its own global
+    # concurrency group (see those jobs).
+    concurrency:
+      group: release-${{ github.event.pull_request.base.ref }}
+      cancel-in-progress: false
+    timeout-minutes: 30
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout the release PR's merge commit (full depth, with tags)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          # The MERGE COMMIT, not the base branch head: a commit landing on
+          # the base between merge and checkout must neither get tagged as
+          # the release nor spuriously trip the promotion guard.  The merge
+          # commit is exactly what "merging the release PR is the release"
+          # promises to tag.
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          # Full history + tags: the promotion guard diffs HEAD against the
+          # highest reachable rc tag of the target version, and the ordering
+          # step below compares the new tag against every stable.
+          fetch-depth: 0
+          fetch-tags: true
+
       # knope-dev/action installs the pinned knope CLI.  Renovate: the
       # action ref is covered by the template repo's jinja-workflow regex
       # manager, and the `version:` input below by its knope-cli regex
@@ -148,31 +203,24 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
         run: knope tag-release --verbose
 
-      # Everything downstream derives from the merged, reviewed diff: the
-      # version is what knope stamped into pyproject.toml (the tag is
-      # v<version>), and prerelease-ness is the `-rc.` marker in it.  The
-      # tag itself was created remotely by knope's Release step, so re-fetch
-      # tags to make it visible to the ordering computation below.
-      - name: Resolve the released version from the merged diff
+      # knope read the same pyproject.toml as the check job, so the tag it
+      # created must be that version's.  Its Release step created the tag
+      # remotely: re-fetch tags to make it visible to the ordering
+      # computation below.
+      - name: Confirm the tag of the checked version
         id: release
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          IS_PRERELEASE: ${{ needs.check.outputs.is_prerelease }}
         run: |
-          version="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)"
-          if [ -z "$version" ]; then
-            echo "::error::could not read a version from the merged pyproject.toml"
-            exit 1
-          fi
-          tag="v${version}"
-          case "$version" in
-            *-rc.*) is_prerelease=true ;;
-            *) is_prerelease=false ;;
-          esac
+          tag="v${VERSION}"
           git fetch --tags --force origin
           git rev-parse -q --verify "refs/tags/${tag}" > /dev/null \
             || { echo "::error::knope tag-release reported success but tag ${tag} does not exist"; exit 1; }
           {
-            echo "version=${version}"
+            echo "version=${VERSION}"
             echo "tag=${tag}"
-            echo "is_prerelease=${is_prerelease}"
+            echo "is_prerelease=${IS_PRERELEASE}"
           } >> "$GITHUB_OUTPUT"
 
       # Advisory bookkeeping for the cut, independent of artifact publication.
@@ -353,37 +401,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release edit ${{ steps.release.outputs.tag }} --latest=false
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-        with:
-          version: "0.14"
-
-      - name: Setup Python
-        run: uv python install 3.12
-
-      - name: Build package
-        run: uv build
-
-      - name: Generate SBOM
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
-        with:
-          path: .
-          format: cyclonedx-json
-          output-file: sbom.cdx.json
-          upload-artifact: false
-          upload-release-assets: false
-
-      - name: Upload SBOM and build artifacts to GitHub Release
-        run: gh release upload ${{ steps.release.outputs.tag }} sbom.cdx.json dist/* --clobber
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
-        with:
-          name: dist
-          path: dist/
-
     outputs:
       # "true" only when the release job ran to a successful tag — the
       # single source every publish gate below derives from, so gate state
@@ -398,7 +415,7 @@ jobs:
       is_newest_rc: ${{ steps.ordering.outputs.is_newest_rc }}
 
   publish-pypi:
-    needs: release
+    needs: [build, release]
     # Every release, rc included.  PyPI versions are immutable and unordered,
     # so a backport patch from an old release/X.Y publishes too: installers
     # pinned below a newer major are exactly who a backport serves.
@@ -458,7 +475,7 @@ jobs:
           verbose: true
 
   publish-docker:
-    needs: release
+    needs: [build, release]
     if: needs.release.outputs.released == 'true'
     runs-on: ubuntu-latest
     # One global bucket per mutable rolling channel: competing stable
@@ -487,12 +504,6 @@ jobs:
         with:
           ref: ${{ needs.release.outputs.tag }}
           fetch-depth: 1
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4
 
       - name: Log in to Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4
@@ -619,134 +630,67 @@ jobs:
             type=raw,value=rc,enable=${{ steps.recheck.outputs.is_newest_rc == 'true' }}
             type=raw,value=v${{ steps.version.outputs.minor }},enable=${{ steps.recheck.outputs.is_latest_minor == 'true' }}
             type=raw,value=v${{ steps.version.outputs.major }},enable=${{ steps.recheck.outputs.is_latest_major == 'true' }}
-          labels: |
-            org.opencontainers.image.title=markdown-vault-mcp
-            org.opencontainers.image.description=Generic markdown vault MCP with hybrid search
-            org.opencontainers.image.vendor=pvliesdonk
-            io.modelcontextprotocol.server.name=io.github.pvliesdonk/markdown-vault-mcp
 
-      - name: Build and push Docker image
-        id: build-push
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7
+      - name: Download the built image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          # ignore-error: this workflow runs on pull_request closed, whose
-          # Actions cache token has no writable scopes — without it the
-          # cache export hard-fails the whole (otherwise successful) build.
-          cache-to: type=gha,mode=max,ignore-error=true
+          name: docker-image
+          path: image/
+
+      # Copies the archive build-release.yml built and started, index and
+      # attestation manifests included, instead of building again.  The
+      # digest names the exact contents, so comparing it before the first push
+      # and after each one proves that the published image is the checked one.
+      - name: Push the built image under every tag
+        id: push
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          BUILT_DIGEST: ${{ needs.build.outputs.image-digest }}
+        run: |
+          set -euo pipefail
+          test -n "$TAGS" || { echo "::error::no image tags to push"; exit 1; }
+          sum=$(skopeo inspect --raw oci-archive:image/image.tar | sha256sum)
+          if [ "sha256:${sum%% *}" != "$BUILT_DIGEST" ]; then
+            echo "::error::the downloaded archive holds sha256:${sum%% *}, not ${BUILT_DIGEST}"
+            exit 1
+          fi
+          while IFS= read -r tag; do
+            skopeo copy --all --preserve-digests --retry-times 3 \
+              --digestfile pushed-digest \
+              oci-archive:image/image.tar "docker://${tag}"
+            pushed=$(cat pushed-digest)
+            if [ "$pushed" != "$BUILT_DIGEST" ]; then
+              echo "::error::${tag} was pushed as ${pushed}, but ${BUILT_DIGEST} is what was built and checked"
+              exit 1
+            fi
+          done <<< "$TAGS"
+          echo "digest=${BUILT_DIGEST}" >> "$GITHUB_OUTPUT"
 
       - name: Generate artifact attestation
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4
         with:
           subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          subject-digest: ${{ steps.build-push.outputs.digest }}
+          subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
-      - name: Generate SBOM for Docker image
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+      - name: Download the image's SBOM
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
-          image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build-push.outputs.digest }}
-          format: cyclonedx-json
-          output-file: sbom-docker.cdx.json
-          upload-artifact: false
-          upload-release-assets: false
+          name: docker-sbom
 
       - name: Attest Docker SBOM
         uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e  # v4
         with:
           subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          subject-digest: ${{ steps.build-push.outputs.digest }}
+          subject-digest: ${{ steps.push.outputs.digest }}
           sbom-path: sbom-docker.cdx.json
           push-to-registry: true
 
-  publish-linux-packages:
-    needs: release
-    # Runs for rcs too: this only attaches deb/rpm to the version's own
-    # GitHub release — a per-version immutable channel like the wheel and
-    # mcpb assets, not an external publish surface.
-    if: needs.release.outputs.released == 'true'
-    runs-on: ubuntu-latest
-
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-        with:
-          ref: ${{ needs.release.outputs.tag }}
-          fetch-depth: 1
-
-      - name: Create output directory
-        run: mkdir -p dist
-
-      - name: Bake package version into postinstall script
-        env:
-          VERSION: ${{ needs.release.outputs.version }}
-        run: sed -i "s|\${VERSION:-}|${VERSION}|" packaging/scripts/postinstall.sh
-
-      - name: Build .deb package
-        uses: burningalchemist/action-gh-nfpm@eeac96f42da23d091eec0d0088bf05cac0ceb9f3  # v1
-        id: deb
-        with:
-          nfpm_version: "2.41.1"
-          packager: deb
-          config: packaging/nfpm.yaml
-          target: dist/
-        env:
-          VERSION: ${{ needs.release.outputs.version }}
-          ARCH: amd64
-
-      - name: Build .rpm package
-        uses: burningalchemist/action-gh-nfpm@eeac96f42da23d091eec0d0088bf05cac0ceb9f3  # v1
-        id: rpm
-        with:
-          nfpm_version: "2.41.1"
-          packager: rpm
-          config: packaging/nfpm.yaml
-          target: dist/
-        env:
-          VERSION: ${{ needs.release.outputs.version }}
-          ARCH: x86_64
-
-      - name: Create versionless copies for stable download URLs
-        run: |
-          cp dist/markdown-vault-mcp_*.deb dist/markdown-vault-mcp_latest.deb
-          cp dist/markdown-vault-mcp-*.rpm dist/markdown-vault-mcp_latest.rpm
-
-      - name: Upload packages to GitHub Release
-        run: gh release upload ${{ needs.release.outputs.tag }} dist/*.deb dist/*.rpm --clobber
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  build-mcpb:
-    needs: release
-    if: needs.release.outputs.released == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-        with:
-          ref: ${{ needs.release.outputs.tag }}
-      # Render/validate/pack/smoke live in the shared composite action so
-      # the pre-release-check workflow exercises the exact same steps a
-      # real release runs (#331).
-      - name: Build and smoke-test mcpb bundle
-        uses: ./.github/actions/build-mcpb
-        with:
-          version: ${{ needs.release.outputs.version }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
-        with:
-          name: mcpb-bundle
-          path: dist/markdown-vault-mcp-*.mcpb
-          if-no-files-found: error
-
-  publish-mcpb:
-    needs: [release, build-mcpb]
+  # The files attached to the version's own GitHub release.  Runs for rcs too:
+  # this is a per-version immutable channel, not a rolling one, and a
+  # candidate's packages, bundle and plugin zip are what its testers install.
+  publish-github-assets:
+    needs: [build, release]
     if: needs.release.outputs.released == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -754,72 +698,30 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
+          name: dist
+          path: assets/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: sbom
+          path: assets/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
           name: mcpb-bundle
-          path: dist/
-      - name: Upload to GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release upload \
-            "${{ needs.release.outputs.tag }}" \
-            dist/markdown-vault-mcp-*.mcpb \
-            --clobber \
-            --repo "${{ github.repository }}"
-
-  # The plugin zip is the channel's thick artifact: it vendors the project's
-  # own wheel and launches it from ${CLAUDE_PLUGIN_ROOT}, so unlike the
-  # marketplace entry (a thin PyPI pointer) it installs at a version PyPI has
-  # never seen.  That is what makes an rc's plugin testable —
-  # `claude --plugin-url <asset>` loads it for one session with no
-  # marketplace entry and no install record, which is the only
-  # marketplace-free install path Claude Code offers.
-  #
-  # Runs for rcs: like the wheel, deb/rpm and mcpb assets, this attaches to
-  # the version's own GitHub release, a per-version immutable channel rather
-  # than an external publish surface.  The rolling marketplace entry stays
-  # stable-only in publish-claude-plugin below.
-  build-plugin-zip:
-    needs: release
-    if: needs.release.outputs.released == 'true'
-    runs-on: ubuntu-latest
-    outputs:
-      present: ${{ steps.build.outputs.present }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
-        with:
-          ref: ${{ needs.release.outputs.tag }}
-      - name: Build and smoke-test plugin zip
-        id: build
-        uses: ./.github/actions/build-plugin-zip
-        with:
-          version: ${{ needs.release.outputs.version }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
-        if: steps.build.outputs.present == 'true'
-        with:
-          name: plugin-zip
-          path: dist/markdown-vault-mcp-plugin-*.zip
-          if-no-files-found: error
-
-  publish-plugin-zip:
-    needs: [release, build-plugin-zip]
-    if: needs.release.outputs.released == 'true' && needs.build-plugin-zip.outputs.present == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
+          path: assets/
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
           name: plugin-zip
-          path: dist/
+          path: assets/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: linux-packages
+          path: assets/
       - name: Upload to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release upload \
-            "${{ needs.release.outputs.tag }}" \
-            dist/markdown-vault-mcp-plugin-*.zip \
-            --clobber \
-            --repo "${{ github.repository }}"
+          TAG: ${{ needs.release.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" assets/* --clobber --repo "$REPO"
 
   # Publishes the marketplace catalog entry by committing straight to the
   # catalog's default branch — a release must not end at an open PR awaiting
@@ -1020,7 +922,7 @@ jobs:
           exit 1
 
   publish-registry:
-    needs: [release, publish-pypi, publish-docker]
+    needs: [build, release, publish-pypi, publish-docker]
     # `is_latest` for the same reason as the marketplace: the registry entry
     # is a discovery surface for the newest release; a backport's audience
     # already holds pins and installs from PyPI or GitHub releases.  As
@@ -1069,20 +971,19 @@ jobs:
           fi
           echo "still_latest=${still_latest}" >> "$GITHUB_OUTPUT"
 
-      - name: Install mcp-publisher
+      - name: Download mcp-publisher
+        if: steps.recheck.outputs.still_latest == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: mcp-publisher
+
+      - name: Unpack mcp-publisher
         if: steps.recheck.outputs.still_latest == 'true'
         env:
-          # v1.7.x is the first that requests the per-deployment OIDC audience
-          # the registry now requires (PR modelcontextprotocol/registry#1229,
-          # merged 2026-04-30 — production registry expects audience
-          # `https://registry.modelcontextprotocol.io`; v1.5.0 still requests
-          # `mcp-registry` and fails token exchange with HTTP 401).
-          MCP_PUBLISHER_VERSION: v1.7.6
-          MCP_PUBLISHER_SHA256: bcc96ca630cae4cf503b4550bd4a17462d42ad4819273bee56f4385bb059ddee
+          SHA256: ${{ needs.build.outputs.publisher-sha256 }}
         run: |
-          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz" -o mcp-publisher.tar.gz
-          echo "${MCP_PUBLISHER_SHA256}  mcp-publisher.tar.gz" | sha256sum -c
-          tar xz -f mcp-publisher.tar.gz mcp-publisher
+          echo "${SHA256}  mcp-publisher.tar.gz" | sha256sum -c
+          tar xzf mcp-publisher.tar.gz mcp-publisher
 
       - name: Authenticate to MCP Registry
         if: steps.recheck.outputs.still_latest == 'true'
