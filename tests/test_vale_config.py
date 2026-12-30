@@ -19,6 +19,7 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.medium  # reads `.vale.ini`, which a small test may not open
 def test_vale_ini_activates_the_template_vocabulary() -> None:
     ini = (REPO_ROOT / ".vale.ini").read_text(encoding="utf-8")
     m = re.search(r"^Vocab\s*=\s*(.+)$", ini, re.M)

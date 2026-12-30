@@ -1,5 +1,11 @@
+"""Every public name of the library says what it is for."""
+
 import importlib
 import inspect
+
+import pytest
+
+pytestmark = pytest.mark.small
 
 # The public API submodules (the package root is a bare skeleton since #903;
 # consumers import from these directly). Every public class/function they
@@ -20,6 +26,11 @@ def _public_members(obj):
         for name, member in vars(obj).items()
         if not name.startswith("_") and not inspect.ismodule(member)
     ]
+
+
+def _is_method_or_property(member: object) -> bool:
+    """Whether a member of a class can carry a docstring of its own."""
+    return callable(member) or isinstance(member, property)
 
 
 def test_all_exported_symbols_have_docstrings():
@@ -46,51 +57,24 @@ def test_all_exported_symbols_have_docstrings():
 
 
 def test_vault_public_methods_have_docstrings():
-    """Every public Vault method must have a docstring."""
+    """Every public Vault method and property must have a docstring."""
     from markdown_vault_mcp.vault import Vault
 
     missing = [
         name
         for name, member in _public_members(Vault)
-        if callable(member) and member.__doc__ is None
+        if _is_method_or_property(member) and member.__doc__ is None
     ]
     assert not missing, f"Vault methods missing docstrings: {missing}"
 
 
 def test_gitwritestrategy_public_methods_have_docstrings():
-    """Every public GitWriteStrategy method must have a docstring."""
+    """Every public GitWriteStrategy method and property must have a docstring."""
     from markdown_vault_mcp.git import GitWriteStrategy
 
     missing = [
         name
         for name, member in _public_members(GitWriteStrategy)
-        if callable(member) and member.__doc__ is None
+        if _is_method_or_property(member) and member.__doc__ is None
     ]
     assert not missing, f"GitWriteStrategy methods missing docstrings: {missing}"
-
-
-def test_all_mcp_tools_have_icons():
-    """Every @mcp.tool decorator in _server_*.py must include icons=."""
-    import ast
-    from pathlib import Path
-
-    server_dir = Path(__file__).parent.parent / "src" / "markdown_vault_mcp"
-    paths = sorted(server_dir.glob("_server_*.py"))
-    assert paths, f"No _server_*.py files found under {server_dir.resolve()}"
-    missing = []
-    for path in paths:
-        tree = ast.parse(path.read_text())
-        for node in ast.walk(tree):
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            for decorator in node.decorator_list:
-                if not (
-                    isinstance(decorator, ast.Call)
-                    and isinstance(decorator.func, ast.Attribute)
-                    and decorator.func.attr == "tool"
-                ):
-                    continue
-                has_icons = any(kw.arg == "icons" for kw in decorator.keywords)
-                if not has_icons:
-                    missing.append(f"{path.name}::{node.name}")
-    assert not missing, f"@mcp.tool decorators missing icons=: {missing}"

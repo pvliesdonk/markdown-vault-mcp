@@ -20,8 +20,11 @@ class TestEnv:
         monkeypatch.setenv("MYAPP_FOO", "hello")
         assert env("MYAPP", "FOO") == "hello"
 
-    def test_empty_string_treated_as_unset(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setenv("MYAPP_FOO", "")
+    @pytest.mark.parametrize("blank", ["", "   "])
+    def test_empty_string_treated_as_unset(
+        self, monkeypatch: pytest.MonkeyPatch, blank: str
+    ):
+        monkeypatch.setenv("MYAPP_FOO", blank)
         assert env("MYAPP", "FOO", default="fallback") == "fallback"
 
     def test_strips_whitespace(self, monkeypatch: pytest.MonkeyPatch):

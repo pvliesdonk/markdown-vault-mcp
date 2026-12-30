@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
@@ -15,6 +16,7 @@ from markdown_vault_mcp._path_policy import (
     PathPolicy,
     canonical_vault_path,
     is_canonical_vault_path,
+    real_vault_path,
 )
 from markdown_vault_mcp._transfer_sink import VaultTransferSink
 from markdown_vault_mcp.config import ProjectConfig
@@ -26,7 +28,6 @@ from tests.conftest import wait_for_writer_drain
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 
 # --- the canonical spelling ------------------------------------------------
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
         ("", ""),
         ("/a.md", "/a.md"),
         ("//a.md", "/a.md"),
+        ("/", "/"),
         ("..foo/b...md", "..foo/b...md"),
         ("a\\b.md", "a\\b.md"),
     ],
@@ -162,6 +164,9 @@ def test_a_folded_route_judges_a_leading_slash_as_a_vault_folder(
     policy = PathPolicy(absent_dir)
     assert _closed_read(policy, "/.obsidian/sub", folded=True)
     assert not _closed_read(policy, "/sub", folded=True)
+    # This pattern, unlike the default ones, matches only from the vault root.
+    policy = PathPolicy(no_access=["secret/**"])
+    assert _closed_read(policy, "/secret/sub", folded=True)
 
 
 @pytest.mark.small
@@ -178,6 +183,30 @@ def test_the_vaults_own_absolute_spelling_is_judged_by_its_real_location(
 @pytest.mark.small
 def test_without_a_vault_root_a_leading_slash_is_judged_by_its_spelling() -> None:
     assert _closed_read(PathPolicy(), "/.obsidian/w.md")
+    assert PathPolicy().admit_write("/x.md") == "/x.md"
+
+
+@pytest.mark.medium
+def test_another_name_for_the_vault_does_not_open_a_closed_path(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "vault"
+    root.mkdir()
+    (tmp_path / "alias").symlink_to(root, target_is_directory=True)
+    policy = PathPolicy(root, no_access=["secret/**"])
+    closed, served = (f"{tmp_path}/alias/{name}/x.md" for name in ("secret", "open"))
+    assert _closed_read(policy, closed)
+    with pytest.raises(InvalidRequestError, match="is closed to clients"):
+        policy.admit_write(closed)
+    assert not _closed_read(policy, served)
+    assert policy.admit_write(served) == served
+
+
+@pytest.mark.small
+def test_the_real_location_of_the_vault_root_is_empty(absent_dir: Path) -> None:
+    assert real_vault_path(absent_dir, ".") == ""
+    assert real_vault_path(absent_dir, "a/x.md") == "a/x.md"
+    assert real_vault_path(absent_dir, "..") is None
 
 
 # --- the vault's own absolute spelling (#2697) ----------------------------------
@@ -201,6 +230,11 @@ def test_the_vault_spelling_strips_the_root_as_configured_and_as_resolved(
 
 
 @pytest.mark.small
+def test_a_vault_at_the_file_system_root_has_a_vault_spelling() -> None:
+    assert PathPolicy(Path("/")).vault_spelling("/sub/x.md") == "sub/x.md"
+
+
+@pytest.mark.small
 def test_a_folder_spelled_as_the_vaults_absolute_path_is_folded(
     absent_dir: Path,
 ) -> None:
@@ -210,7 +244,9 @@ def test_a_folder_spelled_as_the_vaults_absolute_path_is_folded(
     assert policy.fold_folder(f"{root}//open/./") == "open/"
     assert policy.fold_folder(f"{root}") == ""
     assert policy.fold_folder("/elsewhere/open") == "/elsewhere/open"
+    assert policy.fold_folder("/elsewhere//open") == "/elsewhere//open"
     assert policy.fold_folder(f"{root}/../open") == f"{root}/../open"
+    assert policy.fold_folder(f"{root}\\..\\open") == f"{root}\\..\\open"
     assert policy.fold_folder("open") == "open"
     assert PathPolicy().fold_folder(f"{root}/open") == f"{root}/open"
 
@@ -229,6 +265,17 @@ def test_a_write_refuses_the_vaults_absolute_spelling_of_a_closed_path(
     assert policy.admit_write("/elsewhere/y.md") == "/elsewhere/y.md"
     with pytest.raises(InvalidRequestError, match="is closed to clients"):
         policy.admit_write("/secret/y.md")
+
+
+@pytest.mark.small
+def test_the_refusal_names_the_argument_and_the_path() -> None:
+    policy = PathPolicy(no_access=["secret/**"])
+    with pytest.raises(InvalidRequestError, match=r"^Path 'secret/a' is closed"):
+        policy.admit_write("secret//a")
+    with pytest.raises(InvalidRequestError, match=r"^old_dir 'secret/a' is closed"):
+        policy.admit_folder_move("secret/a", "to")
+    with pytest.raises(InvalidRequestError, match=r"^new_dir 'secret/b' is closed"):
+        policy.admit_folder_move("from", "secret/b")
 
 
 # --- the vault routes --------------------------------------------------------

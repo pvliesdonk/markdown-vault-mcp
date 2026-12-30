@@ -1,10 +1,9 @@
-"""Tests for the index's link-graph queries, and for the tools that offer them."""
+"""Tests for the index's link-graph queries."""
 
 from __future__ import annotations
 
 from contextlib import closing
 from itertools import pairwise
-from typing import TYPE_CHECKING
 
 import pytest
 from hypothesis import given, settings
@@ -16,12 +15,7 @@ from markdown_vault_mcp.types import (
     LinkInfo,
     ParsedNote,
 )
-from tests.conftest import _meta_stale, _parse_tool_data, wait_for_mcp_writer_drain
 from tests.fixtures.link_index import link_index
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -217,76 +211,6 @@ class TestFTSGetMostLinked:
         assert rows[0]["title"] == "Target Note"
         assert rows[0]["folder"] == "notes"
         assert "backlink_count" in rows[0]
-
-
-# ---------------------------------------------------------------------------
-# MCP tools
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def mcp_graph_vault(tmp_path: Path) -> Path:
-    """Minimal vault for MCP graph tool tests."""
-    vault = tmp_path / "vault"
-    vault.mkdir()
-    (vault / "hub.md").write_text("# Hub\n\nCentral.\n")
-    (vault / "src.md").write_text("# Src\n\nSee [Hub](hub.md).\n")
-    (vault / "orphan.md").write_text("# Orphan\n\nAlone.\n")
-    return vault
-
-
-@pytest.fixture
-def _mcp_env_graph(
-    _clear_env: None, mcp_graph_vault: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(mcp_graph_vault))
-
-
-class TestMCPGraphTools:
-    async def test_get_orphan_notes_tool(self, _mcp_env_graph: None) -> None:
-        """get_orphan_notes MCP tool returns orphan notes."""
-        from fastmcp import Client
-
-        from tests.server_factory import make_server
-
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool("get_orphan_notes", {})
-        items = _parse_tool_data(result)
-        assert isinstance(items, list)
-        paths = {item["path"] for item in items}
-        assert "orphan.md" in paths
-        assert "hub.md" not in paths
-
-    async def test_get_most_linked_tool(self, _mcp_env_graph: None) -> None:
-        """get_most_linked MCP tool returns hub note first."""
-        from fastmcp import Client
-
-        from tests.server_factory import make_server
-
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool("get_most_linked", {"limit": 5})
-        items = _parse_tool_data(result)
-        assert isinstance(items, list)
-        assert len(items) >= 1
-        assert items[0]["path"] == "hub.md"
-        assert items[0]["backlink_count"] == 1
-
-    async def test_get_most_linked_tool_limit(self, _mcp_env_graph: None) -> None:
-        """get_most_linked respects the limit parameter."""
-        from fastmcp import Client
-
-        from tests.server_factory import make_server
-
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool("get_most_linked", {"limit": 1})
-        items = _parse_tool_data(result)
-        assert len(items) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -515,121 +439,3 @@ def test_a_connection_is_a_shortest_one(
     assert len(found) - 1 == hops
     for step in pairwise(_PATHS.index(path) for path in found):
         assert step in links or step[::-1] in links
-
-
-# ---------------------------------------------------------------------------
-# MCP tool: get_connection_path
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def mcp_path_vault(tmp_path: Path) -> Path:
-    """Vault for MCP connection-path tests: a→b→c, plus isolated."""
-    vault = tmp_path / "vault"
-    vault.mkdir()
-    (vault / "a.md").write_text("# A\n\nSee [B](b.md).\n", encoding="utf-8")
-    (vault / "b.md").write_text("# B\n\nSee [C](c.md).\n", encoding="utf-8")
-    (vault / "c.md").write_text("# C\n\nEnd.\n", encoding="utf-8")
-    (vault / "isolated.md").write_text("# Isolated\n\nNo links.\n", encoding="utf-8")
-    return vault
-
-
-@pytest.fixture
-def _mcp_env_path(
-    _clear_env: None, mcp_path_vault: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(mcp_path_vault))
-
-
-class TestMCPGetConnectionPath:
-    async def test_found_path(self, _mcp_env_path: None) -> None:
-        """get_connection_path tool returns found=True and correct path."""
-        from fastmcp import Client
-
-        from tests.server_factory import make_server
-
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                "get_connection_path", {"source": "a.md", "target": "c.md"}
-            )
-        assert _meta_stale(result) is False
-        data = _parse_tool_data(result)
-        assert data["found"] is True
-        assert data["path"] == ["a.md", "b.md", "c.md"]
-        assert data["hops"] == 2
-
-    async def test_not_found_path(self, _mcp_env_path: None) -> None:
-        """get_connection_path tool returns found=False when no path exists."""
-        from fastmcp import Client
-
-        from tests.server_factory import make_server
-
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                "get_connection_path",
-                {"source": "a.md", "target": "isolated.md"},
-            )
-        assert _meta_stale(result) is False
-        data = _parse_tool_data(result)
-        assert data["found"] is False
-        assert data["path"] == []
-        assert data["hops"] == -1
-
-    async def test_source_equals_target(self, _mcp_env_path: None) -> None:
-        """get_connection_path tool returns found=True with 0 hops for source==target."""
-        from fastmcp import Client
-
-        from tests.server_factory import make_server
-
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                "get_connection_path", {"source": "a.md", "target": "a.md"}
-            )
-        assert _meta_stale(result) is False
-        data = _parse_tool_data(result)
-        assert data["found"] is True
-        assert data["path"] == ["a.md"]
-        assert data["hops"] == 0
-
-    async def test_invalid_source_raises_error(self, _mcp_env_path: None) -> None:
-        """get_connection_path tool surfaces ValueError for an unindexed source path."""
-        from fastmcp import Client
-        from fastmcp.exceptions import ToolError
-
-        from tests.server_factory import make_server
-
-        server = make_server()
-        async with Client(server) as client:
-            with pytest.raises(ToolError):
-                await client.call_tool(
-                    "get_connection_path",
-                    {"source": "nonexistent.md", "target": "a.md"},
-                )
-
-    async def test_get_connection_path_with_wait_for_pending_writes(
-        self, _mcp_env_path: None
-    ) -> None:
-        """wait_for_pending_writes=True blocks until writer drained; index_stale is False."""
-        from fastmcp import Client
-
-        from tests.server_factory import make_server
-
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                "get_connection_path",
-                {
-                    "source": "a.md",
-                    "target": "c.md",
-                    "wait_for_pending_writes": True,
-                },
-            )
-        assert _meta_stale(result) is False
-        assert _parse_tool_data(result)["found"] is True

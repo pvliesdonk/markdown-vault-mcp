@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -328,6 +329,28 @@ def test_failure_preserves_outer_transaction_and_backend_errors(
     assert conn.in_transaction
     conn.rollback()
     assert index.count_documents_matching(NoteQuery(query="target")).total == 1
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("stored", "fault"),
+    [
+        ("{", json.JSONDecodeError),
+        # Valid JSON, with more digits than Python turns into an integer.
+        ('{"number": ' + "1" * 5000 + "}", ValueError),
+    ],
+    ids=["no JSON", "a number that is too long"],
+)
+def test_a_stored_row_that_cannot_be_decoded_is_no_refusal(
+    index: FTSIndex, stored: str, fault: type[Exception]
+) -> None:
+    """The caller's request was fine, so this is not an InvalidRequestError."""
+    add_note(index, "a.md")
+    index._conn().execute("UPDATE documents SET frontmatter_json = ?", (stored,))
+    query = NoteQuery()
+    with pytest.raises(ValueError) as raised:
+        index.query_documents(query)
+    assert type(raised.value) is fault
 
 
 @pytest.mark.small

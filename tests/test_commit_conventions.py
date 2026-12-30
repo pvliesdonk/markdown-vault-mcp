@@ -1,19 +1,10 @@
-"""Guards for the commit-type contract between the gate, knope, and the docs.
+"""Which pull-request titles CI accepts, and what ``AGENTS.md`` says of them.
 
-Three parties define what a commit subject means here: `scripts/check_pr_title.py`
-(what CI rejects before a squash merge turns a title into a subject), knope
-(the release tool, which counts only `feat`, `fix`, and the `!`/breaking
-marker — every other type is invisible to both the version computation and
-`CHANGELOG.md`, silently), and `AGENTS.md` (what a contributor reads). Let
-any one drift and the failure is silent: knope does not warn about a subject
-it does not count, it simply ignores it — the same silent-drop class the
-gate was built around under python-semantic-release, so the gate's rationale
-carries over unchanged (migration M4).
-
-That is not hypothetical. Seven commits reached one downstream project's
-`main` with `diag(review):` / `experiment(review):` / prose subjects and are
-absent from its generated changelog (see the template's #368). These tests
-are what keeps the three parties honest.
+A squash merge makes the title the subject of the commit, and knope, the
+release tool, builds the version and ``CHANGELOG.md`` from these subjects. It
+counts ``feat``, ``fix`` and the ``!`` marker, and ignores every other subject
+without a word. So ``scripts/check_pr_title.py`` refuses a type nobody chose,
+and ``AGENTS.md`` names the types it accepts and those that count.
 """
 
 from __future__ import annotations
@@ -23,142 +14,165 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
+from scripts.check_pr_title import ALLOWED_TYPES, REVERT_CAVEAT, check_title, main
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHECKER = REPO_ROOT / "scripts" / "check_pr_title.py"
-CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
-CLAUDE_MD = REPO_ROOT / "AGENTS.md"
 
-# The subset knope actually counts, plus the `!` marker for a major. Fixed by the tool, not configured:
-# knope has no allowed-tags list to read, so this constant is the assertion
-# surface the old PSR-config leg used to provide.
-KNOPE_COUNTED_TYPES = ("feat", "fix")
-
-# The exact prose AGENTS.md's Conventions section must carry, so the
-# documented reality cannot drift from the tool's (the third leg of the
-# three-way lockstep).
-CLAUDE_MD_COUNTED_PHRASE = "Only `feat`, `fix`, and the `!` marker drive releases"
+#: What knope counts, next to the ``!`` marker. It is fixed in knope, which
+#: has no setting for it.
+KNOPE_COUNTED_TYPES = {"feat", "fix"}
 
 
-def _run_checker(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, str(CHECKER), *args],
-        capture_output=True,
-        text=True,
-        check=False,
+@pytest.mark.small
+def test_every_type_knope_counts_is_accepted() -> None:
+    assert set(ALLOWED_TYPES) >= KNOPE_COUNTED_TYPES
+
+
+@pytest.mark.medium
+def test_agents_md_names_the_accepted_types_and_those_that_count() -> None:
+    prose = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+
+    assert [kind for kind in ALLOWED_TYPES if f"`{kind}`" not in prose] == []
+    assert "Only `feat`, `fix`, and the `!` marker drive releases" in prose
+
+
+@pytest.mark.medium
+def test_ci_success_waits_for_the_job_that_checks_the_title() -> None:
+    ci = yaml.safe_load(
+        (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     )
+    jobs = ci["jobs"]
+    [check] = [
+        step["run"]
+        for step in jobs["pr-title"]["steps"]
+        if step.get("name") == "Check pull-request title"
+    ]
+
+    # The title as it is now: a re-run replays the event with the old one.
+    assert 'TITLE="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq .title)"' in check
+    assert 'python3 scripts/check_pr_title.py "$TITLE"' in check
+    assert "pr-title" in jobs["ci-success"]["needs"]
 
 
-def _checker_types() -> list[str]:
-    result = _run_checker("--list")
-    assert result.returncode == 0, result.stderr
-    return result.stdout.split()
+@pytest.mark.small
+@pytest.mark.parametrize("kind", ALLOWED_TYPES)
+def test_an_accepted_type_passes(kind: str) -> None:
+    assert check_title(f"{kind}: add a thing") is None
 
 
-def test_knope_counted_types_are_accepted_by_the_gate() -> None:
-    """The gate must accept every type the release tool counts."""
-    assert set(KNOPE_COUNTED_TYPES) <= set(_checker_types())
-
-
-def test_claude_md_documents_every_accepted_type() -> None:
-    """Contributors read AGENTS.md; an undocumented type is a trap."""
-    prose = CLAUDE_MD.read_text(encoding="utf-8")
-    missing = [f"`{tag}`" for tag in _checker_types() if f"`{tag}`" not in prose]
-    assert not missing, f"AGENTS.md does not document: {missing}"
-
-
-def test_claude_md_calls_out_the_knope_counted_subset() -> None:
-    """AGENTS.md states which types actually drive releases, verbatim.
-
-    knope counts only ``feat``/``fix``/``!`` — the other accepted types keep
-    history parseable but cut nothing and never reach ``CHANGELOG.md``. The
-    docs must say so in the exact phrase pinned here, or the documented
-    conventions drift from the tool's silently.
-    """
-    prose = CLAUDE_MD.read_text(encoding="utf-8")
-    assert CLAUDE_MD_COUNTED_PHRASE in prose, (
-        f"AGENTS.md's Conventions section must carry the phrase "
-        f"{CLAUDE_MD_COUNTED_PHRASE!r} (kept in lockstep with this test)"
-    )
-
-
-def test_ci_runs_the_checker_and_gates_on_it() -> None:
-    """The check is worthless unless the required aggregate depends on it."""
-    workflow = CI_WORKFLOW.read_text(encoding="utf-8")
-    assert "scripts/check_pr_title.py" in workflow
-    assert "\n      - pr-title\n" in workflow, (
-        "the pr-title job must be a `needs` entry of the ci-success aggregate"
-    )
-
-
+@pytest.mark.small
 @pytest.mark.parametrize(
     "title",
     [
-        "feat: add a thing",
-        "fix(search): stop the writer thread on shutdown",
-        "feat(config)!: drop the deprecated env alias",
-        "chore(deps): update dependency ruff to v0.9.0",
-        "chore: prepare release 1.2.3",
+        "fix(search): stop the writer thread",
+        "feat!: drop the deprecated alias",
+        "feat(config)!: drop the deprecated alias",
         "revert: feat(search): add hybrid ranking",
-        'Revert "feat: add a thing"',
-        'Revert "Revert "feat: add a thing""',
-        "perf: reuse the compiled pattern",
-        "docs: document the new env var",
+        "  feat: add a thing \n",
     ],
+    ids=["scope", "breaking", "scope and breaking", "a colon in it", "spaces around"],
 )
-def test_accepted_titles(title: str) -> None:
-    result = _run_checker(title)
-    assert result.returncode == 0, result.stderr
+def test_the_parts_around_the_type_are_accepted(title: str) -> None:
+    assert check_title(title) is None
 
 
+_NOT_CONVENTIONAL = "The pull-request title is not a conventional-commit subject."
+
+
+@pytest.mark.small
 @pytest.mark.parametrize(
-    "title",
+    ("title", "reason"),
     [
-        "diag(review): pin the reviewer action",
-        "experiment(review): show full output",
-        "Modify CI workflow to handle Renovate PRs",
-        'Reverted "feat: add a thing"',
-        "Feat: capitalised type",
-        "fix:no space after the colon",
-        "feat: ",
-        "",
+        ("", "The pull-request title is empty."),
+        ("  ", "The pull-request title is empty."),
+        ("Modify the CI workflow", _NOT_CONVENTIONAL),
+        ("feat: ", _NOT_CONVENTIONAL),
+        ("fix:no space after the colon", _NOT_CONVENTIONAL),
+        ("fix(): an empty scope", _NOT_CONVENTIONAL),
+        ('Reverted "feat: add a thing"', _NOT_CONVENTIONAL),
+        ('Revert ""', _NOT_CONVENTIONAL),
+        ("diag(review): pin the action", "'diag' is not an accepted commit type."),
+        ("Feat: add a thing", "'Feat' is not an accepted commit type."),
     ],
 )
-def test_rejected_titles(title: str) -> None:
-    result = _run_checker(title)
-    assert result.returncode == 1
-    assert "::error" in result.stdout
+def test_another_title_is_refused_with_the_reason(title: str, reason: str) -> None:
+    problem = check_title(title)
+
+    assert problem is not None
+    assert problem.startswith(reason)
+    # What the author can do about it.
+    if not reason.startswith("The pull-request title is empty"):
+        assert ", ".join(ALLOWED_TYPES) in problem
+    assert "Retitle the pull request, then re-run this job" in problem
 
 
-def test_rejection_names_the_accepted_types() -> None:
-    """An actionable failure tells the author what to type instead."""
-    result = _run_checker("diag(review): pin the reviewer action")
-    assert result.returncode == 1
-    assert ", ".join(_checker_types()) in result.stderr
+@pytest.mark.small
+def test_a_type_in_capitals_gets_a_hint() -> None:
+    known = check_title("Feat: add a thing")
+    unknown = check_title("Diag: add a thing")
+
+    assert known is not None
+    assert "use 'feat', not 'Feat'" in known
+    assert unknown is not None
+    assert "case-sensitive" not in unknown
 
 
-def test_git_revert_titles_pass_but_warn_about_the_changelog() -> None:
-    """The git/GitHub revert form is accepted; its cost is stated, not hidden.
+@pytest.mark.small
+def test_a_refused_title_is_annotated(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["Modify the CI workflow"]) == 1
 
-    Neither revert form reaches ``CHANGELOG.md`` under knope — it counts only
-    ``feat``/``fix``/``!`` — so the check accepts the title (it is what git
-    itself generates) and annotates the run pointing at the notes page, which
-    is where reverts get narrated.
-    """
-    result = _run_checker('Revert "feat: add a thing"')
-    assert result.returncode == 0, result.stderr
-    assert "::warning" in result.stdout
-    assert "CHANGELOG.md" in result.stdout
+    shown = capsys.readouterr()
+    assert shown.out == f"::error title=Pull-request title::{_NOT_CONVENTIONAL}\n"
+    assert shown.err == f"{check_title('Modify the CI workflow')}\n"
 
 
-def test_conventional_revert_titles_pass_without_a_warning() -> None:
-    """`revert:` is an accepted type, so it passes the gate cleanly.
+@pytest.mark.small
+@pytest.mark.parametrize(
+    "title", ['Revert "feat: add a thing"', 'Revert "Revert "feat: add a thing""']
+)
+def test_a_title_git_writes_for_a_revert_passes_with_a_warning(
+    capsys: pytest.CaptureFixture[str], title: str
+) -> None:
+    """knope counts no form of a revert, so the changelog will not have it."""
+    assert main([title]) == 0
 
-    It is changelog-invisible like every non-counted type (chore, docs, ...),
-    which earns no per-title warning — the convention is documented in
-    AGENTS.md instead; the ``Revert "..."`` warning exists because that shape
-    is not a conventional-commit subject at all.
-    """
-    result = _run_checker("revert: feat: add a thing")
-    assert result.returncode == 0, result.stderr
-    assert "::warning" not in result.stdout
+    assert f"::warning title=Revert title::{REVERT_CAVEAT}\n" in capsys.readouterr().out
+    assert "Neither revert form reaches CHANGELOG.md" in REVERT_CAVEAT
+
+
+@pytest.mark.small
+def test_a_conventional_title_passes_without_a_warning(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert main(["revert: feat: add a thing"]) == 0
+
+    assert capsys.readouterr() == (
+        "Pull-request title OK: revert: feat: add a thing\n",
+        "",
+    )
+
+
+@pytest.mark.small
+def test_the_accepted_types_can_be_listed(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["--list"]) == 0
+    assert capsys.readouterr().out.split() == list(ALLOWED_TYPES)
+
+
+@pytest.mark.small
+@pytest.mark.parametrize("arguments", [[], ["feat: a", "feat: b"]], ids=["none", "two"])
+def test_the_command_takes_one_title(
+    capsys: pytest.CaptureFixture[str], arguments: list[str]
+) -> None:
+    assert main(arguments) == 2
+    assert "usage: check_pr_title.py" in capsys.readouterr().err
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(("title", "status"), [("feat: a", 0), ("prose", 1)])
+def test_the_script_ends_with_the_status_of_the_check(title: str, status: int) -> None:
+    ran = subprocess.run(
+        [sys.executable, str(CHECKER), title], capture_output=True, check=False
+    )
+    assert ran.returncode == status

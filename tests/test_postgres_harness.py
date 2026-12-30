@@ -44,10 +44,12 @@ def _names(requirements: list[str]) -> set[str]:
     return {r.split(">")[0].split("<")[0].split("=")[0].strip() for r in requirements}
 
 
+@pytest.mark.medium
 def test_postgres_extra_declares_the_client_libraries() -> None:
     assert _names(_extras()["postgres"]) == set(_POSTGRES_PACKAGES)
 
 
+@pytest.mark.medium
 def test_all_extra_includes_the_postgres_client_libraries() -> None:
     assert set(_POSTGRES_PACKAGES) <= _names(_extras()["all"])
 
@@ -56,16 +58,19 @@ def _never(*_args: object) -> bool:
     raise AssertionError("docker must not be probed when a DSN is set")
 
 
+@pytest.mark.small
 def test_resolve_source_prefers_the_dsn() -> None:
     source = resolve_source({DSN_ENV: " host=db dbname=x "}, docker_available=_never)
     assert source == Source("dsn", "host=db dbname=x")
 
 
+@pytest.mark.small
 def test_resolve_source_uses_docker_with_the_default_image() -> None:
     source = resolve_source({}, docker_available=lambda: True)
     assert source == Source("docker", DEFAULT_IMAGE)
 
 
+@pytest.mark.small
 def test_resolve_source_honours_the_image_override() -> None:
     source = resolve_source(
         {IMAGE_ENV: "pgvector/pgvector:pg16"}, docker_available=lambda: True
@@ -73,6 +78,7 @@ def test_resolve_source_honours_the_image_override() -> None:
     assert source == Source("docker", "pgvector/pgvector:pg16")
 
 
+@pytest.mark.small
 def test_resolve_source_without_docker_or_dsn_is_unavailable() -> None:
     source = resolve_source({}, docker_available=lambda: False)
     assert source.kind == "unavailable"
@@ -80,6 +86,7 @@ def test_resolve_source_without_docker_or_dsn_is_unavailable() -> None:
     assert "Docker" in source.detail
 
 
+@pytest.mark.small
 def test_resolve_source_without_driver_names_the_extra() -> None:
     source = resolve_source(
         {DSN_ENV: "host=db"}, docker_available=_never, driver_available=False
@@ -88,6 +95,7 @@ def test_resolve_source_without_driver_names_the_extra() -> None:
     assert "'postgres' extra" in source.detail
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("environ", "outcome"),
     [
@@ -100,8 +108,11 @@ def test_resolve_source_without_driver_names_the_extra() -> None:
 def test_unavailable_fails_under_ci_and_skips_outside(
     environ: dict[str, str], outcome: type[BaseException]
 ) -> None:
-    with pytest.raises(outcome, match="no PostgreSQL"):
+    either = (pytest.fail.Exception, pytest.skip.Exception)
+    with pytest.raises(either, match="no PostgreSQL") as raised:
         report_unavailable("no PostgreSQL", environ)
+    # An unexpected skip would end this test as skipped, not as failed.
+    assert raised.type is outcome
 
 
 def test_postgres_server_has_the_vector_extension(
@@ -238,6 +249,7 @@ def test_container_that_cannot_start_is_reported(
     assert _containers_named(prefix) == before
 
 
+@pytest.mark.small
 def test_secret_dsn_hides_itself_but_still_connects_as_a_string() -> None:
     dsn = SecretDsn("host=db user=u password=TOPSECRET dbname=d")
     assert "TOPSECRET" not in repr(dsn)
@@ -245,6 +257,7 @@ def test_secret_dsn_hides_itself_but_still_connects_as_a_string() -> None:
     assert dsn == "host=db user=u password=TOPSECRET dbname=d"
 
 
+@pytest.mark.small
 def test_descriptions_never_show_the_dsn() -> None:
     secret = "host=db user=u password=TOPSECRET dbname=d"
     server = PostgresServer(secret, superuser=False, throwaway=False)
@@ -254,6 +267,7 @@ def test_descriptions_never_show_the_dsn() -> None:
     assert "mvm_test_abc" in repr(schema)
 
 
+@pytest.mark.medium
 def test_unreachable_dsn_fails_without_the_password_or_psycopg_frames() -> None:
     dsn = "host=127.0.0.1 port=1 user=u password=TOPSECRET dbname=d connect_timeout=2"
     with pytest.raises(ConnectionError, match="cannot connect") as failure:
@@ -264,10 +278,14 @@ def test_unreachable_dsn_fails_without_the_password_or_psycopg_frames() -> None:
     assert failure.value.__suppress_context__
 
 
+@pytest.mark.parametrize("lives_for", ["0", "1.5"])
 def test_container_that_exits_on_start_reports_its_logs(
-    postgres_server: PostgresServer,
+    postgres_server: PostgresServer, lives_for: str
 ) -> None:
-    """A container that crashes at once fails with its own log lines, not a timeout."""
+    """A container that crashes fails with its own log lines, not a timeout.
+
+    One that lives a moment is waited for first; the other is gone before that.
+    """
     del postgres_server
     if not docker_available():
         pytest.skip("needs the Docker CLI")
@@ -276,7 +294,7 @@ def test_container_that_exits_on_start_reports_its_logs(
     with pytest.raises(pytest.fail.Exception, match="exited") as failure:
         start_container(
             DEFAULT_IMAGE,
-            command=("sh", "-c", "echo BOOM-LOG-LINE >&2; exit 3"),
+            command=("sh", "-c", f"echo BOOM-LOG-LINE >&2; sleep {lives_for}; exit 3"),
             ready_timeout_s=20,
         )
     assert "BOOM-LOG-LINE" in str(failure.value)

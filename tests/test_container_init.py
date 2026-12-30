@@ -13,6 +13,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
+# Both tests read the Dockerfile.
+pytestmark = pytest.mark.medium
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DOCKERFILE_PATH = REPO_ROOT / "Dockerfile"
 

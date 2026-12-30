@@ -1,25 +1,16 @@
-"""Tests for the MCP Apps SPA vendoring + serving wiring."""
+"""Tests for the MCP Apps SPA vendoring."""
 
 from __future__ import annotations
 
-import asyncio
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-from fastmcp import Client, FastMCP
-from fastmcp.server.providers.addressing import TOOL_HASH_META_KEY, hash_tool
+import pytest
 
-import markdown_vault_mcp._server_apps as apps
-
-
-def test_app_html_is_served_with_tools_rewritten() -> None:
-    """_SPA_SHELL_HTML loads from static/app.html and the app___ source
-    literals are rewritten away to the fastmcp hash form at import."""
-    html = apps._SPA_SHELL_HTML
-    assert "<html" in html
-    assert "app___" not in html  # every literal rewritten
+# Both tests run the script as CI does.
+pytestmark = pytest.mark.medium
 
 
 def test_vendor_check_is_clean() -> None:
@@ -84,34 +75,4 @@ def test_vendor_check_detects_drift(tmp_path: Path) -> None:
     # The committed source is untouched — the whole point of the tmp mirror.
     assert "<!-- drift -->" not in (static_src / "app.src.html").read_text(
         encoding="utf-8"
-    )
-
-
-def test_app_tool_hash_survives_protocol_serialisation() -> None:
-    """The hash reaches a client under fastmcp's public key.
-
-    FastMCP strips underscore-prefixed keys from ``meta["fastmcp"]`` when it
-    serialises a tool, so the previous ``_tool_hash`` key was present in
-    process and absent on the wire (#614). The round trip through a client
-    is the assertion, because that is where the addressing code reads it.
-    """
-    tool_name = next(iter(apps._APP_TOOL_NAMES))
-    meta = apps._app_tool_meta(tool_name)
-    assert not any(key.startswith("_") for key in meta["fastmcp"])
-    assert meta["fastmcp"][TOOL_HASH_META_KEY] == hash_tool(apps._APP_NAME, tool_name)
-
-    mcp = FastMCP("apps-meta-probe")
-
-    @mcp.tool(name=tool_name, meta=meta)
-    def _probe() -> str:
-        return "ok"
-
-    async def _listed() -> dict[str, object]:
-        async with Client(mcp) as client:
-            (tool,) = [t for t in await client.list_tools() if t.name == tool_name]
-        return dict(tool.meta or {})
-
-    on_the_wire = asyncio.run(_listed())
-    assert on_the_wire["fastmcp"][TOOL_HASH_META_KEY] == hash_tool(  # type: ignore[index]
-        apps._APP_NAME, tool_name
     )

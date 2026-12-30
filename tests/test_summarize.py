@@ -2,7 +2,7 @@
 
 The model backend is a stub or a fake ``openai`` module, so no network and no
 SDK is needed. What a summary covers and what it asks the model is in
-``test_managers_summarize.py``.
+``test_managers_summarize.py``, and the tool in ``test_summarize_tool.py``.
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock, create_autospec
 
 import pytest
-from fastmcp import Client
 
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections import SummarizeConfig
@@ -28,10 +27,8 @@ from markdown_vault_mcp.managers.summarize import SummarizeManager
 from markdown_vault_mcp.summarizer import OpenAISummarizer, get_summarizer
 from markdown_vault_mcp.types import SummarySkip, SummarySource
 from markdown_vault_mcp.vault import Vault, VaultSettings
-from tests.conftest import wait_for_mcp_writer_drain
 from tests.fixtures.paths import ABSENT_DIR
 from tests.fixtures.summarizer import stub_summarizer
-from tests.server_factory import make_server
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -596,136 +593,3 @@ class TestVaultInstancesSummarizer:
         cfg = _config_with(SummarizeConfig())
         instances = to_vault_instances(cfg)
         assert instances.summarizer is None
-
-
-# ---------------------------------------------------------------------------
-# End-to-end MCP tool gating
-# ---------------------------------------------------------------------------
-
-
-def _base_env(monkeypatch: pytest.MonkeyPatch, source_dir: Path) -> None:
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(source_dir))
-
-
-async def test_summarize_hidden_without_key(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / "simple.md").write_text("# Simple\n\nhi", encoding="utf-8")
-    _base_env(monkeypatch, tmp_path)
-    server = make_server()
-    async with Client(server) as client:
-        names = {t.name for t in await client.list_tools()}
-    assert "summarize" not in names
-
-
-async def test_summarize_description_carries_live_note_limit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # The configured limit is substituted into the tool description so a
-    # calling model can plan folder splits before its first call (#925).
-    (tmp_path / "simple.md").write_text("# Simple\n\nhi", encoding="utf-8")
-    _base_env(monkeypatch, tmp_path)
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SUMMARIZE_MAX_NOTES", "7")
-    server = make_server()
-    async with Client(server) as client:
-        tools = {t.name: t for t in await client.list_tools()}
-    description = tools["summarize"].description or ""
-    assert "at most 7 notes per call" in description
-    assert "{max_notes}" not in description
-    # The Args: docstring entry lands in the parameter schema, a separate
-    # field from the tool description; no placeholder may survive there either.
-    param_desc = tools["summarize"].input_schema["properties"]["max_notes"][
-        "description"
-    ]
-    assert "{max_notes}" not in param_desc
-
-
-def test_apply_summarize_limits_tolerates_missing_description() -> None:
-    # A summarize tool registered without a docstring has description=None;
-    # the substitution must skip it rather than crash on None.replace().
-    from fastmcp import FastMCP
-
-    from markdown_vault_mcp._tools.summarize import apply_summarize_limits
-
-    mcp = FastMCP(name="test")
-
-    @mcp.tool(name="summarize")
-    def summarize(paths: list[str]) -> str:
-        return ",".join(paths)
-
-    apply_summarize_limits(mcp, max_notes=5)
-
-
-def test_instructions_leave_the_note_limit_to_the_tool() -> None:
-    from markdown_vault_mcp._instructions import GuidanceConfig, _domain_snippets
-
-    def guidance(**kwargs: object) -> str:
-        config = GuidanceConfig(read_only=True, **kwargs)  # type: ignore[arg-type]
-        return "\n\n".join(s.text for s in _domain_snippets(config))
-
-    # With a backend configured the summarize tool states its own limit
-    # (#1599), and route trade-offs are operator-facing (#1035).
-    with_limit = guidance(summarize_note_limit=7)
-    assert "summarize" not in with_limit
-    # No backend does not mean no summarization: the instructions point
-    # clients at the client-side prompt route (#1035).
-    assert "summarize-subtree" in guidance()
-
-
-@pytest.mark.medium  # starts a server
-async def test_summarize_visible_with_base_url_only(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Keyless local endpoints (Ollama) enable the tool via the prefixed
-    # base URL alone.
-    (tmp_path / "simple.md").write_text("# Simple\n\nhi", encoding="utf-8")
-    _base_env(monkeypatch, tmp_path)
-    monkeypatch.setenv(
-        "MARKDOWN_VAULT_MCP_SUMMARIZE_OPENAI_BASE_URL", "http://localhost:11434/v1"
-    )
-    monkeypatch.setattr(
-        "markdown_vault_mcp.summarizer.get_summarizer",
-        lambda _config: stub_summarizer(),
-    )
-    server = make_server()
-    async with Client(server) as client:
-        names = {t.name for t in await client.list_tools()}
-    assert "summarize" in names
-
-
-@pytest.mark.medium  # starts a server
-async def test_summarize_visible_and_callable_with_key(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / "simple.md").write_text("# Simple\n\nabout cats", encoding="utf-8")
-    _base_env(monkeypatch, tmp_path)
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-
-    backend = stub_summarizer("SERVER SUMMARY")
-    monkeypatch.setattr(
-        "markdown_vault_mcp.summarizer.get_summarizer",
-        lambda _config: backend,
-    )
-
-    server = make_server()
-    async with Client(server) as client:
-        tools = {t.name: t for t in await client.list_tools()}
-        assert "summarize" in tools
-        ann = tools["summarize"].annotations
-        assert ann is not None
-        assert ann.read_only_hint is True
-        assert ann.destructive_hint is False
-
-        await wait_for_mcp_writer_drain(client)
-        result = await client.call_tool(
-            "summarize", {"paths": ["simple.md"], "max_notes": 5}
-        )
-    data = result.data
-    assert data["summary"] == "SERVER SUMMARY"
-    assert data["sources"] == [{"path": "simple.md", "title": "Simple"}]
-    # The per-call limit is accepted end to end and reported back (#925).
-    assert data["notes_limit"] == 5
-    assert data["hint"] is None
-    # The note content reached the (fake) model.
-    assert "cats" in backend.summarize.call_args.args[1]

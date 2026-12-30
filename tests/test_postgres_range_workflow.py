@@ -1,4 +1,7 @@
-"""The supported PostgreSQL range is the one the range workflow runs (#1504)."""
+"""The supported PostgreSQL range is the one the range workflow runs (#1504).
+
+Medium: each test reads the workflow, and some a page of the docs or the project file.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +16,8 @@ from scripts.check_postgres_images import _PGVECTOR, _VCHORD
 
 from markdown_vault_mcp.stores._postgres import MIN_PGVECTOR
 from tests.fixtures.postgres import OLD_PGVECTOR_ENV
+
+pytestmark = pytest.mark.medium
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "postgres-range.yml"
@@ -196,7 +201,6 @@ def test_the_refusal_job_runs_on_a_pgvector_below_the_minimum() -> None:
     assert 'grep -q "1 passed"' in run
 
 
-@pytest.mark.medium
 def test_the_workflow_runs_when_the_store_or_its_tests_change() -> None:
     on = _workflow()[True]  # YAML 1.1 reads the bare key `on` as True
     store_and_tests = {
@@ -204,6 +208,7 @@ def test_the_workflow_runs_when_the_store_or_its_tests_change() -> None:
         "tests/fixtures/postgres.py",
         "tests/conftest.py",
         "tests/*postgres*.py",
+        "scripts/envelope/**",
         ".github/workflows/postgres-range.yml",
     }
     dependencies = {"pyproject.toml", "uv.lock"}
@@ -212,7 +217,6 @@ def test_the_workflow_runs_when_the_store_or_its_tests_change() -> None:
     assert {"schedule", "workflow_dispatch"} <= set(on)
 
 
-@pytest.mark.medium
 def test_a_dependency_change_runs_the_range_after_merge_not_on_its_pull_request() -> (
     None
 ):

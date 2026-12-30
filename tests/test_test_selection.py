@@ -155,7 +155,10 @@ def test_main_prints_whether_the_browser_job_runs(
 
 def _marks_browser(path: Path) -> bool:
     """Return whether *path*'s code, not a string in it, uses ``pytest.mark.browser``."""
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    if "mark.browser" not in text:
+        return False  # spares parsing every other test file
+    tree = ast.parse(text)
     return any(
         isinstance(node, ast.Attribute)
         and node.attr == "browser"

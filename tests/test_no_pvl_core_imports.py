@@ -11,6 +11,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CORE = "fastmcp_pvl_core"
 
@@ -54,6 +56,7 @@ def _python_files() -> list[Path]:
     return sorted(p for root in roots for p in (REPO_ROOT / root).rglob("*.py"))
 
 
+@pytest.mark.medium  # parses every module, which takes seconds
 def test_nothing_uses_pvl_core() -> None:
     offenders = [
         f"{path.relative_to(REPO_ROOT)}:{line}"
@@ -67,10 +70,12 @@ def test_nothing_uses_pvl_core() -> None:
     )
 
 
+@pytest.mark.small
 def test_the_shim_is_gone() -> None:
     assert not (REPO_ROOT / "src" / "markdown_vault_mcp" / "_pvl_core.py").exists()
 
 
+@pytest.mark.small
 def test_the_check_sees_each_form() -> None:
     source = (
         "from fastmcp_pvl_core import env\n"

@@ -10,7 +10,9 @@ The existing suite is migrated to small tests one subsystem at a time
   test job checks from a second, small-only coverage run.
 
 ``tests/migrated_subsystems.toml`` lists the migrated subsystems. Each entry
-names the source files the subsystem owns and its test files, as patterns
+names the source files the subsystem owns and its test files; an entry for
+tests of the repository itself, such as its scripts and workflows, leaves out
+``source`` (#3118), and only the first rule applies to it. Both are patterns
 matched with :func:`fnmatch.fnmatchcase` against repository-relative POSIX
 paths, as ``scripts/test_selection.py`` matches them: ``*`` also matches
 ``/``.
@@ -46,7 +48,8 @@ class Subsystem:
     Attributes:
         name: A short name, unique in the list.
         issue: The migration issue that added the subsystem.
-        source: Patterns for the source files the subsystem owns.
+        source: Patterns for the source files the subsystem owns; empty for
+            tests of the repository itself.
         tests: Patterns for the subsystem's test files.
     """
 
@@ -111,7 +114,7 @@ def _subsystem(entry: object) -> Subsystem:
     return Subsystem(
         name=name,
         issue=issue,
-        source=_patterns(entry, "source", name),
+        source=_patterns(entry, "source", name) if "source" in entry else (),
         tests=_patterns(entry, "tests", name),
     )
 

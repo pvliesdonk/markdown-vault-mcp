@@ -7,33 +7,18 @@ subprocess-against-the-tree approach).
 
 from __future__ import annotations
 
-import importlib.util
 import shutil
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import pytest
+from scripts import build_spa
 
-if TYPE_CHECKING:
-    from types import ModuleType
+# The assembler reads its parts from a folder.
+pytestmark = pytest.mark.medium
 
 _REPO = Path(__file__).resolve().parent.parent
 _REAL_SPA = _REPO / "src" / "markdown_vault_mcp" / "static" / "spa"
 _COMMITTED_SRC = _REAL_SPA.parent / "app.src.html"
-
-
-def _load_build_spa() -> ModuleType:
-    """Import scripts/build_spa.py (not an installed package) by file path."""
-    spec = importlib.util.spec_from_file_location(
-        "build_spa", _REPO / "scripts" / "build_spa.py"
-    )
-    assert spec and spec.loader
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-build_spa = _load_build_spa()
 
 
 @pytest.fixture

@@ -90,7 +90,7 @@ does not attempt to catalogue the rest of FastMCP's API.
 - FastMCP 4 uses snake_case Python attributes for MCP SDK models while their
   JSON wire aliases remain camelCase; FastMCP's camelCase read bridge warns
   and is scheduled for removal. [source: upgrade]
-  [pins: tests/test_summarize.py::test_summarize_description_carries_live_note_limit]
+  [pins: tests/test_summarize_tool.py::test_summarize_description_carries_live_note_limit]
 - A default `fastmcp.Client` uses `mode="auto"` and negotiates the modern
   MCP 2026-07-28 era when the server supports it; `mode="legacy"` selects a
   handshake-era connection. [source: upgrade]
@@ -119,11 +119,11 @@ does not attempt to catalogue the rest of FastMCP's API.
   matching and percent-decoding but before the handler runs, rejecting
   standalone `..` path components, absolute paths, and null bytes by default.
   [source: resources] [source: resource-security]
-  [pins: tests/test_server.py::TestResources::test_toc_resource_folder_traversal_raises]
+  [pins: tests/test_resources.py::test_a_path_out_of_the_vault_never_reaches_it]
 - Dots inside an ordinary segment are not traversal, and separators in a
   percent-encoded relative value remain usable when the decoded value has no
   forbidden component. [source: resource-security]
-  [pins: tests/test_server.py::TestResources::test_toc_resource_encoded_nested_note]
+  [pins: tests/test_resources.py::test_a_resource_holds_what_the_vault_answers]
 - Screening is not containment validation: handlers that map a value to the
   filesystem must still resolve it under their allowed root. [source: resources]
 
@@ -141,7 +141,7 @@ does not attempt to catalogue the rest of FastMCP's API.
 - FastMCP 4's `Client.call_tool()` transparently polls a protocol-native task
   to completion, while `mode="legacy"` cannot negotiate tasks and exercises a
   task-capable tool's foreground fallback. [source: upgrade]
-  [pins: tests/test_server.py::TestReindexTool::test_reindex_slow_run_promotes_to_job, tests/test_summarize_tool.py::TestSummarizeDualMode::test_slow_summary_promotes_then_completes]
+  [pins: tests/test_tools_index.py::test_a_slow_reindex_promotes_to_a_job, tests/test_summarize_tool.py::test_slow_summary_promotes_then_completes]
 
 ### MCP Apps backend addressing
 
@@ -150,16 +150,16 @@ does not attempt to catalogue the rest of FastMCP's API.
   the app name and registered tool name; the provider resolves this identity
   without exposing the tool to the model. [source: apps-architecture]
   [source: app-addressing]
-  [pins: tests/test_mcp_apps_browser.py::TestBrowserDataTools::test_vault_list_root]
+  [pins: tests/test_vault_app_tools.py::test_a_folder_lists_what_is_directly_in_it]
 - FastMCP 4 stores that identity under the public
   `meta["fastmcp"]["tool_hash"]` key. An underscore-prefixed key is private
   metadata and is stripped at serialization boundaries, so `_tool_hash` does
   not participate in the hashed lookup. [source: app-addressing]
-  [pins: tests/test_mcp_apps_foundation.py::TestSPARewriteValidation::test_app_tool_meta_uses_public_hash_key]
+  [pins: tests/test_server_apps.py::test_the_hash_of_a_tool_reaches_a_client]
 - App-only backend tools still appear in the protocol `tools/list` result with
   `meta.ui.visibility == ["app"]`; the host filters that declaration out of
   the model-visible catalog. [source: apps-architecture]
-  [pins: tests/test_mcp_apps_context.py::TestShowContextTool::test_show_context_visible_to_llm]
+  [pins: tests/test_vault_app_tools.py::test_the_page_is_told_from_the_model]
 
 ### OAuth route mounting
 

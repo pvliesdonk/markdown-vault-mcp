@@ -83,6 +83,7 @@ def _kill_with(error: int | None) -> Callable[[int, int], None]:
     return kill
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("name", "inode", "kind"),
     [
@@ -132,6 +133,7 @@ def test_initial_namespace_requires_genuine_initial_handle(
     opened.assert_called_once_with(Path(f"/proc/self/ns/{name}"), "rb")
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "fault",
     [None, "platform", "setuid", "namespace", "boot", "canonical", "host", "read"],
@@ -180,6 +182,7 @@ def test_owner_scope_fails_closed(
     assert harness._owner_scope() == ({} if fault else scope)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "error", [None, errno.ESRCH, errno.EPERM, errno.EACCES, errno.EINVAL]
 )
@@ -214,6 +217,7 @@ def test_only_esrch_reclaims_exact_id(
     )
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("key", ["version", "boot", "host", "pidns", "userns", "uid"])
 @pytest.mark.parametrize("value", [None, "foreign-or-future"])
 def test_foreign_incomplete_and_future_labels_are_preserved(
@@ -232,6 +236,7 @@ def test_foreign_incomplete_and_future_labels_are_preserved(
     assert not harness._owner_is_gone(labels, scope)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "pid",
     [
@@ -259,6 +264,7 @@ def test_malformed_pids_are_not_probed(
     assert not harness._owner_is_gone({**scope, f"{_PREFIX}.pid": pid}, scope)
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "record",
     [
@@ -267,7 +273,6 @@ def test_malformed_pids_are_not_probed(
         [],
         [None],
         [{}, {}],
-        [{"Id": "b" * 64}],
         [{"Id": _CID, "Config": None}],
         [{"Id": _CID, "Config": {"Labels": None}}],
         [{"Id": _CID, "Config": {"Labels": {}}}],
@@ -288,6 +293,20 @@ def test_malformed_inspection_is_preserved(
     assert len(docker.calls) == 2
 
 
+@pytest.mark.small
+def test_the_record_of_another_container_is_not_acted_on(
+    monkeypatch: pytest.MonkeyPatch, scope: dict[str, str]
+) -> None:
+    docker = _Docker(scope)
+    (record,) = json.loads(docker.outputs["inspect"].stdout)
+    docker.outputs["inspect"].stdout = json.dumps([{**record, "Id": "b" * 64}])
+    monkeypatch.setattr(harness, "_docker", docker)
+    monkeypatch.setattr(os, "kill", _kill_with(errno.ESRCH))
+    harness._collect_orphans(scope)
+    assert [command[0] for command in docker.calls] == ["ps", "inspect"]
+
+
+@pytest.mark.small
 @pytest.mark.parametrize(
     ("command", "failure"),
     [
@@ -325,6 +344,7 @@ def test_docker_failures_never_report_a_removal(
     assert len(docker.calls) <= {"ps": 1, "inspect": 2, "rm": 3}[command]
 
 
+@pytest.mark.small
 @pytest.mark.parametrize(
     "identity",
     [
@@ -350,6 +370,7 @@ def test_discovery_requires_full_immutable_id(
     assert len(docker.calls) == 1
 
 
+@pytest.mark.small
 def test_unknown_scope_does_not_touch_docker(monkeypatch: pytest.MonkeyPatch) -> None:
     """An unsupported scope cannot inspect or reclaim anything."""
     monkeypatch.setattr(
@@ -359,6 +380,7 @@ def test_unknown_scope_does_not_touch_docker(monkeypatch: pytest.MonkeyPatch) ->
     assert not harness._owner_is_gone({f"{_PREFIX}.pid": "123"}, {})
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("supported", [True, False])
 def test_start_labels_current_creator_before_docker_run(
     monkeypatch: pytest.MonkeyPatch,
@@ -370,10 +392,6 @@ def test_start_labels_current_creator_before_docker_run(
     monkeypatch.setattr(harness, "_owner_scope", lambda: scope if supported else {})
     monkeypatch.setattr(harness, "_collect_orphans", lambda owner: events.append(owner))
     monkeypatch.setattr(harness, "_await_container", lambda *_args: "dsn")
-    pid = iter(
-        [123, 123, 456, 456] if supported else [123, 456]
-    )  # label, name, then the next invocation
-    monkeypatch.setattr(os, "getpid", lambda: next(pid))
 
     def docker(*args: str) -> subprocess.CompletedProcess[str]:
         events.append(args)
@@ -381,7 +399,7 @@ def test_start_labels_current_creator_before_docker_run(
 
     monkeypatch.setattr(harness, "_docker", docker)
     for creator in [123, 456]:
-        # Unsupported mode only asks for the name's PID.
+        monkeypatch.setattr(os, "getpid", lambda pid=creator: pid)
         assert harness.start_container("image") == (_CID, "dsn")
         assert events[-2] == (scope if supported else {})
         command = events[-1]
@@ -398,6 +416,28 @@ def test_start_labels_current_creator_before_docker_run(
         )
 
 
+@pytest.mark.small
+def test_a_container_whose_run_fails_is_removed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Docker can create a container and then fail to start it."""
+    calls: list[tuple[str, ...]] = []
+
+    def docker(*args: str, timeout: float = 0) -> subprocess.CompletedProcess[str]:
+        del timeout
+        calls.append(args)
+        return subprocess.CompletedProcess([], 1, "", "port is already allocated")
+
+    monkeypatch.setattr(harness, "_owner_scope", dict)
+    monkeypatch.setattr(harness, "_docker", docker)
+    with pytest.raises(pytest.fail.Exception, match="port is already allocated"):
+        harness.start_container("image")
+    run, remove = calls
+    assert run[0] == "run"
+    assert remove == ("rm", "-f", run[run.index("--name") + 1])
+
+
+@pytest.mark.small
 @pytest.mark.parametrize("exhausted_after", ["ps", "inspect"])
 def test_sweep_budget_stops_further_docker_calls(
     monkeypatch: pytest.MonkeyPatch,
@@ -423,6 +463,7 @@ def test_sweep_budget_stops_further_docker_calls(
     )
 
 
+@pytest.mark.medium
 @pytest.mark.skipif(sys.platform != "linux", reason="signal-zero probe requires Linux")
 def test_real_process_liveness_is_conservative(scope: dict[str, str]) -> None:
     """Signal zero preserves a live subprocess and recognizes its reaped exit."""
@@ -443,21 +484,18 @@ def test_real_process_liveness_is_conservative(scope: dict[str, str]) -> None:
 
 _CHILD = """
 import os
-import time
-from pathlib import Path
+import sys
 from tests.fixtures import postgres as harness
 harness._OWNER_LABEL = os.environ['MVM_CLEANUP_LABEL_PREFIX']
 original = harness._docker
-report = Path(os.environ['MVM_CLEANUP_ID_FILE'])
 def record(*args, **kwargs):
     if args[0] == 'run':
-        args = (args[0], '--cidfile', str(report.with_suffix('.cid')), *args[1:])
+        args = (args[0], '--cidfile', os.environ['MVM_CLEANUP_ID_FILE'], *args[1:])
     return original(*args, **kwargs)
 harness._docker = record
 container, _ = harness.start_container(os.environ['MVM_TEST_POSTGRES_IMAGE'])
-Path(os.environ['MVM_CLEANUP_ID_FILE']).write_text(container)
-while True:
-    time.sleep(1)
+print(container, flush=True)
+sys.stdin.read()  # Lives until it is killed.
 """
 
 
@@ -465,18 +503,12 @@ def _container_exists(container: str) -> bool:
     return harness._docker("inspect", container, timeout=30).returncode == 0
 
 
-def _wait_for_child(child: subprocess.Popen[bytes], path: Path) -> str:
-    deadline = time.monotonic() + 120
-    while time.monotonic() < deadline:
-        if path.exists():
-            container = path.read_text()
-            if harness._FULL_CONTAINER_ID.fullmatch(container):
-                return container
-        assert child.poll() is None, (
-            "fixture child exited before reporting its container"
-        )
-        time.sleep(0.1)
-    pytest.fail("fixture child did not report its container within 120 seconds")
+def _reported_container(child: subprocess.Popen[str]) -> str:
+    """The container a child started; its own start-up timeouts end the wait."""
+    assert child.stdout is not None
+    container = child.stdout.readline().strip()
+    assert harness._FULL_CONTAINER_ID.fullmatch(container), "the child started none"
+    return container
 
 
 @pytest.fixture
@@ -503,6 +535,7 @@ def isolated_docker_scope(
     return scope
 
 
+@pytest.mark.small
 @pytest.mark.parametrize("ci", [False, True])
 def test_docker_regression_requires_the_optional_driver(
     monkeypatch: pytest.MonkeyPatch,
@@ -515,9 +548,11 @@ def test_docker_regression_requires_the_optional_driver(
     monkeypatch.setattr(
         harness, "docker_available", lambda: pytest.fail("Docker probed")
     )
-    outcome = pytest.fail.Exception if ci else pytest.skip.Exception
-    with pytest.raises(outcome, match="postgres extra"):
+    either = (pytest.fail.Exception, pytest.skip.Exception)
+    with pytest.raises(either, match="postgres extra") as raised:
         inspect.unwrap(isolated_docker_scope)(monkeypatch)
+    # An unexpected skip would end this test as skipped, not as failed.
+    assert raised.type is (pytest.fail.Exception if ci else pytest.skip.Exception)
 
 
 @pytest.mark.large
@@ -530,12 +565,10 @@ def test_sigkill_orphan_reclaimed_without_touching_other_containers(
     prefix = harness._OWNER_LABEL
     image = os.environ.get(harness.IMAGE_ENV, "").strip() or harness.DEFAULT_IMAGE
     owned: set[str] = set()
-    children: list[subprocess.Popen[bytes]] = []
-    reports: list[Path] = []
+    children: list[subprocess.Popen[str]] = []
+    id_files = [tmp_path / f"child-{index}.cid" for index in range(2)]
     try:
-        for index in range(2):
-            path = tmp_path / f"child-{index}.id"
-            reports.append(path)
+        for path in id_files:
             env = {
                 **os.environ,
                 harness.IMAGE_ENV: image,
@@ -545,10 +578,18 @@ def test_sigkill_orphan_reclaimed_without_touching_other_containers(
                     [str(_ROOT), str(_ROOT / "src"), os.environ.get("PYTHONPATH", "")]
                 ),
             }
-            child = subprocess.Popen([sys.executable, "-c", _CHILD], cwd=_ROOT, env=env)
-            children.append(child)
-            owned.add(_wait_for_child(child, path))
-        orphan, live = (path.read_text() for path in reports)
+            children.append(
+                subprocess.Popen(
+                    [sys.executable, "-c", _CHILD],
+                    cwd=_ROOT,
+                    env=env,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    text=True,
+                )
+            )
+        orphan, live = (_reported_container(child) for child in children)
+        owned |= {orphan, live}
         children[0].kill()
         children[0].wait(timeout=10)
         assert _container_exists(orphan), "SIGKILL must reproduce the original leak"
@@ -588,15 +629,11 @@ def test_sigkill_orphan_reclaimed_without_touching_other_containers(
         for child in children:
             if child.poll() is None:
                 child.kill()
-            child.wait(timeout=10)
-        for path in [
-            candidate
-            for report in reports
-            for candidate in (report, report.with_suffix(".cid"))
-        ]:
-            if path.exists() and harness._FULL_CONTAINER_ID.fullmatch(
-                path.read_text().strip()
-            ):
-                owned.add(path.read_text().strip())
+            child.communicate(timeout=10)
+        # A child that failed before its report may still have started one.
+        for path in id_files:
+            container = path.read_text().strip() if path.exists() else ""
+            if harness._FULL_CONTAINER_ID.fullmatch(container):
+                owned.add(container)
         for container in owned:
             harness._remove(container)

@@ -8,10 +8,13 @@
 #
 # A migration batch adds its subsystem in the same pull request that migrates
 # its tests. Patterns are repository-relative POSIX paths matched with
-# fnmatch, where `*` also matches `/`. A source file belongs to one
-# subsystem; every pattern must match a file. scripts/migrated_subsystems.py
+# fnmatch, where `*` also matches `/`. A source file belongs to one subsystem;
+# every pattern must match a file. An entry for tests of the repository itself
+# (its scripts, workflows and test tools) has no `source`: patch coverage
+# measures src/markdown_vault_mcp only (#3118). scripts/migrated_subsystems.py
 # reads this file; `git ls-files | python3 scripts/migrated_subsystems.py
-# --check` validates it, and tests/test_migrated_subsystems.py runs that check.
+# --check` validates it, and tests/test_migrated_subsystems.py runs that
+# check.
 #
 # [[subsystem]]
 # name = "parsing"
@@ -79,6 +82,7 @@ source = [
     "src/markdown_vault_mcp/_transfer_links.py",
     "src/markdown_vault_mcp/_transfer_routes.py",
     "src/markdown_vault_mcp/_transfer_store.py",
+    "src/markdown_vault_mcp/_url.py",
 ]
 tests = [
     "tests/test_auth_advertised_scopes.py",
@@ -316,8 +320,6 @@ tests = [
 # - _file_watcher.py runs on the threads of its observer and its timer;
 # - managers/summarize.py asks for the parts of a long summary in threads;
 # - domain.py builds the vault in a thread.
-# tests/test_graph.py and tests/test_summarize.py join the test list with
-# #2868, which sizes the server tests in them.
 [[subsystem]]
 name = "vault"
 issue = 2865
@@ -345,6 +347,7 @@ tests = [
     "tests/test_custom_title_threading.py",
     "tests/test_facet_*.py",
     "tests/test_file_watcher.py",
+    "tests/test_graph.py",
     "tests/test_managers_artifacts.py",
     "tests/test_managers_document*.py",
     "tests/test_managers_link.py",
@@ -353,6 +356,7 @@ tests = [
     "tests/test_required_fields_writes.py",
     "tests/test_scheduler.py",
     "tests/test_service_startup.py",
+    "tests/test_summarize.py",
     "tests/test_text_replace.py",
     "tests/test_types.py",
     "tests/test_utils_fs.py",
@@ -391,3 +395,157 @@ tests = [
     "tests/test_cli_*.py",
     "tests/test_http_logging.py",
 ]
+
+# Left out of the source list, because most of what they do is disk, a thread
+# or a whole server, and their tests are medium for it:
+# - server.py and _server_wiring.py put a whole server together;
+# - prompts.py reads the prompt files from the disk;
+# - _transfer_sink.py hands the vault's work to a thread.
+# _jobs.py, domain.py and _tools/git.py are left out above, each with the
+# subsystem it works for.
+[[subsystem]]
+name = "mcp-layer"
+issue = 2868
+source = [
+    "src/markdown_vault_mcp/_debug.py",
+    "src/markdown_vault_mcp/_icons.py",
+    "src/markdown_vault_mcp/_instructions.py",
+    "src/markdown_vault_mcp/_instructions_builder.py",
+    "src/markdown_vault_mcp/_read_payloads.py",
+    "src/markdown_vault_mcp/_server_apps.py",
+    "src/markdown_vault_mcp/_server_deps.py",
+    "src/markdown_vault_mcp/_server_info.py",
+    "src/markdown_vault_mcp/_server_queryable.py",
+    "src/markdown_vault_mcp/_skills.py",
+    "src/markdown_vault_mcp/_tool_boundary.py",
+    "src/markdown_vault_mcp/_tool_visibility.py",
+    "src/markdown_vault_mcp/_tools/_common.py",
+    "src/markdown_vault_mcp/_tools/_outcomes.py",
+    "src/markdown_vault_mcp/_tools/graph.py",
+    "src/markdown_vault_mcp/_tools/index.py",
+    "src/markdown_vault_mcp/_tools/query.py",
+    "src/markdown_vault_mcp/_tools/reader.py",
+    "src/markdown_vault_mcp/_tools/summarize.py",
+    "src/markdown_vault_mcp/_tools/writer.py",
+    "src/markdown_vault_mcp/_vault_app_tools.py",
+    "src/markdown_vault_mcp/_vault_apps.py",
+    "src/markdown_vault_mcp/_write_tools.py",
+    "src/markdown_vault_mcp/resources.py",
+    "src/markdown_vault_mcp/tools.py",
+]
+tests = [
+    "tests/test_debug.py",
+    "tests/test_instructions.py",
+    "tests/test_instructions_builder.py",
+    "tests/test_model_facing_*.py",
+    "tests/test_prompts.py",
+    "tests/test_read_etag.py",
+    "tests/test_read_payloads.py",
+    "tests/test_resources.py",
+    "tests/test_served_skills.py",
+    "tests/test_server.py",
+    "tests/test_server_apps.py",
+    "tests/test_server_deps.py",
+    "tests/test_server_info.py",
+    "tests/test_server_queryable.py",
+    "tests/test_summarize_tool.py",
+    "tests/test_template_prompt.py",
+    "tests/test_tool_*.py",
+    "tests/test_tools_*.py",
+    "tests/test_vault_app*.py",
+    "tests/test_write_tool_enumeration.py",
+]
+
+[[subsystem]]
+name = "test-tooling"
+issue = 3118
+tests = [
+    "tests/test_check_property_test_run.py",
+    "tests/test_hypothesis_budget.py",
+    "tests/test_large_tests.py",
+    "tests/test_migrated_subsystems.py",
+    "tests/test_mypy_overrides.py",
+    "tests/test_mypy_probe.py",
+    "tests/test_quarantine.py",
+    "tests/test_size_guard.py",
+    "tests/test_structural_gate.py",
+    "tests/test_test_selection.py",
+    "tests/test_timer_guard.py",
+]
+
+[[subsystem]]
+name = "reviews-and-workflows"
+issue = 3118
+tests = [
+    "tests/test_agent_instructions.py",
+    "tests/test_branch_protection_contract.py",
+    "tests/test_check_merge_method.py",
+    "tests/test_check_protection.py",
+    "tests/test_check_self_review.py",
+    "tests/test_claude_review_workflow.py",
+    "tests/test_claude_workflow.py",
+    "tests/test_commit_conventions.py",
+    "tests/test_pr_body_check.py",
+    "tests/test_scheduled_failure_workflow.py",
+    "tests/test_workflow_concurrency.py",
+]
+
+[[subsystem]]
+name = "release-workflow"
+issue = 3118
+tests = ["tests/test_release_flow_contract.py"]
+
+[[subsystem]]
+name = "release-scripts"
+issue = 3118
+tests = [
+    "tests/test_changelog_history.py",
+    "tests/test_dependency_pins.py",
+    "tests/test_package_milestones.py",
+    "tests/test_packaging_mcpb.py",
+    "tests/test_promote_release_notes.py",
+]
+
+[[subsystem]]
+name = "documentation-checks"
+issue = 3118
+tests = [
+    "tests/test_config_wizard_*.py",
+    "tests/test_docs_examples.py",
+    "tests/test_docs_repo_links.py",
+    "tests/test_module_map.py",
+    "tests/test_published_examples*.py",
+    "tests/test_reference_docs.py",
+    "tests/test_vale_config.py",
+]
+
+[[subsystem]]
+name = "package-rules"
+issue = 3118
+tests = [
+    "tests/test_apps_vendoring.py",
+    "tests/test_build_spa.py",
+    "tests/test_compose.py",
+    "tests/test_container_init.py",
+    "tests/test_docstrings.py",
+    "tests/test_import_surface.py",
+    "tests/test_installed_typing.py",
+    "tests/test_no_pathlib_existence.py",
+    "tests/test_no_pvl_core_imports.py",
+    "tests/test_package_imports.py",
+]
+
+[[subsystem]]
+name = "postgres-test-harness"
+issue = 3118
+tests = [
+    "tests/test_postgres_cleanup.py",
+    "tests/test_postgres_harness.py",
+    "tests/test_postgres_image_currency.py",
+    "tests/test_postgres_range_workflow.py",
+]
+
+[[subsystem]]
+name = "operating-envelope"
+issue = 3118
+tests = ["tests/test_envelope_parts.py", "tests/test_envelope_runner.py"]
