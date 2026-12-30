@@ -14,7 +14,6 @@ from unittest.mock import patch
 
 import pytest
 from fastmcp import Client, FastMCP
-from fastmcp.exceptions import ToolError
 from mcp.shared.exceptions import MCPError
 
 from markdown_vault_mcp.exceptions import ConfigurationError
@@ -801,115 +800,6 @@ class TestToolAnnotations:
         tool = await server.get_tool("get_server_info")
         assert tool.annotations is not None
         assert tool.annotations.title == "Server Info"
-
-
-# ---------------------------------------------------------------------------
-# Read-only tools
-# ---------------------------------------------------------------------------
-
-
-class TestEmbeddingsStatusTool:
-    """Test the embeddings_status MCP tool."""
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_embeddings_status_no_provider(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.call_tool("embeddings_status", {})
-        data = result.data
-        assert isinstance(data, dict)
-        assert data["provider"] is None
-
-
-class TestReindexTool:
-    """Test the reindex MCP tool."""
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_reindex_fast_run_returns_inline_counts(self) -> None:
-        """A fast reindex completes inline with its real counts (#1033)."""
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.call_tool("reindex", {})
-        data = result.data
-        assert data["status"] == "completed"
-        for key in ("added", "modified", "deleted", "unchanged", "skipped"):
-            assert isinstance(data[key], int)
-        assert "job_id" not in data
-
-    @pytest.mark.medium
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_reindex_slow_run_promotes_to_job(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A reindex outliving the soft deadline promotes to a pollable job."""
-        import asyncio
-        from concurrent.futures import Future
-
-        from markdown_vault_mcp.facets.index import IndexFacet
-        from markdown_vault_mcp.types import ReindexResult
-
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_JOBS_SOFT_DEADLINE_S", "0.15")
-        running: Future[ReindexResult] = Future()
-        monkeypatch.setattr(IndexFacet, "reindex_async", lambda _self: running)
-        server = make_server()
-        # Legacy mode cannot negotiate FastMCP 4's native task extension, so
-        # this call exercises the jobs fallback.
-        # A call that is not promoted waits for the job, which ends only below.
-        async with asyncio.timeout(10), Client(server, mode="legacy") as client:
-            res = await client.call_tool("reindex", {})
-            assert res.data["status"] == "working"
-            assert res.data["poll_with"] == "get_job_result"
-            job_id = res.data["job_id"]
-            running.set_result(
-                ReindexResult(added=1, modified=0, deleted=0, unchanged=0)
-            )
-            out: dict[str, Any] = {}
-            for _ in range(40):
-                out = (
-                    await client.call_tool("get_job_result", {"job_id": job_id})
-                ).data
-                if out["status"] != "working":
-                    break
-                await asyncio.sleep(0.1)
-        assert out["status"] == "completed"
-        assert out["result"]["added"] == 1
-
-
-class TestBuildEmbeddingsTool:
-    """Test the build_embeddings MCP tool."""
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_build_embeddings_fast_run_returns_inline_count(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A fast build completes inline with its chunks_embedded count."""
-        from concurrent.futures import Future
-
-        from markdown_vault_mcp.facets.index import IndexFacet
-
-        def fast_build_async(_self: IndexFacet, *, force: bool = False) -> Future[int]:  # noqa: ARG001 — signature must match the patched method
-            fut: Future[int] = Future()
-            fut.set_result(7)
-            return fut
-
-        monkeypatch.setattr(IndexFacet, "build_embeddings_async", fast_build_async)
-        server = make_server()
-        async with Client(server) as client:
-            result = await client.call_tool("build_embeddings", {})
-        assert result.data == {"status": "completed", "chunks_embedded": 7}
-
-    @pytest.mark.usefixtures("_mcp_env")
-    async def test_build_embeddings_without_provider_fails_inline(self) -> None:
-        """With no provider, the failure surfaces immediately (#1033).
-
-        Previously the tool answered {'status': 'queued'} and the
-        EmbeddingsNotConfiguredError landed only in get_index_status's
-        last_build_embeddings_error field.
-        """
-        server = make_server()
-        async with Client(server) as client:
-            with pytest.raises(ToolError, match=r"[Ee]mbedding"):
-                await client.call_tool("build_embeddings", {})
 
 
 # ---------------------------------------------------------------------------

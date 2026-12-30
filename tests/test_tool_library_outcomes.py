@@ -28,6 +28,7 @@ from markdown_vault_mcp.exceptions import (
     StoreIncompatibleError,
     StoreUnavailableError,
     SubmodulePathError,
+    VaultUnavailableError,
 )
 
 if TYPE_CHECKING:
@@ -68,6 +69,14 @@ def test_transient_index_says_retry_at_warning(reason: Any) -> None:
     assert err is not None
     assert err.log_level == logging.WARNING
     assert "request was fine" in str(err)
+
+
+@pytest.mark.small
+def test_an_unavailable_vault_keeps_its_message_at_warning() -> None:
+    err = outcome_error(VaultUnavailableError("The vault folder is empty."))
+    assert err is not None
+    assert err.log_level == logging.WARNING
+    assert str(err) == "The vault folder is empty."
 
 
 @pytest.mark.parametrize(

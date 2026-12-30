@@ -19,6 +19,10 @@ import jsonref  # noqa: F401
 import pytest
 from fastmcp import Client, FastMCP
 
+from markdown_vault_mcp._jobs import build_jobs
+from markdown_vault_mcp._tools.index import register_index_jobs
+from markdown_vault_mcp.config_sections import JobsConfig
+from markdown_vault_mcp.config_sections.server import ServerConfig
 from markdown_vault_mcp.facets.graph import GraphFacet
 from markdown_vault_mcp.facets.index import IndexFacet
 from markdown_vault_mcp.facets.reader import ReaderFacet
@@ -47,6 +51,17 @@ class _InlineExecutor(ThreadPoolExecutor):
         return future
 
 
+class _NoTasksServer(FastMCP):
+    """Registers a tool that may run as a task as one that always runs at once.
+
+    A server with such a tool runs a task worker, which takes seconds to stop.
+    """
+
+    def tool(self, *args: Any, **kwargs: Any) -> Any:
+        kwargs.pop("task", None)
+        return super().tool(*args, **kwargs)
+
+
 class StubTools(NamedTuple):
     """The registered tools, and the stub vault they answer from."""
 
@@ -69,8 +84,10 @@ def _tool_server() -> tuple[FastMCP, SimpleNamespace]:
         asyncio.get_running_loop().set_default_executor(_InlineExecutor())
         yield {"service": service}
 
-    server = FastMCP("stub", lifespan=lifespan)
+    server = _NoTasksServer("stub", lifespan=lifespan)
     register_tools(server)
+    memory = ServerConfig(kv_store_url="memory://")
+    register_index_jobs(server, build_jobs(memory, JobsConfig()))
     return server, service
 
 
