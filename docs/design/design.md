@@ -2200,7 +2200,7 @@ ones).
    the conventions to interpret the notes it reports on. The example PARA
    root `.conventions.md` names the layout so the pack has something to read.
    `tests/test_prompts.py` fails a prompt file without `get_conventions`
-   (`tests/test_server.py` pins `create_from_template`), and
+   (`tests/test_template_prompt.py` pins `create_from_template`), and
    one that calls a write tool without the `write` tag that read-only mode
    hides (#1717).
 
