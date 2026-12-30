@@ -38,22 +38,43 @@ explains it.
    compare its `notes-range-end` with the release delta so the notes cover
    every commit being released. Never press GitHub's "Update branch" on
    it; dispatch Release Prepare again instead.
-4. **Merge it.** The merge is the release: the **Release** workflow tags
-   the commit, creates the GitHub release and publishes every channel.
+4. **Merge it.** The merge is the release. The **Release** workflow first
+   builds and checks every artifact from the merged commit. Only when all of
+   that succeeds does it tag the commit, create the GitHub release and
+   publish. If a `check` or `build` job fails, nothing has been tagged or
+   published. See [When a release fails](#when-a-release-fails). Wait for
+   the tag before you dispatch Release Prepare again: until it exists, the
+   next version is computed from one that was never released.
 5. **Verify the fan-out.** Each publish runs as its own job in the Release
-   workflow: `publish-pypi`, `publish-docker`, `publish-linux-packages` and
-   `publish-mcpb` on every release; `publish-plugin-zip` when the project
-   ships the Claude Code plugin channel; `publish-claude-plugin` and
-   `publish-registry` only for a stable release that is the newest one
-   (a release candidate, or a patch to an older series, skips both by
-   design). The documentation site deploys for the new version. A failed
-   publish job can be re-run from the workflow run; the tag and release
-   already exist, and every job derives from the reviewed version string,
-   so a re-run publishes the same artefacts.
+   workflow: `publish-pypi`, `publish-docker` and `publish-github-assets`
+   (wheel, `sdist`, SBOM, `.deb`/`.rpm`, `.mcpb` bundle and plugin zip) on
+   every release; `publish-claude-plugin` and `publish-registry` only for a
+   stable release that is the newest one (a release candidate, or a patch
+   to an older series, skips both by design). The documentation site
+   deploys for the new version.
 6. **If the release was cut from a `release/X.Y` branch**, expect the
    automated pull request that ports the release back to `main`, and
    merge it with a merge commit. See
    [Stabilisation branches](#stabilisation-branches).
+
+## When a release fails
+
+- **Before the tag** (a `check` or `build` job, or the promotion guard in
+  the `release` job): there is no tag and no GitHub release. If the cause
+  was outside the repository, such as a failed download, choose **Re-run
+  failed jobs** on the workflow run. If the code needs a fix, first merge a
+  revert of the release pull request, then the fix, and dispatch Release
+  Prepare again. Without the revert, Release Prepare counts from the version
+  that was never tagged and skips a number.
+- **After the tag** (a `publish-*` job): choose **Re-run failed jobs**. The
+  jobs upload the files that were built and checked before the tag. Don't
+  choose **Re-run all jobs**: it would build them again, so the `check` job
+  refuses a version that is already tagged.
+
+To rehearse a build before you merge, run **Pre-release check** from the
+Actions tab on any branch. It runs the same build and the same checks, and
+publishes nothing unless you ask it to attach the bundle to a throwaway
+pre-release.
 
 ## Channels
 
@@ -149,9 +170,10 @@ failure that was not the code.
 The release pull request is an ordinary pull request: full CI runs on it,
 and the reviewer checks the computed version against the breaking-change
 policy and reads the changelog section in the diff. Merging it is the
-release decision. On merge, the **Release** workflow tags the merge
-commit and creates the GitHub release, then hands off to the publish
-fan-out; every publish gate derives from the reviewed version string.
+release decision. On merge, the **Release** workflow builds and checks
+everything from the merge commit, tags that commit and creates the GitHub
+release, then hands the built files to the publish fan-out. Every publish
+gate derives from the reviewed version string.
 
 Two rules keep the flow sound:
 

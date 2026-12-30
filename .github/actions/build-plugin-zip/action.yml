@@ -6,8 +6,9 @@ description: >
   carries its own code instead of pointing at a PyPI version.  That is what
   lets an rc or an edge build be installed and tested: `claude --plugin-url
   <zip>` loads it for one session with no marketplace entry and no install
-  record.  Shared by release.yml, unstable.yml and pre-release-check.yml so
-  none of the three can drift from what a real release executes.
+  record.  Shared by build-release.yml (a release and its
+  rehearsal) and unstable.yml, so edge cannot drift from what a real
+  release executes.
 
   Only the wheel is vendored.  Its dependencies still resolve from PyPI at
   launch, which keeps the zip small and platform-agnostic — the project's

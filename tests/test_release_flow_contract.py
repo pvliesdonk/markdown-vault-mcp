@@ -59,6 +59,7 @@ release-PR model:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -81,6 +82,8 @@ STAMPER = REPO_ROOT / "scripts" / "stamp_manifests.py"
 GUARD = REPO_ROOT / "scripts" / "promotion_guard.sh"
 PREPARE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "release-prepare.yml"
 RELEASE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "release.yml"
+BUILD_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "build-release.yml"
+PRE_RELEASE_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "pre-release-check.yml"
 NOTES_PUBLISH_WORKFLOW = (
     REPO_ROOT / ".github" / "workflows" / "release-notes-publish.yml"
 )
@@ -751,25 +754,25 @@ def test_prepare_concurrency_group_is_global() -> None:
     )
 
 
-def _release_job_block(name: str, next_name: str | None) -> str:
-    """The text of one top-level job in release.yml, by its neighbours."""
+def _release_job_block(name: str) -> str:
+    """The text of one top-level job in release.yml."""
     text = RELEASE_WORKFLOW.read_text(encoding="utf-8")
-    start = text.index(f"\n  {name}:")
-    end = text.index(f"\n  {next_name}:") if next_name else len(text)
-    return text[start:end]
+    start = text.index(f"\n  {name}:\n")
+    following = re.compile(r"\n  [a-z][a-z-]*:\n").search(text, start + 1)
+    return text[start : following.start() if following else len(text)]
 
 
 @pytest.mark.medium
 @pytest.mark.parametrize(
-    ("job", "next_job", "group"),
+    ("job", "group"),
     [
-        ("publish-docker", "publish-linux-packages", "release-rolling-docker"),
-        ("publish-claude-plugin", "publish-registry", "release-rolling-marketplace"),
-        ("publish-registry", "port-bookkeeping", "release-rolling-registry"),
+        ("publish-docker", "release-rolling-docker"),
+        ("publish-claude-plugin", "release-rolling-marketplace"),
+        ("publish-registry", "release-rolling-registry"),
     ],
 )
 def test_mutable_channels_recheck_ordering_at_publish_time(
-    job: str, next_job: str, group: str
+    job: str, group: str
 ) -> None:
     """Every mutable rolling channel rechecks tag ordering before writing.
 
@@ -783,7 +786,7 @@ def test_mutable_channels_recheck_ordering_at_publish_time(
     per-version channels (PyPI, GitHub-release assets, mcpb) stay
     mutex-free: their writes are immutable and unordered.
     """
-    block = _release_job_block(job, next_job)
+    block = _release_job_block(job)
     assert f"group: {group}" in block, f"{job} lost its per-channel mutex"
     assert "cancel-in-progress: false" in block
     assert "id: recheck" in block, f"{job} lost its publish-time ordering recheck"
@@ -798,7 +801,7 @@ def test_docker_rolling_tags_gate_on_the_recheck_not_the_release_job() -> None:
     ordering race the recheck exists to close, while leaving the recheck
     step green — exactly the silent-drift shape this suite guards against.
     """
-    block = _release_job_block("publish-docker", "publish-linux-packages")
+    block = _release_job_block("publish-docker")
     for output in ("is_latest", "is_latest_minor", "is_latest_major", "is_newest_rc"):
         needle = "enable=${{ steps.recheck.outputs." + output + " == 'true' }}"
         assert needle in block, (
@@ -828,7 +831,7 @@ def test_docker_rc_tag_is_ordering_gated_and_disjoint_from_latest() -> None:
        ``is_newest_rc`` and the ``rc`` tag reads nothing else — so a stable
        release can never move ``rc`` nor an rc move ``latest``.
     """
-    block = _release_job_block("publish-docker", "publish-linux-packages")
+    block = _release_job_block("publish-docker")
     tag_lines = [
         line.strip()
         for line in block.splitlines()
@@ -866,11 +869,382 @@ def test_rc_ordering_compares_base_versions_not_rc_tags() -> None:
     ``-rc.N`` and compares the BASE version — this asserts that stripping
     survives, because losing it produces no error, just a wrong tag.
     """
-    block = _release_job_block("publish-docker", "publish-linux-packages")
+    block = _release_job_block("publish-docker")
     assert "${TAG%-rc.*}" in block, (
         "the rc ordering must compare the rc's base version against the "
         "newest stable; `sort -V` inverts if given the rc tag itself"
     )
+
+
+# --- Everything is built and checked before the tag (#3194) ----------------
+#
+# In 5.0.0 a tool download failed after the tag: the version was tagged and
+# announced, and no package was published (#1556).  These tests read the
+# parsed workflows, so a reworded step cannot satisfy them.
+
+_PUBLISHING_JOBS = (
+    "publish-pypi",
+    "publish-docker",
+    "publish-github-assets",
+    "publish-registry",
+)
+
+# What a job after the tag may run: these read a file or this repository, or
+# upload to a channel.
+_ACTIONS_AFTER_THE_TAG = {
+    "actions/checkout",
+    "actions/download-artifact",
+    "docker/login-action",
+    "docker/metadata-action",
+    "pypa/gh-action-pypi-publish",
+    "actions/attest-build-provenance",
+    "actions/attest-sbom",
+}
+
+
+def _jobs(workflow: Path) -> dict[str, Any]:
+    """Return a workflow's parsed jobs."""
+    jobs: dict[str, Any] = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+    return jobs
+
+
+def _needs(job: dict[str, Any]) -> list[str]:
+    """Return the jobs a job waits for, as a list."""
+    needs = job.get("needs", [])
+    return [needs] if isinstance(needs, str) else list(needs)
+
+
+def _uses(job: dict[str, Any]) -> list[str]:
+    """Return the actions a job's steps use, without their pins."""
+    return [step["uses"].split("@")[0] for step in job["steps"] if "uses" in step]
+
+
+def _artifact_names(jobs: dict[str, Any], action: str) -> list[str]:
+    """Return the artifact names every ``action`` step of ``jobs`` names."""
+    return [
+        step["with"]["name"]
+        for job in jobs.values()
+        for step in job.get("steps", [])
+        if step.get("uses", "").startswith(f"{action}@")
+    ]
+
+
+@pytest.mark.medium
+def test_the_tag_waits_for_the_checks_and_the_build() -> None:
+    """Only the job that needs both the checks and the build may tag."""
+    jobs = _jobs(RELEASE_WORKFLOW)
+    assert jobs["build"]["uses"] == "./.github/workflows/build-release.yml"
+    assert _needs(jobs["build"]) == ["check"]
+    assert set(_needs(jobs["release"])) == {"check", "build"}
+    taggers = [
+        name
+        for name, job in jobs.items()
+        if any(
+            "knope tag-release" in step.get("run", "") for step in job.get("steps", [])
+        )
+    ]
+    assert taggers == ["release"]
+
+
+@pytest.mark.medium
+def test_jobs_before_the_tag_can_publish_nothing() -> None:
+    """The checks and the build hold no write permission and no secret."""
+    text = BUILD_WORKFLOW.read_text(encoding="utf-8")
+    assert yaml.safe_load(text)["permissions"] == {"contents": "read"}
+    assert "secrets." not in text
+    for name, job in _jobs(BUILD_WORKFLOW).items():
+        assert "permissions" not in job, f"{name} asks for permissions of its own"
+    release = yaml.safe_load(RELEASE_WORKFLOW.read_text(encoding="utf-8"))
+    assert release["permissions"] == {"contents": "read"}
+    for name in ("check", "build"):
+        assert "permissions" not in release["jobs"][name]
+        assert "secrets" not in release["jobs"][name]
+    assert "secrets." not in _release_job_block("check")
+
+
+@pytest.mark.medium
+def test_the_build_checks_out_the_commit_that_gets_the_tag() -> None:
+    """Every job up to the tag names the merge commit; no tag exists yet."""
+    merge_commit = "${{ github.event.pull_request.merge_commit_sha }}"
+    release = _jobs(RELEASE_WORKFLOW)
+    assert release["build"]["with"]["ref"] == merge_commit
+    for jobs, names, ref in (
+        (release, ("check", "release"), merge_commit),
+        (_jobs(BUILD_WORKFLOW), tuple(_jobs(BUILD_WORKFLOW)), "${{ inputs.ref }}"),
+    ):
+        for name in names:
+            for step in jobs[name]["steps"]:
+                if step.get("uses", "").startswith("actions/checkout@"):
+                    assert step["with"]["ref"] == ref, f"{name} builds something else"
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("name", _PUBLISHING_JOBS)
+def test_publishing_jobs_build_and_fetch_nothing(name: str) -> None:
+    """After the tag, a job takes the checked files and uploads them.
+
+    A build, or a tool fetched from another site, can fail after the tag
+    exists.  A new action here needs a decision: does it only upload?
+    """
+    job = _jobs(RELEASE_WORKFLOW)[name]
+    assert "build" in _needs(job), f"{name} reads files the build job made"
+    assert set(_uses(job)) <= _ACTIONS_AFTER_THE_TAG
+    script = "\n".join(step.get("run", "") for step in job["steps"])
+    fetches = r"\b(curl|wget|npm|npx|pip|uv|uvx|apt-get|docker build|buildx)\b"
+    assert not re.search(fetches, script), f"{name} builds or fetches after the tag"
+
+
+@pytest.mark.medium
+def test_the_release_job_builds_nothing() -> None:
+    """The job that tags installs its own tool before the tag, and no other."""
+    job = _jobs(RELEASE_WORKFLOW)["release"]
+    assert _uses(job) == ["actions/checkout", "knope-dev/action"]
+    tag = next(
+        i for i, s in enumerate(job["steps"]) if "knope tag-release" in s.get("run", "")
+    )
+    assert not any("uses" in step for step in job["steps"][tag:])
+
+
+@pytest.mark.medium
+def test_every_built_file_is_published_and_no_other() -> None:
+    """The names the publish jobs download are the names the build uploads."""
+    built = _artifact_names(_jobs(BUILD_WORKFLOW), "actions/upload-artifact")
+    assert len(built) == len(set(built))
+    published = _artifact_names(_jobs(RELEASE_WORKFLOW), "actions/download-artifact")
+    assert set(published) == set(built)
+    rehearsed = _artifact_names(
+        _jobs(PRE_RELEASE_WORKFLOW), "actions/download-artifact"
+    )
+    assert set(rehearsed) <= set(built)
+
+
+@pytest.mark.medium
+def test_build_uploads_survive_a_rerun_and_never_come_out_empty() -> None:
+    """A re-run may replace its artifact, and a missing file fails the build."""
+    uploads = [
+        step["with"]
+        for job in _jobs(BUILD_WORKFLOW).values()
+        for step in job["steps"]
+        if step.get("uses", "").startswith("actions/upload-artifact@")
+    ]
+    assert uploads
+    for upload in uploads:
+        assert upload["overwrite"] is True, upload["name"]
+        assert upload["if-no-files-found"] == "error", upload["name"]
+
+
+@pytest.mark.medium
+def test_the_rehearsal_runs_the_build_a_release_runs() -> None:
+    jobs = _jobs(PRE_RELEASE_WORKFLOW)
+    assert jobs["build"]["uses"] == _jobs(RELEASE_WORKFLOW)["build"]["uses"]
+    assert _needs(jobs["attach"]) == ["build"]
+    assert jobs["attach"]["if"] == "inputs.publish_prerelease"
+
+
+def _step_script(workflow: Path, job: str, step_id: str) -> str:
+    """Return the shell of one step, found by its id."""
+    (script,) = (
+        step["run"]
+        for step in _jobs(workflow)[job]["steps"]
+        if step.get("id") == step_id
+    )
+    return str(script)
+
+
+def _run_step(
+    script: str, workdir: Path, stubs: dict[str, str], env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Run a step's shell as Actions does, with stub commands first on PATH."""
+    bin_dir = workdir / "bin"
+    bin_dir.mkdir()
+    for name, body in stubs.items():
+        stub = bin_dir / name
+        stub.write_text(f"#!/usr/bin/env bash\n{body}\n", encoding="utf-8")
+        stub.chmod(0o755)
+    return subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+        cwd=workdir,
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "GITHUB_OUTPUT": str(workdir / "output"),
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    ("version", "is_prerelease"), [("9.1.0", "false"), ("9.1.0-rc.2", "true")]
+)
+def test_check_reads_the_version_the_release_pr_stamped(
+    tmp_path: Path, version: str, is_prerelease: str
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(f'[project]\nversion = "{version}"\n')
+    result = _run_step(
+        _step_script(RELEASE_WORKFLOW, "check", "version"),
+        tmp_path,
+        {"git": "exit 0"},
+        {},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "output").read_text().splitlines() == [
+        f"version={version}",
+        f"is_prerelease={is_prerelease}",
+    ]
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize(
+    "git",
+    [
+        pytest.param('echo "abc refs/tags/v9.1.0"', id="already-tagged"),
+        pytest.param("exit 128", id="tags-cannot-be-listed"),
+    ],
+)
+def test_check_refuses_before_a_second_build(tmp_path: Path, git: str) -> None:
+    """A tagged version, or tags that cannot be read, stop before the build.
+
+    "Re-run all jobs" on a release that was cut would otherwise build new
+    files and publish them beside the first ones.
+    """
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "9.1.0"\n')
+    result = _run_step(
+        _step_script(RELEASE_WORKFLOW, "check", "version"), tmp_path, {"git": git}, {}
+    )
+    assert result.returncode != 0
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.medium
+def test_the_checked_digest_reaches_the_push() -> None:
+    """The digest read from the archive is the one the push is compared with.
+
+    An output lost on the way is an empty string, not an error, and it would
+    fail every release after its tag.
+    """
+    build = yaml.safe_load(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    outputs = build[True]["workflow_call"]["outputs"]
+    assert outputs["image-digest"]["value"] == "${{ jobs.docker.outputs.digest }}"
+    assert build["jobs"]["docker"]["outputs"]["digest"] == (
+        "${{ steps.archive.outputs.digest }}"
+    )
+    (push,) = (
+        step
+        for step in _jobs(RELEASE_WORKFLOW)["publish-docker"]["steps"]
+        if step.get("id") == "push"
+    )
+    assert push["env"]["BUILT_DIGEST"] == "${{ needs.build.outputs.image-digest }}"
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("reported", ["", "sha256:other"])
+def test_the_build_refuses_a_digest_that_is_not_the_archives(
+    tmp_path: Path, reported: str
+) -> None:
+    result = _run_step(
+        _step_script(BUILD_WORKFLOW, "docker", "archive"),
+        tmp_path,
+        {"skopeo": "printf manifest"},
+        {"BUILT_DIGEST": reported, "RUNNER_TEMP": str(tmp_path)},
+    )
+    assert result.returncode != 0
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.medium
+def test_the_build_hands_over_the_archives_digest(tmp_path: Path) -> None:
+    digest = f"sha256:{hashlib.sha256(b'manifest').hexdigest()}"
+    result = _run_step(
+        _step_script(BUILD_WORKFLOW, "docker", "archive"),
+        tmp_path,
+        {"skopeo": "printf manifest"},
+        {"BUILT_DIGEST": digest, "RUNNER_TEMP": str(tmp_path)},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "output").read_text() == f"digest={digest}\n"
+
+
+# `inspect` prints the archive's index; `copy` records the tag it was asked to
+# push and answers with $PUSHED as the digest.
+_SKOPEO_STUB = """
+if [ "$1" = inspect ]; then printf manifest; exit; fi
+echo "${!#}" >> pushed-tags
+while [ $# -gt 0 ]; do
+  if [ "$1" = --digestfile ]; then printf '%s' "$PUSHED" > "$2"; fi
+  shift
+done
+"""
+_ARCHIVE_DIGEST = f"sha256:{hashlib.sha256(b'manifest').hexdigest()}"
+
+
+def _push_image(workdir: Path, *, built: str, pushed: str) -> tuple[int, list[str]]:
+    """Run publish-docker's push for two tags; return its exit code and pushes."""
+    result = _run_step(
+        _step_script(RELEASE_WORKFLOW, "publish-docker", "push"),
+        workdir,
+        {"skopeo": _SKOPEO_STUB},
+        {"TAGS": "r/i:v9.1.0\nr/i:latest", "BUILT_DIGEST": built, "PUSHED": pushed},
+    )
+    log = workdir / "pushed-tags"
+    return result.returncode, log.read_text().splitlines() if log.exists() else []
+
+
+@pytest.mark.medium
+def test_docker_pushes_the_built_image_under_every_tag(tmp_path: Path) -> None:
+    code, tags = _push_image(tmp_path, built=_ARCHIVE_DIGEST, pushed=_ARCHIVE_DIGEST)
+    assert code == 0
+    assert tags == ["docker://r/i:v9.1.0", "docker://r/i:latest"]
+    assert (tmp_path / "output").read_text() == f"digest={_ARCHIVE_DIGEST}\n"
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("built", ["", "sha256:other"])
+def test_docker_pushes_nothing_when_the_archive_is_another(
+    tmp_path: Path, built: str
+) -> None:
+    code, tags = _push_image(tmp_path, built=built, pushed=_ARCHIVE_DIGEST)
+    assert code != 0
+    assert tags == []
+
+
+@pytest.mark.medium
+def test_docker_stops_at_the_first_tag_that_got_another_image(tmp_path: Path) -> None:
+    code, tags = _push_image(tmp_path, built=_ARCHIVE_DIGEST, pushed="sha256:other")
+    assert code != 0
+    assert tags == ["docker://r/i:v9.1.0"]
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.medium
+def test_the_job_that_runs_the_wheel_hands_nothing_over() -> None:
+    """Installing the wheel runs third-party code, away from the built files."""
+    jobs = _jobs(BUILD_WORKFLOW)
+    runners = [
+        name
+        for name, job in jobs.items()
+        if any("uv run" in step.get("run", "") for step in job["steps"])
+    ]
+    assert runners == ["python-check"]
+    assert "actions/upload-artifact" not in _uses(jobs["python-check"])
+
+
+@pytest.mark.medium
+def test_the_registry_tool_is_verified_where_it_is_used() -> None:
+    """publish-registry holds an identity token, so it checks before it runs."""
+    build = yaml.safe_load(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    output = build[True]["workflow_call"]["outputs"]["publisher-sha256"]
+    assert output["value"] == "${{ jobs.registry-publisher.outputs.sha256 }}"
+    (unpack,) = (
+        step
+        for step in _jobs(RELEASE_WORKFLOW)["publish-registry"]["steps"]
+        if "tar xzf" in step.get("run", "")
+    )
+    assert unpack["env"]["SHA256"] == "${{ needs.build.outputs.publisher-sha256 }}"
+    assert unpack["run"].index("sha256sum -c") < unpack["run"].index("tar xzf")
 
 
 @pytest.mark.medium
@@ -883,7 +1257,7 @@ def test_marketplace_bump_targets_the_only_loadable_manifest_path() -> None:
     job did until template#383.  The failure is silent by construction, so
     the path is asserted rather than trusted.
     """
-    block = _release_job_block("publish-claude-plugin", "publish-registry")
+    block = _release_job_block("publish-claude-plugin")
     assert "MANIFEST: .claude-plugin/marketplace.json" in block, (
         "publish-claude-plugin must bump .claude-plugin/marketplace.json"
     )
@@ -914,7 +1288,7 @@ def test_marketplace_bump_feeds_the_catalog_readme() -> None:
     because nothing there fails).  Neither produces an error, so both are
     asserted here.
     """
-    block = _release_job_block("publish-claude-plugin", "publish-registry")
+    block = _release_job_block("publish-claude-plugin")
     assert ".description = $desc" in block, (
         "the upsert must refresh the entry's description, not only its pin — "
         "the catalog README is generated from it"
@@ -1887,7 +2261,7 @@ def test_docker_cache_export_cannot_fail_a_build() -> None:
     regression).  The unstable channel gets the same treatment: the cache
     is an optimization, never a correctness input.
     """
-    for workflow in (RELEASE_WORKFLOW, UNSTABLE_WORKFLOW):
+    for workflow in (BUILD_WORKFLOW, UNSTABLE_WORKFLOW):
         text = workflow.read_text(encoding="utf-8")
         assert "cache-to: type=gha,mode=max,ignore-error=true" in text, (
             f"{workflow.name} lost the best-effort cache export"
@@ -2052,7 +2426,7 @@ def test_pypi_publishes_prereleases_too() -> None:
     everyone are the rolling ones, and those are asserted stable-gated by
     the marketplace/registry/docs tests elsewhere in this suite.
     """
-    block = _release_job_block("publish-pypi", "publish-docker")
+    block = _release_job_block("publish-pypi")
     assert "if: needs.release.outputs.released == 'true'\n" in block, (
         "publish-pypi must gate on released alone"
     )
@@ -2172,26 +2546,28 @@ def test_pypi_publisher_understands_current_metadata() -> None:
 
 
 @pytest.mark.medium
-def test_plugin_zip_attaches_to_prereleases_too() -> None:
-    """build-plugin-zip runs for rcs, gated on ``released`` alone.
+def test_github_assets_attach_to_prereleases_too() -> None:
+    """publish-github-assets runs for rcs, gated on ``released`` alone.
 
-    The zip is the plugin channel's only marketplace-free install path:
-    ``claude plugin install`` resolves names through marketplaces and takes
-    no path, URL or archive, so ``claude --plugin-url <asset>`` is how a
-    candidate's plugin gets exercised before it ships.  An asset that only
-    exists on stable tags cannot serve that purpose.
-
-    The rolling marketplace entry is the surface that stays stable-only, and
-    ``test_marketplace_bump_targets_the_only_loadable_manifest_path`` and its
-    neighbours own that assertion.
+    The files go to the version's own GitHub release, a per-version immutable
+    channel, and a candidate's testers install from it: the plugin zip is the
+    only marketplace-free way to load a plugin, and an rc's .deb/.rpm
+    installs the wheel attached to the same release.  The marketplace and
+    registry entries are what stays stable-only.
     """
-    block = _release_job_block("build-plugin-zip", "publish-plugin-zip")
+    block = _release_job_block("publish-github-assets")
     assert "if: needs.release.outputs.released == 'true'\n" in block, (
-        "build-plugin-zip must gate on released alone"
+        "publish-github-assets must gate on released alone"
     )
-    assert "is_prerelease" not in block, (
-        "build-plugin-zip must not skip prereleases — an rc plugin that is "
-        "never packed cannot be installed for testing"
+    assert "is_prerelease" not in block
+    postinstall = (REPO_ROOT / "packaging" / "scripts" / "postinstall.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "*-rc.*" in postinstall and "releases/download" in postinstall, (
+        "an rc package's postinstall must install the wheel from the"
+        " version's own GitHub release: the .deb/.rpm candidate then"
+        " installs from the same immutable per-version channel it shipped"
+        " in, independently of whether that rc's PyPI publish landed"
     )
 
 
@@ -2199,17 +2575,15 @@ def test_plugin_zip_attaches_to_prereleases_too() -> None:
 def test_plugin_zip_is_built_by_the_shared_composite_everywhere() -> None:
     """Every caller packs the zip through .github/actions/build-plugin-zip.
 
-    Three workflows produce this artifact — the release, the rolling edge
-    channel, and the pre-release dispatch — and the whole point of the
-    composite is that the two rehearsal paths cannot drift from what a real
-    release executes.  An inlined `zip -r` in any of them would pack an
-    archive nothing had vendored or verified.
+    Two workflows produce this artifact: the build that a release and its
+    rehearsal share, and the rolling edge channel.  The composite keeps edge
+    from drifting from what a real release executes.  An inlined `zip -r` in
+    either would pack an archive nothing had vendored or verified.
     """
-    workflows = REPO_ROOT / ".github" / "workflows"
-    for name in ("release.yml", "unstable.yml", "pre-release-check.yml"):
-        text = (workflows / name).read_text(encoding="utf-8")
+    for workflow in (BUILD_WORKFLOW, UNSTABLE_WORKFLOW):
+        text = workflow.read_text(encoding="utf-8")
         assert "uses: ./.github/actions/build-plugin-zip" in text, (
-            f"{name} must build the plugin zip through the shared composite"
+            f"{workflow.name} must build the plugin zip through the shared composite"
         )
 
 
@@ -2238,33 +2612,6 @@ def test_plugin_zip_vendors_the_wheel_rather_than_pinning_pypi() -> None:
     # no zip, because it looks installable right up until launch.
     assert "VendorError" in vendor and "raise" in vendor
     assert "VerifyError" in verify and "raise" in verify
-
-
-@pytest.mark.medium
-def test_linux_packages_attach_to_prereleases_too() -> None:
-    """publish-linux-packages runs for rcs, gated on ``released`` alone.
-
-    It only attaches deb/rpm to the version's own GitHub release — a
-    per-version immutable channel like the wheel and mcpb assets — so an
-    rc gets its artifacts; external surfaces (PyPI, registry, marketplace)
-    stay stable-gated elsewhere.
-    """
-    block = _release_job_block("publish-linux-packages", "build-mcpb")
-    assert "if: needs.release.outputs.released == 'true'\n" in block, (
-        "publish-linux-packages must gate on released alone"
-    )
-    assert "is_prerelease" not in block, (
-        "publish-linux-packages must not skip prereleases"
-    )
-    postinstall = (REPO_ROOT / "packaging" / "scripts" / "postinstall.sh").read_text(
-        encoding="utf-8"
-    )
-    assert "*-rc.*" in postinstall and "releases/download" in postinstall, (
-        "an rc package's postinstall must install the wheel from the"
-        " version's own GitHub release: the .deb/.rpm candidate then"
-        " installs from the same immutable per-version channel it shipped"
-        " in, independently of whether that rc's PyPI publish landed"
-    )
 
 
 @pytest.mark.medium
