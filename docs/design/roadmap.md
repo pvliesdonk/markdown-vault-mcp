@@ -212,7 +212,8 @@ a library free of FastMCP, `markdown-vault-mcp` as the server, and a remote
 client, all at one version with exact pins. The
 [library north star](library-north-star.md) holds that destination. It needs
 release support for several distributions ([#3186][3186]), import independence
-(including [#2016][2016]) and a CLI whose local and remote paths are separate. [Refinement #1472][1472] turned that into features under
+(including [#2016][2016]) and a CLI whose local and remote paths are separate.
+[Refinement #1472][1472] turned that into features under
 [epic #1471][1471]; GitHub holds them and their dependencies.
 
 `derived` — Order: import independence ([#2018][2018]) comes first because it
@@ -836,10 +837,11 @@ package; implementation membership is completed from their findings.
 
 `derived` — **Major intent.** The split chosen in [research #1473][1473] moves the
 library to a new import package, and majors are acceptable to the owner, so plan
-`020` as a major. Its timing depends on this project's own support for several
-distributions, which replaces the template support once asked for in
-[fastmcp-server-template#855](https://github.com/pvliesdonk/fastmcp-server-template/issues/855)
-(§ Independence from the template and pvl-core).
+`020` as a major. Its timing depends on the library and release north stars
+([#2540][2540], [#2547][2547]) and on this project's own release support for
+several distributions ([#3186][3186]), which replaces the template support once
+asked for in
+[fastmcp-server-template#855](https://github.com/pvliesdonk/fastmcp-server-template/issues/855).
 
 `derived` — `020` follows `015` (§ Constraints and direction). The embedding
 research informs its storage, lifecycle and installation expectations without
