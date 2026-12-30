@@ -37,6 +37,10 @@ sources:
     title: RFC 3986, Uniform Resource Identifier (URI), section 3.1 Scheme
     resource: https://www.rfc-editor.org/rfc/rfc3986#section-3.1
     accessed: 2026-09-06
+  - id: mdit-changelog
+    title: markdown-it-py CHANGELOG, version 4.4.0 (2026-12-16)
+    resource: https://github.com/executablebooks/markdown-it-py/blob/v4.4.0/CHANGELOG.md
+    accessed: 2026-12-30
 ---
 
 # CommonMark and GitHub Flavored Markdown
@@ -360,6 +364,16 @@ Python 3.13.
   3.0.0, that input, and `<div>\n[a](x.md)\n\n[b](y.md)` links only `b`]
 - Inline raw HTML: `<` name, attributes (each may hold one line ending),
   optional `/`, `>` (§6.6); it beats link brackets (Ex. 524). [source: cm]
+- Only spaces, tabs and line endings separate a tag's attributes, so `<a`, a
+  no-break space and `b>` is text. markdown-it-py reads it so from 4.4.0 on;
+  3.0.0 made it a tag. [source: mdit-changelog] [observed: both versions, that
+  input]
+  [pins: tests/test_citations.py::test_a_tag_that_holds_a_no_break_space_is_text]
+- markdown-it-py before 4.4.0 needs exponential time for a tag whose unquoted
+  attribute values are followed by a no-break space: 25 s for 190 bytes on
+  3.0.0, under 1 ms on 4.4.0 (#3206). [source: mdit-changelog] [observed: both
+  versions]
+  [pins: tests/test_citations.py::test_a_tag_with_ambiguous_attributes_is_read_in_linear_time]
 - Hard line break: 2+ trailing spaces or a trailing backslash before a line
   ending, not at block end (Ex. 633, 634, 644, 646); any other line ending
   in a paragraph is a soft break (Ex. 648). [source: cm]

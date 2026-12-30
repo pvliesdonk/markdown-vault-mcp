@@ -568,7 +568,13 @@ _META_SCHEMA_VERSION_KEY = "schema_version"
 #: line that is exactly ``---`` (OKF 0.3 §4), so a block after a blank line
 #: or fenced by ``----`` or ``--- `` is body text, and its keys are no longer
 #: indexed. Still one bump: no tag contains the commit that set 13.
-INDEX_SEMANTICS_VERSION = 13
+#: Version 14 (#3206) reads notes with markdown-it-py 4.4.0 or later, which
+#: treats a tag that holds whitespace other than a space, tab or line ending
+#: (such as a no-break space) as text, and ends an HTML comment where
+#: CommonMark 0.31.2 does. A footnote marker next to one may gain or lose its
+#: row in ``citations``. Link rows do not change: ``scanner.py`` finds links
+#: with its own scan, not this parser. Version 13 shipped in v8.0.0.
+INDEX_SEMANTICS_VERSION = 14
 
 
 #: A link row whose target climbs above the vault root (#2416). The row is

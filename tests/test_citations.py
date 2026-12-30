@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sys
+import time
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
@@ -20,6 +21,7 @@ from markdown_vault_mcp.exceptions import (
     InvalidRequestError,
 )
 from markdown_vault_mcp.facets.reader import ReaderFacet
+from markdown_vault_mcp.fts_index import INDEX_SEMANTICS_VERSION
 from markdown_vault_mcp.managers.citations import CitationManager
 from markdown_vault_mcp.scanner import parse_note_content
 from markdown_vault_mcp.types import NoteContent, ParsedNote
@@ -207,6 +209,28 @@ def test_frontmatter_is_not_scanned_and_digest_covers_returned_text() -> None:
         == hashlib.sha256(content.replace("\r\n", "\n").encode()).hexdigest()
     )
     assert inspect_citation_text("one.md", "plain").source_issues == []
+
+
+@pytest.mark.small
+def test_a_tag_that_holds_a_no_break_space_is_text() -> None:
+    # An HTML block would hide the marker, and the index would store no citation.
+    text = _note([{"id": "a", "resource": "x"}], "<a\u00a0title>\nclaim[^a]\n")
+    assert [(e.label, e.status) for e in citation_edges(text)] == [
+        ("", "declared"),
+        ("a", "matched"),
+    ]
+
+
+# Medium: the time is the only sign of the defect (#3206). It doubled with each
+# attribute, to 25 s for this line; it now takes about a millisecond.
+@pytest.mark.medium
+def test_a_tag_with_ambiguous_attributes_is_read_in_linear_time() -> None:
+    started = time.perf_counter()
+    report = inspect_citation_text("one.md", "x <a" + " a=x\u00a0b" * 26 + " ![^a]")
+    elapsed = time.perf_counter() - started
+
+    assert [c.id for c in report.citations] == ["a"]
+    assert elapsed < 3
 
 
 @pytest.mark.small
@@ -401,7 +425,15 @@ async def test_reverse_lookup_tool(
 
 
 @pytest.mark.medium
-@pytest.mark.parametrize("version", ["12", "14", "missing_table", "missing_column"])
+@pytest.mark.parametrize(
+    "version",
+    [
+        str(INDEX_SEMANTICS_VERSION - 1),
+        str(INDEX_SEMANTICS_VERSION + 1),
+        "missing_table",
+        "missing_column",
+    ],
+)
 def test_citation_lookup_refuses_incompatible_semantics(
     tmp_path: Path, version: str
 ) -> None:
@@ -450,7 +482,9 @@ def test_citation_lookup_refuses_incompatible_semantics(
     hasattr(os, "geteuid") and os.geteuid() == 0,
     reason="root bypasses directory permissions",
 )
-@pytest.mark.parametrize("version", [12, 14])
+@pytest.mark.parametrize(
+    "version", [INDEX_SEMANTICS_VERSION - 1, INDEX_SEMANTICS_VERSION + 1]
+)
 def test_upgrade_reports_unconverted_after_unreadable_walk(
     tmp_path: Path, version: int
 ) -> None:
