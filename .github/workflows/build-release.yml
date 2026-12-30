@@ -227,8 +227,9 @@ jobs:
           deb=$(ls dist/*.deb)
           rpm=$(ls dist/*.rpm)
           expect() {  # <what was read> <text it must contain> <where>
-            grep -qF -- "$2" <<<"$1" \
-              || { echo "::error::$3 does not contain: $2"; exit 1; }
+            local content="$1" wanted="$2" where="$3"
+            grep -qF -- "$wanted" <<<"$content" \
+              || { echo "::error::${where} does not contain: ${wanted}"; exit 1; }
           }
           expect "$(dpkg-deb --field "$deb" Package)" markdown-vault-mcp "$deb"
           expect "$(dpkg-deb --contents "$deb")" "$unit" "$deb"

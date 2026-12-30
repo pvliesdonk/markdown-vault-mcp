@@ -16,7 +16,7 @@ DIST="${1:?usage: check_publishable.sh <dist directory>}"
 
 SHA=$(grep -oE 'pypa/gh-action-pypi-publish@[0-9a-f]{40}' \
   .github/workflows/release.yml | head -1 | cut -d@ -f2 || true)
-[ -n "$SHA" ] \
+[[ -n "$SHA" ]] \
   || { echo "::error::no pinned gh-action-pypi-publish SHA in release.yml"; exit 1; }
 
 runtime=$(curl -fsSL --proto '=https' --tlsv1.2 --retry 3 \
@@ -24,7 +24,7 @@ runtime=$(curl -fsSL --proto '=https' --tlsv1.2 --retry 3 \
 # The file is hash-pinned: keep only the `name==version` token.
 TWINE=$(grep -oE '^twine==[^[:space:];\\]+' <<<"$runtime" || true)
 PACKAGING=$(grep -oE '^packaging==[^[:space:];\\]+' <<<"$runtime" || true)
-[ -n "$TWINE" ] && [ -n "$PACKAGING" ] \
+[[ -n "$TWINE" && -n "$PACKAGING" ]] \
   || { echo "::error::no twine/packaging pin in the publisher's runtime.txt at $SHA"; exit 1; }
 echo "publisher $SHA bundles $TWINE / $PACKAGING"
 
