@@ -3022,11 +3022,17 @@ explains it.</p>
   revert of the release pull request, then the fix, and dispatch Release
   Prepare again. Without the revert, Release Prepare counts from the version
   that was never tagged and skips a number.</li>
-<li><strong>After the tag</strong> (a <code>publish-*</code> job): choose <strong>Re-run failed jobs</strong>. The
-  jobs upload the files that were built and checked before the tag. Don't
-  choose <strong>Re-run all jobs</strong>: it would build them again, so the <code>check</code> job
-  refuses a version that is already tagged.</li>
+<li><strong>After the tag</strong> (the rest of the <code>release</code> job, or a <code>publish-*</code> job):
+  choose <strong>Re-run failed jobs</strong>. The jobs upload the same files that were
+  built and checked before the tag, so what is already published keeps its
+  contents. PyPI ignores an identical file and refuses a different one under
+  the same name. Don't choose <strong>Re-run all jobs</strong>: it would build the files
+  again, so the <code>check</code> job refuses a version that is already tagged.</li>
 </ul>
+<p>GitHub allows a re-run for 30 days. After that, or when the published contents
+are wrong, release a new version: a published version is never replaced.</p>
+<p>If <code>publish-registry</code> fails with <code>cannot publish duplicate version</code>, the entry
+is already in the registry, and that job has nothing left to do.</p>
 <p>To rehearse a build before you merge, run <strong>Pre-release check</strong> from the
 Actions tab on any branch. It runs the same build and the same checks, and
 publishes nothing unless you ask it to attach the bundle to a throwaway

@@ -16,7 +16,11 @@ The checklist a maintainer follows; each step links the section that explains it
 ## When a release fails
 
 - **Before the tag** (a `check` or `build` job, or the promotion guard in the `release` job): there is no tag and no GitHub release. If the cause was outside the repository, such as a failed download, choose **Re-run failed jobs** on the workflow run. If the code needs a fix, first merge a revert of the release pull request, then the fix, and dispatch Release Prepare again. Without the revert, Release Prepare counts from the version that was never tagged and skips a number.
-- **After the tag** (a `publish-*` job): choose **Re-run failed jobs**. The jobs upload the files that were built and checked before the tag. Don't choose **Re-run all jobs**: it would build them again, so the `check` job refuses a version that is already tagged.
+- **After the tag** (the rest of the `release` job, or a `publish-*` job): choose **Re-run failed jobs**. The jobs upload the same files that were built and checked before the tag, so what is already published keeps its contents. PyPI ignores an identical file and refuses a different one under the same name. Don't choose **Re-run all jobs**: it would build the files again, so the `check` job refuses a version that is already tagged.
+
+GitHub allows a re-run for 30 days. After that, or when the published contents are wrong, release a new version: a published version is never replaced.
+
+If `publish-registry` fails with `cannot publish duplicate version`, the entry is already in the registry, and that job has nothing left to do.
 
 To rehearse a build before you merge, run **Pre-release check** from the Actions tab on any branch. It runs the same build and the same checks, and publishes nothing unless you ask it to attach the bundle to a throwaway pre-release.
 
