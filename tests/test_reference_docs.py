@@ -52,20 +52,45 @@ def test_references_are_dated_sourced_and_pinned() -> None:
     assert not problems, "\n".join(problems)
 
 
-def test_expired_references_are_surfaced_as_warnings() -> None:
-    # UTC, matching how the checker reads ``stale_after`` (see its ``main``).
-    today = dt.datetime.now(dt.UTC).date()
-    for path in discover(ROOT):
-        ref, _ = load(path)
-        if ref is None:
-            continue
+# A run fails on any warning. An expired page is only reported: the date passes
+# on a day nobody changed anything (#3171).
+_REPORTED = pytest.mark.filterwarnings("default:.* is stale since:UserWarning")
+
+
+def _report_expired(references: list[Reference], today: dt.date) -> None:
+    for ref in references:
         reason = expiry(ref, today)
         if reason:
             warnings.warn(
-                f"{path.relative_to(REPO_ROOT)}: {reason} — re-research it with the "
-                "researching-references skill rather than trusting it",
+                f"{ref.path.relative_to(REPO_ROOT)} is {reason} — re-research it "
+                "with the researching-references skill rather than trusting it",
                 stacklevel=1,
             )
+
+
+@pytest.mark.medium
+@_REPORTED
+def test_expired_references_are_surfaced_as_warnings() -> None:
+    loaded = [ref for ref, _ in map(load, discover(ROOT)) if ref is not None]
+    # UTC, matching how the checker reads ``stale_after`` (see its ``main``).
+    _report_expired(loaded, dt.datetime.now(dt.UTC).date())
+
+
+@pytest.mark.small
+@_REPORTED
+def test_an_expired_reference_is_reported_without_failing_the_run() -> None:
+    meta: dict[str, object] = {"stale_after": "2026-11-21"}
+    reference = Reference(path=ROOT / "x.md", meta=meta, body="")
+
+    # Where a warning is an error, the call raises instead of being recorded.
+    with warnings.catch_warnings(record=True) as reported:
+        _report_expired([reference], dt.date(2026, 11, 20))
+        assert reported == []
+        _report_expired([reference], dt.date(2026, 11, 21))
+
+    (entry,) = reported
+    expired = "docs/design/reference/x.md is stale since 2026-11-21"
+    assert expired in str(entry.message)
 
 
 @pytest.mark.parametrize(
