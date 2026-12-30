@@ -10,8 +10,9 @@ The invariants mirror the retired PSR suite's intent, respecified for the
 release-PR model:
 
 - ``knope.toml`` and ``scripts/stamp_manifests.py`` are two halves of one
-  mechanism — knope's ``versioned_files`` own ``pyproject.toml`` alone, the
-  stamp Command owns ``uv.lock``'s self-version entry (every release, PEP
+  mechanism — knope's ``versioned_files`` own the version in each
+  ``pyproject.toml`` alone, the stamp Command owns the pins between the
+  distributions and their ``uv.lock`` entries (every release, PEP
   440 canonical spelling — uv re-locks would rewrite a SemVer-spelled entry
   and break knope's version-agreement requirement) and the install-channel
   manifests (stable only), and a stamp declared in one half only must fail
@@ -19,8 +20,8 @@ release-PR model:
   over).
 - The stamp script is fail-loud and atomic (the markdown-vault-mcp#1083
   lesson: no warn-and-continue): a stable version moves every published
-  pin, a pre-release moves ``uv.lock`` alone and leaves the manifests
-  byte-identical, and a missing or malformed pin exits non-zero naming the
+  pin, a pre-release moves ``uv.lock`` and the pins between the
+  distributions and leaves the manifests byte-identical, and a missing or malformed pin exits non-zero naming the
   file.
 - The promotion guard runs in two layers (release-vision D10): at prepare
   time between the prep commit and the push/PR steps (a drifted promotion
@@ -73,6 +74,7 @@ from typing import Any
 
 import pytest
 import yaml
+from scripts.distributions import load, release_files
 from scripts.stamp_manifests import StampError
 from scripts.stamp_manifests import main as stamp_main
 
@@ -153,9 +155,10 @@ def _stamper_text() -> str:
 
 
 @pytest.mark.medium
-def test_knope_versioned_files_is_pyproject_only() -> None:
-    """knope owns ``pyproject.toml`` and nothing else.
+def test_knope_versions_each_project_and_nothing_else() -> None:
+    """knope owns the version in every listed ``pyproject.toml``, nothing else.
 
+    knope cannot read ``distributions.toml``, so its config repeats the paths.
     ``uv.lock`` must NOT be a versioned file: uv rewrites the self-version
     entry to the PEP 440 canonical spelling (``4.0.0rc1``) on any re-lock,
     and knope requires versioned files to agree with pyproject.toml's
@@ -164,10 +167,8 @@ def test_knope_versioned_files_is_pyproject_only() -> None:
     script owns the lockfile entry instead (canonical spelling, every
     release), asserted behaviorally below.
     """
-    files = _knope_config()["package"]["versioned_files"]
-    assert files == ["pyproject.toml"], (
-        f"versioned_files must be exactly ['pyproject.toml'], got: {files!r}"
-    )
+    projects = [d.project.as_posix() for d in load(REPO_ROOT / "distributions.toml")]
+    assert _knope_config()["package"]["versioned_files"] == projects
 
 
 @pytest.mark.medium
@@ -367,11 +368,16 @@ def test_promotion_guard_allows_only_release_metadata() -> None:
     for the release being promoted legitimately lands between rc and stable,
     and a stamps-only guard would burn an rc on a docs page.
     """
+    stamps = release_files(load(REPO_ROOT / "distributions.toml"))
+    assert {
+        "pyproject.toml",
+        "uv.lock",
+        "CHANGELOG.md",
+        "server.json",
+        PLUGIN_JSON.as_posix(),
+        MCP_JSON.as_posix(),
+    } <= {path.as_posix() for path in stamps}
     text = GUARD.read_text(encoding="utf-8")
-    for allowed in ("pyproject.toml", "uv.lock", "CHANGELOG.md", "server.json"):
-        assert f'"{allowed}"' in text, f"guard allowed set lost {allowed}"
-    assert '".claude-plugin/plugin/.claude-plugin/plugin.json"' in text
-    assert '".claude-plugin/plugin/.mcp.json"' in text
     assert "docs/releases/" in text, (
         "guard must admit docs/releases/** — notes merged during the rc "
         "window are part of the promotion diff (migration M6)"
@@ -380,29 +386,6 @@ def test_promotion_guard_allows_only_release_metadata() -> None:
         "guard must admit the Vale vocabulary subtree — notes PRs "
         "legitimately add accept.txt entries alongside the page (M6)"
     )
-
-
-@pytest.mark.medium
-def test_domain_manifest_sentinels_present_once_and_in_scope() -> None:
-    """Both seams survive as matched pairs, in the scopes downstreams extend.
-
-    Same contract as the PSR-era bumper: helpers at module level, calls
-    inside ``main()`` after the template's own stamps and before the FINAL
-    git staging, so a domain manifest is committed with the release (the
-    pre-release path stages the lockfile and returns before the block —
-    domain manifests are stable-only, like the template's own).
-    """
-    text = _stamper_text()
-    for name in ("DOMAIN-MANIFESTS-HELPERS", "DOMAIN-MANIFESTS"):
-        assert text.count(f"# {name}-START") == 1, f"{name}-START fence missing"
-        assert text.count(f"# {name}-END") == 1, f"{name}-END fence missing"
-    main_def = text.index("def main(")
-    start = text.index("# DOMAIN-MANIFESTS-START")
-    end = text.index("# DOMAIN-MANIFESTS-END")
-    assert text.index("# DOMAIN-MANIFESTS-HELPERS-START") < main_def
-    assert main_def < start < end
-    assert text.index("_stamp_server_json(version)") < start
-    assert end < text.rindex("_git_stage(stamped)")
 
 
 @pytest.mark.medium
@@ -1603,31 +1586,6 @@ def test_port_bookkeeping_carries_the_notes_page() -> None:
     )
 
 
-def _allowed_set(script: Path) -> list[str]:
-    text = script.read_text(encoding="utf-8")
-    block = text[text.index("ALLOWED=(") :]
-    block = block[: block.index(")")]
-    return re.findall(r'"([^"]+)"', block)
-
-
-@pytest.mark.medium
-def test_port_regenerable_set_matches_the_promotion_guard() -> None:
-    """The two scripts' ``ALLOWED`` arrays are one list written twice.
-
-    The port resolves a merge conflict itself only for the files a release
-    commit always touches — the array the promotion guard admits between
-    an rc and its stable — so the arrays must not drift.  The guard's
-    wider globs (all of ``docs/releases/**``, the Vale vocabulary) are
-    deliberately NOT mirrored: the port regenerates only the release's own
-    page, the index and the staging file, so a conflict elsewhere takes
-    the files-only fallback.
-    """
-    assert _allowed_set(PORT) == _allowed_set(GUARD), (
-        "scripts/port_bookkeeping.sh's ALLOWED set differs from "
-        "scripts/promotion_guard.sh's"
-    )
-
-
 def _git(repo: Path, *args: str) -> str:
     return subprocess.run(
         ["git", *args], cwd=repo, check=True, capture_output=True, text=True
@@ -1645,11 +1603,45 @@ def _write(repo: Path, relative: str, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def _stamp_pyproject(repo: Path, version: str) -> None:
+def _list_a_server_and_its_library(repo: Path) -> None:
+    """A ``distributions.toml`` of two: ``sandbox-pkg`` needs ``sandbox-lib``."""
+    _write(
+        repo,
+        "distributions.toml",
+        '[[distribution]]\nname = "sandbox-lib"\nproject = "lib/pyproject.toml"\n'
+        "depends-on = []\nmanifests = []\n\n"
+        '[[distribution]]\nname = "sandbox-pkg"\nproject = "pyproject.toml"\n'
+        'depends-on = ["sandbox-lib"]\n'
+        f'manifests = ["server.json", "{PLUGIN_JSON}", "{MCP_JSON}"]\n',
+    )
+
+
+def _stamp_projects(repo: Path, version: str, extra: str = "") -> None:
+    """Both projects at *version*, the server pinned to the library at it."""
+    _write(
+        repo,
+        "lib/pyproject.toml",
+        f'[project]\nname = "sandbox-lib"\nversion = "{version}"\n{extra}',
+    )
     _write(
         repo,
         "pyproject.toml",
-        f'[project]\nname = "sandbox-pkg"\nversion = "{version}"\n',
+        f'[project]\nname = "sandbox-pkg"\nversion = "{version}"\n{extra}'
+        f'dependencies = ["sandbox-lib=={_canonical(version)}"]\n',
+    )
+
+
+def _canonical(version: str) -> str:
+    return version.replace("-rc.", "rc")
+
+
+def _lock_both(repo: Path, version: str) -> None:
+    _write(
+        repo,
+        "uv.lock",
+        f'[[package]]\nname = "sandbox-lib"\nversion = "{version}"\n\n'
+        f'[[package]]\nname = "sandbox-pkg"\nversion = "{version}"\n\n'
+        '[[package]]\nname = "other-dep"\nversion = "0.5.0"\n',
     )
 
 
@@ -1668,19 +1660,16 @@ STAGED_NOTES = "".join(f"line {i} of the staged notes\n" for i in range(1, 9))
 
 def _seed_trunk(repo: Path) -> None:
     """Seed ``v4.0.0`` and the cut point ``v4.1.0-rc.0`` on ``main``."""
-    _stamp_pyproject(repo, "4.0.0")
-    _write(
-        repo,
-        "uv.lock",
-        '[[package]]\nname = "sandbox-pkg"\nversion = "4.0.0"\n\n'
-        '[[package]]\nname = "other-dep"\nversion = "0.5.0"\n',
-    )
+    _list_a_server_and_its_library(repo)
+    _stamp_projects(repo, "4.0.0")
+    _lock_both(repo, "4.0.0")
     shutil.copy(REPO_ROOT / "server.json", repo / "server.json")
     for manifest in (PLUGIN_JSON, MCP_JSON):
         (repo / manifest).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO_ROOT / manifest, repo / manifest)
     (repo / "scripts").mkdir()
-    shutil.copy(STAMPER, repo / "scripts" / "stamp_manifests.py")
+    for script in (STAMPER, STAMPER.with_name("distributions.py")):
+        shutil.copy(script, repo / "scripts" / script.name)
     _write(
         repo,
         "CHANGELOG.md",
@@ -1700,7 +1689,8 @@ def _seed_trunk(repo: Path) -> None:
     _git(repo, "tag", "v4.0.0")
     _write(repo, "a.py", "A = 1\n")
     _commit(repo, "feat: a")
-    _stamp_pyproject(repo, "4.1.0-rc.0")
+    _stamp_projects(repo, "4.1.0-rc.0")
+    _lock_both(repo, "4.1.0rc0")
     _write(repo, "docs/releases/4.1.md", "# 4.1\n\nnotes for 4.1\n")
     (repo / "docs" / "releases" / "next.md").unlink()
     _insert_index_entry(repo, "- [4.1](4.1.md) — fix\n")
@@ -1714,7 +1704,7 @@ def _seed_trunk(repo: Path) -> None:
 
 def _prepare_stable(repo: Path, version: str, date: str, entry: str) -> None:
     """A stable prepare commit as knope + the stamper would leave it."""
-    _stamp_pyproject(repo, version)
+    _stamp_projects(repo, version)
     subprocess.run(
         [sys.executable, "scripts/stamp_manifests.py", version],
         cwd=repo,
@@ -1878,9 +1868,17 @@ def _pr_body(repo: Path) -> str:
 
 
 def _ported_version(repo: Path, tag: str) -> str:
-    match = re.search(r'^version = "(.*)"', _ported(repo, tag, "pyproject.toml"), re.M)
-    assert match, "no version line on the port branch's pyproject.toml"
-    return match.group(1)
+    """The one version of the ported set: both projects, the pin, the lock."""
+    server = tomllib.loads(_ported(repo, tag, "pyproject.toml"))["project"]
+    library = tomllib.loads(_ported(repo, tag, "lib/pyproject.toml"))["project"]
+    version = server["version"]
+    assert isinstance(version, str)
+    assert library["version"] == version
+    assert server["dependencies"] == [f"sandbox-lib=={_canonical(version)}"]
+    lock = tomllib.loads(_ported(repo, tag, "uv.lock"))["package"]
+    locked = {p["name"]: p["version"] for p in lock if p["name"] != "other-dep"}
+    assert set(locked.values()) == {_canonical(version)}, locked
+    return version
 
 
 @pytest.mark.medium
@@ -1947,7 +1945,7 @@ def test_port_regenerates_conflicts_inside_the_release_bookkeeping(
 
     Trunk moved the changelog top, appended to the ``4.1.md`` page where
     the branch's stable prepare also appended, wrote fresh staging notes
-    for the next minor, and edited ``pyproject.toml`` next to the version
+    for the next minor, and edited both projects next to the version
     line.  Every conflict is in the regenerable set: trunk's side wins,
     the section is re-inserted, the conflicted page is replaced by the
     released copy (the files-mode contract), the version is re-stamped,
@@ -1957,12 +1955,7 @@ def test_port_regenerates_conflicts_inside_the_release_bookkeeping(
     _insert_changelog_section(repo, "4.0.1 (2026-03-01)", "### Bug Fixes\n\n- d")
     _write(repo, "docs/releases/4.1.md", "# 4.1\n\nnotes for 4.1\n\n## trunk\n\nx\n")
     _write(repo, "docs/releases/next.md", "# Next release\n\nnotes for 4.2\n")
-    _write(
-        repo,
-        "pyproject.toml",
-        '[project]\nname = "sandbox-pkg"\nversion = "4.1.0-rc.0"\n'
-        'description = "moved on trunk"\n',
-    )
+    _stamp_projects(repo, "4.1.0-rc.0", 'description = "moved on trunk"\n')
     _commit(repo, "chore: trunk moves")
     result = _run_port(repo, "v4.1.0", "release/4.1")
     assert result.returncode == 0, result.stdout + result.stderr
@@ -1974,8 +1967,9 @@ def test_port_regenerates_conflicts_inside_the_release_bookkeeping(
         repo, "show", "v4.1.0:docs/releases/4.1.md"
     ), "a conflicted page must be replaced by the released copy"
     assert "notes for 4.2" in _ported(repo, "v4.1.0", "docs/releases/next.md")
-    pyproject = _ported(repo, "v4.1.0", "pyproject.toml")
-    assert 'version = "4.1.0"' in pyproject and "moved on trunk" in pyproject
+    assert _ported_version(repo, "v4.1.0") == "4.1.0"
+    for project in ("pyproject.toml", "lib/pyproject.toml"):
+        assert "moved on trunk" in _ported(repo, "v4.1.0", project)
 
 
 @pytest.mark.medium
@@ -2027,13 +2021,8 @@ def test_port_keeps_trunk_stamps_when_trunk_is_mid_rc_on_a_higher_series(
     knope's pre-release counter and recompute the already-tagged rc.
     """
     repo = port_sandbox
-    _stamp_pyproject(repo, "4.2.0-rc.0")
-    _write(
-        repo,
-        "uv.lock",
-        '[[package]]\nname = "sandbox-pkg"\nversion = "4.2.0rc0"\n\n'
-        '[[package]]\nname = "other-dep"\nversion = "0.5.0"\n',
-    )
+    _stamp_projects(repo, "4.2.0-rc.0")
+    _lock_both(repo, "4.2.0rc0")
     _insert_changelog_section(repo, "4.2.0-rc.0 (2026-02-10)", "### Features\n\n- z")
     _commit(repo, "chore: prepare release 4.2.0-rc.0")
     _git(repo, "tag", "v4.2.0-rc.0")
@@ -2043,11 +2032,22 @@ def test_port_keeps_trunk_stamps_when_trunk_is_mid_rc_on_a_higher_series(
     assert "ancestry mode" in result.stdout and "mid-rc" in result.stdout, result.stdout
     assert _port_has_ancestor(repo, "v4.1.0")
     assert _ported_version(repo, "v4.1.0") == "4.2.0-rc.0", "pyproject moved back"
-    assert 'version = "4.2.0rc0"' in _ported(repo, "v4.1.0", "uv.lock")
     server = json.loads(_ported(repo, "v4.1.0", "server.json"))
     assert server["version"] == "4.1.0", "manifests must name the newest stable"
     changelog = _ported(repo, "v4.1.0", "CHANGELOG.md")
     assert changelog.index("## 4.1.0") < changelog.index("## 4.2.0-rc.0")
+
+
+@pytest.mark.medium
+def test_port_stops_when_it_cannot_read_the_list(port_sandbox: Path) -> None:
+    """Without it the port would restamp nothing and still open its PR."""
+    repo = port_sandbox
+    (repo / "distributions.toml").unlink()
+    _commit(repo, "chore: lose the list")
+    result = _run_port(repo, "v4.1.0", "release/4.1")
+    assert result.returncode != 0
+    assert "distributions.toml" in result.stderr
+    assert not (repo.parent / "gh-calls.log").exists()
 
 
 @pytest.mark.medium
@@ -2232,9 +2232,10 @@ def _run_guard(workdir: Path) -> subprocess.CompletedProcess[str]:
 def guard_sandbox(tmp_path: Path) -> Path:
     """A tagged repo promoting stable 9.9.9 over its rc.1.
 
-    One commit holding ``pyproject.toml`` (already stamped stable — the
-    guard reads the version being promoted from it) plus a source file,
-    tagged as the rc; tests then land post-rc commits and run the guard.
+    One commit holding two projects (already stamped stable — the guard
+    reads the version being promoted from the root one), their list and a
+    source file, tagged as the rc; tests then land post-rc commits and run
+    the guard.
     """
 
     def run(*args: str) -> None:
@@ -2243,14 +2244,47 @@ def guard_sandbox(tmp_path: Path) -> Path:
     run("git", "init", "-q")
     run("git", "config", "user.email", "guard@test")
     run("git", "config", "user.name", "guard")
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nversion = "9.9.9"\n', encoding="utf-8"
-    )
+    _list_a_server_and_its_library(tmp_path)
+    _stamp_projects(tmp_path, "9.9.9")
     (tmp_path / "module.py").write_text("VALUE = 1\n", encoding="utf-8")
     run("git", "add", "-A")
     run("git", "commit", "-q", "-m", "rc state")
     run("git", "tag", "v9.9.9-rc.1")
     return tmp_path
+
+
+@pytest.mark.medium
+def test_promotion_guard_admits_the_stamps_of_every_distribution(
+    guard_sandbox: Path,
+) -> None:
+    _stamp_projects(guard_sandbox, "9.9.9", 'description = "restamped"\n')
+    _write(guard_sandbox, "lib/pyproject.toml", '[project]\nname = "sandbox-lib"\n')
+    _commit(guard_sandbox, "chore: prepare release 9.9.9")
+    result = _run_guard(guard_sandbox)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "2 changed file(s)" in result.stdout
+
+
+@pytest.mark.medium
+def test_promotion_guard_refuses_a_changed_list(guard_sandbox: Path) -> None:
+    """What the set consists of is source: a change to it needs a new rc."""
+    listed = guard_sandbox / "distributions.toml"
+    listed.write_text(listed.read_text(encoding="utf-8") + "# x\n", encoding="utf-8")
+    _commit(guard_sandbox, "chore: change the set")
+    changed = _run_guard(guard_sandbox)
+    assert changed.returncode != 0
+    assert "distributions.toml" in changed.stderr
+
+
+@pytest.mark.medium
+def test_promotion_guard_stops_when_it_cannot_read_the_list(
+    guard_sandbox: Path,
+) -> None:
+    """Without a list it knows no stamps, so even an empty diff is refused."""
+    (guard_sandbox / "distributions.toml").unlink()
+    result = _run_guard(guard_sandbox)
+    assert result.returncode != 0
+    assert "distributions.toml" in result.stderr
 
 
 @pytest.mark.medium
@@ -2330,6 +2364,13 @@ def stamp_sandbox(tmp_path: Path) -> Path:
     script's staging step a real index.
     """
     shutil.copy(REPO_ROOT / "server.json", tmp_path / "server.json")
+    _write(
+        tmp_path,
+        "distributions.toml",
+        '[[distribution]]\nname = "sandbox-pkg"\nproject = "pyproject.toml"\n'
+        "depends-on = []\n"
+        f'manifests = ["server.json", "{PLUGIN_JSON}", "{MCP_JSON}"]\n',
+    )
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "sandbox-pkg"\nversion = "1.2.3"\n', encoding="utf-8"
     )
@@ -2387,19 +2428,13 @@ def test_stable_version_stamps_every_published_pin(stamp_sandbox: Path) -> None:
     assert 'name = "other-dep"\nversion = "0.5.0"' in lock
     assert (stamp_sandbox / "pyproject.toml").read_bytes() == before_pyproject
 
-    status = subprocess.run(
-        ["git", "status", "--porcelain"],
-        cwd=stamp_sandbox,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    assert re.search(r"^A .*server\.json$", status, re.MULTILINE), (
-        "the stamped manifests must be staged for knope's release commit"
-    )
-    assert re.search(r"^A .*uv\.lock$", status, re.MULTILINE), (
-        "the stamped lockfile must be staged for knope's release commit"
-    )
+    # knope commits what is staged, and stages its own two files itself.  The
+    # guard and the port go by the declared list, so the two must agree.
+    declared = release_files(load(stamp_sandbox / "distributions.toml"))
+    staged = _git(stamp_sandbox, "diff", "--cached", "--name-only").split()
+    assert {*staged, "pyproject.toml", "CHANGELOG.md"} == {
+        path.as_posix() for path in declared
+    }
 
 
 @pytest.mark.medium

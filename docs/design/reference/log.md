@@ -2,6 +2,10 @@
 
 ## 2026-12-30
 
+- Updated: [Python packaging boundaries](python-packaging-boundaries.md) for
+  #3186, with what uv 0.14.0 does with an exact pin between two members of a
+  workspace. Observed, not read in uv's documentation; the page's other claims
+  stay those of 2026-11-03.
 - Added: [Publishing the same release a second time](repeated-publishing.md)
   for #3195, from the source of PyPI, twine, knope and the MCP Registry and
   from GitHub's documentation. Observed: knope's repeated `tag-release`.

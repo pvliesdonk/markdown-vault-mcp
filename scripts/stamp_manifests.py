@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""Stamp uv.lock and the install-channel manifests with a release version.
+"""Stamp a release version into what knope cannot stamp.
 
 Successor of the PSR-era ``scripts/bump_manifests.py``, which the Phase-2
 swap deleted together with python-semantic-release
 (fastmcp-server-template#406).  knope's ``prepare-release`` workflow
 (knope.toml) invokes this script as a Command step with the computed
-``$version`` after ``PrepareRelease`` has bumped ``pyproject.toml`` —
-knope's only ``versioned_files`` entry, which this script deliberately
-never touches.
+``$version`` after ``PrepareRelease`` has bumped each ``pyproject.toml`` —
+knope's only ``versioned_files``.  This script never touches their versions.
+``distributions.toml`` says which distributions there are.
 
-Two stamping tiers:
+Three stamping tiers:
 
-- ``uv.lock``'s self-version entry moves on EVERY release, rc included, in
-  the **PEP 440 canonical spelling** (``-rc.N`` becomes ``rcN``).  It is
-  stamped here rather than as a knope versioned file because uv rewrites
+- The exact pins between the distributions move on EVERY release, rc
+  included, in the canonical spelling described next.  knope cannot update a
+  requirement in a ``pyproject.toml``, and ``uv lock`` does not report a stale
+  one between members of a workspace, so this script refuses a requirement it
+  cannot pin (docs/design/reference/python-packaging-boundaries.md).
+- ``uv.lock``'s entry for each distribution moves on EVERY release, rc
+  included, in the **PEP 440 canonical spelling** (``-rc.N`` becomes
+  ``rcN``).  It is stamped here rather than as a knope versioned file because uv rewrites
   the entry to canonical form on any re-lock, while knope requires its
   versioned files to agree with pyproject.toml's SemVer spelling — a
   re-lock during an rc window would otherwise break every later
@@ -35,11 +40,8 @@ pattern — never warn-and-continue — and every rewrite goes through a
 temp-file-plus-rename in the target's directory, so a failure part-way
 leaves no half-written manifest behind.
 
-This file is TEMPLATE-OWNED: it re-renders on every ``copier update``.
-Projects that ship additional versioned manifests put their code between the
-``DOMAIN-MANIFESTS-HELPERS`` markers (module-level helpers) and the
-``DOMAIN-MANIFESTS`` markers (the calls, inside ``main()``); only content
-inside those markers survives an update.
+To stamp another file on stable releases, give it a function in
+``_MANIFEST_STAMPERS`` and list it in ``distributions.toml``.
 """
 
 from __future__ import annotations
@@ -49,9 +51,21 @@ import os
 import re
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+# Also when imported as `scripts.stamp_manifests`, from the tests.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from distributions import (  # type: ignore[import-not-found]
+    Distribution,
+    ListError,
+    load,
+    normalized,
+    requirements_within,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 class StampError(RuntimeError):
@@ -156,46 +170,86 @@ def _pep440_canonical(version: str) -> str:
     return re.sub(r"-rc\.(\d+)$", r"rc\1", version)
 
 
-def _stamp_uv_lock(version: str) -> list[Path]:
-    """Stamp ``uv.lock``'s self-version entry, on every release.
+def _pinned(requirement: str, version: str) -> str:
+    """Return *requirement* with its exact pin moved to *version*.
 
-    The entry is located by the PEP 503-normalized distribution name from
-    ``pyproject.toml`` and rewritten to the PEP 440 canonical spelling of
-    ``version``, whatever spelling (SemVer or canonical) it currently
-    carries — so a legacy-spelled entry is simply restamped, and a later
-    ``uv lock`` run rewrites nothing.  A lockfile without the entry is
-    broken and refuses the run.
+    Raises:
+        StampError: The requirement is not a single exact pin, so a release
+            would leave it open to another version.
     """
-    with Path("pyproject.toml").open("rb") as fh:
-        project_name = str(tomllib.load(fh)["project"]["name"])
-    normalized = re.sub(r"[-_.]+", "-", project_name).lower()
+    pinned, n = re.subn(
+        r"^([^=<>!~;]+==\s*)[^\s,;]+(?=\s*(?:;|$))", rf"\g<1>{version}", requirement
+    )
+    if n == 0:
+        raise StampError(f"requirement {requirement!r} is not an exact '==' pin")
+    return pinned
+
+
+def _stamp_pins(distributions: list[Distribution], version: str) -> list[Path]:
+    """Pin the distributions to each other at *version*, on every release.
+
+    Every file is worked out before the first one is written.
+    """
+    canonical = _pep440_canonical(version)
+    changed: list[tuple[Path, str]] = []
+    for distribution in distributions:
+        found = requirements_within(distribution, distributions)
+        text = distribution.project.read_text(encoding="utf-8")
+        for requirement in {r for group in found.values() for r in group}:
+            pinned = _pinned(requirement, canonical)
+            spelled = [q for q in "\"'" if f"{q}{requirement}{q}" in text]
+            if not spelled:
+                raise StampError(
+                    f"{distribution.project}: requirement {requirement!r} is "
+                    "written with escapes; write it out to have it stamped"
+                )
+            for q in spelled:
+                text = text.replace(f"{q}{requirement}{q}", f"{q}{pinned}{q}")
+        if found:
+            changed.append((distribution.project, text))
+    for path, text in changed:
+        _replace_atomically(path, text)
+        print(f"stamp_manifests: {path} pins -> {canonical}")
+    return [path for path, _ in changed]
+
+
+def _stamp_uv_lock(distributions: list[Distribution], version: str) -> list[Path]:
+    """Stamp ``uv.lock``'s entry for each distribution, on every release.
+
+    An entry is located by the PEP 503-normalized distribution name and
+    rewritten to the PEP 440 canonical spelling of ``version``, whatever
+    spelling (SemVer or canonical) it currently carries — so a legacy-spelled
+    entry is simply restamped, and a later ``uv lock`` run rewrites nothing.
+    A lockfile without the entry is broken and refuses the run.
+    """
     path = Path("uv.lock")
     if not path.is_file():
         raise StampError(f"{path}: not found — run from the repository root")
     text = path.read_text(encoding="utf-8")
     canonical = _pep440_canonical(version)
-    new_text, n = re.subn(
-        rf'(name = "{re.escape(normalized)}"\nversion = ")[^"]+(")',
-        rf"\g<1>{canonical}\g<2>",
-        text,
-    )
-    if n == 0:
-        raise StampError(
-            f"{path}: no 'name = \"{normalized}\"' entry with a version line to stamp"
+    for distribution in distributions:
+        name = normalized(distribution.name)
+        text, n = re.subn(
+            rf'(name = "{re.escape(name)}"\nversion = ")[^"]+(")',
+            rf"\g<1>{canonical}\g<2>",
+            text,
         )
-    path = _replace_atomically(path, new_text)
+        if n == 0:
+            raise StampError(
+                f"{path}: no 'name = \"{name}\"' entry with a version line to stamp"
+            )
+    path = _replace_atomically(path, text)
     print(f"stamp_manifests: uv.lock -> {canonical} (PEP 440 canonical)")
     return [path]
 
 
-def _stamp_server_json(version: str) -> list[Path]:
+def _stamp_server_json(path: Path, version: str) -> None:
     """Stamp ``server.json``: top-level version, PyPI versions, OCI tag.
 
     Every expected pin must stamp or the whole run refuses: a missing
     ``packages`` array, a non-object package entry, or an OCI identifier
     without a ``:v<tag>`` suffix is a broken manifest, not a skippable one.
     """
-    path = Path("server.json")
     server = _load(path)
     if not isinstance(server, dict):
         raise StampError(f"{path}: top level must be a JSON object")
@@ -218,28 +272,26 @@ def _stamp_server_json(version: str) -> list[Path]:
                 )
             pkg["identifier"] = new_id
     _dump(path, server)
-    print(f"stamp_manifests: server.json -> {version}")
-    return [path]
 
 
-def _stamp_claude_plugin_manifests(version: str) -> list[Path]:
-    """Stamp the Claude Code plugin channel's two version-coupled manifests.
-
-    ``plugin.json``'s ``version`` and ``.mcp.json``'s ``--from`` pin move in
-    lockstep.  An ``.mcp.json`` without a single ``--from pkg==version`` pin
-    is a broken manifest and refuses the run.
-    """
-    plugin_path = Path(".claude-plugin/plugin/.claude-plugin/plugin.json")
-    manifest = _load(plugin_path)
+def _stamp_plugin_json(path: Path, version: str) -> None:
+    """Stamp the ``version`` of the Claude Code plugin."""
+    manifest = _load(path)
     if not isinstance(manifest, dict) or "version" not in manifest:
-        raise StampError(f"{plugin_path}: no top-level 'version' field to stamp")
+        raise StampError(f"{path}: no top-level 'version' field to stamp")
     manifest["version"] = version
-    _dump(plugin_path, manifest)
+    _dump(path, manifest)
 
-    mcp_path = Path(".claude-plugin/plugin/.mcp.json")
-    mcp = _load(mcp_path)
+
+def _stamp_mcp_json(path: Path, version: str) -> None:
+    """Stamp the ``--from`` pin with which the plugin launches the server.
+
+    An ``.mcp.json`` without a single ``--from pkg==version`` pin is a broken
+    manifest and refuses the run.
+    """
+    mcp = _load(path)
     if not isinstance(mcp, dict):
-        raise StampError(f"{mcp_path}: top level must be a JSON object")
+        raise StampError(f"{path}: top level must be a JSON object")
     pins = 0
     for server in mcp.values():
         if not isinstance(server, dict):
@@ -251,20 +303,24 @@ def _stamp_claude_plugin_manifests(version: str) -> list[Path]:
                 args[i + 1] = f"{spec}=={version}"
                 pins += 1
     if pins == 0:
-        raise StampError(f"{mcp_path}: no '--from <pkg>==<version>' pin found to stamp")
-    _dump(mcp_path, mcp)
-    print(f"stamp_manifests: Claude plugin manifests -> {version}")
-    return [plugin_path, mcp_path]
+        raise StampError(f"{path}: no '--from <pkg>==<version>' pin found to stamp")
+    _dump(path, mcp)
 
 
-# DOMAIN-MANIFESTS-HELPERS-START — module-level helpers for this project's own
-# versioned manifests (a `_stamp_plugin_json(version)`, a TOML rewriter, ...).
-# `_load` / `_dump` above read and write JSON atomically in the byte format
-# the rest of the toolchain expects (indent=2, ensure_ascii=False, trailing
-# newline).  Raise StampError for a pin that cannot be stamped — never warn
-# and continue.  Call what you define from the DOMAIN-MANIFESTS block in
-# `main()` below.  Kept across copier update.
-# DOMAIN-MANIFESTS-HELPERS-END
+_MANIFEST_STAMPERS: dict[str, Callable[[Path, str], None]] = {
+    "server.json": _stamp_server_json,
+    ".claude-plugin/plugin/.claude-plugin/plugin.json": _stamp_plugin_json,
+    ".claude-plugin/plugin/.mcp.json": _stamp_mcp_json,
+}
+
+
+def _listed_manifests(distributions: list[Distribution]) -> list[Path]:
+    """Return every listed manifest, refusing one that nothing here can stamp."""
+    manifests = [m for d in distributions for m in d.manifests]
+    for manifest in manifests:
+        if manifest.as_posix() not in _MANIFEST_STAMPERS:
+            raise StampError(f"{manifest}: listed, but no function here stamps it")
+    return manifests
 
 
 def _git_stage(paths: list[Path]) -> None:
@@ -292,10 +348,12 @@ def main(argv: list[str]) -> int:
         return 1
     version = _release_version(argv[1])
 
-    # uv.lock tracks pyproject.toml, not a published artifact, so its
-    # self-version entry moves on EVERY release — before the pre-release
-    # skip below.
-    stamped = _stamp_uv_lock(version)
+    # Pins and uv.lock follow each pyproject.toml, not a published manifest,
+    # so they move on EVERY release — before the pre-release skip below.
+    distributions = load()
+    manifests = _listed_manifests(distributions)
+    stamped = _stamp_pins(distributions, version)
+    stamped += _stamp_uv_lock(distributions, version)
 
     if _is_prerelease(version):
         # The MCP registry and the marketplace publish for stable releases
@@ -303,22 +361,15 @@ def main(argv: list[str]) -> int:
         # published stable; the next stable release re-stamps them.
         print(
             f"stamp_manifests: {version} is a pre-release — "
-            "server.json and the Claude plugin "
             "manifests left at the last published stable"
         )
         _git_stage(stamped)
         return 0
 
-    stamped += _stamp_server_json(version)
-    stamped += _stamp_claude_plugin_manifests(version)
-    # DOMAIN-MANIFESTS-START — stamp this project's extra versioned manifests
-    # here; `version` is a stable version string (pre-releases returned above)
-    # and the repo root is the cwd.  Extend `stamped` with every path you
-    # rewrite so it is staged into the release commit.  Raise StampError to
-    # refuse the release on a missing pin — never warn and continue.  Kept
-    # across copier update; everything outside these markers is
-    # template-owned and re-rendered.
-    # DOMAIN-MANIFESTS-END
+    for manifest in manifests:
+        _MANIFEST_STAMPERS[manifest.as_posix()](manifest, version)
+        print(f"stamp_manifests: {manifest} -> {version}")
+        stamped.append(manifest)
     _git_stage(stamped)
     return 0
 
@@ -326,6 +377,6 @@ def main(argv: list[str]) -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv))
-    except StampError as exc:
+    except (StampError, ListError) as exc:
         print(f"stamp_manifests: REFUSING to stamp: {exc}", file=sys.stderr)
         sys.exit(1)

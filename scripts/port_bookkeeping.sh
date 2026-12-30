@@ -58,22 +58,15 @@ set -euo pipefail
 
 : "${TAG:?}" "${VERSION:?}" "${MERGE_SHA:?}" "${BASE:?}" "${DEFAULT:?}" "${REPO:?}"
 
-# The promotion guard's allowed set (scripts/promotion_guard.sh) — a test
-# asserts the two lists match.  The plugin-manifest paths are listed
-# unconditionally; on projects without the Claude plugin channel they
-# simply never conflict.  The guard admits all of docs/releases/** and the
+# The files a release stamps, as the promotion guard reads them too
+# (scripts/promotion_guard.sh).  Read before the merge below, so from the
+# default branch's list.  The guard admits all of docs/releases/** and the
 # Vale vocabulary subtree; this script deliberately admits only the three
 # notes files it regenerates — nothing here could regenerate another
 # minor's page or a dropped vocabulary entry, so a conflict there takes the
 # files-only fallback, whose body names the file.
-ALLOWED=(
-  "pyproject.toml"
-  "uv.lock"
-  "CHANGELOG.md"
-  "server.json"
-  ".claude-plugin/plugin/.claude-plugin/plugin.json"
-  ".claude-plugin/plugin/.mcp.json"
-)
+listed="$(python3 "$(dirname "$0")/distributions.py" release-files)"
+mapfile -t ALLOWED <<<"$listed"
 
 minor="${VERSION%.*}"
 page="docs/releases/${minor}.md"
@@ -300,18 +293,22 @@ fi
 
 # ---- Stamps: ancestry mode only -----------------------------------------
 # The release is the newest stable, so the default branch's stamps move to
-# it: pyproject.toml's version line (knope's versioned file) plus, via the
-# same script every stable release PR runs, uv.lock's self entry and the
-# install-channel manifests.  Idempotent when the merge brought them in
-# clean; load-bearing when a stamp file was regenerated from ours.
+# it: each pyproject.toml's version line (knope's versioned files) plus, via
+# the same script every stable release PR runs, the pins between the
+# distributions, uv.lock's entries and the install-channel manifests.
+# Idempotent when the merge brought them in clean; load-bearing when a stamp
+# file was regenerated from ours.
 #
 # One exception: a default branch already mid-rc on a HIGHER series
 # (pyproject.toml at X.(Y+1).0-rc.N while X.Y.Z ships from its branch)
-# keeps its own pyproject.toml and uv.lock — moving them back would reset
-# knope's pre-release counter and recompute an rc that is already tagged.
+# keeps its own pyproject.toml files and uv.lock — moving them back would
+# reset knope's pre-release counter and recompute an rc that is already tagged.
 # The install-channel manifests still move: they name the newest stable,
 # and that is now this release.
 if [[ "$mode" == ancestry ]]; then
+  # The merged list: the release may have brought a distribution with it.
+  listed="$(python3 "$(dirname "$0")/distributions.py" projects)"
+  mapfile -t projects <<<"$listed"
   current="$(sed -n '/^version = "/{ s/^version = "\(.*\)"/\1/p; q; }' pyproject.toml)"
   if [[ -z "$current" ]]; then
     echo "::error::no version line in ${DEFAULT}'s pyproject.toml — nothing to stamp"
@@ -322,17 +319,17 @@ if [[ "$mode" == ancestry ]]; then
     && [[ "$(printf '%s\n' "${current%%-*}" "$VERSION" | sort -V | tail -1)" == "${current%%-*}" ]]; then
     keep_own=yes
     echo "port_bookkeeping: ${DEFAULT} is mid-rc on ${current} (a higher series) — its pyproject.toml and uv.lock stay; manifests move to ${VERSION}"
-    cp uv.lock "$tmp"/uv.lock.keep
+    tar -cf "$tmp"/keep.tar uv.lock "${projects[@]}"
   else
     # First `version = "..."` line only — knope's [project] entry; a later
     # table's version key is not this script's to touch.
-    sed -i "0,/^version = \".*\"/s//version = \"${VERSION}\"/" pyproject.toml
+    sed -i "0,/^version = \".*\"/s//version = \"${VERSION}\"/" "${projects[@]}"
   fi
   python3 scripts/stamp_manifests.py "$VERSION"
   if [[ "$keep_own" == yes ]]; then
-    cp "$tmp"/uv.lock.keep uv.lock
+    tar -xf "$tmp"/keep.tar
   fi
-  git add -- pyproject.toml uv.lock
+  git add -- uv.lock "${projects[@]}"
 fi
 
 git add -- CHANGELOG.md

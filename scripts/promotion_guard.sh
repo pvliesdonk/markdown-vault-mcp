@@ -12,25 +12,19 @@
 # the release stamps plus the release-notes pages.
 #
 # The allowed set (M6): the release-stamp files knope + stamp_manifests
-# write, PLUS docs/releases/** — the notes PR for the release being promoted
-# legitimately lands on trunk between rc and stable (notes are release
+# write, for every distribution in distributions.toml, PLUS
+# docs/releases/** — the notes PR for the release being promoted legitimately
+# lands on trunk between rc and stable (notes are release
 # metadata, exactly like the changelog section already in the set) — and the
 # Vale vocabulary subtree, which notes PRs legitimately commit alongside the
 # page (.vale/styles/config/vocabularies/Base/accept.txt; same M6 rationale).
 # Everything else is unconditional: any other commit between the last rc and
-# the promotion forces a new rc.  The plugin-manifest paths are listed
-# unconditionally; on projects without the Claude plugin channel they simply
-# never appear in a diff.
+# the promotion forces a new rc, and so does a change to the list itself.
 set -euo pipefail
 
-ALLOWED=(
-  "pyproject.toml"
-  "uv.lock"
-  "CHANGELOG.md"
-  "server.json"
-  ".claude-plugin/plugin/.claude-plugin/plugin.json"
-  ".claude-plugin/plugin/.mcp.json"
-)
+# Assigned on its own line first: a failure inside `< <(...)` goes unnoticed.
+listed="$(python3 "$(dirname "$0")/distributions.py" release-files)"
+mapfile -t ALLOWED <<<"$listed"
 
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml | head -1)"
 if [[ -z "$version" ]]; then

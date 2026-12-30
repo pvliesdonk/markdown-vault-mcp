@@ -1,0 +1,25 @@
+# The distributions a release publishes: all of them, at one version
+# (docs/design/release-north-star.md, "The set").
+#
+# `scripts/distributions.py` reads this list for everything that stamps or
+# checks a release.  knope cannot read it, so `versioned_files` in knope.toml
+# repeats the `project` paths; a test compares the two.
+#
+#   name        its name on PyPI, as in its pyproject.toml
+#   project     its pyproject.toml
+#   depends-on  the distributions here that it requires.  Each release pins
+#               them exactly, in every requirement that names one.  List a
+#               distribution after those it depends on: this is also the
+#               order in which they are published.
+#   manifests   files that name its version for an install channel, stamped
+#               on stable releases only
+
+[[distribution]]
+name = "markdown-vault-mcp"
+project = "pyproject.toml"
+depends-on = []
+manifests = [
+  "server.json",
+  ".claude-plugin/plugin/.claude-plugin/plugin.json",
+  ".claude-plugin/plugin/.mcp.json",
+]
