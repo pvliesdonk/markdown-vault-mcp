@@ -121,9 +121,9 @@ class TestCheckTarget:
     ) -> None:
         guard = create_autospec(SubmoduleGuard, instance=True)
         guard.refuse.side_effect = SubmodulePathError("in sub")
-        documents = document_manager(absent_dir, {}, submodule_guard=guard)
+        writer = WriterFacet(document_manager(absent_dir, {}, submodule_guard=guard))
         with pytest.raises(SubmodulePathError):
-            WriterFacet(documents).check_target(path, "ref")
+            writer.check_target(path, "ref")
         guard.refuse.assert_called_once_with(
             absent_dir / path, "ref", path, holding=False
         )
