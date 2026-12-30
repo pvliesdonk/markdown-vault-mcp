@@ -1,252 +1,158 @@
-"""End-to-end tests for the folder-conventions feature via the MCP server.
+"""How the folder conventions reach a client.
 
-Covers the ``get_conventions`` tool, the ``conventions`` enrichment on
-``write`` / ``edit`` / ``get_context`` results, index exclusion of the
-convention files themselves, the ``config://vault`` fields, and the
-server-instructions pointer sentence.
+Which files apply to a path is tested in ``test_conventions.py``. That ``write``,
+``edit``, ``append`` and ``fetch`` hand them on is tested with those tools, in
+``test_tools_write.py`` and ``test_tools_fetch.py``.
 """
 
 from __future__ import annotations
 
-import json
+import logging
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
+from unittest.mock import call
 
 import pytest
-from fastmcp.exceptions import ToolError
+from fastmcp import Client
+
+from markdown_vault_mcp.conventions import ConventionEntry
+from markdown_vault_mcp.exceptions import InvalidRequestError
+from markdown_vault_mcp.types import NoteContext
+from tests.server_factory import make_server
 
 if TYPE_CHECKING:
     from pathlib import Path
-from fastmcp import Client
 
-from tests.server_factory import make_server
+    from tests.fixtures.stub_tools import StubTools
 
-from .conftest import wait_for_mcp_writer_drain
-
-ROOT_RULES = "Vault-wide: use sentence-case headings."
-RESOURCE_RULES = (
-    "Reference material. Keep notes self-contained; do not link out to "
-    "1-Projects or Journal."
+_ROOT = ConventionEntry("", "c.md", "root rules")
+_FOLDER = ConventionEntry("n", "n/c.md", "rules of n")
+_CONTEXT = NoteContext(
+    path="n/a.md",
+    title="A",
+    folder="n",
+    frontmatter={},
+    modified_at=1.5,
+    backlinks=[],
+    outlinks=[],
+    similar=[],
+    folder_notes=[],
+    tags={},
 )
 
 
 @pytest.fixture
-def conventions_vault(tmp_path: Path) -> Path:
-    """A writable vault with root + 3-Resources convention files."""
-    vault = tmp_path / "vault"
-    resources = vault / "3-Resources"
-    projects = vault / "1-Projects"
-    resources.mkdir(parents=True)
-    projects.mkdir()
-    (vault / "_conventions.md").write_text(ROOT_RULES, encoding="utf-8")
-    (resources / "_conventions.md").write_text(RESOURCE_RULES, encoding="utf-8")
-    (resources / "existing.md").write_text("# Existing\nBody.", encoding="utf-8")
-    (projects / "plan.md").write_text("# Plan\nBody.", encoding="utf-8")
-    return vault
+def debug_log(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
+    """The log, from the level at which a failed lookup is told."""
+    caplog.set_level(logging.DEBUG, logger="markdown_vault_mcp._tools._common")
+    return caplog
 
 
-@pytest.fixture
-def _conventions_env(
-    _clear_env: None, conventions_vault: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.small
+async def test_a_path_gets_its_conventions_and_no_walk(stub_tools: StubTools) -> None:
+    conventions = stub_tools.vault.conventions
+    conventions.for_path.return_value = [_ROOT, _FOLDER]
+    result = await stub_tools.call("get_conventions", path="n/a.md")
+    assert result.structured_content == {
+        "path": "n/a.md",
+        "conventions": [asdict(_ROOT), asdict(_FOLDER)],
+    }
+    assert conventions.mock_calls == [call.for_path("n/a.md")]
+
+
+@pytest.mark.small
+@pytest.mark.parametrize(
+    ("entries", "folders"),
+    [([_ROOT], ["", "n"]), ([], [])],
+    ids=["some", "none"],
+)
+async def test_without_a_path_every_folder_with_conventions_is_named(
+    stub_tools: StubTools, entries: list[ConventionEntry], folders: list[str]
 ) -> None:
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(conventions_vault))
+    """Both lists are there, and empty, when there are no conventions."""
+    conventions = stub_tools.vault.conventions
+    conventions.for_path.return_value = entries
+    conventions.list_folders.return_value = folders
+    result = await stub_tools.call("get_conventions")
+    assert result.structured_content == {
+        "path": "",
+        "conventions": [asdict(entry) for entry in entries],
+        "convention_folders": folders,
+    }
+    assert conventions.for_path.call_args == call("")
+
+
+@pytest.mark.small
+async def test_a_path_the_resolver_refuses_is_told(stub_tools: StubTools) -> None:
+    refusal = InvalidRequestError("outside the vault")
+    stub_tools.vault.conventions.for_path.side_effect = refusal
+    result = await stub_tools.call("get_conventions", path="../a.md")
+    assert result.is_error
+    assert [block.text for block in result.content] == ["outside the vault"]
+
+
+@pytest.mark.small
+@pytest.mark.parametrize("entries", [[_ROOT, _FOLDER], []], ids=["some", "none"])
+async def test_the_context_of_a_note_holds_its_conventions_if_any(
+    stub_tools: StubTools, entries: list[ConventionEntry]
+) -> None:
+    vault = stub_tools.vault
+    vault.reader.get_context.return_value = _CONTEXT
+    vault.conventions.for_path.return_value = entries
+    told = (await stub_tools.call("get_context", path="n/a.md")).structured_content
+    rules = {"conventions": [asdict(entry) for entry in entries]} if entries else {}
+    assert told == asdict(_CONTEXT) | rules
+    assert vault.conventions.mock_calls == [call.for_path("n/a.md")]
+
+
+@pytest.mark.small
+async def test_a_lookup_that_is_refused_leaves_the_answer_whole(
+    stub_tools: StubTools, debug_log: pytest.LogCaptureFixture
+) -> None:
+    vault = stub_tools.vault
+    vault.reader.get_context.return_value = _CONTEXT
+    vault.conventions.for_path.side_effect = InvalidRequestError("outside")
+    result = await stub_tools.call("get_context", path="n/a.md")
+    assert result.structured_content == asdict(_CONTEXT)
+    assert "conventions_lookup_failed path=n/a.md" in debug_log.messages
+
+
+@pytest.mark.medium  # The server builds a vault of files, with its writer thread.
+async def test_the_conventions_on_disk_guide_a_write_and_stay_out_of_the_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file has a hidden name; the older name, without a dot, still counts."""
+    (tmp_path / "n").mkdir()
+    (tmp_path / ".conventions.md").write_text("Root zebra.\n")
+    (tmp_path / "n" / "a.md").write_text("# A zebra\n")
+    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(tmp_path))
     monkeypatch.setenv("MARKDOWN_VAULT_MCP_READ_ONLY", "false")
-
-
-def _structured(result: Any) -> dict[str, Any]:
-    data = result.structured_content
-    assert isinstance(data, dict)
-    return data
-
-
-@pytest.mark.usefixtures("_conventions_env")
-class TestGetConventionsTool:
-    async def test_note_path_returns_chain_root_first(self) -> None:
-        async with Client(make_server()) as client:
-            result = await client.call_tool(
-                "get_conventions", {"path": "3-Resources/CRA.md"}
-            )
-        data = _structured(result)
-        assert [e["folder"] for e in data["conventions"]] == ["", "3-Resources"]
-        assert data["conventions"][0]["content"] == ROOT_RULES
-        assert data["conventions"][1]["content"] == RESOURCE_RULES
-        # Targeted lookups skip the vault-wide folder walk.
-        assert "convention_folders" not in data
-
-    async def test_discovery_mode_default_path(self) -> None:
-        async with Client(make_server()) as client:
-            result = await client.call_tool("get_conventions", {})
-        data = _structured(result)
-        assert [e["folder"] for e in data["conventions"]] == [""]
-        assert data["convention_folders"] == ["", "3-Resources"]
-
-    async def test_disabled_via_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_CONVENTIONS_FILE", "none")
-        async with Client(make_server()) as client:
-            result = await client.call_tool("get_conventions", {})
-        data = _structured(result)
-        assert data["conventions"] == []
-        assert data["convention_folders"] == []
-
-
-@pytest.mark.usefixtures("_conventions_env")
-class TestWriteFlowEnrichment:
-    async def test_write_returns_conventions(self) -> None:
-        async with Client(make_server()) as client:
-            result = await client.call_tool(
-                "write",
-                {"path": "3-Resources/CRA.md", "content": "# CRA\nReference."},
-            )
-        data = _structured(result)
-        assert data["created"] is True
-        contents = [e["content"] for e in data["conventions"]]
-        assert contents == [ROOT_RULES, RESOURCE_RULES]
-
-    async def test_write_omits_key_when_no_conventions(
-        self, conventions_vault: Path
-    ) -> None:
-        (conventions_vault / "_conventions.md").unlink()
-        (conventions_vault / "3-Resources" / "_conventions.md").unlink()
-        async with Client(make_server()) as client:
-            result = await client.call_tool(
-                "write", {"path": "1-Projects/new.md", "content": "x"}
-            )
-        data = _structured(result)
-        assert "conventions" not in data
-
-    async def test_edit_returns_conventions(self) -> None:
-        async with Client(make_server()) as client:
-            result = await client.call_tool(
-                "edit",
-                {
-                    "path": "3-Resources/existing.md",
-                    "old_text": "Body.",
-                    "new_text": "New body.",
-                },
-            )
-        data = _structured(result)
-        assert data["replacements"] == 1
-        assert [e["folder"] for e in data["conventions"]] == ["", "3-Resources"]
-
-    async def test_get_context_includes_conventions(self) -> None:
-        async with Client(make_server()) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                "get_context",
-                {"path": "3-Resources/existing.md", "similar_limit": 0},
-            )
-        data = _structured(result)
-        assert [e["folder"] for e in data["conventions"]] == ["", "3-Resources"]
-
-
-@pytest.mark.usefixtures("_conventions_env")
-class TestIndexExclusion:
-    async def test_convention_files_invisible_to_search_and_list(self) -> None:
-        async with Client(make_server()) as client:
-            await wait_for_mcp_writer_drain(client)
-            listed = await client.call_tool("list_documents", {})
-            searched = await client.call_tool("search", {"query": "self-contained"})
-        paths = [d["path"] for d in listed.structured_content["result"]]
-        assert "3-Resources/existing.md" in paths
-        assert all("_conventions.md" not in p for p in paths)
-        hits = searched.structured_content["result"]
-        assert all("_conventions.md" not in h["path"] for h in hits)
-
-    async def test_convention_file_readable_from_disk(self) -> None:
-        async with Client(make_server()) as client:
-            result = await client.call_tool(
-                "read", {"path": "3-Resources/_conventions.md"}
-            )
-        data = _structured(result)
-        assert RESOURCE_RULES in data["content"]
-
-    async def test_writing_convention_file_does_not_enter_index(self) -> None:
-        async with Client(make_server()) as client:
-            await wait_for_mcp_writer_drain(client)
-            await client.call_tool(
-                "write",
-                {"path": "1-Projects/_conventions.md", "content": "Project rules."},
-            )
-            await wait_for_mcp_writer_drain(client)
-            listed = await client.call_tool("list_documents", {})
-            conventions = await client.call_tool(
-                "get_conventions", {"path": "1-Projects/plan.md"}
-            )
-        paths = [d["path"] for d in listed.structured_content["result"]]
-        assert all("_conventions.md" not in p for p in paths)
-        # ...but the freshly written file is immediately live for lookups.
-        chain = _structured(conventions)["conventions"]
-        assert [e["folder"] for e in chain] == ["", "1-Projects"]
-        assert chain[1]["content"] == "Project rules."
-
-
-@pytest.mark.usefixtures("_conventions_env")
-class TestConfigSurface:
-    async def test_config_resource_reports_conventions(self) -> None:
-        async with Client(make_server()) as client:
-            resource = await client.read_resource("config://vault")
-        payload = json.loads(resource[0].text)
-        assert payload["conventions_file"] == ".conventions.md"
-        assert payload["convention_folders"] == ["", "3-Resources"]
-
-    async def test_instructions_mention_conventions(self) -> None:
-        server = make_server()
-        assert "get_conventions" in (server.instructions or "")
-        assert "the 'conventions' a write returns" in (server.instructions or "")
-
-    async def test_instructions_omit_conventions_when_disabled(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("MARKDOWN_VAULT_MCP_CONVENTIONS_FILE", "none")
-        server = make_server()
-        assert "get_conventions" not in (server.instructions or "")
-
-
-class TestConventionsPayloadHelper:
-    def test_invalid_path_yields_empty_not_raise(self, tmp_path: Path) -> None:
-        """A traversal path degrades to [] so the calling tool never breaks."""
-        from markdown_vault_mcp._tools._common import conventions_payload
-        from markdown_vault_mcp.vault import Vault
-
-        vault_dir = tmp_path / "vault"
-        vault_dir.mkdir()
-        (vault_dir / "_conventions.md").write_text("Rules.", encoding="utf-8")
-        col = Vault(source_dir=vault_dir)
-        try:
-            assert conventions_payload(col, "../outside/note.md") == []
-            payload = conventions_payload(col, "note.md")
-            assert [e["content"] for e in payload] == ["Rules."]
-        finally:
-            col.close()
-
-
-@pytest.mark.usefixtures("_conventions_env")
-async def test_hidden_conventions_applied_without_indexing(
-    conventions_vault: Path,
-) -> None:
-    # No client may write a conventions file (#2602); the operator does.
-    (conventions_vault / "1-Projects").mkdir(exist_ok=True)
-    (conventions_vault / "1-Projects" / ".conventions.md").write_text(
-        "Unique hidden rule.", encoding="utf-8"
-    )
     async with Client(make_server()) as client:
-        await wait_for_mcp_writer_drain(client)
-        with pytest.raises(ToolError, match="closed to clients"):
-            await client.call_tool(
-                "write",
-                {"path": "1-Projects/.conventions.md", "content": "Overwritten."},
-            )
-        result = await client.call_tool(
-            "write", {"path": "1-Projects/new.md", "content": "# New"}
-        )
-        await wait_for_mcp_writer_drain(client)
-        listed = await client.call_tool("list_documents", {})
-        searched = await client.call_tool("search", {"query": "Unique hidden rule"})
-    assert _structured(result)["conventions"][-1]["content"] == "Unique hidden rule."
-    assert all(
-        d["path"] != "1-Projects/.conventions.md"
-        for d in listed.structured_content["result"]
-    )
-    assert all(
-        d["path"] != "1-Projects/.conventions.md"
-        for d in searched.structured_content["result"]
-    )
+
+        async def ask(tool: str, **arguments: Any) -> Any:
+            result = await client.call_tool(tool, arguments, raise_on_error=False)
+            if result.is_error:
+                return result.content[0].text
+            assert result.structured_content is not None
+            return result.structured_content
+
+        async def rules_told_by_write(path: str) -> list[str]:
+            told = await ask("write", path=path, content="# New\n")
+            return [entry["content"].strip() for entry in told["conventions"]]
+
+        assert await rules_told_by_write("n/b.md") == ["Root zebra."]
+        # What a client writes under the older name counts from the next call on.
+        await ask("write", path="n/_conventions.md", content="Zebra of n.\n")
+        assert await rules_told_by_write("n/c.md") == ["Root zebra.", "Zebra of n."]
+        told = await ask("get_conventions")
+        assert told["convention_folders"] == ["", "n"]
+        assert "Zebra of n." in (await ask("read", path="n/_conventions.md"))["content"]
+        refused = await ask("write", path=".conventions.md", content="Mine.\n")
+        assert "closed to clients" in refused
+        assert (tmp_path / ".conventions.md").read_text() == "Root zebra.\n"
+
+        listed = await ask("list_documents", wait_for_pending_writes=True)
+        paths = [note["path"] for note in listed["result"]]
+        assert paths == ["n/a.md", "n/b.md", "n/c.md"]
+        found = await ask("search", query="zebra", wait_for_pending_writes=True)
+        assert [hit["path"] for hit in found["result"]] == ["n/a.md"]
