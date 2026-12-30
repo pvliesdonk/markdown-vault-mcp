@@ -13,6 +13,7 @@ from scripts.envelope import probes, report, synth
 
 from markdown_vault_mcp.config_sections import VaultSettings
 from markdown_vault_mcp.vault import Vault
+from tests.fixtures.process_memory import MIB, FakeProcessMemory
 
 linux_only = pytest.mark.skipif(
     not sys.platform.startswith("linux"), reason="reads /proc"
@@ -173,26 +174,40 @@ class TestTheProcReaders:
         assert memory.anon > 0
         assert probes.read_io(os.getpid())["wchar"] >= 0
 
+    @pytest.mark.medium
     @linux_only
-    def test_waiting_for_a_sample_takes_one_after_the_call(self) -> None:
-        sampler = probes.PeakSampler(interval_s=3600)
-        with sampler:
-            block = bytearray(64 << 20)
-            block[::4096] = b"x" * len(block[::4096])
-            assert sampler.wait_for_sample()
-            seen = sampler.peak_anon
-            del block
-        assert seen >= 60 << 20
+    def test_the_sampler_reads_this_process(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        memory = FakeProcessMemory()
+        monkeypatch.setattr(probes, "parse_status", memory)
+        with probes.PeakSampler():
+            pass
+        assert f"\nPid:\t{os.getpid()}\n" in memory.text
 
+    @pytest.mark.medium
     @linux_only
-    def test_the_sampler_sees_a_peak_that_has_gone(self) -> None:
+    def test_the_sampler_sees_a_peak_that_has_gone(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        memory = FakeProcessMemory()
+        monkeypatch.setattr(probes, "parse_status", memory)
         with probes.PeakSampler(interval_s=0.002) as sampler:
-            block = bytearray(64 << 20)
-            block[::4096] = b"x" * len(block[::4096])
-            assert sampler.wait_for_sample()
-            del block
-        assert sampler.peak_anon >= 60 << 20
-        assert sampler.peak_resident >= sampler.peak_anon
+            memory.spike(64 * MIB)
+        assert sampler.peak_anon == 64 * MIB + memory.SHARED
+        assert sampler.peak_resident == sampler.peak_anon + memory.FILES
+
+    @pytest.mark.medium
+    @linux_only
+    def test_the_sampler_sees_the_moment_it_stops(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        memory = FakeProcessMemory()
+        monkeypatch.setattr(probes, "parse_status", memory)
+        with probes.PeakSampler(interval_s=3600) as sampler:
+            memory.wait_for_reads(2)  # Its first, and its thread's only one.
+            memory.anon = 64 * MIB
+        assert sampler.peak_anon == 64 * MIB + memory.SHARED
 
     @linux_only
     def test_eviction_runs_on_files_and_skips_missing_ones(
