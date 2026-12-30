@@ -135,6 +135,17 @@ def test_an_operator_pattern_matches_in_any_case(path: str) -> None:
         ("[pq]rivate/**", "Private/x.md", True),
         ("[!pq]rivate/**", "Private/x.md", False),
         ("[a-c]x/**", "Bx/y.md", True),
+        ("[q]x.md", "QX.md", True),
+        # Each set ends at its own bracket.
+        ("[ab]x[cd].md", "AXC.md", True),
+        # A first "]" belongs to the set.
+        pytest.param(
+            "[]q]x.md", "QX.md", True, marks=pytest.mark.xfail(reason="#3180")
+        ),
+        # Without a "[" before it, "]" is an ordinary character.
+        ("ab]x.md", "AB]X.md", True),
+        # The "!" that negates a set is not a member of it.
+        ("[!q]x.md", "!x.md", True),
         ("x?y.md", "XAY.md", True),
     ],
 )
@@ -218,9 +229,15 @@ def test_a_moved_file_may_not_land_in_a_dot_folder_through_a_link(
 ) -> None:
     (linked / "sub" / "inner" / name).write_bytes(b"x")
     policy = PathPolicy(linked)
-    for new_dir in ("dest", f"{linked}/dest"):
+    ends = [
+        ("sub", "dest"),
+        ("sub", f"{linked}/dest"),
+        ("/sub", "dest"),
+        ("sub", "/dest"),
+    ]
+    for old_dir, new_dir in ends:
         with pytest.raises(InvalidRequestError, match=r"^new_dir .* would put a moved"):
-            policy.admit_folder_move("sub", new_dir)
+            policy.admit_folder_move(old_dir, new_dir)
     assert policy.admit_folder_move("sub", "moved") == ("sub", "moved")
 
 
