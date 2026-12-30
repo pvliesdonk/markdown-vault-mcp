@@ -3121,11 +3121,12 @@ a candidate is something you load per session rather than install.</p>
 <p>Dispatching <strong>Release Prepare</strong> on the branch to release from has the
 release tool, <a href="https://knope.tech/">knope</a>, compute the next version from
 the conventional commits since the last release in that branch's history.
-It stamps the version-coupled files (<code>pyproject.toml</code> and <code>CHANGELOG.md</code>
-natively; <code>uv.lock</code>'s self-version entry on every prepare and the
-install-channel manifests on stable prepares, both through
-<code>scripts/stamp_manifests.py</code>) and opens a release pull request against
-the dispatched branch. The dispatch's <code>channel</code> input
+It writes the version into the <code>pyproject.toml</code> of each distribution that
+<code>distributions.toml</code> lists, and adds the changelog section. The rest goes
+through <code>scripts/stamp_manifests.py</code>: the exact pins between the
+distributions and their <code>uv.lock</code> entries on every prepare, and the
+install-channel manifests on stable prepares. Then the workflow opens a
+release pull request against the dispatched branch. The dispatch's <code>channel</code> input
 picks the release kind: <code>auto</code> prepares a release candidate on
 <code>release/X.Y</code> branches and a stable elsewhere, and an explicit <code>rc</code> or
 <code>stable</code> choice overrides that. The optional <code>override_version</code> input
