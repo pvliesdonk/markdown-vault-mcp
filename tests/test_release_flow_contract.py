@@ -919,14 +919,36 @@ def _uses(job: dict[str, Any]) -> list[str]:
     return [step["uses"].split("@")[0] for step in job["steps"] if "uses" in step]
 
 
-def _artifact_names(jobs: dict[str, Any], action: str) -> list[str]:
-    """Return the artifact names every ``action`` step of ``jobs`` names."""
+def _artifact_inputs(jobs: dict[str, Any], action: str) -> list[dict[str, Any]]:
+    """Return the inputs of every ``action`` step of ``jobs``."""
     return [
-        step["with"]["name"]
+        step["with"]
         for job in jobs.values()
         for step in job.get("steps", [])
         if step.get("uses", "").startswith(f"{action}@")
     ]
+
+
+def _output_reference(expression: str, scope: str) -> tuple[str, str]:
+    """Split ``${{ <scope>.<owner>.outputs.<output> }}`` into owner and output."""
+    match = re.fullmatch(
+        rf"\$\{{\{{ {scope}\.([\w-]+)\.outputs\.([\w-]+) \}}\}}", expression
+    )
+    assert match, f"not one output of {scope}: {expression!r}"
+    return match[1], match[2]
+
+
+def _uploaded_under(output: str) -> str:
+    """Follow an ID that the build hands over to the artifact it stands for."""
+    build = yaml.safe_load(BUILD_WORKFLOW.read_text(encoding="utf-8"))
+    value = build[True]["workflow_call"]["outputs"][output]["value"]
+    job_name, job_output = _output_reference(value, "jobs")
+    job = build["jobs"][job_name]
+    step_id, step_output = _output_reference(job["outputs"][job_output], "steps")
+    assert step_output == "artifact-id"
+    (upload,) = (step for step in job["steps"] if step.get("id") == step_id)
+    assert upload["uses"].startswith("actions/upload-artifact@")
+    return str(upload["with"]["name"])
 
 
 @pytest.mark.medium
@@ -1007,15 +1029,62 @@ def test_the_release_job_builds_nothing() -> None:
 
 @pytest.mark.medium
 def test_every_built_file_is_published_and_no_other() -> None:
-    """The names the publish jobs download are the names the build uploads."""
-    built = _artifact_names(_jobs(BUILD_WORKFLOW), "actions/upload-artifact")
+    """The publish jobs download exactly what the build uploads.
+
+    By ID, so that a file uploaded again under the same name is refused.  The
+    two fetched by name are compared with a checksum before their first use.
+    A lost output would be an empty ID, for which the action downloads every
+    artifact of the run, so each one is followed back to its upload.
+    """
+    uploads = _artifact_inputs(_jobs(BUILD_WORKFLOW), "actions/upload-artifact")
+    built = [upload["name"] for upload in uploads]
     assert len(built) == len(set(built))
-    published = _artifact_names(_jobs(RELEASE_WORKFLOW), "actions/download-artifact")
-    assert set(published) == set(built)
-    rehearsed = _artifact_names(
+    by_name, by_id = set(), set()
+    for download in _artifact_inputs(
+        _jobs(RELEASE_WORKFLOW), "actions/download-artifact"
+    ):
+        if "artifact-ids" in download:
+            owner, output = _output_reference(download["artifact-ids"], "needs")
+            assert owner == "build"
+            assert output == f"{_uploaded_under(output)}-id"
+            by_id.add(_uploaded_under(output))
+        else:
+            by_name.add(download["name"])
+    assert by_name == {"docker-image", "mcp-publisher"}
+    assert by_id == set(built) - by_name
+    rehearsed = _artifact_inputs(
         _jobs(PRE_RELEASE_WORKFLOW), "actions/download-artifact"
     )
-    assert set(rehearsed) <= set(built)
+    assert {download["name"] for download in rehearsed} <= set(built)
+
+
+@pytest.mark.medium
+def test_the_checked_wheel_is_the_one_handed_over() -> None:
+    """python-check reads by the ID that the publish jobs read by."""
+    jobs = _jobs(BUILD_WORKFLOW)
+    (download,) = _artifact_inputs(
+        {"python-check": jobs["python-check"]}, "actions/download-artifact"
+    )
+    owner, output = _output_reference(download["artifact-ids"], "needs")
+    assert owner in _needs(jobs["python-check"])
+    assert jobs[owner]["outputs"][output] == (
+        "${{ steps.upload-dist.outputs.artifact-id }}"
+    )
+
+
+@pytest.mark.medium
+def test_a_second_pypi_upload_refuses_other_contents() -> None:
+    """PyPI itself accepts an identical file again; a skip would hide another.
+
+    ``skip-existing`` compares file names only
+    (``docs/design/reference/repeated-publishing.md``).
+    """
+    (publish,) = (
+        step
+        for step in _jobs(RELEASE_WORKFLOW)["publish-pypi"]["steps"]
+        if step["uses"].startswith("pypa/gh-action-pypi-publish@")
+    )
+    assert not {"skip-existing", "skip_existing"} & set(publish["with"])
 
 
 @pytest.mark.medium
@@ -1056,7 +1125,7 @@ def _run_step(
 ) -> subprocess.CompletedProcess[str]:
     """Run a step's shell as Actions does, with stub commands first on PATH."""
     bin_dir = workdir / "bin"
-    bin_dir.mkdir()
+    bin_dir.mkdir(exist_ok=True)
     for name, body in stubs.items():
         stub = bin_dir / name
         stub.write_text(f"#!/usr/bin/env bash\n{body}\n", encoding="utf-8")
@@ -1400,6 +1469,27 @@ def test_rc_release_body_reads_the_stable_summary_marker() -> None:
         "the summary extraction must search with the normalised marker tag, "
         "not the literal (possibly -rc.N) release tag"
     )
+
+
+@pytest.mark.medium
+def test_composing_the_release_body_again_changes_nothing(tmp_path: Path) -> None:
+    """A re-run of the release job finds a body that is already composed."""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    body = tmp_path / "body"
+    body.write_text("## Features\n\n- knope's own section\n", encoding="utf-8")
+    script = _step_script(RELEASE_WORKFLOW, "release", "body")
+    gh = 'if [ "$2" = view ]; then cat body; else cp "$5" body; fi'
+    env = {"TAG": "v9.1.0", "IS_PRERELEASE": "false", "REPO": "o/r"}
+
+    first = _run_step(script, tmp_path, {"gh": gh}, env)
+    assert first.returncode == 0, first.stdout + first.stderr
+    composed = body.read_text(encoding="utf-8")
+    assert "knope's own section" in composed
+    assert composed.count("CHANGELOG.md") > 0
+
+    second = _run_step(script, tmp_path, {"gh": gh}, env)
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert body.read_text(encoding="utf-8") == composed
 
 
 @pytest.mark.medium

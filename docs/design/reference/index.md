@@ -37,6 +37,9 @@ its `stale_after` date passes. Project decisions belong in `docs/design/`.
   why `re` has no timeout, what `subprocess.run` does at one, and what
   `python -I` keeps off `sys.path`. Read before changing the regex worker of
   the text replacement across notes.
+- [Publishing the same release a second time](repeated-publishing.md) — what
+  PyPI, twine, the MCP Registry, GitHub and knope do with a file or a version
+  they already have. Read before changing a publish job in `release.yml`.
 - [GitHub and git behaviour behind integration branches](github-integration-branches.md) —
   up-to-date requirements, merge queue, workflow branch filters, closing
   keywords, retargeting, merge methods, knope's commit walk and git's

@@ -33,6 +33,27 @@ on:
       publisher-sha256:
         description: Checksum of the mcp-publisher tarball.
         value: ${{ jobs.registry-publisher.outputs.sha256 }}
+      # The release files, by artifact ID.  A name finds whatever was uploaded
+      # last under it; an ID only the files these jobs uploaded, because an
+      # overwritten artifact gets a new one.
+      dist-id:
+        description: Artifact ID of `dist`.
+        value: ${{ jobs.python.outputs.dist-id }}
+      sbom-id:
+        description: Artifact ID of `sbom`.
+        value: ${{ jobs.python.outputs.sbom-id }}
+      mcpb-bundle-id:
+        description: Artifact ID of `mcpb-bundle`.
+        value: ${{ jobs.mcpb.outputs.mcpb-bundle-id }}
+      plugin-zip-id:
+        description: Artifact ID of `plugin-zip`.
+        value: ${{ jobs.plugin-zip.outputs.plugin-zip-id }}
+      linux-packages-id:
+        description: Artifact ID of `linux-packages`.
+        value: ${{ jobs.linux-packages.outputs.linux-packages-id }}
+      docker-sbom-id:
+        description: Artifact ID of `docker-sbom`.
+        value: ${{ jobs.docker.outputs.docker-sbom-id }}
 
 permissions:
   contents: read
@@ -41,6 +62,9 @@ jobs:
   python:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      dist-id: ${{ steps.upload-dist.outputs.artifact-id }}
+      sbom-id: ${{ steps.upload-sbom.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -66,14 +90,16 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+      - id: upload-dist
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: dist
           path: dist/
           if-no-files-found: error
           overwrite: true
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+      - id: upload-sbom
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: sbom
           path: sbom.cdx.json
@@ -94,7 +120,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
-          name: dist
+          artifact-ids: ${{ needs.python.outputs.dist-id }}
           path: dist/
 
       - name: Install uv
@@ -124,6 +150,8 @@ jobs:
   mcpb:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      mcpb-bundle-id: ${{ steps.upload-mcpb-bundle.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -144,7 +172,8 @@ jobs:
           BUNDLE: ${{ steps.build.outputs.bundle }}
         run: ./packaging/pre-release-checks.sh
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+      - id: upload-mcpb-bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: mcpb-bundle
           path: dist/markdown-vault-mcp-*.mcpb
@@ -160,6 +189,8 @@ jobs:
   plugin-zip:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      plugin-zip-id: ${{ steps.upload-plugin-zip.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -170,7 +201,8 @@ jobs:
         with:
           version: ${{ inputs.version }}
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+      - id: upload-plugin-zip
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: plugin-zip
           path: dist/markdown-vault-mcp-plugin-*.zip
@@ -180,6 +212,8 @@ jobs:
   linux-packages:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      linux-packages-id: ${{ steps.upload-linux-packages.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -243,7 +277,8 @@ jobs:
           cp dist/markdown-vault-mcp_*.deb dist/markdown-vault-mcp_latest.deb
           cp dist/markdown-vault-mcp-*.rpm dist/markdown-vault-mcp_latest.rpm
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+      - id: upload-linux-packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: linux-packages
           path: |
@@ -260,6 +295,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       digest: ${{ steps.archive.outputs.digest }}
+      docker-sbom-id: ${{ steps.upload-docker-sbom.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -358,7 +394,8 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+      - id: upload-docker-sbom
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: docker-sbom
           path: sbom-docker.cdx.json
