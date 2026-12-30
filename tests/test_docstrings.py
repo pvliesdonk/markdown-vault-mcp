@@ -28,7 +28,8 @@ def _public_members(obj):
     ]
 
 
-def _is_method_or_property(member):
+def _is_method_or_property(member: object) -> bool:
+    """Whether a member of a class can carry a docstring of its own."""
     return callable(member) or isinstance(member, property)
 
 
