@@ -9477,6 +9477,13 @@ for a release that is the newest in its series, so a backport patch cut
 from an old `release/X.Y` never repoints them backwards; the immutable
 `:vX.Y.Z` always publishes.
 
+A stable cut from `main` also closes every finished package milestone
+(`scripts/package_milestones.py close`), at any ordinal: all its members
+closed by the tag's commit, with at least one completed or merged. The
+title stays and the description records the version. A package with an
+open member stays open and keeps it. The step is advisory: a failure
+warns, leaves the milestone open and never fails the release.
+
 **rc** exercises the pipeline without touching public catalogs: knope
 cuts a `vX.Y.Z-rc.N` tag and marks the GitHub Release as a pre-release,
 the Docker image publishes `:vX.Y.Z-rc.N` and moves the rolling `:rc` tag

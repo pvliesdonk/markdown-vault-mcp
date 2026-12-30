@@ -775,7 +775,7 @@ eight area features and the dependency drop ([#2274][2274] to [#2283][2283]).
 Its kind is not major: the owner ruled that the one candidate break,
 `ConfigurationError` becoming this project's own class, is not breaking.
 
-`derived` — Because the release workflow closes the lowest open package at a
+`derived` — Because the release workflow then closed the lowest open package at a
 stable cut, `010` and then `015` are what the next stable cuts consume. A
 stable release cut before either is complete unassigns its open members.
 
@@ -812,7 +812,7 @@ migration.
 `stated` — "Reopened already and we'll do #1734 first" (6 October 2026),
 after the triage found `011` and `013` closed before the stable 5.1.0 cut.
 
-`derived` — The release workflow closes the lowest open package at a stable cut.
+`derived` — The release workflow then closed the lowest open package at a stable cut.
 With `011` and `013` closed, the 5.1.0 promotion would have consumed `015` and
 returned its open members to the backlog. Reopening `013` makes 5.1.0 consume
 it, carrying [#1734][1734].

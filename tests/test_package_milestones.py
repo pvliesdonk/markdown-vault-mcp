@@ -1,4 +1,4 @@
-"""Exercise release-package retries, partial failures and GitHub API semantics."""
+"""Exercise release-package closure, retries and GitHub API semantics."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import copy
 import json
 import subprocess
 import sys
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -13,9 +14,45 @@ from scripts import package_milestones as packages
 
 pytestmark = pytest.mark.small
 
+TAG = "2026-11-03T10:00:00+00:00"
+BEFORE = "2026-11-03T09:00:00Z"
+AFTER = "2026-11-03T11:00:00Z"
 
-def milestone(number: int, title: str, state: str = "open") -> dict[str, Any]:
-    return {"number": number, "title": title, "state": state, "open_issues": 0}
+
+def milestone(
+    number: int, title: str, state: str = "open", description: str = ""
+) -> dict[str, Any]:
+    return {
+        "number": number,
+        "title": title,
+        "state": state,
+        "description": description,
+        "open_issues": 0,
+        "closed_issues": 0,
+    }
+
+
+def item(
+    number: int,
+    package: int,
+    *,
+    closed_at: str | None = None,
+    reason: str = "completed",
+    pr: bool = False,
+) -> dict[str, Any]:
+    """An issue, or a PR; a closed PR counts as merged unless `reason` differs."""
+    entry: dict[str, Any] = {
+        "number": number,
+        "milestone": {"number": package},
+        "state": "closed" if closed_at else "open",
+        "closed_at": closed_at,
+    }
+    if pr:
+        merged = closed_at if reason == "completed" else None
+        entry["pull_request"] = {"merged_at": merged}
+    else:
+        entry["state_reason"] = reason if closed_at else None
+    return entry
 
 
 class Tracker:
@@ -24,121 +61,163 @@ class Tracker:
             milestone(20, "020 second"),
             milestone(9, "9.0"),
             milestone(10, "010 first"),
+            milestone(30, "030 third", description="Minor. Third cut."),
         ]
         self.items: list[dict[str, Any]] = [
-            {"number": 31, "milestone": {"number": 10}},
-            {"number": 32, "milestone": {"number": 10}, "pull_request": {}},
+            item(31, 10, closed_at=BEFORE),
+            item(32, 10),
+            item(33, 30, closed_at=BEFORE, pr=True),
+            item(34, 30, closed_at=BEFORE, reason="not_planned"),
         ]
-        self.fail_removal = False
-        self.ignore_removal = False
         self.fail_close = False
         self.mutations: list[tuple[str, dict[str, Any]]] = []
 
     def api(self, path: str, *, fields: dict[str, Any] | None = None) -> Any:
         if fields is None:
             if "/milestones?" in path:
-                return copy.deepcopy(self.milestones)
+                return [self.counted(m) for m in self.milestones]
             number = int(path.split("milestone=")[1].split("&")[0])
+            assert "state=all" in path
             return copy.deepcopy(
-                [item for item in self.items if item["milestone"] == {"number": number}]
+                [e for e in self.items if e["milestone"] == {"number": number}]
             )
         self.mutations.append((path, fields))
         number = int(path.rsplit("/", 1)[1])
-        if "/issues/" in path:
-            if self.fail_removal:
-                raise subprocess.CalledProcessError(1, ["gh", "api"])
-            item = next(item for item in self.items if item["number"] == number)
-            if not self.ignore_removal:
-                item.update(fields)
-            return copy.deepcopy(item)
-        if self.fail_close and fields.get("state") == "closed":
-            raise subprocess.CalledProcessError(1, ["gh", "api"])
         target = next(m for m in self.milestones if m["number"] == number)
-        target.update(fields)
-        return copy.deepcopy(target)
+        if not self.fail_close:
+            target.update(fields)
+        return self.counted(target)
+
+    def counted(self, target: dict[str, Any]) -> dict[str, Any]:
+        """Copy a milestone with GitHub's member counts filled in."""
+        result = copy.deepcopy(target)
+        for state in ("open", "closed"):
+            result[f"{state}_issues"] = sum(
+                e["milestone"] == {"number": target["number"]} and e["state"] == state
+                for e in self.items
+            )
+        return result
+
+    def get(self, number: int) -> dict[str, Any]:
+        return next(m for m in self.milestones if m["number"] == number)
 
 
 @pytest.fixture
 def tracker(monkeypatch: pytest.MonkeyPatch) -> Tracker:
     instance = Tracker()
     monkeypatch.setattr(packages, "api", instance.api)
+    monkeypatch.setattr(packages, "tag_time", lambda _: datetime.fromisoformat(TAG))
+    # As many re-reads as in production, without the waits.
+    monkeypatch.setattr(packages, "RELISTS", (0,) * len(packages.RELISTS))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
-    monkeypatch.delenv("GITHUB_RUN_ATTEMPT", raising=False)
     return instance
 
 
-def test_closes_only_current_and_returns_issue_and_pr_to_backlog(
+def test_closes_a_done_package_at_any_ordinal_and_keeps_its_title(
     tracker: Tracker, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Packages are an intended order; a later one can finish first (fastmcp-server-template#885)."""
     packages.run("close", "owner/repo", "4.3.0")
-    assert tracker.milestones[2] == milestone(10, "v4.3.0 first", "closed")
-    assert tracker.milestones[0]["state"] == "open"
-    assert tracker.milestones[1]["title"] == "9.0"
-    assert all(item["milestone"] is None for item in tracker.items)
-    assert tracker.mutations[0][1] == {"title": "v4.3.0 first"}
-    output = capsys.readouterr().out
-    assert "issue #31" in output and "PR #32" in output
+    third = tracker.get(30)
+    assert third["state"] == "closed"
+    assert third["title"] == "030 third"
+    assert third["description"] == "Minor. Third cut.\n\nReleased in v4.3.0."
+    # The partly shipped lower package stays open with its members.
+    assert tracker.get(10)["state"] == "open"
+    assert tracker.items[1]["milestone"] == {"number": 10}
+    assert [path for path, _ in tracker.mutations] == ["repos/owner/repo/milestones/30"]
+    assert "v4.3.0: closed package 030 third" in capsys.readouterr().out
 
 
-def test_completed_retry_never_closes_next_package(tracker: Tracker) -> None:
+def test_cut_that_ships_none_of_a_package_leaves_it_open(tracker: Tracker) -> None:
+    """scholar-mcp v3.1.1: a fix-only patch closed the next package (fastmcp-server-template#885)."""
+    tracker.items = [item(41, 20), item(42, 20), item(43, 10)]
+    packages.run("close", "owner/repo", "4.3.1")
+    assert not tracker.mutations
+
+
+@pytest.mark.parametrize(
+    "members",
+    [
+        [item(41, 20, closed_at=BEFORE, reason="not_planned")],
+        [item(41, 20, closed_at=BEFORE, reason="unmerged", pr=True)],
+        [],
+    ],
+    ids=["not-planned", "unmerged-pr", "empty"],
+)
+def test_package_with_nothing_shipped_stays_open(
+    tracker: Tracker, members: list[dict[str, Any]]
+) -> None:
+    tracker.items = members
+    packages.run("close", "owner/repo", "4.3.0")
+    assert not tracker.mutations
+
+
+def test_member_closed_after_the_tag_waits_for_the_next_cut(tracker: Tracker) -> None:
+    """A rerun after later work lands never credits this version with it."""
+    tracker.items = [item(41, 20, closed_at=BEFORE), item(42, 20, closed_at=AFTER)]
+    packages.run("close", "owner/repo", "4.3.0")
+    assert not tracker.mutations
+    tracker.milestones = [milestone(20, "020 second")]
+    with pytest.MonkeyPatch.context() as later:
+        later.setattr(
+            packages,
+            "tag_time",
+            lambda _: datetime.fromisoformat(AFTER[:-1] + "+00:00"),
+        )
+        packages.run("close", "owner/repo", "4.4.0")
+    assert tracker.get(20)["description"] == "Released in v4.4.0."
+
+
+def test_rerun_is_idempotent(tracker: Tracker) -> None:
     packages.run("close", "owner/repo", "4.3.0")
     previous = copy.deepcopy(tracker.mutations)
     packages.run("close", "owner/repo", "4.3.0")
     assert tracker.mutations == previous
-    assert tracker.milestones[0]["state"] == "open"
 
 
-@pytest.mark.parametrize(
-    ("failure", "message"),
-    [
-        ("fail_removal", "non-zero exit status"),
-        # GitHub answers a write it did not apply with the item unchanged.
-        ("ignore_removal", "Milestone removal for #31 was not applied"),
-        ("fail_close", "non-zero exit status"),
-    ],
-)
-def test_partial_failure_leaves_package_open_and_retry_resumes(
-    tracker: Tracker, failure: str, message: str
+def test_listing_short_of_counts_refuses_closure(
+    tracker: Tracker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    setattr(tracker, failure, True)
-    with pytest.raises((ValueError, subprocess.CalledProcessError), match=message):
+    """scholar-mcp v3.1.1 closed a package over three unlisted open issues (fastmcp-server-template#885)."""
+
+    def api(path: str, *, fields: dict[str, Any] | None = None) -> Any:
+        listed = tracker.api(path, fields=fields)
+        if fields is None and "/issues?" in path:
+            return [e for e in listed if "pull_request" in e]
+        return listed
+
+    monkeypatch.setattr(packages, "api", api)
+    with pytest.raises(ValueError, match="Listed 1 of 2 items in 030 third"):
         packages.run("close", "owner/repo", "4.3.0")
-    assert tracker.milestones[2]["state"] == "open"
-    assert tracker.milestones[2]["title"] == "v4.3.0 first"
-    # A different cut cannot bypass unfinished bookkeeping.
-    with pytest.raises(ValueError, match="unfinished"):
-        packages.run("close", "owner/repo", "4.4.0")
-    setattr(tracker, failure, False)
-    packages.run("close", "owner/repo", "4.3.0")
-    assert tracker.milestones[2]["state"] == "closed"
-    assert tracker.milestones[0]["state"] == "open"
+    assert tracker.get(30)["state"] == "open"
 
 
-def test_no_package_is_a_noop(tracker: Tracker) -> None:
-    tracker.milestones = [milestone(1, "Future"), milestone(2, "v1.0")]
-    packages.run("close", "owner/repo", "4.3.0")
-    assert not tracker.mutations
-
-
-@pytest.mark.parametrize("workflow_retry", [False, True])
-def test_retry_after_no_package_does_not_consume_new_package(
-    tracker: Tracker, monkeypatch: pytest.MonkeyPatch, workflow_retry: bool
+def test_listing_that_catches_up_proceeds(
+    tracker: Tracker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    tracker.milestones = []
+    short = 2
+
+    def api(path: str, *, fields: dict[str, Any] | None = None) -> Any:
+        nonlocal short
+        if fields is None and "/issues?" in path and short:
+            short -= 1
+            return []
+        return tracker.api(path, fields=fields)
+
+    monkeypatch.setattr(packages, "api", api)
     packages.run("close", "owner/repo", "4.3.0")
-    tracker.milestones = [milestone(10, "010 next-cut")]
-    if workflow_retry:
-        monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
-    packages.run("close", "owner/repo", "4.3.0", resume_only=not workflow_retry)
-    assert not tracker.mutations
-    assert tracker.milestones[0]["title"] == "010 next-cut"
+    assert tracker.get(30)["state"] == "closed"
 
 
-def test_duplicate_ordinal_refuses_mutations(tracker: Tracker) -> None:
-    tracker.milestones.append(milestone(30, "010 ambiguous"))
-    with pytest.raises(ValueError, match="Duplicate"):
+def test_unapplied_closure_fails_and_a_retry_completes(tracker: Tracker) -> None:
+    tracker.fail_close = True
+    with pytest.raises(ValueError, match="not applied"):
         packages.run("close", "owner/repo", "4.3.0")
-    assert not tracker.mutations
+    assert tracker.get(30)["state"] == "open"
+    tracker.fail_close = False
+    packages.run("close", "owner/repo", "4.3.0")
+    assert tracker.get(30)["state"] == "closed"
 
 
 def test_prerelease_refuses_mutations(tracker: Tracker) -> None:
@@ -172,16 +251,43 @@ def test_api_refuses_a_path_that_reads_as_a_flag(
     assert not started
 
 
-def test_warning_uses_current_package_even_when_later_one_is_open(
+def test_warning_names_what_a_cut_closes_and_leaves(
     tracker: Tracker, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    tracker.milestones[0]["open_issues"] = 9
+    tracker.milestones.append(milestone(40, "v4.2.0 stamped"))
     packages.run("warn", "owner/repo")
-    assert capsys.readouterr().out == ""
-    tracker.milestones[2]["open_issues"] = 2
-    packages.run("warn", "owner/repo")
-    assert "Current package 010 first — 2 open item(s)" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "::warning::Milestone v4.2.0 stamped was stamped" in output
+    assert (
+        "::notice::Package 010 first: 1 open item(s); a stable cut leaves it open"
+        in (output)
+    )
+    assert "::notice::Package 030 third is done; a stable cut closes it" in output
+    assert "020 second" not in output
     assert not tracker.mutations
+
+
+def test_warning_names_a_package_closed_without_shipping(
+    tracker: Tracker, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tracker.items = [item(41, 20, closed_at=BEFORE, reason="not_planned")]
+    packages.run("warn", "owner/repo")
+    assert (
+        "Package 020 second: every item closed, none completed or merged"
+        in capsys.readouterr().out
+    )
+
+
+def test_tag_time_reads_the_tag_commit(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+
+    def execute(command: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, f"{TAG}\n", "")
+
+    monkeypatch.setattr(subprocess, "run", execute)
+    assert packages.tag_time("4.3.0") == datetime.fromisoformat(TAG)
+    assert calls[0][-1] == "refs/tags/v4.3.0"
 
 
 def test_api_combines_pages_and_sends_json_null(
@@ -205,31 +311,12 @@ def test_api_combines_pages_and_sends_json_null(
     assert "--input" in calls[1][0]
 
 
-def test_concurrent_open_member_prevents_closure(
-    tracker: Tracker, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    reads = 0
-
-    def api(path: str, *, fields: dict[str, Any] | None = None) -> Any:
-        nonlocal reads
-        if "/issues?" in path:
-            reads += 1
-            if reads == 2:
-                return [{"number": 99, "milestone": {"number": 10}}]
-        return tracker.api(path, fields=fields)
-
-    monkeypatch.setattr(packages, "api", api)
-    with pytest.raises(ValueError, match="Open items remain"):
-        packages.run("close", "owner/repo", "4.3.0")
-    assert tracker.milestones[2]["state"] == "open"
-
-
 def test_cli_failure_warns_without_failing_release(
     tracker: Tracker,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    tracker.fail_removal = True
+    tracker.fail_close = True
     monkeypatch.setattr(
         sys,
         "argv",
@@ -237,4 +324,4 @@ def test_cli_failure_warns_without_failing_release(
     )
     assert packages.main() == 0
     assert "::warning::Package bookkeeping incomplete" in capsys.readouterr().out
-    assert tracker.milestones[2]["state"] == "open"
+    assert tracker.get(30)["state"] == "open"

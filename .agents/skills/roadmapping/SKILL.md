@@ -185,8 +185,9 @@ reaches zero.
 ## Packages
 
 A package is what ships in one cut. Milestones are the fleet's package
-object because the release workflows read them: Release Prepare warns
-when the current package still has open items, and Release closes it.
+object because the release workflows read them: Release Prepare lists
+which packages a cut would close, and Release closes each package once
+all of it has shipped.
 
 - **Title `NNN name`.** A three-digit ordinal with gaps (`010`, `020`,
   `030`) and a content name (`010 okf-read`, `020 template-bump`). Never
@@ -213,14 +214,15 @@ when the current package still has open items, and Release closes it.
 - **Epics carry no package** unless the whole epic ships atomically in
   that one cut, because sub-issues inherit the parent's milestone when
   linked. Set it on the children instead.
-- **At the cut** the release workflow prepends the computed version to
-  the title (`v4.3.0 okf-read`), unassigns any still-open items and lists
-  them in the job summary, and closes the milestone. A failure warns and
-  leaves the milestone open for recovery with the helper's `--resume`
-  mode (see the `releasing` skill). Workflow retries and `--resume`
-  select only a reservation already carrying that version; they never
-  choose a new package. Re-commit leftovers
-  to the next package deliberately; nothing moves them for you.
+- **Order is intent, not a schedule.** Work often lands out of order. A
+  stable cut closes every package, at any ordinal, whose members all
+  closed by the release tag, with at least one completed or merged. The
+  title stays, so links to it hold; the description records `Released in
+  vX.Y.Z.` A package with open members stays open with them, whatever
+  else the cut shipped. To ship a package without its open members, move
+  them out of it before the cut, to backlog or a later package. A failure
+  warns and leaves the milestone open; recovery is in the `releasing`
+  skill.
 - **Horizon.** Create packages only as far ahead as you can genuinely see
   them, typically two or three. Beyond that, order lives in the index and
   the epic graph. Three or four features per minor is a sizing guide for
@@ -319,8 +321,9 @@ A roadmap that is not maintained is worse than none. On revisit:
 - What closed, and which unknowns did it resolve? Which `derived` items
   are now `evidenced`, or now wrong?
 - Does the graph now contradict the ordering argument?
-- Did a package close with leftovers? Re-commit them deliberately or
-  leave them in backlog; say which in the index revisions.
+- Did a package stay open across a cut with only stragglers left? Move
+  them to backlog or a later package, or keep waiting; say which in the
+  index revisions.
 - Did any research issue exceed its appetite? That is a finding about the
   direction.
 - For any epic whose sub-issues are all closed: is "Done when" actually
@@ -354,8 +357,7 @@ At any resolution, refuse:
 - an ordering claim with no argument attached
 - an untagged index item, or a `stated` tag on something the user did not say
 - state written into the index
-- a milestone due date, a version-named open milestone (except one being
-  finalized by the release workflow), or a milestone
+- a milestone due date, a version-named open milestone, or a milestone
   that is not one cut
 - an epic with no "Done when", or one edited during refinement to match
   the features that now exist

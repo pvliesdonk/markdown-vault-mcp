@@ -2,6 +2,10 @@
 
 ## 2026-12-30
 
+- Updated: [GitHub planning objects](github-planning-objects.md) for #3191, with
+  what fastmcp-server-template#910 found: `state_reason` and `merged_at` on
+  listed members, and a filtered listing that missed members the milestone
+  counted. Observed there on 2026-12-05, not repeated here.
 - Added: [Bracket sets in Python's fnmatch](python-fnmatch-sets.md) for #3180,
   from the documentation and `Lib/fnmatch.py` of Python 3.11 and 3.14.
   Next review: 2027-12-30.

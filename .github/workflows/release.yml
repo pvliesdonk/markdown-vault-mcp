@@ -176,9 +176,10 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       # Advisory bookkeeping for the cut, independent of artifact publication.
-      # Stable trunk only: branch releases and rcs cannot consume trunk packages.
-      # The versioned title makes retries resume this cut, never the next one.
-      - name: Close the current package milestone
+      # Stable trunk only: branch releases and rcs cannot close trunk packages.
+      # Closes each package done by this tag's commit, at any ordinal; the
+      # tag-time bound keeps a retry from crediting this cut with later work.
+      - name: Close finished package milestones
         if: >-
           steps.release.outputs.is_prerelease != 'true' &&
           github.event.pull_request.base.ref == github.event.repository.default_branch

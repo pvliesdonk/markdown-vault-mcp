@@ -74,7 +74,7 @@ The notes belong to the release. Preparing one without them is refused, while th
 
 A release may read and update planning. A problem there only warns; it never blocks or fails a release (account holder, 30 December 2026).
 
-A stable release closes every completed package, whatever its place in the order. In the account holder's words, 30 December 2026: "A stable release should be closing all completed package  milestones already". A package that still has open items stays open and keeps them, so a fix released out of order never uses up the package that comes next. The template this project came from already works this way ([fastmcp-server-template#910](https://github.com/pvliesdonk/fastmcp-server-template/pull/910)); here the workflow still closes one package per release ([#3191](https://github.com/pvliesdonk/markdown-vault-mcp/issues/3191)).
+A stable release closes every completed package, whatever its place in the order. In the account holder's words, 30 December 2026: "A stable release should be closing all completed package  milestones already". A package that still has open items stays open and keeps them, so a fix released out of order never uses up the package that comes next. The template this project came from worked this way first ([fastmcp-server-template#910](https://github.com/pvliesdonk/fastmcp-server-template/pull/910)); [#3191](https://github.com/pvliesdonk/markdown-vault-mcp/issues/3191) brought it here.
 
 ## Releasing from a branch
 

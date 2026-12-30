@@ -94,7 +94,7 @@ cover GitHub Projects, enterprise-server compatibility, or version computation.
 - A milestone's repository-local `number` identifies the object in GET and
   PATCH paths; `title` is an editable attribute. Update accepts `title` and
   `state` (`open` or `closed`). [source: milestones-rest]
-  [pins: tests/test_release_flow_contract.py::test_release_closes_current_package]
+  [pins: tests/test_release_flow_contract.py::test_release_closes_finished_packages]
 - List milestones defaults to open milestones, sorted by `due_on` ascending;
   its only documented sort fields are `due_on` and `completeness`. It returns
   30 per page by default, at most 100 per page. An ordinal title therefore
@@ -118,12 +118,15 @@ cover GitHub Projects, enterprise-server compatibility, or version computation.
   `pull_request` key; its `milestone` filter takes the milestone's `number`.
   `state=open` selects open members, with the same 30/default, 100/maximum
   pagination limits. [source: issues-rest]
-  [pins: tests/test_release_flow_contract.py::test_release_closes_current_package]
+  [pins: tests/test_release_flow_contract.py::test_release_closes_finished_packages]
+- Each listed issue carries `state_reason` (`completed`, `not_planned`,
+  `duplicate`, `reopened` or null) and `closed_at`; each listed PR carries
+  `pull_request.merged_at`, null unless merged. [source: issues-rest]
+  [pins: tests/test_package_milestones.py::test_package_with_nothing_shipped_stays_open]
 - PATCH `/repos/{owner}/{repo}/issues/{number}` accepts one milestone number
   or JSON `null` to clear it. Without push access, milestone changes can be
   silently dropped; successful HTTP status alone does not establish removal.
   Check returned membership or read it again. [source: issues-rest]
-  [pins: tests/test_package_milestones.py::test_partial_failure_leaves_package_open_and_retry_resumes]
 - `gh api -X PATCH ... -F milestone=null` sends JSON null; `-f` sends a
   string. Supplying fields otherwise changes the default method to POST,
   so PATCH must be explicit. [source: gh-api]
@@ -133,6 +136,17 @@ cover GitHub Projects, enterprise-server compatibility, or version computation.
 - The REST count also includes PRs: vscode milestone 447 had
   `closed_issues=425`, matching 140 closed issues plus 285 closed PRs.
   [observed: gh 2.97.0; GET repos/microsoft/vscode/milestones/447 and paginated GET repos/microsoft/vscode/issues?milestone=447&state=all&per_page=100 on 2026-09-12]
+- The filtered listing can miss members the milestone counts:
+  scholar-mcp's v3.1.1 Release renamed milestone 16, listed no open
+  members two seconds later, and closed it while three open issues stayed
+  attached; the same listing returns them now. Why it came back empty is
+  not established; a stale listing just after the rename is one
+  explanation [unverified]. The helper therefore re-reads, then refuses,
+  any member listing shorter than the milestone's own counts, and checks
+  that a closure PATCH returned the closed state.
+  [observed: Release job 41611180670 log and GET repos/pvliesdonk/scholar-mcp/issues/354/timeline on 2026-12-05]
+  [pins: tests/test_package_milestones.py::test_listing_short_of_counts_refuses_closure]
+  [pins: tests/test_package_milestones.py::test_unapplied_closure_fails_and_a_retry_completes]
 - Closed milestones can retain open members: vscode milestone 207 was
   closed with `open_issues=1`. This observation establishes that state
   combination, not whether the item was reopened after closure.
@@ -204,8 +218,12 @@ convention leaves spanning epics without milestones to avoid unintended
 child membership, and uses labels for research and refinement across both
 user and organization repositories.
 
-The release convention removes open members before retiring a package and
-warns on failures. These are project decisions, not claims that GitHub
+The release convention treats package order as intent: a stable cut
+closes every package whose members all closed by the release tag's commit,
+with at least one completed or merged, keeps its title and records the
+version in its description. It never edits membership, refuses when a
+listing returns fewer members than the milestone counts, and warns on
+failures. These are project decisions, not claims that GitHub
 enforces release readiness. Contract pins above check workflow wiring;
 the executable cases in `tests/test_package_milestones.py` cover the helper's
 API handling without establishing live GitHub behavior.
