@@ -1,189 +1,126 @@
-"""Model-facing text ships clean and fits the client that cuts it (template-owned).
+"""The texts for the model go out clean, and fit the client that cuts them.
 
-Every docstring and ``description=`` this server registers reaches a model as
-a hint at the moment it chooses a call.  Three things go wrong silently:
-FastMCP ships a tool or prompt docstring verbatim, ``Returns:`` and
-``Raises:`` included, whenever it finds no ``Args:`` entry (parameterless
-tools and argumentless prompts; FastMCP issue 4952) and never parses a
-resource docstring at all; under postponed annotations it appends a
-JSON-schema sentence to every ``str`` prompt argument; and Claude Code
-truncates each tool description and each server's instructions at 2,048
-characters and keeps the start.  ``docs/design/reference/mcp-model-facing-text.md``
-records all three; the ``writing-model-facing-text`` skill says what to
-write instead.
-
-Every test takes the module's own ``server`` fixture: it scrubs the
-``MARKDOWN_VAULT_MCP_*`` environment and builds the server synchronously, per
-test, so the asserted text is the wire text of a default deployment and not
-of whatever the shell carries, and the file does not depend on a fixture
-from the project-owned ``conftest.py``.
+Three things go wrong without an error. FastMCP sends the docstring of a resource
+whole, ``Returns:`` and ``Raises:`` included. It adds a sentence with a JSON schema to
+each prompt argument that is not annotated as a bare ``str``, also when any text will
+do. And Claude Code cuts each tool description and the instructions at 2,048
+characters. ``docs/design/reference/mcp-model-facing-text.md`` is about all three; the
+``writing-model-facing-text`` skill says what to write instead.
 """
 
 from __future__ import annotations
 
-import asyncio
-import os
 import re
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
 import pytest
-from fastmcp import Client
+from fastmcp import FastMCP
+from pydantic import Field
 
 from markdown_vault_mcp._instructions_builder import utf16_code_units
-from markdown_vault_mcp.server import make_server
+from tests.fixtures.model_texts import ModelText, model_texts
 
 if TYPE_CHECKING:
-    from fastmcp import FastMCP
+    from collections.abc import Iterable
 
-# Claude Code's default per-description and per-instructions cut, in
-# JavaScript string units (UTF-16 code units).
+# Claude Code's default cut, in JavaScript string units (UTF-16 code units).
 CLAUDE_CODE_CUT = 2_048
 
-# A Google-style docstring section heading on its own line, from the set
-# FastMCP strips when it parses a docstring.  One of these in a wire
-# description means the docstring was not parsed and developer sections
-# reached the model.
+# A heading, on a line of its own, that FastMCP strips when it parses a docstring.
 _SECTION_RE = re.compile(
     r"^\s*(Args|Arguments|Parameters|Returns|Yields|Raises):\s*$", re.MULTILINE
 )
 
-# FastMCP's schema sentence for a ``{"type":"string"}`` argument: noise for a
-# plain ``str``, and only ever emitted for one under postponed annotations.
-_STRING_SCHEMA_NOTE = 'following JSON schema: {"type":"string"}'
+# FastMCP's sentence for an argument that takes any text: it says nothing.
+_STRING_SCHEMA_NOTE = re.compile(
+    r'following JSON schema: \{(?:"description":"[^"]*",)?"type":"string"\}'
+)
 
 
-def _preset_contract_env(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+def _sections(texts: Iterable[ModelText]) -> set[tuple[str, str]]:
+    return {
+        (where, heading)
+        for _, where, text in texts
+        for heading in _SECTION_RE.findall(text)
+    }
+
+
+def _noisy_arguments(texts: Iterable[ModelText]) -> set[str]:
+    return {where for _, where, text in texts if _STRING_SCHEMA_NOTE.search(text)}
+
+
+def _over_the_cut(texts: Iterable[ModelText]) -> set[str]:
+    return {
+        where
+        for kind, where, text in texts
+        if kind in {"instructions", "tool"} and utf16_code_units(text) > CLAUDE_CODE_CUT
+    }
+
+
+@pytest.mark.small
+async def test_what_fastmcp_adds_or_leaves_in_is_found() -> None:
+    server = FastMCP("s")
+
+    @server.resource("r://r")
+    async def resource() -> str:
+        """Tell it.
+
+        Raises:
+            ValueError: Never.
+        """
+
+    @server.prompt
+    async def ask(
+        noted: Annotated[str, "Any text."],
+        described: Annotated[str, Field(description="Any text.")],
+        number: int,
+        bare: str = "",
+    ) -> str: ...
+
+    texts = await model_texts(server)
+    assert _sections(texts) == {("r://r", "Raises")}
+    assert _noisy_arguments(texts) == {"ask.noted", "ask.described"}
+
+
+@pytest.mark.small
+def test_a_text_that_claude_code_cuts_is_found() -> None:
+    """An emoji counts for two; what no client cuts may be longer."""
+    texts = [
+        ModelText("instructions", "server", "é" * 2_049),
+        ModelText("tool", "emoji", "😀" * 1_025),
+        ModelText("tool", "fits", "😀" * 1_024),
+        ModelText("parameter", "fits.path", "x" * 5_000),
+    ]
+    assert _over_the_cut(texts) == {"server", "emoji"}
+
+
+@pytest.mark.medium  # Builds whole servers.
+def test_descriptions_carry_no_docstring_sections(
+    served_texts: list[ModelText],
 ) -> None:
-    """Set every variable the project's ``config_contract_env`` returns.
-
-    The fixture in the project's ``tests/conftest.py`` supplies values for
-    the variables its ``from_env`` reads with ``env(..., required=True)``.
-    Resolved via ``getfixturevalue`` so a ``conftest.py`` that predates the
-    fixture keeps passing with nothing preset.  Repeated verbatim in every
-    template-owned test that builds from the environment rather than
-    imported: a sibling import only resolves when ``tests/`` is not a package.
-    """
-    try:
-        env = request.getfixturevalue("config_contract_env")
-    except pytest.FixtureLookupError:
-        return
-    for key, value in dict(env).items():
-        monkeypatch.setenv(key, value)
-
-
-@pytest.fixture
-def server(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> FastMCP:
-    """A default deployment's server, built before any event loop starts.
-
-    ``make_server`` finalises the instructions synchronously and refuses to
-    run inside an event loop, so the client probes below run under
-    ``asyncio.run`` and the construction does not.
-    """
-    for key in list(os.environ):
-        if key.startswith("MARKDOWN_VAULT_MCP_"):
-            monkeypatch.delenv(key, raising=False)
-    _preset_contract_env(request, monkeypatch)
-    return make_server()
-
-
-@dataclass(frozen=True)
-class Described:
-    kind: str
-    name: str
-    description: str
-
-
-def _surface(server: FastMCP) -> list[Described]:
-    """Every listed component with the description a client receives."""
-
-    async def _list() -> list[Described]:
-        async with Client(server) as client:
-            found = [
-                Described("tool", t.name, t.description or "")
-                for t in await client.list_tools()
-            ]
-            found += [
-                Described("resource", str(r.uri), r.description or "")
-                for r in await client.list_resources()
-            ]
-            found += [
-                Described("template", str(r.uri_template), r.description or "")
-                for r in await client.list_resource_templates()
-            ]
-            found += [
-                Described("prompt", p.name, p.description or "")
-                for p in await client.list_prompts()
-            ]
-            return found
-
-    return asyncio.run(_list())
-
-
-def _prompt_arguments(server: FastMCP) -> list[tuple[str, str, str]]:
-    """``(prompt, argument, description)`` for every listed prompt argument."""
-
-    async def _list() -> list[tuple[str, str, str]]:
-        async with Client(server) as client:
-            return [
-                (p.name, a.name, a.description or "")
-                for p in await client.list_prompts()
-                for a in p.arguments or []
-            ]
-
-    return asyncio.run(_list())
-
-
-def test_descriptions_carry_no_docstring_sections(server: FastMCP) -> None:
-    """No ``Args:``/``Returns:``/``Raises:`` heading reaches the wire."""
-    leaked = [
-        f"{d.kind} {d.name}: {m.group(1)}:"
-        for d in _surface(server)
-        for m in _SECTION_RE.finditer(d.description)
-    ]
-    assert not leaked, (
-        "docstring sections shipped as model-facing text (a tool or prompt "
-        "docstring is parsed only when it has an Args: entry, a resource "
-        "docstring never; pass description= or keep the docstring to one "
-        f"line): {leaked}"
+    assert _sections(served_texts) == set(), (
+        "pass description=, or keep the docstring to one line"
     )
 
 
-def test_every_tool_has_a_description(server: FastMCP) -> None:
-    """A tool the model cannot tell apart from its siblings is not registered."""
-    missing = [
-        d.name
-        for d in _surface(server)
-        if d.kind == "tool" and not d.description.strip()
-    ]
-    assert not missing, f"tools without a description: {missing}"
+@pytest.mark.medium  # Builds whole servers.
+def test_every_tool_has_a_description(served_texts: list[ModelText]) -> None:
+    tools = [(where, text) for kind, where, text in served_texts if kind == "tool"]
+    assert tools
+    assert [where for where, text in tools if not text.strip()] == []
 
 
-def test_prompt_arguments_carry_no_string_schema_note(server: FastMCP) -> None:
-    """A plain ``str`` prompt argument ships its own description, nothing more."""
-    noisy = [
-        f"{prompt}.{arg}"
-        for prompt, arg, description in _prompt_arguments(server)
-        if _STRING_SCHEMA_NOTE in description
-    ]
-    assert not noisy, (
-        "string prompt arguments carry FastMCP's JSON-schema sentence; drop "
-        f"`from __future__ import annotations` from the prompts module: {noisy}"
+@pytest.mark.medium  # Builds whole servers.
+def test_prompt_arguments_carry_no_string_schema_note(
+    served_texts: list[ModelText],
+) -> None:
+    assert _noisy_arguments(served_texts) == set(), (
+        "annotate each as a bare str, and describe it in the docstring"
     )
 
 
-def test_descriptions_fit_the_claude_code_cut(server: FastMCP) -> None:
-    """Each tool description and the instructions stay under 2,048 units."""
-    over = [
-        f"{d.kind} {d.name}: {utf16_code_units(d.description)} units"
-        for d in _surface(server)
-        if d.kind == "tool" and utf16_code_units(d.description) > CLAUDE_CODE_CUT
-    ]
-    instructions = server.instructions or ""
-    if utf16_code_units(instructions) > CLAUDE_CODE_CUT:
-        over.append(f"instructions: {utf16_code_units(instructions)} units")
-    assert not over, (
-        f"Claude Code truncates these at {CLAUDE_CODE_CUT} characters and keeps "
-        f"the start; move what the model does not need at call time: {over}"
+@pytest.mark.medium  # Builds whole servers.
+def test_descriptions_fit_the_claude_code_cut(served_texts: list[ModelText]) -> None:
+    assert _over_the_cut(served_texts) == set(), (
+        f"cut at {CLAUDE_CODE_CUT}: move out what is not needed at call time"
     )
