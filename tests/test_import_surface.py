@@ -30,6 +30,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+# The snapshot is a file, and the names are read in a process of their own.
+pytestmark = pytest.mark.medium
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT = REPO_ROOT / "tests" / "public_import_surface.txt"
 UPDATE_COMMAND = "uv run python tests/test_import_surface.py --update"

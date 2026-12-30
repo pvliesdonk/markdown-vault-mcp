@@ -518,3 +518,19 @@ tests = [
     "tests/test_reference_docs.py",
     "tests/test_vale_config.py",
 ]
+
+[[subsystem]]
+name = "package-rules"
+issue = 3118
+tests = [
+    "tests/test_apps_vendoring.py",
+    "tests/test_build_spa.py",
+    "tests/test_compose.py",
+    "tests/test_container_init.py",
+    "tests/test_docstrings.py",
+    "tests/test_import_surface.py",
+    "tests/test_installed_typing.py",
+    "tests/test_no_pathlib_existence.py",
+    "tests/test_no_pvl_core_imports.py",
+    "tests/test_package_imports.py",
+]

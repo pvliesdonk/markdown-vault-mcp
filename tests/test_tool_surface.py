@@ -127,6 +127,22 @@ async def test_each_tool_has_a_title_of_its_own(everything: ProjectConfig) -> No
     assert len(titles) == len(set(titles))
 
 
+async def _without_an_icon(config: ProjectConfig) -> set[str]:
+    server = make_server(transport="http", config=config)
+    tools = await server.list_tools(run_middleware=False)
+    return {tool.name for tool in tools if not tool.icons}
+
+
+async def test_each_tool_has_an_icon(everything: ProjectConfig) -> None:
+    """All but one, which has the next test to itself."""
+    assert await _without_an_icon(everything) - {"get_server_info"} == set()
+
+
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="#3175")
+async def test_the_server_info_tool_has_an_icon(everything: ProjectConfig) -> None:
+    assert "get_server_info" not in await _without_an_icon(everything)
+
+
 # The tools to index are for a read-only vault too: they do not touch a note.
 WRITES = (CHANGES | DESTROYS) - {"reindex", "build_embeddings"}
 

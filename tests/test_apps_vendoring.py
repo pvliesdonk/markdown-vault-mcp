@@ -7,6 +7,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+# Both tests run the script as CI does.
+pytestmark = pytest.mark.medium
+
 
 def test_vendor_check_is_clean() -> None:
     """The committed app.html matches app.src.html (offline --check)."""

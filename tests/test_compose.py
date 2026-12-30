@@ -22,6 +22,9 @@ from typing import Any, cast
 import pytest
 import yaml
 
+# Every test reads compose.yml.
+pytestmark = pytest.mark.medium
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 COMPOSE_PATH = REPO_ROOT / "compose.yml"
 
