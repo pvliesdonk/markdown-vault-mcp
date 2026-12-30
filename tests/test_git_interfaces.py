@@ -13,11 +13,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 from typing import Any
-from unittest.mock import create_autospec
 
 import pytest
 
-from markdown_vault_mcp.exceptions import InvalidRequestError
 from markdown_vault_mcp.git import (
     GitWriteSettings,
     GitWriteStrategy,
@@ -85,46 +83,6 @@ class TestPromotedPublicSurface:
         assert not hasattr(GitWriteStrategy, "branch_name")
         assert not hasattr(Syncer, "head_sha")
         assert not hasattr(GitWriteStrategy, "head_sha")
-
-
-def _syncer(*, managed: bool) -> Any:
-    """Return a store that has the shape of a :class:`Syncer` and is no strategy."""
-    return create_autospec(Syncer, instance=True, is_managed=managed)
-
-
-class TestManagedGateAcceptsAnySyncer:
-    """The ``sync_now`` gate depends on the seam, not on the class."""
-
-    def test_fake_syncer_passes_the_managed_gate(self) -> None:
-        """A non-GitWriteStrategy store in managed mode is accepted.
-
-        Before #1229 this raised, because the gate ran an ``isinstance``
-        against the concrete class.
-        """
-        from markdown_vault_mcp._tools.git import _resolve_managed_strategy
-
-        fake = _syncer(managed=True)
-        vault = type("_V", (), {"_git_strategy": fake})()
-
-        assert _resolve_managed_strategy(vault) is fake  # type: ignore[arg-type]
-
-    def test_unmanaged_syncer_still_rejected(self) -> None:
-        """Widening the type did not widen what counts as managed."""
-        from markdown_vault_mcp._tools.git import _resolve_managed_strategy
-
-        vault = type("_V", (), {"_git_strategy": _syncer(managed=False)})()
-
-        with pytest.raises(InvalidRequestError, match="not synced with a remote"):
-            _resolve_managed_strategy(vault)  # type: ignore[arg-type]
-
-    def test_absent_strategy_still_rejected(self) -> None:
-        """A vault with no git store at all keeps failing the same way."""
-        from markdown_vault_mcp._tools.git import _resolve_managed_strategy
-
-        vault = type("_V", (), {"_git_strategy": None})()
-
-        with pytest.raises(InvalidRequestError, match="not synced with a remote"):
-            _resolve_managed_strategy(vault)  # type: ignore[arg-type]
 
 
 def test_interfaces_module_imports_nothing_at_runtime() -> None:

@@ -45,6 +45,7 @@ from markdown_vault_mcp.facets import (
     SummarizeFacet,
     WriterFacet,
 )
+from markdown_vault_mcp.git import SyncHealthReporter
 from markdown_vault_mcp.indexing import IndexWriteCoordinator
 from markdown_vault_mcp.indexing.head_reconciler import IndexHeadReconciler
 from markdown_vault_mcp.managers._vector_slot import VectorStoreSlot
@@ -74,7 +75,12 @@ if TYPE_CHECKING:
 
     from markdown_vault_mcp._commit_scope import CommitScope
     from markdown_vault_mcp._required_fields import RequiredFieldsGuard
-    from markdown_vault_mcp.git import PullResult, VersionedStore
+    from markdown_vault_mcp.git import (
+        PullResult,
+        PushResult,
+        SyncHealth,
+        VersionedStore,
+    )
     from markdown_vault_mcp.git.submodules import SubmoduleGuard
     from markdown_vault_mcp.indexing.head_reconciler import ReconcileOutcome
     from markdown_vault_mcp.interfaces import EmbeddingStore, VectorBackend
@@ -1204,12 +1210,21 @@ class Vault:
         """Pull-loop hook: reconcile the index with HEAD after every tick."""
         self.reconcile_index_with_revision(source="pull_loop")
 
-    def current_revision(self) -> str | None:
+    def current_revision(self, *, strict: bool = False) -> str | None:
         """Return the vault's current revision.
+
+        Args:
+            strict: Raise when the revision cannot be read, instead of
+                answering ``None``.
 
         Returns:
             The revision, or ``None`` for a vault that keeps no
-            history or holds no revision yet, or when it cannot be read.
+            history or holds no revision yet, or, unless *strict*, when it
+            cannot be read.
+
+        Raises:
+            subprocess.CalledProcessError: When *strict* and git cannot read it.
+            OSError: When *strict* and git cannot be run.
         """
         try:
             return self._git_strategy.current_revision(self._source_dir) or None
@@ -1217,6 +1232,8 @@ class Vault:
             # Not a failed read: there is no revision, and nothing to log.
             return None
         except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+            if strict:
+                raise
             logger.debug("git_head_unreadable path=%s", self._source_dir, exc_info=True)
             return None
 
@@ -1262,12 +1279,46 @@ class Vault:
         """
         self._head_reconciler.mark_reconciled(head)
 
-    def force_pull(self) -> PullResult:
+    @property
+    def is_managed(self) -> bool:
+        """Whether the vault is a copy of a remote that the vault itself keeps.
+
+        Such a vault made its copy from the remote it was given, so pulling
+        and pushing on request always has a remote to work with.
+        """
+        return self._git_strategy.is_managed
+
+    def sync_health(self) -> SyncHealth | None:
+        """Report changes that are not recorded or do not reach the remote.
+
+        Returns:
+            What is wrong, as last observed, or ``None`` when there is
+            nothing to report. It never waits for a pull or push under way.
+        """
+        store = self._git_strategy
+        return store.sync_health() if isinstance(store, SyncHealthReporter) else None
+
+    def force_push(self, *, dry_run: bool = False) -> PushResult:
+        """Push the vault's own revisions to the remote now, and wait for it.
+
+        Args:
+            dry_run: Push nothing and do not contact the remote. Whether the
+                remote would accept a push cannot be previewed, so the result
+                says no more than that.
+
+        Returns:
+            What the push did. A vault without history has nothing to push:
+            its result is not applied and says so.
+        """
+        return self._git_strategy.force_push(dry_run=dry_run)
+
+    def force_pull(self, *, dry_run: bool = False) -> PullResult:
         """Pull from the git remote synchronously.
 
         Thin public facade over :meth:`~markdown_vault_mcp.git.Syncer.force_pull`
-        used by the GitHub webhook handler so the store stays an implementation
-        detail.
+        used by the webhook handler and the ``sync_now`` tool so the store
+        stays an implementation detail. It does not refresh the index:
+        :meth:`reconcile_index_with_revision` does.
 
         The strategy self-quiesces around its own merge: it pauses new writes
         (via the :meth:`pause_writes` callable wired in :meth:`__init__` through
@@ -1276,6 +1327,9 @@ class Vault:
         and the merge runs on a clean tree (#571). This facade therefore no
         longer wraps ``pause_writes`` itself.
 
+        Args:
+            dry_run: Report what a pull would do without changing the vault.
+
         Returns:
             :class:`~markdown_vault_mcp.git.PullResult` from the strategy. A
             vault built without a store has no copy to pull from: its result
@@ -1283,7 +1337,7 @@ class Vault:
         """
         # The strategy now self-quiesces (pause + drain) around the merge (#571),
         # so the previous outer pause_writes() wrap here is redundant.
-        return self._git_strategy.force_pull()
+        return self._git_strategy.force_pull(dry_run=dry_run)
 
     def retry_pending_push(self) -> None:
         """Push what a write left pending, after a webhook delivery's pull.

@@ -183,12 +183,11 @@ class TestUnsyncedCloneIsReported:
 
 
 @pytest.mark.small
-class TestAttachIsSafeOnAnyStore:
-    """The helper answers for stores that cannot report health at all."""
+class TestAttachWithNothingToReport:
+    """The payload stays as it was."""
 
-    def test_a_store_that_cannot_report_health_adds_nothing(self) -> None:
-        """``Vault`` accepts no git strategy at all, and library callers use that."""
-        vault = cast("Vault", SimpleNamespace(_git_strategy=None))
+    def test_a_vault_with_nothing_to_report_adds_nothing(self) -> None:
+        vault = cast("Vault", SimpleNamespace(sync_health=lambda: None))
 
         assert attach_remote_health(vault, {"path": "note.md"}) == {"path": "note.md"}
 
@@ -201,8 +200,8 @@ def _after_a_pull(outcome: str) -> dict[str, Any]:
     """Return a write result on a store whose last pull ended in *outcome*."""
     tracker = SyncHealthTracker()
     tracker.pull_failed(outcome, "what the engine said")
-    store = SimpleNamespace(sync_health=tracker.snapshot)
-    return attach_remote_health(cast("Vault", SimpleNamespace(_git_strategy=store)), {})
+    vault = cast("Vault", SimpleNamespace(sync_health=tracker.snapshot))
+    return attach_remote_health(vault, {})
 
 
 @pytest.mark.small
@@ -245,8 +244,8 @@ def _after_a_push(outcome: str) -> dict[str, Any]:
     """Return a write result on a store whose last push ended in *outcome*."""
     tracker = SyncHealthTracker()
     tracker.push_failed(outcome, "what the engine said")
-    store = SimpleNamespace(sync_health=tracker.snapshot)
-    return attach_remote_health(cast("Vault", SimpleNamespace(_git_strategy=store)), {})
+    vault = cast("Vault", SimpleNamespace(sync_health=tracker.snapshot))
+    return attach_remote_health(vault, {})
 
 
 @pytest.mark.small

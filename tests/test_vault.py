@@ -434,7 +434,7 @@ class TestTheStoreItWasGiven:
                 drain_writes=vault._write_callback.drain,
             )
             assert vault.force_pull() is store.force_pull.return_value
-            store.force_pull.assert_called_once_with()
+            store.force_pull.assert_called_once_with(dry_run=False)
         finally:
             vault.close()
 

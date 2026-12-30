@@ -20,7 +20,7 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from markdown_vault_mcp._tools._common import attach_remote_health
-from markdown_vault_mcp._tools.git import _resolve_managed_strategy
+from markdown_vault_mcp._tools.git import _require_managed
 from markdown_vault_mcp._webhooks import github_provider, make_webhook_handler
 from markdown_vault_mcp.config import ProjectConfig
 from markdown_vault_mcp.config_sections import VaultSettings
@@ -126,10 +126,6 @@ def _webhook(vault: Vault) -> tuple[int, Any]:
     return response.status_code, response.json()
 
 
-def _sync_gate(vault: Vault) -> str:
-    return type(_resolve_managed_strategy(vault)).__name__
-
-
 _QUESTIONS: dict[str, Callable[[Vault], object]] = {
     "write": lambda v: v.writer.write("a.md", "# A\n\none\n"),
     "overwrite": lambda v: v.writer.write("seed.md", "# Seed\n\nagain\n"),
@@ -185,7 +181,8 @@ _QUESTIONS: dict[str, Callable[[Vault], object]] = {
     "forced pull": lambda v: v.force_pull(),
     "webhook": _webhook,
     "remote health": lambda v: attach_remote_health(v, {"path": "a.md"}),
-    "sync tool": _sync_gate,
+    "sync tool": _require_managed,
+    "forced push": lambda v: v.force_push(),
 }
 
 

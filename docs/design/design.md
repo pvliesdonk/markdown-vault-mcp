@@ -8279,10 +8279,10 @@ line-oriented collectors keep each event together (#1349). Result hints and
 details retain their existing redacted text and whitespace.
 
 Every vault-mutating write tool passes its result through
-`attach_remote_health`, which adds a `remote` object while the clone is
-unsynced and adds nothing otherwise — the `previous_revision` idiom, where
-absence says "nothing to report". It reports health known at response time,
-never the fate of that write: the commit runs on the dispatcher thread and
+`attach_remote_health`, which asks `Vault.sync_health()` and adds a `remote`
+object while the clone is unsynced and adds nothing otherwise — the
+`previous_revision` idiom, where absence says "nothing to report". It reports
+health known at response time, never the fate of that write: the commit runs on the dispatcher thread and
 the push is deferred, so no write result can attest its own replication.
 `sync_now` is exempt (it reports sync directly) and so is
 `create_upload_link` (it returns a URL; its writes land through the upload
@@ -8349,7 +8349,7 @@ rather than on the concrete class:
 - `Syncer` — pull/push (`force_pull`, `force_push`, `sync_once`,
   `retry_pending_push`), the loop
   lifecycle (`start`/`stop`/`flush`/`close`/`set_write_quiescer`), and the
-  repository reads the `sync_now` tool needs (`is_managed`,
+  repository reads a caller that synchronises needs (`is_managed`,
   `resolve_force_repo`, `current_revision`).
 - `SyncHealthReporter` (#1287) — `sync_health`, and nothing else. Kept out of
   `Syncer` because the write path needs to *ask* whether replication is
@@ -8798,9 +8798,9 @@ reads no file.
     `isinstance` checks against `RevisionReader` and
     `UnrecordedPathAnswers` in `managers/git_query.py`, for a store of
     another class that leaves those optional protocols out; the
-    `submodule_guard` lookup in `vault.py`, optional likewise; and the tool
-    layer's `Syncer`/`is_managed` and `SyncHealthReporter` checks, which
-    ask about a managed remote and sync health, not about history.
+    `submodule_guard` lookup in `vault.py`, optional likewise; and the
+    `SyncHealthReporter` check in `Vault.sync_health`, which asks about sync
+    health, not about history.
 
 `GitWriteStrategy` remains the single object implementing all of them, and is
 still wired as both `git_strategy` and `on_write`; `VaultInstances.close()`
@@ -8808,12 +8808,14 @@ compares the two by identity to avoid closing one object twice (#1765). Splittin
 *objects* is deliberately not done — the collaborators share one lock, and
 that identity check depends on there being one object.
 
-The promotion of `is_managed`, `resolve_force_repo` and
-`current_revision` to the public surface replaced private-attribute reads
-(`strategy._managed`, `strategy._git(...)`) that the MCP tool layer had been
-making; the `sync_now` managed-mode gate now tests `isinstance(strategy,
-Syncer) and strategy.is_managed`, i.e. what the store can do rather than
-which class it is.
+The server does not hold the store. It synchronises through the vault's own
+operations (#3199): `Vault.is_managed`, which `sync_now` gates on,
+`Vault.force_pull` and `Vault.force_push`, both with `dry_run`, and
+`Vault.sync_health`. `Vault.current_revision()` answers `None` both for a vault
+with nothing recorded and for a revision that cannot be read; `sync_now` passes
+`strict=True`, which lets a failed read through, so it never reports a broken
+repository as an empty one. `tests/test_server_uses_public_vault.py` fails when
+server code reads a private attribute of the vault.
 
 For private repos, HTTPS token auth uses:
 
@@ -9119,7 +9121,7 @@ to pull, which is a different inertness from the transport that mounts no route
 at all (#1263, below). The handler also wraps `force_pull` so no
 exception escapes as an unhandled 500 — its documented outcome set is
 401 / 200 / 503. The
-`sync_now` tool cannot reach any of this: `_resolve_managed_strategy` refuses
+`sync_now` tool cannot reach any of this: `_require_managed` refuses
 outside managed mode, and managed mode always has `enable_pull=True`. A
 library consumer's `Vault(git_strategy=None)` reaches the same branch: its
 store has pulling off, so the handler answers
