@@ -7,8 +7,8 @@
 # publish time.  What remains here is the one case that path cannot cover:
 # a page on the default branch changing after its release's docs deployed
 # (a hand edit, a backfill notes PR, or a port PR from a branch cut). The
-# touched minor is then redeployed from its newest tag with the default
-# branch's docs/releases/ overlaid, so the
+# touched minor is then redeployed from the release the site already shows
+# for it, with the default branch's docs/releases/ overlaid, so the
 # published /X.Y/ docs match the accumulated pages.
 #
 # Deterministic by design: nothing here generates content, and release
@@ -27,8 +27,8 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    # Serialise with ourselves only; gh-pages races with docs.yml deploys are
-    # reconciled by the fetch-reset-retry loop below, same as docs.yml.
+    # Serialise with ourselves only; gh-pages races with the deploys of
+    # docs.yml and release.yml are reconciled by the retry loop below.
     concurrency:
       group: release-notes-publish
       cancel-in-progress: false
@@ -43,14 +43,12 @@ jobs:
           fetch-depth: 0
 
       # A release PR's merge changes docs/releases/ too (the notes travel
-      # inside it, template#419), but the RELEASE owns that deploy: docs.yml
-      # builds the new tag's own docs on the release event.  Redeploying
-      # here would race it — this workflow resolves "the series' newest
-      # tag" BEFORE the release workflow has created the new one, so it
-      # could overwrite the fresh deploy with the previous tag's content
-      # (template#421).  Out-of-band page edits are this workflow's only
-      # job, so a push whose head commit came from a release PR is skipped
-      # wholesale.  Detection is merge-strategy independent: the commits
+      # inside it, template#419), but the RELEASE owns that deploy:
+      # release.yml deploys the new tag's own docs once the release can be
+      # installed.  Redeploying here would put a page about a version nobody
+      # can install yet beside the previous release's docs (template#421).
+      # Out-of-band page edits are this workflow's only job, so a push whose
+      # head commit came from a release PR is skipped wholesale.  Detection is merge-strategy independent: the commits
       # API associates the pushed head with its PR under squash, merge
       # commit, and rebase alike; on an API failure the check degrades to
       # the pinned squash subject (the repo's convention), which then
@@ -118,34 +116,43 @@ jobs:
         run: uv sync --no-default-groups --group docs --frozen  # NOSONAR(githubactions:S8541): installs this project, which --no-build refuses (#694)
 
       - name: Redeploy versioned docs with the merged pages
+        id: redeploy
         if: steps.pages.outputs.found == 'true'
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           MAIN_REF=$(git rev-parse HEAD)
+          # One attempt for one minor.  It builds the release that the site
+          # shows for the minor, not the newest tag: a tag exists before its
+          # release can be installed, and stays when a publish fails (#3196).
+          # The default branch's notes pages go on top.  Reading and
+          # deploying in one attempt keeps the two together: when another
+          # deploy lands in between, this push is refused.  Called from an
+          # `if`, where bash suspends errexit, so each step passes its
+          # failure on.
+          redeploy() {
+            local minor="$1" ver
+            git fetch origin gh-pages || true
+            git update-ref refs/heads/gh-pages refs/remotes/origin/gh-pages || return 1
+            ver="$(git cat-file -p refs/heads/gh-pages:versions.json \
+              | jq -r --arg minor "$minor" 'map(select(.version == $minor))[0].title // ""')" || return 1
+            if [ -z "$ver" ]; then
+              echo "::warning::the site has no documentation for ${minor} yet; nothing to refresh"
+              return 0
+            fi
+            # `--no-sync` reuses the docs venv installed above instead of
+            # re-locking against the tag.
+            git checkout --force "v${ver}" \
+              && git checkout "$MAIN_REF" -- docs/releases \
+              && uv run --no-sync --no-build mike deploy --push --title "$ver" "$minor"
+          }
           while IFS= read -r page; do
             minor=$(basename "$page" .md)
             echo "$minor" | grep -qE '^[0-9]+\.[0-9]+$' || continue
-            TAG=$(git tag --list | grep -E "^v${minor//./\\.}\.[0-9]+$" | sort -V | tail -1 || true)
-            [ -n "$TAG" ] || continue
-            ver="${TAG#v}"
-            # Build the minor's docs from its newest tag — the content that
-            # release actually shipped — with the default branch's notes
-            # pages overlaid on top.  `--no-sync` reuses the docs venv
-            # installed above instead of re-locking against the tag.
-            git checkout --force "$TAG"
-            git checkout "$MAIN_REF" -- docs/releases
             deployed=""
-            # Deploys race with docs.yml's push/release buckets on gh-pages;
-            # on a rejected push, re-sync the local gh-pages ref and redo the
-            # deploy on the fresh tip (same loop as docs.yml).
             for attempt in 1 2 3; do
-              git fetch origin gh-pages || true
-              if git rev-parse -q --verify refs/remotes/origin/gh-pages > /dev/null; then
-                git update-ref refs/heads/gh-pages refs/remotes/origin/gh-pages
-              fi
-              if uv run --no-sync --no-build mike deploy --push --title "$ver" "$minor"; then
+              if redeploy "$minor"; then
                 deployed=1
                 break
               fi

@@ -50,8 +50,11 @@ explains it.
    (wheel, `sdist`, SBOM, `.deb`/`.rpm`, `.mcpb` bundle and plugin zip) on
    every release; `publish-claude-plugin` and `publish-registry` only for a
    stable release that is the newest one (a release candidate, or a patch
-   to an older series, skips both by design). The documentation site
-   deploys for the new version.
+   to an older series, skips both by design). `publish-docs` runs last, for
+   every stable release: it waits for PyPI, Docker and the GitHub assets, so
+   the site moves to the new version only once people can install it.
+   `publish-claude-plugin` waits for PyPI, and `publish-registry` for PyPI
+   and Docker.
 6. **If the release was cut from a `release/X.Y` branch**, expect the
    automated pull request that ports the release back to `main`, and
    merge it with a merge commit. See
@@ -70,8 +73,11 @@ explains it.
   choose **Re-run failed jobs**. The jobs upload the same files that were
   built and checked before the tag, so what is already published keeps its
   contents. PyPI ignores an identical file and refuses a different one under
-  the same name. Don't choose **Re-run all jobs**: it would build the files
-  again, so the `check` job refuses a version that is already tagged.
+  the same name. A job that waits for a failed one is skipped, so the
+  documentation, the marketplace entry or the registry entry stays at the
+  previous release until the re-run succeeds. Don't choose **Re-run all
+  jobs**: it would build the files again, so the `check` job refuses a
+  version that is already tagged.
 
 GitHub allows a re-run for 30 days. After that, or when the published contents
 are wrong, release a new version: a published version is never replaced.
@@ -119,7 +125,9 @@ newest in the relevant series, so a patch release cut from an old
 `rc` tag follows the same rule on the pre-release side: it moves only
 while the candidate's version is still ahead of the newest stable. This holds
 even when two releases overlap: each rolling channel checks the tag
-ordering again inside its own publish job. See
+ordering again inside its own publish job. The docs are the exception. A tag
+can exist before its release can be installed, so the docs job looks at the
+version on the site instead. See
 [Image tags](../deploy/docker.md#image-tags) for the Docker tag list.
 
 ## Testing a candidate's Claude Code plugin
