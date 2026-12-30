@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 #: and the font files it references from ``fonts.gstatic``. Keep this list and
 #: what ``static/app.html`` actually requests in step — a declaration that
 #: omits an origin fails silently, with the host simply dropping the request.
-#: ``tests/test_apps_vendoring.py`` asserts the two agree in both directions.
+#: ``tests/test_vault_apps.py`` asserts the two agree in both directions.
 _CDN_RESOURCE_DOMAINS: list[str] = [
     "https://fonts.googleapis.com",
     "https://fonts.gstatic.com",

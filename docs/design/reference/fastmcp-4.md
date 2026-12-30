@@ -155,7 +155,7 @@ does not attempt to catalogue the rest of FastMCP's API.
   `meta["fastmcp"]["tool_hash"]` key. An underscore-prefixed key is private
   metadata and is stripped at serialization boundaries, so `_tool_hash` does
   not participate in the hashed lookup. [source: app-addressing]
-  [pins: tests/test_mcp_apps_foundation.py::TestSPARewriteValidation::test_app_tool_meta_uses_public_hash_key]
+  [pins: tests/test_server_apps.py::test_the_hash_of_a_tool_reaches_a_client]
 - App-only backend tools still appear in the protocol `tools/list` result with
   `meta.ui.visibility == ["app"]`; the host filters that declaration out of
   the model-visible catalog. [source: apps-architecture]
