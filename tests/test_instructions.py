@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from importlib.metadata import version
 from typing import TYPE_CHECKING
 
 import pytest
@@ -225,6 +226,7 @@ async def test_a_configuration_built_in_code_is_what_counts(
         text = client.instructions or ""
         info = await client.call_tool("get_server_info", {})
     assert server.name == info.data["server_name"] == "custom-vault"
+    assert info.data["server_version"] == version("markdown-vault-mcp")
     assert text.split("\n\n")[:5] == [
         f"custom-vault: {PRODUCT}",
         READ_ONLY,
