@@ -29,6 +29,7 @@ from markdown_vault_mcp.domain import (
 )
 from markdown_vault_mcp.exceptions import ConfigurationError, StoreBusyError
 from markdown_vault_mcp.vault import Vault
+from tests.fixtures.embedding_provider import MockEmbeddingProvider
 from tests.fixtures.keyword_index_holder import Holder
 
 if TYPE_CHECKING:
@@ -65,9 +66,11 @@ def _config(source_dir: Path, index_path: Path | None = None) -> ProjectConfig:
     )
 
 
-def _vaults(monkeypatch: pytest.MonkeyPatch, *outcomes: object) -> None:
+def _vaults(monkeypatch: pytest.MonkeyPatch, *outcomes: object) -> Mock:
     """Answer each attempt to build a vault with the next of *outcomes*."""
-    monkeypatch.setattr(domain, "Vault", Mock(side_effect=outcomes))
+    built = Mock(side_effect=outcomes)
+    monkeypatch.setattr(domain, "Vault", built)
+    return built
 
 
 def _stub_vault() -> Mock:
@@ -209,6 +212,34 @@ async def test_the_remote_is_read_before_the_index_is_built(
     await service.start()
     await service.stop()
     assert done.mock_calls == [call.sync(), call.build()]
+
+
+@pytest.mark.medium
+@pytest.mark.parametrize("configured", [True, False])
+async def test_the_notes_are_embedded_after_the_index_when_there_is_a_provider(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    configured: bool,
+) -> None:
+    provider = MockEmbeddingProvider() if configured else None
+    vault = _stub_vault()
+    built = _vaults(monkeypatch, vault)
+    real = domain.to_vault_instances
+    monkeypatch.setattr(
+        domain,
+        "to_vault_instances",
+        lambda config: dataclasses.replace(real(config), embedding_provider=provider),
+    )
+    service = Service(_config(tmp_path))
+    await service.start()
+    await service.stop()
+    embedded = [call.build_embeddings_async()] if configured else []
+    assert vault.index.mock_calls == [
+        call.build_index_async(),
+        call.reindex_async(),
+        *embedded,
+    ]
+    assert built.call_args.kwargs["embedding_provider"] is provider
 
 
 @pytest.mark.medium
