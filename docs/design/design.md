@@ -9791,10 +9791,14 @@ marked `small` or `medium` fails collection (#2796).
   floor. The patch gate then checks those files against that run alone, and
   every other changed file against the whole run; the worse of the two
   results is the gate's (#2858).
-- Mutation testing on changed lines, as a measure of whether tests check
-  behaviour, is being trialled on one subsystem
+- Mutation testing, which changes a line and looks whether a test fails, was
+  tried on the path policy in December 2026
   ([#2784](https://github.com/pvliesdonk/markdown-vault-mcp/issues/2784)).
-  Whether to extend it is recorded there.
+  The tests ran every statement of the module, and still 16 of its lines
+  could be changed unnoticed where a test was worth having. So it measures
+  something coverage does not. It is not a gate, because some of the lines it
+  names need no test. Whether pull requests get a report of it is open
+  ([#3182](https://github.com/pvliesdonk/markdown-vault-mcp/issues/3182)).
 
 ### PostgreSQL test containers
 
