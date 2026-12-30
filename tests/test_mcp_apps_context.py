@@ -1,30 +1,17 @@
 """Tests for the Note Context Card MCP App view.
 
-Covers issue #274: _vault_context tool, show_context tool, and
-HTML context card rendering.
+Covers issue #274: HTML context card rendering. The tools behind it are tested in
+``test_vault_app_tools.py``.
 """
 
 from __future__ import annotations
 
-import json
 import re
-from typing import Any
 
 import pytest
-from fastmcp import Client
 
 from markdown_vault_mcp._server_apps import _hashed
-from tests.conftest import get_app_html, wait_for_mcp_writer_drain
-from tests.server_factory import make_server
-
-
-def _parse_tool_data(result: Any) -> Any:
-    data = result.data
-    if isinstance(data, list) and data and not isinstance(data[0], (dict, str)):
-        raw = result.content[0].text if result.content else "[]"
-        return json.loads(raw)
-    return data
-
+from tests.conftest import get_app_html
 
 # ---------------------------------------------------------------------------
 # Context card HTML content
@@ -113,96 +100,6 @@ class TestContextCardHTML:
     async def test_frontmatter_table(self) -> None:
         html = await get_app_html()
         assert "fm-table" in html
-
-
-# ---------------------------------------------------------------------------
-# _vault_context tool data
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.usefixtures("_mcp_env")
-class TestVaultContextToolData:
-    """Verify _vault_context returns complete NoteContext fields."""
-
-    async def test_all_context_fields_present(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_context"), {"path": "simple.md"}
-            )
-            data = _parse_tool_data(result)
-            assert data["path"] == "simple.md"
-            assert "title" in data
-            assert "folder" in data
-            assert "frontmatter" in data
-            assert "modified_at" in data
-            assert "backlinks" in data
-            assert "outlinks" in data
-            assert "similar" in data
-            assert "folder_notes" in data
-            assert "tags" in data
-
-    async def test_context_with_frontmatter(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool(
-                _hashed("vault_context"), {"path": "full_frontmatter.md"}
-            )
-            data = _parse_tool_data(result)
-            assert data["path"] == "full_frontmatter.md"
-            assert isinstance(data["frontmatter"], dict)
-
-
-# ---------------------------------------------------------------------------
-# show_context tool (AC2)
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.usefixtures("_mcp_env")
-class TestShowContextTool:
-    """Verify show_context primary tool behaviour (AC2)."""
-
-    async def test_returns_view_and_summary(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool("show_context", {"path": "simple.md"})
-            data = _parse_tool_data(result)
-            assert data["view"] == "context"
-            assert data["path"] == "simple.md"
-            assert "Backlinks:" in data["summary"]
-
-    async def test_summary_contains_relationship_counts(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool("show_context", {"path": "simple.md"})
-            data = _parse_tool_data(result)
-            summary = data["summary"]
-            assert "Outlinks:" in summary
-            assert "Similar notes:" in summary
-            assert "Folder peers:" in summary
-
-    async def test_show_context_visible_to_llm(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            tools = await client.list_tools()
-            by_name = {tool.name: tool for tool in tools}
-            assert "show_context" in by_name
-            # FastMCP 4 advertises app backends so gateways can route them;
-            # the host filters them out of the model view by this declaration.
-            assert by_name["vault_context"].meta["ui"]["visibility"] == ["app"]
-
-    async def test_missing_note_returns_error_summary(self) -> None:
-        server = make_server()
-        async with Client(server) as client:
-            await wait_for_mcp_writer_drain(client)
-            result = await client.call_tool("show_context", {"path": "nonexistent.md"})
-            data = _parse_tool_data(result)
-            assert data["view"] == "context"
-            assert "not found" in data["summary"].lower()
 
 
 # ---------------------------------------------------------------------------

@@ -20,8 +20,10 @@ import pytest
 from fastmcp import Client, FastMCP
 
 from markdown_vault_mcp._jobs import build_jobs
+from markdown_vault_mcp._server_apps import _APP_URI, _app_tool_meta
 from markdown_vault_mcp._tools import summarize
 from markdown_vault_mcp._tools.index import register_index_jobs
+from markdown_vault_mcp._vault_app_tools import register_vault_app_tools
 from markdown_vault_mcp.config_sections import JobsConfig
 from markdown_vault_mcp.config_sections.server import ServerConfig
 from markdown_vault_mcp.facets.graph import GraphFacet
@@ -101,6 +103,7 @@ def _tool_server() -> tuple[FastMCP, SimpleNamespace]:
     server = _NoTasksServer("stub", lifespan=lifespan)
     register_tools(server)
     register_resources(server)
+    register_vault_app_tools(server, _APP_URI, _app_tool_meta)
     memory = ServerConfig(kv_store_url="memory://")
     jobs = build_jobs(memory, JobsConfig())
     register_index_jobs(server, jobs)

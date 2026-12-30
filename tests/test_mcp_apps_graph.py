@@ -1,34 +1,15 @@
 """Tests for the Graph Explorer MCP App view.
 
-Covers issue #275: vis-network integration, _vault_graph_neighborhood and
-_vault_graph_hubs tools, and HTML graph view content.
+Covers issue #275: vis-network integration and HTML graph view content. The
+tools it calls are tested in ``test_vault_app_tools.py``.
 """
 
 from __future__ import annotations
 
-import json
-from typing import TYPE_CHECKING, Any
-from unittest.mock import patch
-
 import pytest
-from fastmcp import Client
 
 from markdown_vault_mcp._server_apps import _hashed
-from tests.conftest import get_app_html, wait_for_mcp_writer_drain
-from tests.fixtures.embedding_provider import MockEmbeddingProvider
-from tests.server_factory import make_server
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-
-def _parse_tool_data(result: Any) -> Any:
-    data = result.data
-    if isinstance(data, list) and data and not isinstance(data[0], (dict, str)):
-        raw = result.content[0].text if result.content else "[]"
-        return json.loads(raw)
-    return data
-
+from tests.conftest import get_app_html
 
 # ---------------------------------------------------------------------------
 # Graph HTML content
@@ -253,111 +234,6 @@ class TestGraphExplorerHTML:
         assert 'id="graph-legend-chip"' in html
         assert "graph-legend-chip" in html
         assert "legend" in html
-
-
-# ---------------------------------------------------------------------------
-# Graph data tools: what the graphs hold is tested in test_facet_graph.py
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture
-def _graph_vault(
-    _clear_env: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Serve a vault where a links to b, b to sub/c, and alone has no links.
-
-    Each note is over the read limit, so a label has to come from the index (#855).
-    """
-    vault = tmp_path / "vault"
-    (vault / "sub").mkdir(parents=True)
-    for path, text in {
-        "a.md": "[b](b.md)\n",
-        "b.md": "# B\n\n[[c]]\n",
-        "sub/c.md": "# C\n",
-        "alone.md": "# Alone\n",
-    }.items():
-        (vault / path).write_text(text, encoding="utf-8")
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_SOURCE_DIR", str(vault))
-    monkeypatch.setenv("MARKDOWN_VAULT_MCP_MAX_NOTE_READ_BYTES", "1")
-
-
-async def _call(client: Client[Any], tool: str, **arguments: Any) -> Any:
-    return _parse_tool_data(await client.call_tool(_hashed(tool), arguments))
-
-
-def _node(path: str, label: str, group: str, folder: str, backlinks: int) -> Any:
-    return {
-        "id": path,
-        "label": label,
-        "group": group,
-        "folder": folder,
-        "backlink_count": backlinks,
-    }
-
-
-@pytest.mark.medium
-@pytest.mark.usefixtures("_graph_vault")
-class TestGraphDataTools:
-    """Medium: each test starts a server over a vault on disk."""
-
-    async def test_the_neighborhood_payload(self) -> None:
-        async with Client(make_server()) as client:
-            await wait_for_mcp_writer_drain(client)
-            data = await _call(client, "vault_graph_neighborhood", path="a.md")
-        assert data == {
-            "nodes": [
-                _node("a.md", "a", "note", "", 0),
-                _node("b.md", "B", "note", "", 0),
-            ],
-            "edges": [{"from": "a.md", "to": "b.md", "type": "markdown"}],
-            "truncated": False,
-        }
-
-    async def test_the_hubs_payload(self) -> None:
-        async with Client(make_server()) as client:
-            await wait_for_mcp_writer_drain(client)
-            data = await _call(client, "vault_graph_hubs")
-            one = await _call(client, "vault_graph_hubs", limit=1)
-        assert data == {
-            "nodes": [
-                _node("b.md", "B", "hub", "", 1),
-                _node("sub/c.md", "C", "hub", "sub", 1),
-                _node("a.md", "a", "note", "", 0),
-            ],
-            "edges": [
-                {"from": "a.md", "to": "b.md", "type": "markdown"},
-                {"from": "b.md", "to": "sub/c.md", "type": "wikilink"},
-            ],
-        }
-        assert [n["id"] for n in one["nodes"] if n["group"] == "hub"] == ["b.md"]
-
-    async def test_the_neighborhood_arguments(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv(
-            "MARKDOWN_VAULT_MCP_EMBEDDINGS_PATH", str(tmp_path / "embeddings")
-        )
-        tool = "vault_graph_neighborhood"
-        with patch(
-            "markdown_vault_mcp.providers.get_embedding_provider",
-            return_value=MockEmbeddingProvider(),
-        ):
-            async with Client(make_server()) as client:
-                await wait_for_mcp_writer_drain(client)
-                deep = await _call(client, tool, path="a.md", depth=2)
-                capped = await _call(client, tool, path="a.md", max_nodes=1)
-                similar = await _call(
-                    client, tool, path="alone.md", include_semantic=True
-                )
-        # The vault has embeddings, and semantic edges are off by default.
-        assert [edge["type"] for edge in deep["edges"]] == ["markdown", "wikilink"]
-        assert ([n["id"] for n in capped["nodes"]], capped["truncated"]) == (
-            ["a.md"],
-            True,
-        )
-        assert {(e["from"], e["to"], e["type"]) for e in similar["edges"]} == {
-            ("alone.md", other, "semantic") for other in ("a.md", "b.md", "sub/c.md")
-        }
 
 
 # ---------------------------------------------------------------------------
