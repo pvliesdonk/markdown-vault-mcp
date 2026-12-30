@@ -288,7 +288,7 @@ def sync_tool_withheld(config: ProjectConfig, transport: str) -> str | None:
 
     Reads the configuration rather than building a store, which would load
     an embedding provider and might clone the repository. The managed half
-    matches the tool's own check (``Syncer.is_managed``) through the same
+    matches the tool's own check (``Vault.is_managed``) through the same
     ``config.git.repo_url``; the webhook half is
     :func:`~markdown_vault_mcp._webhooks.webhook_routes_active`, the
     predicate the routes mount on, and a managed vault always acts on a

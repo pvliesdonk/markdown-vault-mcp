@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 from contextlib import asynccontextmanager
+from subprocess import CalledProcessError
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import create_autospec
@@ -128,25 +129,27 @@ class TestALegsPayload:
 # ---------------------------------------------------------------------------
 
 
-def _vault_on(store: object) -> Any:
-    """Return a stub vault that synchronises through *store*."""
-    vault = create_autospec(Vault, instance=True)
-    vault._git_strategy = store
+def _vault_on(store: Any, *, managed: bool = True) -> Any:
+    """Return a stub vault that synchronises through *store*.
+
+    A store built as managed sets up its clone on disk, so the vault says so
+    in its place.
+    """
+
+    def current_revision(*, strict: bool = False) -> str | None:
+        try:
+            return store.current_revision(store.resolve_force_repo()) or None
+        except CalledProcessError:
+            if strict:
+                raise
+            return None
+
+    vault = create_autospec(Vault, instance=True, is_managed=managed)
+    vault.current_revision.side_effect = current_revision
+    vault.force_pull.side_effect = store.force_pull
+    vault.force_push.side_effect = store.force_push
     vault.reconcile_index_with_revision.return_value = "reindexed"
     return vault
-
-
-def _managed(engine: FakeExchange) -> Any:
-    """Return a store over *engine* that says it is managed.
-
-    Only that answer is stubbed: a store built as managed sets up its clone on
-    disk.
-    """
-    real = exchanging_store(engine)
-    store = create_autospec(Syncer, instance=True, is_managed=True)
-    for used in ("resolve_force_repo", "current_revision", "force_pull", "force_push"):
-        getattr(store, used).side_effect = getattr(real, used)
-    return store
 
 
 async def _sync(vault: Any, **arguments: Any) -> Any:
@@ -180,7 +183,7 @@ class TestTheTool:
     @pytest.mark.parametrize("arguments", [{}, {"direction": "both"}])
     async def test_both_legs_run_pull_first(self, arguments: dict[str, str]) -> None:
         engine = FakeExchange(_APART, here="x", there="c")
-        vault = _vault_on(_managed(engine))
+        vault = _vault_on(exchanging_store(engine))
 
         result = await _sync(vault, **arguments)
 
@@ -200,7 +203,7 @@ class TestTheTool:
 
     async def test_a_pull_publishes_nothing(self) -> None:
         engine = FakeExchange(_APART, here="x", there="c")
-        vault = _vault_on(_managed(engine))
+        vault = _vault_on(exchanging_store(engine))
 
         result = await _sync(vault, direction="pull")
 
@@ -214,7 +217,7 @@ class TestTheTool:
 
     async def test_a_push_brings_nothing_in(self) -> None:
         engine = FakeExchange(_APART, here="x", there="a")
-        vault = _vault_on(_managed(engine))
+        vault = _vault_on(exchanging_store(engine))
 
         result = await _sync(vault, direction="push")
 
@@ -227,14 +230,14 @@ class TestTheTool:
         engine = FakeExchange(_APART, here="x", there="c")
 
         with pytest.raises(ToolError, match="direction"):
-            await _sync(_vault_on(_managed(engine)), direction="fetch")
+            await _sync(_vault_on(exchanging_store(engine)), direction="fetch")
 
         assert engine.calls == []
 
     async def test_a_dry_run_previews_both_legs_and_changes_nothing(self) -> None:
         """A preview that is not applied does not count as a failed pull."""
         engine = FakeExchange(_APART, here="x", there="c")
-        vault = _vault_on(_managed(engine))
+        vault = _vault_on(exchanging_store(engine))
 
         result = await _sync(vault, dry_run=True)
 
@@ -253,7 +256,7 @@ class TestTheTool:
         """Nothing is published on top of a copy that was not brought up to date."""
         engine = FakeExchange(_APART, here="x", there="a")
         engine.reachable = False
-        vault = _vault_on(_managed(engine))
+        vault = _vault_on(exchanging_store(engine))
 
         result = await _sync(vault, direction="both")
 
@@ -267,7 +270,7 @@ class TestTheTool:
         self, applied: bool
     ) -> None:
         """Also after a failed pull, which ends the call early."""
-        store = create_autospec(Syncer, instance=True, is_managed=True)
+        store = create_autospec(Syncer, instance=True)
         store.current_revision.side_effect = ["before", "after"]
         store.force_pull.return_value = PullResult(
             applied=applied,
@@ -292,11 +295,22 @@ class TestTheTool:
         """An empty string, not a failure (#2771)."""
         engine = FakeExchange({}, here=None, there=None)
 
-        result = await _sync(_vault_on(_managed(engine)))
+        result = await _sync(_vault_on(exchanging_store(engine)))
 
         assert result.data["revision"] == ""
         assert result.data["pull"]["outcome"] == "up_to_date"
         assert result.data["push"]["outcome"] == "nothing_to_publish"
+
+    async def test_a_revision_that_cannot_be_read_is_an_error(self) -> None:
+        """An empty string would say that nothing is recorded yet."""
+        store = create_autospec(Syncer, instance=True)
+        store.current_revision.side_effect = CalledProcessError(128, "git")
+        vault = _vault_on(store)
+
+        with pytest.raises(ToolError):
+            await _sync(vault)
+
+        store.force_pull.assert_not_called()
 
     @pytest.mark.parametrize(
         ("reconciled", "stale"),
@@ -315,7 +329,7 @@ class TestTheTool:
     ) -> None:
         """The pull stands whatever the index does: its files are in the vault."""
         engine = FakeExchange(_APART, here="a", there="c")
-        vault = _vault_on(_managed(engine))
+        vault = _vault_on(exchanging_store(engine))
         vault.reconcile_index_with_revision.side_effect = [reconciled]
 
         result = await _sync(vault, direction="pull")
@@ -333,7 +347,7 @@ class TestTheTool:
             ("publish",), 1, "remote: policy-7f3a says no\n(pre-receive hook declined)"
         )
 
-        result = await _sync(_vault_on(_managed(engine)), direction="push")
+        result = await _sync(_vault_on(exchanging_store(engine)), direction="push")
 
         push = result.data["push"]
         assert (push["applied"], push["outcome"]) == (False, "failed")
@@ -348,7 +362,7 @@ class TestTheTool:
         store = exchanging_store(FakeExchange(_APART, here="x", there="a"))
 
         with pytest.raises(ToolError, match="not synced with a remote"):
-            await _sync(_vault_on(store))
+            await _sync(_vault_on(store, managed=False))
 
 
 # ---------------------------------------------------------------------------

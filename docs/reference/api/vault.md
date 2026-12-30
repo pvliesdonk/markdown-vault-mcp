@@ -57,11 +57,22 @@ Leave `git_strategy` out and the vault keeps no history. It builds its own store
 - `reader.read_revision()` checks its arguments, then raises `InvalidRequestError`, because there is no revision to read.
 - A write result carries no `previous_revision`.
 - `current_revision()` returns `None`, and `reconcile_index_with_revision()` never reindexes: it returns `"current"`, or `"deferred"` while a reindex you handed to `adopt_boot_reindex()` is still running.
-- `force_pull()` returns a `PullResult` with `applied=False` and the outcome `pull_disabled`.
+- `force_pull()` returns a `PullResult` with `applied=False` and the outcome `pull_disabled`; `force_push()` returns a `PushResult` with `applied=False` and the outcome `no_history`.
+- `is_managed` is `False`, and `sync_health()` returns `None`.
 
 To record writes, pass a `GitWriteStrategy` as both `git_strategy` and `on_write`.
 
 Pass `vector_store=` to use a vector store you opened (the vault never closes or rebuilds it) or `vector_backend=` to choose the backend the vault opens and closes its store with.
+
+## Synchronising with a remote
+
+A vault whose store exchanges revisions with a remote does so on request too:
+
+- `force_pull()` brings the remote's revisions in and `force_push()` publishes the vault's own. Both wait for the remote and return what happened. With `dry_run=True` neither changes the vault's files or the remote. A pull then reports what it would bring in. A push cannot be previewed and answers `not_previewable`.
+- `reconcile_index_with_revision(source=...)` updates the index after a pull; `force_pull()` leaves that to you.
+- `is_managed` says whether the vault made its copy from a remote it was given, as a served vault does with `MARKDOWN_VAULT_MCP_GIT_REPO_URL`.
+- `sync_health()` returns a `SyncHealth` while changes are not recorded or do not reach the remote, and `None` otherwise.
+- `current_revision()` returns `None` when nothing is recorded yet and when the revision cannot be read. Pass `strict=True` to get the error in the second case.
 
 ## Migrating from 4.x
 
