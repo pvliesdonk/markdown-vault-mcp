@@ -141,11 +141,21 @@ def test_every_release_moves_the_pins_and_the_lock_entries(
     [
         ('"s-core"', "'s-core' is not an exact '==' pin"),
         ('"s-core>=1.0.0"', "is not an exact '==' pin"),
+        ('"s-core===1.0.0"', "is not an exact '==' pin"),
+        ('"s-core==1.*"', "is not an exact '==' pin"),
         ('"s-core==1.0.0,<2"', "is not an exact '==' pin"),
         ("\"s-core ; python_version == '3.11'\"", "is not an exact '==' pin"),
         ('"s-core\\u003d=1.0.0"', "written with escapes"),
     ],
-    ids=["open", "range", "two-clauses", "marker-only", "escaped"],
+    ids=[
+        "open",
+        "range",
+        "identity",
+        "wildcard",
+        "two-clauses",
+        "marker-only",
+        "escaped",
+    ],
 )
 def test_a_requirement_that_cannot_be_pinned_stops_the_release(
     two: Path, requirement: str, reason: str

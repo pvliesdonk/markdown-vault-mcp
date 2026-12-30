@@ -54,8 +54,10 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-# Also when imported as `scripts.stamp_manifests`, from the tests.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+# For the tests, which import `scripts.stamp_manifests`; a run as a script has
+# this directory on the path already.  Last, so that nothing here hides an
+# installed module.
+sys.path.append(str(Path(__file__).resolve().parent))
 from distributions import (  # type: ignore[import-not-found]
     Distribution,
     ListError,
@@ -178,7 +180,7 @@ def _pinned(requirement: str, version: str) -> str:
             would leave it open to another version.
     """
     pinned, n = re.subn(
-        r"^([^=<>!~;]+==\s*)[^\s,;]+(?=\s*(?:;|$))", rf"\g<1>{version}", requirement
+        r"^([^=<>!~;]+==\s*)[^=*\s,;]+(?=\s*(?:;|$))", rf"\g<1>{version}", requirement
     )
     if n == 0:
         raise StampError(f"requirement {requirement!r} is not an exact '==' pin")
