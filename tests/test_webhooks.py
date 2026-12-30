@@ -303,7 +303,7 @@ def _logged(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
 
 
 @pytest.fixture
-def serve() -> Iterator[Callable[[Vault], None]]:
+def serve() -> Iterator[Callable[..., None]]:
     """Make a vault the one the routes reach, until the test ends."""
     yield domain.set_vault_singleton
     domain.set_vault_singleton(None)
@@ -370,6 +370,14 @@ class TestADeliveryToAServerWithoutAVault:
         assert answer == (200, {"ok": True, "message": "event ignored"})
 
     async def test_a_push_before_the_vault_is_there_asks_for_a_retry(self) -> None:
+        answer = await _answer(github_provider(GITHUB_SECRET), github_headers())
+        assert answer == (503, {"error": "vault not initialised"})
+
+    async def test_a_push_to_a_server_without_a_vault_is_answered_503(
+        self, serve: Callable[..., None]
+    ) -> None:
+        """The reason names a folder, so the answer leaves it out (#3076)."""
+        serve(None, unavailable="no folder /srv/vault")
         answer = await _answer(github_provider(GITHUB_SECRET), github_headers())
         assert answer == (503, {"error": "vault not initialised"})
 
