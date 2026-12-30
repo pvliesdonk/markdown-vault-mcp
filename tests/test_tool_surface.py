@@ -127,6 +127,13 @@ async def test_each_tool_has_a_title_of_its_own(everything: ProjectConfig) -> No
     assert len(titles) == len(set(titles))
 
 
+async def test_each_tool_has_an_icon(everything: ProjectConfig) -> None:
+    server = make_server(transport="http", config=everything)
+    tools = await server.list_tools(run_middleware=False)
+    without = {tool.name for tool in tools if not tool.icons}
+    assert without <= {"get_server_info"}  # That one is #3175.
+
+
 # The tools to index are for a read-only vault too: they do not touch a note.
 WRITES = (CHANGES | DESTROYS) - {"reindex", "build_embeddings"}
 

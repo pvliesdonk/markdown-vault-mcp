@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 CONSUMER = """from markdown_vault_mcp.providers import EmbeddingProvider
 
 class ConsumerProvider(EmbeddingProvider):
@@ -28,6 +30,7 @@ def _run(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
+@pytest.mark.medium
 def test_installed_wheel_exposes_provider_types(tmp_path: Path) -> None:
     """Accept a typed extension and reject its incorrect return annotation."""
     uv = shutil.which("uv")

@@ -37,6 +37,7 @@ import markdown_vault_mcp
 _HEAVY = "{'beartype', 'fastmcp_pvl_core', 'frontmatter', 'yaml'}"
 
 
+@pytest.mark.small
 class TestMinimalRoot:
     """The package root is a bare skeleton; the public API lives in submodules."""
 
@@ -60,6 +61,7 @@ class TestMinimalRoot:
             )
 
 
+@pytest.mark.medium
 class TestImportIsLight:
     """The package root must not import the heavy dependency tree.
 
