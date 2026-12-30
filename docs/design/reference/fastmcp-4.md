@@ -120,7 +120,8 @@ does not attempt to catalogue the rest of FastMCP's API.
   that asks for input the client did not declare. It answers with an MCP
   error, code `MISSING_REQUIRED_CLIENT_CAPABILITY`, that names what is
   missing. Before 4.2.12 the server sent the request and the client refused
-  it. [source: input-capabilities]
+  it. [source: input-capabilities] [observed: the code, -32021, on 4.2.12; both
+  refusals' texts, on 4.2.11 and 4.2.12]
   [pins: tests/test_okf_write_tools.py::TestOkfVerifyElicit::test_unsupported_client_fails_closed]
 
 ### Resource-template path screening

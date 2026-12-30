@@ -337,8 +337,12 @@ class TestOkfVerifyElicit:
     async def test_unsupported_client_fails_closed(self, enforced_env: Path) -> None:
         # A client with no handler cannot answer the input request. fastmcp's
         # server refuses to send it from 4.2.12 on; before, the client refused
-        # it. The two texts share only this word (#3203).
-        with pytest.raises(MCPError, match=r"(?i)elicitation"):
+        # it. Each has its own text (#3203).
+        refusal = (
+            r"^Elicitation not supported$"
+            r"|input the client did not declare support for: elicitation$"
+        )
+        with pytest.raises(MCPError, match=refusal):
             await _call("okf_verify", {"path": _NOTE})
         assert "verified" not in _meta(enforced_env / _NOTE)
 
