@@ -1,17 +1,16 @@
-"""The instructions builder: roles, pruning, env contract, budgets (#2305).
-
-Ported from fastmcp-pvl-core v10.2.0 ``tests/test_instructions.py``; its
-``test_old_priority_api_is_gone`` pinned pvl-core's own export history and did
-not come along.
-"""
+"""The instructions builder: placement, pruning, the environment, the budgets (#2305)."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from typing import TYPE_CHECKING
 
 import pytest
-from fastmcp import FastMCP
+from fastmcp import Client, FastMCP
+from fastmcp.server.transforms import Transform
 
+from markdown_vault_mcp import _instructions_builder
 from markdown_vault_mcp._instructions_builder import (
     CLAUDE_CODE_INSTRUCTIONS_LIMIT_UTF16,
     GENERATED_INSTRUCTIONS_TARGET_UTF16,
@@ -25,481 +24,325 @@ from markdown_vault_mcp._tool_visibility import apply_tool_visibility
 from markdown_vault_mcp.config_sections.server import ServerConfig
 from markdown_vault_mcp.exceptions import ConfigurationError
 
-ALL = frozenset({"alpha", "beta", "gamma"})
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from fastmcp.tools import Tool
+
+pytestmark = pytest.mark.small
 
 
-def _server(*tool_names: str) -> FastMCP:
+def _server(*tools: str, identity: str | None = "Ident.") -> FastMCP:
+    """A server named ``t`` with *tools*, and an identity unless it is None."""
     mcp = FastMCP("t")
-    for name in tool_names:
+    for name in tools:
         mcp.tool(name=name)(lambda: "x")
+    if identity is not None:
+        instructions_for(mcp).identity("t", identity)
     return mcp
 
 
-def _identity(mcp: FastMCP, name: str = "t", description: str = "Ident.") -> None:
-    instructions_for(mcp).identity(name, description)
+def _finalize(mcp: FastMCP, config: ServerConfig | None = None) -> str:
+    return finalize_instructions(mcp, config or ServerConfig(), env_prefix="MY_APP")
 
 
-def _messages(
-    caplog: pytest.LogCaptureFixture, event: str, level: int = logging.WARNING
-) -> list[str]:
+def _messages(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """What the builder logged, at the levels that *caplog* lets through."""
     return [
         record.getMessage()
         for record in caplog.records
-        if record.name == "markdown_vault_mcp._instructions_builder"
-        and record.levelno == level
-        and record.getMessage().startswith(event)
+        if record.name == _instructions_builder.__name__
     ]
 
 
-def _finalize_with_routing_units(
+def test_a_client_receives_the_instructions() -> None:
+    """Finalized before the loop starts, as in ``make_server``."""
+    mcp = _server()
+    _finalize(mcp)
+
+    async def received() -> str | None:
+        async with Client(mcp) as client:
+            return client.instructions
+
+    assert asyncio.run(received()) == "t: Ident."
+
+
+def test_each_text_has_its_place(monkeypatch: pytest.MonkeyPatch) -> None:
+    """By role, and by the order of the calls within one."""
+    monkeypatch.setenv("MY_APP_INSTANCE_DESCRIPTION", "  Work material.  ")
+    monkeypatch.setenv("MY_APP_INSTRUCTIONS_EXTRA", "  Use PARA.  ")
+    mcp = _server(identity=None)
+    builder = instructions_for(mcp)
+    builder.documentation(" https://example.test/llms.txt ")
+    builder.add("  workflow one \n", role=InstructionRole.WORKFLOWS)
+    builder.add("capability", role=InstructionRole.CAPABILITIES)
+    builder.add("workflow two", role=InstructionRole.WORKFLOWS)
+    builder.add("instance fact", role=InstructionRole.INSTANCE)
+    builder.identity(" work-vault ", " Searchable notes ")
+    assert _finalize(mcp) == mcp.instructions
+    assert _finalize(mcp).split("\n\n") == [
+        "work-vault: Searchable notes",
+        "Work material.",
+        "instance fact",
+        "Use PARA.",
+        "capability",
+        "workflow one",
+        "workflow two",
+        "Full documentation for this server: https://example.test/llms.txt",
+    ]
+
+
+def test_a_blank_text_is_refused() -> None:
+    builder = InstructionsBuilder()
+    with pytest.raises(ConfigurationError, match="text is empty"):
+        builder.add(" \n\t", role=InstructionRole.WORKFLOWS)
+    with pytest.raises(ConfigurationError, match="url is empty"):
+        builder.documentation("  ")
+
+
+@pytest.mark.parametrize(
+    ("role", "message"),
+    [
+        *(
+            (role, f"role {role.value} is reserved")
+            for role in (
+                InstructionRole.IDENTITY,
+                InstructionRole.ROUTING,
+                InstructionRole.POLICY,
+                InstructionRole.DOCUMENTATION,
+            )
+        ),
+        ("workflows", "invalid instruction role: 'workflows'"),
+    ],
+)
+def test_a_role_that_is_not_for_all_is_refused(
+    role: InstructionRole, message: str
+) -> None:
+    with pytest.raises(ConfigurationError, match=message):
+        InstructionsBuilder().add("text", role=role)
+
+
+@pytest.mark.parametrize(
+    ("value", "problem"),
+    [("  ", "is empty"), ("a\nb", "must be one line"), ("a\rb", "must be one line")],
+)
+@pytest.mark.parametrize("field", ["server_name", "product_description"])
+def test_an_identity_is_one_line(field: str, value: str, problem: str) -> None:
+    values = {"server_name": "app", "product_description": "Product", field: value}
+    with pytest.raises(ConfigurationError, match=f"{field} {problem}"):
+        InstructionsBuilder().identity(**values)
+
+
+@pytest.mark.parametrize(
+    ("count", "message"),
+    [
+        (0, r"found none; call .*\.identity\(server_name, product_description\)"),
+        (2, "found 2"),
+    ],
+)
+def test_a_server_has_one_identity(count: int, message: str) -> None:
+    mcp = _server(identity=None)
+    for number in range(count):
+        instructions_for(mcp).identity(f"app{number}", "Product")
+    with pytest.raises(ConfigurationError, match=message):
+        _finalize(mcp)
+
+
+def test_each_server_has_a_builder_of_its_own() -> None:
+    one, other = FastMCP("t"), FastMCP("t")
+    assert instructions_for(one) is instructions_for(one)
+    assert instructions_for(one) is not instructions_for(other)
+
+
+def test_a_text_goes_with_its_tools(caplog: pytest.LogCaptureFixture) -> None:
+    """The log tells a tool that is hidden from one that is not there."""
+    mcp = _server("alpha", "beta")
+    mcp.tool(name="tagged", tags={"internal"})(lambda: "x")
+    mcp.disable(tags={"internal"}, components={"tool"})
+    for tools in ({"alpha"}, {"alpha", "beta"}, {"ghost", "beta"}, {"tagged"}):
+        instructions_for(mcp).add(
+            f"uses {sorted(tools)}",
+            role=InstructionRole.WORKFLOWS,
+            requires_tools=tools,
+        )
+    config = ServerConfig(tools_deny=("beta",))
+    apply_tool_visibility(mcp, config)
+    with caplog.at_level(logging.DEBUG):
+        assert _finalize(mcp, config) == "t: Ident.\n\nuses ['alpha']"
+    dropped = "instructions_snippet_dropped role=workflows reason="
+    hidden = "hidden by the operator visibility rule: "
+    assert _messages(caplog) == [
+        f"{dropped}{hidden}beta",
+        f"{dropped}{hidden}beta; not registered on this server: ghost",
+        f"{dropped}{hidden}tagged",
+    ]
+
+
+class _Listing(Transform):
+    """A step in the listing of the tools that fails until told otherwise."""
+
+    fails = True
+
+    async def list_tools(self, tools: Sequence[Tool]) -> Sequence[Tool]:
+        if self.fails:
+            raise RuntimeError("no listing")
+        return tools
+
+
+@pytest.mark.parametrize("failure", ["settings", "listing"])
+def test_a_failure_leaves_the_builder_as_it_was(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    """Whether the settings conflict or the tools cannot be listed."""
+    monkeypatch.setenv("MY_APP_INSTANCE_DESCRIPTION", "routing")
+    monkeypatch.setenv("MY_APP_INSTRUCTIONS_EXTRA", "policy")
+    mcp = _server()
+    if failure == "settings":
+        with pytest.raises(ConfigurationError):
+            _finalize(mcp, ServerConfig(tools_allow=("a",), tools_deny=("b",)))
+    else:
+        listing = _Listing()
+        mcp.add_transform(listing)
+        with pytest.raises(RuntimeError, match="no listing"):
+            _finalize(mcp)
+        listing.fails = False
+    instructions_for(mcp).add("later", role=InstructionRole.WORKFLOWS)
+    assert _finalize(mcp) == "t: Ident.\n\nrouting\n\npolicy\n\nlater"
+
+
+def test_the_first_text_is_the_last(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    mcp = _server()
+    _finalize(mcp)
+    with pytest.raises(RuntimeError, match="already finalized"):
+        instructions_for(mcp).add("late", role=InstructionRole.WORKFLOWS)
+    monkeypatch.setenv("MY_APP_INSTRUCTIONS", "changed")
+    assert _finalize(mcp) == mcp.instructions == "t: Ident."
+    assert _messages(caplog) == []
+
+
+# ---------------------------------------------------------------------------
+# The environment
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "suffix", ["INSTRUCTIONS", "INSTANCE_DESCRIPTION", "INSTRUCTIONS_EXTRA"]
+)
+def test_a_blank_variable_is_not_set(
+    monkeypatch: pytest.MonkeyPatch, suffix: str
+) -> None:
+    monkeypatch.setenv(f"MY_APP_{suffix}", " \n")
+    assert _finalize(_server()) == "t: Ident."
+
+
+def test_a_prefix_may_end_in_an_underscore(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("MY_APP_INSTRUCTIONS", "Operator text.")
+    text = finalize_instructions(_server(), ServerConfig(), env_prefix="MY_APP_")
+    assert text == "Operator text."
+    assert "env_var=MY_APP_INSTRUCTIONS " in _messages(caplog)[0]
+
+
+@pytest.mark.parametrize(
+    ("also_set", "ignored"),
+    [
+        ((), "none"),
+        (
+            ("MY_APP_INSTANCE_DESCRIPTION", "MY_APP_INSTRUCTIONS_EXTRA"),
+            "MY_APP_INSTANCE_DESCRIPTION,MY_APP_INSTRUCTIONS_EXTRA",
+        ),
+    ],
+)
+def test_the_old_variable_replaces_everything(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-    total_units: int,
-) -> tuple[str, list[str]]:
-    """Finalize text of an exact size whose variable portion is routing."""
-    # "t: d\n\n" contributes six UTF-16 units before routing text.
-    monkeypatch.setenv("MY_APP_INSTANCE_DESCRIPTION", "x" * (total_units - 6))
-    mcp = _server()
-    _identity(mcp, description="d")
-    with caplog.at_level(
-        logging.WARNING, logger="markdown_vault_mcp._instructions_builder"
-    ):
-        text = finalize_instructions(mcp, ServerConfig(), env_prefix="MY_APP")
-    assert not _messages(caplog, "instructions_generated_budget_exceeded")
-    return text, _messages(caplog, "instructions_client_budget_exceeded")
+    also_set: tuple[str, ...],
+    ignored: str,
+) -> None:
+    """Even the need for an identity."""
+    monkeypatch.setenv("MY_APP_INSTRUCTIONS", "Operator text.")
+    for name in also_set:
+        monkeypatch.setenv(name, "more")
+    mcp = _server(identity=None)
+    assert _finalize(mcp) == mcp.instructions == "Operator text."
+    assert _messages(caplog) == [
+        "instructions_legacy_override env_var=MY_APP_INSTRUCTIONS deprecated=true "
+        f"ignored={ignored}"
+    ]
 
 
-class TestRoles:
-    def test_declared_order_is_the_render_order(self):
-        assert list(InstructionRole) == [
-            InstructionRole.IDENTITY,
-            InstructionRole.ROUTING,
-            InstructionRole.INSTANCE,
-            InstructionRole.POLICY,
-            InstructionRole.CAPABILITIES,
-            InstructionRole.WORKFLOWS,
-            InstructionRole.DOCUMENTATION,
-        ]
-
-    def test_roles_are_not_numeric_extension_points(self):
-        with pytest.raises(TypeError):
-            InstructionRole.IDENTITY + 1  # type: ignore[operator]
+# ---------------------------------------------------------------------------
+# The budgets
+# ---------------------------------------------------------------------------
 
 
-class TestAdd:
-    def test_orders_by_role_then_insertion(self):
-        builder = InstructionsBuilder()
-        builder.add("workflow one", role=InstructionRole.WORKFLOWS)
-        builder.identity("app", "Product")
-        builder.add("capability", role=InstructionRole.CAPABILITIES)
-        builder.add("instance", role=InstructionRole.INSTANCE)
-        builder.add("workflow two", role=InstructionRole.WORKFLOWS)
-        builder.documentation("https://example.test/llms.txt")
-        assert builder._render(ALL, ALL) == (
-            "app: Product\n\ninstance\n\ncapability\n\nworkflow one\n\n"
-            "workflow two\n\nFull documentation for this server: "
-            "https://example.test/llms.txt"
-        )
-
-    @pytest.mark.parametrize("text", ["", "   ", "\n\t"])
-    def test_rejects_blank_text(self, text: str):
-        with pytest.raises(ConfigurationError, match="empty"):
-            InstructionsBuilder().add(text, role=InstructionRole.WORKFLOWS)
-
-    def test_strips_surrounding_whitespace(self):
-        builder = InstructionsBuilder()
-        builder.add("  padded  \n", role=InstructionRole.WORKFLOWS)
-        assert builder._render(ALL, ALL) == "padded"
-
-    @pytest.mark.parametrize(
-        "role",
-        [
-            InstructionRole.IDENTITY,
-            InstructionRole.ROUTING,
-            InstructionRole.POLICY,
-            InstructionRole.DOCUMENTATION,
-        ],
-    )
-    def test_general_add_rejects_reserved_roles(self, role: InstructionRole):
-        with pytest.raises(ConfigurationError, match="reserved"):
-            InstructionsBuilder().add("text", role=role)
-
-    def test_general_add_rejects_non_role_values(self):
-        with pytest.raises(ConfigurationError, match="invalid"):
-            InstructionsBuilder().add("text", role="workflows")  # type: ignore[arg-type]
-
-    def test_identity_is_core_shaped(self):
-        builder = InstructionsBuilder()
-        builder.identity(" work-vault ", " Searchable notes. ")
-        assert builder._render(ALL, ALL) == "work-vault: Searchable notes."
-
-    @pytest.mark.parametrize("value", ["", "  ", "\n"])
-    @pytest.mark.parametrize("field", ["server_name", "product_description"])
-    def test_identity_rejects_blank_values(self, value: str, field: str):
-        kwargs = {"server_name": "app", "product_description": "Product"}
-        kwargs[field] = value
-        with pytest.raises(ConfigurationError, match=field):
-            InstructionsBuilder().identity(**kwargs)
-
-    @pytest.mark.parametrize("value", ["a\nb", "a\rb", "a\r\nb"])
-    @pytest.mark.parametrize("field", ["server_name", "product_description"])
-    def test_identity_rejects_multiline_values(self, value: str, field: str):
-        kwargs = {"server_name": "app", "product_description": "Product"}
-        kwargs[field] = value
-        with pytest.raises(ConfigurationError, match="one line"):
-            InstructionsBuilder().identity(**kwargs)
-
-    def test_documentation_is_core_shaped_and_last(self):
-        builder = InstructionsBuilder()
-        builder.identity("app", "Product")
-        builder.add("caps", role=InstructionRole.CAPABILITIES)
-        builder.documentation("https://example.test/llms.txt")
-        assert builder._render(ALL, ALL).endswith(
-            "Full documentation for this server: https://example.test/llms.txt"
-        )
-
-    def test_documentation_rejects_blank_url(self):
-        with pytest.raises(ConfigurationError, match="empty"):
-            InstructionsBuilder().documentation("  ")
+def test_the_units_are_those_of_utf_16() -> None:
+    assert [utf16_code_units(text) for text in ("abc", "a😀b", "a\udcffb")] == [3, 4, 3]
 
 
-class TestPrune:
-    def test_snippet_without_required_tools_is_kept(self):
-        builder = InstructionsBuilder()
-        builder.add("kept", role=InstructionRole.WORKFLOWS)
-        assert builder._render(frozenset(), ALL) == "kept"
-
-    def test_all_required_tools_must_be_exposed(self):
-        builder = InstructionsBuilder()
-        builder.add(
-            "dropped",
-            role=InstructionRole.WORKFLOWS,
-            requires_tools={"alpha", "zeta"},
-        )
-        builder.add("kept", role=InstructionRole.WORKFLOWS)
-        assert builder._render(ALL, ALL) == "kept"
-
-    def _drop_message(
-        self,
-        caplog: pytest.LogCaptureFixture,
-        required: set[str],
-        exposed: frozenset[str],
-        registered: frozenset[str],
-    ) -> str:
-        builder = InstructionsBuilder()
-        builder.add(
-            "dropped",
-            role=InstructionRole.WORKFLOWS,
-            requires_tools=required,
-        )
-        caplog.clear()
-        with caplog.at_level(
-            logging.DEBUG, logger="markdown_vault_mcp._instructions_builder"
-        ):
-            assert builder._render(exposed, registered) == ""
-        messages = _messages(caplog, "instructions_snippet_dropped", logging.DEBUG)
-        assert len(messages) == 1
-        return messages[0]
-
-    def test_drop_log_distinguishes_hidden_and_absent_tools(
-        self, caplog: pytest.LogCaptureFixture
-    ):
-        message = self._drop_message(
-            caplog,
-            {"hidden", "absent"},
-            ALL,
-            ALL | {"hidden"},
-        )
-        assert "role=workflows" in message
-        assert "hidden by the operator visibility rule: hidden" in message
-        assert "not registered on this server: absent" in message
+@pytest.mark.parametrize("over", [0, 1])
+def test_generated_text_past_its_target_is_logged(
+    caplog: pytest.LogCaptureFixture, over: int
+) -> None:
+    units = GENERATED_INSTRUCTIONS_TARGET_UTF16 + over
+    _finalize(_server(identity="x" * (units - len("t: "))))
+    expected = [
+        "instructions_generated_budget_exceeded phase=generated "
+        f"units={units} target={GENERATED_INSTRUCTIONS_TARGET_UTF16} "
+        f"crossing_role=identity role_units=identity:{units} separator_units=0 "
+        "env_prefix=MY_APP"
+    ]
+    assert _messages(caplog) == expected[:over]
 
 
-class TestRegistry:
-    def test_same_server_same_builder(self):
-        mcp = FastMCP("t")
-        assert instructions_for(mcp) is instructions_for(mcp)
-
-    def test_different_servers_different_builders(self):
-        assert instructions_for(FastMCP("a")) is not instructions_for(FastMCP("b"))
-
-
-def _raise_drift(_mcp: FastMCP) -> frozenset[str]:
-    raise RuntimeError("component enumeration drift")
-
-
-class TestFinalize:
-    def test_sets_mcp_instructions_and_returns_it(self):
-        mcp = _server("alpha")
-        _identity(mcp, "server", "Product")
-        text = finalize_instructions(mcp, ServerConfig(), env_prefix="MY_APP")
-        assert text == mcp.instructions == "server: Product"
-
-    def test_zero_identities_raise(self):
-        mcp = _server()
-        config = ServerConfig()
-        with pytest.raises(ConfigurationError, match="found none") as exc:
-            finalize_instructions(mcp, config, env_prefix="MY_APP")
-        assert "IDENTITY fragment" in str(exc.value)
-        assert "identity(server_name, product_description)" in str(exc.value)
-
-    def test_two_identities_raise(self):
-        mcp = _server()
-        builder = instructions_for(mcp)
-        builder.identity("one", "Product")
-        builder.identity("two", "Product")
-        with pytest.raises(ConfigurationError, match="found 2"):
-            finalize_instructions(mcp, ServerConfig(), env_prefix="MY_APP")
-
-    def test_prunes_operator_hidden_and_absent_tools(self):
-        mcp = _server("alpha", "beta")
-        builder = instructions_for(mcp)
-        builder.identity("app", "Product")
-        builder.add(
-            "uses alpha",
-            role=InstructionRole.WORKFLOWS,
-            requires_tools={"alpha"},
-        )
-        builder.add(
-            "uses beta",
-            role=InstructionRole.WORKFLOWS,
-            requires_tools={"beta"},
-        )
-        builder.add(
-            "uses ghost",
-            role=InstructionRole.WORKFLOWS,
-            requires_tools={"ghost"},
-        )
-        config = ServerConfig(tools_deny=("beta",))
-        apply_tool_visibility(mcp, config)
-        text = finalize_instructions(mcp, config, env_prefix="MY_APP")
-        assert text == "app: Product\n\nuses alpha"
-
-    def test_prunes_tools_hidden_by_fastmcp_tag_transform(self):
-        mcp = FastMCP("t")
-
-        @mcp.tool(tags={"hidden"})
-        def hidden() -> str:
-            return "hidden"
-
-        mcp.disable(tags={"hidden"}, components={"tool"})
-        builder = instructions_for(mcp)
-        builder.identity("app", "Product")
-        builder.add(
-            "uses hidden",
-            role=InstructionRole.WORKFLOWS,
-            requires_tools={"hidden"},
-        )
-        assert (
-            finalize_instructions(mcp, ServerConfig(), env_prefix="MY_APP")
-            == "app: Product"
-        )
-
-    def test_enumeration_failure_leaves_builder_unmutated(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
-        monkeypatch.setenv("MY_APP_INSTANCE_DESCRIPTION", "routing")
-        monkeypatch.setenv("MY_APP_INSTRUCTIONS_EXTRA", "policy")
-        monkeypatch.setattr(
-            "markdown_vault_mcp._instructions_builder.registered_tool_names",
-            _raise_drift,
-        )
-        mcp = _server("alpha")
-        builder = instructions_for(mcp)
-        builder.identity("app", "Product")
-        with pytest.raises(RuntimeError, match="drift"):
-            finalize_instructions(mcp, ServerConfig(), env_prefix="MY_APP")
-        assert [snippet.role for snippet in builder._snippets] == [
-            InstructionRole.IDENTITY
-        ]
-        assert builder._frozen is False
-
-    def test_visibility_conflict_leaves_builder_unmutated(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
-        monkeypatch.setenv("MY_APP_INSTANCE_DESCRIPTION", "routing")
-        monkeypatch.setenv("MY_APP_INSTRUCTIONS_EXTRA", "policy")
-        mcp = _server()
-        builder = instructions_for(mcp)
-        builder.identity("app", "Product")
-        config = ServerConfig(tools_allow=("a",), tools_deny=("b",))
-        with pytest.raises(ConfigurationError):
-            finalize_instructions(mcp, config, env_prefix="MY_APP")
-        assert [snippet.role for snippet in builder._snippets] == [
-            InstructionRole.IDENTITY
-        ]
-        assert builder._frozen is False
-
-    def test_freezes_and_is_idempotent(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ):
-        mcp = _server()
-        builder = instructions_for(mcp)
-        builder.identity("app", "Product")
-        first = finalize_instructions(mcp, ServerConfig(), env_prefix="MY_APP")
-        with pytest.raises(RuntimeError, match="finalized"):
-            builder.add("late", role=InstructionRole.WORKFLOWS)
-        monkeypatch.setenv("MY_APP_INSTRUCTIONS", "changed")
-        caplog.clear()
-        with caplog.at_level(
-            logging.WARNING, logger="markdown_vault_mcp._instructions_builder"
-        ):
-            second = finalize_instructions(mcp, ServerConfig(), env_prefix="MY_APP")
-        assert first == second == mcp.instructions == "app: Product"
-        assert caplog.records == []
+def test_the_log_names_the_role_that_goes_past(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Not the one before it, which ends on the target exactly."""
+    target = GENERATED_INSTRUCTIONS_TARGET_UTF16
+    mcp = _server(identity="x" * (target - len("t: ")))
+    for text in ("one", "three"):
+        instructions_for(mcp).add(text, role=InstructionRole.WORKFLOWS)
+    _finalize(mcp)
+    (message,) = _messages(caplog)
+    assert (
+        f"units={target + 12} target={target} crossing_role=workflows "
+        f"role_units=identity:{target},workflows:8 separator_units=4 "
+    ) in message
 
 
-class TestEnvContract:
-    def test_routing_and_policy_render_in_semantic_order(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
-        monkeypatch.setenv("MY_APP_INSTANCE_DESCRIPTION", "  Work material.  ")
-        monkeypatch.setenv("MY_APP_INSTRUCTIONS_EXTRA", "  Use PARA.  ")
-        mcp = _server()
-        builder = instructions_for(mcp)
-        builder.add("workflow", role=InstructionRole.WORKFLOWS)
-        builder.add("capability", role=InstructionRole.CAPABILITIES)
-        builder.add("instance fact", role=InstructionRole.INSTANCE)
-        builder.identity("work-vault", "Searchable notes")
-        builder.documentation("https://example.test/llms.txt")
-        assert finalize_instructions(mcp, ServerConfig(), env_prefix="MY_APP") == (
-            "work-vault: Searchable notes\n\nWork material.\n\ninstance fact\n\n"
-            "Use PARA.\n\ncapability\n\nworkflow\n\nFull documentation for "
-            "this server: https://example.test/llms.txt"
-        )
-
-    @pytest.mark.parametrize("suffix", ["INSTANCE_DESCRIPTION", "INSTRUCTIONS_EXTRA"])
-    @pytest.mark.parametrize("value", ["", "   ", "\n"])
-    def test_whitespace_operator_value_is_unset(
-        self, monkeypatch: pytest.MonkeyPatch, suffix: str, value: str
-    ):
-        monkeypatch.setenv(f"MY_APP_{suffix}", value)
-        mcp = _server()
-        _identity(mcp)
-        assert finalize_instructions(mcp, ServerConfig(), env_prefix="MY_APP") == (
-            "t: Ident."
-        )
-
-    def test_legacy_replaces_everything_and_warns_once(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ):
-        monkeypatch.setenv("MY_APP_INSTRUCTIONS", "Operator text.")
-        mcp = _server()
-        _identity(mcp)
-        with caplog.at_level(
-            logging.WARNING, logger="markdown_vault_mcp._instructions_builder"
-        ):
-            text = finalize_instructions(mcp, ServerConfig(), env_prefix="MY_APP")
-        assert text == mcp.instructions == "Operator text."
-        messages = _messages(caplog, "instructions_legacy_override")
-        assert len(messages) == 1
-        assert "MY_APP_INSTRUCTIONS" in messages[0]
-        assert "ignored=none" in messages[0]
-
-    def test_legacy_names_every_ignored_additive_variable(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ):
-        monkeypatch.setenv("MY_APP_INSTRUCTIONS", "Operator text.")
-        monkeypatch.setenv("MY_APP_INSTANCE_DESCRIPTION", "routing")
-        monkeypatch.setenv("MY_APP_INSTRUCTIONS_EXTRA", "policy")
-        with caplog.at_level(
-            logging.WARNING, logger="markdown_vault_mcp._instructions_builder"
-        ):
-            text = finalize_instructions(_server(), ServerConfig(), env_prefix="MY_APP")
-        assert text == "Operator text."
-        message = _messages(caplog, "instructions_legacy_override")[0]
-        assert "MY_APP_INSTANCE_DESCRIPTION" in message
-        assert "MY_APP_INSTRUCTIONS_EXTRA" in message
-
-    def test_legacy_skips_identity_requirement(self, monkeypatch: pytest.MonkeyPatch):
-        monkeypatch.setenv("MY_APP_INSTRUCTIONS", "Operator text.")
-        assert (
-            finalize_instructions(_server(), ServerConfig(), env_prefix="MY_APP")
-            == "Operator text."
-        )
-
-    def test_prefix_trailing_underscore_normalised(
-        self, monkeypatch: pytest.MonkeyPatch
-    ):
-        monkeypatch.setenv("MY_APP_INSTANCE_DESCRIPTION", "routing")
-        first, second = _server(), _server()
-        _identity(first)
-        _identity(second)
-        assert finalize_instructions(
-            first, ServerConfig(), env_prefix="MY_APP"
-        ) == finalize_instructions(second, ServerConfig(), env_prefix="MY_APP_")
+@pytest.mark.parametrize("over", [0, 1])
+def test_text_past_the_limit_of_a_client_is_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, over: int
+) -> None:
+    """The operator's part does not count as generated."""
+    units = CLAUDE_CODE_INSTRUCTIONS_LIMIT_UTF16 + over
+    routing = units - len("t: d") - len("\n\n")
+    monkeypatch.setenv("MY_APP_INSTANCE_DESCRIPTION", "x" * routing)
+    assert utf16_code_units(_finalize(_server(identity="d"))) == units
+    expected = [
+        "instructions_client_budget_exceeded phase=final client=claude-code "
+        f"units={units} limit={CLAUDE_CODE_INSTRUCTIONS_LIMIT_UTF16} "
+        f"crossing_role=routing role_units=identity:4,routing:{routing} "
+        "separator_units=2 env_prefix=MY_APP"
+    ]
+    assert _messages(caplog) == expected[:over]
 
 
-class TestBudgets:
-    def test_utf16_code_units_handles_bmp_and_astral_text(self):
-        assert utf16_code_units("abc") == 3
-        assert utf16_code_units("a😀b") == 4
-        assert utf16_code_units("a\udcffb") == 3
-
-    @pytest.mark.parametrize(
-        ("total_units", "warns"),
-        [
-            (GENERATED_INSTRUCTIONS_TARGET_UTF16, False),
-            (GENERATED_INSTRUCTIONS_TARGET_UTF16 + 1, True),
-        ],
-    )
-    def test_generated_target_boundary(
-        self,
-        caplog: pytest.LogCaptureFixture,
-        total_units: int,
-        warns: bool,
-    ):
-        mcp = _server()
-        # "t: " contributes three UTF-16 units.
-        _identity(mcp, description="x" * (total_units - 3))
-        with caplog.at_level(
-            logging.WARNING, logger="markdown_vault_mcp._instructions_builder"
-        ):
-            finalize_instructions(mcp, ServerConfig(), env_prefix="MY_APP")
-        messages = _messages(caplog, "instructions_generated_budget_exceeded")
-        assert bool(messages) is warns
-        if warns:
-            assert "phase=generated" in messages[0]
-            assert "crossing_role=identity" in messages[0]
-            assert f"role_units=identity:{total_units}" in messages[0]
-            assert "separator_units=0" in messages[0]
-
-    def test_final_client_limit_does_not_warn_at_exact_boundary(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
-    ):
-        limit = CLAUDE_CODE_INSTRUCTIONS_LIMIT_UTF16
-        text, messages = _finalize_with_routing_units(monkeypatch, caplog, limit)
-        assert utf16_code_units(text) == limit
-        assert messages == []
-
-    def test_final_client_limit_warns_one_unit_over_with_role_breakdown(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
-    ):
-        units = CLAUDE_CODE_INSTRUCTIONS_LIMIT_UTF16 + 1
-        text, messages = _finalize_with_routing_units(monkeypatch, caplog, units)
-        assert utf16_code_units(text) == units
-        assert len(messages) == 1
-        assert "phase=final" in messages[0]
-        assert "client=claude-code" in messages[0]
-        assert "crossing_role=routing" in messages[0]
-        assert "role_units=identity:4,routing:2043" in messages[0]
-        assert "separator_units=2" in messages[0]
-
-    def test_legacy_over_budget_uses_synthetic_role(
-        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-    ):
-        units = CLAUDE_CODE_INSTRUCTIONS_LIMIT_UTF16 + 1
-        monkeypatch.setenv("MY_APP_INSTRUCTIONS", "x" * units)
-        with caplog.at_level(
-            logging.WARNING, logger="markdown_vault_mcp._instructions_builder"
-        ):
-            finalize_instructions(_server(), ServerConfig(), env_prefix="MY_APP")
-        message = _messages(caplog, "instructions_client_budget_exceeded")[0]
-        assert "phase=final" in message
-        assert "crossing_role=legacy_override" in message
-        assert f"role_units=legacy_override:{units}" in message
-        assert "separator_units=0" in message
+@pytest.mark.parametrize("over", [0, 1])
+def test_an_old_text_past_the_limit_of_a_client_is_logged(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, over: int
+) -> None:
+    units = CLAUDE_CODE_INSTRUCTIONS_LIMIT_UTF16 + over
+    monkeypatch.setenv("MY_APP_INSTRUCTIONS", "x" * units)
+    _finalize(_server())
+    expected = [
+        "instructions_client_budget_exceeded phase=final client=claude-code "
+        f"units={units} limit={CLAUDE_CODE_INSTRUCTIONS_LIMIT_UTF16} "
+        f"crossing_role=legacy_override role_units=legacy_override:{units} "
+        "separator_units=0 env_prefix=MY_APP"
+    ]
+    assert _messages(caplog)[1:] == expected[:over]

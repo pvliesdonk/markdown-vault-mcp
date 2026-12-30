@@ -323,10 +323,6 @@ class InstructionsBuilder:
         kept.sort(key=lambda snippet: (_ROLE_ORDER[snippet.role], snippet.seq))
         return tuple(kept)
 
-    def _render(self, exposed: frozenset[str], registered: frozenset[str]) -> str:
-        """Prune, order, and serialize builder-owned snippets."""
-        return _join_snippets(self._retained(exposed, registered))
-
 
 _builders: weakref.WeakKeyDictionary[FastMCP, InstructionsBuilder] = (
     weakref.WeakKeyDictionary()
